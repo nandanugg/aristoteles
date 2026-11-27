@@ -1,4 +1,5 @@
 import { acceptedDirection, childDraft, directionSlice, validatePartition } from './task-tree.ts'
+import { lineChange } from './line-change.ts'
 import { applyTaskMove } from './task.ts'
 import { applyProjectPhase } from './project-activation.ts'
 import { applyProposalMove } from './proposal.ts'
@@ -244,7 +245,9 @@ export const applyEvent = (state: Projection, event: StoredEvent): Result.Result
       return { ...state, tasks }
     })
   })()
-  return Result.map(updated, (project) => ({ ...project, read: ReadPosition.make(event.number) }))
+  return Result.flatMap(updated, (project) => lineChange(state, project, event) === 'Allowed'
+    ? Result.succeed({ ...project, read: ReadPosition.make(event.number) })
+    : Result.fail(refuse('WrongMove', Rationale.make('An event must change only its line along a declared edge.'))))
 }
 
 export const fold = (

@@ -311,6 +311,51 @@ Nanda accepted the Round 70 names and moves with the removals recorded below. Th
 | `Brief`, `Work`, `origin`, `tooBig`, `back` | Task | Record whether the raise came from reading the brief or working on it. Send a corrected goal for the same slice. |
 | `omitStage`, `omitted` | Task | Record evidence that a stage has no work and leave it out of the active stages. |
 
+### Ruled names for the current journal
+
+This table records the reviewed vocabulary used by the checked schemas and line
+tables. A new name needs Nanda’s ruling here. The build compares the table with
+the engine and browser types. An unopened project is represented by a null
+projection. Project, Task and Proposal each own questions about that subject
+using the same Question key and record type. Staffing drafts and accepted
+versions carry the same checked staffing map shapes by value.
+
+| Kind | Ruled names |
+| --- | --- |
+| State | `Accepted`, `Activating`, `Active`, `Answered`, `Done`, `Drafting`, `Dropped`, `Ended`, `Live`, `Onboarding` |
+| State | `Open`, `Paused`, `Raised`, `ReadyToReview`, `Removed`, `Reviewing`, `RollingBack`, `Sent`, `Split`, `Starting` |
+| State | `WaitingForOwner`, `Working` |
+| Move | `accept`, `answer`, `apply`, `applyFix`, `assess`, `assign`, `back`, `cancel`, `drop`, `end` |
+| Move | `joinParts`, `next`, `omitStage`, `open`, `raise`, `redistribute`, `release`, `remove`, `restart`, `review` |
+| Move | `sendBack`, `split`, `start`, `submit`, `takeAsIs`, `tooBig`, `tryAgain` |
+| Tag | `Accepted`, `Activating`, `Active`, `AllStages`, `Answered`, `Anyone`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
+| Tag | `Attempted`, `Audience`, `Available`, `Breaks`, `Brief`, `Command`, `CommandOutput`, `Company`, `ContractWrong`, `Deleted` |
+| Tag | `Direction`, `Done`, `Drafting`, `Dropped`, `Ended`, `Engine`, `Estimated`, `Everywhere`, `Field`, `File` |
+| Tag | `Fix`, `Guidance`, `Holds`, `Host`, `Human`, `InvalidEvidence`, `InvalidInput`, `Language`, `Limited`, `Live` |
+| Tag | `Local`, `MadeUp`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Misses`, `MovingTarget`, `NamedStages`, `NoCapacity` |
+| Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotStarted`, `Onboarding`, `OneChoice`, `Open`, `Output`, `Owner` |
+| Tag | `Parallel`, `Part`, `Partition`, `Passage`, `Paused`, `Pipeline`, `Present`, `Project`, `ProjectEnded`, `Prompt` |
+| Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `RejectedByHuman`, `Removed` |
+| Tag | `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `RollingBack` |
+| Tag | `Rule`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `ShortAnswer`, `Split`, `Staff`, `Staffing` |
+| Tag | `StaffingAccepted`, `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Subagent`, `System`, `Task`, `TooBig` |
+| Tag | `Tries`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
+| Tag | `Work`, `Working`, `WrongActor`, `WrongMove`, `WrongTask` |
+| Field | `_tag`, `accepted`, `acceptedIn`, `account`, `actor`, `address`, `answer`, `approvedIn`, `assessment`, `assignment` |
+| Field | `at`, `attachments`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `by`, `cells`, `changed` |
+| Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `dependency`, `dependsOn`, `direction`, `duties` |
+| Field | `endedIn`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `facts`, `feedback`, `file`, `files` |
+| Field | `findings`, `first`, `fix`, `folder`, `from`, `goal`, `hash`, `holds`, `image`, `input` |
+| Field | `introduction`, `key`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `limit`, `line`, `lines`, `max` |
+| Field | `missed`, `model`, `move`, `name`, `number`, `observed`, `omitted`, `openedIn`, `options`, `origin` |
+| Field | `outcomes`, `owner`, `pane`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous` |
+| Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `range`, `read` |
+| Field | `reason`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
+| Field | `role`, `roles`, `rows`, `rule`, `rules`, `scope`, `session`, `sessions`, `share`, `source` |
+| Field | `staff`, `staffedIn`, `staffing`, `stage`, `stages`, `standards`, `startedIn`, `state`, `stderr`, `stdout` |
+| Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `task`, `tasks`, `text`, `to`, `usageWindow` |
+| Field | `value`, `verification`, `version`, `where`, `why`, `work` |
+
 ## 2. Core types
 
 This section follows the [settled design and all three reassessment passes](DESIGN-2026-11-26.md). Its declarations are the contract for the next model and implementation passes. Read the TypeScript blocks in order as one module. The transition registries give the signatures their implementations must satisfy.
@@ -503,7 +548,7 @@ type StaffSession = Of<typeof StaffSession>
 
 **Direction and stage.** A direction owns an ordered, nonempty list of stages. Each stage gives a role, work, and a place. A `StageView` adds the guidance that governs it. Computing that view against the task’s pinned directions and scope lets a standard point to a stage by value. Stage attachments identify the additional direction stage that governs a spine stage. The project publishes the whole direction version when the owner accepts. Standards and rules inherit that version from their enclosing direction. Principle questions are fixed records supplied by the harness when the project opens. Direction drafts carry their own standards and rules. A task keeps the direction and responsibility versions it was sent under.
 
-**Ownership and references.** The project contains the records. A task holds its parent and its ordered stage slice. Find children by selecting records whose parent matches. A `Split` phase tracks work awaiting the children. A parent’s assembled result carries the whole files and their evidence. A contract is keyed by its task and holds the task and the exact subtasks it binds. Tasks reach contracts through the project. A contract carries promises between dependent subtasks. A replacement proposes the Contract under the existing identity and preserves the original binding to the task and subtasks. Prepared views build from the current parent first, then the children, then contracts and question subjects. Published versions and material already supplied to a review keep the values that were actually read.
+**Ownership and references.** The project contains the records. A task holds its ordered stage slice. The current and replaced parts named by a split task establish parentage. A `Split` phase tracks work awaiting the children. A parent’s assembled result carries the whole files and their evidence. A contract is keyed by its task and holds the task and the exact subtasks it binds. Tasks reach contracts through the project. A contract carries promises between dependent subtasks. A replacement proposes the Contract under the existing identity and preserves the original binding to the task and subtasks. Prepared views build from the current parent first, then the children, then contracts and question subjects. Published versions and material already supplied to a review keep the values that were actually read.
 
 **Task and proposal.** An attempt survives a return from review, retaining its context and the outcomes already pointed out. The command run belongs to `ReadyToReview`. Each task and proposal names its reviewing role once. That role receives a contract carrying the whole touched files, changed lines, known breaks, and applicable guidance at the exact versions. The Reviewing phase holds that input until the outcomes and findings arrive. It carries either `{ waiting: true }` or `{ by: Staff }`. The role stays responsible when host staff supply the review. A direction’s owner alone accepts its proposal. An acceptance publishes the next version. Company direction input pins the repository commit selected through its own review process.
 
