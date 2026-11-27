@@ -4,7 +4,7 @@ import { applyProjectPhase } from './project-activation.ts'
 import { applyProposalMove } from './proposal.ts'
 import { Result, Schema } from 'effect'
 import { hostRole,
-  ReadPosition, Rationale, RetryCount, activeWork, actorFor, boundHostSession, liveSession, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
+  ReadPosition, Rationale, RetryCount, activeWork, actorFor, boundHostSession, liveSession, parentOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
   type LiveSession, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskPhase, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
@@ -51,7 +51,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
   if (activation.work.startedIn > read || project.tasks.has(key)) return stale()
   const save = (
     draft: Pick<Task, 'name' | 'goal' | 'role' | 'direction' | 'stages' | 'attachments' | 'facts' | 'reviewer'>,
-    parent: Task['parent'], phase: TaskPhase,
+    phase: TaskPhase,
   ): Result.Result<Project, Refusal> => {
     const role = roleOf(project, draft.role)
     const reviewer = roleOf(project, draft.reviewer)
@@ -59,42 +59,42 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     if (role.responsibility.acceptedIn > read || reviewer.responsibility.acceptedIn > read) return stale()
     if (edge(taskLine, 'null', event.move, phase._tag) !== 'Allowed') return wrongMove()
     const task: Task = {
-      ...draft, key, parent, phase, responsibility: role.responsibility, reviewerResponsibility: reviewer.responsibility,
+      ...draft, key, phase, responsibility: role.responsibility, reviewerResponsibility: reviewer.responsibility,
       omitted: [], questions: new Map(), retryCount: RetryCount.make(0), automaticRetry: 'Available',
       lastAttempt: { _tag: 'None' }, changedIn: number,
     }
     const checked = phase._tag === 'Split'
-      ? validatePartition(project, task, phase.partition, read, 'split')
+      ? validatePartition(project, task, phase.partition, read, 'open')
       : Result.succeed(undefined)
     return Result.map(checked, () => ({ ...project, tasks: new Map(project.tasks).set(key, task) }))
   }
   const sent = { _tag: 'Sent', feedback: { _tag: 'None' } } as const
-  if (event.move === 'open' && event.input._tag === 'Child') {
+  if (event.input._tag === 'Part') {
     if (actor._tag !== 'Human') return wrongActor()
-    const parent = project.tasks.get(event.input.parent)
+    const parent = parentOf(project, key)
     if (parent?.phase._tag !== 'Split' || parent.changedIn > read || taskMembership(project, parent) !== 'Current') return wrongMove()
     const part = parent.phase.partition.parts.find(({ task }) => task === key)
     const draft = part && childDraft(parent, part)
-    return draft ? save(draft, event.input, sent) : wrongMove()
+    return draft ? save(draft, sent) : wrongMove()
   }
-  if (event.move === 'split') {
+  if (event.input._tag === 'Partition') {
     if (actor._tag !== 'Human') return wrongActor()
-    const { draft, partition } = event.input
+    const { _tag, partition, ...draft } = event.input
     if (!acceptedDirection(project, draft.direction, read) ||
         draft.attachments.some(({ at, direction, stage }) =>
           at > draft.stages.length || stage > direction.value.stages.length || !acceptedDirection(project, direction, read))) return stale()
     const stages = directionSlice(draft.direction, draft.stages)
     if (!stages) return wrongMove()
-    return save({ ...draft, stages }, { _tag: 'Root' }, { _tag: 'Split', partition })
+    return save({ ...draft, stages }, { _tag: 'Split', partition, previous: [] })
   }
-  if (event.input._tag !== 'Root' || actor._tag !== 'Session' || actor.key !== boundHostSession(project)?.key) return retired()
+  if (actor._tag !== 'Session' || actor.key !== boundHostSession(project)?.key) return retired()
   const { _tag, ...draft } = event.input
   if (!acceptedDirection(project, draft.direction, read)) return stale()
   const stages = directionSlice(draft.direction, draft.stages)
   const role = stages?.[0].role
   if (!stages || !role || stages.some((stage) => stage.role !== role))
     return Result.fail(refuse('InvalidInput', Rationale.make('Use a contiguous stage slice assigned to the role.')))
-  return save({ ...draft, stages, role, attachments: [] }, { _tag: 'Root' }, sent)
+  return save({ ...draft, stages, role, attachments: [] }, sent)
 }
 
 const applySessionMove = (project: Project, event: SessionEvent): Result.Result<Project, Refusal> => {

@@ -66,14 +66,15 @@ When asking, provide Markdown `text` and an `expects` record such as `{ _tag: Sh
 
 The sender judges what fits the assignee’s staff and model. For a root task, the
 owner is the sender. For a part, the staff serving the parent’s role is the sender.
-Use `work split [<token>] <task-key> --on=<read> --file=split.yaml`. To split
-before sending a root, provide `{ _tag: New, draft, partition }`. The draft
-uses the normal brief with a coordination `role` and an `attachments` list.
+To send a root with parts, use `work send --on=<read> --file=split.yaml` from
+the owner’s terminal. Include `partition` in the normal brief, along with a
+coordination `role` and an `attachments` list.
 Each attachment gives `at` (a position in the spine), `direction` (an accepted
 version), and `stage` (a position in that direction). For a sent, raised,
-or already split task, provide `{ _tag: Existing, partition }`.
+or already split task, use `work split [<token>] <task-key> --on=<read> --file=split.yaml`
+with the partition as the file’s top-level record.
 
-A partition has `why`, `review`, and two or more `parts`. Explain why the
+A partition has `why`, `reviewFit`, and two or more `parts`. Explain why the
 stages belong together and what fits in one cross-part review. Each part
 provides `task`, `name`, `goal`, `role`, inclusive one-based `range:
 { first, last }`, `dependency: { _tag: Serial }`, and `why` it fits. Assign
@@ -89,7 +90,7 @@ and `{ goal, why }`.
 
 `work join-parts` joins adjacent parts. `work redistribute` moves stage
 boundaries while keeping the part count. Both use a full partition file.
-To omit a stage with no work, use `work drop-stage` with `{ _tag: Working,
-stage, attempt, evidence }` while doing the work, or `{ _tag: Split, stage,
+To omit a stage with no work, use `work omit-stage` with `{ _tag: Attempt,
+stage, attempt, evidence }` while doing the work, or `{ _tag: Partition, stage,
 evidence, partition }` as sender of the split task. The revised partition
 covers the remaining stages and leaves active or completed work in place.

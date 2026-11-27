@@ -66,13 +66,15 @@ export const sessionUpdates = (
         const assignee = staff.roles.includes(taskRole(task))
         const sender = senderOf(project, task)
         const sentBy = sender?._tag === 'Staff' && sender.key === staff.key
-        if (event.move === 'split' || event.move === 'joinParts' || event.move === 'redistribute' || event.move === 'dropStage')
+        if (event.from === null)
+          return assignee || sentBy || (boundHost && event.input._tag === 'Partition')
+        if (event.move === 'split' || event.move === 'joinParts' || event.move === 'redistribute' || event.move === 'omitStage')
           return assignee || sentBy || boundHost
         if (event.from === 'ReadyToReview' || event.move === 'release') return taskReviewStaff(project, task)?.key === staff.key
-        if (event.from === 'Raised') return pipeline || assignee || boundHost
+        if (event.from === 'Raised') return pipeline || assignee || sentBy || boundHost
         if (event.move === 'raise') return pipeline || assignee || sentBy || boundHost
         if (event.from === 'Reviewing') return assignee || boundHost
-        return assignee && (event.from === null || event.move === 'restart')
+        return assignee && event.move === 'restart'
       }
     }
   })

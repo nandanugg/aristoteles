@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
-import { DirectionVersion, Introduction, Markdown, activeStages, pendingFix, roleOf, staffByKey, taskAdmission, taskMembership, taskRole, taskRules, TaskBriefText, type Evidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type StoredEvent, type Task } from '../../core/schema/project.ts'
+import { DirectionVersion, Introduction, Markdown, activeStages, parentOf, pendingFix, roleOf, staffByKey, taskAdmission, taskMembership, taskRole, taskRules, TaskBriefText, type Evidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type StoredEvent, type Task } from '../../core/schema/project.ts'
 
 const taskEvidenceWords = (evidence: Of<typeof Evidence>) => evidence._tag === 'Quote'
   ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}`
@@ -8,6 +8,7 @@ const taskEvidenceWords = (evidence: Of<typeof Evidence>) => evidence._tag === '
 
 export const projectTaskWords = (project: Project, task: Task, blocked: Refusal['why'] | null = null): Of<typeof TaskBriefText> => {
   const { phase } = task
+  const parent = parentOf(project, task.key)
   const proposal = phase._tag === 'Raised' ? pendingFix(project, task.key) : undefined
   return TaskBriefText.make([
     `Task ${task.key}: ${task.name}`,
@@ -22,11 +23,11 @@ export const projectTaskWords = (project: Project, task: Task, blocked: Refusal[
       `Stage ${at} also follows ${direction.value.name}: ${direction.value.stages[stage - 1]?.work}`),
     ...taskRules(task).map((rule) => `${rule.name}: ${rule.text}`),
     `Phase: ${phase._tag}`,
-    ...(task.parent._tag === 'Child' ? [`Parent: ${task.parent.parent}`] : []),
+    ...(parent ? [`Parent: ${parent.key}`] : []),
     ...(taskMembership(project, task) === 'Replaced' ? ['This part was replaced.'] : []),
     ...(phase._tag === 'Sent' && taskAdmission(project, task) === 'Predecessor' ? ['Waiting for the preceding part.'] : []),
     ...(phase._tag === 'Sent' && taskAdmission(project, task) === 'Parallel' ? ['Waiting for a prepared worktree.'] : []),
-    ...(phase._tag === 'Split' ? [phase.partition.why, phase.partition.review,
+    ...(phase._tag === 'Split' ? [phase.partition.why, phase.partition.reviewFit,
       ...phase.partition.parts.map((part) =>
         `${part.name} (${part.task}) · stages ${part.range.first}–${part.range.last} · ${part.dependency._tag} · ${part.why}`),
     ] : []),
@@ -151,11 +152,16 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
       }
       case 'Task': {
         if (event.move === 'split' || event.move === 'joinParts' || event.move === 'redistribute')
-          return `Task ${event.key} partitioned · ${event.move === 'split' ? event.input.partition.why : event.input.why}`
-        if (event.move === 'dropStage') return `Task ${event.key} dropped stage ${event.input.stage}\n${event.input.evidence.map(taskEvidenceWords).join('\n')}`
-        if (event.from === null) return event.input._tag === 'Child'
-          ? `Task ${event.key} sent as part of ${event.input.parent}.`
-          : `Task ${event.key} sent · ${event.input.name}\n${event.input.goal}`
+          return `Task ${event.key} partitioned · ${event.input.why}`
+        if (event.move === 'omitStage') return `Task ${event.key} omitted stage ${event.input.stage}\n${event.input.evidence.map(taskEvidenceWords).join('\n')}`
+        if (event.from === null) {
+          if (event.input._tag === 'Part') {
+            const parent = parentOf(project, event.key)
+            return parent ? `Task ${event.key} sent as part of ${parent.key}.` : `Task ${event.key} sent as a part.`
+          }
+          if (event.input._tag === 'Partition') return `Task ${event.key} opened with parts · ${event.input.partition.why}`
+          return `Task ${event.key} sent · ${event.input.name}\n${event.input.goal}`
+        }
         if (event.from === 'ReadyToReview') return [`Task ${event.key} ready for review`,
           ...event.input.outcomes.map(({ rule, _tag, evidence }) => `${rule.name} · ${_tag} · ${taskEvidenceWords(evidence)}`),
         ].join('\n')

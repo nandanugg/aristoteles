@@ -4,7 +4,7 @@ import { DirectionVersion, Fact, Rule, Stage, sameStage } from './direction.ts'
 import { CommandOutput, Evidence, Lines, outcomeOf } from './evidence.ts'
 import { PromptOutcome, reviewing } from './review.ts'
 import { versionOf } from './version.ts'
-import { Partition, StageAttachment, TaskParent, activeStages } from './task-tree.ts'
+import { Partition, StageAttachment, activeStages } from './task-tree.ts'
 import { Fix } from './fix.ts'
 import { Question } from './question.ts'
 import type { Project } from './records.ts'
@@ -71,13 +71,13 @@ export const TaskPhase = Schema.Union([
     origin: Schema.Union([Schema.TaggedStruct('Work', {}), Schema.TaggedStruct('Brief', { why: Rationale })]),
   }).check(Schema.makeFilter(({ origin, reason, evidence }) =>
     origin._tag === 'Brief' ? reason === 'TooBig' && evidence.length === 0 : evidence.length > 0)),
-  Schema.TaggedStruct('Split', { partition: Partition }),
+  Schema.TaggedStruct('Split', { partition: Partition, previous: Schema.Array(TaskKey) }),
   Schema.TaggedStruct('Dropped', { why: Rationale }),
 ])
 export type TaskPhase = Of<typeof TaskPhase>
 export const TaskStages = Schema.NonEmptyArray(Stage)
 export const Task = Schema.Struct({
-  key: TaskKey, name: Name, goal: Goal, role: RoleKey, reviewer: RoleKey, parent: TaskParent,
+  key: TaskKey, name: Name, goal: Goal, role: RoleKey, reviewer: RoleKey,
   responsibility: versionOf(Responsibility), reviewerResponsibility: versionOf(Responsibility), direction: DirectionVersion,
   stages: TaskStages, attachments: Schema.Array(StageAttachment), omitted: Schema.Array(StagePosition), facts: Schema.Array(Fact),
   questions: recordsByKey(Question, QuestionKey),

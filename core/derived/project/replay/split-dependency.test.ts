@@ -12,7 +12,7 @@ import { acceptDirection, activateTasks, artifactQuote, draftFor, resultInput, r
 import { Authority, submit } from '../../../actions/project.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
-import { Direction, ReadPosition, TaskKey, activeStages, taskMembership, taskRules, type Project } from '../../../schema/project.ts'
+import { Direction, ReadPosition, TaskKey, activeStages, parentOf, taskMembership, taskRules, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold, readPosition } from '../../../state/project.ts'
 import { taskChildren } from '../task-tree.ts'
@@ -36,12 +36,12 @@ const part = (key: string, first: number, last: number) => ({
   range: { first, last }, role: host.key, dependency: { _tag: 'Serial' }, why: 'This work fits the assigned staff model.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
-  why: 'Separate the work by purpose.', review: 'The handoff can be reviewed in one pass.', parts,
+  why: 'Separate the work by purpose.', reviewFit: 'The handoff can be reviewed in one pass.', parts,
 })
 const firstSplit = (journal: Journal, project: Project, partition: ReturnType<typeof plan>, read = project.read) => {
   const { key, ...draft } = draftFor(project)
-  return ownerInput(journal, { read, ...rootLine, key, move: 'split',
-    input: { _tag: 'New', draft: { ...draft, role: host.key, attachments: [] }, partition },
+  return ownerInput(journal, { read, ...rootLine, key, move: 'open',
+    input: { _tag: 'Partition', ...draft, role: host.key, attachments: [], partition },
   })
 }
 const beginPart = (journal: Journal, project: Project, key: typeof TaskKey.Type, read = project.read) =>
@@ -71,6 +71,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('ordered partit
       const prior = project
       switch (step.action) {
         case '': break
+        case 'open':
         case 'split': {
           const ranges = picked(step.picks.parts)
           if (!Array.isArray(ranges) || ranges.length !== 2) throw new Error('Expected two model parts')
@@ -82,8 +83,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('ordered partit
           const read = pickedRead === revision ? project.read
             : pickedRead === 0 ? initialRead : ReadPosition.make(project.read + 1)
           const partition = plan(...parts)
-          const result = yield* Effect.result(revision === 0 ? firstSplit(journal, project, partition, read)
-            : ownerInput(journal, { ...rootLine, read, move: 'redistribute', input: partition }))
+          const result = yield* Effect.result(step.action === 'open' ? firstSplit(journal, project, partition, read)
+            : ownerInput(journal, { ...rootLine, read, move: 'split', input: partition }))
           const wanted = integer(step.state.basis)
           if (Result.isFailure(result)) {
             expect(result.failure.code).toBe(pickedRead === revision ? 'InvalidInput' : 'Stale')
@@ -91,7 +92,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('ordered partit
             blocked = kind === 'mutant' && wanted !== revision
           } else {
             expect(wanted).toBe(revision + 1)
-            expect(result.success.following.map(({ move }) => move)).toEqual(['open', 'open'])
+            expect(result.success.event.move).toBe(revision === 0 ? 'open' : 'split')
+            expect(result.success.following.map(({ input }) => input)).toEqual([{ _tag: 'Part' }, { _tag: 'Part' }])
             project = result.success.state
             revision = wanted
           }
@@ -139,7 +141,7 @@ test('the assignee raises before working and only the sender repairs or retires 
       _tag: 'Raised', reason: 'TooBig', origin: { _tag: 'Brief', why: report.why }, retained: { _tag: 'NoResult' },
     })
     const first = part('first', 1, 1), second = part('second', 2, 2), third = part('third', 3, 3)
-    const request = { ...rootLine, read: raised.state.read, move: 'split', input: { _tag: 'Existing', partition: plan(first, second, third) } }
+    const request = { ...rootLine, read: raised.state.read, move: 'split', input: plan(first, second, third) }
     expect(Result.getOrThrow(Result.flip(yield* Effect.result(staffInput(journal, request)))).code).toBe('WrongActor')
     const split = yield* ownerInput(journal, request)
     const raisedChild = yield* projectReportCommand(journal, first.task, split.state.read, Bun.YAML.stringify(report)).pipe(staffAuthority)
@@ -147,11 +149,13 @@ test('the assignee raises before working and only the sender repairs or retires 
     expect(Result.getOrThrow(Result.flip(yield* Effect.result(ownerInput(journal, droppedInput)))).code).toBe('WrongActor')
     const dropped = yield* staffInput(journal, droppedInput)
     expect(Result.getOrThrow(Result.flip(yield* Effect.result(beginPart(journal, dropped.state, second.task)))).code).toBe('WrongMove')
-    const changed = yield* ownerInput(journal, { ...rootLine, read: dropped.state.read, move: 'dropStage',
-      input: { _tag: 'Split', stage: 1, evidence: [artifactQuote], partition: plan(second, third) },
+    const changed = yield* ownerInput(journal, { ...rootLine, read: dropped.state.read, move: 'omitStage',
+      input: { _tag: 'Partition', stage: 1, evidence: [artifactQuote], partition: plan(second, third) },
     })
     expect(changed.state.tasks.get(first.task)?.phase._tag).toBe('Dropped')
     expect(taskMembership(changed.state, changed.state.tasks.get(first.task)!)).toBe('Replaced')
+    expect(parentOf(changed.state, first.task)?.key).toBe(taskKey)
+    expect(changed.state.tasks.get(first.task)).not.toHaveProperty('parent')
     expect((yield* beginPart(journal, changed.state, second.task)).state.tasks.get(second.task)?.phase._tag).toBe('Working')
   })))))
 
@@ -171,7 +175,7 @@ test('the partition transaction rolls back on child append failure and refuses a
     project = (yield* firstSplit(journal, project, initial)).state
     const nested = (parent: string, from: number) => staffInput(journal, {
       line: 'Task', key: 'task:' + parent, read: project.read, move: 'split',
-      input: { _tag: 'Existing', partition: plan(part('left-' + from, 1, from), part('right-' + from, from + 1, from + 1)) },
+      input: plan(part('left-' + from, 1, from), part('right-' + from, from + 1, from + 1)),
     })
     project = (yield* nested('left', 3)).state
     project = (yield* nested('left-3', 2)).state
@@ -189,7 +193,7 @@ test('join and redistribute preserve an unchanged child and reject a live replac
     project = (yield* firstSplit(journal, project, initial)).state
     const joined = plan(part('left', 1, 2), right)
     const revise = (move: 'joinParts' | 'redistribute' | 'split', partition: ReturnType<typeof plan>, read = project.read) =>
-      ownerInput(journal, { ...rootLine, read, move, input: move === 'split' ? { _tag: 'Existing', partition } : partition })
+      ownerInput(journal, { ...rootLine, read, move, input: partition })
     const firstRead = project.read
     const beforeJoin = project.tasks.get(right.task)
     const result = yield* revise('joinParts', joined)
@@ -214,10 +218,10 @@ test('attached direction steps stay with their spine stage when children open', 
     const original = draftFor(opened)
     const updated = yield* acceptDirection(journal, opened, direction)
     const attached = draftFor(updated).direction
-    const state = yield* ownerInput(journal, { ...rootLine, read: updated.read, move: 'split', input: {
-      _tag: 'New', draft: { name: original.name, goal: original.goal, stages: original.stages,
-        role: host.key, reviewer: original.reviewer, direction: original.direction, facts: original.facts,
-        attachments: [{ at: 2, direction: attached, stage: 1 }] },
+    const state = yield* ownerInput(journal, { ...rootLine, read: updated.read, move: 'open', input: {
+      _tag: 'Partition', name: original.name, goal: original.goal, stages: original.stages,
+      role: host.key, reviewer: original.reviewer, direction: original.direction, facts: original.facts,
+      attachments: [{ at: 2, direction: attached, stage: 1 }],
       partition: plan(part('first', 1, 1), part('second', 2, 3)),
     } })
     const [first, second] = taskChildren(state.state, state.state.tasks.get(taskKey)!)

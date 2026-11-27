@@ -56,7 +56,7 @@ const replaceable = (task: Task) => task.phase._tag === 'Dropped' ||
 
 export const validatePartition = (
   project: Project, task: Task, partition: Partition, read: Of<typeof ReadPosition>,
-  move: Extract<TaskEvent, { move: 'split' | 'redistribute' | 'joinParts' | 'dropStage' }>['move'],
+  move: Extract<TaskEvent, { move: 'open' | 'split' | 'redistribute' | 'joinParts' | 'omitStage' }>['move'],
 ): Result.Result<Partition, Refusal> => {
   const depth = taskDepth(project, task)
   if (depth === 4 || depth === 'Invalid') return invalid('A task tree has at most four levels.')
@@ -82,8 +82,8 @@ export const validatePartition = (
     const role = roleOf(project, part.role)
     if (!role || role.responsibility.acceptedIn > read) return stale()
     if (part.dependency._tag === 'Parallel' &&
-        (new Set(part.dependency.after).size !== part.dependency.after.length ||
-          part.dependency.after.some((key) => !earlier.has(key))))
+        (new Set(part.dependency.dependsOn).size !== part.dependency.dependsOn.length ||
+          part.dependency.dependsOn.some((key) => !earlier.has(key))))
       return invalid('Parallel dependencies must name earlier distinct parts.')
     earlier.add(part.task)
     const recorded = project.tasks.get(part.task)

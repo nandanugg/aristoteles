@@ -8,16 +8,18 @@ module splitDependencyCase {
   action init = state' = { basis: 0, parts: [], first: Sent, second: Sent,
     badPartitionRefused: false, staleRefused: false }
   def covers(parts: List[List[int]]): bool = parts[0].concat(parts[1]) == [1, 2, 3]
-  action split = {
+  action partition(opening: bool): bool = {
     nondet parts = Set([[1], [2, 3]], [[1, 2], [3]], [[1], [1, 3]], [[1], [3]], [[2], [1, 3]]).oneOf()
     nondet read = Set(0, 1).oneOf()
     all {
-      state.basis < 2, state.first == Sent, state.second == Sent,
+      opening == (state.basis == 0), state.basis < 2, state.first == Sent, state.second == Sent,
       state' = if (read != state.basis) { ...state, staleRefused: true }
         else if (covers(parts) or not(exactCoverage)) { ...state, parts: parts, basis: state.basis + 1 }
         else { ...state, badPartitionRefused: true }
     }
   }
+  action open = partition(true)
+  action split = partition(false)
   action startFirst = all {
     state.basis > 0, state.first == Sent, state' = { ...state, first: Working }
   }
@@ -28,7 +30,7 @@ module splitDependencyCase {
     state.basis > 0, state.first == Done, state.second == Sent,
     state' = { ...state, second: Working }
   }
-  action step = any { split, startFirst, finishFirst, startSecond, state' = state }
+  action step = any { open, split, startFirst, finishFirst, startSecond, state' = state }
   val Safety = all {
     if (state.basis == 0) state.parts == [] else covers(state.parts),
     state.second == Working implies state.first == Done

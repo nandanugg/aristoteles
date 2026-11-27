@@ -31,7 +31,7 @@ test('shipped work refuses an older SQLite format before writing', () => {
     git(dir, 'init', '-q')
     git(dir, 'config', 'user.name', owner.name)
     const database = new Database(db)
-    database.exec("PRAGMA user_version=27; CREATE TABLE previous(value TEXT); INSERT INTO previous VALUES ('kept')")
+    database.exec("PRAGMA user_version=28; CREATE TABLE previous(value TEXT); INSERT INTO previous VALUES ('kept')")
     database.close()
     const original = readFileSync(db)
     const yaml = join(dir, 'project.yaml')
@@ -370,14 +370,17 @@ exec sleep 90
       task: key, name: title, goal: 'Complete the marked stage range.',
       role: pipeline.key, range: { first, last }, dependency: { _tag: 'Serial' }, why: 'This slice fits one attempt.',
     })
-    put('split.yaml', { _tag: 'New', draft: {
+    put('split.yaml', { key: 'task:tree',
       name: 'Stage partition', goal: 'Work through the direction in order.', role: pipeline.key,
       reviewer: pipeline.key, direction: accepted, stages: accepted.value.stages, facts: [], attachments: [],
-    }, partition: {
-      why: 'Separate preparation from the remaining work.', review: 'Review the handoff in one pass.',
+    partition: {
+      why: 'Separate preparation from the remaining work.', reviewFit: 'Review the handoff in one pass.',
       parts: [treePart('task:prepare', 'Prepare', 1, 1), treePart('task:write-check', 'Write and check', 2, 3)],
     } })
-    await apply(['split', 'task:tree', await basis(), '--file=split.yaml'], undefined, 'split before sending')
+    const beforeOpen = await basis()
+    await apply(['send', beforeOpen, '--file=split.yaml'], undefined, 'split before sending')
+    const hostUpdate = await ok(['wait', beforeOpen], { token: hostToken })
+    expect(hostUpdate).toContain('Task task:tree opened with parts')
     await browser.phase('Stage partition', pipeline.name, 'Split')
     await browser.phase('Prepare', pipeline.name, 'Sent')
     const secondPart = browser.page.getByRole('article', { name: 'Write and check', exact: true })
@@ -388,7 +391,7 @@ exec sleep 90
     const early = await call(['report', 'task:write-check', await basis(), '--file=begin.yaml'], live)
     expect(early.err).toContain('preceding part')
     const duePart = await ok(['wait'], live)
-    expect(duePart).toContain('task:prepare')
+    expect(duePart).toContain('Task task:prepare sent as part of task:tree.')
 
     await apply(['session', 'end', live.key], undefined, 'owner ends staff')
     expect((await state()).sessions.find(({ key }) => key === live.key)._tag).toBe('Ended')

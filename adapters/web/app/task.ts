@@ -5,7 +5,7 @@ import { ReviewInput } from './review-input.ts'
 import type { ProposalReply } from './project-api.ts'
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { ReviewEvidence } from './project-evidence.ts'
-import { Rationale, pendingFix, takeAsIsEligibility, roleOf, taskAdmission, taskMembership, taskRole, taskRules, type Project, type Refusal, type Submission, type Task, type TaskKey, type Of, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, parentOf, pendingFix, takeAsIsEligibility, roleOf, taskAdmission, taskMembership, taskRole, taskRules, type Project, type Refusal, type Submission, type Task, type TaskKey, type Of, type WholeFile } from '../../../core/schema/project.ts'
 
 function FileResult({ file }: { readonly file: WholeFile }) {
   const { image } = file
@@ -75,7 +75,7 @@ export function TaskPanel({ task, project, commandBlock, submit }: TaskPanelProp
     ${admission === 'Parallel' ? html`<p>Waiting for a prepared worktree.</p>` : null}
     ${admission === 'NeedsSplit' ? html`<p>Waiting for the sender to split the brief.</p>` : null}
     ${phase._tag === 'Split' ? html`<section aria-label="Current partition">
-      <p>${phase.partition.why}</p><p>${phase.partition.review}</p>
+      <p>${phase.partition.why}</p><p>${phase.partition.reviewFit}</p>
       <ol>${phase.partition.parts.map((part) => html`<li key=${part.task}>
         <a href=${'#' + part.task}>${part.name}</a> · ${part.dependency._tag} · stages ${part.range.first}–${part.range.last}
       </li>`)}</ol>
@@ -105,7 +105,7 @@ export function TaskPanel({ task, project, commandBlock, submit }: TaskPanelProp
       ${submit && current && takeAsIsEligibility(raised) === 'Allowed' ? html`
         <${ReviewInput} label="Why accept the finished result?" action="Take as is" onSubmit=${(why: string) => choose('takeAsIs', why)} />
       ` : null}
-      ${submit && current && task.parent._tag === 'Root' ? html`
+      ${submit && current && !parentOf(project, task.key) ? html`
         <${ReviewInput} label="Why drop this task?" action="Drop task" onSubmit=${(why: string) => choose('drop', why)} />
       ` : null}
       ${failure ? html`<p role="alert">${failure.why}</p>` : null}

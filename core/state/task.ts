@@ -29,18 +29,21 @@ export const applyTaskMove = (project: Project, task: Task, event: Exclude<TaskE
   if (event.move === 'split' || event.from === 'Split') {
     if (!matchSender(project, task, actor)) return wrongActor()
     if (before._tag === 'Raised' && before.reason !== 'TooBig' && before.reason !== 'WrongTask') return wrongMove()
-    if (event.move === 'dropStage') {
-      const { stage, partition } = event.input
+    const omitted = event.move === 'omitStage' ? [...task.omitted, event.input.stage] : task.omitted
+    const partition = event.move === 'omitStage' ? event.input.partition : event.input
+    if (event.move === 'omitStage') {
+      const { stage } = event.input
       if (stage > task.stages.length || task.omitted.includes(stage) || before._tag !== 'Split') return wrongMove()
-      const previous = before.partition.parts.find(({ range }) => range.first <= stage && stage <= range.last)
-      if (!previous || partition.parts.some(({ task }) => task === previous.task)) return wrongMove()
-      const omitted = [...task.omitted, stage]
-      return Result.flatMap(validatePartition(project, { ...task, omitted }, partition, read, event.move),
-        (checked) => entered({ _tag: 'Split', partition: checked }, { omitted }))
+      const part = before.partition.parts.find(({ range }) => range.first <= stage && stage <= range.last)
+      if (!part || partition.parts.some(({ task }) => task === part.task)) return wrongMove()
     }
-    const partition = event.move === 'split' ? event.input.partition : event.input
-    return Result.flatMap(validatePartition(project, task, partition, read, event.move), (checked) =>
-      entered({ _tag: 'Split', partition: checked }))
+    return Result.flatMap(validatePartition(project, { ...task, omitted }, partition, read, event.move), (checked) => {
+      const previous = before._tag === 'Split'
+        ? [...before.previous, ...before.partition.parts.filter(({ task }) =>
+          !checked.parts.some((part) => part.task === task)).map(({ task }) => task)]
+        : []
+      return entered({ _tag: 'Split', partition: checked, previous }, { omitted })
+    })
   }
   switch (event.from) {
     case 'Raised': {
@@ -88,7 +91,7 @@ export const applyTaskMove = (project: Project, task: Task, event: Exclude<TaskE
       if (actor._tag !== 'Session') return wrongActor()
       if (session?.key !== attempt.actor.key) return retired()
       if (event.input.attempt !== attempt.number) return stale()
-      if (event.move === 'dropStage') {
+      if (event.move === 'omitStage') {
         const { stage } = event.input
         if (stage > task.stages.length || task.omitted.includes(stage) || task.stages.length - task.omitted.length <= 1)
           return wrongMove()

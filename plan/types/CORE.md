@@ -250,7 +250,7 @@ Nanda accepted the Round 70 names and moves with the removals recorded below. Th
 | reopenReview | removed as a move | Changed guidance sends the task back to ReadyToReview. |
 | collectSubtasks | removed as a move | Completed subtasks give their parent the result for its next phase. |
 | rejectResult | removed as a move | A human rejection is the fact from which the engine raises the task. |
-| dropStage | rename to drop | The task drops a stage when the report shows that it has no work. |
+| omitStage | keep | The task omits a stage when the report shows that it has no work. |
 | integrate | removed as a move | The integration result gives the later parallel task its basis for returning to review. |
 | evaluateFix | removed as a move | The assessment stays with Evaluating until a proposal, split, or question is ready. |
 | draftFix | removed as a move | The first draft enters Reviewing in the same move that submits it. |
@@ -299,15 +299,17 @@ Nanda accepted the Round 70 names and moves with the removals recorded below. Th
 
 | Name | Where it appears | Meaning |
 | --- | --- | --- |
-| `TaskParent`, `parent`, `Root`, `Child`, `role`, `Sender` | Task | The parent is a task entry. A child’s sender serves the parent’s role. The owner sends a root. |
+| `role`, `Sender` | Task | The owner sends a root. A part’s sender serves the role of the task whose partition names that part. |
 | `StagePosition`, `StageRange`, `range`, `first`, `last` | Part | Inclusive positions in the ordered stages of the parent. |
 | `StageAttachment`, `attachments`, `at`, `direction`, `stage` | Task | Pins an accepted direction and identifies its step at a position on the spine. |
-| `StageDependency`, `dependency`, `Serial`, `Parallel`, `after` | Part | Serial follows prior parts. A planned parallel part names any prior parts it depends on. |
-| `Partition`, `partition`, `Part`, `parts`, `review` | Split | The ordered parts cover the active stages. The sender explains the cut, the fit of each child, and what fits in one cross-part review. |
-| `Split`, `split`, `New`, `Existing` | Task | The sender partitions a new or existing brief and each new part opens on its own line. |
+| `StageDependency`, `dependency`, `Serial`, `Parallel`, `dependsOn` | Part | Serial follows prior parts. A planned parallel part names any prior parts it depends on. |
+| `Partition`, `partition`, `Part`, `parts`, `reviewFit` | Split | The ordered parts cover the active stages. The sender explains the cut, the fit of each child, and what fits in one cross-part review. |
+| `Split`, `open`, `split` | Task | Open a new task with a partition or split an existing task. Each new part opens on its own line. |
+| `previous` | Split | The parent retains replaced task keys here so history remains part of the same tree. |
+| `Brief`, `Partition`, `Part` | Task.open input | Supply a brief or a brief with a partition, or derive an engine-opened part from its parent’s partition. |
 | `joinParts`, `redistribute` | Task | Join adjacent parts or shift boundaries at the same part count. |
 | `Brief`, `Work`, `origin`, `tooBig`, `back` | Task | Record whether the raise came from reading the brief or working on it. Send a corrected goal for the same slice. |
-| `dropStage`, `omitted` | Task | Record evidence that a stage has no work and leave it out of the active stages. |
+| `omitStage`, `omitted` | Task | Record evidence that a stage has no work and leave it out of the active stages. |
 
 ## 2. Core types
 

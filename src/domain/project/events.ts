@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { ApprovedFiles } from './activation.ts'
-import { Partition, StageAttachment, TaskParent } from './task-tree.ts'
+import { Partition, StageAttachment } from './task-tree.ts'
 import { Assessment } from './fix.ts'
 import { ProposalSubject, ProposalValue } from './proposal.ts'
 import { versionOf } from './version.ts'
@@ -28,21 +28,22 @@ export const TaskDraft = Schema.Struct({
   stages: TaskStages,
   facts: Schema.Array(Fact).check(Schema.makeFilter((facts) => new Set(facts.map(({ name }) => name)).size === facts.length)),
 })
-const openTask = Schema.Union([
-  Schema.TaggedStruct('Root', TaskDraft.fields),
-  TaskParent.members[1],
+export const TaskDraftWithPartition = Schema.Struct({
+  ...TaskDraft.fields, role: RoleKey, attachments: Schema.Array(StageAttachment), partition: Partition,
+})
+const opening = Schema.Union([
+  Schema.TaggedStruct('Brief', TaskDraft.fields),
+  Schema.TaggedStruct('Partition', TaskDraftWithPartition.fields),
 ])
-const wideTask = Schema.Struct({ ...TaskDraft.fields, role: RoleKey, attachments: Schema.Array(StageAttachment) })
-const splitInput = Schema.Union([
-  Schema.TaggedStruct('New', { draft: wideTask, partition: Partition }),
-  Schema.TaggedStruct('Existing', { partition: Partition }),
-])
+const openTask = Schema.Union([...opening.members, Schema.TaggedStruct('Part', {})])
 const beforeWorkProblem = Schema.Struct({ reason: Schema.Literal('TooBig'), why: Rationale })
 const correction = Schema.Struct({ goal: Goal, why: Rationale })
-const stageDropFields = { stage: StagePosition, evidence: Schema.NonEmptyArray(Evidence) }
-const dropStage = Schema.Union([
-  Schema.TaggedStruct('Working', { ...stageDropFields, attempt: AttemptNumber }),
-  Schema.TaggedStruct('Split', { ...stageDropFields, partition: Partition }),
+const omission = { stage: StagePosition, evidence: Schema.NonEmptyArray(Evidence) }
+const omitFromAttempt = Schema.Struct({ ...omission, attempt: AttemptNumber })
+const omitFromPartition = Schema.Struct({ ...omission, partition: Partition })
+const omitStage = Schema.Union([
+  Schema.TaggedStruct('Attempt', omitFromAttempt.fields),
+  Schema.TaggedStruct('Partition', omitFromPartition.fields),
 ])
 const empty = Schema.Record(Schema.String, Schema.Never)
 const staffing = Schema.Struct({ staffedIn: EventNumber })
@@ -91,19 +92,18 @@ export const projectLine = line({
 })
 export const taskLine = line({
   null: { from: Schema.Null, owes: 'Host', moves: {
-    open: { to: ['Sent'], input: openTask, submission: { move: 'open', input: TaskDraft } },
-    split: { to: ['Split'], input: splitInput.members[0], owes: 'Sender', submission: { move: 'split', input: splitInput } },
+    open: { to: ['Sent', 'Split'], input: openTask, submission: { move: 'open', input: opening } },
   } },
   Sent: { from: Schema.Literal('Sent'), owes: 'Assignee', moves: {
     next: { to: ['Working'], input: Schema.Struct({ ...staffing.fields, where: Attempt.fields.where }),
       submission: { move: 'next', input: empty } },
-    split: { to: ['Split'], input: splitInput.members[1], owes: 'Sender' },
+    split: { to: ['Split'], input: Partition, owes: 'Sender', submission: { move: 'split', input: Partition } },
     raise: { to: ['Raised'], input: beforeWorkProblem, submission: { move: 'tooBig', input: beforeWorkProblem } },
   } },
   Working: { from: Schema.Literal('Working'), owes: 'Assignee', moves: {
     next: { to: ['ReadyToReview'], input: WorkResult, submission: { move: 'next', input: WorkResult } },
     restart: { to: ['Sent'], input: session, owes: 'Engine' },
-    dropStage: { to: ['Working'], input: dropStage.members[0], submission: { move: 'dropStage', input: dropStage } },
+    omitStage: { to: ['Working'], input: omitFromAttempt, submission: { move: 'omitStage', input: omitStage } },
     raise: { to: ['Raised'], input: workProblem, submission: { move: 'raise', input: workProblem } },
   } },
   ReadyToReview: { from: Schema.Literal('ReadyToReview'), owes: 'Engine', moves: {
@@ -118,13 +118,13 @@ export const taskLine = line({
   } },
   Done: { from: Schema.Literal('Done'), owes: 'None', moves: {} },
   Split: { from: Schema.Literal('Split'), owes: 'Sender', moves: {
-    split: { to: ['Split'], input: splitInput.members[1] },
+    split: { to: ['Split'], input: Partition },
     joinParts: { to: ['Split'], input: Partition, submission: { move: 'joinParts', input: Partition } },
     redistribute: { to: ['Split'], input: Partition, submission: { move: 'redistribute', input: Partition } },
-    dropStage: { to: ['Split'], input: dropStage.members[1] },
+    omitStage: { to: ['Split'], input: omitFromPartition },
   } },
   Raised: { from: Schema.Literal('Raised'), owes: 'None', moves: {
-    split: { to: ['Split'], input: splitInput.members[1], owes: 'Sender' },
+    split: { to: ['Split'], input: Partition, owes: 'Sender' },
     back: { to: ['Sent'], input: correction, owes: 'Sender', submission: { move: 'back', input: correction } },
     assess: { to: ['Raised'], input: Assessment, owes: 'Pipeline', submission: { move: 'assess', input: Assessment } },
     tryAgain: { to: ['Sent'], input: empty, owes: 'Pipeline', submission: { move: 'tryAgain', input: empty } },
@@ -210,16 +210,15 @@ const projectRequests = [
 const taskProtocol = protocol({ line: Schema.Literal('Task'), key: TaskKey }, taskLine)
 export const TaskEvent = Schema.Union([
   taskProtocol.event('null', 'open'),
-  taskProtocol.event('null', 'split'),
   taskProtocol.event('Sent', 'split'),
   taskProtocol.event('Sent', 'raise'),
-  taskProtocol.event('Working', 'dropStage'),
+  taskProtocol.event('Working', 'omitStage'),
   taskProtocol.event('Raised', 'split'),
   taskProtocol.event('Raised', 'back'),
   taskProtocol.event('Split', 'split'),
   taskProtocol.event('Split', 'joinParts'),
   taskProtocol.event('Split', 'redistribute'),
-  taskProtocol.event('Split', 'dropStage'),
+  taskProtocol.event('Split', 'omitStage'),
   taskProtocol.event('Sent', 'next'),
   taskProtocol.event('Working', 'next'),
   taskProtocol.event('Working', 'restart'),
@@ -239,9 +238,9 @@ export const TaskEvent = Schema.Union([
 export type TaskEvent = Of<typeof TaskEvent>
 const taskRequests = [
   taskProtocol.request('null', taskLine.null.moves.open),
-  taskProtocol.request('null', taskLine.null.moves.split),
+  taskProtocol.request('Sent', taskLine.Sent.moves.split),
   taskProtocol.request('Sent', taskLine.Sent.moves.raise),
-  taskProtocol.request('Working', taskLine.Working.moves.dropStage),
+  taskProtocol.request('Working', taskLine.Working.moves.omitStage),
   taskProtocol.request('Raised', taskLine.Raised.moves.back),
   taskProtocol.request('Split', taskLine.Split.moves.joinParts),
   taskProtocol.request('Split', taskLine.Split.moves.redistribute),

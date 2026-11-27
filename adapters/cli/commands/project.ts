@@ -8,7 +8,7 @@ import { Authority as ProjectAuthority, submit, submitChecked, type Authenticate
 import { reportTaskReview } from '../../../core/actions/task-review.ts'
 import { decodeQuestionInput } from '../../../core/actions/question.ts'
 import {
-  Answer as ProjectAnswer, ProposalSubmission, ReadPosition, StaffSessionKey, Rationale, questionLine, TaskDraft, TaskKey, ReviewFacts, taskLine, refuse as projectRefuse,
+  Answer as ProjectAnswer, ProposalSubmission, ReadPosition, StaffSessionKey, Rationale, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, ReviewFacts, taskLine, refuse as projectRefuse,
   type Of, type Refusal as ProjectRefusal,
 } from '../../../core/schema/project.ts'
 import type { Committed, Journal } from '../../../core/services/project.ts'
@@ -53,7 +53,11 @@ const checkedTaskInput = <S extends Schema.ConstraintDecoder<unknown>>(schema: S
 export const projectSendCommand = (
   journal: Journal, read: Of<typeof ReadPosition>, yaml: string,
 ): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> => Effect.gen(function* () {
-  const { key, ...draft } = yield* checkedTaskInput(Schema.Struct({ key: TaskKey, ...TaskDraft.fields }), yield* loadTaskYaml(yaml))
+  const request = yield* checkedTaskInput(Schema.Union([
+    Schema.Struct({ key: TaskKey, ...TaskDraftWithPartition.fields }),
+    Schema.Struct({ key: TaskKey, ...TaskDraft.fields }),
+  ]), yield* loadTaskYaml(yaml))
+  const { key, ...draft } = request
   return yield* sendTask(journal, key, read, draft)
 })
 

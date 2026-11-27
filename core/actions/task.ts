@@ -1,13 +1,15 @@
 import { Effect } from 'effect'
-import { Rationale, refuse, liveSession, activeWork, boundHostSession, staffByKey, taskRole, taskLine, type CommandOutcome, type Of, type Refusal, type Project, type Task, type TaskKey, type TaskDraft, type ReadPosition } from '../schema/project.ts'
+import { Rationale, refuse, liveSession, activeWork, boundHostSession, staffByKey, taskRole, taskLine, type CommandOutcome, type Of, type Refusal, type Project, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
 import { Authority, recordObserved, submit } from './project.ts'
 import { readOpenProject } from './staff-session.ts'
 
 export const sendTask = (
-  journal: Journal, key: Of<typeof TaskKey>, read: Of<typeof ReadPosition>, input: Of<typeof TaskDraft>,
+  journal: Journal, key: Of<typeof TaskKey>, read: Of<typeof ReadPosition>, input: Of<typeof TaskDraft | typeof TaskDraftWithPartition>,
 ): Effect.Effect<Committed, Refusal, Authority> =>
-  submit(journal, { read, line: 'Task', key, move: 'open', input })
+  submit(journal, { read, line: 'Task', key, move: 'open',
+    input: 'partition' in input ? { ...input, _tag: 'Partition' } : { ...input, _tag: 'Brief' },
+  })
 
 export const reportWork = (
   journal: Journal, key: Of<typeof TaskKey>, read: Of<typeof ReadPosition>, input: Of<typeof taskLine.Sent.moves.next.submission.input | typeof taskLine.Working.moves.next.submission.input | typeof taskLine.Working.moves.raise.submission.input>,
