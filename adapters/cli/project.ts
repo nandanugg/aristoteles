@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Effect, Exit, Schema } from 'effect'
-import { Authority, CloseRaised, submit, type AuthenticatedActor } from '../../core/actions/project.ts'
+import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
 import {
@@ -162,7 +162,7 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
   const actor: Effect.Effect<AuthenticatedActor, Refusal> = token ? Effect.flatMap(decode(ProjectCredential, token), runs.authenticate)
     : ownerTerminal() ? Effect.flatMap(ownerName(), (name) => activationOwner(journal, name)) : Effect.fail(denied())
   const asActor = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
-    Effect.provideService(Authority, { actor }), Effect.provideService(CloseRaised, runs.closeRaised),
+    Effect.provideService(Authority, { actor }), Effect.provideService(CommitSubmission, runs.commitSubmission),
   )
   const requireOwner = Effect.flatMap(actor, (by) => by._tag === 'Human' ? Effect.void : Effect.fail(denied()))
   const project = yield* readProject(journal)

@@ -15,6 +15,7 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { Direction, ReadPosition, TaskKey, activeStages, parentOf, taskMembership, taskRules, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold, readPosition } from '../../../state/project.ts'
+import { questionsFor } from '../next-step.ts'
 import { taskChildren } from '../task-tree.ts'
 import { integer, readTrace } from './driver.ts'
 import { picked } from './itf.probe.ts'
@@ -208,6 +209,31 @@ test('join and redistribute preserve an unchanged child and reject a live replac
     const replaceBusy = yield* Effect.result(revise('split', plan(part('new-left', 1, 2), part('new-right', 3, 4))))
     expect(Result.getOrThrow(Result.flip(replaceBusy)).why).toContain('Keep active and completed parts')
     expect(yield* journal.eventsAfter(project.read)).toEqual([])
+  })))))
+
+test('an open question remains answerable when its part is replaced', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = yield* projectFor(journal)
+    const first = part('first', 1, 1)
+    const second = part('second', 2, 3)
+    const split = yield* firstSplit(journal, project, plan(first, second))
+    const subject = { line: 'Question', owner: { _tag: 'Task', key: first.task }, key: 'question:scope' } as const
+    const input = { to: { _tag: 'Human' }, text: 'Where does this scope belong?', expects: { _tag: 'ShortAnswer' } }
+    const asked = yield* staffInput(journal, { ...subject, read: split.state.read, move: 'open', input })
+    const revised = yield* ownerInput(journal, { ...rootLine, read: asked.state.read, move: 'split',
+      input: plan(part('revised-first', 1, 1), second),
+    })
+    const { state } = revised
+    expect(questionsFor(state, state.owner)).toMatchObject([{ owner: subject.owner, question: { key: subject.key } }])
+    expect(yield* Effect.result(staffInput(journal, {
+      ...subject, key: 'question:another', read: state.read, move: 'open', input,
+    }))).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    const answered = yield* ownerInput(journal, {
+      ...subject, read: state.read, move: 'answer', input: { answer: { _tag: 'ShortAnswer', text: 'Use the revised first part.' } },
+    })
+    expect(questionsFor(answered.state, state.owner)).toEqual([])
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin)))).toEqual(answered.state)
   })))))
 
 

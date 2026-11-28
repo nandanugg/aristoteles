@@ -1,5 +1,5 @@
 import { Result, Schema } from 'effect'
-import { matchSender, validatePartition } from './task-tree.ts'
+import { checkSender, validatePartition } from './task-tree.ts'
 import { applyRaisedMove } from './raised.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
@@ -27,7 +27,8 @@ export const applyTaskMove = (project: Project, task: Task, event: Exclude<TaskE
       : wrongMove()
   if (before._tag !== event.from) return wrongMove()
   if (event.move === 'split' || event.from === 'Split') {
-    if (!matchSender(project, task, actor)) return wrongActor()
+    const sender = checkSender(project, task, actor, read)
+    if (Result.isFailure(sender)) return Result.fail(sender.failure)
     if (before._tag === 'Raised' && before.reason !== 'TooBig' && before.reason !== 'WrongTask') return wrongMove()
     const omitted = event.move === 'omitStage' ? [...task.omitted, event.input.stage] : task.omitted
     const partition = event.move === 'omitStage' ? event.input.partition : event.input
@@ -48,7 +49,8 @@ export const applyTaskMove = (project: Project, task: Task, event: Exclude<TaskE
   switch (event.from) {
     case 'Raised': {
       if (event.move === 'back') {
-        if (!matchSender(project, task, actor)) return wrongActor()
+        const sender = checkSender(project, task, actor, read)
+        if (Result.isFailure(sender)) return Result.fail(sender.failure)
         if (before._tag !== 'Raised' || (before.reason !== 'TooBig' && before.reason !== 'WrongTask')) return wrongMove()
         return entered({ _tag: 'Sent', feedback: { _tag: 'None' } }, { goal: event.input.goal })
       }

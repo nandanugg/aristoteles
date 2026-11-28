@@ -1,4 +1,4 @@
-import { matchSender } from './task-tree.ts'
+import { checkSender } from './task-tree.ts'
 import { Result } from 'effect'
 import {
   Rationale, RetryCount, assessmentEligibility, takeAsIsEligibility, liveSession, pendingFix, pipelineStaff, refuse, staffedIn, taskRole,
@@ -20,7 +20,8 @@ export const applyRaisedMove = (
   const pending = pendingFix(project, task.key)
   if (pending && pending.changedIn > read)
     return Result.fail(refuse('Stale', Rationale.make('Read the current fix proposal before acting on the task.')))
-  if (move === 'drop') return matchSender(project, task, actor) ? enter({ _tag: 'Dropped', why: event.input.why }) : wrongActor()
+  if (move === 'drop') return Result.flatMap(checkSender(project, task, actor, read), () =>
+    enter({ _tag: 'Dropped', why: event.input.why }))
   if (move === 'takeAsIs') {
     if (actor._tag !== 'Human') return wrongActor()
     if (retained._tag !== 'Retained' || takeAsIsEligibility(raised) !== 'Allowed') return wrong()

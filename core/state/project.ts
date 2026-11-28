@@ -194,7 +194,10 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
     case 'Task': {
       const task = project.tasks.get(owner.key)
       if (!task) return wrongMove()
-      if (event.from === null && task.changedIn > read) return stale()
+      if (event.from === null) {
+        if (taskMembership(project, task) !== 'Current') return wrongMove()
+        if (task.changedIn > read) return stale()
+      }
       return Result.map(move(task.questions), (questions) => ({
         ...project, tasks: new Map(project.tasks).set(owner.key, { ...task, questions }),
       }))

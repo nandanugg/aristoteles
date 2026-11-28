@@ -34,8 +34,7 @@ export const questionsFor = (project: Project, authority: LiveSession | Of<typeo
     ...due({ _tag: 'Project' }, project.questions.values()),
     ...[...project.proposals.values()].flatMap((proposal) => due({ _tag: 'Proposal', key: proposal.key },
       [...proposal.questions.values()].filter((question) => currentQuestion(proposal, question)))),
-    ...[...project.tasks.values()].filter((task) => taskMembership(project, task) === 'Current')
-      .flatMap((task) => due({ _tag: 'Task', key: task.key }, task.questions.values())),
+    ...[...project.tasks.values()].flatMap((task) => due({ _tag: 'Task', key: task.key }, task.questions.values())),
   ].sort((a, b) => a.question.changedIn - b.question.changedIn)
 }
 

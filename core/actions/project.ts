@@ -19,10 +19,10 @@ export class Authority extends Context.Service<Authority, {
   readonly actor: Effect.Effect<AuthenticatedActor, Refusal>
 }>()('project/Authority') {}
 
-export const CloseRaised = Context.Reference<(
-  request: Extract<Submission, { line: 'Task'; move: 'takeAsIs' | 'drop' }>,
+export const CommitSubmission = Context.Reference<(
+  request: Submission,
   actor: StoredActor, commit: Effect.Effect<Committed, Refusal>,
-) => Effect.Effect<Committed, Refusal>>('project/CloseRaised', { defaultValue: () => (_request, _actor, commit) => commit })
+) => Effect.Effect<Committed, Refusal>>('project/CommitSubmission', { defaultValue: () => (_request, _actor, commit) => commit })
 
 type Moves = {
   [Event in StoredEvent as `${Event['line']}:${Event['from']}:${Event['move']}`]:
@@ -252,9 +252,7 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
     const actor: StoredActor = authenticated._tag === 'Human' ? authenticated.actor
       : { _tag: 'Session', key: authenticated.session.key }
     const commit = commitProjectMove(journal, actor, request.read, (project) => moveFor(project, request, authenticated, limit))
-    if (request.line === 'Task' && (request.move === 'takeAsIs' || request.move === 'drop'))
-      return yield* (yield* CloseRaised)(request, actor, commit)
-    return yield* commit
+    return yield* (yield* CommitSubmission)(request, actor, commit)
   })
 
 // The provider and other engine ports record the input of a specific line move.

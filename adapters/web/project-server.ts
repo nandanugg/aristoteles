@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { Effect, Exit, Schema } from 'effect'
-import { Authority, CloseRaised } from '../../core/actions/project.ts'
+import { Authority, CommitSubmission } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runTaskCommands } from '../../core/effects/project-commands.ts'
 import { ReadPosition, Refusal, Rationale, TaskKey, refuse } from '../../core/schema/project.ts'
@@ -99,7 +99,7 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
               reviews.pipe(provideEnv), launch.pipe(provideEnv),
               (taskKey) => Effect.scoped(Effect.flatMap(openProjectJournal(key, 'Write'), (current) => runTaskCommands(current, taskKey, commands)))
                 .pipe(provideEnv)).pipe(provide,
-              Effect.provideService(CloseRaised, projectRuns(dir, db, journal).closeRaised))
+              Effect.provideService(CommitSubmission, projectRuns(dir, db, journal).commitSubmission))
           default: return new Response(null, { status: 404 })
         }
       }).pipe(Effect.catch((error) => Effect.succeed(failure(error))))

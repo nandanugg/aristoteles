@@ -1,15 +1,16 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { Effect, Schema } from 'effect'
-import { recordObserved, type AuthenticatedActor, type CloseRaised } from '../../core/actions/project.ts'
+import { Effect, Result, Schema } from 'effect'
+import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '../../core/actions/project.ts'
 import { acknowledgeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import {
   EventNumber, HostCredential, LaunchNonce, LaunchVerifier, boundHostSession, PaneAddress, ProjectCredential, ProposalKey, Rationale, StaffSessionKey, TaskKey,
-  activeWork, actorFor, pendingFix, sameActor, senderOf, taskMembership, takeAsIsEligibility, refuse, type Of, type Project, type Refusal, type Staff,
+  activeWork, pendingFix, taskMembership, takeAsIsEligibility, refuse, type Of, type Project, type Refusal, type Staff,
 } from '../../core/schema/project.ts'
 import { dbPath, digest, projectLock, removeProjectSession } from '../../core/services/project.ts'
 import type { Journal } from '../../core/services/project.ts'
+import { checkSender } from '../../core/state/task-tree.ts'
 import { liveProjectBootstrap } from './activation.ts'
 import { hostSessionCredentials } from './host-session.ts'
 import { bootstrapPane, observeBootstrap, spawnProjectRun, stopBootstrap } from './bootstrap.ts'
@@ -142,16 +143,17 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
   return {
     sessions: staffSessionOperations(dir, journal, sessions, launchNextReview(dir, journal, reviews)),
     review: launchNextReview(dir, journal, reviews),
-    closeRaised: ((request, actor, commit) => Effect.scoped(Effect.gen(function* () {
+    commitSubmission: ((request, actor, commit) => Effect.scoped(Effect.gen(function* () {
+      // Keep authority-changing submissions out of the review-stop preflight and append.
       yield* projectLock(dir)
+      if (request.line !== 'Task' || (request.move !== 'drop' && request.move !== 'takeAsIs')) return yield* commit
       const project = yield* readOpenProject(journal)
       const task = project.tasks.get(request.key)
       const phase = task?.phase
-      const sender = task && senderOf(project, task)
-      const acting = actorFor(project, actor)
       if (activeWork(project) && task && taskMembership(project, task) === 'Current' && phase?._tag === 'Raised' &&
           task.changedIn <= request.read && request.read <= project.read &&
-          (request.move === 'drop' ? sender && acting && sameActor(sender, acting) : takeAsIsEligibility(phase) === 'Allowed')) {
+          (request.move === 'drop' ? Result.isSuccess(checkSender(project, task, actor, request.read))
+            : takeAsIsEligibility(phase) === 'Allowed')) {
         const proposal = pendingFix(project, task.key)
         const review = proposal?.phase
         if (proposal && proposal.changedIn <= request.read && review?._tag === 'Reviewing' && review.assignment._tag === 'Assigned') {
@@ -166,7 +168,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
         }
       }
       return yield* commit
-    }))) satisfies typeof CloseRaised.Service,
+    }))) satisfies typeof CommitSubmission.Service,
     acknowledge: (key: Of<typeof StaffSessionKey>, nonce: Of<typeof LaunchNonce>) => Effect.scoped(Effect.gen(function* () {
       yield* projectLock(dir)
       const project = yield* readOpenProject(journal)

@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import {
-  DirectionVersion, Part, Rationale, Stage, StagePosition, actorFor, partStages, refuse, roleOf, sameActor,
+  DirectionVersion, Part, Rationale, Stage, StagePosition, actorFor, liveSession, parentOf, partStages, refuse, roleOf, sameActor,
   senderOf, stagePositions, taskDepth, type Of, type Partition, type Project,
   type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent,
 } from '../schema/project.ts'
@@ -29,10 +29,22 @@ export const directionSlice = (direction: Of<typeof DirectionVersion>, stages: T
   return first && [first, ...rest] as const
 }
 
-export const matchSender = (project: Project, task: Task, actor: StoredActor) => {
+export const checkSender = (
+  project: Project, task: Task, actor: StoredActor, read: Of<typeof ReadPosition>,
+): Result.Result<void, Refusal> => {
   const acting = actorFor(project, actor)
   const sender = senderOf(project, task)
-  return acting && sender && sameActor(sender, acting)
+  if (!acting || !sender || !sameActor(sender, acting))
+    return Result.fail(refuse('WrongActor', Rationale.make('Use the current sender for this task.')))
+  const parent = parentOf(project, task.key)
+  const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined
+  if (actor._tag === 'Session' && !session)
+    return Result.fail(refuse('RetiredSession', Rationale.make('Use the current live sender session.')))
+  // The staffing plan takes effect on Project.apply immediately after its acceptance.
+  const staffingUnread = project.staffing._tag === 'StaffingAccepted' && project.staffing.version.acceptedIn >= read
+  if ((session && session.changedIn > read) || (parent && (parent.changedIn > read || staffingUnread)))
+    return Result.fail(refuse('Stale', Rationale.make('Read the current task partition, staffing, and session before acting.')))
+  return Result.succeed(undefined)
 }
 
 export const childDraft = (parent: Task, part: Part) => {
