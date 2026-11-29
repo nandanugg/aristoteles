@@ -91,7 +91,7 @@ for (const kind of kinds) test('task report race append seam — ' + kind, () =>
         const phase = task.phase
         if (phase._tag === 'Done' || phase._tag === 'Raised' || phase._tag === 'Dropped' || phase._tag === 'Split') throw new Error('Unexpected terminal phase')
         const attempt = phase._tag === 'Working' ? phase.attempt
-          : phase._tag === 'Sent' ? undefined : phase.result.attempt
+          : phase._tag === 'Sent' || phase.result._tag !== 'Attempt' ? undefined : phase.result.attempt
         const writes = committed.flatMap((event) => {
           return event.from === 'Working' && event.move === 'next' ? event.input.files.map((file) => Number(file.image._tag === 'Present' ? file.image.contents : file.image.previousContents)) : []
         })
@@ -229,7 +229,7 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
     const entered = yield* recordTaskCommands(journal, reviewLine.key, result.state.read, [outcome])
     const reviewed = yield* startChild(journal, entered.state, reviewLine.key, session, 'Review')
     const proposalLine = { line: 'Proposal', key: ProposalKey.make('proposal:retained-review') } as const
-    const draft = yield* cliProposal(journal, reviewed.state, { ...proposalLine, move: 'open', input: { previous: { _tag: 'None' }, value: direction } })
+    const draft = yield* cliProposal(journal, reviewed.state, { ...proposalLine, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction } })
     const submitted = yield* cliProposal(journal, draft.state, { ...proposalLine, move: 'submit', input: { value: direction } })
     const proposal = submitted.state.proposals.get(proposalLine.key)!
     const pending = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
@@ -303,8 +303,10 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
           lifetime: 0, retries: task.retryCount, artifact: null, pointedOut: count(phase.feedback),
         }
         if (phase?._tag !== 'Working' && phase?._tag !== 'ReadyToReview') throw new Error('Unexpected production work phase')
-        const attempt = phase._tag === 'Working' ? phase.attempt : phase.result.attempt
-        const image = phase._tag === 'ReadyToReview' ? phase.result.files[0]?.image : null
+        const attempt = phase._tag === 'Working' ? phase.attempt
+          : phase.result._tag === 'Attempt' ? phase.result.attempt : undefined
+        if (!attempt) throw new Error('Expected a direct attempt')
+        const image = phase._tag === 'ReadyToReview' && phase.result._tag === 'Attempt' ? phase.result.files[0]?.image : null
         return {
           phase: phase._tag, attempt: attempt.number, lifetime: attempt.actor.key === replacement ? 2 : 1,
           retries: task.retryCount, pointedOut: count(attempt.feedback), artifact: image?._tag === 'Present' ? Number(image.contents) : null,
@@ -317,7 +319,7 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
         const task = project.tasks.get(reviewLine.key)?.phase
         const pending = project.proposals.get(proposalLine.key)?.phase
         const question = project.questions.get(questionKey)?.state
-        if (task?._tag !== 'Reviewing' || pending?._tag !== 'Reviewing' ||
+        if (task?._tag !== 'Reviewing' || task.result._tag !== 'Attempt' || pending?._tag !== 'Reviewing' ||
             question?._tag !== 'Answered' || !('text' in question.answer)) throw new Error('A companion record was lost')
         const image = task.result.files[0]?.image
         return {

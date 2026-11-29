@@ -25,7 +25,7 @@ roles:
       value:
         summary: Send scoped work
         introduction: Read the project and establish the scope.
-        duties: [Send a task drawn from one accepted stage slice.]
+        duties: [Send a task with one role drawn from an accepted direction.]
 ```
 
 Use the same role shape with `_tag: Pipeline` or `_tag: Work` for the other roles. The initial staff has `_tag: Staff`, `key`, `name`, its list of assigned `roles` as role keys such as `role:host`, `subagents`, `model`, `launch`, `why`, and `subscription`. The staff’s `subscription` is a `{ key: subscription:example }` reference. The opening file’s subscription record has a key, provider, account, plan, usage window, a session limit or Unlimited, and an estimate or NoEstimate. The owner launches the staff session with `work session launch <staff-key>`. The launched staff follows the pane prompt to run `work session ack <session-key>` before using its credential.
@@ -44,7 +44,12 @@ A staffing value uses `_tag: Staffing`, the single subscriptions list, and all s
 
 ## Directions and evidence
 
-A direction has a name, summary, text, source, ordered stages, and standards. Use `{ _tag: Local }` for a local source. For company directions record the repository, merged commit and folder in a Company source. Each stage carries its name, role key, work, and location (Project, File, or Passage). A standard has a scope of Everywhere or Where. Where names AllStages or NamedStages and the matching context facts. Fact names are `System`, `Field`, `Language`, `Repository`, `Audience`, and `Output`.
+A direction has a name, summary, text, source, ordered stages, and standards. Use `{ _tag: Local }` for a local source. For company directions record the repository, merged commit and folder in a Company source. Each stage carries its name, role key, work, and location (Project, File, or Passage).
+
+Put the purpose of the whole result in the Direction’s text, a check across parts in a Standard’s text, and one independently failing condition for a direct executor in a Rule.
+Use the Direction or Standard text as the review prompt at its tier. Direct work at every tier follows its applicable Rules. Record which Rules hold or break alongside the Direction or Standard outcome where that tier applies.
+
+A Standard’s scope is Everywhere or Where. Where names a role, or `None` for every role, and the matching context facts it applies to. Fact names are `System`, `Field`, `Language`, `Repository`, `Audience`, and `Output`.
 
 Use `{ _tag: Command, text: ... }` for a deterministic test, or `{ _tag: Prompt, question: ..., source: <Quote> }` for a judgment check. The `holds` and `breaks` example lists each require a Quote or MadeUp excerpt. Put baseline failures in `knownBreaks` with their source locations. Include `knownBreaks: []` when there are none.
 
@@ -66,12 +71,12 @@ knownBreaks: []
 
 ## Handoff from an existing app harness
 
-Map instruction documents to directions, broad responsibilities to roles, and each independent validator condition to a rule. Read the validator’s tests and invocation before choosing the rule scope. Include the local command, arguments and expected output for the exact condition. The task runs those commands in ReadyToReview. In the assessment report, name each duplicate check or conflicting retry loop the app harness must hand off, with the file and invocation the owner needs to change. Retain separately owned publishing and other integrations and identify where they run.
+Use instruction documents as evidence for guidance. Map broad responsibilities to roles and each independent validator condition to a rule. Read the validator’s tests and invocation before choosing the rule scope. Include the local command, arguments and expected output for the exact condition. The task runs those commands in ReadyToReview. In the assessment report, name each duplicate check or conflicting retry loop the app harness must hand off, with the file and invocation the owner needs to change. Retain separately owned publishing and other integrations and identify where they run.
 
 Finish with the topics covered and omitted, the proposed roles and staffing reasons, the proposed direction scopes and evidence, and the app-harness changes the owner must make. Use `work onboard status` for the current project and read basis. The page shows the drafts after fresh review and the exact versions after owner acceptance.
 
-When using an accepted direction to split work, use its ordered stages as the
-spine. Attach any additional accepted direction steps at the spine stage they
-govern. The sender uses the assignee’s staff and model to judge what fits in one
-part and states what fits in the parent’s cross-part review. See the work skill
-for the partition input.
+When using an accepted direction to split work, use its ordered stages as
+guidance for the whole result. The sender splits the work by meaning and
+deliverable, gives each part its own role, goal and place in the order, and
+states what fits in the parent’s cross-part review. See the work skill for the
+partition input.

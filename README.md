@@ -36,7 +36,7 @@ sessions on that same journal.
 2. Approve the instruction-file inventory on the page. The host acknowledges the
    launch from its assigned tmux pane, collects its private credential, and waits
    for the owner to choose **Start work**.
-3. Send a leaf task over a contiguous stage slice of an accepted direction.
+3. Send a leaf task with one role and a pinned accepted direction.
    Staff use `work wait` and `work brief` to read the current task, then report
    their result. The engine records command outcomes. A fresh reviewer supplies
    the assigned prompt outcomes and evidence. The task reaches Done, returns with

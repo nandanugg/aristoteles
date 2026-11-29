@@ -5,7 +5,7 @@ import { Effect, Result, Schema } from 'effect'
 import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '../../core/actions/project.ts'
 import { acknowledgeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import {
-  EventNumber, HostCredential, LaunchNonce, LaunchVerifier, boundHostSession, PaneAddress, ProjectCredential, ProposalKey, Rationale, StaffSessionKey, TaskKey,
+  EventNumber, HostCredential, LaunchNonce, LaunchVerifier, boundHostSession, PaneAddress, ProjectCredential, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
   activeWork, pendingFix, taskMembership, takeAsIsEligibility, refuse, type Of, type Project, type Refusal, type Staff,
 } from '../../core/schema/project.ts'
 import { dbPath, digest, projectLock, removeProjectSession } from '../../core/services/project.ts'
@@ -107,8 +107,18 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
       let read = project.read
       for (const proposal of project.proposals.values()) {
         const { phase } = proposal
-        if (proposal.subject._tag !== 'Fix' || phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') continue
+        if ((proposal.subject._tag !== 'Fix' && proposal.subject._tag !== 'Contract') ||
+            phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') continue
         const { queuedIn } = phase.assignment
+        const taskKey = proposal.subject._tag === 'Fix' ? proposal.subject.task : proposal.subject.parent
+        const task = project.tasks.get(taskKey)
+        if (task && (task.phase._tag === 'Dropped' || task.phase._tag === 'Done')) {
+          const removed = yield* recordObserved(journal, { _tag: 'Human' }, ReadPosition.make(Number(task.changedIn)), {
+            line: 'Proposal', from: 'Reviewing', key: proposal.key, move: 'remove', input: proposal.subject,
+          })
+          read = removed.state.read
+          continue
+        }
         if (yield* perform(() => reviewIsRunning(proposal.key, queuedIn))) continue
         const released = yield* recordObserved(journal, { _tag: 'Human' }, read, {
           line: 'Proposal', from: 'Reviewing', key: proposal.key, move: 'release', input: { _tag: 'ReviewStopped', queuedIn },

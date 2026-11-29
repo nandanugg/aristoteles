@@ -27,7 +27,7 @@ export const acceptDirection = (journal: Journal, project: Project, value: Direc
   if (active?._tag !== 'Live') throw new Error('Missing direction review session')
   const proposalKey = ProposalKey.make('proposal:direction-' + project.read)
   const line = { line: 'Proposal', key: proposalKey } as const
-  const drafted = yield* cliProposal(journal, current, { line: 'Proposal', key: proposalKey, move: 'open', input: { value, previous: previous ? { _tag: 'Version', version: previous } : { _tag: 'None' } } })
+  const drafted = yield* cliProposal(journal, current, { line: 'Proposal', key: proposalKey, move: 'open', input: { subject: { _tag: 'Onboarding' }, value, previous: previous ? { _tag: 'Version', version: previous } : { _tag: 'None' } } })
   const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })
   const proposal = submitted.state.proposals.get(proposalKey)
   if (!proposal) throw new Error('Missing direction to approve')
@@ -59,10 +59,9 @@ export const activateTasks = (journal: Journal, project: Project, value?: Direct
 export const draftFor = (project: Project, key = taskKey, role = host, reviewer = pipeline) => {
   const accepted = [...project.proposals.values()].findLast(({ phase }) => phase._tag === 'Accepted' && phase.version.value._tag === 'Direction')
   if (accepted?.phase._tag !== 'Accepted' || accepted.phase.version.value._tag !== 'Direction') throw new Error('Missing task direction')
-  const { value } = accepted.phase.version
   return Schema.decodeUnknownSync(Schema.Struct({ key: TaskKey, ...TaskDraft.fields }))({
-    key, name: 'First work', goal: 'Supply a result', reviewer: reviewer.key,
-    direction: accepted.phase.version, stages: value.stages.filter((stage) => stage.role === role.key), facts: [],
+    key, name: 'First work', goal: 'Supply a result', role: role.key, reviewer: reviewer.key,
+    direction: accepted.phase.version, facts: [],
   })
 }
 
@@ -97,6 +96,10 @@ export const promptDirection = Schema.decodeUnknownSync(Direction)({
 })
 export const artifactQuote = { _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7' } as const
 
+export const directionOutcome = (value: Direction) => ({
+  _tag: 'Holds', criterion: { _tag: 'Direction', name: value.name, text: value.text }, evidence: artifactQuote,
+} as const)
+
 export const reviewAs = (project: Project, line = taskLine, live = session) => {
   const phase = project.tasks.get(line.key)?.phase
   if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing task review assignment')
@@ -106,5 +109,6 @@ export const reviewAs = (project: Project, line = taskLine, live = session) => {
 export const reportReview = (
   journal: Journal, project: Project, holds: 'Holds' | 'Breaks', line = taskLine, actor = reviewAs(project, line),
 ) => submit(journal, { read: project.read, ...line, move: 'review', input: { facts: {
-  outcomes: [{ _tag: holds, rule: promptDirection.standards[0]!.rules[0]!, evidence: artifactQuote }], findings: [],
+  outcomes: [directionOutcome(project.tasks.get(line.key)!.direction.value),
+    { _tag: holds, rule: promptDirection.standards[0]!.rules[0]!, evidence: artifactQuote }], findings: [],
 } } }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))

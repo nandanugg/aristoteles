@@ -8,7 +8,7 @@ import { Authority as ProjectAuthority, submit, submitChecked, type Authenticate
 import { reportTaskReview } from '../../../core/actions/task-review.ts'
 import { decodeQuestionInput } from '../../../core/actions/question.ts'
 import {
-  Answer as ProjectAnswer, ProposalSubmission, ReadPosition, StaffSessionKey, Rationale, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, ReviewFacts, taskLine, refuse as projectRefuse,
+  Answer as ProjectAnswer, ProposalSubmission, ReadPosition, StaffSessionKey, Rationale, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, taskLine, refuse as projectRefuse,
   type Of, type Refusal as ProjectRefusal,
 } from '../../../core/schema/project.ts'
 import type { Committed, Journal } from '../../../core/services/project.ts'
@@ -80,7 +80,7 @@ export const projectReviewCommand = (
   journal: Journal, target: string, read: Of<typeof ReadPosition>, yaml: string,
 ): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> => Effect.gen(function* () {
   const key = yield* checkedTaskInput(TaskKey, target)
-  const facts = yield* checkedTaskInput(ReviewFacts, yield* loadTaskYaml(yaml))
+  const facts = yield* checkedTaskInput(TaskReviewFacts, yield* loadTaskYaml(yaml))
   return yield* reportTaskReview(journal, key, read, facts)
 })
 

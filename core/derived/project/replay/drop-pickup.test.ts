@@ -1,0 +1,112 @@
+import { expect, test } from 'bun:test'
+import { join } from 'node:path'
+import { Effect, Result, Schema } from 'effect'
+import { projectReportCommand, waitOnProject } from '../../../../adapters/cli/commands/project.ts'
+import { projectTaskWords } from '../../../../adapters/words/project.ts'
+import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
+import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
+import { open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
+import { resultInput, send, taskKey, taskLine, toWorking } from '../../../../src/store/task.probe.ts'
+import { Authority } from '../../../actions/project.ts'
+import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
+import { Projection, ReadPosition, TaskKey, taskDropRequest, type Project } from '../../../schema/project.ts'
+import type { Journal } from '../../../services/project.ts'
+import { fold } from '../../../state/project.ts'
+import { readTrace } from './driver.ts'
+
+const drop = (journal: Journal, state: Project) => ownerInput(journal, {
+  ...taskLine, read: state.read, move: 'drop', input: { why: 'The intended work has changed.' },
+})
+const confirm = (journal: Journal, state: Project, attempt = 1) =>
+  staffInput(journal, { ...taskLine, read: state.read, move: 'stopped', input: { _tag: 'Work', attempt } })
+const report = (journal: Journal, state: Project) =>
+  projectReportCommand(journal, taskKey, state.read, Bun.YAML.stringify(resultInput(state.read).input)).pipe(
+    Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Staff', session } as const) }),
+  )
+
+for (const kind of ['success', 'fault', 'mutant'] as const) test('picked-up drop witness — ' + kind, () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const check = 'dropPickup'
+    const trace = readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
+    const final = trace.states.at(-1)!.state
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal)).state
+    const before = yield* projectSnapshot(journal)
+    const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => before.json()), () => {}))
+    const requested = (yield* drop(journal, working)).state
+    expect(requested.tasks.get(taskKey)?.phase._tag).toBe('Working')
+    const step = yield* waitOnProject(journal, Effect.succeed(session.key), working.read)
+    expect(step.step).toMatchObject({ _tag: 'Available', for: 'Stop' })
+    expect(projectTaskWords(step.project, step.project.tasks.get(taskKey)!)).toContain('Stop this assignment')
+    expect(yield* Effect.result(report(journal, working))).toMatchObject({
+      _tag: 'Failure', failure: { why: expect.stringContaining('requested a drop') },
+    })
+    expect(yield* Effect.result(drop(journal, requested))).toMatchObject({ _tag: 'Failure' })
+    expect(yield* Effect.result(confirm(journal, requested, 2))).toMatchObject({ _tag: 'Failure' })
+    expect(yield* journal.eventsAfter(requested.read)).toEqual([])
+    const paused = (yield* observeSession(journal, requested, session.key, 'Paused')).state
+    expect(taskDropRequest(paused.tasks.get(taskKey)!)).toMatchObject({ _tag: 'Requested' })
+    expect(yield* Effect.result(confirm(journal, paused))).toMatchObject({ _tag: 'Failure' })
+    expect(yield* journal.eventsAfter(paused.read)).toEqual([])
+    const resumed = (yield* observeSession(journal, paused, session.key, 'Live')).state
+    const stopped = yield* confirm(journal, resumed)
+    expect(stopped.following.map(({ move }) => move)).toEqual(['close'])
+    expect(stopped.state.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
+    expect(Result.isFailure(fold([stopped.event], resumed))).toBe(true)
+    expect(Result.isFailure(fold(stopped.following, resumed))).toBe(true)
+    if (kind === 'mutant') expect(final.task).toBe('Dropped')
+    if (kind === 'fault') expect(final.task).toBe('Requested')
+    expect(yield* Effect.result(confirm(journal, stopped.state))).toMatchObject({ _tag: 'Failure' })
+    expect(yield* journal.eventsAfter(stopped.state.read)).toEqual([])
+    const stream = yield* projectEvents(journal, working.read)
+    expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => stream.json())))).toEqual(stopped.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(stopped.state)
+  })))),
+)
+
+test('sender and work report each win their respective drop races', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const first = (yield* toWorking(journal)).state
+    const cancelled = (yield* drop(journal, first)).state
+    const settled = (yield* confirm(journal, cancelled)).state
+    const later = TaskKey.make('task:before-pickup')
+    const sent = (yield* send(journal, settled.read, later)).state
+    const dropped = yield* ownerInput(journal, { line: 'Task', key: later,
+      read: sent.read, move: 'drop', input: { why: 'No executor picked it up.' },
+    })
+    expect(dropped.following).toEqual([])
+    expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: later, read: sent.read, move: 'next', input: {} })))
+      .toMatchObject({ _tag: 'Failure' })
+    const other = TaskKey.make('task:report-first')
+    const sentOther = (yield* send(journal, dropped.state.read, other)).state
+    const working = (yield* staffInput(journal, { line: 'Task', key: other, read: sentOther.read, move: 'next', input: {} })).state
+    const written = (yield* staffInput(journal, { ...resultInput(working.read), key: other })).state
+    expect(written.tasks.get(other)?.phase._tag).toBe('ReadyToReview')
+    expect(yield* Effect.result(ownerInput(journal, { line: 'Task', key: other,
+      read: written.read, move: 'drop', input: { why: 'The work report arrived first.' },
+    }))).toMatchObject({ _tag: 'Failure' })
+  })))),
+)
+
+test('confirmed session end closes a pending drop and restarts other work in the same append', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const first = (yield* toWorking(journal)).state
+    const other = TaskKey.make('task:continue')
+    const sent = (yield* send(journal, first.read, other)).state
+    const working = (yield* staffInput(journal, { line: 'Task', key: other, read: sent.read, move: 'next', input: {} })).state
+    const pending = (yield* drop(journal, working)).state
+    const paused = (yield* observeSession(journal, pending, session.key, 'Paused')).state
+    const ended = yield* observeSession(journal, paused, session.key, 'Ended')
+    expect(ended.following).toMatchObject([{ key: taskKey, move: 'close' }, { key: other, move: 'restart' }])
+    expect(ended.state.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
+    expect(ended.state.tasks.get(other)?.phase._tag).toBe('Sent')
+    expect(Result.isFailure(fold([ended.event, ended.following[0]!], paused))).toBe(true)
+    expect(Result.getOrThrow(fold([ended.event, ...ended.following], paused))).toEqual(ended.state)
+    const page = Result.getOrThrow(openPageProject(Schema.encodeSync(Projection)(paused), () => {}))
+    const payload = yield* projectEvents(journal, paused.read)
+    expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => payload.json())))).toEqual(ended.state)
+    expect(yield* readOpenProject(journal)).toEqual(ended.state)
+  })))),
+)

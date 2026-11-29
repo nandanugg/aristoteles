@@ -131,7 +131,8 @@ for (const kind of kinds) test('task review slots — ' + kind, () => withJourna
             expect(auth?.queuedIn).toEqual(reviewAs(state, lines[key - 1]!, live).queuedIn)
             startedTasks.push(key)
           } else {
-            expect(result.failure.code).toBe('NoCapacity')
+            // A busy staff is NoCapacity; a hosted review that is not next in the shared queue is WrongMove.
+            expect(['NoCapacity', 'WrongMove']).toContain(result.failure.code)
             expect(yield* journal.eventsAfter(before.read)).toEqual([])
             stoppedMutant = kind === 'mutant' && JSON.stringify(step.state.started) !== JSON.stringify(previous.started)
           }

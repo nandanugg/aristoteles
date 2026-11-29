@@ -27,14 +27,20 @@ export function ProposalCard({ proposal, project, read, submit }: {
     setBusy(false)
   }
   return html`<article class="review-stage" id=${proposal.key}>
-    <h3>${value._tag === 'Staffing' ? 'Staffing' : value._tag === 'Direction' ? value.name : roleOf(project, value.role)?.name ?? value.role}</h3>
-    ${value._tag === 'Staffing' ? html`<${StaffingView} plan=${value} project=${project} />` :
+    <h3>${value._tag === 'Staffing' ? 'Staffing' : value._tag === 'Direction' ? value.name
+      : value._tag === 'Contract' ? 'Contract' : roleOf(project, value.role)?.name ?? value.role}</h3>
+    ${value._tag === 'Contract'
+      ? html`<p>${proposal.subject._tag === 'Contract' ? 'Promises for ' + proposal.subject.parent : 'Promises between dependent parts'}</p>
+        <ul aria-label="Contract promises">${value.promises.map((promise) => html`<li>${promise}</li>`)}</ul>
+        ${value.basis._tag === 'Present' ? html`<p aria-label="Contract dependency basis">Dependency basis · ${JSON.stringify(value.basis)}</p>` : null}`
+      : value._tag === 'Staffing' ? html`<${StaffingView} plan=${value} project=${project} />` :
       value._tag === 'Direction' ? html`<p>${value.summary}</p><p>${value.text}</p>
         ${value.source._tag === 'Company' ? html`<p>${value.source.repository} · ${value.source.commit}</p>` : null}
         <ol>${value.stages.map((stage, index) => html`<li key=${index}>${stage.name} · ${roleOf(project, stage.role)?.name ?? stage.role} · ${stage.work}</li>`)}</ol>
         ${value.standards.map((standard, index) => html`<section key=${index}><h4>${standard.name}</h4><p>${standard.text}</p>
-          ${standard.scope._tag === 'Where' ? html`<ul>${standard.scope.facts.map((fact) =>
-            html`<li>${fact.name} · ${fact.value}</li>`)}</ul>` : null}
+          ${standard.scope._tag === 'Where' ? html`<ul>
+            ${standard.scope.role === 'None' ? null : html`<li>Role · ${roleOf(project, standard.scope.role)?.name ?? standard.scope.role}</li>`}
+            ${standard.scope.facts.map((fact) => html`<li>${fact.name} · ${fact.value}</li>`)}</ul>` : null}
           <ul>${standard.rules.map((rule, index) => html`<li key=${index}>
             <strong>${rule.name}</strong><p>${rule.text}</p>
             ${rule.examples.holds.map((example) => html`<blockquote>${example.text}<footer>Holds</footer></blockquote>`)}

@@ -59,11 +59,12 @@ Use the name a person or agent can understand on its own. Read a state label wit
 | Task.caught | removed | The result holds the outcomes produced by its verification commands. |
 | Act | keep | An act is something a person or agent did that can be recorded. |
 | Task | keep | A task is a piece of work with a goal and an assigned role. |
-| Task part | keep | A task part covers an ordered portion of its parent’s stages. |
+| Task part | keep | A task part is one meaning-based piece of its parent’s work, with its own role and dependencies. |
 | Work tree | keep | The tree shows how a top task is divided into parents and parts. |
 | Attempt | keep | An attempt is the run that keeps its context when the task returns for another try. |
 | Brief | keep | A brief tells an agent what to do and which guidance applies. |
 | Result | keep | A result contains the work done and its verification outcomes. |
+| CollectedResults | keep | A parent result pins the exact Done results of its direct parts for review. |
 | Verification | keep | A rule gives a command to run or a reference to consult. |
 | Outcome | keep | An outcome says whether one applicable rule holds or breaks and cites the evidence. |
 | Evidence | keep | Evidence shows where an outcome or finding was observed. |
@@ -119,7 +120,7 @@ Use the name a person or agent can understand on its own. Read a state label wit
 | Where, scope conditions | rename to Scope | A standard’s scope says where it applies. |
 | Spot, file place | rename to FileExcerpt | The location and quoted lines show the exact place cited as evidence. |
 | Workspace | keep | The workspace contains the files the task uses. |
-| Worktree | keep | Parallel parts work in separate worktrees so each can make its own changes. |
+| Worktree | removed | Worktrees, Git merges and integration are the application’s domain; Aristoteles supports communication and contracts only. |
 | Section as a place in a document | keep | A section is a named part of a document. |
 | File path | keep | It locates a file within the project. |
 | Line number | keep | It locates a line in the cited file. |
@@ -174,11 +175,11 @@ Use the name a person or agent can understand on its own. Read a state label wit
 | Review | keep | The reviewer reports rule outcomes with their evidence and any findings about uncovered problems. |
 | Review contract | keep | It gives the reviewing role the result, applicable rules, and whole touched files, and asks for outcomes and findings. |
 | Recheck | keep | A recheck verifies an existing result again when its previous evidence needs to be revisited. |
-| Split | keep | Splitting divides a task into ordered parts that cover its stages. |
-| Merge | keep | A merge combines adjacent parts when their stages fit one attempt. |
-| Redistribute | keep | Redistribution shifts stages among adjacent parts while preserving their order and coverage. |
-| Integration | keep | The later parallel part incorporates earlier merged work and goes through review again. |
-| Admission | keep | Admission says whether a role can start work with the available capacity. |
+| Split | keep | Splitting divides a task’s work into parts by meaning and deliverable. |
+| Merge | keep | A merge combines adjacent parts into fewer parts. |
+| Redistribute | keep | Redistribution changes the parts while keeping their count. |
+| Integration | removed | Git merges and integration are the application’s domain; the task line ends at the reviewed result. |
+| Admission | keep | Admission says whether a part can start under its declared dependencies and accepted contract. |
 | Onboarding | keep | Onboarding prepares the project’s directions, roles, and staffing for review. |
 | Activation | keep | Activation puts the accepted project configuration into use. |
 
@@ -250,8 +251,8 @@ Nanda accepted the Round 70 names and moves with the removals recorded below. Th
 | reopenReview | removed as a move | Changed guidance sends the task back to ReadyToReview. |
 | collectSubtasks | removed as a move | Completed subtasks give their parent the result for its next phase. |
 | rejectResult | removed as a move | A human rejection is the fact from which the engine raises the task. |
-| omitStage | keep | The task omits a stage when the report shows that it has no work. |
-| integrate | removed as a move | The integration result gives the later parallel task its basis for returning to review. |
+| omitStage | removed | A direction step with no work is a Direction fix or ordinary work with its usual evidence. |
+| integrate | removed as a move | Git merges and integration belong to the application, outside the task line. |
 | evaluateFix | removed as a move | The assessment stays with Evaluating until a proposal, split, or question is ready. |
 | draftFix | removed as a move | The first draft enters Reviewing in the same move that submits it. |
 | submit | U9 | A first fix submission has a Fix subject. A revised draft uses the same move. |
@@ -300,16 +301,13 @@ Nanda accepted the Round 70 names and moves with the removals recorded below. Th
 | Name | Where it appears | Meaning |
 | --- | --- | --- |
 | `role`, `Sender` | Task | The owner sends a root. A part’s sender serves the role of the task whose partition names that part. |
-| `StagePosition`, `StageRange`, `range`, `first`, `last` | Part | Inclusive positions in the ordered stages of the parent. |
-| `StageAttachment`, `attachments`, `at`, `direction`, `stage` | Task | Pins an accepted direction and identifies its step at a position on the spine. |
 | `StageDependency`, `dependency`, `Serial`, `Parallel`, `dependsOn` | Part | Serial follows prior parts. A planned parallel part names any prior parts it depends on. |
-| `Partition`, `partition`, `Part`, `parts`, `reviewFit` | Split | The ordered parts cover the active stages. The sender explains the cut, the fit of each child, and what fits in one cross-part review. |
+| `Partition`, `partition`, `Part`, `parts`, `reviewFit` | Split | The parts split the work by meaning and deliverable. The sender explains the cut, the fit of each child, and what fits in one cross-part review. |
 | `Split`, `open`, `split` | Task | Open a new task with a partition or split an existing task. Each new part opens on its own line. |
 | `previous` | Split | The parent retains replaced task keys here so history remains part of the same tree. |
 | `Brief`, `Partition`, `Part` | Task.open input | Supply a brief or a brief with a partition, or derive an engine-opened part from its parent’s partition. |
-| `joinParts`, `redistribute` | Task | Join adjacent parts or shift boundaries at the same part count. |
-| `Brief`, `Work`, `origin`, `tooBig`, `back` | Task | Record whether the raise came from reading the brief or working on it. Send a corrected goal for the same slice. |
-| `omitStage`, `omitted` | Task | Record evidence that a stage has no work and leave it out of the active stages. |
+| `joinParts`, `redistribute` | Task | Join adjacent parts into fewer parts or change the parts at the same count. |
+| `Brief`, `Work`, `origin`, `tooBig`, `back` | Task | Record whether the raise came from reading the brief or working on it. Send a corrected goal for the same part. |
 
 ### Ruled names for the current journal
 
@@ -326,35 +324,39 @@ versions carry the same checked staffing map shapes by value.
 | State | `Open`, `Paused`, `Raised`, `ReadyToReview`, `Removed`, `Reviewing`, `RollingBack`, `Sent`, `Split`, `Starting` |
 | State | `WaitingForOwner`, `Working` |
 | Move | `accept`, `answer`, `apply`, `applyFix`, `assess`, `assign`, `back`, `cancel`, `drop`, `end` |
-| Move | `joinParts`, `next`, `omitStage`, `open`, `raise`, `redistribute`, `release`, `remove`, `restart`, `review` |
+| Move | `joinParts`, `next`, `open`, `raise`, `redistribute`, `release`, `remove`, `restart`, `review` |
 | Move | `sendBack`, `split`, `start`, `submit`, `takeAsIs`, `tooBig`, `tryAgain` |
-| Tag | `Accepted`, `Activating`, `Active`, `AllStages`, `Answered`, `Anyone`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
-| Tag | `Attempted`, `Audience`, `Available`, `Breaks`, `Brief`, `Command`, `CommandOutput`, `Company`, `ContractWrong`, `Deleted` |
+| Move | `close`, `stopped` |
+| Tag | `Accepted`, `Activating`, `Active`, `Answered`, `Anyone`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
+| Tag | `Attempted`, `Audience`, `Available`, `Breaks`, `Brief`, `BrokenPromise`, `CollectedResults`, `Command`, `CommandOutput`, `Company`, `Contract`, `ContractWrong`, `Deleted` |
 | Tag | `Direction`, `Done`, `Drafting`, `Dropped`, `Ended`, `Engine`, `Estimated`, `Everywhere`, `Field`, `File` |
 | Tag | `Fix`, `Guidance`, `Holds`, `Host`, `Human`, `InvalidEvidence`, `InvalidInput`, `Language`, `Limited`, `Live` |
-| Tag | `Local`, `MadeUp`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Misses`, `MovingTarget`, `NamedStages`, `NoCapacity` |
+| Tag | `Leaf`, `Local`, `MadeUp`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Misses`, `MovingTarget`, `NoCapacity` |
 | Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotStarted`, `Onboarding`, `OneChoice`, `Open`, `Output`, `Owner` |
-| Tag | `Parallel`, `Part`, `Partition`, `Passage`, `Paused`, `Pipeline`, `Present`, `Project`, `ProjectEnded`, `Prompt` |
+| Tag | `Parallel`, `Parent`, `Part`, `Partition`, `Passage`, `Paused`, `Pipeline`, `Present`, `Project`, `ProjectEnded`, `Prompt` |
 | Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `RejectedByHuman`, `Removed` |
-| Tag | `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `RollingBack` |
+| Tag | `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `RollingBack` |
 | Tag | `Rule`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `ShortAnswer`, `Split`, `Staff`, `Staffing` |
 | Tag | `StaffingAccepted`, `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Subagent`, `System`, `Task`, `TooBig` |
 | Tag | `Tries`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
 | Tag | `Work`, `Working`, `WrongActor`, `WrongMove`, `WrongTask` |
+| Tag | `Interference`, `Requested`, `Stopped` |
 | Field | `_tag`, `accepted`, `acceptedIn`, `account`, `actor`, `address`, `answer`, `approvedIn`, `assessment`, `assignment` |
-| Field | `at`, `attachments`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `by`, `cells`, `changed` |
-| Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `dependency`, `dependsOn`, `direction`, `duties` |
+| Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `by`, `cells`, `changed` |
+| Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `contract`, `dependency`, `dependsOn`, `direction`, `duties` |
 | Field | `endedIn`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `facts`, `feedback`, `file`, `files` |
 | Field | `findings`, `first`, `fix`, `folder`, `from`, `goal`, `hash`, `holds`, `image`, `input` |
 | Field | `introduction`, `key`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `limit`, `line`, `lines`, `max` |
-| Field | `missed`, `model`, `move`, `name`, `number`, `observed`, `omitted`, `openedIn`, `options`, `origin` |
-| Field | `outcomes`, `owner`, `pane`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous` |
-| Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `range`, `read` |
+| Field | `missed`, `model`, `move`, `name`, `number`, `observed`, `openedIn`, `options`, `origin` |
+| Field | `outcomes`, `owner`, `pane`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `promises` |
+| Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `read` |
 | Field | `reason`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
 | Field | `role`, `roles`, `rows`, `rule`, `rules`, `scope`, `session`, `sessions`, `share`, `source` |
-| Field | `staff`, `staffedIn`, `staffing`, `stage`, `stages`, `standards`, `startedIn`, `state`, `stderr`, `stdout` |
+| Field | `staff`, `staffedIn`, `staffing`, `stages`, `standards`, `startedIn`, `state`, `stderr`, `stdout` |
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `task`, `tasks`, `text`, `to`, `usageWindow` |
 | Field | `value`, `verification`, `version`, `where`, `why`, `work` |
+| Field | `completions`, `criterion`, `doneIn`, `drop`, `results`, `reviewQueue` |
+| Field | `removed`, `unaffected` |
 
 ## 2. Core types
 
@@ -439,11 +441,9 @@ const AccountName = Words.pipe(Schema.brand('AccountName'))
 const PlanName = Words.pipe(Schema.brand('PlanName'))
 const LaunchText = Words.pipe(Schema.brand('LaunchText'))
 const PaneAddress = Words.pipe(Schema.brand('PaneAddress'))
-const WorkspaceName = Words.pipe(Schema.brand('WorkspaceName'))
 const ContextValue = Words.pipe(Schema.brand('ContextValue'))
 const ContractText = Words.pipe(Schema.brand('ContractText'))
 const ResultSummary = Words.pipe(Schema.brand('ResultSummary'))
-const IntegrationBase = Words.pipe(Schema.brand('IntegrationBase'))
 
 const FilePath = Schema.String.check(Schema.makeFilter((value) =>
   !/[\0\r\n\\]/u.test(value) && !/^[A-Za-z]:/u.test(value) &&
@@ -475,8 +475,8 @@ type RetryCount = Of<typeof RetryCount>
 const RefusalCode = Schema.Literals([
   'WrongMove', 'WrongActor', 'Stale', 'InvalidInput', 'NoCapacity', 'RetiredSession',
   'InvalidEvidence', 'IncompleteReview', 'RetryLimit', 'NoResult',
-  'SplitCoverage', 'SplitOrder', 'SplitDepth', 'AttemptTooLarge', 'ReviewTooLarge',
-  'ContractRequired', 'SeparateWorktreesRequired', 'DependentParts', 'StaffingMinimum',
+  'SplitDepth', 'AttemptTooLarge', 'ReviewTooLarge',
+  'ContractRequired', 'DependentParts', 'StaffingMinimum',
   'Unavailable', 'ProjectEnded',
 ])
 const Refusal = Schema.TaggedStruct('Refusal', { code: RefusalCode, why: Rationale })
@@ -546,9 +546,9 @@ type StaffSession = Of<typeof StaffSession>
 
 ### 2.2 Project records and the task line
 
-**Direction and stage.** A direction owns an ordered, nonempty list of stages. Each stage gives a role, work, and a place. A `StageView` adds the guidance that governs it. Computing that view against the task’s pinned directions and scope lets a standard point to a stage by value. Stage attachments identify the additional direction stage that governs a spine stage. The project publishes the whole direction version when the owner accepts. Standards and rules inherit that version from their enclosing direction. Principle questions are fixed records supplied by the harness when the project opens. Direction drafts carry their own standards and rules. A task keeps the direction and responsibility versions it was sent under.
+**Direction and stage.** A direction owns an ordered, nonempty list of stages as guidance for the whole result. Each stage gives a name, a role, work, and a place. The project publishes the whole direction version when the owner accepts. Standards and rules inherit that version from their enclosing direction, and a Standard selects its work by role and context facts. Principle questions are fixed records supplied by the harness when the project opens. Direction drafts carry their own standards and rules. A task pins the direction and responsibility versions it was sent under and names its own role; it stores no stage slice or attachment.
 
-**Ownership and references.** The project contains the records. A task holds its ordered stage slice. The current and replaced parts named by a split task establish parentage. A `Split` phase tracks work awaiting the children. A parent’s assembled result carries the whole files and their evidence. A contract is keyed by its task and holds the task and the exact subtasks it binds. Tasks reach contracts through the project. A contract carries promises between dependent subtasks. A replacement proposes the Contract under the existing identity and preserves the original binding to the task and subtasks. Prepared views build from the current parent first, then the children, then contracts and question subjects. Published versions and material already supplied to a review keep the values that were actually read.
+**Ownership and references.** The project contains the records. The current and replaced parts named by a split task establish parentage. A `Split` phase tracks work awaiting the children. A parent’s assembled result carries the whole files and their evidence. A contract is keyed by its task and holds the task and the exact subtasks it binds. Tasks reach contracts through the project. A contract carries promises between dependent subtasks. A replacement proposes the Contract under the existing identity and preserves the original binding to the task and subtasks. Prepared views build from the current parent first, then the children, then contracts and question subjects. Published versions and material already supplied to a review keep the values that were actually read.
 
 **Task and proposal.** An attempt survives a return from review, retaining its context and the outcomes already pointed out. The command run belongs to `ReadyToReview`. Each task and proposal names its reviewing role once. That role receives a contract carrying the whole touched files, changed lines, known breaks, and applicable guidance at the exact versions. The Reviewing phase holds that input until the outcomes and findings arrive. It carries either `{ waiting: true }` or `{ by: Staff }`. The role stays responsible when host staff supply the review. A direction’s owner alone accepts its proposal. An acceptance publishes the next version. Company direction input pins the repository commit selected through its own review process.
 
@@ -589,10 +589,7 @@ const Fact = Schema.Struct({
 const Scope = Schema.Union([
   Schema.TaggedStruct('Everywhere', {}),
   Schema.TaggedStruct('Where', {
-    stages: Schema.Union([
-      Schema.TaggedStruct('AllStages', {}),
-      Schema.TaggedStruct('NamedStages', { stages: Schema.NonEmptyArray(Stage) }),
-    ]),
+    role: Schema.Union([Schema.Literal('None'), RoleKey]),
     facts: Schema.Array(Fact),
   }),
 ])
@@ -765,25 +762,14 @@ type Question = Readonly<{
   state: QuestionState
   lastChange: EventNumber
 }>
-// Stage attachments point from the spine stage to a stage in an additional pinned direction.
-type StageAttachment = Readonly<{
-  main: Stage
-  other: Stage
-  direction: Version<Direction>
-}>
+// A direction's stages guide the whole result. A task pins the direction and its role.
 type TaskContext = Readonly<{
   direction: Version<Direction>
-  attachments: readonly StageAttachment[]
   responsibility: Version<Responsibility>
   facts: readonly Of<typeof Fact>[]
 }>
-type StageView = Readonly<{
-  stage: Stage
-  guidance: readonly ReviewSubject[]
-}>
 type Brief = Readonly<{
   goal: Of<typeof Goal>
-  stages: NonEmpty<StageView>
   context: TaskContext
 }>
 type Attempt = Readonly<{
@@ -852,12 +838,9 @@ type Task = Readonly<{
   name: Of<typeof Name>
   goal: Of<typeof Goal>
   parent: Task | null
-  stages: NonEmpty<Stage>
   role: Role
   reviewer: Role
   context: TaskContext
-  dependencies: readonly StageDependency[]
-  worktree: Of<typeof WorkspaceName>
   attempts: AttemptHistory
   phase: TaskPhase
   lastChange: EventNumber
@@ -1077,25 +1060,15 @@ Record inputs that external effects establish, including command outcomes, file 
 
 ```typescript
 const PartInput = Schema.Struct({
-  id: TaskId, name: Name, goal: Goal, stages: Schema.NonEmptyArray(StageId), role: RoleId,
-  reviewer: RoleId, worktree: WorkspaceName,
+  task: TaskKey, name: Name, goal: Goal, role: RoleKey,
+  dependency: Schema.Union([
+    Schema.TaggedStruct('Serial', { dependsOn: Schema.Array(TaskKey) }),
+    Schema.TaggedStruct('Parallel', { dependsOn: Schema.Array(TaskKey) }),
+  ]),
+  why: Rationale,
 })
-const SplitContractInput = Schema.Union([
-  Schema.TaggedStruct('Independent', {}),
-  Schema.TaggedStruct('SerialDependencies', {}),
-  Schema.TaggedStruct('ParallelDependencies', {
-    id: ContractId,
-    promises: Promises,
-  }),
-])
-const AtLeastTwoOf = <S extends Schema.Top>(member: S) =>
-  Schema.TupleWithRest(Schema.Tuple([member, member]), [member])
 const SplitInput = Schema.Struct({
-  parts: AtLeastTwoOf(PartInput),
-  dependencies: Schema.Array(Schema.Struct({
-    before: StageId, after: StageId, scheduling: Schema.Literals(['Serial', 'Parallel']),
-  })),
-  contract: SplitContractInput,
+  why: Rationale, reviewFit: Rationale, parts: Schema.NonEmptyArray(PartInput),
 })
 const FeedbackInput = Schema.Struct({
   breaks: Schema.Array(Outcome), findings: Schema.Array(Finding),
@@ -1142,9 +1115,7 @@ const WorkResult = Schema.TaggedStruct('Result', {
   attempt: AttemptNumber, summary: ResultSummary, files: Schema.Array(WholeFile),
 })
 const TooBig = Schema.TaggedStruct('TooBig', { attempt: AttemptNumber, evidence: Evidence })
-const EmptyStage = Schema.TaggedStruct('EmptyStage', { stage: StageId, evidence: Evidence })
-const Integrated = Schema.TaggedStruct('Integrated', { on: IntegrationBase, files: Schema.Array(WholeFile) })
-const WorkReport = Schema.Union([Began, WorkResult, TooBig, EmptyStage, Integrated])
+const WorkReport = Schema.Union([Began, WorkResult, TooBig])
 type WorkReport = Of<typeof WorkReport>
 const CommandOutcomes = Schema.TaggedStruct('CommandOutcomes', { outcomes: Schema.Array(Outcome) })
 const Reviewing = Schema.TaggedStruct('Reviewing', { by: Staff })
@@ -1158,13 +1129,13 @@ type Payloads<L extends AnyLine> = {
 
 const taskInput = {
   next: Schema.TaggedStruct('next', { fact: Schema.Union([Began, WorkResult, CommandOutcomes, Reviewing, Reviewed, SubtasksDone]) }),
-  back: Schema.TaggedStruct('back', { fact: Schema.Union([Reviewed, GuidanceChanged, Integrated]) }),
+  back: Schema.TaggedStruct('back', { fact: Schema.Union([Reviewed, GuidanceChanged]) }),
   raise: Schema.TaggedStruct('raise', { fact: Schema.Union([TooBig, Reviewed, HumanRejection]) }),
   restart: Schema.TaggedStruct('restart', { session: SessionId }),
   split: Schema.TaggedStruct('split', { plan: SplitInput }),
   merge: Schema.TaggedStruct('merge', { plan: SplitInput }),
   redistribute: Schema.TaggedStruct('redistribute', { plan: SplitInput }),
-  drop: Schema.TaggedStruct('drop', { fact: EmptyStage }),
+  drop: Schema.TaggedStruct('drop', { why: Rationale }),
 } satisfies Payloads<typeof taskLine>
 const proposalInput = {
   submit: Schema.TaggedStruct('submit', { value: ProposalValue }),
@@ -1219,7 +1190,6 @@ const sessionInput = {
 } satisfies Payloads<typeof sessionLine>
 const TaskDraftInput = Schema.Struct({
   task: PartInput, direction: DirectionId, facts: Schema.Array(Fact),
-  attachments: Schema.Array(Schema.Struct({ main: StageId, other: StageId, direction: DirectionId })),
 })
 const DraftInput = Schema.Struct({ id: ProposalId, value: ProposalValue, reviewer: RoleId })
 const QuestionDraftInput = Schema.Struct({
@@ -1316,7 +1286,9 @@ Combine the already recorded command outcomes with the reviewer’s submitted ou
 
 Recheck reopens Done at ReadyToReview with the changed guidance that now applies. Keep the artifact and unaffected outcomes. The changed guidance gets a fresh retry basis, with the attempt’s context retained and its list of already pointed-out outcomes cleared. A first break on that basis returns the work to its role. A parent’s review uses the next guidance level across its parts. On an actionable parent break, route its cited places to the responsible subtasks and put the parent back in Split while they work.
 
-**Split and rebalance.** The ordered stage slice is the spine. The parts cover it exactly once and in order, at least one stage each. The depth cap is four. Measure each proposed node’s own brief and the parent’s cross-part review against configured capacity. The parent’s own brief is its coordination and review work. A too-large leaf brief goes straight to a mechanical stage split before work. Observed oversized work raises to the pipeline for a split by meaning. A stage with no work is dropped on evidence and the same coverage check runs on the remaining spine. Independent stages may run in parallel from the start in distinct worktrees. Dependent stages may start in parallel once the partition passes and the assigned role has recorded the contract. A stage belongs to one part. The contract holds only the promises the dependent parts make to one another. Its broken promises surface in the parent review. Merge and redistribute use the same guard. The later parallel result integrates the first merged result and re-enters review with the integration evidence.
+The checked implementation names the phase payload `ReviewBasis`. Its `Recheck` case holds the immutable Done `result`, the accepted `direction`, the `changed` and `removed` criteria, and the `unaffected` prior outcomes. Only an accepted Direction proposal starts this path. Every current Done task whose pinned version reaches the accepted proposal’s basis compares its own tier as a multiset with full schema equivalence, so an ordinal move is not a change and equal duplicates keep their multiplicity. An empty diff leaves the task Done. An affected task gets an engine `Done.back` whose input is `{ _tag: 'Recheck' }`; the state derives and validates the basis. Ordinary returns carry `{ _tag: 'None' }`. `ReadyToReview.next` keeps the basis, reuses an unchanged command capture at its old receipt and records one outcome for each current command rule. The fresh review submits only changed prompt criteria; `reviewTask` merges the carried unaffected prompt outcomes and requires exact coverage of the current tier. A newer applicable acceptance while a recheck is ReadyToReview or Reviewing replaces the basis with an explicit `back` move tagged `Recheck` after disposition: a waiting review child must be released, and a delayed report on the old basis is refused as stale. A Done parent of a reopened direct part returns to Split and collects the new Done results again. Earlier completions, including an Owner acceptance, stay in `completions`.
+
+**Split and rebalance.** A partition splits the parent’s work by meaning and deliverable; no part stores a stage range. The depth cap is four. Measure each proposed node’s own brief and the parent’s cross-part review against configured capacity. The parent’s own brief is its coordination and review work. Observed oversized work raises to the pipeline for a split by meaning. Independent parts may run in parallel from the start. Dependent parts may start in parallel once the partition passes and the assigned role has recorded the contract. The sender judges the cut; the assignee may raise TooBig or WrongTask. The contract holds only the promises the dependent parts make to one another. Its broken promises surface in the parent review. `joinParts` merges adjacent parts into fewer parts, and `redistribute` changes the parts at the same count.
 
 ```typescript
 type SlotLimit = Subscription['sessions']
@@ -1340,17 +1312,16 @@ type LineTarget = Tagged<{
   Session: { session: StaffSession }
   Question: { question: Question }
 }>
-type StageDependency = Readonly<{
-  before: Stage; after: Stage; scheduling: 'Serial' | 'Parallel'
+type StageDependency = Tagged<{
+  Serial: { dependsOn: readonly Of<typeof TaskKey>[] }
+  Parallel: { dependsOn: readonly Of<typeof TaskKey>[] }
 }>
 type PartDraft = Readonly<{
-  name: Of<typeof Name>; goal: Of<typeof Goal>; stages: NonEmpty<Stage>; role: Role
-  worktree: Of<typeof WorkspaceName>
+  task: Of<typeof TaskKey>; name: Of<typeof Name>; goal: Of<typeof Goal>
+  role: Of<typeof RoleKey>; dependency: StageDependency; why: Of<typeof Rationale>
 }>
 type SplitDraft = Readonly<{
-  parts: AtLeastTwo<PartDraft>
-  dependencies: readonly StageDependency[]
-  contract: Tagged<{ None: Empty; Written: { by: Role; promises: Promises } }>
+  why: Of<typeof Rationale>; reviewFit: Of<typeof Rationale>; parts: NonEmpty<PartDraft>
 }>
 type Fit = Tagged<{ Fits: Empty; TooLarge: Empty }>
 type ReviewMove = Tagged<{
@@ -1525,37 +1496,15 @@ const validateSplit: Transition<SplitSource, ValidSplit, Limits> = ({ parent, dr
     if (depthOf(parent) === 4 || depthOf(parent) === 'TooDeep') {
       return yield* Effect.fail(refuse('SplitDepth', Rationale.make('A task tree has at most four levels.')))
     }
-    const parts = draft.parts.flatMap((part) => part.stages.map((stage) => stage.id))
-    const required = parent.stages.map((stage) => stage.id)
-    if (parts.length !== required.length || new Set(parts).size !== parts.length ||
-        required.some((id) => !parts.includes(id))) {
-      return yield* Effect.fail(refuse('SplitCoverage', Rationale.make('Cover each parent stage exactly once.')))
+    const keys = draft.parts.map(({ task }) => task)
+    if (new Set(keys).size !== keys.length) {
+      return yield* Effect.fail(refuse('InvalidParts', Rationale.make('Give each part a distinct task key.')))
     }
-    if (parts.some((stage, i) => stage !== required[i])) {
-      return yield* Effect.fail(refuse('SplitOrder', Rationale.make('Keep the parent’s stage order.')))
-    }
-    const partFor = (stage: Stage) => draft.parts.find(
-      (part) => part.stages.some((here) => here.id === stage.id),
-    )
-    for (const { before, after, scheduling } of draft.dependencies) {
-      const left = required.indexOf(before.id)
-      const right = required.indexOf(after.id)
-      const a = partFor(before)
-      const b = partFor(after)
-      if (left < 0 || right < 0 || left >= right) {
-        return yield* Effect.fail(refuse('DependentParts', Rationale.make('A dependency must follow stage order.')))
-      }
-      if (a !== b && scheduling === 'Parallel' &&
-          (draft.contract._tag !== 'Written' || draft.contract.by.id !== parent.role.id)) {
-        return yield* Effect.fail(refuse('ContractRequired', Rationale.make('Have the assigned role record the promises before parallel work.')))
-      }
-    }
-    for (const [i, part] of draft.parts.entries()) {
-      for (const other of draft.parts.slice(i + 1)) {
-        const serial = draft.dependencies.some(({ before, after, scheduling }) =>
-          scheduling === 'Serial' && partFor(before) === part && partFor(after) === other)
-        if (!serial && part.worktree === other.worktree) {
-          return yield* Effect.fail(refuse('SeparateWorktreesRequired', Rationale.make('Give each parallel sibling its own worktree.')))
+    for (const [index, part] of draft.parts.entries()) {
+      for (const dependency of part.dependency.dependsOn) {
+        const before = keys.indexOf(dependency)
+        if (before < 0 || before >= index) {
+          return yield* Effect.fail(refuse('DependentParts', Rationale.make('A dependency must name an earlier part.')))
         }
       }
     }
@@ -1583,7 +1532,7 @@ The transition signatures below name the resources a move can read. The engine a
 | --- | --- | --- | --- |
 | Submission intake | ProjectState, Authority, Clock, Files, Limits | Validate reports and owner choices before deriving or applying a move | Same submission codec and refusal meanings |
 | Task next | Files, Commands, Sessions, Limits | Capture results, command outcomes, and fresh views | Serve authenticated observations to the reactive projection |
-| Task back, raise, drop | Files, Limits | Validate integration, review facts, and evidence | Serve the files and limits used by the engine |
+| Task back, raise, drop | Files, Limits | Validate review facts and evidence | Serve the files and limits used by the engine |
 | Task split, merge, redistribute | Limits | Measure the proposed parts and cross-part review | Effective limits served by the engine |
 | Proposal and Fix | Files, Sessions, Limits where the move uses them | Capture review material, open fresh children, and check retry or acceptance limits | Authenticated file, session, and limit inputs |
 | Question answer | Common journal services | Validate the recipient and answer form | Submit the same answer shape |
@@ -1610,8 +1559,6 @@ class Clock extends Context.Service<Clock, {
 }>()('Core/Clock') {}
 class Files extends Context.Service<Files, {
   readonly readTouched: (task: Task) => Effect.Effect<readonly WholeFile[], Refusal>
-  readonly integrate: (task: Task, base: Of<typeof IntegrationBase>) =>
-    Effect.Effect<readonly WholeFile[], Refusal>
 }>()('Core/Files') {}
 class Commands extends Context.Service<Commands, {
   readonly run: (task: Task, command: Of<typeof Command>) => Effect.Effect<Of<typeof CommandOutput>, Refusal>
@@ -1709,7 +1656,7 @@ const fold = (moves: FoldMoves, events: readonly StoredEvent[], before: Projecti
 
 `nextStep` reads the same owed edges from the line definitions. Its result is a derived selection for wait and the page. It tells staff which subject needs a report and tells the human when the active phase needs a choice. A question tells its recipient to answer. Background engine moves follow from their guards. When a submission arrives, check the current phase, authority, read basis, and the active review assignment before deriving or applying a move. Staff see a review report step when they are recorded in Reviewing as `by`.
 
-The stage and scope joins below provide the material for a leaf review. A parent reviews the next level across its subtasks. For uneven branches this draft uses subtree height to select the parent’s level. When a parent sees a break, each cite has to resolve to the subtask responsible for those lines. Refuse an ambiguous cite before moving any task. Starting a subtask checks its serial dependencies and each concurrently active sibling’s schedule. The staffing guard uses canonical roles and subscription records from the project and the proposal. The host and pipeline staff get at least one subagent each, including when both roles share that staff.
+The role and scope joins below provide the material for a leaf review. A parent reviews the next level across its subtasks. For uneven branches this draft uses subtree height to select the parent’s level. When a parent sees a break, each cite has to resolve to the subtask responsible for those lines. Refuse an ambiguous cite before moving any task. Starting a subtask checks its declared dependencies and, for a dependent parallel part, the accepted contract. The staffing guard uses canonical roles and subscription records from the project and the proposal. The host and pipeline staff get at least one subagent each, including when both roles share that staff.
 
 ```typescript
 type Due = Readonly<{ for: 'Report' | 'Choose' | 'Answer'; subject: LineTarget; since: EventNumber }>
@@ -1718,21 +1665,28 @@ const serves = (project: Project, actor: Actor, role: Role) =>
   actor._tag === 'Staff' && staffFor(project, role)?.id === actor.id
 const hostStaff = (project: Project) => staffFor(project, project.host)
 
-const hasStage = (task: Task, stage: Stage) => task.stages.some((here) => here.id === stage.id)
 const dependenciesReady = (project: Project, task: Task) => {
   if (task.parent === null) return true
   const parent = project.tasks.get(task.parent.id)
   if (parent === undefined) return false
-  const siblings = subtaskList(project, parent)
-  const active = siblings.filter(({ id, phase }) => id !== task.id &&
-    (phase._tag === 'Working' || phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing'))
-  const separate = active.every((sibling) => sibling.worktree !== task.worktree)
-  return separate && parent.dependencies.every(({ before, after, scheduling }) =>
-    !hasStage(task, after) || hasStage(task, before) ||
-    (scheduling === 'Parallel'
-      ? project.contracts.has(parent.id)
-      : siblings.some((sibling) => hasStage(sibling, before) && sibling.phase._tag === 'Done')),
-  )
+  const part = parent.work._tag === 'Parent'
+    ? parent.work.partition.parts.find(({ task: key }) => key === task.id) : undefined
+  if (!part) return false
+  const ordered = parent.work._tag === 'Parent' ? parent.work.partition.parts : []
+  const index = ordered.findIndex(({ task: key }) => key === task.id)
+  if (index < 0) return false
+  if (part.dependency._tag === 'Serial') {
+    return ordered.slice(0, index).every(({ task: key }) => {
+      const before = project.tasks.get(key)
+      const needsResult = part.dependency.dependsOn.includes(key)
+      return before !== undefined &&
+        (before.phase._tag === 'Done' || (!needsResult && before.phase._tag === 'Dropped'))
+    })
+  }
+  return part.dependency.dependsOn.every((key) => {
+    const before = project.tasks.get(key)
+    return before !== undefined && before.phase._tag !== 'Dropped'
+  })
 }
 const hasLive = (project: Project, actor: Staff) =>
   [...project.sessions.values()].some((session) => session._tag === 'Live' && session.staff.id === actor.id)
@@ -1806,12 +1760,6 @@ const workMove = (task: Task, report: WorkReport): Effect.Effect<WorkMove, Refus
   const phase = task.phase
   if (report._tag === 'Began' && phase._tag === 'Sent') {
     return Effect.succeed({ _tag: 'next', fact: report })
-  }
-  if (report._tag === 'Integrated' && phase._tag === 'Done') {
-    return Effect.succeed({ _tag: 'back', fact: report })
-  }
-  if (report._tag === 'EmptyStage' && (phase._tag === 'Working' || phase._tag === 'Split')) {
-    return Effect.succeed({ _tag: 'drop', fact: report })
   }
   if (phase._tag === 'Working' &&
       (report._tag === 'Result' || report._tag === 'TooBig') &&
@@ -1906,14 +1854,11 @@ type ParentReturns = Tagged<{
   Routed: { returns: NonEmpty<ParentReturn> }
   Unroutable: { refusal: Refusal }
 }>
-const coversQuote = (stage: Stage, quote: Quote) => {
-  switch (stage.where._tag) {
-    case 'Project': return true
-    case 'File': return stage.where.file === quote.file
-    case 'Passage':
-      return stage.where.file === quote.file && overlaps(stage.where.lines, quote.lines)
-  }
-}
+// A cited break belongs to the part whose exact Done result changed those lines.
+const changesQuote = (part: Task, quote: Quote) =>
+  part.phase._tag === 'Done' && part.phase.result._tag === 'Attempt' &&
+  part.phase.result.files.some((file) => file.path === quote.file &&
+    file.changed.some((lines) => overlaps(lines, quote.lines)))
 const routeParentBreaks = (
   project: Project, parent: TaskAtReview, breaks: NonEmpty<BreakingOutcome>,
 ): ParentReturns => {
@@ -1921,10 +1866,10 @@ const routeParentBreaks = (
   const children = subtaskList(project, parent)
   for (const outcome of breaks) {
     for (const quote of places(outcome.evidence)) {
-      const targets = children.filter((part) => part.stages.some((stage) => coversQuote(stage, quote)))
+      const targets = children.filter((part) => changesQuote(part, quote))
       const [part, ...other] = targets
       if (part === undefined || other.length > 0) {
-        return { _tag: 'Unroutable', refusal: refuse('InvalidEvidence', Rationale.make('Cite the stage and passage that put the break on one subtask.')) }
+        return { _tag: 'Unroutable', refusal: refuse('InvalidEvidence', Rationale.make('Cite the passage and lines that put the break on one subtask.')) }
       }
       const prior = pending.get(part.id)
       if (prior === undefined) pending.set(part.id, { subtask: part, outcomes: [outcome] })
@@ -1955,9 +1900,9 @@ const fixLevel = (project: Project, task: TaskAt<'Raised'>): FixLevel => {
   if (task.phase.reason === 'contractWrong' && project.contracts.has(task.id)) return 'contract'
   return reviewLevel(project, task)
 }
-const scopeApplies = (scope: Scope, stage: Stage, facts: readonly Of<typeof Fact>[]) =>
+const scopeApplies = (scope: Scope, role: Of<typeof RoleKey>, facts: readonly Of<typeof Fact>[]) =>
   scope._tag === 'Everywhere' ||
-  (scope.stages._tag === 'AllStages' || scope.stages.stages.some((entry) => entry.id === stage.id)) &&
+  (scope.role === 'None' || scope.role === role) &&
   scope.facts.every((required) => facts.some((fact) => fact.name === required.name && fact.value === required.value))
 
 const reviewLevel = (project: Project, task: Task): ReviewLevel => {
@@ -2039,9 +1984,9 @@ Use the table when moving the existing code. Each name below is a named first-pa
 | [src/domain/c16-acts.ts](../../src/domain/c16-acts.ts#L104) | `ReplyName`, `Reply`, `Resolution`, `LoopDecision` | State → Proposal and Fix moves, including the human response |
 | [src/domain/c16-acts.ts](../../src/domain/c16-acts.ts#L134) | `Evaluation` | State → Task.Raised.fix.Evaluating and its chosen level |
 | [src/domain/closed.ts](../../src/domain/closed.ts#L9) | `Authority`, `RoleIcon`, `Level`, `Principle`, `Reason` | Closed rule, responsibility, and presentation vocabulary at the relevant boundary |
-| [src/domain/context.ts](../../src/domain/context.ts#L55) | `ScopeMatch` | Derived scopeApplies and the StageView of a pinned TaskContext |
+| [src/domain/context.ts](../../src/domain/context.ts#L55) | `ScopeMatch` | Derived scopeApplies against a task’s role and facts |
 | `src/domain/direction-journal.ts:9` | `RuleContent`, `StandardContent`, `StandardLimit`, `DirectionInput`, `Edit`, `DirectionEdit` | Proposal<Direction> and its decoded submit input |
-| `src/domain/directions.ts:139` | `FlowPlace`, `FlowEnd`, `FlowStep`, `Flow`, `DirectionFlow` | Removed → Direction.stages and derived StageView |
+| `src/domain/directions.ts:139` | `FlowPlace`, `FlowEnd`, `FlowStep`, `Flow`, `DirectionFlow` | Removed → Direction.stages as guidance |
 | `src/domain/directions.ts:59` | `EvidenceCheck`, `Checker` | Removed → Verification and Outcome |
 | `src/domain/directions.ts:42` | `Spot`, `Sample` | Renamed → Quote and Example |
 | `src/domain/directions.ts:137` | `Where` | Renamed → Scope |
@@ -2116,7 +2061,7 @@ Use the table when moving the existing code. Each name below is a named first-pa
 | [src/domain/ui-model.ts](../../src/domain/ui-model.ts#L24) | `Send`, `SendState`, `DropReason` | Removed from state → live terminal transport |
 | [src/domain/work-acts.ts](../../src/domain/work-acts.ts#L38) | `Verdict` | Removed → deriveReviewMove |
 | [src/domain/work-acts.ts](../../src/domain/work-acts.ts#L35) | `ItemRec` | Renamed → Direction versions and their standards and rules |
-| [src/domain/work-acts.ts](../../src/domain/work-acts.ts#L40) | `TaskSpec` | Renamed → the task’s sendTask input and validated stage slice |
+| [src/domain/work-acts.ts](../../src/domain/work-acts.ts#L40) | `TaskSpec` | Renamed → the task’s sendTask input with its role and pinned direction |
 | [src/domain/work-acts.ts](../../src/domain/work-acts.ts#L19) | `RuleAddress`, `KnownBreak`, `Form`, `Level`, `RoleDraft`, `Versions`, `Drafted`, `DraftItems`, `Keys` | StoredInput of the task line and pinned guidance for ReviewInput |
 | `src/domain/work-state.ts:10` | `TaskResult` | Renamed → Result with published outcomes |
 | `src/domain/work-state.ts:20` | `TaskDecision` | State → Done follows derived acceptance or the owner’s takeAsIs move |
@@ -2349,9 +2294,9 @@ Each new path starts at the named entry condition and counts committed moves. An
 
 #### Parallel subtasks with a contract
 
-- **Shortest path.** Start with a Sent parent whose stage slice needs splitting. Validate the contiguous partition, node and review sizes, depth, distinct worktrees and dependencies. The assigned role supplies the contract for the two dependent siblings before they start. Commit Split with the two Sent children and the promises between those children. Run both children through the task line in parallel. Merge the first Done child. The later child integrates that exact merged base before its own merge. Where the later child already reached Done, integration sends it back to ReadyToReview with new files and evidence, then through Reviewing to Done. The two review passes are necessary when the first pass saw an earlier base. When both integrated results are Done, assemble the parent result → ReadyToReview → Reviewing waiting → Reviewing by staff → Done. Review the next guidance tier across the parent’s parts.
-- **Merge and loops.** The partition and contract can share the Split commit if both are ready. Keep subtask branches independent. A child finishes on its own evidence. Sibling integration changes that evidence and gates the later merge. A parent break returns the responsible part to Working and the parent to Split. Repeating integration against the same base with the same files or redistributing to the same partition adds nothing. An ambiguous cite refuses the whole parent return. A broken promise raises contractWrong with evidence at the parent review.
-- **Today.** Evaluate(Splits) stores the parent and replaces its slot with a smaller Sent part. The bounded split witness in coreRecordTypes reaches that stored parent. The model covers scope reduction and reuse of the slot. There is no corresponding trace for two concurrent worktrees, a contract or the merge order. Stage partitioning determines disjoint ownership. Dependent siblings may start together once the promises are recorded. The integration check covers which merge happened first and whether the later result was reviewed on that merged base. [Current split behavior](../../core/model/protocol.qnt#L695) · [Current split witness](../../core/model/configs.qnt#L250)
+- **Shortest path.** Start with a Sent parent whose work needs splitting. Validate the meaning-based partition, node and review sizes, depth and dependencies. The assigned role supplies the contract for the two dependent siblings before they start. Commit Split with the two Sent children and the promises between those children. Run both children through the task line in parallel. Each child finishes on its own evidence. When both results are Done, assemble the parent result → ReadyToReview → Reviewing waiting → Reviewing by staff → Done. Review the next guidance tier across the parent’s parts.
+- **Merge and loops.** The partition and contract can share the Split commit if both are ready. Keep subtask branches independent. A child finishes on its own evidence. A parent break returns the responsible part to Working and the parent to Split. Redistributing to the same partition adds nothing. An ambiguous cite refuses the whole parent return. A broken promise raises contractWrong with evidence at the parent review.
+- **Today.** Evaluate(Splits) stores the parent and replaces its slot with a smaller Sent part. The bounded split witness in coreRecordTypes reaches that stored parent. The model covers scope reduction and reuse of the slot. Part roles determine who does the work. Independent parts start directly, and dependent siblings may start together once the promises are recorded. The contractAdmission check covers admission under the accepted promise set. [Current split behavior](../../core/model/protocol.qnt#L695) · [Current split witness](../../core/model/configs.qnt#L250)
 
 #### Onboarding to activation
 
@@ -2570,8 +2515,8 @@ Use one small state space per row and one fault at a time, except where the inte
 | `staffCapacity` | concurrency, config changes | Host and pipeline may share a staff, and two staff may share a subscription. One live slot and one child slot contend. Roles keep their distinct duties, capacity is charged to the staff and subscription once, and stale staffing cannot open a forbidden session or child. |
 | `fixOwnerChoice` | human intervention, out of order, duplicate | One raised task, two draft versions, one owner, and a retained or absent result. Reject an old acceptance after send-back, acceptance by another actor, and taking as is without a result. Replaying an owner’s acceptance must not create a second version or resend the task twice. |
 | `guidanceChanges` | config changes, out of order, concurrency | One Done artifact, one relevant edit and one unrelated edit. Reopen only for related accepted guidance, retain unaffected outcomes, and refuse a delayed verdict from an older checked basis. An accepted child review or owner choice pins the exact version. |
-| `splitDependency` | dependency failure, concurrency, corruption | One parent and two possible parts over two ordered stages. Refuse duplicated or missing stages, wrong order, and dependent parallel start without the parties’ promises. Valid parallel parts can start together in separate worktrees. |
-| `splitIntegration` | concurrency, out of order, partial execution | One split, two finishes, two candidate bases, one merge interruption. Require the second part to include and review the first merged base before merging. The independent partition and parent-routing behavior stays outside this instance. |
+| `splitDependency` | dependency failure, concurrency, corruption | One parent and two possible parts over two ordered stages. Refuse duplicated or missing stages, wrong order, and dependent parallel start without the parties’ promises. Valid parallel parts can start together. |
+| `contractAdmission` | dependency failure, concurrency, config changes | One parent with two parallel parts and a cross-part dependency. Admit the dependent part only under the latest accepted contract for its parent and current partition; refuse a missing, wrong-parent or stale promise set. The mutant drops the applicable-contract check. |
 | `onboardingReview` | dependency failure, config changes | An onboarding proposal and an authenticated host that already serves its role. Its own fresh child reviews it under the regular proposal guard. A departed host cannot report, and the owner sees only the proposal that passed review. |
 | `activationCommit` | crash, partial execution, out of order | One accepted proposal set, one marker file, two launch identities and one crash between durable steps. Require current file evidence and acknowledgement. No orphan host, premature work or second activation. Reconcile commit-before-note without losing the binding. |
 | `activationRollback` | human intervention, config changes, data loss, crash | One approved file, one human edit, approval or cancellation, and one interruption during restoration. Retain the human edit, restore only the project’s own changes, and keep a committed activation intact. |

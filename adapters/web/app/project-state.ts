@@ -2,6 +2,7 @@ import { Result, Schema } from 'effect'
 import {
   Projection, Refusal, StoredEvents, Rationale, refuse, type Project, type StoredEvent,
 } from '../../../core/schema/project.ts'
+import { hostQueuePositions, hostQueuePositionsOf, type HostQueuePositions } from '../../../core/state/host-review.ts'
 import { fold, readPosition } from '../../../core/state/project.ts'
 
 const decodeSnapshot = Schema.decodeUnknownResult(Projection, { onExcessProperty: 'error' })
@@ -20,13 +21,15 @@ export const openPageProject = (
   const snapshot = decodeSnapshot(payload)
   if (Result.isFailure(snapshot)) return Result.fail(invalidPayload())
   let state = snapshot.success
+  let positions: HostQueuePositions = hostQueuePositionsOf(state)
   const receive = (events: readonly StoredEvent[]): Result.Result<Projection, Refusal> => {
     const after = readPosition(state)
     const fresh = events.filter((event) => event.number > after)
     if (fresh.length === 0) return Result.succeed(state)
-    const next = fold(fresh, state)
+    const next = fold(fresh, state, positions)
     if (Result.isSuccess(next)) {
       state = next.success
+      positions = hostQueuePositions(fresh, positions)
       changed(state)
     }
     return next
@@ -37,6 +40,7 @@ export const openPageProject = (
       if (!fresh || (state && fresh.read < state.read)) return Result.fail(invalidPayload())
       if (!state || fresh.read > state.read) {
         state = fresh
+        positions = hostQueuePositionsOf(fresh)
         changed(state)
       }
       return Result.succeed(state)

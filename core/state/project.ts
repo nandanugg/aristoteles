@@ -1,4 +1,7 @@
-import { acceptedDirection, childDraft, directionSlice, validatePartition } from './task-tree.ts'
+import { companionKind, requiredFollowing } from './required-following.ts'
+import { hostQueuePositions, hostQueuePositionsOf, type HostQueuePositions } from './host-review.ts'
+import { returnedParts, type PartReturn } from './parent-review.ts'
+import { acceptedDirection, childDraft, validatePartition } from './task-tree.ts'
 import { lineChange } from './line-change.ts'
 import { applyTaskMove } from './task.ts'
 import { applyProjectPhase } from './project-activation.ts'
@@ -6,7 +9,7 @@ import { applyProposalMove } from './proposal.ts'
 import { Result, Schema } from 'effect'
 import { hostRole,
   ReadPosition, Rationale, RetryCount, activeWork, actorFor, boundHostSession, liveSession, parentOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
-  type LiveSession, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskPhase, type Projection, type Question, type Refusal,
+  type LiveSession, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskState, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
 export const readPosition = (state: Projection): typeof ReadPosition.Type =>
@@ -37,7 +40,8 @@ const applyProjectMove = (project: Projection, event: ProjectEvent): Result.Resu
       owner, roles,
       openedIn: number,
       staffing: { _tag: 'Staffing', staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) },
-      proposals: new Map(), sessions: new Map(), tasks: new Map(), questions: new Map(),
+      proposals: new Map(), sessions: new Map(), tasks: new Map(), questions: new Map(), completions: [],
+      reviewQueue: [],
       phase: { _tag: 'Onboarding' }, changedIn: number,
       read: ReadPosition.make(number),
     })
@@ -51,51 +55,45 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
   if (!activation) return wrongMove()
   if (activation.work.startedIn > read || project.tasks.has(key)) return stale()
   const save = (
-    draft: Pick<Task, 'name' | 'goal' | 'role' | 'direction' | 'stages' | 'attachments' | 'facts' | 'reviewer'>,
-    phase: TaskPhase,
+    draft: Pick<Task, 'name' | 'goal' | 'role' | 'direction' | 'facts' | 'reviewer'>,
+    state: TaskState,
   ): Result.Result<Project, Refusal> => {
     const role = roleOf(project, draft.role)
     const reviewer = roleOf(project, draft.reviewer)
     if (!role || !reviewer) return wrongActor()
     if (role.responsibility.acceptedIn > read || reviewer.responsibility.acceptedIn > read) return stale()
-    if (edge(taskLine, 'null', event.move, phase._tag) !== 'Allowed') return wrongMove()
+    if (edge(taskLine, 'null', event.move, state.phase._tag) !== 'Allowed') return wrongMove()
     const task: Task = {
-      ...draft, key, phase, responsibility: role.responsibility, reviewerResponsibility: reviewer.responsibility,
-      omitted: [], questions: new Map(), retryCount: RetryCount.make(0), automaticRetry: 'Available',
+      ...draft, ...state, key, responsibility: role.responsibility, reviewerResponsibility: reviewer.responsibility,
+      questions: new Map(), retryCount: RetryCount.make(0), automaticRetry: 'Available',
       lastAttempt: { _tag: 'None' }, changedIn: number,
     }
-    const checked = phase._tag === 'Split'
-      ? validatePartition(project, task, phase.partition, read, 'open')
+    const checked = state.work._tag === 'Parent'
+      ? validatePartition(project, task, state.work.partition, read, 'open')
       : Result.succeed(undefined)
     return Result.map(checked, () => ({ ...project, tasks: new Map(project.tasks).set(key, task) }))
   }
-  const sent = { _tag: 'Sent', feedback: { _tag: 'None' } } as const
+  const sent = { work: { _tag: 'Leaf' }, phase: { _tag: 'Sent', feedback: { _tag: 'None' } } } as const
   if (event.input._tag === 'Part') {
     if (actor._tag !== 'Human') return wrongActor()
     const parent = parentOf(project, key)
-    if (parent?.phase._tag !== 'Split' || parent.changedIn > read || taskMembership(project, parent) !== 'Current') return wrongMove()
-    const part = parent.phase.partition.parts.find(({ task }) => task === key)
-    const draft = part && childDraft(parent, part)
-    return draft ? save(draft, sent) : wrongMove()
+    if (parent?.phase._tag !== 'Split' || parent.work._tag !== 'Parent' || parent.changedIn > read || taskMembership(project, parent) !== 'Current') return wrongMove()
+    const part = parent.work.partition.parts.find(({ task }) => task === key)
+    return part ? save(childDraft(parent, part), sent) : wrongMove()
   }
   if (event.input._tag === 'Partition') {
     if (actor._tag !== 'Human') return wrongActor()
     const { _tag, partition, ...draft } = event.input
-    if (!acceptedDirection(project, draft.direction, read) ||
-        draft.attachments.some(({ at, direction, stage }) =>
-          at > draft.stages.length || stage > direction.value.stages.length || !acceptedDirection(project, direction, read))) return stale()
-    const stages = directionSlice(draft.direction, draft.stages)
-    if (!stages) return wrongMove()
-    return save({ ...draft, stages }, { _tag: 'Split', partition, previous: [] })
+    if (!acceptedDirection(project, draft.direction, read)) return stale()
+    return save(draft, {
+      work: { _tag: 'Parent', partition, previous: [], acceptedIn: number },
+      phase: { _tag: 'Split', feedback: { _tag: 'None' } },
+    })
   }
   if (actor._tag !== 'Session' || actor.key !== boundHostSession(project)?.key) return retired()
   const { _tag, ...draft } = event.input
   if (!acceptedDirection(project, draft.direction, read)) return stale()
-  const stages = directionSlice(draft.direction, draft.stages)
-  const role = stages?.[0].role
-  if (!stages || !role || stages.some((stage) => stage.role !== role))
-    return Result.fail(refuse('InvalidInput', Rationale.make('Use a contiguous stage slice assigned to the role.')))
-  return save({ ...draft, stages, role, attachments: [] }, sent)
+  return save(draft, sent)
 }
 
 const applySessionMove = (project: Project, event: SessionEvent): Result.Result<Project, Refusal> => {
@@ -221,7 +219,10 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
   }
 }
 
-export const applyEvent = (state: Projection, event: StoredEvent): Result.Result<Project, Refusal> => {
+const applyStoredEvent = (
+  state: Projection, event: StoredEvent, returned?: PartReturn,
+  positions: HostQueuePositions = hostQueuePositionsOf(state),
+): Result.Result<Project, Refusal> => {
   if (!Schema.is(StoredEvent)(event) || event.number !== readPosition(state) + 1) {
     return Result.fail(refuse('InvalidInput', Rationale.make('Apply stored events once and in journal order.')))
   }
@@ -237,30 +238,84 @@ export const applyEvent = (state: Projection, event: StoredEvent): Result.Result
   const updated = event.line === 'Project' ? applyProjectMove(state, event) : ((): Result.Result<Project, Refusal> => {
     if (!state) return wrongMove()
     if (event.line === 'Session') return applySessionMove(state, event)
-    if (event.line === 'Proposal') return applyProposalMove(state, event)
+    if (event.line === 'Proposal') return applyProposalMove(state, event, positions)
     if (event.line === 'Question') return applyQuestionMove(state, event)
     if (event.from === null) return openTask(state, event)
     const task = state.tasks.get(event.key)
     if (!task) return wrongMove()
-    return Result.map(applyTaskMove(state, task, event), (changed) => {
+    return Result.map(applyTaskMove(state, task, event, returned, positions), (changed) => {
       const tasks = new Map(state.tasks)
       tasks.set(changed.key, changed)
       return { ...state, tasks }
     })
   })()
-  return Result.flatMap(updated, (project) => lineChange(state, project, event) === 'Allowed'
-    ? Result.succeed({ ...project, read: ReadPosition.make(event.number) })
-    : Result.fail(refuse('WrongMove', Rationale.make('An event must change only its line along a declared edge.'))))
+  return Result.flatMap(updated, (project) => {
+    if (lineChange(state, project, event) !== 'Allowed')
+      return Result.fail(refuse('WrongMove', Rationale.make('An event must change only its line along a declared edge.')))
+    const read = ReadPosition.make(event.number)
+    const reviewQueue = event.line === 'Task' && event.from === 'ReadyToReview' && event.move === 'next'
+      ? [...project.reviewQueue.filter(({ task }) => task !== event.key), { task: event.key, queuedIn: event.number }]
+      : project.reviewQueue
+    const task = event.line === 'Task' ? project.tasks.get(event.key) : undefined
+    if (task?.phase._tag !== 'Done') return Result.succeed({ ...project, read, reviewQueue })
+    const { result, outcomes, accepted } = task.phase
+    const completions = [...project.completions, { task: task.key, doneIn: event.number, result, outcomes, accepted }]
+    return Result.succeed({ ...project, read, completions, reviewQueue })
+  })
 }
 
+export const applyEvent = (
+  state: Projection, event: StoredEvent,
+  positions: HostQueuePositions = hostQueuePositionsOf(state),
+): Result.Result<Project, Refusal> => applyStoredEvent(state, event, undefined, positions)
+
+const sameStoredEvent = Schema.toEquivalence(StoredEvent)
+
 export const fold = (
-  events: readonly StoredEvent[], before: Projection = null,
+  events: readonly StoredEvent[], before: Projection = null, positions?: HostQueuePositions,
 ): Result.Result<Projection, Refusal> => {
   let state = before
-  for (const event of events) {
-    const moved = applyEvent(state, event)
+  let queue = new Map(positions ?? hostQueuePositionsOf(before))
+  let index = 0
+  // Resolve the full return against the Done results before the first child moves.
+  const returnsAfter = (event: StoredEvent): Result.Result<undefined, Refusal> => {
+    if (!state) return wrongMove()
+    const returning = returnedParts(state, event)
+    if (Result.isFailure(returning)) return Result.fail(returning.failure)
+    for (const partReturn of returning.success) {
+      const following = events[++index]
+      if (following?.line !== 'Task' || following.key !== partReturn.key ||
+          following.from !== 'Done' || following.move !== 'back') return wrongMove()
+      const returned = applyStoredEvent(state, following, partReturn, queue)
+      if (Result.isFailure(returned)) return Result.fail(returned.failure)
+      state = returned.success
+      queue = new Map(hostQueuePositions([following], queue))
+    }
+    return Result.succeed(undefined)
+  }
+  while (index < events.length) {
+    const event = events[index]!
+    if (companionKind(event) === 'Required') return wrongMove()
+    const moved = applyEvent(state, event, queue)
     if (Result.isFailure(moved)) return moved
     state = moved.success
+    queue = new Map(hostQueuePositions([event], queue))
+    for (const move of requiredFollowing(event, state) ?? []) {
+      const following = events[++index]
+      if (!following || !Schema.is(StoredEvent)(following) || !sameStoredEvent(following, {
+        ...move, number: following.number, at: following.at, actor: { _tag: 'Human' }, read: state.read,
+      })) return wrongMove()
+      const applied = applyEvent(state, following, queue)
+      if (Result.isFailure(applied)) return applied
+      state = applied.success
+      queue = new Map(hostQueuePositions([following], queue))
+      // A companion can itself return parts, as a contract application does.
+      const companionReturns = returnsAfter(following)
+      if (Result.isFailure(companionReturns)) return Result.fail(companionReturns.failure)
+    }
+    const returning = returnsAfter(event)
+    if (Result.isFailure(returning)) return Result.fail(returning.failure)
+    index += 1
   }
   return Result.succeed(state)
 }

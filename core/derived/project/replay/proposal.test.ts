@@ -9,7 +9,7 @@ import { cliProposal, direction, evidence } from '../../../../src/store/proposal
 import { ownerAuthority, staffAuthorityOf } from '../../../../src/store/question.probe.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
 import { ownerProposals } from '../review.ts'
-import { staffedIn, EventNumber, ProposalKey, StaffSessionKey, type Of, type LiveSession } from '../../../schema/project.ts'
+import { proposalText, staffedIn, EventNumber, ProposalKey, StaffSessionKey, type Of, type LiveSession } from '../../../schema/project.ts'
 import { readPosition } from '../../../state/project.ts'
 import { readTrace, registeredChecks } from './driver.ts'
 import { replayOnboardingReview } from './proposal.ts'
@@ -20,6 +20,9 @@ const fixtures = join(import.meta.dir, 'traces')
 const key = ProposalKey.make('proposal:document')
 const line = { line: 'Proposal', key } as const
 const second = { ...session, key: StaffSessionKey.make('session:2') }
+const purpose = `"text": ${JSON.stringify(direction.text)}`
+const purposeLine = proposalText(direction).split('\n').findIndex((line) => line.includes(purpose)) + 1
+const misplaced = { _tag: 'Quote', file: 'proposal.json', lines: { first: purposeLine, last: purposeLine }, text: purpose }
 
 test('onboarding review is registered with all three witness fixtures', () => {
   expect(registeredChecks(resolve(import.meta.dir, '../../../..'))).toContain(check)
@@ -31,7 +34,7 @@ for (const kind of kinds) test('onboarding review — ' + kind, () => withJourna
     const journal = yield* open(path)
     const opened = yield* create(journal)
     const live = yield* startFixtureSession(journal, opened.state)
-    yield* cliProposal(journal, live.state, { line: 'Proposal', key, move: 'open', input: { previous: { _tag: 'None' }, value: direction } }, staffAuthorityOf())
+    yield* cliProposal(journal, live.state, { line: 'Proposal', key, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction } }, staffAuthorityOf())
     const snapshot = yield* projectSnapshot(journal)
     const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => snapshot.json()), () => {}))
     const trace = readTrace(join(fixtures, check + '-' + kind + '.itf.json.gz'), check, kind)
@@ -67,7 +70,10 @@ for (const kind of kinds) test('onboarding review — ' + kind, () => withJourna
       report: async (source, child, holds) => {
         const view = await project()
         const entry = runs.get(child) ?? { session: source === 1 ? session : second, queuedIn: EventNumber.make(1) }
-        const outcome = await Effect.runPromise(Effect.result(cliProposal(journal, view, { ...line, move: 'review', input: { facts: evidence(holds ? 'Holds' : 'Breaks') } }, { _tag: 'Review', ...line, ...entry })))
+        const passing = evidence('Holds')
+        const facts = holds ? passing : { ...passing, outcomes: passing.outcomes.map((outcome) =>
+          outcome.rule.name === 'D10 Guidance placement' ? { ...outcome, _tag: 'Breaks', evidence: misplaced } : outcome) }
+        const outcome = await Effect.runPromise(Effect.result(cliProposal(journal, view, { ...line, move: 'review', input: { facts } }, { _tag: 'Review', ...line, ...entry })))
         if (Result.isSuccess(outcome)) return 'Committed'
         expect(outcome.failure.code).toBe('RetiredSession')
         expect((await project()).read).toBe(view.read)

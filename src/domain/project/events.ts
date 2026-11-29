@@ -1,19 +1,19 @@
 import { Schema } from 'effect'
 import { ApprovedFiles } from './activation.ts'
-import { Partition, StageAttachment } from './task-tree.ts'
+import { Partition } from './task-tree.ts'
 import { Assessment } from './fix.ts'
 import { ProposalSubject, ProposalValue } from './proposal.ts'
 import { versionOf } from './version.ts'
-import { ReviewFacts } from './review.ts'
+import { ReviewFacts, TaskReviewFacts } from './review.ts'
 import { line, protocol } from './lines.ts'
-import { Attempt, CommandOutcomes, RaiseReason, TaskStages, WorkResult, type TaskPhase } from './task.ts'
-import { Evidence } from './evidence.ts'
+import { Attempt, CommandOutcomes, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
+import { Evidence, PartResult } from './evidence.ts'
 import { DirectionVersion, Fact } from './direction.ts'
 import { Answer, AnswerKind, QuestionRecipient } from './question.ts'
 import { Human, Pane, Roles, Staff, Subscription } from './staff.ts'
 import {
   AttemptNumber, EventNumber, Goal, Name, ProposalKey, QuestionKey, Markdown, Rationale,
-  RetryLimit, RoleKey, StaffSessionKey, StagePosition, TaskKey, type Of,
+  RetryLimit, RoleKey, StaffSessionKey, TaskKey, type Of,
 } from './values.ts'
 
 const questionOwner = Schema.Union([
@@ -24,12 +24,11 @@ const questionOwner = Schema.Union([
 
 const configuration = Schema.Struct({ owner: Human, roles: Roles, staff: Staff, subscription: Subscription })
 export const TaskDraft = Schema.Struct({
-  name: Name, goal: Goal, reviewer: RoleKey, direction: DirectionVersion,
-  stages: TaskStages,
+  name: Name, goal: Goal, role: RoleKey, reviewer: RoleKey, direction: DirectionVersion,
   facts: Schema.Array(Fact).check(Schema.makeFilter((facts) => new Set(facts.map(({ name }) => name)).size === facts.length)),
 })
 export const TaskDraftWithPartition = Schema.Struct({
-  ...TaskDraft.fields, role: RoleKey, attachments: Schema.Array(StageAttachment), partition: Partition,
+  ...TaskDraft.fields, partition: Partition,
 })
 const opening = Schema.Union([
   Schema.TaggedStruct('Brief', TaskDraft.fields),
@@ -38,35 +37,46 @@ const opening = Schema.Union([
 const openTask = Schema.Union([...opening.members, Schema.TaggedStruct('Part', {})])
 const beforeWorkProblem = Schema.Struct({ reason: Schema.Literal('TooBig'), why: Rationale })
 const correction = Schema.Struct({ goal: Goal, why: Rationale })
-const omission = { stage: StagePosition, evidence: Schema.NonEmptyArray(Evidence) }
-const omitFromAttempt = Schema.Struct({ ...omission, attempt: AttemptNumber })
-const omitFromPartition = Schema.Struct({ ...omission, partition: Partition })
-const omitStage = Schema.Union([
-  Schema.TaggedStruct('Attempt', omitFromAttempt.fields),
-  Schema.TaggedStruct('Partition', omitFromPartition.fields),
-])
 const empty = Schema.Record(Schema.String, Schema.Never)
 const staffing = Schema.Struct({ staffedIn: EventNumber })
 const session = Schema.Struct({ session: StaffSessionKey })
 const acceptedProposal = Schema.Struct({ proposal: ProposalKey })
 const why = Schema.Struct({ why: Rationale })
 const files = Schema.Struct({ files: ApprovedFiles })
-const value = Schema.Struct({ value: ProposalValue, previous: Schema.Union([Schema.TaggedStruct('None', {}), Schema.TaggedStruct('Version', { version: versionOf(ProposalValue) })]) })
+const previousVersion = Schema.Union([
+  Schema.TaggedStruct('None', {}),
+  Schema.TaggedStruct('Version', { version: versionOf(ProposalValue) }),
+])
+const value = Schema.Struct({
+  value: ProposalValue, previous: previousVersion,
+  subject: Schema.Union([ProposalSubject.members[0], ProposalSubject.members[2]]),
+})
 const proposalDraft = Schema.Struct({ value: ProposalValue })
-const firstFix = Schema.Struct({ subject: ProposalSubject.members[1], value: ProposalValue })
+const firstProposal = Schema.Struct({
+  subject: Schema.Union([ProposalSubject.members[1], ProposalSubject.members[2]]), value: ProposalValue,
+})
 const fixProposal = Schema.Struct({ proposal: ProposalKey })
 const reviewRelease = Schema.Union([
   Schema.TaggedStruct('SessionEnded', session.fields),
   Schema.TaggedStruct('ReviewStopped', { queuedIn: EventNumber }),
 ])
 const reviewFacts = Schema.Struct({ facts: ReviewFacts })
-const reviewReport = Schema.Struct({ ...reviewFacts.fields, queuedIn: EventNumber })
+const proposalReviewReport = Schema.Struct({ ...reviewFacts.fields, queuedIn: EventNumber })
 const workProblem = Schema.Struct({
-  attempt: AttemptNumber, reason: Schema.Literals(['TooBig', 'WrongTask']), evidence: Schema.NonEmptyArray(Evidence),
+  attempt: AttemptNumber, reason: Schema.Literals(['TooBig', 'WrongTask', 'Interference']), evidence: Schema.NonEmptyArray(Evidence),
 })
+const stopped = Schema.Union([
+  Schema.TaggedStruct('Work', { attempt: AttemptNumber }),
+  Schema.TaggedStruct('Review', { queuedIn: EventNumber }),
+])
 const taskReviewReport = Schema.Struct({
-  ...reviewReport.fields, limit: RetryLimit,
+  facts: TaskReviewFacts, queuedIn: EventNumber, limit: RetryLimit,
 })
+const recheck = Schema.TaggedStruct('Recheck', {})
+const reviewReport = Schema.TaggedStruct('Review', taskReviewReport.fields)
+const reviewRaise = Schema.TaggedStruct('Review', { ...taskReviewReport.fields, reason: RaiseReason })
+const reviewReturn = Schema.Union([reviewReport, recheck])
+const doneBack = Schema.Union([Schema.TaggedStruct('None', {}), recheck])
 
 export const projectLine = line({
   null: { from: Schema.Null, owes: 'Owner', moves: { open: { to: ['Onboarding'], input: configuration, submission: { move: 'open', input: configuration } } } },
@@ -98,37 +108,49 @@ export const taskLine = line({
     next: { to: ['Working'], input: Schema.Struct({ ...staffing.fields, where: Attempt.fields.where }),
       submission: { move: 'next', input: empty } },
     split: { to: ['Split'], input: Partition, owes: 'Sender', submission: { move: 'split', input: Partition } },
+    drop: { to: ['Dropped'], input: why, owes: 'Sender' },
     raise: { to: ['Raised'], input: beforeWorkProblem, submission: { move: 'tooBig', input: beforeWorkProblem } },
   } },
   Working: { from: Schema.Literal('Working'), owes: 'Assignee', moves: {
     next: { to: ['ReadyToReview'], input: WorkResult, submission: { move: 'next', input: WorkResult } },
     restart: { to: ['Sent'], input: session, owes: 'Engine' },
-    omitStage: { to: ['Working'], input: omitFromAttempt, submission: { move: 'omitStage', input: omitStage } },
+    drop: { to: ['Working'], input: why, owes: 'Sender' },
+    stopped: { to: ['Working'], input: Schema.Struct({ attempt: AttemptNumber }),
+      submission: { move: 'stopped', input: stopped } },
+    close: { to: ['Dropped'], input: session, owes: 'Engine' },
     raise: { to: ['Raised'], input: workProblem, submission: { move: 'raise', input: workProblem } },
   } },
   ReadyToReview: { from: Schema.Literal('ReadyToReview'), owes: 'Engine', moves: {
     next: { to: ['Reviewing'], input: Schema.Struct({ outcomes: CommandOutcomes }) },
+    back: { to: ['Split', 'ReadyToReview'], input: recheck, owes: 'Engine' },
+    drop: { to: ['Dropped'], input: why, owes: 'Sender' },
   } },
   Reviewing: { from: Schema.Literal('Reviewing'), owes: 'Reviewer', moves: {
     assign: { to: ['Reviewing'], input: staffing, owes: 'Engine' },
     release: { to: ['Reviewing'], input: session, owes: 'Engine' },
-    next: { to: ['Done'], input: taskReviewReport, submission: { move: 'review', input: reviewFacts } },
-    back: { to: ['Working'], input: taskReviewReport },
-    raise: { to: ['Raised'], input: Schema.Struct({ ...taskReviewReport.fields, reason: RaiseReason }) },
+    drop: { to: ['Reviewing', 'Dropped'], input: why, owes: 'Sender' },
+    stopped: { to: ['Reviewing'], input: Schema.Struct({ queuedIn: EventNumber }) },
+    close: { to: ['Dropped'], input: session, owes: 'Engine' },
+    next: { to: ['Done'], input: taskReviewReport, submission: { move: 'review', input: Schema.Struct({ facts: TaskReviewFacts }) } },
+    back: { to: ['Working', 'Split', 'Sent', 'ReadyToReview'], input: reviewReturn },
+    raise: { to: ['Raised'], input: reviewRaise },
   } },
-  Done: { from: Schema.Literal('Done'), owes: 'None', moves: {} },
+  Done: { from: Schema.Literal('Done'), owes: 'None', moves: {
+    back: { to: ['Working', 'Sent', 'Split', 'ReadyToReview'], input: doneBack, owes: 'Engine' },
+  } },
   Split: { from: Schema.Literal('Split'), owes: 'Sender', moves: {
+    drop: { to: ['Dropped'], input: why },
+    next: { to: ['ReadyToReview'], input: Schema.Struct({ results: Schema.NonEmptyArray(PartResult) }), owes: 'Engine' },
     split: { to: ['Split'], input: Partition },
     joinParts: { to: ['Split'], input: Partition, submission: { move: 'joinParts', input: Partition } },
     redistribute: { to: ['Split'], input: Partition, submission: { move: 'redistribute', input: Partition } },
-    omitStage: { to: ['Split'], input: omitFromPartition },
   } },
   Raised: { from: Schema.Literal('Raised'), owes: 'None', moves: {
     split: { to: ['Split'], input: Partition, owes: 'Sender' },
     back: { to: ['Sent'], input: correction, owes: 'Sender', submission: { move: 'back', input: correction } },
     assess: { to: ['Raised'], input: Assessment, owes: 'Pipeline', submission: { move: 'assess', input: Assessment } },
     tryAgain: { to: ['Sent'], input: empty, owes: 'Pipeline', submission: { move: 'tryAgain', input: empty } },
-    applyFix: { to: ['Sent'], input: fixProposal, owes: 'Engine' },
+    applyFix: { to: ['Sent', 'ReadyToReview', 'Split'], input: fixProposal, owes: 'Engine' },
     takeAsIs: { to: ['Done'], input: why, owes: 'Owner', submission: { move: 'takeAsIs', input: why } },
     drop: { to: ['Dropped'], input: why, owes: 'Sender', submission: { move: 'drop', input: why } },
   } },
@@ -164,18 +186,18 @@ export const questionLine = line({
 export const proposalLine = line({
   null: { from: Schema.Null, owes: 'Anyone', moves: {
     open: { to: ['Drafting'], input: value, submission: { move: 'open', input: value } },
-    submit: { to: ['Reviewing'], input: firstFix, owes: 'Pipeline', submission: { move: 'submit', input: firstFix } },
+    submit: { to: ['Reviewing'], input: firstProposal, owes: 'Pipeline', submission: { move: 'submit', input: firstProposal } },
   } },
   Drafting: { from: Schema.Literal('Drafting'), owes: 'Proposer', moves: {
     submit: { to: ['Reviewing'], input: proposalDraft, submission: { move: 'submit', input: proposalDraft } },
-    remove: { to: ['Removed'], input: ProposalSubject.members[1], owes: 'Engine' },
+    remove: { to: ['Removed'], input: Schema.Union([ProposalSubject.members[1], ProposalSubject.members[2]]), owes: 'Engine' },
   } },
   Reviewing: { from: Schema.Literal('Reviewing'), owes: 'Reviewer', moves: {
     assign: { to: ['Reviewing'], input: empty, owes: 'Engine' },
     release: { to: ['Reviewing'], input: reviewRelease, owes: 'Engine' },
-    remove: { to: ['Removed'], input: ProposalSubject.members[1], owes: 'Engine' },
-    next: { to: ['WaitingForOwner'], input: reviewReport, submission: { move: 'review', input: reviewFacts } },
-    sendBack: { to: ['Drafting'], input: reviewReport },
+    remove: { to: ['Removed'], input: Schema.Union([ProposalSubject.members[1], ProposalSubject.members[2]]), owes: 'Engine' },
+    next: { to: ['WaitingForOwner', 'Accepted'], input: proposalReviewReport, submission: { move: 'review', input: reviewFacts } },
+    sendBack: { to: ['Drafting'], input: proposalReviewReport },
   } },
   WaitingForOwner: { from: Schema.Literal('WaitingForOwner'), owes: 'Owner', moves: {
     sendBack: { to: ['Drafting'], input: why, submission: { move: 'sendBack', input: why } },
@@ -211,14 +233,22 @@ const taskProtocol = protocol({ line: Schema.Literal('Task'), key: TaskKey }, ta
 export const TaskEvent = Schema.Union([
   taskProtocol.event('null', 'open'),
   taskProtocol.event('Sent', 'split'),
+  taskProtocol.event('Sent', 'drop'),
+  taskProtocol.event('Split', 'drop'),
+  taskProtocol.event('Working', 'drop'),
+  taskProtocol.event('Working', 'stopped'),
+  taskProtocol.event('Working', 'close'),
+  taskProtocol.event('ReadyToReview', 'drop'),
+  taskProtocol.event('Reviewing', 'drop'),
+  taskProtocol.event('Reviewing', 'stopped'),
+  taskProtocol.event('Reviewing', 'close'),
   taskProtocol.event('Sent', 'raise'),
-  taskProtocol.event('Working', 'omitStage'),
   taskProtocol.event('Raised', 'split'),
   taskProtocol.event('Raised', 'back'),
+  taskProtocol.event('Split', 'next'),
   taskProtocol.event('Split', 'split'),
   taskProtocol.event('Split', 'joinParts'),
   taskProtocol.event('Split', 'redistribute'),
-  taskProtocol.event('Split', 'omitStage'),
   taskProtocol.event('Sent', 'next'),
   taskProtocol.event('Working', 'next'),
   taskProtocol.event('Working', 'restart'),
@@ -229,6 +259,8 @@ export const TaskEvent = Schema.Union([
   taskProtocol.event('Reviewing', 'next'),
   taskProtocol.event('Reviewing', 'back'),
   taskProtocol.event('Reviewing', 'raise'),
+  taskProtocol.event('ReadyToReview', 'back'),
+  taskProtocol.event('Done', 'back'),
   taskProtocol.event('Raised', 'assess'),
   taskProtocol.event('Raised', 'tryAgain'),
   taskProtocol.event('Raised', 'applyFix'),
@@ -240,12 +272,12 @@ const taskRequests = [
   taskProtocol.request('null', taskLine.null.moves.open),
   taskProtocol.request('Sent', taskLine.Sent.moves.split),
   taskProtocol.request('Sent', taskLine.Sent.moves.raise),
-  taskProtocol.request('Working', taskLine.Working.moves.omitStage),
   taskProtocol.request('Raised', taskLine.Raised.moves.back),
   taskProtocol.request('Split', taskLine.Split.moves.joinParts),
   taskProtocol.request('Split', taskLine.Split.moves.redistribute),
   taskProtocol.request('Sent', taskLine.Sent.moves.next),
   taskProtocol.request('Working', taskLine.Working.moves.next),
+  taskProtocol.request('Working', taskLine.Working.moves.stopped),
   taskProtocol.request('Working', taskLine.Working.moves.raise),
   taskProtocol.request('Reviewing', taskLine.Reviewing.moves.next),
   taskProtocol.request('Raised', taskLine.Raised.moves.assess),

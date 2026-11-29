@@ -1,10 +1,13 @@
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, ReadPosition, Rationale, hostSession, RetryLimit as RetryLimitValue, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome,
+  EventNumber, ReadPosition, Rationale, hostSession, RetryLimit as RetryLimitValue, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest,
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
+import { returnedParts } from '../state/parent-review.ts'
+import { requiredFollowing, companionKind, type MoveInput } from '../state/required-following.ts'
 import { reviewTask } from '../state/task-review.ts'
+import { hostQueuePositions } from '../state/host-review.ts'
 import { applyEvent, fold, readPosition } from '../state/project.ts'
 
 export type AuthenticatedActor =
@@ -24,41 +27,18 @@ export const CommitSubmission = Context.Reference<(
   actor: StoredActor, commit: Effect.Effect<Committed, Refusal>,
 ) => Effect.Effect<Committed, Refusal>>('project/CommitSubmission', { defaultValue: () => (_request, _actor, commit) => commit })
 
-type Moves = {
-  [Event in StoredEvent as `${Event['line']}:${Event['from']}:${Event['move']}`]:
-    Omit<Event, 'number' | 'read' | 'actor' | 'at'>
-}
-type MoveInput = Moves[keyof Moves]
 type BuildMove = (state: Projection, events: readonly StoredEvent[]) => Result.Result<MoveInput, Refusal>
 
 // These moves share an append transaction. Each one is folded on its own line.
 const followingMoves = (event: StoredEvent, project: Project, before: Projection): readonly MoveInput[] => {
+  const required = requiredFollowing(event, project)
+  if (required !== undefined) return required
   if (event.line === 'Session') {
     const input = { session: event.key }
     if (event.from === 'Starting' && event.move === 'next' && project.phase._tag === 'Activating' &&
         hostSession(project)?.key === event.key)
       return [{ line: 'Project', from: 'Activating', move: 'next', input }]
-    if ((event.from !== 'Live' && event.from !== 'Paused') || event.input.observed !== 'Ended') return []
-    const moves: MoveInput[] = []
-    for (const { key, phase } of project.tasks.values()) {
-      if (phase._tag === 'Working' && phase.attempt.actor.key === event.key)
-        moves.push({ line: 'Task', key, from: 'Working', move: 'restart', input })
-      if (phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' && phase.assignment.actor.key === event.key)
-        moves.push({ line: 'Task', key, from: 'Reviewing', move: 'release', input })
-    }
-    for (const { key, phase } of project.proposals.values()) {
-      if (phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' && phase.assignment.actor.key === event.key)
-        moves.push({ line: 'Proposal', key, from: 'Reviewing', move: 'release', input: { _tag: 'SessionEnded', ...input } })
-    }
-    return moves
-  }
-  if (event.line === 'Task' && (event.move === 'open' || event.move === 'split' || event.move === 'joinParts' ||
-      event.move === 'redistribute' || (event.from === 'Split' && event.move === 'omitStage'))) {
-    const phase = project.tasks.get(event.key)?.phase
-    if (phase?._tag !== 'Split') return []
-    return phase.partition.parts.filter(({ task }) => !project.tasks.has(task)).map(({ task }) => ({
-      line: 'Task', key: task, from: null, move: 'open', input: { _tag: 'Part' },
-    }))
+    return []
   }
   if (event.line === 'Task' && event.from === 'Raised') {
     const prior = before?.tasks.get(event.key)?.phase
@@ -66,11 +46,15 @@ const followingMoves = (event: StoredEvent, project: Project, before: Projection
     if (prior?._tag !== 'Raised' || !before) return []
     const changedCause = event.move === 'assess' && prior.fix._tag === 'Assessed' && current?._tag === 'Raised' &&
       prior.fix.assessment.missed !== event.input.missed
-    if (event.move !== 'drop' && event.move !== 'takeAsIs' && !changedCause) return []
-    const proposal = pendingFix(before, event.key)
+    if (!changedCause) return []
+    const proposal = pendingFix(project, event.key)
     const from = proposal?.phase._tag
     if (!proposal || (from !== 'Drafting' && from !== 'Reviewing' && from !== 'WaitingForOwner')) return []
-    return [{ line: 'Proposal', key: proposal.key, move: 'remove', from, input: { _tag: 'Fix', task: event.key } }]
+    return [{
+      line: 'Proposal', key: proposal.key, move: 'remove', from,
+      input: proposal.subject._tag === 'Contract'
+        ? { _tag: 'Contract', parent: proposal.subject.parent } : { _tag: 'Fix', task: event.key },
+    }]
   }
   if (event.line !== 'Proposal') return []
   if (event.move !== 'accept') return []
@@ -78,7 +62,8 @@ const followingMoves = (event: StoredEvent, project: Project, before: Projection
   if (proposal?.phase._tag !== 'Accepted') return []
   const moves: MoveInput[] = []
   const from = project.phase._tag
-  if (from !== 'Ended' && proposal.phase.version.value._tag !== 'Direction')
+  const value = proposal.phase.version.value
+  if (from !== 'Ended' && (value._tag === 'Staffing' || value._tag === 'Responsibility'))
     moves.push({ line: 'Project', move: 'apply', input: { proposal: event.key }, from })
   if (proposal.subject._tag === 'Fix')
     moves.push({ line: 'Task', key: proposal.subject.task, from: 'Raised', move: 'applyFix', input: { proposal: event.key } })
@@ -91,25 +76,59 @@ export const commitProjectMove = (
   const at = yield* DateTime.now
   const edit: Write = (events, number) => Result.flatMap(fold(events), (state) => {
     if (read > readPosition(state)) return Result.fail(refuse('Stale', Rationale.make('That read is ahead of the journal.')))
+    const queue = hostQueuePositions(events)
     return Result.flatMap(build(state, events), (move) => {
       const entry: StoredEvent = { ...move, number, actor, read, at }
       if (!Schema.is(StoredEvent)(entry)) {
         return Result.fail(refuse('WrongMove', Rationale.make('The stored input must match the move on its line.')))
       }
-      return Result.flatMap(applyEvent(state, entry), (primary) => {
-        let current = primary
+      return Result.flatMap(applyEvent(state, entry, queue), (primary) => {
+        const returning = returnedParts(primary, entry)
+        if (Result.isFailure(returning)) return Result.fail(returning.failure)
+        const moves: readonly MoveInput[] = returning.success.length
+          ? returning.success.map(({ key }) => ({ line: 'Task', key, from: 'Done', move: 'back', input: { _tag: 'None' } }))
+          : followingMoves(entry, primary, state)
         const following: StoredEvent[] = []
-        for (const move of followingMoves(entry, primary, state)) {
-          const next = current.read + 1
-          if (!Schema.is(EventNumber)(next))
-            return Result.fail(refuse('Unavailable', Rationale.make('The project journal has no event numbers left.')))
-          const event: StoredEvent = { ...move, number: next, actor: { _tag: 'Human' }, read: current.read, at }
-          const updated = applyEvent(current, event)
-          if (Result.isFailure(updated)) return Result.fail(updated.failure)
-          following.push(event)
-          current = updated.success
+        const append = (moves: readonly MoveInput[]) => {
+          for (const move of moves) {
+            const next = entry.number + following.length + 1
+            if (!Schema.is(EventNumber)(next))
+              return Result.fail(refuse('Unavailable', Rationale.make('The project journal has no event numbers left.')))
+            following.push({ ...move, number: next, actor: { _tag: 'Human' }, read: ReadPosition.make(next - 1), at })
+          }
+          return Result.succeed(undefined)
         }
-        return Result.succeed({ event: entry, following, state: current })
+        const planned = append(moves)
+        if (Result.isFailure(planned)) return Result.fail(planned.failure)
+        // An accepted contract application returns the parts its finding cited in the
+        // same batch, so the repair and the rework land together.
+        const companionReturns = (): Result.Result<readonly MoveInput[], Refusal> => {
+          if (!following.some(({ line, move }) => line === 'Task' && move === 'applyFix')) return Result.succeed([])
+          let simulated = primary
+          const seen: StoredEvent[] = []
+          const returns: MoveInput[] = []
+          for (const item of following) {
+            const applied = applyEvent(simulated, item, hostQueuePositions([entry, ...seen], queue))
+            if (Result.isFailure(applied)) return Result.fail(applied.failure)
+            simulated = applied.success
+            seen.push(item)
+            const returning = returnedParts(simulated, item)
+            if (Result.isFailure(returning)) return Result.fail(returning.failure)
+            for (const part of returning.success)
+              returns.push({ line: 'Task', key: part.key, from: 'Done', move: 'back', input: { _tag: 'None' } })
+          }
+          return Result.succeed(returns)
+        }
+        const returned = Result.flatMap(companionReturns(), (extra) => {
+          const grown = append(extra)
+          return Result.isFailure(grown) ? grown : Result.succeed(undefined)
+        })
+        if (Result.isFailure(returned)) return Result.fail(returned.failure)
+        if (!following.length && companionKind(entry) === 'Independent') return Result.succeed({ event: entry, following, state: primary })
+        const folded = fold([entry, ...following], state, hostQueuePositions([entry, ...following], queue))
+        if (Result.isFailure(folded)) return Result.fail(folded.failure)
+        return folded.success ? Result.succeed({ event: entry, following, state: folded.success })
+          : Result.fail(refuse('WrongMove', Rationale.make('Apply these moves to an open project.')))
       })
     })
   })
@@ -169,29 +188,44 @@ const moveFor = (
       return Result.fail(refuse('WrongMove', Rationale.make('Split a sent, raised, or already split task.')))
     }
     if (request.move === 'joinParts' || request.move === 'redistribute') return moved({ ...request, from: 'Split' })
-    if (request.move === 'omitStage') {
-      const { _tag, ...input } = request.input
-      return 'partition' in input ? moved({ ...request, input, from: 'Split' }) : moved({ ...request, input, from: 'Working' })
-    }
     if (request.move === 'tooBig') return moved({ ...request, from: 'Sent', move: 'raise' })
     if (request.move === 'back') return moved({ ...request, from: 'Raised' })
-    if (request.move === 'assess' || request.move === 'tryAgain' || request.move === 'takeAsIs' || request.move === 'drop')
+    if (request.move === 'drop') {
+      const from = project.tasks.get(request.key)?.phase._tag
+      if (from === 'Sent' || from === 'Working' || from === 'Split' || from === 'Reviewing' ||
+          from === 'ReadyToReview' || from === 'Raised') return moved({ ...request, from })
+      return Result.fail(refuse('WrongMove', Rationale.make('That task cannot be dropped from its current phase.')))
+    }
+    if (request.move === 'assess' || request.move === 'tryAgain' || request.move === 'takeAsIs')
       return moved({ ...request, from: 'Raised' })
     if (!current) return Result.fail(retired())
     const { line, key } = request
     const task = project.tasks.get(key)
+    if (request.move === 'stopped') {
+      if (!task) return Result.fail(retired())
+      if (request.input._tag === 'Work' && authenticated._tag === 'Staff')
+        return moved({ ...request, from: 'Working', input: { attempt: request.input.attempt } })
+      if (request.input._tag === 'Review' && authenticated._tag === 'Review' &&
+          authenticated.line === line && authenticated.key === key && authenticated.queuedIn === request.input.queuedIn)
+        return moved({ ...request, from: 'Reviewing', input: { queuedIn: request.input.queuedIn } })
+      return Result.fail(retired())
+    }
     if (request.move === 'review') {
       if (!task || task.phase._tag !== 'Reviewing' || authenticated._tag !== 'Review' ||
           authenticated.line !== line || authenticated.key !== key ||
           task.phase.assignment._tag !== 'Assigned' || task.phase.assignment.actor.key !== current.key ||
           task.phase.assignment.queuedIn !== authenticated.queuedIn) return Result.fail(retired())
+      const pending = taskDropRequest(task)
+      if (pending) return Result.fail(refuse('WrongMove', taskDropNotice(pending)))
       const { facts } = request.input
       const report = { queuedIn: authenticated.queuedIn, facts, limit }
       const from = 'Reviewing' as const
-      return Result.flatMap(reviewTask(task, task.phase, facts, limit), (phase) => {
+      return Result.flatMap(reviewTask(project, task, task.phase, facts, limit), (phase) => {
         switch (phase._tag) {
-          case 'Raised': return moved({ line, key, from, move: 'raise', input: { ...report, reason: phase.reason } })
-          case 'Working': return moved({ line, key, from, move: 'back', input: report })
+          case 'Raised': return moved({ line, key, from, move: 'raise', input: { _tag: 'Review', ...report, reason: phase.reason } })
+          case 'Sent':
+          case 'Split':
+          case 'Working': return moved({ line, key, from, move: 'back', input: { _tag: 'Review', ...report } })
           case 'Done': return moved({ line, key, from, move: 'next', input: report })
         }
       })
@@ -202,7 +236,9 @@ const moveFor = (
     const { input } = request
     if (Schema.is(taskLine.Working.moves.next.submission.input)(input))
       return moved({ line, key, from: 'Working', move: 'next', input })
-    return moved({ line, key, from: 'Sent', move: 'next', input: { staffedIn: staffedIn(project), where: 'Session' } })
+    return moved({ line, key, from: 'Sent', move: 'next', input: {
+      staffedIn: staffedIn(project), where: 'Session',
+    } })
   }
   if (request.line === 'Question') {
     if (request.move === 'open') return moved({ ...request, from: null })
@@ -242,8 +278,8 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
     const authority = yield* (yield* Authority).actor
     const party = request.line === 'Task' && request.move === 'open' && request.input._tag === 'Partition'
       ? 'Owner'
-      : request.line === 'Task' && request.move === 'omitStage' && request.input._tag === 'Partition'
-        ? taskLine.Split.owes : submissionParty(request)
+      : request.line === 'Task' && request.move === 'stopped' && request.input._tag === 'Review'
+        ? taskLine.Reviewing.owes : submissionParty(request)
     // The bound host's pane also serves the work roles assigned to its staff.
     const authenticated: AuthenticatedActor = authority._tag === 'Host' && party !== 'Host'
       ? { _tag: 'Staff', session: authority.session } : authority

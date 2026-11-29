@@ -5,7 +5,7 @@ import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '..
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, EventNumber, Human, LaunchNonce, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, StaffSessionKey, StaffKey, TaskKey, liveSession, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffedIn, type Of, type Project, type Submission,
+  Assessment, EventNumber, Human, LaunchNonce, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, StaffSessionKey, StaffKey, TaskKey, liveSession, pinnedContracts, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission,
 } from '../../core/schema/project.ts'
 import { openProjectJournal, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import {
@@ -56,10 +56,11 @@ const help = [
   'work send [<token>] --on=<read> --file=task.yaml',
   'work brief <token> <task>',
   'work report|review <token> <task> --on=<read> --file=report.yaml',
-  'work split|join-parts|redistribute|omit-stage|send-back [<token>] <task> --on=<read> --file=plan.yaml',
+  'work split|join-parts|redistribute|send-back [<token>] <task> --on=<read> --file=plan.yaml',
   'work assess <token> <task> --on=<read> --file=assessment.yaml',
   'work try-again <token> <task> --on=<read>',
   'work take-as-is|drop <task> --on=<read> --why=<reason>',
+  'work stopped <token> <task> --on=<read>',
   'work question [<token>] <recipient> --on=<read> --file=question.yaml',
   'work answer [<token>] <question-address> --on=<read> --file=answer.yaml',
   'work skill install',
@@ -155,7 +156,7 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
     return [...commitWords(result), ...(yield* startingWords(journal, result.state, subject))]
   }
 
-  const allowed = ['onboard', 'status', 'project', 'activation', 'session', 'wait', 'send', 'brief', 'report', 'review', 'question', 'answer', 'assess', 'try-again', 'take-as-is', 'drop', 'split', 'join-parts', 'redistribute', 'omit-stage', 'send-back']
+  const allowed = ['onboard', 'status', 'project', 'activation', 'session', 'wait', 'send', 'brief', 'report', 'review', 'stopped', 'question', 'answer', 'assess', 'try-again', 'take-as-is', 'drop', 'split', 'join-parts', 'redistribute', 'send-back']
   if (!allowed.includes(command)) return yield* Effect.fail(invalid())
   const journal = yield* openProjectJournal(directory, 'Write')
   const runs = projectRuns(io.cwd, env.ARISTOTELES_DB, journal)
@@ -221,12 +222,33 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
         event.from === 'Reviewing' && event.move === 'assign' &&
         event.actor._tag === 'Session' && event.actor.key === by.session.key,
       ).map((event) => sessionUpdateWords(view, by.session, event))
-      if (taskReview) return [...updates,
+      if (taskReview && taskDropRequest(taskReview.task)) return [...updates,
         projectTaskWords(view, taskReview.task),
-        JSON.stringify(taskReview.task.phase, null, 2),
-        `work review "$ARISTOTELES_TOKEN" ${taskReview.task.key} --on=${view.read} --file=facts.yaml`,
+        `After stopping the review, run work stopped "$ARISTOTELES_TOKEN" ${taskReview.task.key} --on=${view.read}.`,
         continuation(view.read),
       ]
+      if (taskReview) {
+        const phase = taskReview.task.phase
+        const recheck = phase._tag === 'Reviewing' && phase.basis._tag === 'Recheck' ? phase.basis : undefined
+        const criteria = recheck
+          ? promptCriteriaIn(taskPromptCriteria(view, taskReview.task), recheck.changed)
+          : taskReviewCriteria(view, taskReview.task)
+        return [...updates,
+          projectTaskWords(view, taskReview.task),
+          JSON.stringify(taskReview.task.phase, null, 2),
+          ...(recheck ? [
+            `Recheck of Done at ${recheck.result.doneIn} under direction version ${recheck.direction.number}`,
+            ...recheck.removed.map((criterion) => `Removed guidance: ${criterion.name}: ${criterion.text}`),
+          ] : []),
+          ...criteria.map((criterion) => JSON.stringify(criterion)),
+          ...pinnedContracts(view, taskReview.task).flatMap(({ contract }) => [
+            `Pinned contract ${contract.number} basis: ${JSON.stringify(contract.value.basis)}`,
+            ...contract.value.promises.map((promise) => '- ' + promise),
+          ]),
+          `work review "$ARISTOTELES_TOKEN" ${taskReview.task.key} --on=${view.read} --file=facts.yaml`,
+          continuation(view.read),
+        ]
+      }
       if (by.line !== 'Proposal') return yield* Effect.fail(invalid())
       const proposal = view.proposals.get(by.key)
       if (!proposal || proposal.phase._tag !== 'Reviewing' || proposal.phase.assignment._tag !== 'Assigned' ||
@@ -257,6 +279,10 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
       return [...updates, ...changed.map((event) => sessionUpdateWords(committed.state, session, event)),
         'Opened a fresh task review.', words(committed.event), continuation(committed.state.read)]
     }
+    if (step.for === 'Stop') return [...updates, projectTaskWords(view, task),
+      `After stopping work, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${view.read}.`, follow]
+    if (step.for === 'Interference') return [...updates, projectTaskWords(view, task),
+      'Review the reported interference; the sender and app decide how to handle the shared checkout.', follow]
     if (step.for === 'Split') return [...updates, projectTaskWords(view, task),
       `work split "$ARISTOTELES_TOKEN" ${task.key} --on=${basis} --file=split.yaml`, follow]
     if (step.for === 'Assess') return [...updates, projectTaskWords(view, task),
@@ -265,6 +291,8 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
       `work try-again "$ARISTOTELES_TOKEN" ${task.key} --on=${basis}`, follow]
     if (step.for === 'DraftFix') return [...updates, projectTaskWords(view, task),
       `work onboard "$ARISTOTELES_TOKEN" submit --on=${basis} --file=fix.yaml`, follow]
+    if (step.for === 'Contract') return [...updates, projectTaskWords(view, task),
+      `work onboard "$ARISTOTELES_TOKEN" submit --on=${basis} --file=contract.yaml`, follow]
     return [...updates, projectTaskWords(view, task),
       `work report "$ARISTOTELES_TOKEN" ${task.key} --on=${basis} --file=report.yaml`, follow]
   }
@@ -274,6 +302,23 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
   if (!known(['on', 'file', 'why'])) return yield* Effect.fail(invalid())
   const basis = yield* read()
   const write = (input: Submission) => submit(journal, input).pipe(asActor)
+  if (command === 'stopped' && act && !subject && known(['on'])) {
+    const key = yield* decode(TaskKey, act)
+    const by = yield* actor
+    const view = yield* readProject(journal)
+    const task = view.tasks.get(key)
+    const phase = task?.phase
+    const target = { read: basis, line: 'Task', key, move: 'stopped' } as const
+    if (!task || !taskDropRequest(task)) return yield* Effect.fail(invalid())
+    if (phase?._tag === 'Working')
+      return commitWords(yield* write({ ...target, input: { _tag: 'Work', attempt: phase.attempt.number } }))
+    if (phase?._tag === 'Reviewing' && by._tag === 'Review' && by.line === 'Task' && by.key === key) {
+      const committed = yield* write({ ...target, input: { _tag: 'Review', queuedIn: by.queuedIn } })
+      yield* Effect.result(runs.review)
+      return commitWords(committed)
+    }
+    return yield* Effect.fail(invalid())
+  }
   if (command === 'project' && (act === 'start' || act === 'end') && !subject && known(['on']))
     return [words((yield* write({ read: basis, line: 'Project', move: act, input: {} })).event)]
   if (command === 'onboard' && act === 'submit' && !subject && known(['on', 'file'])) {
@@ -308,11 +353,10 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
   }
   if (!known(['on', 'file'])) return yield* Effect.fail(invalid())
   if (act && !subject && (command === 'split' || command === 'join-parts' || command === 'redistribute' ||
-      command === 'omit-stage' || command === 'send-back')) {
+      command === 'send-back')) {
     const key = yield* decode(TaskKey, act)
     const input = yield* yaml(yield* file())
-    const move = command === 'join-parts' ? 'joinParts' : command === 'omit-stage' ? 'omitStage'
-      : command === 'send-back' ? 'back' : command
+    const move = command === 'join-parts' ? 'joinParts' : command === 'send-back' ? 'back' : command
     return commitWords(yield* submit(journal, { read: basis, line: 'Task', key, move, input }).pipe(asActor))
   }
   if (command === 'send' && !act && !subject)

@@ -20,11 +20,7 @@ export const Fact = Schema.Struct({
 const Scope = Schema.Union([
   Schema.TaggedStruct('Everywhere', {}),
   Schema.TaggedStruct('Where', {
-    stages: Schema.Union([
-      Schema.TaggedStruct('AllStages', {}),
-      Schema.TaggedStruct('NamedStages', { stages: Schema.NonEmptyArray(Stage) }),
-    ]),
-    facts: Schema.Array(Fact),
+    role: Schema.Union([Schema.Literal('None'), RoleKey]), facts: Schema.Array(Fact),
   }),
 ])
 const RuleExample = Schema.Union([Quote, Schema.TaggedStruct('MadeUp', { text: ExampleText })])
@@ -40,7 +36,7 @@ export const Rule = Schema.TaggedStruct('Rule', {
     breaks: Schema.NonEmptyArray(RuleExample),
   }),
 })
-const Standard = Schema.TaggedStruct('Standard', {
+export const Standard = Schema.TaggedStruct('Standard', {
   name: Name, text: GuidanceText, scope: Scope, rules: Schema.Array(Rule),
 })
 export const Direction = Schema.TaggedStruct('Direction', {
@@ -49,14 +45,6 @@ export const Direction = Schema.TaggedStruct('Direction', {
     Schema.TaggedStruct('Company', { repository: RepositoryAddress, commit: GitCommit, folder: FilePath }),
   ]),
   name: Name, summary: Summary, text: GuidanceText, stages: Schema.NonEmptyArray(Stage), standards: Schema.Array(Standard),
-}).check(Schema.makeFilter((direction) => direction.standards.every(({ scope }) =>
-  scope._tag !== 'Where' || scope.stages._tag !== 'NamedStages' ||
-  scope.stages.stages.every((named) => direction.stages.some((stage) => JSON.stringify(stage) === JSON.stringify(named))),
-)))
+})
 export type Direction = Of<typeof Direction>
 export const DirectionVersion = versionOf(Direction)
-
-// Match the stage's work in its direction. A sent task pins the current responsibility.
-export const sameStage = (left: Of<typeof Stage>, right: Of<typeof Stage>) =>
-  left.name === right.name && left.work === right.work && left.role === right.role &&
-  JSON.stringify(left.where) === JSON.stringify(right.where) ? left : undefined

@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
-import { nextProposalReview } from '../../core/derived/project/review.ts'
+import { nextProposalReview, proposalReviewEntry } from '../../core/derived/project/review.ts'
 import { Rationale, ReadPosition, refuse, type Project, type Proposal, type Refusal, type LiveSession, type EventNumber, type Of } from '../../core/schema/project.ts'
 import { projectLock } from '../../core/services/project.ts'
 import type { Committed, Journal } from '../../core/services/project.ts'
@@ -22,7 +22,9 @@ export const launchNextReview = (
   const events = yield* journal.eventsAfter(ReadPosition.make(0))
   const next = nextProposalReview(project, events)
   if (!next) return null
-  const start = Effect.andThen(provider.open(next.proposal, next.session, next.proposal.changedIn),
+  const entry = proposalReviewEntry(next.proposal)
+  if (entry === undefined) return null
+  const start = Effect.andThen(provider.open(next.proposal, next.session, entry),
     assignProposalReview(journal, next.proposal, next.session, project.read))
   return yield* Effect.uninterruptible(Effect.catch(start, (failure) =>
     Effect.andThen(Effect.flatMap(readOpenProject(journal), provider.reconcile), Effect.fail(failure)),

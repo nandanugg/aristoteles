@@ -8,7 +8,7 @@ import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/p
 import { projectEvents, projectSnapshot, projectSubmission } from '../../adapters/web/project.ts'
 import { open, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
-import { artifactQuote, commandOutcomes, promptDirection, reportReview, resultInput, reviewAs, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
+import { artifactQuote, commandOutcomes, directionOutcome, promptDirection, reportReview, resultInput, reviewAs, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { CommandOutcome, Direction, Rationale, RetryCount, RetryLimit as RetryLimitValue, refuse, StaffSessionKey, staffedIn } from '../schema/project.ts'
 import { readPosition } from '../state/project.ts'
 import { Authority, RetryLimit, type AuthenticatedActor } from './project.ts'
@@ -19,7 +19,7 @@ const auth = (actor: AuthenticatedActor) => Effect.provideService(Authority, { a
 const refused = (code: string) => ({ _tag: 'Failure', failure: { code } })
 const rule = promptDirection.standards[0]!.rules[0]!
 const report = (tag: 'Holds' | 'Breaks' = 'Holds') => ({
-  outcomes: [{ _tag: tag, rule, evidence: artifactQuote }], findings: [],
+  outcomes: [directionOutcome(promptDirection), { _tag: tag, rule, evidence: artifactQuote }], findings: [],
 })
 const assigned = (journal: Parameters<typeof toWorking>[0]) => Effect.gen(function* () {
   const working = yield* toWorking(journal, promptDirection)
@@ -103,11 +103,17 @@ for (const sample of ['known', 'changed', 'new'] as const) test('breaks in the r
     } })
     const entered = yield* commandOutcomes(journal, result.state.read)
     const child = (yield* startChild(journal, entered.state, taskLine.key, session, 'Review')).state
-    const facts = { outcomes: [{ _tag: 'Breaks', rule: pinned, evidence: artifactQuote }], findings: [] }
+    const broken = { _tag: 'Breaks', rule: pinned, evidence: artifactQuote }
+    const facts = { outcomes: [directionOutcome(direction), broken], findings: [] }
     const final = yield* projectReviewCommand(journal, taskKey, child.read, Bun.YAML.stringify(facts)).pipe(auth(reviewAs(child)))
     const phase = final.state.tasks.get(taskKey)?.phase
-    if (sample === 'known') expect(phase).toMatchObject({ _tag: 'Done', outcomes: facts.outcomes })
-    else expect(phase).toMatchObject({ _tag: 'Working', attempt: { feedback: { _tag: 'Review', breaks: facts.outcomes } } })
+    if (sample === 'known') {
+      expect(phase).toMatchObject({ _tag: 'Done', outcomes: facts.outcomes })
+      expect((yield* readOpenProject(journal)).tasks.get(taskKey)?.phase).toEqual(phase)
+      expect(yield* projectBriefCommand(journal, taskKey).pipe(auth(ownerAuthority))).toContain(rule.name + ': Breaks')
+    } else {
+      expect(phase).toMatchObject({ _tag: 'Working', attempt: { feedback: { _tag: 'Review', breaks: [broken] } } })
+    }
   })))))
 
 for (const reason of ['Tries', 'NoRule'] as const) test('review may raise ' + reason + ' with checked evidence', () =>

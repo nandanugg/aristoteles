@@ -1,21 +1,20 @@
 module splitDependencyCase {
   type Part = Sent | Working | Done
-  const exactCoverage: bool
+  // The ruled engine accepts a partition by meaning. The mutant demands a stage spine.
+  const requiresCoverage: bool
   var state: {
-    basis: int, parts: List[List[int]], first: Part, second: Part,
-    badPartitionRefused: bool, staleRefused: bool
+    basis: int, first: Part, second: Part,
+    staleRefused: bool, refusedMeaning: bool
   }
-  action init = state' = { basis: 0, parts: [], first: Sent, second: Sent,
-    badPartitionRefused: false, staleRefused: false }
-  def covers(parts: List[List[int]]): bool = parts[0].concat(parts[1]) == [1, 2, 3]
+  action init = state' = { basis: 0, first: Sent, second: Sent,
+    staleRefused: false, refusedMeaning: false }
   action partition(opening: bool): bool = {
-    nondet parts = Set([[1], [2, 3]], [[1, 2], [3]], [[1], [1, 3]], [[1], [3]], [[2], [1, 3]]).oneOf()
     nondet read = Set(0, 1).oneOf()
     all {
       opening == (state.basis == 0), state.basis < 2, state.first == Sent, state.second == Sent,
       state' = if (read != state.basis) { ...state, staleRefused: true }
-        else if (covers(parts) or not(exactCoverage)) { ...state, parts: parts, basis: state.basis + 1 }
-        else { ...state, badPartitionRefused: true }
+        else if (not(requiresCoverage)) { ...state, basis: state.basis + 1 }
+        else { ...state, refusedMeaning: true }
     }
   }
   action open = partition(true)
@@ -32,15 +31,15 @@ module splitDependencyCase {
   }
   action step = any { open, split, startFirst, finishFirst, startSecond, state' = state }
   val Safety = all {
-    if (state.basis == 0) state.parts == [] else covers(state.parts),
+    not(state.refusedMeaning),
     state.second == Working implies state.first == Done
   }
   val Success = state.basis == 2 and state.second == Working
-  val Fault = state.basis == 0 and state.badPartitionRefused and state.staleRefused
+  val Fault = state.basis == 0 and state.staleRefused
 }
 module splitDependency {
-  import splitDependencyCase(exactCoverage = true).* from "./splitDependency"
+  import splitDependencyCase(requiresCoverage = false).* from "./splitDependency"
 }
 module splitDependencyMutant {
-  import splitDependencyCase(exactCoverage = false).* from "./splitDependency"
+  import splitDependencyCase(requiresCoverage = true).* from "./splitDependency"
 }

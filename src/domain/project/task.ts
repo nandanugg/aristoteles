@@ -1,17 +1,18 @@
 import { hostRole } from './roles.ts'
 import { Schema } from 'effect'
-import { DirectionVersion, Fact, Rule, Stage, sameStage } from './direction.ts'
-import { CommandOutput, Evidence, Lines, outcomeOf } from './evidence.ts'
-import { PromptOutcome, reviewing } from './review.ts'
-import { versionOf } from './version.ts'
-import { Partition, StageAttachment, activeStages } from './task-tree.ts'
+import { ContractValue } from './contract.ts'
+import { DirectionVersion, Fact, Rule, Standard } from './direction.ts'
+import { CommandOutput, TaskEvidence, Lines, PartResult, outcomeOf } from './evidence.ts'
+import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
+import { versionOf, type Version } from './version.ts'
+import { Partition, taskDepth } from './task-tree.ts'
 import { Fix } from './fix.ts'
 import { Question } from './question.ts'
 import type { Project } from './records.ts'
 import { Responsibility, staffOf } from './staff.ts'
 import {
-  AttemptNumber, EventNumber, FileContents, FilePath, Goal, Name,
-  QuestionKey, Rationale, ResultSummary, RetryCount, RoleKey, StagePosition, StoredActor, TaskKey, recordsByKey, type Of,
+  AttemptNumber, ContractText, EventNumber, FileContents, FilePath, Goal, Name,
+  QuestionKey, Rationale, ResultSummary, RetryCount, RoleKey, StoredActor, TaskKey, recordsByKey, type Of,
 } from './values.ts'
 
 export const WholeFile = Schema.Struct({
@@ -37,57 +38,140 @@ export const CommandOutcome = outcomeOf({ rule: Rule, evidence: CommandOutput })
 export type CommandOutcome = Of<typeof CommandOutcome>
 export const CommandOutcomes = Schema.Array(CommandOutcome)
 
-const RuleOutcome = Schema.Union([CommandOutcome, PromptOutcome])
-export type RuleOutcome = Of<typeof RuleOutcome>
-const BreakingOutcome = RuleOutcome.pipe(Schema.refine(
-  (outcome): outcome is Extract<RuleOutcome, { _tag: 'Breaks' }> => outcome._tag === 'Breaks',
+export const TaskOutcome = Schema.Union([CommandOutcome, TaskPromptOutcome])
+export type TaskOutcome = Of<typeof TaskOutcome>
+const BreakingOutcome = TaskOutcome.pipe(Schema.refine(
+  (outcome): outcome is Extract<Of<typeof TaskOutcome>, { _tag: 'Breaks' }> => outcome._tag === 'Breaks',
 ))
 export type BreakingOutcome = Of<typeof BreakingOutcome>
 export const ReviewFeedback = Schema.Union([
   Schema.TaggedStruct('None', {}),
   Schema.TaggedStruct('Review', { breaks: Schema.NonEmptyArray(BreakingOutcome) }),
+  Schema.TaggedStruct('BrokenPromise', { text: ContractText }),
+])
+export const ContractPin = Schema.Union([
+  Schema.TaggedStruct('None', {}),
+  Schema.TaggedStruct('Present', { version: versionOf(ContractValue) }),
 ])
 export const Attempt = Schema.Struct({
   number: AttemptNumber, actor: StoredActor.members[1], where: Schema.Literals(['Session', 'Subagent']), feedback: ReviewFeedback,
+  contract: ContractPin,
 })
-const Result = Schema.Struct({ ...WorkResult.fields, attempt: Attempt, reportedIn: EventNumber })
-const RetainedResult = Schema.Union([
-  Schema.TaggedStruct('NoResult', {}),
-  Schema.TaggedStruct('Retained', { result: Result, outcomes: Schema.Array(RuleOutcome), feedback: ReviewFeedback }),
+export const CollectedResults = Schema.TaggedStruct('CollectedResults', {
+  reportedIn: EventNumber, results: Schema.NonEmptyArray(PartResult), feedback: ReviewFeedback,
+})
+const AttemptResult = Schema.TaggedStruct('Attempt', { summary: ResultSummary, files: WholeFiles, reportedIn: EventNumber, attempt: Attempt })
+const SplitFeedback = Schema.Union([
+  Schema.TaggedStruct('None', {}),
+  Schema.TaggedStruct('Review', { result: CollectedResults, breaks: Schema.NonEmptyArray(BreakingOutcome) }),
+  Schema.TaggedStruct('BrokenPromise', {
+    text: ContractText, evidence: Schema.NonEmptyArray(TaskEvidence),
+  }),
 ])
 const Acceptance = Schema.Union([
   Schema.TaggedStruct('Reviewed', {}),
   Schema.TaggedStruct('Owner', { why: Rationale }),
 ])
-export const RaiseReason = Schema.Literals(['Tries', 'Misses', 'NoRule', 'TooBig', 'WrongTask', 'ContractWrong', 'RejectedByHuman'])
-export const TaskPhase = Schema.Union([
-  Schema.TaggedStruct('Sent', { feedback: ReviewFeedback }),
-  Schema.TaggedStruct('Working', { attempt: Attempt }),
-  Schema.TaggedStruct('ReadyToReview', { result: Result }),
-  reviewing({ result: Result, outcomes: CommandOutcomes }),
-  Schema.TaggedStruct('Done', { result: Result, outcomes: Schema.Array(RuleOutcome), accepted: Acceptance }),
+export const RaiseReason = Schema.Literals(['Tries', 'Misses', 'NoRule', 'TooBig', 'WrongTask', 'Interference', 'ContractWrong', 'RejectedByHuman'])
+
+const completion = { outcomes: Schema.Array(TaskOutcome), accepted: Acceptance }
+export const CompletedResult = Schema.Struct({
+  ...completion, doneIn: EventNumber, result: Schema.Union([AttemptResult, CollectedResults]),
+})
+export type CompletedResult = Of<typeof CompletedResult>
+
+// A recheck keeps the immutable Done artifact and pins the changed guidance it
+// must verify now. Unaffected outcomes stay available to the next review.
+export const ReviewBasis = Schema.Union([
+  Schema.TaggedStruct('None', {}),
+  Schema.TaggedStruct('Recheck', {
+    result: CompletedResult,
+    direction: DirectionVersion,
+    changed: Schema.Array(ReviewCriterion),
+    removed: Schema.Array(ReviewCriterion),
+    unaffected: Schema.Array(TaskOutcome),
+  }),
+])
+export type ReviewBasis = Of<typeof ReviewBasis>
+export type RecheckBasis = Extract<ReviewBasis, { _tag: 'Recheck' }>
+
+export const DropRequest = Schema.Union([
+  Schema.TaggedStruct('Requested', { why: Rationale }),
+  Schema.TaggedStruct('Stopped', { why: Rationale }),
+])
+const DropStatus = Schema.Union([Schema.TaggedStruct('None', {}), DropRequest])
+const parentAssignment = Schema.Union([
+  ReviewAssignment.members[0],
+  ReviewAssignment.members[1].mapFields((fields) => ({ ...fields, drop: DropStatus })),
+])
+
+const resultPhases = <const S extends Schema.Constraint, const R extends Schema.Constraint>(result: S, review: R) => [
+  Schema.TaggedStruct('ReadyToReview', { result, basis: ReviewBasis }),
+  review,
+  Schema.TaggedStruct('Done', { result, ...completion }),
   Schema.TaggedStruct('Raised', {
-    reason: RaiseReason, evidence: Schema.Array(Evidence), retained: RetainedResult, fix: Fix,
+    reason: RaiseReason, evidence: Schema.Array(TaskEvidence), fix: Fix,
+    retained: Schema.Union([
+      Schema.TaggedStruct('NoResult', {}),
+      Schema.TaggedStruct('Retained', { result, outcomes: Schema.Array(TaskOutcome), feedback: ReviewFeedback }),
+    ]),
     origin: Schema.Union([Schema.TaggedStruct('Work', {}), Schema.TaggedStruct('Brief', { why: Rationale })]),
   }).check(Schema.makeFilter(({ origin, reason, evidence }) =>
     origin._tag === 'Brief' ? reason === 'TooBig' && evidence.length === 0 : evidence.length > 0)),
-  Schema.TaggedStruct('Split', { partition: Partition, previous: Schema.Array(TaskKey) }),
   Schema.TaggedStruct('Dropped', { why: Rationale }),
-])
-export type TaskPhase = Of<typeof TaskPhase>
-export const TaskStages = Schema.NonEmptyArray(Stage)
-export const Task = Schema.Struct({
+] as const
+
+const leaf = {
+  work: Schema.TaggedStruct('Leaf', {}),
+  phase: Schema.Union([
+    Schema.TaggedStruct('Sent', { feedback: ReviewFeedback }),
+    Schema.TaggedStruct('Working', { attempt: Attempt, drop: DropStatus }),
+    ...resultPhases(AttemptResult, reviewing({ result: AttemptResult, outcomes: CommandOutcomes, basis: ReviewBasis })),
+  ]),
+}
+const parent = {
+  work: Schema.TaggedStruct('Parent', {
+    partition: Partition, previous: Schema.Array(TaskKey), acceptedIn: EventNumber,
+  }),
+  phase: Schema.Union([Schema.TaggedStruct('Split', { feedback: SplitFeedback }), ...resultPhases(CollectedResults,
+    Schema.TaggedStruct('Reviewing', {
+      result: CollectedResults, outcomes: CommandOutcomes, basis: ReviewBasis, assignment: parentAssignment,
+    }))]),
+}
+
+const taskFields = {
   key: TaskKey, name: Name, goal: Goal, role: RoleKey, reviewer: RoleKey,
   responsibility: versionOf(Responsibility), reviewerResponsibility: versionOf(Responsibility), direction: DirectionVersion,
-  stages: TaskStages, attachments: Schema.Array(StageAttachment), omitted: Schema.Array(StagePosition), facts: Schema.Array(Fact),
+  facts: Schema.Array(Fact),
   questions: recordsByKey(Question, QuestionKey),
-  retryCount: RetryCount, automaticRetry: Schema.Literals(['Available', 'Used']), phase: TaskPhase, changedIn: EventNumber,
+  retryCount: RetryCount, automaticRetry: Schema.Literals(['Available', 'Used']), changedIn: EventNumber,
   lastAttempt: Schema.Union([
     Schema.TaggedStruct('None', {}),
     Schema.TaggedStruct('Attempted', { number: AttemptNumber }),
   ]),
-})
+}
+const LeafTask = Schema.Struct({ ...taskFields, ...leaf })
+const ParentTask = Schema.Struct({ ...taskFields, ...parent })
+export const Task = Schema.Union([LeafTask, ParentTask])
 export type Task = Of<typeof Task>
+export type TaskPhase = Task['phase']
+
+export const taskDropRequest = (task: Task) => {
+  const { phase } = task
+  const status = phase._tag === 'Working' ? phase.drop
+    : phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' && 'drop' in phase.assignment
+      ? phase.assignment.drop : undefined
+  return status?._tag === 'Requested' || status?._tag === 'Stopped' ? status : undefined
+}
+
+export const taskDropNotice = ({ why }: Of<typeof DropRequest>) =>
+  Rationale.make('The sender requested a drop. Stop this assignment and confirm the stop. Reason: ' + why)
+
+
+export type LeafTask = Of<typeof LeafTask>
+export type ParentTask = Of<typeof ParentTask>
+export type TaskState = Pick<LeafTask, 'work' | 'phase'> | Pick<ParentTask, 'work' | 'phase'>
+export const isParentTask = (task: Task): task is ParentTask => task.work._tag === 'Parent'
 export type WholeFile = Of<typeof WholeFile>
 
 export const activeWork = ({ phase }: Project) => {
@@ -96,20 +180,60 @@ export const activeWork = ({ phase }: Project) => {
   return work._tag === 'NotStarted' ? null : { ...phase, work }
 }
 
-export const taskRules = (task: Task): readonly Of<typeof Rule>[] => {
-  const governed = (direction: Of<typeof DirectionVersion>, stages: readonly Of<typeof Stage>[]) =>
-    direction.value.standards.filter(({ scope }) =>
-      scope._tag === 'Everywhere' ||
-      (scope.stages._tag === 'AllStages' || scope.stages.stages.some((named) => stages.some((stage) => sameStage(stage, named)))) &&
-      scope.facts.every((required) => task.facts.some((fact) => fact.name === required.name && fact.value === required.value)),
-    ).flatMap(({ rules }) => rules)
-  const rules = [
-    ...governed(task.direction, activeStages(task)),
-    ...task.attachments.flatMap((item) => task.omitted.includes(item.at) ? [] :
-      governed(item.direction, [item.direction.value.stages[item.stage - 1]!])),
-  ]
-  return rules
+export const taskStandards = (task: Task): readonly Of<typeof Standard>[] =>
+  task.direction.value.standards.filter(({ scope }) =>
+    scope._tag === 'Everywhere' ||
+    (scope.role === 'None' || scope.role === task.role) &&
+    scope.facts.every((required) => task.facts.some((fact) => fact.name === required.name && fact.value === required.value)),
+  )
+
+export const taskRules = (task: Task): readonly Of<typeof Rule>[] => taskStandards(task).flatMap(({ rules }) => rules)
+
+// The exact contract each current direct part started under. A part's result keeps
+// its start basis, so a later contract version never rewrites an earlier review.
+export type PinnedContract = Readonly<{ part: Task; contract: Version<ContractValue> }>
+export const pinnedContracts = (project: Project, task: Task): readonly PinnedContract[] => {
+  if (task.work._tag !== 'Parent') return []
+  const seen = new Set<number>()
+  const found: PinnedContract[] = []
+  for (const { task: key } of task.work.partition.parts) {
+    const part = project.tasks.get(key)
+    if (part?.phase._tag !== 'Done' || part.phase.result._tag !== 'Attempt') continue
+    const pin = part.phase.result.attempt.contract
+    if (pin._tag !== 'Present' || seen.has(Number(pin.version.acceptedIn))) continue
+    seen.add(Number(pin.version.acceptedIn))
+    found.push({ part, contract: pin.version })
+  }
+  return found
 }
+
+// A promise is one explicit review fact at the parent’s tier.
+const contractCriteria = (contracts: readonly PinnedContract[]) => contracts.flatMap(({ contract }) =>
+  contract.value.promises.map((promise, index) => ({
+    _tag: 'Contract' as const,
+    name: Name.make('Contract ' + contract.number + ' promise ' + (index + 1)),
+    text: promise,
+  })))
+
+export const taskReviewCriteria = (project: Project, task: Task) => {
+  const depth = taskDepth(project, task)
+  const rules = task.work._tag === 'Leaf' ? taskRules(task) : []
+  const base = depth !== 1 && depth !== 2 ? taskRules(task)
+    : depth === 1 ? [{ _tag: task.direction.value._tag, name: task.direction.value.name, text: task.direction.value.text }, ...rules]
+      : [...taskStandards(task).filter((standard, index, all) =>
+        all.findIndex((candidate) => Schema.toEquivalence(Standard)(candidate, standard)) === index), ...rules]
+  return task.work._tag === 'Parent'
+    ? [...base, ...contractCriteria(pinnedContracts(project, task))] : base
+}
+
+export const taskPromptCriteria = (project: Project, task: Task) =>
+  taskReviewCriteria(project, task).filter((item) => item._tag !== 'Rule' || item.verification._tag === 'Prompt')
+
+// Command verification is a direct-executor duty. A parent's CollectedResults already pins the
+// command outcomes its parts recorded, so a parent never runs commands itself.
+export const taskCommandRules = (project: Project, task: Task) =>
+  (task.work._tag === 'Parent' ? [] : taskReviewCriteria(project, task))
+    .filter((criterion) => criterion._tag === 'Rule')
 
 export const taskRole = (task: Task) => task.role
 

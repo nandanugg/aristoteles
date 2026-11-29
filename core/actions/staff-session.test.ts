@@ -111,8 +111,8 @@ test('confirmed crash restarts Working, keeps reviewed output and makes assigned
     expect(after.tasks.get(ongoing)?.lastAttempt).toMatchObject({ _tag: 'Attempted', number: 1 })
     const previous = before.tasks.get(taskKey)?.phase
     const released = after.tasks.get(taskKey)?.phase
-    if (previous?._tag !== 'Reviewing') throw new Error('The review must already be assigned')
-    expect(released).toEqual({ ...previous, assignment: { _tag: 'Waiting' } })
+    if (previous?._tag !== 'Reviewing' || previous.assignment._tag !== 'Assigned') throw new Error('The review must already be assigned')
+    expect(released).toEqual({ ...previous, assignment: { _tag: 'Waiting', queuedIn: previous.assignment.queuedIn } })
     expect(Number(capacity(after, staff)?.usedSubagents)).toBe(0)
     const continued = { ...session, key: StaffSessionKey.make('session:2') }
     yield* startSession(journal, after, { key: continued.key, staff: continued.staff.key, pane: continued.pane, staffedIn: staffedIn(after) })

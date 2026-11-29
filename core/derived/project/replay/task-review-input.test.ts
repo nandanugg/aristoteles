@@ -8,7 +8,7 @@ import { openPageProject, receiveProjectPayload } from '../../../../adapters/web
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
 import { open, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { direction } from '../../../../src/store/proposal.probe.ts'
-import { artifactQuote, reviewAs, resultInput, taskKey, taskLine, toWorking } from '../../../../src/store/task.probe.ts'
+import { artifactQuote, directionOutcome, reviewAs, resultInput, taskKey, taskLine, toWorking } from '../../../../src/store/task.probe.ts'
 import { Authority } from '../../../actions/project.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { session } from '../../../../src/store/project.probe.ts'
@@ -69,11 +69,11 @@ for (const kind of kinds) test('review evidence uses the pinned result and comma
         const reports = picked(step.picks.reports)
         if (!Array.isArray(reports)) throw new Error('Expected review outcomes')
         const facts = {
-          outcomes: reports.map((raw) => {
+          outcomes: [...reports.map((raw) => {
             const { rule: key, breaks, evidence } = record(raw)
             return { rule: rule(integer(key)), _tag: breaks ? 'Breaks' : 'Holds',
               evidence: evidence ? artifactQuote : { ...artifactQuote, text: 'absent' } }
-          }),
+          }), directionOutcome(reviewDirection)],
           findings: picked(step.picks.finding) ? [{ text: 'Uncovered problem', evidence: artifactQuote }] : [],
         }
         const outcome = yield* Effect.result(projectReviewCommand(journal, taskKey, state.read, Bun.YAML.stringify(facts)).pipe(
@@ -101,8 +101,9 @@ for (const kind of kinds) test('review evidence uses the pinned result and comma
         expect(Number(task?.retryCount)).toBe(integer(record(value!).retries))
       }
       if (!blockedMutant && actual?._tag === 'Done') {
-        expect(actual.outcomes.map(({ rule, _tag }) => [rule.name, _tag]))
-          .toEqual(reviewDirection.standards[0]!.rules.map(({ name }) => [name, 'Holds']))
+        expect(actual.outcomes.map((outcome) => ['rule' in outcome ? outcome.rule.name : outcome.criterion.name, outcome._tag]))
+          .toEqual([...reviewDirection.standards[0]!.rules.map(({ name }) => [name, 'Holds' as const]),
+            [reviewDirection.name, 'Holds']])
       }
       if (!blockedMutant && actual?._tag === 'Raised') {
         expect<unknown>(actual.reason).toBe(typeof value === 'string' ? value : record(value!).tag)

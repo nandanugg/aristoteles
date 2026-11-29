@@ -21,14 +21,30 @@ export const pipelineStaff = (project: Project) => {
 }
 
 export const assessmentEligibility = ({ reason, retained }: Extract<TaskPhase, { _tag: 'Raised' }>) =>
-  retained._tag === 'Retained' && (reason === 'Tries' || reason === 'Misses' || reason === 'NoRule') ? 'Allowed' : 'WrongMove'
+  retained._tag === 'Retained' &&
+  (retained.result._tag === 'Attempt' || retained.result._tag === 'CollectedResults') &&
+  (reason === 'Tries' || reason === 'Misses' || reason === 'NoRule' || reason === 'ContractWrong')
+    ? 'Allowed' : 'WrongMove'
 
 export const takeAsIsEligibility = ({ reason, retained }: Extract<TaskPhase, { _tag: 'Raised' }>) =>
   retained._tag === 'Retained' && (reason === 'Tries' || reason === 'Misses' || reason === 'NoRule' || reason === 'ContractWrong') ? 'Allowed' : 'WrongMove'
 
+// A fix is a direction, staffing or contract proposal tied to the raised task. A
+// contract names its parent, so a pre-split contract on a split parent is only
+// pending while that parent is raised for ContractWrong.
 export const pendingFix = (project: Project, task: Of<typeof TaskKey>) =>
   [...project.proposals.values()].find(({ subject, phase }) =>
-    subject._tag === 'Fix' && subject.task === task && phase._tag !== 'Accepted' && phase._tag !== 'Removed')
+    phase._tag !== 'Accepted' && phase._tag !== 'Removed' &&
+    ((subject._tag === 'Fix' && subject.task === task) ||
+      (subject._tag === 'Contract' && subject.parent === task &&
+        project.tasks.get(task)?.phase._tag === 'Raised')))
+
+// A pre-split or replacement contract that is still open for its parent, even
+// after the parent leaves Raised for a terminal phase.
+export const pendingContract = (project: Project, task: Of<typeof TaskKey>) =>
+  [...project.proposals.values()].find(({ subject, phase }) =>
+    phase._tag !== 'Accepted' && phase._tag !== 'Removed' &&
+    subject._tag === 'Contract' && subject.parent === task)
 
 export const fixDuty = (project: Project, task: Task) => {
   const { phase } = task
@@ -41,7 +57,9 @@ export const fixDuty = (project: Project, task: Task) => {
   }
   switch (phase.fix.assessment.missed) {
     case 'Staff':
-    case 'MovingTarget': return task.automaticRetry === 'Available' ? 'TryAgain' : 'DraftFix'
+    case 'MovingTarget':
+      // A parent has no Sent attempt to retry; the guidance fix is its only fix path.
+      return task.work._tag === 'Leaf' && task.automaticRetry === 'Available' ? 'TryAgain' : 'DraftFix'
     case 'Guidance': return 'DraftFix'
   }
 }

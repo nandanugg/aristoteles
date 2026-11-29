@@ -111,7 +111,7 @@ test('changed proposal basis refuses activation and the host stays Starting', ()
     const ready = yield* readOpenProject(f.journal)
     const draft = yield* cliProposal(f.journal, ready, {
       line: 'Proposal', key: ProposalKey.make('proposal:changed-activation-basis'), move: 'open',
-      input: { previous: { _tag: 'None' }, value: direction },
+      input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction },
     })
     expect(yield* Effect.result(f.operations.acknowledge(key, f.nonces.get(key)!))).toMatchObject(refused('Stale'))
     const state = yield* readOpenProject(f.journal)

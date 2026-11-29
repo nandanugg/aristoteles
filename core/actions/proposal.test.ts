@@ -23,12 +23,13 @@ const auth = (actor: AuthenticatedActor) => Effect.provideService(Authority, { a
 const choose = (line = first, choice: 'accept' | 'remove' = 'accept') =>
   ({ ...line, move: choice, input: {} })
 const missing = (code: string) => ({ _tag: 'Failure', failure: { code } })
-const ask = (key = first.key) => ({ line: 'Proposal', key, move: 'open', input: { previous: { _tag: 'None' }, value: direction } })
+const ask = (key = first.key) => ({ line: 'Proposal', key, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction } })
 const send = (line = first) => ({ ...line, move: 'submit', input: { value: direction } })
 
 test('every built-in proposal rule quotes its shipped skill and requires both example outcomes', () => {
   const { rules } = proposalReviewDirection
-  expect([rules.Direction.length, rules.Responsibility.length, rules.Staffing.length]).toEqual([9, 3, 2])
+  expect([rules.Direction.length, rules.Responsibility.length, rules.Staffing.length, rules.Contract.length])
+    .toEqual([10, 3, 2, 3])
   expect(Schema.is(ProposalValue)(proposalReviewDirection)).toBe(false)
   for (const rule of Object.values(rules).flat()) {
     if (rule.verification._tag !== 'Prompt') throw new Error('Expected a built-in prompt rule')
@@ -107,6 +108,9 @@ test('proposal findings have evidence from the pending draft', () => withJournal
       ...first, move: 'review', input: { facts: { outcomes, findings: [] } },
     }, actor)
     expect(yield* Effect.result(reportOutcomes(otherOutcomes))).toMatchObject(missing('InvalidEvidence'))
+    const withoutPlacement = evidenceForDraft.outcomes.filter(({ rule }) => rule.name !== 'D10 Guidance placement')
+    expect(withoutPlacement).toHaveLength(evidenceForDraft.outcomes.length - 1)
+    expect(yield* Effect.result(reportOutcomes(withoutPlacement))).toMatchObject(missing('InvalidEvidence'))
     expect(yield* Effect.result(reportOutcomes([otherOutcomes[0]!, ...otherOutcomes]))).toMatchObject(missing('InvalidEvidence'))
     expect(yield* Effect.result(reportOutcomes(evidence('Holds', 'Staffing').outcomes))).toMatchObject(missing('InvalidEvidence'))
     expect(yield* Effect.result(reportOutcomes([
@@ -145,7 +149,9 @@ test('departure retires the old child and releases the first proposal back into 
     const replacement = yield* launch
     const run = child as Extract<AuthenticatedActor, { _tag: 'Review' }> | null
     if (!replacement || !run) throw new Error('Missing replacement review')
-    expect(run.queuedIn).not.toBe(oldRun.queuedIn)
+    // The released review keeps its original queue entry; the new session is a different actor.
+    expect(run.queuedIn).toBe(oldRun.queuedIn)
+    expect(run.session.key).not.toBe(oldRun.session.key)
     const facts = { ...first, move: 'review', input: { facts: evidence('Holds') } }
     expect(yield* Effect.result(cliProposal(journal, replacement.state, facts, oldRun)))
       .toMatchObject(missing('RetiredSession'))
@@ -166,9 +172,9 @@ test('only the owner changes a responsibility, which takes effect after review a
     const live = yield* startFixtureSession(journal, staffed)
     const previous = hostRole(live.state).responsibility
     const value = { _tag: 'Responsibility', ...previous.value, role: hostRole(live.state).key, summary: Summary.make('New owner wording') }
-    expect(yield* Effect.result(cliProposal(journal, live.state, { ...ask(), input: { value, previous: { _tag: 'None' } } }, staffAuthorityOf())))
+    expect(yield* Effect.result(cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } }, staffAuthorityOf())))
       .toMatchObject(missing('WrongActor'))
-    const draft = yield* cliProposal(journal, live.state, { ...ask(), input: { value, previous: { _tag: 'None' } } })
+    const draft = yield* cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
     yield* cliProposal(journal, draft.state, { ...send(), input: { value } })
     const child = yield* launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     if (!child) throw new Error('Missing review')
@@ -354,7 +360,7 @@ test('staffing stays effective while a replacement is reviewed, sent back, or re
     const prior = live.state.staffing
     if (prior._tag !== 'StaffingAccepted') throw new Error('No effective staffing')
     const value = { ...Schema.encodeSync(StaffingPlan)(initialStaffing(1)), _tag: 'Staffing' }
-    const draft = yield* cliProposal(journal, live.state, { ...ask(), input: { value, previous: { _tag: 'None' } } })
+    const draft = yield* cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
     expect(draft.state.staffing).toEqual(prior)
     const launch = launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     const review = (draft: Project) => Effect.gen(function* () {

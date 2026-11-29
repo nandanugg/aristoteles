@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { Question } from './question.ts'
+import { ContractSubject, ContractValue } from './contract.ts'
 import { Direction } from './direction.ts'
 import { ReviewFacts, reviewing } from './review.ts'
 import { Responsibility, StaffingPlan } from './staff.ts'
@@ -11,6 +12,7 @@ export const ProposalValue = Schema.Union([
   Direction,
   staffing,
   Schema.TaggedStruct('Responsibility', { ...Responsibility.fields, role: RoleKey }),
+  ContractValue,
 ])
 export type ProposalValue = Of<typeof ProposalValue>
 
@@ -21,6 +23,7 @@ export const proposalText = (value: ProposalValue): Of<typeof FileContents> =>
 export const ProposalSubject = Schema.Union([
   Schema.TaggedStruct('Onboarding', {}),
   Schema.TaggedStruct('Fix', { task: TaskKey }),
+  ContractSubject,
 ])
 
 const proposalOf = <S extends Schema.Top>(value: S) => Schema.Struct({

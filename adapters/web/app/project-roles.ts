@@ -33,7 +33,7 @@ export function RoleCard({ project, submit }: {
           setBusy(true)
           try {
             const opened = await submit({ read: project.read, line: 'Proposal', key,
-              move: 'open', input: { previous: { _tag: 'None' }, value: proposal.success } })
+              move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: proposal.success } })
             if (Result.isFailure(opened)) { setFailure(opened.failure); return }
             const sent = await submit({ read: opened.success.read, line: 'Proposal', key,
               move: 'submit', input: { value: proposal.success } })

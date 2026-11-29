@@ -50,6 +50,12 @@ export const sessionUpdates = (
       case 'Proposal': {
         const proposal = project.proposals.get(event.key)
         if (!proposal) return false
+        if (proposal.subject._tag === 'Contract' && proposal.phase._tag === 'Accepted' &&
+            proposal.phase.version.value._tag === 'Contract' && event.from === 'Reviewing' && event.move === 'next') {
+          const parent = project.tasks.get(proposal.subject.parent)
+          return !!parent && (staff.roles.includes(parent.role) ||
+            (parent.work._tag === 'Parent' && parent.work.partition.parts.some(({ role }) => staff.roles.includes(role))))
+        }
         if (proposal.subject._tag === 'Fix' && pipeline && (event.move === 'submit' || event.move === 'sendBack' ||
             event.move === 'remove' || event.move === 'accept' || event.move === 'release')) return true
         if (event.from === 'WaitingForOwner' && event.move === 'accept')
@@ -68,8 +74,17 @@ export const sessionUpdates = (
         const sentBy = sender?._tag === 'Staff' && sender.key === staff.key
         if (event.from === null)
           return assignee || sentBy || (boundHost && event.input._tag === 'Partition')
-        if (event.move === 'split' || event.move === 'joinParts' || event.move === 'redistribute' || event.move === 'omitStage')
+        if (event.move === 'split' || event.move === 'joinParts' || event.move === 'redistribute')
           return assignee || sentBy || boundHost
+        if (event.move === 'drop' || event.move === 'stopped' || event.move === 'close')
+          return assignee || sentBy || boundHost || taskReviewStaff(project, task)?.key === staff.key
+        if (event.from === 'Done' && event.move === 'back') return assignee || sentBy || boundHost
+        if (event.from === 'ReadyToReview' && event.move === 'back')
+          return assignee || sentBy || boundHost || taskReviewStaff(project, task)?.key === staff.key
+        if (event.from === 'Reviewing' && event.move === 'back' && '_tag' in event.input && event.input._tag === 'Recheck')
+          return assignee || sentBy || boundHost || taskReviewStaff(project, task)?.key === staff.key
+        if (event.from === 'Split' && event.move === 'next')
+          return assignee || sentBy || boundHost || taskReviewStaff(project, task)?.key === staff.key
         if (event.from === 'ReadyToReview' || event.move === 'release') return taskReviewStaff(project, task)?.key === staff.key
         if (event.from === 'Raised') return pipeline || assignee || sentBy || boundHost
         if (event.move === 'raise') return pipeline || assignee || sentBy || boundHost

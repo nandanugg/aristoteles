@@ -1,15 +1,51 @@
-import { Schema } from 'effect'
+import { Result, Schema } from 'effect'
+import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
-import { DirectionVersion, Introduction, Markdown, activeStages, parentOf, pendingFix, roleOf, staffByKey, taskAdmission, taskMembership, taskRole, taskRules, TaskBriefText, type Evidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type StoredEvent, type Task } from '../../core/schema/project.ts'
+import { DirectionVersion, Introduction, LineNumber, Markdown, acceptedContract, parentOf, pendingFix, roleOf, staffByKey, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, TaskBriefText, type TaskEvidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task } from '../../core/schema/project.ts'
 
-const taskEvidenceWords = (evidence: Of<typeof Evidence>) => evidence._tag === 'Quote'
-  ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}`
+const taskEvidenceWords = (evidence: Of<typeof TaskEvidence>) => evidence._tag === 'Quote'
+  ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${'source' in evidence ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
   : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}`
+
+const collectedWords = (items: readonly CollectedReview[]): readonly string[] =>
+  items.flatMap(({ reference, completion, inputs }) => [
+    `Collected result ${reference.task} · reported at ${completion.result.reportedIn}, Done at ${reference.doneIn}`,
+    ...(completion.result._tag === 'Attempt' ? completion.result.files.map((file) => JSON.stringify({ source: reference, ...file })) : []),
+    ...completion.outcomes.map((outcome) =>
+      `${outcomeCriterion(outcome).name}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`),
+    ...collectedWords(inputs),
+  ])
+
+// The evidence display resolves every cited passage against the current serial whole, so an
+// obsolete line in a reused image is shown with the text and owner that actually stand.
+const currentWords = (files: CurrentCollection): readonly string[] =>
+  [...files.values()].flatMap(({ path, file, owners }) => {
+    const contents = file.image._tag === 'Present' ? file.image.contents : file.image.previousContents
+    const text = contents.split(/\r?\n/u)
+    if (text.at(-1) === '') text.pop()
+    return [
+      `Current ${path}:`,
+      ...(text.length ? text.map((line, index) => {
+        const owner = owners.get(LineNumber.make(index + 1)) ?? []
+        return `  ${index + 1}: ${line}${owner.length
+          ? ' · changed by ' + owner.map(({ task, doneIn }) => `${task} at ${doneIn}`).join(', ') : ''}`
+      }) : ['  (empty)']),
+    ]
+  })
 
 export const projectTaskWords = (project: Project, task: Task, blocked: Refusal['why'] | null = null): Of<typeof TaskBriefText> => {
   const { phase } = task
+  const pending = taskDropRequest(task)
   const parent = parentOf(project, task.key)
   const proposal = phase._tag === 'Raised' ? pendingFix(project, task.key) : undefined
+  const contract = parent ? acceptedContract(project, parent.key) : undefined
+  const retained = phase._tag === 'Raised' && phase.retained._tag === 'Retained' ? phase.retained.result : undefined
+  const result = phase._tag === 'Reviewing' || phase._tag === 'ReadyToReview' || phase._tag === 'Done' ? phase.result
+    : phase._tag === 'Split' && phase.feedback._tag === 'Review' ? phase.feedback.result : retained
+  const recheck = (phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing') && phase.basis._tag === 'Recheck'
+    ? phase.basis : undefined
+  const collected = result?._tag === 'CollectedResults' ? collectedReview(project, result) : undefined
+  const current = result?._tag === 'CollectedResults' ? currentCollectedFiles(project, result) : undefined
   return TaskBriefText.make([
     `Task ${task.key}: ${task.name}`,
     `Goal: ${task.goal}`,
@@ -18,28 +54,36 @@ export const projectTaskWords = (project: Project, task: Task, blocked: Refusal[
     ...task.responsibility.value.duties,
     `Reviewer ${roleOf(project, task.reviewer)?.name ?? task.reviewer} (responsibility version ${task.reviewerResponsibility.number})`,
     ...task.reviewerResponsibility.value.duties,
-    ...activeStages(task).map((stage) => `${stage.name}: ${stage.work}`),
-    ...task.attachments.filter(({ at }) => !task.omitted.includes(at)).map(({ at, direction, stage }) =>
-      `Stage ${at} also follows ${direction.value.name}: ${direction.value.stages[stage - 1]?.work}`),
-    ...taskRules(task).map((rule) => `${rule.name}: ${rule.text}`),
+    ...task.direction.value.stages.map((stage) => `${stage.name}: ${stage.work}`),
+    ...taskReviewCriteria(project, task).map((rule) => `${rule.name}: ${rule.text}`),
     `Phase: ${phase._tag}`,
+    ...(pending ? [taskDropNotice(pending)] : []),
     ...(parent ? [`Parent: ${parent.key}`] : []),
     ...(taskMembership(project, task) === 'Replaced' ? ['This part was replaced.'] : []),
     ...(phase._tag === 'Sent' && taskAdmission(project, task) === 'Predecessor' ? ['Waiting for the preceding part.'] : []),
-    ...(phase._tag === 'Sent' && taskAdmission(project, task) === 'Parallel' ? ['Waiting for a prepared worktree.'] : []),
-    ...(phase._tag === 'Split' ? [phase.partition.why, phase.partition.reviewFit,
-      ...phase.partition.parts.map((part) =>
-        `${part.name} (${part.task}) · stages ${part.range.first}–${part.range.last} · ${part.dependency._tag} · ${part.why}`),
+    ...(phase._tag === 'Sent' && taskAdmission(project, task) === 'Contract' ? ['Waiting for the parent’s accepted contract.'] : []),
+    ...(contract ? [
+      `Contract (version ${contract.number}) for ${parent?.key}:`,
+      ...contract.value.promises.map((promise) => '- ' + promise),
+      ...(contract.value.basis._tag === 'Present' ? [`Dependency basis: ${JSON.stringify(contract.value.basis)}`] : []),
     ] : []),
+    ...(task.work._tag === 'Parent' ? [task.work.partition.why, task.work.partition.reviewFit,
+      ...task.work.partition.parts.map((part) =>
+        `${part.name} (${part.task}) · ${roleOf(project, part.role)?.name ?? part.role} · ${part.dependency._tag}${part.dependency.dependsOn.length ? ' · needs results from ' + part.dependency.dependsOn.join(', ') : ''} · ${part.why}`),
+    ] : []),
+    ...(collected ? Result.isSuccess(collected) ? collectedWords(collected.success) : [collected.failure.why] : []),
+    ...(current && Result.isSuccess(current) ? currentWords(current.success) : []),
     ...(phase._tag === 'Working' ? [`Attempt ${phase.attempt.number}`] : []),
     ...((phase._tag === 'Working' || phase._tag === 'Sent') ? (() => {
       const feedback = phase._tag === 'Working' ? phase.attempt.feedback : phase.feedback
-      return feedback._tag === 'Review' ? feedback.breaks.map(({ rule, evidence }) =>
-        `Review feedback for ${rule.name}: ${taskEvidenceWords(evidence)}`) : []
+      return feedback._tag === 'Review' ? feedback.breaks.map((outcome) =>
+        `Review feedback for ${outcomeCriterion(outcome).name}: ${taskEvidenceWords(outcome.evidence)}`)
+        : feedback._tag === 'BrokenPromise' ? [`Broken promise: ${feedback.text}`] : []
     })() : []),
+    ...(phase._tag === 'Split' && phase.feedback._tag === 'BrokenPromise' ? [`Broken promise: ${phase.feedback.text}`] : []),
     ...(phase._tag === 'Raised' ? [
       `Reason: ${phase.reason}`, ...(phase.origin._tag === 'Brief' ? [phase.origin.why] : phase.evidence.map(taskEvidenceWords)),
-      ...(phase.retained._tag === 'Retained' ? [`Finished result: ${phase.retained.result.summary}`] : []),
+      ...(retained?._tag === 'Attempt' ? [`Finished result: ${retained.summary}`] : []),
       ...(phase.fix._tag !== 'Unassessed' ? [
         `Assessment: ${phase.fix.assessment.missed} · ${phase.fix.assessment.why}`,
         ...(phase.fix.assessment.missed === 'MovingTarget' ? ['Follow the app’s directions for a moving target.'] : []),
@@ -49,10 +93,17 @@ export const projectTaskWords = (project: Project, task: Task, blocked: Refusal[
       ] : []),
     ] : []),
     ...(phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? [`Taken as is: ${phase.accepted.why}`] : []),
+    ...(recheck ? [
+      `Recheck of Done at ${recheck.result.doneIn} under direction version ${recheck.direction.number}`,
+      ...recheck.changed.map((criterion) => `Changed guidance: ${criterion.name}: ${criterion.text}`),
+      ...recheck.removed.map((criterion) => `Removed guidance: ${criterion.name}: ${criterion.text}`),
+      ...recheck.unaffected.map((outcome) =>
+        `Unaffected outcome: ${outcomeCriterion(outcome).name} · ${outcome._tag}`),
+    ] : []),
     ...(phase._tag === 'Dropped' ? [`Dropped: ${phase.why}`] : []),
     ...(phase._tag === 'ReadyToReview' ? [blocked ?? 'Waiting for the committed command outcomes.'] : []),
     ...(phase._tag === 'Reviewing' || phase._tag === 'Done' ? phase.outcomes.map((outcome) =>
-      `${outcome.rule.name}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`) : []),
+      `${outcomeCriterion(outcome).name}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`) : []),
   ].join('\n'))
 }
 
@@ -100,8 +151,8 @@ export const projectIntroductionWords = (
   ].join('\n'))
 }
 
-const reviewFactsWords = (facts: ReviewFacts) => [
-  ...facts.outcomes.map(({ rule, _tag, evidence }) => `${rule.name} · ${_tag} · ${taskEvidenceWords(evidence)}`),
+const reviewFactsWords = (facts: TaskReviewFacts) => [
+  ...facts.outcomes.map((outcome) => `${outcomeCriterion(outcome).name} · ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`),
   ...facts.findings.map(({ text, evidence }) => `${text} · ${taskEvidenceWords(evidence)}`),
 ]
 
@@ -144,16 +195,26 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         }
         if (event.move === 'sendBack')
           return `Proposal ${event.key} returned\n${event.from === 'Reviewing' ? reviewFactsWords(event.input.facts).join('\n') : event.input.why}`
-        if (event.from === null && event.move === 'submit') return `Fix proposal ${event.key} submitted for task ${event.input.subject.task}.`
+        if (event.from === null && event.move === 'submit')
+          return event.input.subject._tag === 'Contract'
+            ? `Contract proposal ${event.key} submitted for parent ${event.input.subject.parent}.`
+            : `Fix proposal ${event.key} submitted for task ${event.input.subject.task}.`
+        if (event.from === 'Reviewing' && event.move === 'next') {
+          const phase = project.proposals.get(event.key)?.phase
+          if (phase?._tag === 'Accepted' && phase.version.value._tag === 'Contract')
+            return `Contract ${event.key} accepted (version ${phase.version.number})\n${phase.version.value.promises.map((promise) => '- ' + promise).join('\n')}`
+        }
         if (event.move === 'accept') return `Proposal ${event.key} accepted.`
         if (event.move === 'release') return `Proposal ${event.key} returned to the review queue.`
         if (event.move === 'remove') return `Proposal ${event.key} removed.`
         return `Proposal ${event.key} assigned for review.`
       }
       case 'Task': {
+        if (event.move === 'drop' && event.from !== 'Raised') return `Task ${event.key} ${event.from === 'Working' ? 'drop requested' : 'drop recorded'} · ${event.input.why}`
+        if (event.move === 'stopped') return `Task ${event.key} stop confirmed.`
+        if (event.move === 'close') return `Task ${event.key} dropped after its assignment stopped.`
         if (event.move === 'split' || event.move === 'joinParts' || event.move === 'redistribute')
           return `Task ${event.key} partitioned · ${event.input.why}`
-        if (event.move === 'omitStage') return `Task ${event.key} omitted stage ${event.input.stage}\n${event.input.evidence.map(taskEvidenceWords).join('\n')}`
         if (event.from === null) {
           if (event.input._tag === 'Part') {
             const parent = parentOf(project, event.key)
@@ -162,6 +223,20 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
           if (event.input._tag === 'Partition') return `Task ${event.key} opened with parts · ${event.input.partition.why}`
           return `Task ${event.key} sent · ${event.input.name}\n${event.input.goal}`
         }
+        if (event.from === 'Split' && event.move === 'next')
+          return `Task ${event.key} collected direct results: ${event.input.results.map(({ task, doneIn }) => `${task} (Done at ${doneIn})`).join(', ')}.`
+        if (event.from === 'Done' && event.move === 'back') {
+          const returned = project.tasks.get(event.key)
+          if (event.input._tag === 'Recheck')
+            return `Task ${event.key} reopened for changed guidance.`
+          const feedback = returned?.phase._tag === 'Sent' ? returned.phase.feedback
+            : returned?.phase._tag === 'Working' ? returned.phase.attempt.feedback : undefined
+          return feedback?._tag === 'BrokenPromise'
+            ? `Task ${event.key} returned for a broken promise · ${feedback.text}`
+            : `Task ${event.key} returned by its parent’s review.`
+        }
+        if (event.from === 'ReadyToReview' && event.move === 'back')
+          return `Task ${event.key} recheck basis replaced by newer guidance.`
         if (event.from === 'ReadyToReview') return [`Task ${event.key} ready for review`,
           ...event.input.outcomes.map(({ rule, _tag, evidence }) => `${rule.name} · ${_tag} · ${taskEvidenceWords(evidence)}`),
         ].join('\n')
@@ -178,7 +253,9 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         }
         if (event.move === 'release') return `Task ${event.key} returned to the review queue.`
         if (event.from === 'Reviewing' && event.move !== 'assign') {
-          const changes = event.move === 'back' ? 'returned' : event.move === 'raise' ? 'raised · ' + event.input.reason : 'accepted'
+          if (!('facts' in event.input)) return `Task ${event.key} review replaced by newer guidance.`
+          const changes = event.move === 'back' ? 'returned'
+            : event.move === 'raise' ? 'raised · ' + ('reason' in event.input ? event.input.reason : '') : 'accepted'
           return [`Task ${event.key} ${changes}`, ...reviewFactsWords(event.input.facts)].join('\n')
         }
         if (event.move === 'raise') return [`Task ${event.key} raised · ${event.input.reason}`,

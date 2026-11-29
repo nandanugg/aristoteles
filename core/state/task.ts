@@ -1,10 +1,13 @@
 import { Result, Schema } from 'effect'
 import { checkSender, validatePartition } from './task-tree.ts'
 import { applyRaisedMove } from './raised.ts'
+import { hostQueuePositionsOf, nextHostReview, type HostQueuePositions } from './host-review.ts'
+import { collectParts, resolveResult, reusable, type PartReturn } from './parent-review.ts'
+import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  AttemptNumber, Rationale, RetryCount, edge, liveSession, refuse, staffByKey, staffOf, subagentCapacity, taskAdmission, taskMembership, taskLine, taskRules, activeWork, staffedIn, taskRole, taskReviewStaff,
-  type Project, type Refusal, type Task, type TaskEvent, type TaskPhase,
+  Attempt, AttemptNumber, ContractPin, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, edge, liveSession, parentOf, refuse, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, taskPromptCriteria, activeWork, staffedIn, taskRole, taskReviewStaff,
+  type LeafTask, type Of, type ParentTask, type Project, type Refusal, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
 const wrongMove = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the current task phase.')))
@@ -13,48 +16,210 @@ const retired = () => Result.fail(refuse('RetiredSession', Rationale.make('Use t
 const noChild = () => Result.fail(refuse('NoCapacity', Rationale.make('The staff has no free subagent slot.')))
 const stale = () => Result.fail(refuse('Stale', Rationale.make('The task changed after it was read. Run work wait before trying again.')))
 
-export const applyTaskMove = (project: Project, task: Task, event: Exclude<TaskEvent, { from: null }>): Result.Result<Task, Refusal> => {
+// A dependent parallel start pins the exact accepted contract it was admitted under.
+const contractFor = (project: Project, task: Task, read: Of<typeof ReadPosition>): Of<typeof ContractPin> => {
+  const parent = parentOf(project, task.key)
+  if (parent?.work._tag !== 'Parent') return { _tag: 'None' }
+  const part = parent.work.partition.parts.find(({ task: key }) => key === task.key)
+  if (part?.dependency._tag !== 'Parallel' || part.dependency.dependsOn.length === 0) return { _tag: 'None' }
+  const contract = applicableContract(project, parent, read)
+  return contract
+    ? { _tag: 'Present', version: { number: contract.number, value: contract.value, acceptedIn: contract.acceptedIn } }
+    : { _tag: 'None' }
+}
+const pinnedAttempt = (project: Project, task: Task, attempt: Of<typeof Attempt>, read: Of<typeof ReadPosition>) => {
+  const contract = contractFor(project, task, read)
+  return contract._tag === 'Present' ? { ...attempt, contract } : attempt
+}
+
+// A later parent part returns to its fresh Split and collects its own parts again.
+export const reopenedParent = (task: Of<typeof Task>): Of<typeof Task> | undefined =>
+  task.work._tag === 'Parent'
+    ? { ...(task as ParentTask), phase: { _tag: 'Split', feedback: { _tag: 'None' } } }
+    : undefined
+
+export const applyTaskMove = (
+  project: Project, task: Task, event: Exclude<TaskEvent, { from: null }>, returned?: PartReturn,
+  positions: HostQueuePositions = hostQueuePositionsOf(project),
+): Result.Result<Task, Refusal> => {
   const { actor, move, number, read } = event
   if (!activeWork(project) || taskMembership(project, task) !== 'Current') return wrongMove()
-  if (task.changedIn > read) return stale()
   const before = task.phase
   const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined
-  const entered = (
-    phase: TaskPhase, fields: Partial<Pick<Task, 'lastAttempt' | 'direction' | 'automaticRetry' | 'retryCount' | 'goal' | 'omitted'>> = {},
-  ): Result.Result<Task, Refusal> =>
-    edge(taskLine, before._tag, move, phase._tag) === 'Allowed'
-      ? Result.succeed({ ...task, ...fields, phase, changedIn: number })
-      : wrongMove()
+  type Fields = Partial<Pick<Task, 'lastAttempt' | 'direction' | 'automaticRetry' | 'retryCount' | 'goal'>>
+  const entered = (state: TaskState, fields: Fields = {}): Result.Result<Task, Refusal> => {
+    if (edge(taskLine, before._tag, move, state.phase._tag) !== 'Allowed') return wrongMove()
+    return Result.succeed({ ...task, ...fields, ...state, changedIn: number })
+  }
+  const enterLeaf = (phase: LeafTask['phase'], fields?: Fields) =>
+    task.work._tag === 'Leaf' ? entered({ work: task.work, phase }, fields) : wrongMove()
+  const enterParent = (phase: ParentTask['phase'], fields?: Fields) =>
+    task.work._tag === 'Parent' ? entered({ work: task.work, phase }, fields) : wrongMove()
+  const pending = taskDropRequest(task)
+  const assigned = before._tag === 'Working' ? before.attempt.actor.key
+    : before._tag === 'Reviewing' && before.assignment._tag === 'Assigned' ? before.assignment.actor.key : undefined
+  if (pending && move !== 'stopped' && move !== 'close' && move !== 'drop') {
+    if (session?.key === assigned) return Result.fail(refuse('WrongMove', taskDropNotice(pending)))
+    return wrongMove()
+  }
+  if (task.changedIn > read) return stale()
   if (before._tag !== event.from) return wrongMove()
+  const drop = (why: typeof Rationale.Type) => {
+    const phase = { _tag: 'Dropped', why } as const
+    return task.work._tag === 'Parent' ? enterParent(phase) : enterLeaf(phase)
+  }
+  if (event.move === 'drop' && event.from !== 'Raised') {
+    const sender = checkSender(project, task, actor, read)
+    if (Result.isFailure(sender)) return Result.fail(sender.failure)
+    const disposition = taskDropDisposition(project, task, read)
+    if (disposition === 'Immediate') return drop(event.input.why)
+    if (disposition !== 'Request') return wrongMove()
+    const request = { _tag: 'Requested', why: event.input.why } as const
+    if (before._tag === 'Working') return enterLeaf({ ...before, drop: request })
+    if (before._tag === 'Reviewing' && before.result._tag === 'CollectedResults' && before.assignment._tag === 'Assigned')
+      return enterParent({ ...before, result: before.result, assignment: { ...before.assignment, drop: request } })
+    return wrongMove()
+  }
+  if (event.move === 'stopped') {
+    if (!pending || pending._tag !== 'Requested' || !session || session.key !== assigned) return wrongMove()
+    const stopped = { ...pending, _tag: 'Stopped' } as const
+    if (event.from === 'Working' && before._tag === 'Working' && event.input.attempt === before.attempt.number)
+      return enterLeaf({ ...before, drop: stopped })
+    if (event.from === 'Reviewing' && before._tag === 'Reviewing' && before.result._tag === 'CollectedResults' &&
+        before.assignment._tag === 'Assigned' && event.input.queuedIn === before.assignment.queuedIn)
+      return enterParent({ ...before, result: before.result, assignment: { ...before.assignment, drop: stopped } })
+    return stale()
+  }
+  if (event.move === 'close') {
+    if (actor._tag !== 'Human' || !pending || assigned !== event.input.session || read !== project.read) return wrongMove()
+    const ended = project.sessions.get(event.input.session)
+    return pending._tag === 'Stopped' || (ended?._tag === 'Ended' && ended.changedIn <= read)
+      ? drop(pending.why) : wrongMove()
+  }
+  if (event.from === 'Split' && event.move === 'next') {
+    if (actor._tag !== 'Human') return wrongActor()
+    return Result.flatMap(collectParts(project, task, read), (collection) => {
+      if (event.input.results.some((reference) => !resolveResult(project, reference)))
+        return Result.fail(refuse('InvalidEvidence', Rationale.make('Resolve each collected result to its exact Done event.')))
+      if (JSON.stringify(collection.results) !== JSON.stringify(event.input.results)) return stale()
+      const again = task.work._tag === 'Parent' && task.work.partition.parts.some(({ task: key }) => {
+        const part = project.tasks.get(key)
+        return part?.phase._tag === 'Done' && reusable(project, task, part) === 'ReviewAgain'
+      })
+      if (again) return Result.fail(refuse('Stale', Rationale.make('Review the later serial parts again after the earlier repair.')))
+      const previous = [...project.completions].findLast(({ task: key }) => key === task.key)
+      const artifact = previous && {
+        result: previous.result, outcomes: previous.outcomes, accepted: previous.accepted, doneIn: previous.doneIn,
+      }
+      const sameCollection = previous?.result._tag === 'CollectedResults' &&
+        JSON.stringify(previous.result.results) === JSON.stringify(collection.results)
+      const plan = sameCollection && artifact ? recheckPlan(project, task, artifact) : undefined
+      const latest = latestApplicable(project, task)
+      const phase = {
+        _tag: 'ReadyToReview' as const, result: { _tag: 'CollectedResults' as const, ...collection, reportedIn: number },
+        basis: plan?.basis ?? { _tag: 'None' as const },
+      }
+      return enterParent(phase, plan ? { direction: plan.direction, retryCount: RetryCount.make(0) }
+        : latest ? { direction: latest } : {})
+    })
+  }
   if (event.move === 'split' || event.from === 'Split') {
     const sender = checkSender(project, task, actor, read)
     if (Result.isFailure(sender)) return Result.fail(sender.failure)
     if (before._tag === 'Raised' && before.reason !== 'TooBig' && before.reason !== 'WrongTask') return wrongMove()
-    const omitted = event.move === 'omitStage' ? [...task.omitted, event.input.stage] : task.omitted
-    const partition = event.move === 'omitStage' ? event.input.partition : event.input
-    if (event.move === 'omitStage') {
-      const { stage } = event.input
-      if (stage > task.stages.length || task.omitted.includes(stage) || before._tag !== 'Split') return wrongMove()
-      const part = before.partition.parts.find(({ range }) => range.first <= stage && stage <= range.last)
-      if (!part || partition.parts.some(({ task }) => task === part.task)) return wrongMove()
-    }
-    return Result.flatMap(validatePartition(project, { ...task, omitted }, partition, read, event.move), (checked) => {
-      const previous = before._tag === 'Split'
-        ? [...before.previous, ...before.partition.parts.filter(({ task }) =>
+    const partition = event.input
+    return Result.flatMap(validatePartition(project, task, partition, read, event.move), (checked) => {
+      const previous = task.work._tag === 'Parent'
+        ? [...task.work.previous, ...task.work.partition.parts.filter(({ task }) =>
           !checked.parts.some((part) => part.task === task)).map(({ task }) => task)]
         : []
-      return entered({ _tag: 'Split', partition: checked, previous }, { omitted })
+      return entered({
+        work: { _tag: 'Parent', partition: checked, previous, acceptedIn: number },
+        phase: { _tag: 'Split', feedback: before._tag === 'Split' ? before.feedback : { _tag: 'None' } },
+      })
     })
   }
   switch (event.from) {
+    case 'Done': {
+      if (actor._tag !== 'Human' || before._tag !== 'Done' || read !== project.read) return wrongMove()
+      if (event.input._tag === 'Recheck') {
+        // A Done parent whose direct part left Done can only wait and collect again.
+        if (task.work._tag === 'Parent' && staleCollection(project, task) === 'Stale')
+          return enterParent({ _tag: 'Split', feedback: { _tag: 'None' } })
+        const artifact = artifactOf(task)
+        const plan = artifact && recheckPlan(project, task, artifact)
+        if (!artifact || !plan) return wrongMove()
+        const fields = { direction: plan.direction, retryCount: RetryCount.make(0) }
+        if (task.work._tag === 'Parent') {
+          if (artifact.result._tag !== 'CollectedResults') return wrongMove()
+          return enterParent({ _tag: 'ReadyToReview', result: artifact.result, basis: plan.basis }, fields)
+        }
+        if (artifact.result._tag !== 'Attempt') return wrongMove()
+        return enterLeaf({ _tag: 'ReadyToReview', result: artifact.result, basis: plan.basis }, fields)
+      }
+      const parent = parentOf(project, task.key)
+      if (returned?.feedback._tag === 'BrokenPromise') {
+        if (!parent) return wrongMove()
+        if (before.result._tag === 'CollectedResults') {
+          const [evidence, ...rest] = returned.evidence
+          if (!evidence) return wrongMove()
+          return enterParent({
+            _tag: 'Split',
+            feedback: { _tag: 'BrokenPromise', text: returned.feedback.text, evidence: [evidence, ...rest] },
+          }, { direction: parent.direction })
+        }
+        const { attempt } = before.result
+        const session = project.sessions.get(attempt.actor.key)
+        if (session?._tag === 'Paused') return wrongMove()
+        const feedback = { _tag: 'BrokenPromise', text: returned.feedback.text } as const
+        if (session?._tag === 'Live')
+          return enterLeaf({ _tag: 'Working', attempt: pinnedAttempt(project, task, { ...attempt, feedback }, read), drop: { _tag: 'None' } },
+            { direction: parent.direction })
+        return enterLeaf({ _tag: 'Sent', feedback }, { direction: parent.direction })
+      }
+      const breaks = returned?.feedback._tag === 'Review' ? returned.feedback.breaks : undefined
+      // The engine returns a later serial part whose reviewed basis the earlier repair replaced.
+      if (!breaks) {
+        if (!parent || reusable(project, parent, task) !== 'ReviewAgain') return wrongMove()
+        const fields = { direction: parent.direction }
+        if (before.result._tag === 'CollectedResults')
+          return enterParent({ _tag: 'Split', feedback: { _tag: 'None' } }, fields)
+        const { attempt } = before.result
+        const session = project.sessions.get(attempt.actor.key)
+        // A prerequisite recheck is not a Staff miss: it keeps the retry budget and a paused
+        // assignment's work. An ended session starts from Sent.
+        if (session?._tag !== 'Live' && session?._tag !== 'Paused')
+          return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' } }, fields)
+        return enterLeaf({
+          _tag: 'Working', attempt: pinnedAttempt(project, task, { ...attempt, feedback: { _tag: 'None' } }, read),
+          drop: { _tag: 'None' },
+        }, fields)
+      }
+      const [first, ...rest] = breaks
+      const fields = {
+        retryCount: RetryCount.make(task.retryCount + 1),
+        ...(parent ? { direction: parent.direction } : {}),
+      }
+      if (before.result._tag === 'CollectedResults')
+        return enterParent({ _tag: 'Split', feedback: { _tag: 'Review', result: before.result, breaks: [first, ...rest] } }, fields)
+      const { attempt } = before.result
+      const session = project.sessions.get(attempt.actor.key)
+      if (session?._tag === 'Paused') return wrongMove()
+      const history = attempt.feedback._tag === 'Review' ? attempt.feedback.breaks : []
+      const resumed = { _tag: 'Review', breaks: [first, ...rest, ...history] } as const
+      // A live executor keeps the same attempt and receives the routed breaks.
+      if (session?._tag === 'Live')
+        return enterLeaf({ _tag: 'Working', attempt: pinnedAttempt(project, task, { ...attempt, feedback: resumed }, read), drop: { _tag: 'None' } }, fields)
+      return enterLeaf({ _tag: 'Sent', feedback: resumed }, fields)
+    }
     case 'Raised': {
       if (event.move === 'back') {
         const sender = checkSender(project, task, actor, read)
         if (Result.isFailure(sender)) return Result.fail(sender.failure)
         if (before._tag !== 'Raised' || (before.reason !== 'TooBig' && before.reason !== 'WrongTask')) return wrongMove()
-        return entered({ _tag: 'Sent', feedback: { _tag: 'None' } }, { goal: event.input.goal })
+        return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' } }, { goal: event.input.goal })
       }
-      return applyRaisedMove(project, task, event, entered)
+      return applyRaisedMove(project, task, event, enterLeaf, enterParent)
     }
     case 'Sent': {
       if (before._tag !== event.from) return wrongMove()
@@ -62,7 +227,7 @@ export const applyTaskMove = (project: Project, task: Task, event: Exclude<TaskE
       if (!session || actor._tag !== 'Session') return retired()
       if (read < session.startedIn) return stale()
       if (!staff || staff.key !== session.staff.key) return wrongActor()
-      if (event.move === 'raise') return entered({
+      if (event.move === 'raise') return enterLeaf({
         _tag: 'Raised', reason: 'TooBig', origin: { _tag: 'Brief', why: event.input.why },
         evidence: [], retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
       })
@@ -70,15 +235,20 @@ export const applyTaskMove = (project: Project, task: Task, event: Exclude<TaskE
       if (basis !== staffedIn(project) || read < basis) return stale()
       const admission = taskAdmission(project, task, read)
       if (admission !== 'Allowed') return Result.fail(refuse('WrongMove', Rationale.make(
-        admission === 'NeedsSplit' ? 'The sender must split this brief into work for its roles.'
-          : admission === 'Parallel' ? 'Parallel work requires a prepared worktree.'
+        admission === 'Contract' ? 'Wait for the parent’s accepted contract.'
           : 'Wait for the preceding part to finish and read the current partition.',
       )))
       if (where === 'Subagent' && subagentCapacity(project, staff).freeSubagents === 0) return noChild()
       const next = task.lastAttempt._tag === 'None' ? 1 : task.lastAttempt.number + 1
       if (!Schema.is(AttemptNumber)(next)) return wrongMove()
-      return entered({ _tag: 'Working', attempt: { number: next, actor, where, feedback: before.feedback } },
-        { lastAttempt: { _tag: 'Attempted', number: next } })
+      const latest = latestApplicable(project, task)
+      return enterLeaf({ _tag: 'Working', attempt: {
+        number: next, actor, where, feedback: before.feedback,
+        contract: contractFor(project, task, read),
+      }, drop: { _tag: 'None' } }, {
+        lastAttempt: { _tag: 'Attempted', number: next },
+        ...(latest ? { direction: latest } : {}),
+      })
     }
     case 'Working': {
       if (before._tag !== event.from) return wrongMove()
@@ -88,36 +258,80 @@ export const applyTaskMove = (project: Project, task: Task, event: Exclude<TaskE
         const ended = project.sessions.get(event.input.session)
         if (attempt.actor.key !== event.input.session || ended?._tag !== 'Ended') return wrongMove()
         if (ended.changedIn > read) return stale()
-        return entered({ _tag: 'Sent', feedback: attempt.feedback })
+        return enterLeaf({ _tag: 'Sent', feedback: attempt.feedback })
       }
       if (actor._tag !== 'Session') return wrongActor()
       if (session?.key !== attempt.actor.key) return retired()
       if (event.input.attempt !== attempt.number) return stale()
-      if (event.move === 'omitStage') {
-        const { stage } = event.input
-        if (stage > task.stages.length || task.omitted.includes(stage) || task.stages.length - task.omitted.length <= 1)
-          return wrongMove()
-        return entered(before, { omitted: [...task.omitted, stage] })
-      }
-      if (event.move === 'raise') return entered({ _tag: 'Raised', reason: event.input.reason, evidence: event.input.evidence, origin: { _tag: 'Work' },
+      if (event.move === 'raise') return enterLeaf({ _tag: 'Raised', reason: event.input.reason, evidence: event.input.evidence, origin: { _tag: 'Work' },
         retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
       })
-      return entered({
-        _tag: 'ReadyToReview', result: { summary: event.input.summary, files: event.input.files, attempt, reportedIn: number },
-      })
+      const latest = latestApplicable(project, task)
+      const current = latest ? { ...task, direction: latest } : task
+      if (taskPromptCriteria(project, current).length > 0 && !event.input.files.some((file) =>
+        (file.image._tag === 'Present' ? file.image.contents : file.image.previousContents).trim().length > 0))
+        return Result.fail(refuse('InvalidEvidence', Rationale.make(
+          'Report a file with citable work, or raise the work problem instead.')))
+      return enterLeaf({
+        _tag: 'ReadyToReview', basis: { _tag: 'None' },
+        result: { _tag: 'Attempt', summary: event.input.summary, files: event.input.files, attempt, reportedIn: number },
+      }, latest ? { direction: latest } : {})
     }
     case 'ReadyToReview': {
       if (before._tag !== event.from) return wrongMove()
       if (actor._tag !== 'Human') return wrongActor()
-      const applicable = taskRules(task).filter(({ verification }) => verification._tag === 'Command')
+      if (event.move === 'back') {
+        if (event.input._tag !== 'Recheck') return wrongMove()
+        if (task.work._tag === 'Parent' && staleCollection(project, task) === 'Stale')
+          return enterParent({ _tag: 'Split', feedback: { _tag: 'None' } })
+        const old = before.basis._tag === 'Recheck' ? before.basis : undefined
+        const plan = old && supersedePlan(project, task, old)
+        const latest = plan ? plan.direction : latestApplicable(project, task)
+        if (!plan && !latest) return wrongMove()
+        const basis = plan ? plan.basis : { _tag: 'None' as const }
+        if (task.work._tag === 'Parent') {
+          if (before.result._tag !== 'CollectedResults') return wrongMove()
+          return enterParent({ _tag: 'ReadyToReview', result: before.result, basis },
+            { direction: latest!, retryCount: RetryCount.make(0) })
+        }
+        if (before.result._tag !== 'Attempt') return wrongMove()
+        return enterLeaf({ _tag: 'ReadyToReview', result: before.result, basis },
+          { direction: latest!, retryCount: RetryCount.make(0) })
+      }
+      const applicable = taskCommandRules(project, task).filter(({ verification }) => verification._tag === 'Command')
       const { outcomes } = event.input
       if (applicable.length !== outcomes.length || applicable.some((rule, index) =>
         JSON.stringify(rule) !== JSON.stringify(outcomes[index]?.rule)))
         return Result.fail(refuse('InvalidEvidence', Rationale.make('Record one outcome for each pinned command rule in order.')))
-      return entered({ _tag: 'Reviewing', result: before.result, outcomes, assignment: { _tag: 'Waiting' } })
+      const { result } = before
+      const reviewing = { _tag: 'Reviewing', outcomes, basis: before.basis, assignment: { _tag: 'Waiting', queuedIn: number } } as const
+      return result._tag === 'Attempt' ? enterLeaf({ ...reviewing, result }) : enterParent({ ...reviewing, result })
     }
     case 'Reviewing': {
       if (before._tag !== event.from) return wrongMove()
+      const { result } = before
+      if (event.move === 'back' && '_tag' in event.input && event.input._tag === 'Recheck') {
+        if (actor._tag !== 'Human' || before.assignment._tag === 'Assigned') return wrongMove()
+        if (task.work._tag === 'Parent' && staleCollection(project, task) === 'Stale')
+          return enterParent({ _tag: 'Split', feedback: { _tag: 'None' } })
+        const old = before.basis._tag === 'Recheck' ? before.basis : undefined
+        const plan = old && supersedePlan(project, task, old)
+        const latest = plan ? plan.direction : latestApplicable(project, task)
+        if (!plan && !latest) return wrongMove()
+        const basis = plan ? plan.basis : { _tag: 'None' as const }
+        if (task.work._tag === 'Parent') {
+          if (result._tag !== 'CollectedResults') return wrongMove()
+          return enterParent({ _tag: 'ReadyToReview', result, basis },
+            { direction: latest!, retryCount: RetryCount.make(0) })
+        }
+        if (result._tag !== 'Attempt') return wrongMove()
+        return enterLeaf({ _tag: 'ReadyToReview', result, basis },
+          { direction: latest!, retryCount: RetryCount.make(0) })
+      }
+      const assign = (assignment: Of<typeof ReviewAssignment>) => result._tag === 'Attempt'
+        ? enterLeaf({ ...before, result, assignment })
+        : enterParent({ ...before, result, assignment: assignment._tag === 'Assigned'
+          ? { ...assignment, drop: { _tag: 'None' } } : assignment })
       if (event.move === 'release') {
         const { assignment } = before
         if (actor._tag !== 'Human') return wrongActor()
@@ -125,7 +339,8 @@ export const applyTaskMove = (project: Project, task: Task, event: Exclude<TaskE
         if (assignment._tag !== 'Assigned' || assignment.actor.key !== event.input.session || ended?._tag !== 'Ended')
           return wrongMove()
         if (ended.changedIn > read) return stale()
-        return entered({ ...before, assignment: { _tag: 'Waiting' } })
+        // A released review keeps the entry it already held in the host queue.
+        return assign({ _tag: 'Waiting', queuedIn: assignment.queuedIn })
       }
       if (event.move === 'assign') {
         const { staffedIn: basis } = event.input
@@ -135,14 +350,19 @@ export const applyTaskMove = (project: Project, task: Task, event: Exclude<TaskE
         const reviewer = taskReviewStaff(project, task)
         if (!reviewer || reviewer.key !== session.staff.key) return wrongActor()
         if (subagentCapacity(project, reviewer).freeSubagents === 0) return noChild()
-        return entered({ ...before, assignment: { _tag: 'Assigned', actor, queuedIn: task.changedIn } })
+        if (staffOf(project, task.reviewer)?.subagents === 0 &&
+            nextHostReview(project, positions)?.key !== task.key)
+          return Result.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
+        return assign({ _tag: 'Assigned', actor, queuedIn: before.assignment.queuedIn })
       }
       const { assignment } = before
+      const submittedReason = 'reason' in event.input ? event.input.reason : undefined
+      if (!('facts' in event.input)) return wrongMove()
       const { queuedIn, facts, limit } = event.input
       if (assignment._tag !== 'Assigned' || queuedIn !== assignment.queuedIn) return retired()
       if (!session || read < session.startedIn || session.key !== assignment.actor.key) return retired()
-      return Result.flatMap(reviewTask(task, before, facts, limit), (phase) => {
-        if (reviewMove(phase) !== event.move || (event.move === 'raise' && (phase._tag !== 'Raised' || phase.reason !== event.input.reason)))
+      return Result.flatMap(reviewTask(project, task, before, facts, limit), (phase) => {
+        if (reviewMove(phase) !== event.move || (event.move === 'raise' && (phase._tag !== 'Raised' || phase.reason !== submittedReason)))
           return wrongMove()
         if (phase._tag === 'Working') {
           const { attempt } = phase
@@ -151,9 +371,21 @@ export const applyTaskMove = (project: Project, task: Task, event: Exclude<TaskE
           if (!staff) return retired()
           if (attempt.where === 'Subagent' && staff.key !== session.staff.key &&
               subagentCapacity(project, staff).freeSubagents === 0) return noChild()
-          return Result.map(entered(phase), (task) => ({ ...task, retryCount: RetryCount.make(task.retryCount + 1) }))
+          return enterLeaf({ ...phase, attempt: pinnedAttempt(project, task, attempt, read) },
+            { retryCount: RetryCount.make(task.retryCount + 1) })
         }
-        return entered(phase)
+        if (phase._tag === 'Sent') return enterLeaf(phase, { retryCount: RetryCount.make(task.retryCount + 1) })
+        if (phase._tag === 'Split') return enterParent(phase, { retryCount: RetryCount.make(task.retryCount + 1) })
+        if (phase._tag === 'Done') {
+          const { result } = phase
+          return result._tag === 'Attempt' ? enterLeaf({ ...phase, result }) : enterParent({ ...phase, result })
+        }
+        const { retained } = phase
+        if (retained._tag !== 'Retained') return wrongMove()
+        const { result } = retained
+        return result._tag === 'Attempt'
+          ? enterLeaf({ ...phase, retained: { ...retained, result } })
+          : enterParent({ ...phase, retained: { ...retained, result } })
       })
     }
   }

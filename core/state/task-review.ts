@@ -1,66 +1,134 @@
 import { Result } from 'effect'
 import {
-  Rationale, quoteIn, refuse, ruleCoverage, taskRules,
-  type BreakingOutcome, type Evidence, type Of, type Quote, type Refusal, type RetryLimit, type Task, type TaskPhase, type ReviewFacts,
+  collectedReview, currentCollectedFiles, findCurrentQuote, findQuotedFile, quoteAt, routeParentBreaks, reviewFiles,
+} from './parent-review.ts'
+import {
+  Rationale, acceptedContract, brokenPromise, promptOutcomes, outcomeCriterion, refuse, taskPromptCriteria,
+  type BreakingOutcome, type TaskEvidence, type Of, type TaskQuote, type WholeFile, type Refusal, type RetryLimit, type RaiseReason, type Project, type Task, type TaskPhase, type TaskReviewFacts, type ReviewFeedback,
 } from '../schema/project.ts'
+import { latestApplicable } from './guidance-changes.ts'
 
-const quoted = (quote: Of<typeof Quote>, result: Extract<TaskPhase, { _tag: 'Reviewing' }>['result']) => {
-  const file = result.files.find(({ path }) => path === quote.file)
-  if (!file) return false
-  return quoteIn(quote, file.image._tag === 'Present' ? file.image.contents : file.image.previousContents) === 'Found'
-}
-
-const knownBreak = (outcome: BreakingOutcome, result: Extract<TaskPhase, { _tag: 'Reviewing' }>['result']) => {
+const knownBreak = (outcome: BreakingOutcome, file: WholeFile | undefined) => {
+  if (!('rule' in outcome) || file?.image._tag !== 'Present') return false
   const { rule, evidence } = outcome
   if (evidence._tag !== 'Quote') return false
   const { first, last } = evidence.lines
   return rule.knownBreaks.some((known) => known.file === evidence.file && known.text === evidence.text &&
     known.lines.first === first && known.lines.last === last) &&
-    result.files.some((file) => file.path === evidence.file && file.image._tag === 'Present' &&
-      !file.changed.some((lines) => lines.first <= last && first <= lines.last))
+    !file.changed.some((lines) => lines.first <= last && first <= lines.last)
 }
 
-type ReviewedPhase = Extract<TaskPhase, { _tag: 'Done' | 'Raised' | 'Working' }>
+type ReviewedPhase = Extract<TaskPhase, { _tag: 'Done' | 'Raised' | 'Working' | 'Split' | 'Sent' }>
 
 export const reviewTask = (
-  task: Task, phase: Extract<TaskPhase, { _tag: 'Reviewing' }>, facts: ReviewFacts, limit: Of<typeof RetryLimit>,
+  project: Project, task: Task, phase: Extract<TaskPhase, { _tag: 'Reviewing' }>, facts: TaskReviewFacts, limit: Of<typeof RetryLimit>,
 ): Result.Result<ReviewedPhase, Refusal> => {
   const { result } = phase
-  const prompts = taskRules(task).filter(({ verification }) => verification._tag === 'Prompt')
-  if (ruleCoverage(prompts, facts.outcomes) !== 'Complete')
-    return Result.fail(refuse('InvalidEvidence', Rationale.make('Supply one outcome for each pinned prompt rule.')))
-  const supported = (evidence: Of<typeof Evidence>) => evidence._tag === 'Quote'
-    ? quoted(evidence, result)
+  const recheck = phase.basis._tag === 'Recheck' ? phase.basis : undefined
+  // A newer accepted version invalidates the old basis; late facts are never merged.
+  if (latestApplicable(project, task))
+    return Result.fail(refuse('Stale', Rationale.make('The guidance changed after this review read the result.')))
+  // A parent may not review a collection whose direct result has left Done.
+  if (result._tag === 'CollectedResults') {
+    for (const reference of result.results) {
+      const part = project.tasks.get(reference.task)
+      if (part?.phase._tag !== 'Done' || part.changedIn !== reference.doneIn)
+        return Result.fail(refuse('Stale', Rationale.make('Review the current collected results.')))
+    }
+  }
+  const prompts = taskPromptCriteria(project, task)
+  const carried = recheck ? promptOutcomes(recheck.unaffected) : []
+  const unmatched = [...carried, ...facts.outcomes]
+  for (const prompt of prompts) {
+    const index = unmatched.findIndex((outcome) => JSON.stringify(outcomeCriterion(outcome)) === JSON.stringify(prompt))
+    if (index < 0) return Result.fail(refuse('InvalidEvidence', Rationale.make('Supply one outcome for each pinned prompt criterion.')))
+    unmatched.splice(index, 1)
+  }
+  if (unmatched.length)
+    return Result.fail(refuse('InvalidEvidence', Rationale.make('Supply only the pinned criteria at this task’s review tier.')))
+  const collected = result._tag === 'CollectedResults' ? collectedReview(project, result) : Result.succeed([])
+  if (Result.isFailure(collected)) return Result.fail(collected.failure)
+  const current = result._tag === 'CollectedResults' ? currentCollectedFiles(project, result) : undefined
+  if (current && Result.isFailure(current)) return Result.fail(current.failure)
+  const sources = collected.success.flatMap(reviewFiles)
+  // A break names a defective part, so it may cite that part's historical result. A holds
+  // outcome claims the current whole, so it must cite the current composed image.
+  const quotedFile = (evidence: Of<typeof TaskQuote>) => {
+    if (result._tag === 'Attempt')
+      return 'source' in evidence ? undefined : result.files.find((file) => quoteAt(file, evidence) === 'Found')
+    return findQuotedFile(sources, evidence)?.file
+  }
+  const heldFile = (evidence: Of<typeof TaskQuote>) => {
+    if (result._tag === 'Attempt') return quotedFile(evidence)
+    return current ? findCurrentQuote(current.success, sources, evidence)?.file.file : quotedFile(evidence)
+  }
+  const supported = (evidence: Of<typeof TaskEvidence>, currentClaim: boolean) => evidence._tag === 'Quote'
+    ? !!(currentClaim ? heldFile(evidence) : quotedFile(evidence))
     : phase.outcomes.some((outcome) => JSON.stringify(outcome.evidence) === JSON.stringify(evidence))
-  if ([...facts.outcomes, ...facts.findings].some(({ evidence }) => !supported(evidence))) {
+  if (facts.outcomes.some((outcome) => !supported(outcome.evidence, outcome._tag === 'Holds')) ||
+      facts.findings.some(({ evidence }) => !supported(evidence, false))) {
     return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite a passage in the result or its captured command output.')))
   }
 
-  const outcomes = [...phase.outcomes, ...facts.outcomes]
-  const [first, ...rest] = outcomes.filter((outcome): outcome is BreakingOutcome => outcome._tag === 'Breaks' && !knownBreak(outcome, result))
-  const retained: Extract<TaskPhase, { _tag: 'Raised' }>['retained'] = {
-    _tag: 'Retained', result, outcomes, feedback: first ? { _tag: 'Review', breaks: [first, ...rest] } : { _tag: 'None' },
-  }
-  const fix = { _tag: 'Unassessed' } as const
+  const outcomes = [...phase.outcomes, ...carried, ...facts.outcomes]
+  const [first, ...rest] = outcomes.filter((outcome): outcome is BreakingOutcome =>
+    outcome._tag === 'Breaks' && !knownBreak(outcome, outcome.evidence._tag === 'Quote' ? quotedFile(outcome.evidence) : undefined))
+  const retainedFeedback: Of<typeof ReviewFeedback> = first ? { _tag: 'Review', breaks: [first, ...rest] } : { _tag: 'None' }
+  const raised = <R extends typeof result>(
+    retained: R, reason: Of<typeof RaiseReason>, evidence: readonly Of<typeof TaskEvidence>[],
+    feedback: Of<typeof ReviewFeedback> = retainedFeedback,
+  ) => ({
+    _tag: 'Raised', origin: { _tag: 'Work' }, reason, evidence, fix: { _tag: 'Unassessed' },
+    retained: { _tag: 'Retained', result: retained, outcomes, feedback },
+  } as const)
+  const raise = (
+    reason: Of<typeof RaiseReason>, evidence: readonly Of<typeof TaskEvidence>[],
+    feedback: Of<typeof ReviewFeedback> = retainedFeedback,
+  ) => Result.succeed(
+    result._tag === 'Attempt' ? raised(result, reason, evidence, feedback) : raised(result, reason, evidence, feedback))
+  const contractBreaks = facts.outcomes.filter((outcome) =>
+    outcome._tag === 'Breaks' && 'criterion' in outcome && outcome.criterion._tag === 'Contract')
+  const [promiseBreak] = contractBreaks
+  if (promiseBreak && 'criterion' in promiseBreak && promiseBreak.criterion._tag === 'Contract')
+    return raise('ContractWrong', contractBreaks.map(({ evidence }) => evidence),
+      { _tag: 'BrokenPromise', text: promiseBreak.criterion.text })
   const [finding, ...otherFindings] = facts.findings
-  if (finding) return Result.succeed({
-    _tag: 'Raised', origin: { _tag: 'Work' }, reason: 'NoRule', retained, fix, evidence: [finding.evidence, ...otherFindings.map(({ evidence }) => evidence)],
-  })
-  if (!first) return Result.succeed({ _tag: 'Done', result, outcomes, accepted: { _tag: 'Reviewed' } })
-  const attempt = result.attempt
-  const history = attempt.feedback._tag === 'Review' ? attempt.feedback.breaks : []
+  if (finding) {
+    const contract = acceptedContract(project, task.key)
+    const promised = facts.findings.flatMap((item) => {
+      const text = brokenPromise(contract, item.text)
+      return text === undefined ? [] : [{ text, evidence: item.evidence }]
+    })
+    const [broken] = promised
+    if (broken) return raise('ContractWrong', [broken.evidence, ...otherFindings.map(({ evidence }) => evidence)],
+      { _tag: 'BrokenPromise', text: broken.text })
+    return raise('NoRule', [finding.evidence, ...otherFindings.map(({ evidence }) => evidence)])
+  }
+  if (!first) {
+    const done = { _tag: 'Done', outcomes, accepted: { _tag: 'Reviewed' } } as const
+    return Result.succeed(result._tag === 'Attempt' ? { ...done, result } : { ...done, result })
+  }
+  const feedback = result._tag === 'Attempt' ? result.attempt.feedback : result.feedback
+  const history = recheck ? [] : feedback._tag === 'Review' ? feedback.breaks : []
   const [repeated, ...otherRepeated] = [first, ...rest].filter((now) =>
-    history.some((was) => JSON.stringify(was.rule) === JSON.stringify(now.rule)))
-  if (repeated) return Result.succeed({
-    _tag: 'Raised', origin: { _tag: 'Work' }, reason: 'Misses', retained, fix, evidence: [repeated.evidence, ...otherRepeated.map(({ evidence }) => evidence)],
-  })
-  if (task.retryCount >= limit) return Result.succeed({
-    _tag: 'Raised', origin: { _tag: 'Work' }, reason: 'Tries', retained, fix, evidence: [first.evidence, ...rest.map(({ evidence }) => evidence)],
-  })
-  return Result.succeed({
-    _tag: 'Working', attempt: { ...attempt, feedback: { _tag: 'Review', breaks: [first, ...rest, ...history] } },
-  })
+    history.some((was) => JSON.stringify(outcomeCriterion(was)) === JSON.stringify(outcomeCriterion(now))))
+  if (repeated) return raise('Misses', [repeated.evidence, ...otherRepeated.map(({ evidence }) => evidence)])
+  if (task.retryCount >= limit) return raise('Tries', [first.evidence, ...rest.map(({ evidence }) => evidence)])
+  if (result._tag === 'CollectedResults') {
+    const breaks = [first, ...rest] as const
+    return Result.map(routeParentBreaks(project, task, result, breaks), () =>
+      ({ _tag: 'Split', feedback: { _tag: 'Review', result, breaks } }))
+  }
+  const attempt = { ...result.attempt, feedback: { _tag: 'Review', breaks: [first, ...rest, ...history] } as const }
+  // A recheck resumes a live attempt, or uses the ordinary fresh-attempt path after its session ended.
+  if (recheck) {
+    const session = project.sessions.get(result.attempt.actor.key)
+    if (session?._tag === 'Paused')
+      return Result.fail(refuse('WrongMove', Rationale.make('Wait for the paused task session to resume or end.')))
+    if (session?._tag !== 'Live') return Result.succeed({ _tag: 'Sent', feedback: attempt.feedback })
+  }
+  return Result.succeed({ _tag: 'Working', drop: { _tag: 'None' }, attempt })
 }
 
 export const reviewMove = (phase: ReviewedPhase) =>
-  phase._tag === 'Done' ? 'next' : phase._tag === 'Working' ? 'back' : 'raise'
+  phase._tag === 'Done' ? 'next' : phase._tag === 'Working' || phase._tag === 'Split' || phase._tag === 'Sent' ? 'back' : 'raise'

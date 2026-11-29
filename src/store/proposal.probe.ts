@@ -37,7 +37,7 @@ export const cliProposal = (
 )
 export const proposeStaffing = (
   journal: Journal, project: Project, plan: StaffingPlan, key: Of<typeof ProposalKey>,
-) => cliProposal(journal, project, { line: 'Proposal', key, move: 'open', input: { previous: { _tag: 'None' }, value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } } })
+) => cliProposal(journal, project, { line: 'Proposal', key, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } } })
 
 // Earlier capacity fixtures now install staffing through the same reviewed proposal flow.
 export const acceptStaffing = (journal: Journal, project: Project, plan: StaffingPlan) => Effect.gen(function* () {

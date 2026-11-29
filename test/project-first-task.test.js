@@ -186,7 +186,7 @@ exec sleep 90
     const reviewStarts = []
     const proposal = async (key, value, title) => {
       const line = { line: 'Proposal', key }
-      put('draft.yaml', { ...line, move: 'open', input: { previous: { _tag: 'None' }, value } })
+      put('draft.yaml', { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
       await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], live.token, key + ' open')
       put('draft.yaml', { ...line, move: 'submit', input: { value } })
       const before = new Set(readdirSync(captures))
@@ -255,8 +255,8 @@ exec sleep 90
     const prompt = accepted.value.standards[0].rules[1]
     writeFileSync(join(dir, 'sample.md'), 'Local first result\n')
     const task = async (key, name) => {
-      put('task.yaml', { key, name, goal: 'Write the local result', reviewer: project.roles.find(({ _tag }) => _tag === 'Pipeline').key,
-        direction: accepted, stages: accepted.value.stages, facts: [] })
+      put('task.yaml', { key, name, goal: 'Write the local result', role: pipeline.key, reviewer: project.roles.find(({ _tag }) => _tag === 'Pipeline').key,
+        direction: accepted, facts: [] })
       await apply(['send', await basis(), '--file=task.yaml'], hostToken, name + ' open')
     }
     const key = 'task:first'
@@ -266,6 +266,8 @@ exec sleep 90
       put('report.yaml', input)
       return apply(['report', key, await basis(), '--file=report.yaml'], live.token, label)
     }
+    const workBrief = await ok(['wait'], live)
+    for (const rule of accepted.value.standards[0].rules) expect(workBrief).toContain(rule.text)
     const beforeCrash = await report(key, {}, 'begin')
     const finish = async (attempt, result, outcome, work = { key, name, returned: true }) => {
       const { key, name, returned: expectingReturn = true } = work
@@ -276,7 +278,11 @@ exec sleep 90
       await apply(['wait'], live.token, 'assign task review')
       const child = await fresh(before)
       expect(await ok(['wait'], { token: child.token })).toContain('Clear wording')
-      put('facts.yaml', { outcomes: [{ _tag: outcome, rule: prompt, evidence: excerpt(result) }], findings: [] })
+      const { name: directionName, text } = accepted.value
+      put('facts.yaml', { outcomes: [
+        { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionName, text }, evidence: excerpt(result) },
+        { _tag: outcome, rule: prompt, evidence: excerpt(result) },
+      ], findings: [] })
       await apply(['review', key, await basis(), '--file=facts.yaml'], child.token, 'task review')
       if (outcome === 'Breaks' && expectingReturn) {
         const stale = await call(['report', key, '--on=' + resultReport.number, '--file=report.yaml'], live)
@@ -316,7 +322,7 @@ exec sleep 90
     await browser.phase(name, pipeline.name, 'Done')
     const done = (await state()).tasks.find((task) => task.key === key)
     expect(done.phase.result.attempt.number).toBe(2)
-    expect(done.phase.outcomes.map(({ _tag }) => _tag)).toEqual(['Holds', 'Holds'])
+    expect(done.phase.outcomes.map(({ _tag }) => _tag)).toEqual(['Holds', 'Holds', 'Holds'])
 
     await task('task:raise', 'Wrong cut')
     await report('task:raise', {}, 'begin later task')
@@ -366,16 +372,16 @@ exec sleep 90
     expect(Bun.spawnSync([realTmux, '-L', bootstrapSocket(dir), 'has-session', '-t', '=boot-' + childKey]).exitCode).not.toBe(0)
     expect((await call(['wait'], { token: fixReviewer.token })).code).toBe(1)
 
-    const treePart = (key, title, first, last) => ({
-      task: key, name: title, goal: 'Complete the marked stage range.',
-      role: pipeline.key, range: { first, last }, dependency: { _tag: 'Serial' }, why: 'This slice fits one attempt.',
+    const treePart = (key, title) => ({
+      task: key, name: title, goal: 'Complete the assigned part.',
+      role: pipeline.key, dependency: { _tag: 'Serial', dependsOn: [] }, why: 'This part fits one attempt.',
     })
     put('split.yaml', { key: 'task:tree',
       name: 'Stage partition', goal: 'Work through the direction in order.', role: pipeline.key,
-      reviewer: pipeline.key, direction: accepted, stages: accepted.value.stages, facts: [], attachments: [],
+      reviewer: pipeline.key, direction: accepted, facts: [],
     partition: {
       why: 'Separate preparation from the remaining work.', reviewFit: 'Review the handoff in one pass.',
-      parts: [treePart('task:prepare', 'Prepare', 1, 1), treePart('task:write-check', 'Write and check', 2, 3)],
+      parts: [treePart('task:prepare', 'Prepare'), treePart('task:write-check', 'Write and check')],
     } })
     const beforeOpen = await basis()
     await apply(['send', beforeOpen, '--file=split.yaml'], undefined, 'split before sending')
@@ -392,6 +398,22 @@ exec sleep 90
     expect(early.err).toContain('preceding part')
     const duePart = await ok(['wait'], live)
     expect(duePart).toContain('Task task:prepare sent as part of task:tree.')
+
+    const dropKey = 'task:cancel-work'
+    const dropName = 'Cancel picked-up work'
+    await task(dropKey, dropName)
+    await report(dropKey, {}, 'claim work before dropping')
+    await browser.phase(dropName, pipeline.name, 'Working')
+    const dropCard = browser.page.getByRole('article', { name: dropName, exact: true })
+    await dropCard.getByRole('textbox', { name: 'Why drop this task?' }).fill('The work is no longer needed.')
+    await dropCard.getByRole('button', { name: 'Request drop' }).click()
+    await dropCard.getByText('Drop requested · The work is no longer needed.').waitFor()
+    const stopTask = await ok(['wait'], live)
+    expect(stopTask).toContain('Stop this assignment')
+    expect(stopTask).toContain('work stopped')
+    await apply(['stopped', dropKey, await basis()], live.token, 'confirm work stopped')
+    await browser.phase(dropName, pipeline.name, 'Dropped')
+    expect((await state()).sessions.find(({ key }) => key === live.key)._tag).toBe('Live')
 
     await apply(['session', 'end', live.key], undefined, 'owner ends staff')
     expect((await state()).sessions.find(({ key }) => key === live.key)._tag).toBe('Ended')

@@ -1,6 +1,7 @@
+import { Result } from 'effect'
 import {
-  actorFor, type ReadPosition, currentQuestion, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork,
-  fixDuty, pendingFix, pipelineStaff, senderOf, takeAsIsEligibility, taskAdmission, taskMembership, taskRole, type Human, type LiveSession, type Project, type Proposal, type Question, type QuestionEvent, type Of, type Task, type StoredEvent,
+  actorFor, type ReadPosition, currentQuestion, parentOf, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork,
+  fixDuty, pendingFix, pipelineStaff, senderOf, takeAsIsEligibility, taskAdmission, taskDropRequest, taskMembership, taskRole, type Human, type LiveSession, type Project, type Proposal, type Question, type QuestionEvent, type Of, type Task, type StoredEvent,
 } from '../../schema/project.ts'
 import { lastSessionAct } from './session-read.ts'
 import { mayAssignTaskReview } from './review.ts'
@@ -12,7 +13,7 @@ export type Selection =
       readonly _tag: 'Available'
       readonly subject: { readonly _tag: 'Task'; readonly task: Task } | { readonly _tag: 'Question'; readonly question: Question; readonly owner: QuestionEvent['owner'] }
         | { readonly _tag: 'Proposal'; readonly proposal: Proposal }
-      readonly for: 'Report' | 'Answer' | 'Choose' | 'Assign' | 'Split' | 'Assess' | 'TryAgain' | 'DraftFix'
+      readonly for: 'Report' | 'Answer' | 'Choose' | 'Assign' | 'Split' | 'Assess' | 'TryAgain' | 'DraftFix' | 'Contract' | 'Stop' | 'Interference'
       readonly read: Of<typeof ReadPosition>
     }
 
@@ -55,6 +56,11 @@ export const nextStep = (
   if (current && (on === undefined || on < current.startedIn) && !lastSessionAct(current, events))
     return { _tag: 'Introduction', subject: project, read: project.read }
   const [question] = questionsFor(project, authority)
+  if (current) {
+    const pending = [...project.tasks.values()].find((task) => task.phase._tag === 'Working' &&
+      task.phase.attempt.actor.key === current.key && taskDropRequest(task))
+    if (pending) return { _tag: 'Available', subject: { _tag: 'Task', task: pending }, for: 'Stop', read: project.read }
+  }
   const owes = (task: Task): boolean => {
     if (!current || !activeWork(project)) return false
     const { phase } = task
@@ -74,17 +80,23 @@ export const nextStep = (
     if (taskMembership(project, task) !== 'Current') continue
     const sender = senderOf(project, task)
     const split = actor && sender && sameActor(sender, actor) &&
-      ((task.phase._tag === 'Raised' && (task.phase.reason === 'TooBig' || task.phase.reason === 'WrongTask')) ||
-        (task.phase._tag === 'Sent' && taskAdmission(project, task) === 'NeedsSplit'))
+      task.phase._tag === 'Raised' && (task.phase.reason === 'TooBig' || task.phase.reason === 'WrongTask')
     const subject = { _tag: 'Task', task } as const
     const fix = pipeline && fixDuty(project, task)
-    if (split) due.push({ _tag: 'Available', subject, for: 'Split', read: project.read })
+    const waitingParent = task.phase._tag === 'Sent' && taskAdmission(project, task) === 'Contract'
+      ? parentOf(project, task.key) : undefined
+    // The staff serving the parent's role writes the promises the dependent part waits for.
+    const contract = current && waitingParent && staffOf(project, waitingParent.role)?.key === current.staff.key
+    if (contract) due.push({ _tag: 'Available', subject, for: 'Contract', read: project.read })
+    else if (task.phase._tag === 'Raised' && task.phase.reason === 'Interference' && actor && sender && sameActor(sender, actor))
+      due.push({ _tag: 'Available', subject, for: 'Interference', read: project.read })
+    else if (split) due.push({ _tag: 'Available', subject, for: 'Split', read: project.read })
     else if (fix) due.push({ _tag: 'Available', subject, for: fix, read: project.read })
     else if (authority._tag === 'Human' && task.phase._tag === 'Raised' && !pendingFix(project, task.key) &&
         (sender?._tag === 'Human' || takeAsIsEligibility(task.phase) === 'Allowed'))
       due.push({ _tag: 'Available', subject, for: 'Choose', read: project.read })
     else if (owes(task)) due.push({ _tag: 'Available', subject, for: 'Report', read: project.read })
-    else if (current && mayAssignTaskReview(project, events, task, current) === 'Allowed')
+    else if (current && Result.isSuccess(mayAssignTaskReview(project, events, task, current)))
       due.push({ _tag: 'Available', subject, for: 'Assign', read: project.read })
   }
   for (const proposal of project.proposals.values()) {
