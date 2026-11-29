@@ -1,0 +1,269 @@
+import { expect, test } from 'bun:test'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { bootstrapSocket } from '../adapters/live/bootstrap.ts'
+
+const bin = resolve(import.meta.dir, '../bin/work.js')
+const quote = (word) => "'" + word.replaceAll("'", "'\\''") + "'"
+const terminal = (args) => ['script', '-qec', [process.execPath, bin, ...args].map(quote).join(' '), '/dev/null']
+const project = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'work-cli-'))
+  expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
+  expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
+  return dir
+}
+const run = (args, { dir, env = {}, tty = false } = {}) => {
+  const command = tty ? terminal(args) : [process.execPath, bin, ...args]
+  const result = Bun.spawnSync(command, { cwd: dir, env: { ...process.env, WORK_DIR: dir, ...env } })
+  return {
+    code: result.exitCode,
+    out: result.stdout.toString().replaceAll('\r', ''),
+    err: result.stderr.toString().replaceAll('\r', ''),
+  }
+}
+const opening = (launch, owner = 'Owner') => ({
+  owner: { _tag: 'Human', name: owner },
+  roles: [
+    { _tag: 'Host', key: 'role:host', name: 'Host', responsibility: { number: 1, acceptedIn: 1,
+      value: { summary: 'Send scoped work', introduction: 'Read the project.', duties: ['Send a task.'] } } },
+    { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline', responsibility: { number: 1, acceptedIn: 1,
+      value: { summary: 'Review raised work', introduction: 'Read the evidence.', duties: ['Record the cause.'] } } },
+    { _tag: 'Work', key: 'role:writer', name: 'Writer', responsibility: { number: 1, acceptedIn: 1,
+      value: { summary: 'Write the result', introduction: 'Read the brief.', duties: ['Write the result.'] } } },
+  ],
+  staff: { _tag: 'Staff', key: 'staff:host', name: 'Host staff', roles: ['role:host'], subagents: 2,
+    model: 'test-model', launch, why: 'The host runs the project.', subscription: { key: 'subscription:local' } },
+  subscription: { key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed', usageWindow: 300,
+    sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } },
+})
+const put = (dir, name, value) => writeFileSync(join(dir, name), Bun.YAML.stringify(value))
+const killServer = (dir) => Bun.spawnSync(['tmux', '-L', bootstrapSocket(dir), 'kill-server'])
+
+test('the bin/work shim runs the CLI when bin is on PATH', () => {
+  const root = resolve(import.meta.dir, '..')
+  const result = Bun.spawnSync(['work', '--version'], {
+    cwd: root, env: { ...process.env, PATH: join(root, 'bin') + ':' + process.env.PATH },
+  })
+  expect(result.exitCode).toBe(0)
+  expect(result.stdout.toString()).toContain('aristoteles 0.1.0')
+})
+
+test('work help and --version name the install and recovery commands', () => {
+  const dir = project()
+  try {
+    const help = run(['help'], { dir })
+    expect(help.code).toBe(0)
+    for (const line of [
+      'work status',
+      'work onboard check --file=project.yaml',
+      'work onboard send-back <proposal> --on=<read> --why=<reason>',
+      'work start [--detach]',
+      'work stop',
+      'work doctor',
+      'work session ack <session> | collect <session>',
+      'work --version',
+    ]) expect(help.out).toContain(line)
+    const version = run(['--version'], { dir })
+    expect(version.code).toBe(0)
+    expect(version.out).toContain('aristoteles 0.1.0')
+    expect(version.out).toContain('code root ' + resolve(import.meta.dir, '..'))
+    expect(version.out).toContain('journal format 38')
+    expect(version.out).toContain('bun ' + Bun.version)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('onboard check reads a valid opening file without a journal, and names the first bad field', () => {
+  const dir = project()
+  try {
+    put(dir, 'project.yaml', opening('sleep 1'))
+    const valid = run(['onboard', 'check', '--file=project.yaml'], { dir })
+    expect(valid.code).toBe(0)
+    expect(valid.out).toContain('OK · project.yaml is a valid opening file for Owner.')
+    expect(existsSync(join(dir, 'journal.db'))).toBe(false)
+    expect(existsSync(join(dir, '.work'))).toBe(false)
+
+    const extra = { ...opening('sleep 1'), people: [] }
+    put(dir, 'bad.yaml', extra)
+    const people = run(['onboard', 'check', '--file=bad.yaml'], { dir })
+    expect(people.code).toBe(1)
+    expect(people.err).toContain('["people"]')
+    expect(people.err).toContain('roles: [exactly one Host, exactly one Pipeline')
+
+    const noPipeline = opening('sleep 1')
+    noPipeline.roles = noPipeline.roles.filter(({ _tag }) => _tag !== 'Pipeline')
+    put(dir, 'no-pipeline.yaml', noPipeline)
+    const roles = run(['onboard', 'check', '--file=no-pipeline.yaml'], { dir })
+    expect(roles.code).toBe(1)
+    expect(roles.err).toContain('roles needs exactly one Host and one Pipeline')
+
+    const missing = run(['onboard', 'check', '--file=missing.yaml'], { dir })
+    expect(missing.code).toBe(1)
+    expect(missing.err).toContain('Cannot read')
+    expect(missing.err).toContain('missing.yaml')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('the owner gate names no TTY, a staff token, and an owner-name mismatch', () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  try {
+    put(dir, 'project.yaml', opening('sleep 1'))
+    expect(Bun.spawnSync(['git', '-C', dir, 'config', '--unset', 'user.name']).exitCode).toBe(0)
+    const noTty = run(['onboard', 'open', '--file=project.yaml'], { dir, env: { ARISTOTELES_DB: db } })
+    expect(noTty.code).toBe(1)
+    expect(noTty.err).toContain('not a TTY')
+    const token = run(['onboard', 'open', '--file=project.yaml'], { dir,
+      env: { ARISTOTELES_DB: db, ARISTOTELES_TOKEN: 'run.' + 'a'.repeat(32) + '.' + 'b'.repeat(64) } })
+    expect(token.code).toBe(1)
+    expect(token.err).toContain('without a staff session or token')
+
+    const global = join(dir, 'gitconfig')
+    writeFileSync(global, '[user]\n\tname = Other\n')
+    const mismatch = run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true,
+      env: { ARISTOTELES_DB: db, GIT_CONFIG_GLOBAL: global } })
+    expect(mismatch.code).toBe(1)
+    expect(mismatch.out + mismatch.err).toContain('owner.name is Owner')
+    expect(mismatch.out + mismatch.err).toContain('Git user is Other')
+
+    writeFileSync(global, '[user]\n\tname = Owner\n')
+    const allowed = run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true,
+      env: { ARISTOTELES_DB: db, GIT_CONFIG_GLOBAL: global } })
+    expect(allowed.code).toBe(0)
+    expect(allowed.out).toContain('Committed event 1.')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('start says how to open a missing journal and doctor reports the host tools', () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  try {
+    const start = run(['start', '--detach'], { dir, env: { ARISTOTELES_DB: db } })
+    expect(start.code).toBe(1)
+    expect(start.err).toContain('Open the project first with `work onboard open --file=project.yaml`.')
+    expect(existsSync(db)).toBe(false)
+    put(dir, 'project.yaml', opening('sleep 1'))
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env: { ARISTOTELES_DB: db } }).code).toBe(0)
+    const doctor = run(['doctor'], { dir, env: { ARISTOTELES_DB: db } })
+    expect(doctor.code).toBe(0)
+    expect(doctor.out).toContain('ok   bun')
+    expect(doctor.out).toContain('ok   git')
+    expect(doctor.out).toContain('ok   tmux')
+    expect(doctor.out).toContain('ok   flock')
+    expect(doctor.out).toContain('format 38')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('session launch warns about a dead pane, and observe reports starting then ended', () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  try {
+    put(dir, 'project.yaml', opening('sleep 0.5 # {prompt}'))
+    const env = { ARISTOTELES_DB: db }
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+    const launch = run(['session', 'launch', 'staff:host'], { dir, tty: true, env })
+    expect(launch.code).toBe(0)
+    expect(launch.out).toContain('The session was created, but its pane exited. Check the staff launch template sleep 0.5 # {prompt}.')
+    const key = /Staff session (session:[a-f0-9]{32})/u.exec(launch.out)?.[1]
+    expect(key).toBeDefined()
+    const observe = run(['session', 'observe', key], { dir, tty: true, env })
+    expect(observe.code).toBe(0)
+    expect(observe.out).toContain('The session has ended.')
+  } finally { killServer(dir); rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('session launch keeps a live pane and observe reports it', () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  const launchScript = join(dir, 'staff-launch')
+  const escape = (word) => quote(word)
+  try {
+    writeFileSync(launchScript, `#!/bin/sh
+if [ -n "$ARISTOTELES_LAUNCH_NONCE" ]; then
+  ${escape(process.execPath)} ${escape(bin)} session ack "$ARISTOTELES_SESSION" || exit 1
+fi
+sleep 30
+`, { mode: 0o700 })
+    put(dir, 'project.yaml', opening(launchScript))
+    const env = { ARISTOTELES_DB: db }
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+    const launch = run(['session', 'launch', 'staff:host'], { dir, tty: true, env })
+    expect(launch.code).toBe(0)
+    expect(launch.out).not.toContain('pane exited')
+    const key = /Staff session (session:[a-f0-9]{32})/u.exec(launch.out)?.[1]
+    expect(key).toBeDefined()
+    const observe = run(['session', 'observe', key], { dir, tty: true, env })
+    expect(observe.code).toBe(0)
+    expect(observe.out).toContain('The session is still live.')
+  } finally { killServer(dir); rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('session observe reports a starting pane', () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  try {
+    put(dir, 'project.yaml', opening('sleep 5 # {prompt}'))
+    const env = { ARISTOTELES_DB: db }
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+    const launch = run(['session', 'launch', 'staff:host'], { dir, tty: true, env })
+    expect(launch.code).toBe(0)
+    const key = /Staff session (session:[a-f0-9]{32})/u.exec(launch.out)?.[1]
+    expect(key).toBeDefined()
+    const observe = run(['session', 'observe', key], { dir, tty: true, env })
+    expect(observe.code).toBe(0)
+    expect(observe.out).toContain('The session is starting.')
+  } finally { killServer(dir); rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('stop leaves another project page running', async () => {
+  const first = project()
+  const second = project()
+  const firstDb = join(first, 'journal.db')
+  const secondDb = join(second, 'journal.db')
+  try {
+    for (const [dir, db] of [[first, firstDb], [second, secondDb]]) {
+      put(dir, 'project.yaml', opening('sleep 1'))
+      expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env: { ARISTOTELES_DB: db } }).code).toBe(0)
+    }
+    const one = run(['start', '--detach'], { dir: first, env: { ARISTOTELES_DB: firstDb, WORK_NO_OPEN: '1' } })
+    const two = run(['start', '--detach'], { dir: second, env: { ARISTOTELES_DB: secondDb, WORK_NO_OPEN: '1' } })
+    expect(one.code).toBe(0)
+    expect(two.code).toBe(0)
+    const firstUrl = /Project page (http:[^\s]+)/u.exec(one.out)?.[1]
+    const secondUrl = /Project page (http:[^\s]+)/u.exec(two.out)?.[1]
+    expect((await fetch(new URL('health', secondUrl))).status).toBe(200)
+    const stop = run(['stop'], { dir: first, env: { ARISTOTELES_DB: firstDb } })
+    expect(stop.code).toBe(0)
+    expect((await fetch(new URL('health', secondUrl))).status).toBe(200)
+    expect(run(['stop'], { dir: second, env: { ARISTOTELES_DB: secondDb } }).code).toBe(0)
+  } finally {
+    for (const [dir, db] of [[first, firstDb], [second, secondDb]]) run(['stop'], { dir, env: { ARISTOTELES_DB: db } })
+    rmSync(first, { recursive: true, force: true })
+    rmSync(second, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test('stop ends this project page and a second stop reports no page', async () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  try {
+    put(dir, 'project.yaml', opening('sleep 1'))
+    const env = { ARISTOTELES_DB: db }
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+    const start = run(['start', '--detach'], { dir, env: { ...env, WORK_NO_OPEN: '1' } })
+    expect(start.code).toBe(0)
+    const url = /Project page (http:[^\s]+)/u.exec(start.out)?.[1]
+    expect(url).toBeDefined()
+    expect((await fetch(new URL('health', url))).status).toBe(200)
+    const stop = run(['stop'], { dir, env })
+    expect(stop.code).toBe(0)
+    expect(stop.out).toContain('Stopped Project page')
+    await Bun.sleep(100)
+    let live = true
+    try { await fetch(new URL('health', url), { signal: AbortSignal.timeout(300) }) } catch { live = false }
+    expect(live).toBe(false)
+    const again = run(['stop'], { dir, env })
+    expect(again.code).toBe(0)
+    expect(again.out).toContain('No Project page is running for this directory.')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+}, 20_000)

@@ -1,0 +1,3 @@
+#!/bin/sh
+# `work` from a folder on PATH: run the CLI next to this shim.
+exec bun "$(dirname "$0")/work.js" "$@"

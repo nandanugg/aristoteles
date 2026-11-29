@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
@@ -7,12 +7,34 @@ import { dbPath, digest, projectLock, withProjectEnv } from '../../core/services
 import { openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
 import { projectDirectoryAt } from '../live/activation.ts'
 import { excludeFromGit } from '../live/git-exclude.ts'
+import { missingTools, missingToolsLine } from '../live/tools.ts'
 import { startProjectServer } from './project-server.ts'
 import { linkProjectSkills } from './project-skills.ts'
 
 const ServerPid = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand('ServerPid'))
 const ServerPort = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 })).pipe(Schema.brand('ServerPort'))
 const launchFile = Schema.Struct({ pid: ServerPid, port: ServerPort })
+const openFirst = 'Open the project first with `work onboard open --file=project.yaml`.'
+
+const recordOf = (dir: string, env: Readonly<Record<string, string | undefined>>) => {
+  const database = resolve(dir, dbPath(env))
+  return { database, record: join(dirname(database), 'project-ui', digest(dir + '\0' + database) + '.json') }
+}
+const readRecord = (record: string) => {
+  try {
+    return Schema.decodeUnknownSync(launchFile)(JSON.parse(readFileSync(record, 'utf8')))
+  } catch { return null }
+}
+const alive = (pid: number) => {
+  try { process.kill(pid, 0); return true } catch { return false }
+}
+const healthOf = async (url: URL, dir: string) => {
+  try {
+    const response = await fetch(new URL('health', url), { signal: AbortSignal.timeout(500) })
+    const health = Schema.decodeUnknownSync(Schema.Struct({ dir: Schema.String, format: Schema.Literal(PROJECT_FORMAT) }))(await response.json())
+    return response.ok && health.dir === dir ? url : null
+  } catch { return null }
+}
 
 export const startProjectCommand = async (
   dir: string, argv: readonly string[], env: Readonly<Record<string, string | undefined>>,
@@ -21,26 +43,29 @@ export const startProjectCommand = async (
     process.stderr.write('Start the Project page from the owner’s terminal.\n')
     return 1
   }
+  const missing = missingTools(['flock', 'tmux'])
+  if (missing.length) {
+    process.stderr.write('Unavailable · ' + missingToolsLine(missing) + '\n')
+    return 1
+  }
+  const { database, record } = recordOf(dir, env)
+  if (!existsSync(database) || statSync(database).size === 0) {
+    process.stderr.write(openFirst + '\n')
+    return 1
+  }
   const ready = await Effect.runPromise(Effect.scoped(openProjectJournal(projectDirectoryAt(dir), 'Read').pipe(
     Effect.flatMap(readOpenProject),
     withProjectEnv(env),
     Effect.result,
   )))
   if (ready._tag === 'Failure') {
-    process.stderr.write(`${ready.failure.code} · ${ready.failure.why}\n`)
+    process.stderr.write(ready.failure.code === 'WrongMove' && ready.failure.why.startsWith('Open the project first')
+      ? openFirst + '\n' : `${ready.failure.code} · ${ready.failure.why}\n`)
     return 1
   }
-  const database = resolve(dir, dbPath(env))
-  const record = join(dirname(database), 'project-ui', digest(dir + '\0' + database) + '.json')
   const running = async () => {
-    try {
-      const saved = Schema.decodeUnknownSync(launchFile)(JSON.parse(readFileSync(record, 'utf8')))
-      process.kill(saved.pid, 0)
-      const url = new URL(`http://127.0.0.1:${saved.port}/`)
-      const response = await fetch(new URL('health', url), { signal: AbortSignal.timeout(500) })
-      const health = Schema.decodeUnknownSync(Schema.Struct({ dir: Schema.String, format: Schema.Literal(PROJECT_FORMAT) }))(await response.json())
-      return response.ok && health.dir === dir ? url : null
-    } catch { return null }
+    const saved = readRecord(record)
+    return saved && alive(saved.pid) ? healthOf(new URL(`http://127.0.0.1:${saved.port}/`), dir) : null
   }
   const report = (url: URL) => process.stdout.write(`Project page ${url.href}\n`)
   const previous = await running()
@@ -72,8 +97,8 @@ export const startProjectCommand = async (
     const stop = () => {
       server.stop()
       try {
-        const owned = Schema.decodeUnknownSync(launchFile)(JSON.parse(readFileSync(record, 'utf8')))
-        if (owned.pid === process.pid) unlinkSync(record)
+        const owned = readRecord(record)
+        if (owned?.pid === process.pid) unlinkSync(record)
       } catch {}
     }
     process.once('SIGTERM', stop)
@@ -88,4 +113,44 @@ export const startProjectCommand = async (
   if (started._tag === 'Success') return started.success
   process.stderr.write('The Project page could not start.\n')
   return 3
+}
+
+export const stopProjectCommand = async (
+  dir: string, env: Readonly<Record<string, string | undefined>>,
+): Promise<0 | 1 | 3> => {
+  if (env.ARISTOTELES_SESSION || env.ARISTOTELES_TOKEN) {
+    process.stderr.write('Stop the Project page from the owner’s terminal.\n')
+    return 1
+  }
+  const { record } = recordOf(dir, env)
+  const saved = readRecord(record)
+  if (!saved) {
+    if (existsSync(record)) {
+      unlinkSync(record)
+      process.stdout.write('Removed a stale Project page record.\n')
+    } else {
+      process.stdout.write('No Project page is running for this directory.\n')
+    }
+    return 0
+  }
+  if (!alive(saved.pid)) {
+    unlinkSync(record)
+    process.stdout.write('Removed a stale Project page record.\n')
+    return 0
+  }
+  const url = new URL(`http://127.0.0.1:${saved.port}/`)
+  const health = await healthOf(url, dir)
+  if (!health) {
+    process.stderr.write(`The recorded Project page at ${url.href} does not answer as this project; left it running.\n`)
+    return 1
+  }
+  process.kill(saved.pid, 'SIGTERM')
+  for (let i = 0; i < 40 && alive(saved.pid); i++) await Bun.sleep(50)
+  if (alive(saved.pid)) {
+    process.stderr.write(`The Project page at ${url.href} did not stop.\n`)
+    return 3
+  }
+  if (existsSync(record)) unlinkSync(record)
+  process.stdout.write(`Stopped Project page ${url.href}\n`)
+  return 0
 }

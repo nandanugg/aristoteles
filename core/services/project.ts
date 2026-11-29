@@ -11,7 +11,7 @@ import { Env } from '../../src/services/io.ts'
 import { activationLock } from '../../src/files/activation.ts'
 import { LaunchVerifier, Rationale, refuse } from '../schema/project.ts'
 
-export { PROJECT_FORMAT } from '../../src/store/schema.ts'
+export { PROJECT_APPLICATION, PROJECT_FORMAT } from '../../src/store/schema.ts'
 export { dbPath } from '../../src/store/path.ts'
 
 export const withProjectEnv = (vars: Readonly<Record<string, string | undefined>>) =>

@@ -1,4 +1,6 @@
 // A bootstrap host has its own managed tmux session, located by the reserved launch key.
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { digest, providerSessionUuid } from '../../core/services/project.ts'
 import { launchOpening } from './markers.ts'
 import type { Staff as ProjectStaff } from '../../core/schema/project.ts'
@@ -47,6 +49,23 @@ const commandFor = (staff: ProjectStaff, launch: string, prompt: string) => {
   const command = staff.launch.replace(/\{(session|model|prompt)\}/gu, (_, key: keyof typeof values) => values[key])
   return staff.launch.includes('{prompt}') ? command : command + ' ' + values.prompt
 }
+const shellBuiltin = new Set(['exec', 'builtin', 'command', 'source', '.', 'cd', 'eval'])
+// The first word of a launch template is normally the CLI binary. A quoted or expanded word is
+// left to the pane; a simple word can be checked before the journal commits a session.
+const firstWord = (command: string): string | undefined => {
+  const word = /^([A-Za-z0-9_./-]+)/u.exec(command)?.[1]
+  return word === undefined || word.includes('=') || shellBuiltin.has(word) ? undefined : word
+}
+const available = (dir: string, word: string) =>
+  word.includes('/') ? existsSync(resolve(dir, word)) : Bun.which(word) !== null
+const preflight = (dir: string, staff: ProjectStaff, command: string) => {
+  const word = firstWord(command)
+  if (word !== undefined && !available(dir, word))
+    throw new Error(`The staff launch template starts with ${word}, which is not on PATH. Check the launch template ${staff.launch}.`)
+}
+const staffLaunchText = (command: string) => JSON.stringify(command).slice(0, 240)
+const launchFailure = (what: string, command: string, stderr: string) =>
+  new Error(`${what} could not be launched with ${staffLaunchText(command)}${stderr.trim() ? ': ' + stderr.trim() : '.'}`)
 
 // The host bootstrap uses the journal's launch identity and the approved staff template.
 export const spawnProjectBootstrap = (
@@ -57,25 +76,31 @@ export const spawnProjectBootstrap = (
     `Run work session ack session:${launch} from this pane to read your introduction, then work session collect session:${launch}.`,
     'After Start work, use the collected credential in the printed work wait command.',
   ].join(' ')
+  const command = commandFor(staff, launch, prompt)
+  preflight(dir, staff, command)
   const args = [
     'new-session', '-d', '-s', bootstrapSession(launch), '-c', dir, '-e', `${NONCE_ENV}=${nonce}`,
     '-e', `${PROJECT_ENV}=${project.href}`, '-e', `${SESSION_ENV}=session:${launch}`, '-e', `WORK_DIR=${dir}`,
     ...(db === undefined ? [] : ['-e', `ARISTOTELES_DB=${db}`]),
-    '--', 'sh', '-c', commandFor(staff, launch, prompt),
+    '--', 'sh', '-c', command,
   ]
-  if (tmux(dir, args).exitCode !== 0) throw new Error('the project bootstrap host could not be launched')
+  const result = tmux(dir, args)
+  if (result.exitCode !== 0) throw launchFailure('The project bootstrap host', command, result.stderr.toString())
 }
 
 // Staff sessions and fresh reviews use the same private tmux socket as the host.
 export const spawnProjectRun = (
   dir: string, launch: string, db: string | undefined, staff: ProjectStaff, token: string, prompt: string, nonce?: string,
 ): void => {
+  const command = commandFor(staff, launch, prompt)
+  preflight(dir, staff, command)
   const args = [
     'new-session', '-d', '-s', bootstrapSession(launch), '-c', dir,
     '-e', `ARISTOTELES_TOKEN=${token}`, '-e', `ARISTOTELES_SESSION=session:${launch}`, '-e', `WORK_DIR=${dir}`,
     ...(nonce ? ['-e', `${NONCE_ENV}=${nonce}`] : []),
     ...(db === undefined ? [] : ['-e', `ARISTOTELES_DB=${db}`]),
-    '--', 'sh', '-c', commandFor(staff, launch, prompt),
+    '--', 'sh', '-c', command,
   ]
-  if (tmux(dir, args).exitCode !== 0) throw new Error('The project session could not be launched')
+  const result = tmux(dir, args)
+  if (result.exitCode !== 0) throw launchFailure('The project session', command, result.stderr.toString())
 }

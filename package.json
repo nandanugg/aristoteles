@@ -1,9 +1,13 @@
 {
   "name": "aristoteles",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "bin": {
     "work": "bin/work.js"
+  },
+  "engines": {
+    "bun": ">=1.4.3"
   },
   "scripts": {
     "test": "bun test --timeout 30000 --parallel=12 --path-ignore-patterns='plan/**' test/ core/ adapters/ src/",

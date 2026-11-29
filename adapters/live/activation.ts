@@ -25,10 +25,15 @@ export const activationOwner = (journal: Journal, name: string): Effect.Effect<A
   Effect.flatMap(readProject(journal), (project) =>
     project.owner.name === name
       ? Effect.succeed({ _tag: 'Human', actor: project.owner } as const)
-      : Effect.fail(refuse('WrongActor', Rationale.make('Use the project owner’s authority.'))))
+      : Effect.fail(refuse('WrongActor', Rationale.make(
+        `The project owner is ${project.owner.name}; this directory’s Git user is ${name || '(none)'}.`))))
 
 const protectedIO = <A>(operation: () => A): Effect.Effect<A, Refusal> =>
-  Effect.try({ try: operation, catch: () => refuse('Unavailable', Rationale.make('The activation operation could not be confirmed.')) })
+  Effect.try({
+    try: operation,
+    catch: (error) => refuse('Unavailable', Rationale.make(error instanceof Error && error.message !== ''
+      ? error.message : 'The activation operation could not be confirmed.')),
+  })
 
 const projectLaunch = (key: Of<typeof StaffSessionKey>): string => {
   const suffix = key.slice('session:'.length)

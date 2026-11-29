@@ -11,10 +11,11 @@ Prepare drafts against the built-in proposal review direction printed by `work o
 
 ## Open and draft
 
-The owner opens the project with `work onboard open --file=project.yaml` and starts the page with `work start --detach`. The opening file has `owner`, `roles` (exactly one Host and one Pipeline, and any Work roles), `staff` (the initial staff assigned to the host), and `subscription`. Use the checked records. For example:
+The owner opens the project with `work onboard open --file=project.yaml` and starts the page with `work start --detach`. Run `work onboard check --file=project.yaml` before asking the owner to open; it reads the whole opening file without writing the journal. The opening file has `owner`, `roles` (exactly one Host and one Pipeline, and any Work roles), `staff` (the initial staff assigned to the host), and `subscription`. Use the checked records. This complete example needs only the owner name and the CLI values replaced:
 
 ```yaml
-owner: { _tag: Human, name: Owner }
+# owner.name must equal this project’s Git user name (`git config user.name`).
+owner: { _tag: Human, name: your-git-user-name }
 roles:
   - _tag: Host
     key: role:host
@@ -26,9 +27,49 @@ roles:
         summary: Send scoped work
         introduction: Read the project and establish the scope.
         duties: [Send a task with one role drawn from an accepted direction.]
+  - _tag: Pipeline
+    key: role:pipeline
+    name: Pipeline
+    responsibility:
+      number: 1
+      acceptedIn: 1
+      value:
+        summary: Review raised work
+        introduction: Read the raised result and its evidence.
+        duties: [Record the cause of a raised finding.]
+  - _tag: Work
+    key: role:writer
+    name: Writer
+    responsibility:
+      number: 1
+      acceptedIn: 1
+      value:
+        summary: Write the result
+        introduction: Read the brief and the accepted direction.
+        duties: [Write the assigned result.]
+staff:
+  _tag: Staff
+  key: staff:host
+  name: Host staff
+  roles: [role:host]
+  subagents: 2
+  model: claude-sonnet-4
+  launch: "claude --model {model} --session-id {session} {prompt}"
+  why: The host runs the project and its reviews.
+  subscription: { key: subscription:local }
+subscription:
+  key: subscription:local
+  provider: Claude
+  account: local
+  plan: Team
+  usageWindow: 300
+  sessions: { _tag: Unlimited }
+  estimate: { _tag: NoEstimate }
 ```
 
 Use the same role shape with `_tag: Pipeline` or `_tag: Work` for the other roles. The initial staff has `_tag: Staff`, `key`, `name`, its list of assigned `roles` as role keys such as `role:host`, `subagents`, `model`, `launch`, `why`, and `subscription`. The staff’s `subscription` is a `{ key: subscription:example }` reference. The opening file’s subscription record has a key, provider, account, plan, usage window, a session limit or Unlimited, and an estimate or NoEstimate. The owner launches the staff session with `work session launch <staff-key>`. The launched staff follows the pane prompt to run `work session ack <session-key>` before using its credential.
+
+The `launch` template is CLI-specific and runs with `sh -c` in a new tmux pane. `{session}` is a provider session UUID; `{model}` and `{prompt}` are shell-quoted. When the template has no `{prompt}`, the launch appends it as the last argument. Examples: `claude --model {model} --session-id {session} {prompt}` for Claude Code and `codex --model {model} {prompt}` for Codex. Aristoteles does not guess the CLI. The `work start` command links the work, assessment, and role-fitness skills only when an optional `aristoteles.yaml` names the folder; `work skill install` already links all four skills.
 
 Keep authored drafts in a local folder such as `.work/drafts/`. Submit each through `work onboard submit "$ARISTOTELES_TOKEN" --on=<read> --file=<draft.yaml>`. The file gives the line, proposal key, move, and input. Open with `move: open` and `input: { value: ..., previous: { _tag: None } }`. For a new version of an accepted direction, give `previous: { _tag: Version, version: ... }` with the complete accepted version. Then use `move: submit` with the exact reviewed candidate in `input.value`.
 

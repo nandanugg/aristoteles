@@ -5,7 +5,7 @@ description: Take the next step of an Aristoteles task, answer a Question, or re
 
 # Work in an Aristoteles Project
 
-In a new staff pane, follow its launch prompt to become Live. The output shows relevant journal changes, the role responsibilities and accepted directions, and a `work wait <token> --on=<last-read>` command. Use your private credential and the latest printed read position. Each wait shows changes since that position before it gives the next step. Without `--on`, it derives the starting point from your last act in this session or repeats the introduction if you have yet to act.
+In a new staff pane, follow its launch prompt to become Live. The output shows relevant journal changes, the role responsibilities and accepted directions, and a `work wait <token> --on=<last-read>` command. Use your private credential and the latest printed read position. Each wait shows changes since that position before it gives the next step. Without `--on`, it derives the starting point from your last act in this session or repeats the introduction if you have yet to act. `work status` prints the project and its read basis; `work doctor` names a missing host tool; `work session observe <session>` reports whether the session has ended, is still live, is starting, or is paused.
 
 A fresh review child uses `work wait <token>` to get its assigned review. Use the read basis and address from that response. Your credential is private to its session or review. If an act is stale, run wait again before retrying. A refusal for a retired session or review calls for a new assignment.
 

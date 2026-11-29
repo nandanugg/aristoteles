@@ -1,19 +1,20 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, EventNumber, Human, LaunchNonce, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, StaffSessionKey, StaffKey, TaskKey, liveSession, pinnedContracts, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission,
+  Assessment, EventNumber, LaunchNonce, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, StaffSessionKey, StaffKey, TaskKey, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission,
 } from '../../core/schema/project.ts'
-import { openProjectJournal, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
+import { dbPath, openProjectJournal, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import {
   activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation,
 } from '../live/activation.ts'
 import { hostSessionCredentials } from '../live/host-session.ts'
-import { bootstrapPane, NONCE_ENV, PROJECT_ENV } from '../live/bootstrap.ts'
+import { bootstrapPane, NONCE_ENV, observeBootstrap, PROJECT_ENV } from '../live/bootstrap.ts'
 import { installSkill } from '../live/skill-install.ts'
+import { missingTools, missingToolsLine, type HostTool } from '../live/tools.ts'
 import { newStaffSession, projectRuns } from '../live/project-runs.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import {
@@ -45,13 +46,19 @@ const parseArgs = (argv: readonly string[]) => {
 
 const help = [
   'work onboard open --file=project.yaml',
+  'work onboard check --file=project.yaml',
   'work onboard status | show <proposal> | rules',
   'work onboard submit <token> --on=<read> --file=proposal.yaml',
-  'work onboard accept|send-back|remove <proposal> --on=<read>',
+  'work onboard accept|remove <proposal> --on=<read>',
+  'work onboard send-back <proposal> --on=<read> --why=<reason>',
   'work start [--detach]',
+  'work stop',
+  'work doctor',
   'work activation resume|relaunch|rollback',
   'work project start|end --on=<read>',
+  'work status',
   'work session launch <staff> | observe <session> | end <session>',
+  'work session ack <session> | collect <session>',
   'work wait <token> [--on=<last-read>]',
   'work send [<token>] --on=<read> --file=task.yaml',
   'work brief <token> <task>',
@@ -64,6 +71,8 @@ const help = [
   'work question [<token>] <recipient> --on=<read> --file=question.yaml',
   'work answer [<token>] <question-address> --on=<read> --file=answer.yaml',
   'work skill install',
+  'work help',
+  'work --version',
 ]
 
 const invalid = () => refuse('InvalidInput', Rationale.make('Use the arguments and flags shown by work help.'))
@@ -71,12 +80,40 @@ const denied = () => refuse('WrongActor', Rationale.make('Use the project owner�
 const decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, value: unknown) =>
   Effect.mapError(Schema.decodeUnknownEffect(schema, { onExcessProperty: 'error' })(value), invalid)
 const load = (file: string) => Effect.try({
-  try: () => readFileSync(file, 'utf8'), catch: invalid,
+  try: () => readFileSync(file, 'utf8'),
+  catch: () => refuse('InvalidInput', Rationale.make(`Cannot read ${file}. Use --file=<path> with an existing YAML file.`)),
 })
-const yaml = (text: string) => Effect.try({ try: (): unknown => Bun.YAML.parse(text), catch: invalid })
+const yaml = (text: string, file: string) => Effect.try({
+  try: (): unknown => Bun.YAML.parse(text),
+  catch: () => refuse('InvalidInput', Rationale.make(`Load valid YAML in ${file}.`)),
+})
 const words = (event: { readonly number: typeof EventNumber.Type }) =>
   'Committed event ' + event.number + '.'
 const commitWords = ({ event, following }: Committed) => [event, ...following].map(words)
+
+const openingShape = 'Expected owner: { _tag: Human, name: <git config user.name> }, roles: [exactly one Host, exactly one Pipeline, and any Work roles], staff: { key, name, model, launch, subagents, roles, subscription, why }, and subscription: { key, provider, account, plan, usageWindow, sessions, estimate }.'
+const oneLine = (text: string) => text.replaceAll(/\s+/gu, ' ').trim()
+const openingIssue = (input: unknown, message: string) => {
+  if (message.includes('["roles"]') && message.startsWith('Expected <filter>')) {
+    const roles = typeof input === 'object' && input !== null && Array.isArray((input as { roles?: unknown }).roles)
+      ? (input as { roles: ReadonlyArray<{ _tag?: unknown }> }).roles : []
+    const host = roles.filter((role) => role?._tag === 'Host').length
+    const pipeline = roles.filter((role) => role?._tag === 'Pipeline').length
+    return `roles needs exactly one Host and one Pipeline; the file has ${host} Host and ${pipeline} Pipeline. ${openingShape}`
+  }
+  return `${oneLine(message)}. ${openingShape}`
+}
+const opening = projectLine.null.moves.open.input
+const decodeOpening = (input: unknown) => {
+  const decoded = Schema.decodeUnknownResult(opening)(input, { onExcessProperty: 'error' })
+  return decoded._tag === 'Success' ? Effect.succeed(decoded.success)
+    : Effect.fail(refuse('InvalidInput', Rationale.make(openingIssue(input, decoded.failure.message))))
+}
+const requireTools = (names: ReadonlyArray<HostTool>) => {
+  const missing = missingTools(names)
+  return missing.length ? Effect.fail(refuse('Unavailable', Rationale.make(missingToolsLine(missing))))
+    : Effect.void
+}
 
 const startingWords = (
   journal: Journal, project: Project, key: Of<typeof StaffSessionKey>,
@@ -89,6 +126,13 @@ const startingWords = (
   return [...updates, projectIntroductionWords(project, session, project.read)]
 })
 
+const sessionPhaseWords = (phase: string | undefined): string =>
+  phase === 'Ended' ? 'The session has ended.'
+    : phase === 'Live' ? 'The session is still live.'
+      : phase === 'Starting' ? 'The session is starting.'
+        : phase === 'Paused' ? 'The session is paused.'
+          : 'The session is unknown.'
+
 const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjectCli>[1]) => Effect.gen(function* () {
   const env = io.env
   const parsed = parseArgs(argv)
@@ -98,10 +142,15 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
   if (parsed.malformed || explicit.length > 1 || extra.length) return yield* Effect.fail(invalid())
   if (!command || command === 'help') return help
   if (command === 'skill' && act === 'install' && !subject && !parsed.flags.length)
-    return yield* Effect.sync(() => installSkill(io.cwd))
+    return yield* Effect.sync(() => [installSkill(io.cwd)])
 
   const ownerName = () => Effect.sync(() => io.gitUser())
-  const ownerTerminal = () => !token && !env.ARISTOTELES_SESSION && !Object.keys(env).some((key) => key.startsWith('GIT_CONFIG')) && io.isTTY
+  const ownerTerminal = () => !token && !env.ARISTOTELES_SESSION && io.isTTY
+  const ownerProblem = () => token || env.ARISTOTELES_SESSION
+    ? refuse('WrongActor', Rationale.make('Use the owner’s terminal without a staff session or token.'))
+    : !io.isTTY
+      ? refuse('WrongActor', Rationale.make('The owner’s interactive terminal is required; this shell is not a TTY.'))
+      : denied()
   const open = command === 'onboard' && act === 'open'
   const file = () => {
     const name = parsed.one('file')
@@ -113,16 +162,36 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
   }
   const known = (keys: readonly string[]) => parsed.flags.every(([key, value]) => keys.includes(key) && typeof value === 'string') &&
     new Set(parsed.flags.map(([key]) => key)).size === parsed.flags.length
+  const openingFile = () => Effect.gen(function* () {
+    const name = parsed.one('file')
+    if (name === undefined) return yield* Effect.fail(invalid())
+    const path = resolve(io.cwd, name)
+    const input = yield* yaml(yield* load(path), name)
+    const configuration = yield* decodeOpening(input)
+    return { name, input, configuration }
+  })
+  const ownerMismatch = (expected: string, actual: string) => refuse('WrongActor', Rationale.make(
+    `The opening file’s owner.name is ${expected}; this directory’s Git user is ${actual || '(none)'}. Use the owner’s name or change the file.`))
 
   if (command === 'onboard' && act === 'rules' && !subject && known([]))
     return [JSON.stringify(proposalReviewDirection, null, 2)]
 
+  if (command === 'onboard' && act === 'check') {
+    if (subject || !known(['file'])) return yield* Effect.fail(invalid())
+    const { name, configuration } = yield* openingFile()
+    const user = yield* ownerName()
+    if (configuration.owner.name !== user) return yield* Effect.fail(ownerMismatch(configuration.owner.name, user))
+    return [`OK · ${name} is a valid opening file for ${configuration.owner.name}.`]
+  }
+
   if (open) {
-    if (subject || !known(['file']) || !ownerTerminal()) return yield* Effect.fail(denied())
-    const input = yield* yaml(yield* file())
-    if (input === null || typeof input !== 'object' || !('owner' in input)) return yield* Effect.fail(invalid())
-    const owner = yield* decode(Human, input.owner)
-    if (owner.name !== (yield* ownerName())) return yield* Effect.fail(denied())
+    if (subject || !known(['file'])) return yield* Effect.fail(invalid())
+    if (!ownerTerminal()) return yield* Effect.fail(ownerProblem())
+    // An existing store must already be this format before any opening file is decoded or written.
+    if (existsSync(resolve(io.cwd, dbPath(env)))) yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Read')
+    const { input, configuration } = yield* openingFile()
+    const user = yield* ownerName()
+    if (configuration.owner.name !== user) return yield* Effect.fail(ownerMismatch(configuration.owner.name, user))
     const journal = yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Create')
     const actor = { _tag: 'Human', actor: { _tag: 'Human' } } as const
     const result = yield* submit(journal, { read: 0, line: 'Project', move: 'open', input }).pipe(
@@ -135,6 +204,7 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
   if (command === 'session' && (act === 'collect' || act === 'ack' && env[PROJECT_ENV] !== undefined)) {
     if (!subject || !known([]) || !Schema.is(StaffSessionKey)(subject) || !/^session:[a-f0-9]{32}$/u.test(subject) ||
         directory.href !== env[PROJECT_ENV]) return yield* Effect.fail(denied())
+    yield* requireTools(['tmux'])
     const pane = bootstrapPane(io.cwd, subject.slice(8))
     if (!pane || pane.pane !== env.TMUX_PANE || pane.socket !== env.TMUX?.split(',')[0]) return yield* Effect.fail(denied())
     const journal = yield* openProjectJournal(directory, 'Write')
@@ -148,6 +218,7 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
   if (command === 'session' && act === 'ack') {
     if (!subject || !known([]) || !Schema.is(StaffSessionKey)(subject) || !/^session:[a-f0-9]{32}$/u.test(subject) ||
         env.ARISTOTELES_SESSION !== subject) return yield* Effect.fail(denied())
+    yield* requireTools(['tmux'])
     const pane = bootstrapPane(io.cwd, subject.slice(8))
     if (!pane || pane.pane !== env.TMUX_PANE || pane.socket !== env.TMUX?.split(',')[0]) return yield* Effect.fail(denied())
     const journal = yield* openProjectJournal(directory, 'Write')
@@ -161,7 +232,7 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
   const journal = yield* openProjectJournal(directory, 'Write')
   const runs = projectRuns(io.cwd, env.ARISTOTELES_DB, journal)
   const actor: Effect.Effect<AuthenticatedActor, Refusal> = token ? Effect.flatMap(decode(ProjectCredential, token), runs.authenticate)
-    : ownerTerminal() ? Effect.flatMap(ownerName(), (name) => activationOwner(journal, name)) : Effect.fail(denied())
+    : ownerTerminal() ? Effect.flatMap(ownerName(), (name) => activationOwner(journal, name)) : Effect.fail(ownerProblem())
   const asActor = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
     Effect.provideService(Authority, { actor }), Effect.provideService(CommitSubmission, runs.commitSubmission),
   )
@@ -183,10 +254,22 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
   if (command === 'session' && known([])) {
     yield* requireOwner
     if (act === 'launch') {
+      yield* requireTools(['tmux', 'flock'])
       const staff = yield* decode(StaffKey, subject)
       const key = newStaffSession()
       const result = yield* runs.sessions.launch(staff, key, staffedIn(project))
-      return ['Staff session ' + key, words(result.event)]
+      let phase: string | undefined
+      for (let i = 0; i < 12; i++) {
+        yield* Effect.promise(() => Bun.sleep(100))
+        const view = yield* readProject(journal)
+        phase = view.sessions.get(key)?._tag
+        if (phase === 'Live') break
+        if (observeBootstrap(io.cwd, key.slice(8)) === 'ended') {
+          return ['Staff session ' + key, words(result.event),
+            `The session was created, but its pane exited. Check the staff launch template ${staffByKey(project, staff)?.launch ?? '(unknown)'}.`]
+        }
+      }
+      return ['Staff session ' + key, words(result.event), 'The session is starting in its pane.']
     }
     if (act === 'end') {
       const key = yield* decode(StaffSessionKey, subject)
@@ -196,12 +279,15 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
     if (act === 'observe') {
       const key = yield* decode(StaffSessionKey, subject)
       const result = yield* runs.sessions.observe(key)
-      return result ? commitWords(result) : ['The session is still live or its status is unknown.']
+      const view = yield* readProject(journal)
+      const message = sessionPhaseWords(view.sessions.get(key)?._tag)
+      return result ? [...commitWords(result), message] : [message]
     }
     return yield* Effect.fail(invalid())
   }
   if (command === 'activation' && known([]) && !subject && (act === 'resume' || act === 'relaunch' || act === 'rollback')) {
     yield* requireOwner
+    yield* requireTools(['tmux', 'flock'])
     yield* resumeProjectActivation(journal,
       projectActivationOperations(io.cwd, journal, liveProjectBootstrap(io.cwd, env.ARISTOTELES_DB, journal.directory)), act)
     return ['Activation updated.']
@@ -338,7 +424,7 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
     const key = yield* decode(TaskKey, act)
     const target = { read: basis, line: 'Task', key } as const
     if (command === 'assess' && known(['on', 'file'])) {
-      const input = yield* decode(Assessment, yield* yaml(yield* file()))
+      const input = yield* decode(Assessment, yield* yaml(yield* file(), parsed.one('file') ?? 'the input file'))
       return commitWords(yield* write({ ...target, move: 'assess', input }))
     }
     if (command === 'try-again' && known(['on']))
@@ -355,7 +441,7 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
   if (act && !subject && (command === 'split' || command === 'join-parts' || command === 'redistribute' ||
       command === 'send-back')) {
     const key = yield* decode(TaskKey, act)
-    const input = yield* yaml(yield* file())
+    const input = yield* yaml(yield* file(), parsed.one('file') ?? 'the input file')
     const move = command === 'join-parts' ? 'joinParts' : command === 'send-back' ? 'back' : command
     return commitWords(yield* submit(journal, { read: basis, line: 'Task', key, move, input }).pipe(asActor))
   }
@@ -366,7 +452,7 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
   if (command === 'review' && act && !subject) {
     const content = yield* file()
     if (Schema.is(ProposalKey)(act)) {
-      const facts = yield* decode(ReviewFacts, yield* yaml(content))
+      const facts = yield* decode(ReviewFacts, yield* yaml(content, parsed.one('file') ?? 'the input file'))
       const result = yield* write({ read: basis, line: 'Proposal', key: act, move: 'review', input: { facts } })
       yield* Effect.result(runs.review)
       return [words(result.event)]

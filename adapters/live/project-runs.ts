@@ -35,7 +35,9 @@ const suffix = (key: Of<typeof StaffSessionKey>) => {
 }
 const retired = () => refuse('RetiredSession', Rationale.make('Use the current project session or fresh review credential.'))
 const perform = <A>(run: () => A): Effect.Effect<A, Refusal> => Effect.try({
-  try: run, catch: () => refuse('Unavailable', Rationale.make('The project session provider could not complete that operation.')),
+  try: run,
+  catch: (error) => refuse('Unavailable', Rationale.make(error instanceof Error && error.message !== ''
+    ? error.message : 'The project session provider could not complete that operation.')),
 })
 
 const assigned = (project: Project, run: Extract<Of<typeof Run>, { _tag: 'Review' }>) => {
@@ -70,9 +72,6 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
     // Leave the intent for reconciliation if the process starts without a committed assignment.
     writeFileSync(file(key), JSON.stringify(encode({ ...record, verifier })), { flag: 'wx', mode: 0o600 })
     spawnProjectRun(dir, key, db, staff, token, prompt, nonce)
-    const pane = bootstrapPane(dir, key)
-    if (!pane) throw new Error('Missing launched pane')
-    return { address: PaneAddress.make(pane.pane) }
   }
   const keys = () => existsSync(area)
     ? readdirSync(area).flatMap((name) => /^([a-f0-9]{32})\.json$/u.exec(name)?.[1] ?? [])
@@ -131,11 +130,11 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
   const sessions: Sessions = {
     reconcile,
     launch: (staff, key) => perform(() => {
-        const nonce = LaunchNonce.make(randomBytes(32).toString('hex'))
-        launch(suffix(key), { _tag: 'Staff', session: { _tag: 'Session', key }, proof: digest(nonce) }, staff,
-          `Run work session ack ${key} in this pane to read your introduction. Follow its work wait command with ARISTOTELES_TOKEN.`, nonce)
-        return null
-      }),
+      const nonce = LaunchNonce.make(randomBytes(32).toString('hex'))
+      launch(suffix(key), { _tag: 'Staff', session: { _tag: 'Session', key }, proof: digest(nonce) }, staff,
+        `Run work session ack ${key} in this pane to read your introduction. Follow its work wait command with ARISTOTELES_TOKEN.`, nonce)
+      return null
+    }),
     stop: (session) => perform(() => {
       const key = suffix(session.key)
       for (const child of keys())

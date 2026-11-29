@@ -1,0 +1,64 @@
+// The install diagnostics: what the CLI runs, where it runs from, and the store it reads.
+import { Database } from 'bun:sqlite'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { dbPath, PROJECT_APPLICATION, PROJECT_FORMAT } from '../../core/services/project.ts'
+
+const ROOT = resolve(import.meta.dir, '..', '..')
+const REQUIRED = ['core', 'adapters', 'src', 'bin', 'skills/aristoteles/SKILL.md', 'package.json', 'tsconfig.json']
+
+const packageVersion = (): string => {
+  try {
+    const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { version?: unknown }
+    return typeof version === 'string' ? version : '(not set)'
+  } catch { return '(unreadable)' }
+}
+const atLeast = (version: string, minimum: string): boolean => {
+  const left = version.split('.').map((part) => Number.parseInt(part, 10))
+  const right = minimum.split('.').map((part) => Number.parseInt(part, 10))
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const a = left[i] ?? 0
+    const b = right[i] ?? 0
+    if (Number.isNaN(a) || Number.isNaN(b)) return false
+    if (a !== b) return a > b
+  }
+  return true
+}
+const journal = (dir: string, env: Readonly<Record<string, string | undefined>>) => {
+  const path = resolve(dir, dbPath(env))
+  if (!existsSync(path) || statSync(path).size === 0) return { ok: true, text: `${path} (not opened yet)` }
+  try {
+    const db = new Database(path, { readonly: true })
+    const { user_version } = db.query<{ user_version: number }, []>('PRAGMA user_version').get()!
+    const { application_id } = db.query<{ application_id: number }, []>('PRAGMA application_id').get()!
+    db.close()
+    return user_version === PROJECT_FORMAT && application_id === PROJECT_APPLICATION
+      ? { ok: true, text: `${path} (format ${PROJECT_FORMAT})` }
+      : { ok: false, text: `${path} (format ${user_version}, expected ${PROJECT_FORMAT})` }
+  } catch {
+    return { ok: false, text: `${path} (not readable as project journal)` }
+  }
+}
+
+export const versionCommand = (): string => [
+  `aristoteles ${packageVersion()}`,
+  `code root ${ROOT}`,
+  `journal format ${PROJECT_FORMAT}`,
+  `bun ${Bun.version}`,
+].join('\n')
+
+export const doctorCommand = (dir: string, env: Readonly<Record<string, string | undefined>>): number => {
+  const checks: Array<{ readonly name: string; readonly ok: boolean; readonly text: string }> = []
+  checks.push({ name: 'bun', ok: atLeast(Bun.version, '1.4.3'), text: `${Bun.version} (needs 1.4.3 or later)` })
+  for (const tool of ['git', 'tmux', 'flock'] as const) {
+    const found = Bun.which(tool)
+    checks.push({ name: tool, ok: found !== null, text: found ?? 'not on PATH' })
+  }
+  const missing = REQUIRED.filter((path) => !existsSync(join(ROOT, path)))
+  checks.push({ name: 'code root', ok: missing.length === 0,
+    text: missing.length ? `${ROOT} (missing ${missing.join(', ')})` : ROOT })
+  const store = journal(dir, env)
+  checks.push({ name: 'journal', ok: store.ok, text: store.text })
+  for (const check of checks) process.stdout.write(`${check.ok ? 'ok  ' : 'FAIL'} ${check.name.padEnd(10)} ${check.text}\n`)
+  return checks.every(({ ok }) => ok) ? 0 : 1
+}

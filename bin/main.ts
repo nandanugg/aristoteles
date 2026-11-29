@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { runProjectCli } from '../adapters/cli/project.ts'
+import { doctorCommand, versionCommand } from '../adapters/cli/doctor.ts'
 
 const dirOf = (start: string): string => {
   for (let dir = start; ; dir = dirname(dir)) {
@@ -9,9 +10,18 @@ const dirOf = (start: string): string => {
   }
 }
 
-const run = async (argv: readonly string[], dir: string) => {
+const run = async (argv: readonly string[], dir: string): Promise<0 | 1 | 3> => {
   const db = process.env.ARISTOTELES_DB
   const env = db === undefined ? process.env : { ...process.env, ARISTOTELES_DB: resolve(dir, db) }
+  if (argv[0] === '--version' || argv[0] === 'version') {
+    process.stdout.write(versionCommand() + '\n')
+    return 0
+  }
+  if (argv[0] === 'doctor' && argv.length === 1) return doctorCommand(dir, env) === 0 ? 0 : 1
+  if (argv[0] === 'stop' && argv.length === 1) {
+    const { stopProjectCommand } = await import('../adapters/web/project-start.ts')
+    return stopProjectCommand(dir, env)
+  }
   if (argv[0] === 'start') {
     const { startProjectCommand } = await import('../adapters/web/project-start.ts')
     return startProjectCommand(dir, argv, env)
