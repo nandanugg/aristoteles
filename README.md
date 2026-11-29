@@ -6,6 +6,39 @@ accepts reviewed directions and staffing, approves activation, and opens work. A
 bound host sends a leaf task, and its assigned staff and reviewer work from the
 same accepted versions.
 
+## Start from your AI CLI
+
+Open the AI CLI you use (Claude Code, Codex, or another) in the project directory,
+in a tmux pane, and paste this prompt into it. That session is the host: it gets
+Aristoteles, installs its skill in the directory, onboards a new directory with
+you, starts the page, and starts or continues a project with you. The page shows
+that same terminal, so you talk with the host there or on the page. No step
+guesses which CLI you use.
+
+```text
+Use aristoteles in this folder.
+1. Find aristoteles. When `work` is on the PATH, it is a link to <the aristoteles folder>/bin/work.js.
+   If not, run: git clone https://github.com/nandanugg/aristoteles.git ~/.aristoteles/code
+   Then run `bun install --frozen-lockfile` in that folder (Bun 1.4.3 or later; git, tmux and
+   flock are necessary), and link the CLI (and put ~/.local/bin on the PATH when it is not there):
+   mkdir -p ~/.local/bin && ln -s ~/.aristoteles/code/bin/work.js ~/.local/bin/work
+   When `work` is still not on the PATH, use `bun <the aristoteles folder>/bin/work.js` in its place.
+   Then run `work skill install` in this folder: it links the /aristoteles skill here, out of git.
+2. Read <the aristoteles folder>/skills/aristoteles/SKILL.md and do what it says: you are the host.
+```
+
+`work skill install` links the skill in `.claude/skills/aristoteles` and
+`.agents/skills/aristoteles`, and lists both links in `.git/info/exclude`. When
+you activate the project, Aristoteles adds one marker line to each `CLAUDE.md`
+and `AGENTS.md` that your CLIs load, after you approve the list of files: a
+session whose first prompt is an Aristoteles launch ignores that file, and every
+other session of the directory reads your files as before. Rolling back the
+activation restores the files.
+
+This is the prompt to paste in the project you want to run — Metis included. The
+host then follows the assessment and onboarding skills; no separate
+project-specific install prompt is needed.
+
 ## Open a project
 
 Install Bun, Git, tmux, and `flock`. In the Aristoteles checkout, run
