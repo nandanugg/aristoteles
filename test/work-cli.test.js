@@ -190,6 +190,8 @@ sleep 30
     const launch = run(['session', 'launch', 'staff:host'], { dir, tty: true, env })
     expect(launch.code).toBe(0)
     expect(launch.out).not.toContain('pane exited')
+    expect(launch.out).toContain('The session is live.')
+    expect(launch.out).not.toContain('starting in its pane')
     const key = /Staff session (session:[a-f0-9]{32})/u.exec(launch.out)?.[1]
     expect(key).toBeDefined()
     const observe = run(['session', 'observe', key], { dir, tty: true, env })
@@ -207,6 +209,8 @@ test('session observe reports a starting pane', () => {
     expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
     const launch = run(['session', 'launch', 'staff:host'], { dir, tty: true, env })
     expect(launch.code).toBe(0)
+    expect(launch.out).toContain('The session is starting in its pane.')
+    expect(launch.out).not.toContain('The session is live.')
     const key = /Staff session (session:[a-f0-9]{32})/u.exec(launch.out)?.[1]
     expect(key).toBeDefined()
     const observe = run(['session', 'observe', key], { dir, tty: true, env })

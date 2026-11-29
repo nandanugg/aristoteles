@@ -269,7 +269,8 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
             `The session was created, but its pane exited. Check the staff launch template ${staffByKey(project, staff)?.launch ?? '(unknown)'}.`]
         }
       }
-      return ['Staff session ' + key, words(result.event), 'The session is starting in its pane.']
+      return ['Staff session ' + key, words(result.event),
+        phase === 'Live' ? 'The session is live.' : 'The session is starting in its pane.']
     }
     if (act === 'end') {
       const key = yield* decode(StaffSessionKey, subject)
