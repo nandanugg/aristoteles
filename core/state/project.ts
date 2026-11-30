@@ -6,10 +6,11 @@ import { lineChange } from './line-change.ts'
 import { applyTaskMove } from './task.ts'
 import { applyProjectPhase } from './project-activation.ts'
 import { applyProposalMove } from './proposal.ts'
+import { hostTaskGroups, nextHostReview } from './host-review.ts'
 import { Result, Schema } from 'effect'
 import { hostRole,
   ReadPosition, Rationale, RetryCount, activeWork, actorFor, boundHostSession, liveSession, parentOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
-  type LiveSession, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskState, type Projection, type Question, type Refusal,
+  type EventNumber, type LiveSession, type Of, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskState, type Projection, type Question, type Refusal, type TaskKey,
 } from '../schema/project.ts'
 
 export const readPosition = (state: Projection): typeof ReadPosition.Type =>
@@ -227,7 +228,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
 }
 
 const applyStoredEvent = (
-  state: Projection, event: StoredEvent, history: History,
+  state: Projection, event: StoredEvent, history: History, dispatch?: Of<typeof EventNumber>,
 ): Result.Result<Project, Refusal> => {
   if (!Schema.is(StoredEvent)(event) || event.number !== readPosition(state) + 1) {
     return Result.fail(refuse('InvalidInput', Rationale.make('Apply stored events once and in journal order.')))
@@ -249,7 +250,7 @@ const applyStoredEvent = (
     if (event.from === null) return openTask(state, event)
     const task = state.tasks.get(event.key)
     if (!task) return wrongMove()
-    return Result.map(applyTaskMove(state, task, event, history), (changed) => {
+    return Result.map(applyTaskMove(state, task, event, history, dispatch), (changed) => {
       const tasks = new Map(state.tasks)
       tasks.set(changed.key, changed)
       return { ...state, tasks }
@@ -264,7 +265,8 @@ const applyStoredEvent = (
 
 export const applyEvent = (
   state: Projection, event: StoredEvent, history: History = noHistory,
-): Result.Result<Project, Refusal> => applyStoredEvent(state, event, history)
+  dispatch?: Of<typeof EventNumber>,
+): Result.Result<Project, Refusal> => applyStoredEvent(state, event, history, dispatch)
 
 const completedIn = (project: Project, event: StoredEvent): History | undefined => {
   if (event.line !== 'Task') return undefined
@@ -293,6 +295,21 @@ const sealed = (state: Projection, history: History): Folded => {
   const folded = { state, history: new Map(history) }
   foldedFrom.set(folded, history)
   return folded
+}
+
+// A hosted dispatch is one atomic batch: the head opens every waiting member of its
+// guidance group in the same append, under one group token. The cohort comes from the
+// state before the head's own assign, never from the state the assign leaves behind.
+const dispatchCohort = (
+  before: Projection, event: StoredEvent,
+): Readonly<{ token: Of<typeof EventNumber>; members: readonly Of<typeof TaskKey>[] }> | undefined => {
+  if (!before || event.line !== 'Task' || event.from !== 'Reviewing' || event.move !== 'assign') return undefined
+  const task = before.tasks.get(event.key)
+  if (!task || staffOf(before, task.reviewer)?.subagents !== 0) return undefined
+  const [group] = hostTaskGroups(before)
+  if (!group || group.head.key !== event.key || group.members.length < 2 ||
+      nextHostReview(before)?.key !== event.key) return undefined
+  return { token: group.position, members: group.members.map(({ key }) => key) }
 }
 
 const foldJournal = (
@@ -325,10 +342,27 @@ const foldJournal = (
   while (index < events.length) {
     const event = events[index]!
     if (companionKind(event) === 'Required') return wrongMove()
-    const moved = applyEvent(state, event, history)
+    // A group's head is applied with its cohort token; the remaining members must follow
+    // immediately, so a journal cut inside the dispatch is refused here.
+    const cohort = dispatchCohort(state, event)
+    const moved = applyEvent(state, event, history, cohort?.token)
     if (Result.isFailure(moved)) return Result.fail(moved.failure)
     state = moved.success
     record(event)
+    if (cohort) {
+      for (const key of cohort.members.slice(1)) {
+        const following = events[++index]
+        if (!following || following.line !== 'Task' || following.key !== key ||
+            following.from !== 'Reviewing' || following.move !== 'assign' ||
+            JSON.stringify(following.input) !== JSON.stringify(event.input) ||
+            JSON.stringify(following.actor) !== JSON.stringify(event.actor) ||
+            following.read !== event.read) return wrongMove()
+        const applied = applyStoredEvent(state, following, history, cohort.token)
+        if (Result.isFailure(applied)) return Result.fail(applied.failure)
+        state = applied.success
+        record(following)
+      }
+    }
     for (const move of requiredFollowing(event, state, history) ?? []) {
       const following = events[++index]
       if (!following || !Schema.is(StoredEvent)(following) || !sameStoredEvent(following, {

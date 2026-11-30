@@ -1,5 +1,5 @@
 import { Effect, Result } from 'effect'
-import { checkTaskReview } from '../../core/actions/task-review.ts'
+import { checkTaskReview, checkTaskReviewGroup } from '../../core/actions/task-review.ts'
 import {
   acknowledgeSession, cancelSession, observeSession, readOpenProject, reserveSession, staffAuthority, startChild,
 } from '../../core/actions/staff-session.ts'
@@ -8,7 +8,6 @@ import { hostRole,
   type EventNumber, type LiveSession, type StaffSession, type Of, type Pane, type Project, type Refusal,
   type StaffSessionKey, type Staff, type StaffKey, type TaskKey,
 } from '../../core/schema/project.ts'
-import { hostTaskGroups } from '../../core/state/host-review.ts'
 import { projectLock } from '../../core/services/project.ts'
 import type { Committed, Journal } from '../../core/services/project.ts'
 
@@ -111,9 +110,9 @@ export const staffSessionOperations = (
           const queuedIn = yield* checkTaskReview(project, taskKey, session)
           return yield* open({ _tag: 'Review', queuedIn })
         }
-        const group = hostTaskGroups(project).find(({ members }) => members.some(({ key }) => key === taskKey))
-        if (!group || group.head.key !== taskKey) return yield* wrongMove()
-        return yield* open({ _tag: 'Review', queuedIn: group.position })
+        // Check the shared host FIFO before launching the provider's fresh child.
+        const queuedIn = yield* checkTaskReviewGroup(project, taskKey, session)
+        return yield* open({ _tag: 'Review', queuedIn })
       }
       if (task?.phase._tag !== 'Sent') return yield* wrongMove()
       const staff = staffOf(project, taskRole(task))

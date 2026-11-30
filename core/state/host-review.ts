@@ -66,13 +66,8 @@ export const hostTaskGroups = (project: Project): readonly TaskGroup[] => {
     .sort((left, right) => left.position - right.position)
 }
 
-// The group token is its oldest member's entry, including an assigned head, so every assign
-// in one dispatch shares it.
-export const hostGroupPosition = (project: Project, task: Task): Of<typeof EventNumber> | undefined => {
-  const [oldest] = groupMembers(project, task)
-  return oldest ? entryOf(oldest) : undefined
-}
-
+// A running group occupies one host slot. Release and stopped treat the group as a
+// unit, but each member keeps its own queue entry for the queue derivation.
 export const hostGroupRunning = (project: Project, task: Task): 'Running' | 'Idle' =>
   groupMembers(project, task).some(assigned) ? 'Running' : 'Idle'
 

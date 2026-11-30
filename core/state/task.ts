@@ -2,12 +2,12 @@ import { Result, Schema } from 'effect'
 import { checkSender, validatePartition } from './task-tree.ts'
 import { applyRaisedMove } from './raised.ts'
 import { completionBefore, type History } from './history.ts'
-import { hostGroupPosition, hostGroupRunning, nextHostReview } from './host-review.ts'
+import { hostGroupRunning, hostTaskGroups, nextHostReview } from './host-review.ts'
 import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, edge, liveSession, parentOf, refuse, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, taskPromptCriteria, activeWork, staffedIn, taskRole, taskReviewStaff,
+  Attempt, AttemptNumber, ContractPin, EventNumber, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, edge, liveSession, parentOf, refuse, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, taskPromptCriteria, activeWork, staffedIn, taskRole, taskReviewStaff,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
@@ -41,6 +41,7 @@ export const reopenedParent = (task: Of<typeof Task>): Of<typeof Task> | undefin
 
 export const applyTaskMove = (
   project: Project, task: Task, event: Exclude<TaskEvent, { from: null }>, history: History,
+  dispatch?: Of<typeof EventNumber>,
 ): Result.Result<Task, Refusal> => {
   const { actor, move, number, read } = event
   if (!activeWork(project) || taskMembership(project, task) !== 'Current') return wrongMove()
@@ -348,13 +349,23 @@ export const applyTaskMove = (
         const reviewer = taskReviewStaff(project, task)
         if (!reviewer || reviewer.key !== session.staff.key) return wrongActor()
         const hostedReview = staffOf(project, task.reviewer)?.subagents === 0
-        const running = hostedReview && hostGroupRunning(project, task) === 'Running'
-        if (!running && subagentCapacity(project, reviewer).freeSubagents === 0) return noChild()
-        const token = hostedReview ? hostGroupPosition(project, task) : before.assignment.queuedIn
-        if (token === undefined) return wrongMove()
-        if (hostedReview && !running && nextHostReview(project)?.key !== task.key)
-          return Result.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
-        return assign({ _tag: 'Assigned', actor, queuedIn: token })
+        // The group's token comes from the dispatch batch, not from the projection a
+        // single assign leaves behind. A member that is not part of such a batch is only
+        // a lone hosted group of one.
+        if (dispatch !== undefined) {
+          if (!hostedReview) return wrongMove()
+          if (hostGroupRunning(project, task) === 'Idle' &&
+              subagentCapacity(project, reviewer).freeSubagents === 0) return noChild()
+          return assign({ _tag: 'Assigned', actor, queuedIn: dispatch })
+        }
+        if (hostedReview) {
+          const group = hostTaskGroups(project).find(({ members }) => members.some(({ key }) => key === task.key))
+          if (!group || group.head.key !== task.key || group.members.length !== 1 ||
+              nextHostReview(project)?.key !== task.key)
+            return Result.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
+        }
+        if (subagentCapacity(project, reviewer).freeSubagents === 0) return noChild()
+        return assign({ _tag: 'Assigned', actor, queuedIn: before.assignment.queuedIn })
       }
       const { assignment } = before
       const submittedReason = 'reason' in event.input ? event.input.reason : undefined

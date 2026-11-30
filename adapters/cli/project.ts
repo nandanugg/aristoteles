@@ -5,9 +5,10 @@ import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '..
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, EventNumber, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, StaffSessionKey, StaffKey, TaskKey, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission,
+  Assessment, EventNumber, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskBriefText, TaskKey, TaskReviewFacts, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { dbPath, openProjectJournal, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
+import type { History } from '../../core/state/history.ts'
 import {
   activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation,
 } from '../live/activation.ts'
@@ -18,7 +19,7 @@ import { missingTools, missingToolsLine, type HostTool } from '../live/tools.ts'
 import { newStaffSession, projectRuns } from '../live/project-runs.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import {
-  projectBriefCommand, projectOnboard, projectQuestionCommand, projectReportCommand, projectReviewCommand,
+  projectBriefCommand, projectOnboard, projectQuestionCommand, projectReportCommand,
   projectSendCommand, waitOnProject, waitOnTaskReview,
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
@@ -87,6 +88,64 @@ const yaml = (text: string, file: string) => Effect.try({
   try: (): unknown => Bun.YAML.parse(text),
   catch: () => refuse('InvalidInput', Rationale.make(`Load valid YAML in ${file}.`)),
 })
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+// A review file is one member's facts or a full group's `members`, never a bare head.
+export const reviewMembers = (target: Of<typeof TaskKey>, value: unknown) => Effect.gen(function* () {
+  if (isRecord(value) && 'members' in value)
+    return (yield* decode(Schema.Struct({ members: ReviewGroup }), value)).members
+  return [{ task: target, facts: yield* decode(TaskReviewFacts, value) }]
+})
+// One fresh review may serve a whole guidance group. Wait prints every member's own facts
+// and the group's review command; a member with a requested stop gets the stop command
+// under the same group credential.
+export const taskReviewWaitText = (
+  view: Project, history: History, group: readonly Task[], head: Of<typeof TaskKey>,
+  read: Of<typeof ReadPosition>,
+): Of<typeof TaskBriefText> => {
+  const stopping = group.filter((task) => taskDropRequest(task))
+  const live = group.filter((task) => !taskDropRequest(task))
+  // The group credential names the head; stopping the head ends that credential, so wait
+  // only asks for the stop and does not print a review command the caller cannot use.
+  const reviewable = live.length > 0 && !stopping.some(({ key }) => key === head)
+  const memberWords = (task: Task) => {
+    const phase = task.phase
+    const recheck = phase._tag === 'Reviewing' && phase.basis._tag === 'Recheck' ? phase.basis : undefined
+    const criteria = recheck
+      ? promptCriteriaIn(taskPromptCriteria(view, task), recheck.changed)
+      : taskReviewCriteria(view, task)
+    return [
+      ...(group.length > 1 ? [`Member ${task.key}`] : []),
+      projectTaskWords(view, task, null, history),
+      JSON.stringify(task.phase, null, 2),
+      ...(recheck ? [
+        `Recheck of Done at ${recheck.result.doneIn} under direction version ${recheck.direction.number}`,
+        ...recheck.removed.map((criterion) => `Removed guidance: ${criterion.name}: ${criterion.text}`),
+      ] : []),
+      ...criteria.map((criterion) => JSON.stringify(criterion)),
+      ...pinnedContracts(view, task).flatMap(({ contract }) => [
+        `Pinned contract ${contract.number} basis: ${JSON.stringify(contract.value.basis)}`,
+        ...contract.value.promises.map((promise) => '- ' + promise),
+      ]),
+    ]
+  }
+  const lines = stopping.length ? [
+    ...stopping.flatMap((task) => [
+      projectTaskWords(view, task, null, history),
+      `After stopping the review, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${read}.`,
+    ]),
+    ...(reviewable ? [
+      ...live.flatMap(memberWords),
+      `work review "$ARISTOTELES_TOKEN" ${head} --on=${read} --file=facts.yaml`,
+      `The facts file carries members: ${live.map(({ key }) => key).join(', ')}.`,
+    ] : []),
+  ] : [
+    ...group.flatMap(memberWords),
+    `work review "$ARISTOTELES_TOKEN" ${head} --on=${read} --file=facts.yaml`,
+    ...(group.length > 1 ? [`The facts file carries members: ${group.map(({ key }) => key).join(', ')}.`] : []),
+  ]
+  return TaskBriefText.make(lines.join('\n'))
+}
 const words = (event: { readonly number: typeof EventNumber.Type }) =>
   'Committed event ' + event.number + '.'
 const commitWords = ({ event, following }: Committed) => [event, ...following].map(words)
@@ -332,35 +391,24 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
       const history = loaded.history
       if (on !== undefined && on > view.read) return yield* Effect.fail(ahead())
       const after = ReadPosition.make(Math.max(by.queuedIn, on ?? by.queuedIn))
+      // A fresh review may serve a whole guidance group: every member shares the group's
+      // credential. Wait prints each member's own facts, not only the head's.
+      const group = taskReview
+        ? [...view.tasks.values()].filter((task) => {
+          const phase = task.phase
+          return phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
+            phase.assignment.actor.key === by.session.key && phase.assignment.queuedIn === by.queuedIn
+        }).sort((left, right) => left.changedIn - right.changedIn)
+        : []
+      const assigned = new Set(group.length ? group.map(({ key }) => key) : [by.key])
       const updates = (yield* journal.eventsAfter(after)).filter((event) =>
-        event.number <= view.read && event.line === by.line && event.key === by.key &&
+        event.number <= view.read && event.line === by.line && assigned.has(event.key) &&
         event.from === 'Reviewing' && event.move === 'assign' &&
         event.actor._tag === 'Session' && event.actor.key === by.session.key,
       ).map((event) => sessionUpdateWords(view, by.session, event))
-      if (taskReview && taskDropRequest(taskReview.task)) return [...updates,
-        projectTaskWords(view, taskReview.task, null, history),
-        `After stopping the review, run work stopped "$ARISTOTELES_TOKEN" ${taskReview.task.key} --on=${view.read}.`,
-        continuation(view.read),
-      ]
       if (taskReview) {
-        const phase = taskReview.task.phase
-        const recheck = phase._tag === 'Reviewing' && phase.basis._tag === 'Recheck' ? phase.basis : undefined
-        const criteria = recheck
-          ? promptCriteriaIn(taskPromptCriteria(view, taskReview.task), recheck.changed)
-          : taskReviewCriteria(view, taskReview.task)
         return [...updates,
-          projectTaskWords(view, taskReview.task, null, history),
-          JSON.stringify(taskReview.task.phase, null, 2),
-          ...(recheck ? [
-            `Recheck of Done at ${recheck.result.doneIn} under direction version ${recheck.direction.number}`,
-            ...recheck.removed.map((criterion) => `Removed guidance: ${criterion.name}: ${criterion.text}`),
-          ] : []),
-          ...criteria.map((criterion) => JSON.stringify(criterion)),
-          ...pinnedContracts(view, taskReview.task).flatMap(({ contract }) => [
-            `Pinned contract ${contract.number} basis: ${JSON.stringify(contract.value.basis)}`,
-            ...contract.value.promises.map((promise) => '- ' + promise),
-          ]),
-          `work review "$ARISTOTELES_TOKEN" ${taskReview.task.key} --on=${view.read} --file=facts.yaml`,
+          taskReviewWaitText(view, history, group, taskReview.task.key, view.read),
           continuation(view.read),
         ]
       }
@@ -427,7 +475,9 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
     if (!task || !taskDropRequest(task)) return yield* Effect.fail(invalid())
     if (phase?._tag === 'Working')
       return commitWords(yield* write({ ...target, input: { _tag: 'Work', attempt: phase.attempt.number } }))
-    if (phase?._tag === 'Reviewing' && by._tag === 'Review' && by.line === 'Task' && by.key === key) {
+    if (phase?._tag === 'Reviewing' && by._tag === 'Review' && by.line === 'Task' &&
+        phase.assignment._tag === 'Assigned' && phase.assignment.actor.key === by.session.key &&
+        phase.assignment.queuedIn === by.queuedIn) {
       const committed = yield* write({ ...target, input: { _tag: 'Review', queuedIn: by.queuedIn } })
       yield* Effect.result(runs.review)
       return commitWords(committed)
@@ -479,14 +529,17 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
   if (command === 'report' && act && !subject)
     return [words((yield* projectReportCommand(journal, act, basis, yield* file(), projectCommands).pipe(asActor)).event)]
   if (command === 'review' && act && !subject) {
+    const name = parsed.one('file') ?? 'the input file'
     const content = yield* file()
     if (Schema.is(ProposalKey)(act)) {
-      const facts = yield* decode(ReviewFacts, yield* yaml(content, parsed.one('file') ?? 'the input file'))
+      const facts = yield* decode(ReviewFacts, yield* yaml(content, name))
       const result = yield* write({ read: basis, line: 'Proposal', key: act, move: 'review', input: { facts } })
       yield* Effect.result(runs.review)
       return [words(result.event)]
     }
-    return [words((yield* projectReviewCommand(journal, act, basis, content).pipe(asActor)).event)]
+    const key = yield* decode(TaskKey, act)
+    const members = yield* reviewMembers(key, yield* yaml(content, name))
+    return [words((yield* submit(journal, { read: basis, line: 'Task', key, move: 'review', input: { members } }).pipe(asActor)).event)]
   }
   if ((command === 'question' || command === 'answer') && act && !subject)
     return [words((yield* projectQuestionCommand(journal, command, act, basis, yield* file()).pipe(asActor)).event)]
