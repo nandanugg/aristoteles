@@ -3,8 +3,8 @@
 // The provider limited the session; its process and context are alive, so the attempt is
 // not released. The request waits for the staff's next interaction, and only after the
 // reset can the staff stop and the engine close the task. `holdPaused` is the guard that
-// the interaction while paused only reads the request; dropping it lets the old attempt
-// report over the pending drop.
+// the interaction while paused only reads the request; dropping it lets the paused
+// attempt report over the pending drop.
 module dropPauseCase {
   const holdPaused: bool
   type Task = Working | Requested | Reported | Dropped
@@ -44,7 +44,7 @@ module dropPauseCase {
     match state.task {
     | Working => state.journal == [Pickup]
     | Requested => state.journal == [Pickup, Request]
-    | Reported => state.journal == [Pickup, Report]
+    | Reported => state.journal == [Pickup, Request, Report] and state.session == Live
     | Dropped => state.journal == [Pickup, Request, Stop, Close]
     },
     state.saw.contains(PausedHold) implies (state.task == Requested or state.task == Dropped),
@@ -52,7 +52,7 @@ module dropPauseCase {
   val Success = state.task == Dropped and Set(PausedHold, Notice).subseteq(state.saw)
   // The request waits while the session is paused.
   val Fault = state.task == Requested and state.session == Paused and state.saw.contains(PausedHold)
-  val PausedReport = state.task == Reported and state.journal == [Pickup, Request, Report]
+  val PausedReport = state.task == Reported and state.session == Paused
 }
 module dropPause { import dropPauseCase(holdPaused = true).* from "./dropPause" }
 module dropPauseMutant { import dropPauseCase(holdPaused = false).* from "./dropPause" }
