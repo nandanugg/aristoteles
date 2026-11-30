@@ -1,5 +1,5 @@
 import { html } from 'htm/preact'
-import { ownerWaits, type OwnerWait } from '../../../core/derived/project/waits.ts'
+import { ownerWaits, type OwnerWait } from '../../../core/derived/project/owner-waits.ts'
 import { roleOf } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { questionAddressText } from '../../words/project.ts'

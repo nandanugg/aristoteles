@@ -16,7 +16,8 @@ export { estimateWords }
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { hostReviewQueue, hostTaskGroups, reviewCohort } from '../../../core/state/host-review.ts'
 import { ownerProposals } from '../../../core/derived/project/review.ts'
-import { ownerWaits, waitReason, type OwnerWait, type StepKind, type WaitReason } from '../../../core/derived/project/waits.ts'
+import { ownerWaits, type OwnerWait, type StepKind } from '../../../core/derived/project/owner-waits.ts'
+import { waitReason, type WaitReason } from '../../../core/derived/project/waits.ts'
 
 export { hostReviewQueue, hostTaskGroups, reviewCohort, ownerProposals, ownerWaits, waitReason }
 export type { OwnerWait, StepKind, WaitReason }
