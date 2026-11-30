@@ -4,10 +4,10 @@
 // a card's checked next action, estimate or no estimate) is a function over the same records, so
 // the CLI and the page read one model.
 import {
-  acceptedContract, capacity, latestSession, parentOf, pendingFix, proposalLine, roleOf, rolesOf,
-  staffOf, subscriptionOf, takeAsIsEligibility, taskRole, taskAdmission,
-  type AcceptedContract, type Party, type Project, type Proposal, type Role, type Staff, type StaffSession,
-  type Subscription, type Task,
+  Markdown, ProposalSubmission, acceptedContract, capacity, latestSession, parentOf, pendingFix, proposalLine,
+  roleOf, rolesOf, staffOf, subscriptionOf, takeAsIsEligibility, taskRole, taskAdmission,
+  type AcceptedContract, type Assessment, type Of, type Party, type Project, type Proposal, type Role,
+  type Staff, type StaffSession, type Subscription, type Task, type TaskPhase,
 } from '../../../core/schema/project.ts'
 import { acceptedDirections, questionsFor } from '../../../core/derived/project/next-step.ts'
 import { staffingPlanOf } from '../../../core/derived/project/staffing.ts'
@@ -56,10 +56,10 @@ export const staffingRows = (project: Project): readonly StaffingRow[] => rolesO
   }
 })
 
-export const capacityWords = (value: NonNullable<ReturnType<typeof capacity>>): readonly string[] => [
-  `${value.liveSessions} live · ${value.sessionLimit._tag === 'Limited'
-    ? value.sessionLimit.max + ' sessions' : 'unlimited sessions'}`,
-  `${value.usedSubagents}/${value.usedSubagents + value.freeSubagents} subagents in use`,
+export const capacityWords = (value: NonNullable<ReturnType<typeof capacity>>): readonly Of<typeof Markdown>[] => [
+  Markdown.make(`${value.liveSessions} live · ${value.sessionLimit._tag === 'Limited'
+    ? value.sessionLimit.max + ' sessions' : 'unlimited sessions'}`),
+  Markdown.make(`${value.usedSubagents}/${value.usedSubagents + value.freeSubagents} subagents in use`),
 ]
 
 export const subscriptionsOf = (project: Project): readonly Subscription[] => {
@@ -82,14 +82,22 @@ export const directionCards = (project: Project) => acceptedDirections(project)
 
 // A proposal's checked next actions come from its own line: a move is offered only where the
 // table carries a submission for it, so a card cannot offer something the engine refuses.
-export type ProposalAction = Readonly<{ readonly move: string; readonly party: Party }>
+export type ProposalAction = Readonly<{
+  readonly move: Of<typeof ProposalSubmission>['move']
+  readonly party: Party
+}>
 
 const actionsFrom = (
-  table: { readonly owes: Party; readonly moves: Readonly<Record<string, unknown>> },
-): readonly ProposalAction[] => Object.entries(table.moves).flatMap(([move, raw]) => {
-  const entry = raw as { readonly submission?: unknown; readonly owes?: Party }
-  return entry.submission === undefined ? [] : [{ move, party: entry.owes ?? table.owes }]
-})
+  table: (typeof proposalLine)[keyof typeof proposalLine],
+): readonly ProposalAction[] => Object.entries(table.moves).flatMap(([move, entry]) =>
+  'submission' in entry && entry.submission !== undefined
+    // The line table keys are the proposal's own submission moves; Object.entries drops
+    // their literal type, so the key is taken back at the submission's move type.
+    ? [{
+      move: move as Of<typeof ProposalSubmission>['move'],
+      party: 'owes' in entry && entry.owes !== undefined ? entry.owes : table.owes,
+    }]
+    : [])
 
 export const proposalActions = (proposal: Proposal): readonly ProposalAction[] =>
   actionsFrom(proposalLine[proposal.phase._tag])
@@ -109,7 +117,13 @@ export const taskForest = (project: Project): readonly TaskNode[] => {
 
 // A raised task's fix facts are the domain's: its retained result, its assessment and the fix
 // proposal still open for it.
-export const raisedFacts = (project: Project, task: Task) => {
+export const raisedFacts = (project: Project, task: Task): {
+  readonly raised: Extract<TaskPhase, { _tag: 'Raised' }>
+  readonly retained: Extract<Extract<TaskPhase, { _tag: 'Raised' }>['retained'], { _tag: 'Retained' }> | undefined
+  readonly assessment: Assessment | undefined
+  readonly fix: Proposal | undefined
+  readonly takeAsIs: ReturnType<typeof takeAsIsEligibility>
+} | undefined => {
   if (task.phase._tag !== 'Raised') return undefined
   const phase = task.phase
   return {
@@ -134,23 +148,25 @@ export const contractLines = (project: Project): readonly ContractLine[] =>
   })
 
 // A staff row's words: the role names it serves and the admission that holds its task.
-export const rowRoleWords = (project: Project, row: StaffingRow): readonly string[] =>
-  row._tag === 'Unstaffed' ? [] : row.staff.roles.map((key) => roleOf(project, key)?.name ?? key)
+export const rowRoleWords = (project: Project, row: StaffingRow): readonly Of<typeof Markdown>[] =>
+  row._tag === 'Unstaffed' ? [] : row.staff.roles.map((key) => Markdown.make(roleOf(project, key)?.name ?? key))
 
 export const taskWaitWords = (
   project: Project, task: Task,
-): readonly string[] => {
-  if (taskAdmission(project, task) !== 'Allowed') return [`admission · ${taskAdmission(project, task)}`]
+): readonly Of<typeof Markdown>[] => {
+  if (taskAdmission(project, task) !== 'Allowed') {
+    return [Markdown.make(`admission · ${taskAdmission(project, task)}`)]
+  }
   const reason = waitReason(project, task)
   switch (reason._tag) {
     case 'Ready': return []
-    case 'Replaced': return ['replaced by a partition']
-    case 'Predecessor': return ['waits for its predecessor']
-    case 'Contract': return ['waits for its parent’s contract']
-    case 'Capacity': return ['waits for a subagent slot']
-    case 'Paused': return ['its staff is paused']
-    case 'Unsettled': return [`attempt ${reason.attempt} is unsettled`]
-    case 'ReviewQueue': return [`queued for review at ${reason.position}`]
+    case 'Replaced': return [Markdown.make('replaced by a partition')]
+    case 'Predecessor': return [Markdown.make('waits for its predecessor')]
+    case 'Contract': return [Markdown.make('waits for its parent’s contract')]
+    case 'Capacity': return [Markdown.make('waits for a subagent slot')]
+    case 'Paused': return [Markdown.make('its staff is paused')]
+    case 'Unsettled': return [Markdown.make(`attempt ${reason.attempt} is unsettled`)]
+    case 'ReviewQueue': return [Markdown.make(`queued for review at ${reason.position}`)]
   }
 }
 

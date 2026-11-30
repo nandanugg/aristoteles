@@ -4,26 +4,33 @@
 // blocksOf and inlineOf parse; Markdown and Inline render.
 import type { VNode } from 'preact'
 import { html } from 'htm/preact'
+import { FileContents, type Of } from '../../../core/schema/project.ts'
 
+// A parsed node keeps its own text verbatim: a heading may be empty and a text run may be
+// spaces between two marks, so the domain's unrestricted text brand holds it, not Markdown,
+// which requires a non-space character.
 export type InlineNode =
-  | { readonly kind: 'text'; readonly text: string }
-  | { readonly kind: 'break' }
-  | { readonly kind: 'code'; readonly text: string }
-  | { readonly kind: 'strong' | 'em'; readonly children: ReadonlyArray<InlineNode> }
-  | { readonly kind: 'link'; readonly href: string; readonly children: ReadonlyArray<InlineNode> }
+  | { readonly _tag: 'Text'; readonly text: Of<typeof FileContents> }
+  | { readonly _tag: 'Break' }
+  | { readonly _tag: 'Code'; readonly text: Of<typeof FileContents> }
+  | { readonly _tag: 'Strong'; readonly children: ReadonlyArray<InlineNode> }
+  | { readonly _tag: 'Em'; readonly children: ReadonlyArray<InlineNode> }
+  | { readonly _tag: 'Link'; readonly href: Of<typeof FileContents>; readonly children: ReadonlyArray<InlineNode> }
 export type Block =
-  | { readonly kind: 'heading'; readonly level: number; readonly text: string }
-  | { readonly kind: 'paragraph'; readonly text: string }
-  | { readonly kind: 'list'; readonly ordered: boolean; readonly items: ReadonlyArray<string> }
-  | { readonly kind: 'quote'; readonly text: string }
-  | { readonly kind: 'code'; readonly text: string }
-  | { readonly kind: 'rule' }
+  | { readonly _tag: 'Heading'; readonly level: 1 | 2 | 3 | 4 | 5 | 6; readonly text: Of<typeof FileContents> }
+  | { readonly _tag: 'Paragraph'; readonly text: Of<typeof FileContents> }
+  | { readonly _tag: 'List'; readonly items: ReadonlyArray<Of<typeof FileContents>> }
+  | { readonly _tag: 'OrderedList'; readonly items: ReadonlyArray<Of<typeof FileContents>> }
+  | { readonly _tag: 'Quote'; readonly text: Of<typeof FileContents> }
+  | { readonly _tag: 'Code'; readonly text: Of<typeof FileContents> }
+  | { readonly _tag: 'Rule' }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 const HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/
 const ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])\s+(.*)$/
 const QUOTE = /^ {0,3}>\s?(.*)$/
 const RULE = /^ {0,3}([-*_])(\s*\1){2,}\s*$/
+const HEADING_LEVEL = [1, 2, 3, 4, 5, 6] as const
 // A line that starts a block of its own ends a paragraph.
 const starts = (line: string) =>
   FENCE.test(line) || HEADING.test(line) || ITEM.test(line) || QUOTE.test(line) || RULE.test(line)
@@ -49,17 +56,21 @@ export const blocksOf = (text: string): ReadonlyArray<Block> => {
         body.push(lines[i++] ?? '')
       }
       i++
-      blocks.push({ kind: 'code', text: body.join('\n') })
+      blocks.push({ _tag: 'Code', text: FileContents.make(body.join('\n')) })
       continue
     }
     const heading = HEADING.exec(line)
     if (heading) {
-      blocks.push({ kind: 'heading', level: heading[1]?.length ?? 1, text: heading[2] ?? '' })
+      blocks.push({
+        _tag: 'Heading',
+        level: HEADING_LEVEL[(heading[1]?.length ?? 1) - 1] ?? 1,
+        text: FileContents.make(heading[2] ?? ''),
+      })
       i++
       continue
     }
     if (RULE.test(line)) {
-      blocks.push({ kind: 'rule' })
+      blocks.push({ _tag: 'Rule' })
       i++
       continue
     }
@@ -68,13 +79,13 @@ export const blocksOf = (text: string): ReadonlyArray<Block> => {
       while (i < lines.length && QUOTE.test(lines[i] ?? '')) {
         body.push(QUOTE.exec(lines[i++] ?? '')?.[1] ?? '')
       }
-      blocks.push({ kind: 'quote', text: body.join('\n') })
+      blocks.push({ _tag: 'Quote', text: FileContents.make(body.join('\n')) })
       continue
     }
     const item = ITEM.exec(line)
     if (item) {
       const ordered = /\d/.test(item[2] ?? '')
-      const items: Array<string> = []
+      const items: Array<Of<typeof FileContents>> = []
       while (i < lines.length) {
         const head = ITEM.exec(lines[i] ?? '')
         if (!head || /\d/.test(head[2] ?? '') !== ordered) break
@@ -89,9 +100,9 @@ export const blocksOf = (text: string): ReadonlyArray<Block> => {
           body.push(next.replace(/^\s{2,4}/, ''))
           i++
         }
-        items.push(body.join('\n'))
+        items.push(FileContents.make(body.join('\n')))
       }
-      blocks.push({ kind: 'list', ordered, items })
+      blocks.push({ _tag: ordered ? 'OrderedList' : 'List', items })
       continue
     }
     const body: Array<string> = [line]
@@ -99,7 +110,7 @@ export const blocksOf = (text: string): ReadonlyArray<Block> => {
     while (i < lines.length && (lines[i] ?? '').trim() !== '' && !starts(lines[i] ?? '')) {
       body.push(lines[i++] ?? '')
     }
-    blocks.push({ kind: 'paragraph', text: body.join('\n') })
+    blocks.push({ _tag: 'Paragraph', text: FileContents.make(body.join('\n')) })
   }
   return blocks
 }
@@ -123,7 +134,7 @@ export const inlineOf = (s: string): ReadonlyArray<InlineNode> => {
   const out: Array<InlineNode> = []
   let text = ''
   const flush = () => {
-    if (text) out.push({ kind: 'text', text })
+    if (text) out.push({ _tag: 'Text', text: FileContents.make(text) })
     text = ''
   }
   let i = 0
@@ -133,7 +144,7 @@ export const inlineOf = (s: string): ReadonlyArray<InlineNode> => {
     const hardBreak = /^( {2,}|\\)\n/.exec(rest)
     if (hardBreak) {
       flush()
-      out.push({ kind: 'break' })
+      out.push({ _tag: 'Break' })
       i += hardBreak[0].length
       continue
     }
@@ -152,7 +163,7 @@ export const inlineOf = (s: string): ReadonlyArray<InlineNode> => {
       const end = s.indexOf(run, i + run.length)
       if (end !== -1) {
         flush()
-        out.push({ kind: 'code', text: s.slice(i + run.length, end).replace(/\n/g, ' ') })
+        out.push({ _tag: 'Code', text: FileContents.make(s.slice(i + run.length, end).replace(/\n/g, ' ')) })
         i = end + run.length
         continue
       }
@@ -163,7 +174,11 @@ export const inlineOf = (s: string): ReadonlyArray<InlineNode> => {
     const link = /^\[([^\]]+)\]\(([^)\s]+)\)/.exec(rest)
     if (c === '[' && link && safe(link[2] ?? '')) {
       flush()
-      out.push({ kind: 'link', href: link[2] ?? '', children: inlineOf(link[1] ?? '') })
+      out.push({
+        _tag: 'Link',
+        href: FileContents.make(link[2] ?? ''),
+        children: inlineOf(link[1] ?? ''),
+      })
       i += link[0].length
       continue
     }
@@ -175,7 +190,7 @@ export const inlineOf = (s: string): ReadonlyArray<InlineNode> => {
       if (end !== -1) {
         flush()
         const children = inlineOf(s.slice(i + mark.length, end))
-        out.push({ kind: mark.length === 2 ? 'strong' : 'em', children })
+        out.push({ _tag: mark.length === 2 ? 'Strong' : 'Em', children })
         i = end + mark.length
         continue
       }
@@ -191,18 +206,18 @@ export const inlineOf = (s: string): ReadonlyArray<InlineNode> => {
 }
 
 const inlineNode = (n: InlineNode): VNode | string => {
-  switch (n.kind) {
-    case 'text':
+  switch (n._tag) {
+    case 'Text':
       return n.text
-    case 'break':
+    case 'Break':
       return html`<br />`
-    case 'code':
+    case 'Code':
       return html`<code>${n.text}</code>`
-    case 'strong':
+    case 'Strong':
       return html`<strong>${n.children.map(inlineNode)}</strong>`
-    case 'em':
+    case 'Em':
       return html`<em>${n.children.map(inlineNode)}</em>`
-    case 'link':
+    case 'Link':
       return html`<a href=${n.href} target="_blank" rel="noreferrer"
         >${n.children.map(inlineNode)}</a>`
   }
@@ -213,25 +228,26 @@ const inlineNode = (n: InlineNode): VNode | string => {
 const HEADING_TAG = ['h3', 'h3', 'h4', 'h5', 'h5', 'h5']
 
 const blockNode = (b: Block): VNode => {
-  switch (b.kind) {
-    case 'heading':
+  switch (b._tag) {
+    case 'Heading':
       return html`<${HEADING_TAG[b.level - 1] ?? 'h5'}>${inlineOf(b.text).map(inlineNode)}<//>`
-    case 'paragraph':
+    case 'Paragraph':
       return html`<p>${inlineOf(b.text).map(inlineNode)}</p>`
-    case 'list': {
+    case 'List':
+    case 'OrderedList': {
       // An item of one paragraph is a line of the list; a longer item holds its blocks.
       const items = b.items.map((item) => {
         const inner = blocksOf(item)
-        const only = inner.length === 1 && inner[0]?.kind === 'paragraph' ? inner[0] : undefined
+        const only = inner.length === 1 && inner[0]?._tag === 'Paragraph' ? inner[0] : undefined
         return html`<li>${only ? inlineOf(only.text).map(inlineNode) : inner.map(blockNode)}</li>`
       })
-      return b.ordered ? html`<ol>${items}</ol>` : html`<ul>${items}</ul>`
+      return b._tag === 'OrderedList' ? html`<ol>${items}</ol>` : html`<ul>${items}</ul>`
     }
-    case 'quote':
+    case 'Quote':
       return html`<blockquote>${blocksOf(b.text).map(blockNode)}</blockquote>`
-    case 'code':
+    case 'Code':
       return html`<pre><code>${b.text}</code></pre>`
-    case 'rule':
+    case 'Rule':
       return html`<hr />`
   }
 }
