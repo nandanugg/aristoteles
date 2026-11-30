@@ -1,10 +1,11 @@
 import { html } from 'htm/preact'
-import { useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
+import type { ComponentChildren } from 'preact'
 import {
-  ProposalKey, ProposalValue, Rationale, rolesOf, validateStaffing,
-  type Of, type Project, type RoleKey, type StaffKey, type StaffingPlan as ProjectStaffing,
-  type Submission, type Subscription, type SubscriptionKey,
+  ProposalKey, ProposalValue, Rationale, StaffKey, SubscriptionKey, rolesOf, validateStaffing,
+  type Of, type Project, type RoleKey, type StaffingPlan as ProjectStaffing,
+  type Submission, type Subscription,
 } from '../../../core/schema/project.ts'
 import { estimateWords } from '../../../core/derived/project/usage.ts'
 import type { ProposalReply } from './project-api.ts'
@@ -29,7 +30,56 @@ export function StaffingView({ plan, project }: {
     roles: rolesOf(project).filter((role) => member.roles.includes(role.key)),
   }))
   const unassigned = rolesOf(project).filter((role) => !staff.some((member) => member.roles.includes(role.key)))
+  const graph = useRef<HTMLDivElement>(null)
+  const [marker] = useState(() => 'staffing-arrow-' + crypto.randomUUID())
+  const [arrows, setArrows] = useState<ReadonlyArray<{
+    readonly role: string
+    readonly d: string
+    readonly x: number
+    readonly y: number
+  }>>([])
+  // The old staffing graph measured each role box and its staff card and drew a curve through
+  // the reserved gap. The measurement is the same; the only route the new domain has for a
+  // role is its staff, so every curve says "as subagent" (no program/persistent flag exists).
+  useLayoutEffect(() => {
+    const element = graph.current
+    if (!element) return
+    const measure = () => {
+      const frame = element.getBoundingClientRect()
+      if (!frame.width) return
+      const owners = new Map<string, string>()
+      for (const member of plan.staff.values())
+        for (const key of member.roles) owners.set(key, member.key)
+      const boxes = new Map([...element.querySelectorAll<HTMLElement>('[data-staff-role]')]
+        .flatMap((box) => box.dataset.staffRole === undefined ? [] : [[box.dataset.staffRole, box.getBoundingClientRect()] as const]))
+      const cards = new Map([...element.querySelectorAll<HTMLElement>('[data-staff-card]')]
+        .flatMap((card) => card.dataset.staffCard === undefined ? [] : [[card.dataset.staffCard, card.getBoundingClientRect()] as const]))
+      const next: Array<{ role: string; d: string; x: number; y: number }> = []
+      for (const [role, start] of boxes) {
+        const staffKey = owners.get(role)
+        const end = staffKey === undefined ? undefined : cards.get(staffKey)
+        if (!end || start.right >= end.left) continue
+        const x1 = start.right - frame.left
+        const y1 = start.top + start.height / 2 - frame.top
+        const x2 = end.left - frame.left - 5
+        const y2 = Math.min(end.bottom - 16, Math.max(end.top + 16, start.top + start.height / 2)) - frame.top
+        const mid = (x1 + x2) / 2
+        next.push({ role, x: mid, y: (y1 + y2) / 2, d: `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}` })
+      }
+      setArrows(next)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    for (const box of element.querySelectorAll('[data-staff-role], [data-staff-card]')) observer.observe(box)
+    return () => observer.disconnect()
+  }, [plan])
   return html`<section aria-label="Staffing arrangement">
+    <style>${`
+      .staffing-card .kv { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 2px 10px; align-items: baseline; }
+      .staffing-card .kv .k { width: auto; }
+      .staffing-card .kv .v { white-space: normal; overflow-wrap: anywhere; font-family: inherit; font-size: 13px; }
+    `}</style>
     <section class="staffing-cost" aria-label="Subscriptions">
       <div class="staffing-cost-head"><h3>Subscriptions</h3>
         <span class="muted">${plan.subscriptions.size} in this plan</span></div>
@@ -48,7 +98,17 @@ export function StaffingView({ plan, project }: {
           <small class="muted">${windowWords(subscription)}</small>
         </div>`)}
     </section>
-    <div class="staffing-graph">
+    <div class="staffing-graph" ref=${graph}>
+      <svg class="staffing-arrows" aria-hidden="true">
+        <defs><marker id=${marker} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+          <path d="M 0 0 L 8 4 L 0 8 z" fill="currentColor" />
+        </marker></defs>
+        ${arrows.map(({ role, d, x, y }) => html`<g key=${role}>
+          <path data-arrow-role=${role} d=${d} fill="none" stroke="currentColor" stroke-width="1.5"
+            marker-end=${`url(#${marker})`} />
+          <text data-arrow-label=${role} x=${x} y=${y - 6} text-anchor="middle">as subagent</text>
+        </g>`)}
+      </svg>
       ${pairs.map(({ staff: member, roles }) => html`<div class="staffing-pair" key=${member.key}>
         <div class="staffing-roles">
           ${roles.map((role) => html`<div class="staffing-role-box" key=${role.key} data-staff-role=${role.key}>
@@ -92,6 +152,24 @@ const text = (data: FormData, name: string): string => {
 }
 const count = (data: FormData, name: string): number => Number(text(data, name))
 
+// A select whose starting value is set once. Adding a subscription or a staff re-renders the
+// form; a controlled `value` would reset every other choice the owner already made.
+function InitialSelect({ name, value, required = false, children }: {
+  readonly name: string
+  readonly value: string
+  readonly required?: boolean
+  readonly children: ComponentChildren
+}) {
+  const ref = useRef<HTMLSelectElement>(null)
+  useLayoutEffect(() => {
+    if (ref.current && ref.current.dataset.initial === undefined) {
+      ref.current.value = value
+      ref.current.dataset.initial = 'yes'
+    }
+  }, [value])
+  return html`<select ref=${ref} name=${name} required=${required}>${children}</select>`
+}
+
 // The owner edits the arrangement and sends it as a Staffing proposal: open (Anyone), then
 // submit (the Proposer), then the host reviews it. Every field is decode-checked with the
 // domain's ProposalValue and the plan is checked with the domain's own validateStaffing.
@@ -127,8 +205,9 @@ export function StaffingEditor({ project, plan, submit, onClose }: {
       setFailure('Name every staff, its model and its launch template.')
       return
     }
+    const assignedKeys = new Set<string>(staffKeys)
     const unassigned = rolesOf(project).filter((role) =>
-      !staffKeys.includes(text(data, `role~${role.key}`) as Of<typeof StaffKey>))
+      !assignedKeys.has(text(data, `role~${role.key}`)))
     if (unassigned.length) {
       setFailure(`Assign every role once. Still unassigned: ${unassigned.map((role) => role.name).join(', ')}.`)
       return
@@ -209,37 +288,37 @@ export function StaffingEditor({ project, plan, submit, onClose }: {
       <div class="staffing-cost-head"><h3>Subscriptions</h3>
         <button type="button" class="btn" disabled=${busy}
           onClick=${() => setExtraSubscriptions([...extraSubscriptions,
-            nextKey('subscription:new-', subscriptionKeys) as Of<typeof SubscriptionKey>])}>
+            SubscriptionKey.make(nextKey('subscription:new-', subscriptionKeys))])}>
           Add subscription</button></div>
       ${subscriptionKeys.map((key) => {
         const existing = plan.subscriptions.get(key)
         return html`<fieldset class="staffing-cost-row" key=${key}>
           <legend>${key}</legend>
           <label class="field">Provider
-            <select name=${`subscription~${key}~provider`} value=${existing?.provider ?? 'Claude'}>
+            <${InitialSelect} name=${`subscription~${key}~provider`} value=${existing?.provider ?? 'Claude'}>
               <option>Claude</option><option>ChatGPT</option><option>local</option>
-            </select></label>
-          <label class="field">Account<input name=${`subscription~${key}~account`} value=${existing?.account ?? ''} required /></label>
-          <label class="field">Plan<input name=${`subscription~${key}~plan`} value=${existing?.plan ?? ''} required /></label>
+            <//></label>
+          <label class="field">Account<input name=${`subscription~${key}~account`} defaultValue=${existing?.account ?? ''} required /></label>
+          <label class="field">Plan<input name=${`subscription~${key}~plan`} defaultValue=${existing?.plan ?? ''} required /></label>
           <label class="field">Usage window (minutes)
-            <input type="number" min="1" name=${`subscription~${key}~window`} value=${existing?.usageWindow ?? 300} required /></label>
+            <input type="number" min="1" name=${`subscription~${key}~window`} defaultValue=${existing?.usageWindow ?? 300} required /></label>
           <label class="field">Sessions
-            <select name=${`subscription~${key}~sessions`} value=${existing?.sessions._tag ?? 'Unlimited'}>
+            <${InitialSelect} name=${`subscription~${key}~sessions`} value=${existing?.sessions._tag ?? 'Unlimited'}>
               <option>Unlimited</option><option>Limited</option>
-            </select></label>
+            <//></label>
           <label class="field">Session limit
             <input type="number" min="1" name=${`subscription~${key}~max`}
-              value=${existing?.sessions._tag === 'Limited' ? existing.sessions.max : 1} /></label>
+              defaultValue=${existing?.sessions._tag === 'Limited' ? existing.sessions.max : 1} /></label>
           <label class="field">Estimate
-            <select name=${`subscription~${key}~estimate`} value=${existing?.estimate._tag ?? 'NoEstimate'}>
+            <${InitialSelect} name=${`subscription~${key}~estimate`} value=${existing?.estimate._tag ?? 'NoEstimate'}>
               <option value="NoEstimate">No estimate</option><option value="Estimated">Estimated</option>
-            </select></label>
+            <//></label>
           <label class="field">Estimated share of the window (%)
             <input type="number" min="0" step="0.1" name=${`subscription~${key}~share`}
-              value=${existing?.estimate._tag === 'Estimated' ? Math.round(existing.estimate.share * 1000) / 10 : 0} /></label>
+              defaultValue=${existing?.estimate._tag === 'Estimated' ? Math.round(existing.estimate.share * 1000) / 10 : 0} /></label>
           <label class="field">Why this estimate
             <input name=${`subscription~${key}~why`}
-              value=${existing?.estimate._tag === 'Estimated' ? existing.estimate.why : ''} /></label>
+              defaultValue=${existing?.estimate._tag === 'Estimated' ? existing.estimate.why : ''} /></label>
         </fieldset>`
       })}
     </section>
@@ -249,10 +328,10 @@ export function StaffingEditor({ project, plan, submit, onClose }: {
         ${rolesOf(project).map((role) => html`<div class="staffing-role-box" key=${role.key}>
           <strong>${role.name}</strong><span class="muted">${role._tag}</span>
           <label><span>Staff</span>
-            <select name=${`role~${role.key}`} value=${currentStaff(role.key)} required>
+            <${InitialSelect} name=${`role~${role.key}`} value=${currentStaff(role.key)} required>
               <option value="" disabled>Choose a staff</option>
               ${staffKeys.map((key) => html`<option key=${key} value=${key}>${nameOf(key)}</option>`)}
-            </select></label>
+            <//></label>
         </div>`)}
       </div>
     </section>
@@ -260,22 +339,22 @@ export function StaffingEditor({ project, plan, submit, onClose }: {
       <div class="review-heading"><h2 class="col-title">Staff</h2>
         <button type="button" class="btn" disabled=${busy}
           onClick=${() => setExtraStaff([...extraStaff,
-            nextKey('staff:new-', staffKeys) as Of<typeof StaffKey>])}>New staff</button></div>
+            StaffKey.make(nextKey('staff:new-', staffKeys))])}>New staff</button></div>
       <div class="staff-grid">
         ${staffKeys.map((key) => {
           const existing = plan.staff.get(key)
           return html`<article class="staffing-card" key=${key} aria-label=${`Staff ${nameOf(key)}`}>
             <div class="staffing-card-head"><h3>${nameOf(key)}</h3><span class="muted">${key}</span></div>
-            <label class="field">Name<input name=${`staff~${key}~name`} value=${existing?.name ?? ''} required /></label>
-            <label class="field">Model<input name=${`staff~${key}~model`} value=${existing?.model ?? ''} required /></label>
+            <label class="field">Name<input name=${`staff~${key}~name`} defaultValue=${existing?.name ?? ''} required /></label>
+            <label class="field">Model<input name=${`staff~${key}~model`} defaultValue=${existing?.model ?? ''} required /></label>
             <label class="field">Launch template<input class="staffing-launch" name=${`staff~${key}~launch`}
-              value=${existing?.launch ?? ''} placeholder="Command with {session}" required /></label>
+              defaultValue=${existing?.launch ?? ''} placeholder="Command with {session}" required /></label>
             <label class="field">Allowed subagents
-              <input type="number" min="0" name=${`staff~${key}~subagents`} value=${existing?.subagents ?? 0} required /></label>
+              <input type="number" min="0" name=${`staff~${key}~subagents`} defaultValue=${existing?.subagents ?? 0} required /></label>
             <label class="field">Subscription
-              <select name=${`staff~${key}~subscription`} value=${subscriptionOf(key)} required>
+              <${InitialSelect} name=${`staff~${key}~subscription`} value=${subscriptionOf(key)} required>
                 ${subscriptionKeys.map((entry) => html`<option key=${entry} value=${entry}>${entry}</option>`)}
-              </select></label>
+              <//></label>
             <ul class="staffing-card-roles" aria-label="Assigned roles">
               ${rolesOf(project).filter((role) => existing !== undefined && existing.roles.includes(role.key)).map((role) =>
                 html`<li key=${role.key}>${role.name}</li>`)}

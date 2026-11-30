@@ -193,21 +193,9 @@ export function OpeningView({ submit }: {
       if (name.trim() && summary.trim())
         add(openingRole('Work', name.trim(), summary.trim(), 'Does this project’s work through its tasks.', [summary.trim()]))
     }
-    const hosts = [...roles.values()].filter((role) => role._tag === 'Host').length
-    const pipelines = [...roles.values()].filter((role) => role._tag === 'Pipeline').length
-    if (hosts !== 1 || pipelines !== 1) {
-      setFailure('The project needs exactly one Host role and one Pipeline role.')
-      return
-    }
     const names = [...roles.values()].map((role) => role.name.toLowerCase())
     if (new Set(names).size !== names.length) {
       setFailure('Give each role a different name.')
-      return
-    }
-    const staffRoles = [...roles.keys()]
-    const assigned = new Set(staffRoles)
-    if (assigned.size !== roles.size || [...roles.keys()].some((key) => !assigned.has(key))) {
-      setFailure('Assign every project role exactly once.')
       return
     }
     const subscriptionKey = SubscriptionKey.make(randomKey('subscription'))
@@ -217,7 +205,7 @@ export function OpeningView({ submit }: {
       staff: {
         _tag: 'Staff', key: StaffKey.make(randomKey('staff')), name: staffName.trim(),
         model: model.trim(), launch: launch.trim(), subagents: subagentValue,
-        roles: staffRoles, subscription: { key: subscriptionKey },
+        roles: [...roles.keys()], subscription: { key: subscriptionKey },
         why: 'The one staff that runs the Host, the Pipeline and every Work role.',
       },
       subscription: {
@@ -234,9 +222,17 @@ export function OpeningView({ submit }: {
       setFailure('The opening is not a checked configuration yet. Check every field.')
       return
     }
+    const configuration = decoded.success
+    const covered = new Set(configuration.staff.roles)
+    if (covered.size !== configuration.staff.roles.length ||
+        covered.size !== configuration.roles.size ||
+        [...configuration.roles.keys()].some((key) => !covered.has(key))) {
+      setFailure('Assign every project role exactly once.')
+      return
+    }
     setBusy(true)
     try {
-      const result = await submit({ read: ReadPosition.make(0), line: 'Project', move: 'open', input: decoded.success })
+      const result = await submit({ read: ReadPosition.make(0), line: 'Project', move: 'open', input: configuration })
       setFailure(Result.isFailure(result) ? `${result.failure.code} · ${result.failure.why}` : null)
     } finally { setBusy(false) }
   }
