@@ -1,7 +1,7 @@
 import { Result } from 'effect'
 import type { History } from './history.ts'
 import {
-  carriesObservation, collectedReview, currentCollectedFiles, findCurrentQuote, findQuotedFile, namedObservation, quoteAt,
+  collectedReview, currentCollectedFiles, findCurrentQuote, findQuotedFile, namedObservation, quoteAt,
   routeBack, reviewFiles,
 } from './parent-review.ts'
 import {
@@ -80,13 +80,13 @@ export const reviewTask = (
   }
   const supported = (evidence: Of<typeof TaskEvidence>, currentClaim: boolean) => evidence._tag === 'Quote'
     ? !!(currentClaim ? heldFile(evidence) : quotedFile(evidence))
-    : evidence._tag === 'CommandOutput' && 'source' in evidence
-      // A parent's break names the part it observed. The submission carries that exact
-      // result, so identical outputs from two parts stay apart.
-      ? result._tag === 'CollectedResults' && namedObservation(collected.success, evidence) !== undefined
-      : phase.outcomes.some((outcome) => sameObservation(outcome.evidence, evidence) === 'Same') ||
-        (result._tag === 'CollectedResults' &&
-          collected.success.some((input) => carriesObservation(input, evidence) === 'Carried'))
+    // A parent's break names the exact part whose review captured those bytes, and the
+    // submission must repeat that capture. A leaf cites the observation its own review
+    // captured. Neither the bytes' command text nor a unique match chooses a part alone.
+    : result._tag === 'CollectedResults'
+      ? 'source' in evidence && namedObservation(collected.success, evidence) !== undefined
+      : !('source' in evidence) &&
+        phase.outcomes.some((outcome) => sameObservation(outcome.evidence, evidence) === 'Same')
   if (facts.outcomes.some((outcome) => !supported(outcome.evidence, outcome._tag === 'Holds')) ||
       facts.findings.some(({ evidence }) => !supported(evidence, false))) {
     return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite a passage in the result or its captured command output.')))

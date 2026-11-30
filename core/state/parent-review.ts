@@ -499,20 +499,12 @@ const directPartFor = (
   project: Project, sources: readonly { readonly direct: Of<typeof PartResult> }[], owner: Of<typeof PartResult>,
 ): Of<typeof PartResult> | undefined => sources.map(({ direct }) => direct).find((direct) => withinPart(project, owner, direct))
 
-export const carriesObservation = (
-  review: CollectedReview, evidence: Of<typeof TaskQuote> | Of<typeof TaskEvidence>,
-): 'Carried' | 'Absent' =>
-  review.completion.outcomes.some((outcome) => sameObservation(outcome.evidence, evidence) === 'Same') ||
-  review.inputs.some((nested) => carriesObservation(nested, evidence) === 'Carried')
-    ? 'Carried' : 'Absent'
-
-// A part's own command rule grounds a fresh observation: the reviewer ran the rule
-// now, so its output may differ from the output the part recorded.
-const carriesCommandRule = (review: CollectedReview, evidence: Of<typeof TaskEvidence>): boolean =>
-  evidence._tag === 'CommandOutput' && (review.completion.outcomes.some((outcome) =>
-    'rule' in outcome && outcome.rule.verification._tag === 'Command' &&
-    outcome.rule.verification.text === evidence.command.text) ||
-    review.inputs.some((nested) => carriesCommandRule(nested, evidence)))
+// An observation belongs to the review that captured it. Only an outcome the review itself
+// read counts: a citation of a descendant's output is that descendant's capture, not this
+// review's, so naming the ancestor part never proves the bytes.
+const capturedBy = (review: CollectedReview, evidence: Of<typeof TaskEvidence>): boolean =>
+  review.completion.outcomes.some((outcome) =>
+    !('source' in outcome.evidence) && sameObservation(outcome.evidence, evidence) === 'Same')
 
 const exactReview = (reviews: readonly CollectedReview[], reference: Of<typeof PartResult>): CollectedReview | undefined => {
   for (const review of reviews) {
@@ -535,21 +527,17 @@ export const namedObservation = (
 ): CollectedReview | undefined => {
   if (evidence._tag !== 'CommandOutput' || !('source' in evidence)) return undefined
   const review = exactReview(reviews, evidence.source)
-  return review && (carriesObservation(review, evidence) === 'Carried' || carriesCommandRule(review, evidence))
-    ? review : undefined
+  return review && capturedBy(review, evidence) ? review : undefined
 }
 
-// Command output names the part it observed, so identical outputs from two parts are
-// told apart by that name. Without a name only one exact match can prove a break. It is
-// not a file quote, so line ownership does not apply.
+// Command output only proves the part whose own review captured those bytes. The name is
+// required, and equal bytes never choose a part on their own. It is not a file quote, so
+// line ownership does not apply.
 const recordedBy = (
   reviews: readonly CollectedReview[], evidence: Of<typeof TaskEvidence>,
 ): Of<typeof PartResult> | undefined => {
-  if (evidence._tag !== 'CommandOutput') return undefined
-  if ('source' in evidence)
-    return namedObservation(reviews, evidence) ? directReview(reviews, evidence.source)?.reference : undefined
-  const matches = reviews.filter((review) => carriesObservation(review, evidence) === 'Carried')
-  return matches.length === 1 ? matches[0]!.reference : undefined
+  if (evidence._tag !== 'CommandOutput' || !('source' in evidence)) return undefined
+  return namedObservation(reviews, evidence) ? directReview(reviews, evidence.source)?.reference : undefined
 }
 
 // One matcher for every feedback that cites evidence. A file quote first follows the
