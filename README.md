@@ -189,7 +189,8 @@ page.
 ### Relay an owner act
 
 The bound host may relay the owner’s instruction as an Act. The host records the
-owner’s words, its risk assessment, and the exact target:
+owner’s words and the exact target; the target’s own bucket decides whether the
+act applies at once or waits for the owner:
 
 ```sh
 work act relay "$ARISTOTELES_TOKEN" --on=<read> --file=act.yaml

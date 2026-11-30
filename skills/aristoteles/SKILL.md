@@ -33,8 +33,9 @@ The guides are:
 When the bound host hears an instruction from the owner in its session, relay it with
 `work act relay <token> --on=<read> --file=act.yaml`. A reversible target applies at once as
 the owner’s act: an answer to an owner question, a fix send back, a raised brief correction,
-take as is, try again, or start work. `End`, `Drop`, and a fix `Accept` are recorded as asked
-until the owner accepts or declines on the page. A relayed `Drop` of a started attempt
+take as is, try again, or start work. `End`, `Drop`, and an `Accept` (a task fix, staffing, a
+project-wide direction, a responsibility edit, or a new role) are recorded as asked until the
+owner accepts or declines on the page. A relayed `Drop` of a started attempt
 carries the same `found` observation (`Finished`, `NotStarted`, or `Partly`, with evidence)
 as a direct drop. `Split` is the judged target. Do not relay a
 session end, a reviewing send back, a contract, onboarding activation, or task review. A stale
