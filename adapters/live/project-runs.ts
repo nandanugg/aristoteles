@@ -137,9 +137,13 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
   const keys = () => existsSync(area)
     ? readdirSync(area).flatMap((name) => /^([a-f0-9]{32})\.json$/u.exec(name)?.[1] ?? [])
     : []
+  // A record can outlive its pane: a crash after the pane ended leaves it for the next poll.
+  // Re-stopping an ended pane is a no-op, so a stale record never aborts reconciliation.
   const stop = (key: string) => {
-    stopBootstrap(dir, key)
-    if (observeBootstrap(dir, key) !== 'ended') throw new Error('Could not confirm session retirement')
+    if (observeBootstrap(dir, key) !== 'ended') {
+      stopBootstrap(dir, key)
+      if (observeBootstrap(dir, key) !== 'ended') throw new Error('Could not confirm session retirement')
+    }
     if (existsSync(file(key))) unlinkSync(file(key))
   }
   const reviewIsRunning = (proposal: Of<typeof ProposalKey>, queuedIn: Of<typeof EventNumber>) => keys().some((key) => {
@@ -154,40 +158,56 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
         run.session.key === session && observeBootstrap(dir, key) !== 'ended'
     })
   const reconcile = (project: Project) => Effect.gen(function* () {
-    yield* perform(() => {
-      for (const key of keys()) {
+    // Stopping an orphan is best effort: one ended record that cannot be removed must not
+    // abort the durable stop-intent recovery below; the next poll retries it.
+    for (const key of keys()) {
+      yield* Effect.catch(perform(() => {
         const run = read(key)
         const session = project.sessions.get(run.session.key)
         const held = session && session._tag !== 'Ended' && (run._tag === 'Staff' || assigned(project, run))
-        if (held && observeBootstrap(dir, key) !== 'ended') continue
+        if (held && observeBootstrap(dir, key) !== 'ended') return
         stop(key)
-      }
-    })
+      }), () => Effect.void)
+    }
     // A stop intent outlives the process that wrote it. Where the stop landed but its append
     // did not, the assignment lost its child: give the same assignment a fresh child so no
-    // review stays Assigned under a dead credential.
+    // review stays Assigned under a dead credential. A drop or take-as-is intent names the
+    // raised task whose pending fix review was stopped, so recover that proposal review too.
     for (const key of stopKeys()) {
       const read = yield* Effect.result(perform(() => readStop(key)))
       if (Result.isFailure(read)) continue
       const intent = read.success
-      if (yield* perform(() => taskReviewIsRunning(intent.queuedIn, intent.session.key))) {
-        yield* perform(() => clearStop(key))
-        continue
-      }
       const latest = yield* readOpenProject(journal)
       const session = latest.sessions.get(intent.session.key)
       const head = reviewCohort(latest, intent.line.key)[0]?.key ?? intent.line.key
       const phase = latest.tasks.get(head)?.phase
+      const taskHeld = phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
+        phase.assignment.actor.key === intent.session.key && phase.assignment.queuedIn === intent.queuedIn
+      const proposal = taskHeld ? undefined : pendingFix(latest, head)
+      const proposalPhase = proposal?.phase
+      const proposalHeld = proposalPhase?._tag === 'Reviewing' && proposalPhase.assignment._tag === 'Assigned' &&
+        proposalPhase.assignment.actor.key === intent.session.key &&
+        proposalPhase.assignment.queuedIn === intent.queuedIn
+      // A live child already serves this intent: clear it instead of starting a second one.
+      if (yield* perform(() => taskReviewIsRunning(intent.queuedIn, intent.session.key) ||
+          (proposalHeld && proposal !== undefined && reviewIsRunning(proposal.key, intent.queuedIn)))) {
+        yield* perform(() => clearStop(key))
+        continue
+      }
       // The assignment is gone (the append landed or another flow released it): nothing to
       // recover. A paused session keeps its work, so its intent waits for a live session.
-      if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned' ||
-          phase.assignment.actor.key !== intent.session.key ||
-          phase.assignment.queuedIn !== intent.queuedIn) {
+      if (!taskHeld && !proposalHeld) {
         yield* perform(() => clearStop(key))
         continue
       }
       if (session?._tag !== 'Live') continue
-      const replaced = yield* Effect.result(child(session, { _tag: 'Task', key: head }, intent.queuedIn))
+      const fresh = taskHeld
+        ? child(session, { _tag: 'Task', key: head }, intent.queuedIn)
+        : proposalHeld && proposal !== undefined
+          ? child(session, { _tag: 'Proposal', key: proposal.key }, intent.queuedIn)
+          : undefined
+      if (fresh === undefined) continue
+      const replaced = yield* Effect.result(fresh)
       if (Result.isSuccess(replaced)) yield* perform(() => clearStop(key))
     }
   })
@@ -343,14 +363,34 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
         const proposal = pendingFix(project, task.key)
         const review = proposal?.phase
         if (proposal && proposal.changedIn <= request.read && review?._tag === 'Reviewing' && review.assignment._tag === 'Assigned') {
-          const { queuedIn } = review.assignment
-          yield* perform(() => {
-            for (const key of keys()) {
-              const run = read(key)
-              if (run._tag === 'Review' && run.line._tag === 'Proposal' && run.line.key === proposal.key && run.queuedIn === queuedIn)
-                stop(key)
-            }
+          const { queuedIn, actor } = review.assignment
+          const stopped = keys().filter((key) => {
+            const run = read(key)
+            return run._tag === 'Review' && run.line._tag === 'Proposal' && run.line.key === proposal.key &&
+              run.queuedIn === queuedIn
           })
+          if (stopped.length) {
+            // Validate the exact move first: a refused drop must not stop the live fix reviewer.
+            yield* preview
+            // The intent is durable before any process stops, exactly as an acceptance does.
+            // A crash between the stop and the append leaves the proposal review reachable on
+            // the next reconcile instead of stranded under a dead child.
+            const intent = newKey()
+            yield* perform(() => writeStop(intent, {
+              queuedIn, session: actor.key, line: { _tag: 'Task' as const, key: task.key },
+            }))
+            const stopping = yield* Effect.result(perform(() => {
+              for (const key of stopped) stop(key)
+            }))
+            if (Result.isFailure(stopping)) return yield* Effect.fail(stopping.failure)
+            const committed = yield* Effect.result(commit)
+            if (Result.isSuccess(committed)) {
+              yield* perform(() => clearStop(intent))
+              return committed.success
+            }
+            // Keep the intent for the restart reconciler: the assignment lost its child.
+            return yield* Effect.fail(committed.failure)
+          }
         }
       }
       return yield* commit
