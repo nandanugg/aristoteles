@@ -1,0 +1,42 @@
+# Split work
+
+The sender judges what fits the assignee's staff and model. For a root task, the owner is the
+sender. For a part, the staff serving the parent's role is the sender.
+
+To send a root with parts, use `work send --on=<read> --file=split.yaml` from the owner's
+terminal. Include `partition` in the normal brief, along with the coordination `role`. For a
+sent, raised, or already split task, use
+`work split [<token>] <task-key> --on=<read> --file=split.yaml` with the partition as the
+file's top-level record.
+
+A partition has `why`, `reviewFit`, and one or more `parts`. Split the work by meaning and
+deliverable, and say what fits in one cross-part review. Each part provides `task`, `name`,
+`goal`, `role`, `order`, and `why` it fits. No part stores a stage range. `order` is
+`{ _tag: Independent }`, `{ _tag: Serial, after: [earlier part keys], needs: Finished | Result }`,
+or `{ _tag: Parallel }`.
+
+A Serial `Finished` part starts when every named part is Done or Dropped; a Serial `Result`
+part starts only when every named part is Done, so a Dropped one blocks. A `Parallel` part
+starts only under the parent's accepted contract
+(guides/practices/contract.md); if a shared checkout interferes, raise Interference to the
+sender.
+
+An assignee can report `{ reason: TooBig, why }` on a Sent task before beginning. While
+Working, report TooBig, WrongTask, or Interference with the attempt and evidence
+(guides/practices/raised.md). For TooBig or WrongTask, the sender can split the raised brief or
+send a correction for the same part with
+`work send-back <task-key> --on=<read> --file=brief.yaml` and `{ goal, why }`.
+
+`work join-parts` merges adjacent parts into fewer parts. `work redistribute` changes the
+parts while keeping the part count. Both use a full partition file. A step in the direction
+with no work is a Direction fix or ordinary work with its usual evidence; the engine has no
+stage omission move.
+
+A parent can collect when its current direct parts are Done or Dropped. It reviews the exact
+current Done results in partition order. When every part is Dropped, the sender can drop the
+parent or replace the parts after clarifying scope. Use the same parent key and fresh keys
+for the new parts.
+
+When you split with an accepted direction, use its ordered stages as guidance for the whole
+result. The sender splits the work by meaning and deliverable, gives each part its own role,
+goal, and place in the order, and states what fits in the parent's cross-part review.

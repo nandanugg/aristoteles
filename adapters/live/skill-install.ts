@@ -1,12 +1,15 @@
 // Link the project skills into the local Claude and agents folders.
-import { lstatSync, mkdirSync, readlinkSync, symlinkSync, unlinkSync } from 'node:fs'
+import { lstatSync, mkdirSync, readlinkSync, rmdirSync, symlinkSync, unlinkSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { excludeFromGit } from './git-exclude.ts'
 
 // The code root, as the bundle sees it too: bin/work.js writes each source file's own folder in
 // place of import.meta.dir, so the link never points into .cache/.
 const ROOT = resolve(import.meta.dir, '..', '..')
-export const SKILLS = ['aristoteles', 'assess', 'work', 'role-fitness'] as const
+export const SKILLS = ['aristoteles'] as const
+// The skills of earlier installs: the CLI guides replaced them. A link into an Aristoteles
+// checkout is removed; a skill of the project's own is kept.
+export const RETIRED_SKILLS = ['assess', 'work', 'role-fitness'] as const
 export type Skill = typeof SKILLS[number]
 export const SKILL_FILE = join(ROOT, 'skills', 'aristoteles', 'SKILL.md')
 const FOLDERS = ['.claude/skills', '.agents/skills']
@@ -32,20 +35,23 @@ const absoluteTarget = (link: string, target: string) => resolve(dirname(link), 
 const slash = (path: string) => path.replaceAll('\\', '/')
 // An Aristoteles skill may live in another checkout or in ~/.aristoteles/code. A link there is
 // stale, not the project's own: the install can safely replace it with this checkout's skill.
-const isAristotelesSkill = (target: string, skill: Skill): boolean => {
+const isAristotelesSkill = (target: string, skill: string): boolean => {
   const path = slash(target)
   return path.endsWith(`/skills/${skill}/SKILL.md`) &&
-    (path.includes('aristoteles/skills/') || path.includes('.aristoteles/'))
+    (path.includes('aristoteles/skills/') || path.includes('.aristoteles/') ||
+      resolve(target) === join(ROOT, 'skills', skill, 'SKILL.md'))
 }
-const isAristotelesFolder = (target: string, skill: Skill): boolean => {
+const isAristotelesFolder = (target: string, skill: string): boolean => {
   const path = slash(target)
   return path.endsWith(`/skills/${skill}`) &&
-    (path.includes('aristoteles/skills/') || path.includes('.aristoteles/'))
+    (path.includes('aristoteles/skills/') || path.includes('.aristoteles/') ||
+      resolve(target) === resolve(ROOT, 'skills', skill))
 }
 
 export const installSkill = (dir: string): string => {
   const linked: Array<{ readonly skill: Skill; readonly files: Array<string> }> = []
   const updated: Array<string> = []
+  const removed: Array<string> = []
   const ours: Array<string> = []
   const kept: Array<string> = []
   const stale: Array<string> = []
@@ -94,14 +100,33 @@ export const installSkill = (dir: string): string => {
       else linked.push({ skill, files: [file] })
       ours.push(file)
     }
+    // The earlier installs linked the assessment, work, and role-fitness skills. Their text
+    // lives in the CLI guides now; a link into an Aristoteles checkout goes with them.
+    for (const skill of RETIRED_SKILLS) {
+      const skillPath = join(dir, folder, skill)
+      const folderAt = at(skillPath)
+      if (folderAt._tag === 'Link' && isAristotelesFolder(absoluteTarget(skillPath, folderAt.to), skill)) {
+        unlinkSync(skillPath)
+        removed.push(`${join(folder, skill)} (the CLI guides replaced the /${skill} skill)`)
+        continue
+      }
+      const file = join(folder, skill, 'SKILL.md')
+      const fileAt = at(join(dir, file))
+      if (fileAt._tag === 'Link' && isAristotelesSkill(absoluteTarget(join(dir, file), fileAt.to), skill)) {
+        unlinkSync(join(dir, file))
+        try { rmdirSync(join(dir, folder, skill)) } catch { /* the project keeps something else here */ }
+        removed.push(`${file} (the CLI guides replaced the /${skill} skill)`)
+      }
+    }
   }
   const excluded = excludeFromGit(dir, ours)
   const lines = [
     ...linked.map(({ skill, files }) => `linked the /${skill} skill: ${files.join(', ')} -> ${skillFile(skill)}`),
     ...updated.map((line) => `updated ${line}`),
+    ...removed.map((line) => `removed ${line}`),
     ...(excluded.length ? [`git of the dir excludes ${excluded.join(', ')}`] : []),
     ...kept.map((k) => `kept ${k}; the install does not change it`),
     ...stale.map((warning) => `warning ${warning}`),
   ]
-  return lines.length ? lines.join('\n') : 'the /aristoteles, /assess, /work, and /role-fitness skills are linked already; nothing changed.'
+  return lines.length ? lines.join('\n') : 'the /aristoteles skill is linked already; nothing changed.'
 }

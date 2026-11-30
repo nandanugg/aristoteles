@@ -17,6 +17,7 @@ import { bootstrapPane, NONCE_ENV, observeBootstrap, PROJECT_ENV } from '../live
 import { installSkill } from '../live/skill-install.ts'
 import { missingTools, missingToolsLine, type HostTool } from '../live/tools.ts'
 import { newStaffSession, projectRuns } from '../live/project-runs.ts'
+import { guideLines } from './guide.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import {
   projectBriefCommand, projectOnboard, projectQuestionCommand, projectReportCommand,
@@ -554,12 +555,13 @@ export const runProjectCli = async (argv: readonly string[], io: {
   readonly isTTY: boolean
   readonly gitUser: () => string
 }): Promise<0 | 1 | 3> => {
-  const result = await Effect.runPromiseExit(Effect.scoped(projectCommand(argv, io)).pipe(
+  const result = await Effect.runPromiseExit(Effect.scoped(projectCommand(argv.filter((word) => word !== '--noguide'), io)).pipe(
     withProjectEnv(io.env),
     Effect.catch((failure) => Effect.sync(() => { io.err(`${failure.code} · ${failure.why}`); return null })),
   ))
   if (Exit.isFailure(result)) { io.err('The project command failed.'); return 3 }
   if (result.value === null) return 1
-  io.out(result.value.join('\n'))
+  // Every command prints its guide with its output; --noguide keeps the output alone.
+  io.out((argv.includes('--noguide') ? result.value : [...result.value, ...guideLines(argv)]).join('\n'))
   return 0
 }

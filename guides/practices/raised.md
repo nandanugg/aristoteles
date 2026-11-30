@@ -1,0 +1,47 @@
+# Raised work
+
+Raised work stops the task until the owner and host decide how to proceed. The task line has
+no move out of it except the ones below. Read the checked reason and evidence in the brief or
+the page before deciding.
+
+## Raising a task
+
+If a task is too big, the cut contradicts the work, or other work interferes in a shared
+checkout, report `{ attempt, reason: TooBig | WrongTask | Interference, evidence }` with
+`work report` on the same command. Give a nonempty list of checked Quote or CommandOutput
+evidence. Raised preserves the list and stops work.
+
+## When review raises a finished result
+
+The pipeline reads the task's evidence and records its assessment with
+`work assess <token> <task-key> --on=<read> --file=assessment.yaml`. Write
+`{ missed: Staff | Guidance | MovingTarget, why }`. Explain the cause with the recorded breaks
+and any relevant prior work.
+
+- **Staff** runs `work try-again <token> <task-key> --on=<read>` once per task. The task
+  returns with the breaks and a fresh review retry count. On a second Staff miss, propose
+  staffing with a stronger model for the role that did the work; give a reason in the staffing
+  draft (guides/practices/staffing.md). End the previous-model session before the owner accepts.
+- **Guidance** submits the full direction with one applicable rule added or revised. Keep the
+  rest of the direction intact (guides/practices/guidance.md).
+- **MovingTarget** follows the app's directions and takes the same one automatic retry. On
+  another miss, use the Staffing proposal route.
+
+To submit the first fix, write
+`{ line: Proposal, key: <proposal-key>, move: submit, input: { subject: { _tag: Fix, task: <task-key> }, value } }`
+and run `work onboard submit <token> --on=<read> --file=fix.yaml`. The submitted draft goes to
+fresh review. If the owner sends it back, read the reason with
+`work onboard show <token> <proposal-key>`, assess the task again, and submit a revised draft
+with `move: submit` and `input: { value }` on the same proposal. If the assessment changes the
+cause, the old draft is withdrawn.
+
+## The owner's choices
+
+The owner can take a finished result as is with
+`work take-as-is <task-key> --on=<read> --why=<reason>`. As sender of the root task, the owner
+can also `work drop <task-key> --on=<read> --why=<reason>`. Both are available from the
+Project page.
+
+A drop request on a started task leaves the work unsettled until it is observed and reported
+(guides/practices/live-work.md). Stop the assignment first and run `work stopped` from the read
+that showed the request.
