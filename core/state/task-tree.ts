@@ -20,11 +20,11 @@ export const acceptedDirection = (project: Project, direction: Of<typeof Directi
 }
 
 export const checkSender = (
-  project: Project, task: Task, actor: StoredActor, read: Of<typeof ReadPosition>,
+  project: Project, task: Task, actor: StoredActor, read: Of<typeof ReadPosition>, owner = false,
 ): Result.Result<void, Refusal> => {
   const acting = actorFor(project, actor)
   const sender = senderOf(project, task)
-  if (!acting || !sender || !sameActor(sender, acting))
+  if (owner ? actor._tag !== 'Human' : (!acting || !sender || !sameActor(sender, acting)))
     return Result.fail(refuse('WrongActor', Rationale.make('Use the current sender for this task.')))
   const parent = parentOf(project, task.key)
   const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined

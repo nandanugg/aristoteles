@@ -1,5 +1,5 @@
 import {
-  edge, projectLine, proposalLine, questionLine, sessionLine, taskLine,
+  actLine, edge, projectLine, proposalLine, questionLine, sessionLine, taskLine,
   type Project, type Projection, type QuestionEvent, type StoredEvent,
 } from '../schema/project.ts'
 
@@ -34,6 +34,7 @@ export const lineChange = (before: Projection, after: Project, event: StoredEven
   const { from, number } = event
   if (!before) return event.line === 'Project' && from === null && after.changedIn === number &&
     after.tasks.size === 0 && after.proposals.size === 0 && after.sessions.size === 0 && after.questions.size === 0 &&
+    after.acts.size === 0 &&
     edge(projectLine, 'null', 'open', after.phase._tag) === 'Allowed' ? 'Allowed' : 'Blocked'
 
   const questionOwner = event.line === 'Question' ? event.owner : undefined
@@ -42,6 +43,7 @@ export const lineChange = (before: Projection, after: Project, event: StoredEven
       !entriesUnchanged(before.proposals, after.proposals, event.line === 'Proposal' ? event.key
         : questionOwner?._tag === 'Proposal' ? questionOwner.key : undefined) ||
       !entriesUnchanged(before.sessions, after.sessions, event.line === 'Session' ? event.key : undefined) ||
+      !entriesUnchanged(before.acts, after.acts, event.line === 'Act' ? event.key : undefined) ||
       (questionOwner?._tag !== 'Project' && !entriesUnchanged(before.questions, after.questions)))
     return 'Blocked'
 
@@ -73,5 +75,11 @@ export const lineChange = (before: Projection, after: Project, event: StoredEven
         edge(proposalLine, from ?? 'null', event.move, current.phase._tag) === 'Allowed' ? 'Allowed' : 'Blocked'
     }
     case 'Question': return questionChange(before, after, event) ? 'Allowed' : 'Blocked'
+    case 'Act': {
+      const previous = before.acts.get(event.key)
+      const current = after.acts.get(event.key)
+      return (previous?.phase._tag ?? null) === from && current?.changedIn === number &&
+        edge(actLine, from ?? 'null', event.move, current.phase._tag) === 'Allowed' ? 'Allowed' : 'Blocked'
+    }
   }
 }

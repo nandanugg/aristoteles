@@ -4,10 +4,11 @@ import { Proposal, StaffingAccepted, staffing } from './proposal.ts'
 import { Human, Roles, StaffSession } from './staff.ts'
 import {
   EventNumber, recordsByKey,
-  ProposalKey, QuestionKey, ReadPosition, StaffSessionKey,
+  ProposalKey, QuestionKey, ReadPosition, RelayedActKey, StaffSessionKey,
   TaskKey, type Of,
 } from './values.ts'
 import { Task } from './task.ts'
+import { RelayedAct } from './act.ts'
 import { Question } from './question.ts'
 
 export const Project = Schema.Struct({
@@ -15,7 +16,8 @@ export const Project = Schema.Struct({
   roles: Roles,
   openedIn: EventNumber,
   staffing: Schema.Union([staffing, StaffingAccepted]), proposals: recordsByKey(Proposal, ProposalKey),
-  sessions: recordsByKey(StaffSession, StaffSessionKey), tasks: recordsByKey(Task, TaskKey), questions: recordsByKey(Question, QuestionKey), phase: ProjectPhase,
+  sessions: recordsByKey(StaffSession, StaffSessionKey), tasks: recordsByKey(Task, TaskKey),
+  questions: recordsByKey(Question, QuestionKey), acts: recordsByKey(RelayedAct, RelayedActKey), phase: ProjectPhase,
   changedIn: EventNumber, read: ReadPosition,
 })
 export type Project = Of<typeof Project>

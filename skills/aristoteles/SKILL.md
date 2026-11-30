@@ -28,6 +28,18 @@ The guides are:
 - `cli/work`, `cli/host` — the command reference, generated from the command definitions and
   inputs.
 
+## Relay the owner’s instruction
+
+When the bound host hears an instruction from the owner in its session, relay it with
+`work act relay <token> --on=<read> --file=act.yaml`. A reversible target applies at once as
+the owner’s act: an answer to an owner question, a fix send back, a raised brief correction,
+take as is, try again, or start work. `End`, `Drop`, and a fix `Accept` are recorded as asked
+until the owner accepts or declines on the page. A relayed `Drop` of a started attempt
+carries the same `found` observation (`Finished`, `NotStarted`, or `Partly`, with evidence)
+as a direct drop. `Split` is the judged target. Do not relay a
+session end, a reviewing send back, a contract, onboarding activation, or task review. A stale
+ask stays asked; the host may withdraw it with a reason when its words are moot.
+
 ## Find your next step
 
 In a staff pane, follow the launch prompt to become Live, then run the wait command printed

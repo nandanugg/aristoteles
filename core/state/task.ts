@@ -7,7 +7,7 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, attemptToDrop, attemptToObserve, edge, liveSession, observationWaits, parentOf, refuse, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, attemptToDrop, attemptToObserve, edge, liveSession, observationWaits, parentOf, refuse, relayedTarget, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
@@ -96,7 +96,7 @@ export const applyTaskMove = (
   const missingFound = (attempt: Of<typeof AttemptNumber>) => Result.fail(refuse('InvalidEvidence',
     Rationale.make('Report what attempt ' + attempt + ' found and what you looked at: Finished, NotStarted or Partly with observation evidence.')))
   if (event.move === 'drop' && event.from !== 'Raised') {
-    const sender = checkSender(project, task, actor, read)
+    const sender = checkSender(project, task, actor, read, relayedTarget(project, event.number, 'Drop') !== undefined)
     if (Result.isFailure(sender)) return Result.fail(sender.failure)
     const toDrop = attemptToDrop(project, task)
     if (toDrop !== undefined && event.input.found._tag === 'None') return missingFound(toDrop)
@@ -156,7 +156,7 @@ export const applyTaskMove = (
     })
   }
   if (event.move === 'split' || event.from === 'Split') {
-    const sender = checkSender(project, task, actor, read)
+    const sender = checkSender(project, task, actor, read, relayedTarget(project, event.number, 'Split') !== undefined)
     if (Result.isFailure(sender)) return Result.fail(sender.failure)
     if (before._tag === 'Raised' && before.reason !== 'TooBig' && before.reason !== 'WrongTask') return wrongMove()
     const partition = event.input
@@ -258,7 +258,7 @@ export const applyTaskMove = (
         if (toDrop !== undefined && event.input.found._tag === 'None') return missingFound(toDrop)
       }
       if (event.move === 'back') {
-        const sender = checkSender(project, task, actor, read)
+        const sender = checkSender(project, task, actor, read, relayedTarget(project, event.number, 'Back') !== undefined)
         if (Result.isFailure(sender)) return Result.fail(sender.failure)
         if (before._tag !== 'Raised' || (before.reason !== 'TooBig' && before.reason !== 'WrongTask')) return wrongMove()
         return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' }, previous: { _tag: 'None' } }, { goal: event.input.goal })

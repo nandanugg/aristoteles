@@ -7,6 +7,7 @@ import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import { Rationale, type ApprovedFiles, approvedProposals, boundHostSession, type Of, type Project, type Refusal, type Submission, parentOf, taskMembership } from '../../../core/schema/project.ts'
 import type { History } from '../../../core/state/history.ts'
 import { ProposalCard } from './project-proposal.ts'
+import { ActCard } from './project-act.ts'
 import { RoleCard } from './project-roles.ts'
 import { QuestionCard } from './project-question.ts'
 import { TaskPanel, TaskTree } from './task.ts'
@@ -19,6 +20,10 @@ function renderOnboarding({ project, history, submit, markerFiles }: {
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
 }): ReturnType<typeof html> {
   return html`<section aria-label="Onboarding">
+    ${[...project.acts.values()].filter(({ phase }) => phase._tag === 'Asked').map((act) =>
+      html`<${ActCard} key=${act.key} act=${act} project=${project} read=${project.read} submit=${submit} />`)}
+    ${[...project.acts.values()].filter(({ phase }) => phase._tag === 'Applied').map((act) =>
+      html`<${ActCard} key=${act.key} act=${act} project=${project} read=${project.read} submit=${submit} />`)}
     ${ownerProposals(project).map((proposal) => html`<${ProposalCard} key=${proposal.key} proposal=${proposal} project=${project}
       read=${project.read} submit=${submit} />`)}
     ${[...project.proposals.values()].filter(({ phase }) => phase._tag === 'Accepted').map((proposal) =>

@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  DirectionVersion, EventNumber, Rationale, parentOf, pendingContract, pendingFix, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskDropRequest, taskMembership,
+  ActTarget, DirectionVersion, EventNumber, Rationale, parentOf, pendingContract, pendingFix, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskDropRequest, taskMembership,
   type Of, type Project, type ProposalKey, type StoredEvent, type Task, type TaskKey,
 } from '../schema/project.ts'
 import type { History } from './history.ts'
@@ -14,6 +14,46 @@ type Moves = {
     Omit<Event, 'number' | 'read' | 'actor' | 'at'>
 }
 export type MoveInput = Moves[keyof Moves]
+
+const dropFrom = (phase: Of<typeof Task>['phase']['_tag'] | undefined) => {
+  switch (phase) {
+    case 'Sent': case 'Working': case 'ReadyToReview': case 'Reviewing': case 'Split': case 'Raised':
+      return phase
+    default: return 'Sent' as const
+  }
+}
+const splitFrom = (phase: Of<typeof Task>['phase']['_tag'] | undefined) => {
+  switch (phase) {
+    case 'Sent': case 'Raised': case 'Split': return phase
+    default: return 'Sent' as const
+  }
+}
+
+// The exact ordinary move a stored act applies. The target's own guard still decides it.
+export const targetMove = (project: Project, target: Of<typeof ActTarget>): MoveInput => {
+  switch (target._tag) {
+    case 'Answer':
+      return { line: 'Question', owner: target.owner, key: target.key, from: 'Open', move: 'answer', input: { answer: target.answer } }
+    case 'SendBack':
+      return { line: 'Proposal', key: target.proposal, from: 'WaitingForOwner', move: 'sendBack', input: { why: target.why } }
+    case 'Back':
+      return { line: 'Task', key: target.task, from: 'Raised', move: 'back', input: { goal: target.goal, why: target.why } }
+    case 'TakeAsIs':
+      return { line: 'Task', key: target.task, from: 'Raised', move: 'takeAsIs', input: { why: target.why } }
+    case 'TryAgain':
+      return { line: 'Task', key: target.task, from: 'Raised', move: 'tryAgain', input: {} }
+    case 'Start':
+      return { line: 'Project', from: 'Active', move: 'start', input: {} }
+    case 'End':
+      return { line: 'Project', from: 'Active', move: 'end', input: {} }
+    case 'Drop':
+      return { line: 'Task', key: target.task, from: dropFrom(project.tasks.get(target.task)?.phase._tag), move: 'drop', input: { why: target.why, found: target.found } }
+    case 'Accept':
+      return { line: 'Proposal', key: target.proposal, from: 'WaitingForOwner', move: 'accept', input: {} }
+    case 'Split':
+      return { line: 'Task', key: target.task, from: splitFrom(project.tasks.get(target.task)?.phase._tag), move: 'split', input: target.partition }
+  }
+}
 
 // A split parent collects the exact Done results of its current direct parts as soon as the last
 // one finishes. A parent with no command rule also enters its review in the same append. A later
@@ -189,6 +229,11 @@ const recheckFollowing = (
 export const requiredFollowing = (
   event: StoredEvent, project: Project, history: History, head?: Of<typeof TaskKey>,
 ): readonly MoveInput[] | undefined => {
+  if (event.line === 'Act') {
+    const act = project.acts.get(event.key)
+    if (act?.phase._tag !== 'Applied' || (event.from !== null && event.move !== 'accept')) return undefined
+    return [targetMove(project, act.target)]
+  }
   if (event.line === 'Session') {
     const input = { session: event.key }
     if ((event.from !== 'Live' && event.from !== 'Paused') || event.input.observed !== 'Ended') return undefined

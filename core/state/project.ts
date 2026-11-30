@@ -1,4 +1,4 @@
-import { companionKind, questionRetirement, requiredFollowing } from './required-following.ts'
+import { companionKind, questionRetirement, requiredFollowing, targetMove, type MoveInput } from './required-following.ts'
 import { noHistory, type History } from './history.ts'
 import { returnedParts } from './parent-review.ts'
 import { acceptedDirection, childDraft, validatePartition } from './task-tree.ts'
@@ -7,10 +7,11 @@ import { applyTaskMove } from './task.ts'
 import { applyProjectPhase } from './project-activation.ts'
 import { applyProposalMove } from './proposal.ts'
 import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
+import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
 import { CompletedResult, hostRole,
-  ReadPosition, Rationale, RetryCount, activeWork, actorFor, boundHostSession, liveSession, parentOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
-  type EventNumber, type LiveSession, type Of, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskState, type Projection, type Question, type Refusal, type TaskKey,
+  EventNumber, ReadPosition, Rationale, RetryCount, activeWork, actorFor, boundHostSession, liveSession, parentOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
+  type LiveSession, type Of, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskState, type Projection, type Question, type Refusal, type TaskKey,
 } from '../schema/project.ts'
 
 export const readPosition = (state: Projection): typeof ReadPosition.Type =>
@@ -41,7 +42,7 @@ const applyProjectMove = (project: Projection, event: ProjectEvent): Result.Resu
       owner, roles,
       openedIn: number,
       staffing: { _tag: 'Staffing', staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) },
-      proposals: new Map(), sessions: new Map(), tasks: new Map(), questions: new Map(),
+      proposals: new Map(), sessions: new Map(), tasks: new Map(), questions: new Map(), acts: new Map(),
       phase: { _tag: 'Onboarding' }, changedIn: number,
       read: ReadPosition.make(number),
     })
@@ -227,6 +228,27 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
   }
 }
 
+// The relay and the owner's yes run the target's own guard against the acting read
+// before they commit. The following target event checks it again as defense in depth.
+const precheckActTarget = (
+  project: Project, event: StoredEvent, history: History,
+): Result.Result<Project, Refusal> => {
+  if (event.line !== 'Act' || (event.from !== null && event.move !== 'accept')) return Result.succeed(project)
+  const act = project.acts.get(event.key)
+  if (!act) return Result.succeed(project)
+  // A direct target is applied at once, so its guard runs against the host's read.
+  // An asked target is checked when the owner says yes, not when the host relays it.
+  if (act.phase._tag !== 'Applied') return Result.succeed(project)
+  const number = EventNumber.make(event.number + 1)
+  const positioned = { ...project, read: ReadPosition.make(event.number) }
+  const applied = applyStoredEvent(
+    positioned,
+    { ...targetMove(project, act.target), number, actor: { _tag: 'Human' }, read: event.read, at: event.at },
+    history,
+  )
+  return Result.isFailure(applied) ? Result.fail(applied.failure) : Result.succeed(project)
+}
+
 const applyStoredEvent = (
   state: Projection, event: StoredEvent, history: History, dispatch?: Of<typeof EventNumber>,
 ): Result.Result<Project, Refusal> => {
@@ -245,6 +267,7 @@ const applyStoredEvent = (
   const updated = event.line === 'Project' ? applyProjectMove(state, event) : ((): Result.Result<Project, Refusal> => {
     if (!state) return wrongMove()
     if (event.line === 'Session') return applySessionMove(state, event)
+    if (event.line === 'Act') return applyActMove(state, event)
     if (event.line === 'Proposal') return applyProposalMove(state, event)
     if (event.line === 'Question') return applyQuestionMove(state, event)
     if (event.from === null) return openTask(state, event)
@@ -257,6 +280,8 @@ const applyStoredEvent = (
     })
   })()
   return Result.flatMap(updated, (project) => {
+    const prechecked = precheckActTarget(project, event, history)
+    if (Result.isFailure(prechecked)) return prechecked
     if (lineChange(state, project, event) !== 'Allowed')
       return Result.fail(refuse('WrongMove', Rationale.make('An event must change only its line along a declared edge.')))
     return Result.succeed({ ...project, read: ReadPosition.make(event.number) })
@@ -436,7 +461,10 @@ const foldJournal = (
       ? state.tasks.get(event.key)?.phase : undefined
     const head = stopped?._tag === 'Reviewing' && stopped.assignment._tag === 'Assigned'
       ? heads.get(groupKey(stopped.assignment.actor.key, stopped.assignment.queuedIn)) : undefined
-    for (const move of requiredFollowing(event, state, history, head) ?? []) {
+    // A required companion is checked in order. An act's target carries its own
+    // consequences in the same batch, so the act maps the whole target chain.
+    const consume = (move: MoveInput): Result.Result<StoredEvent, Refusal> => {
+      if (!state) return wrongMove()
       const following = events[++index]
       if (!following || !Schema.is(StoredEvent)(following) || !sameStoredEvent(following, {
         ...move, number: following.number, at: following.at, actor: { _tag: 'Human' }, read: state.read,
@@ -447,7 +475,16 @@ const foldJournal = (
       record(following)
       // A companion can itself return parts, as a contract application does.
       const companionReturns = returnsAfter(following)
-      if (Result.isFailure(companionReturns)) return Result.fail(companionReturns.failure)
+      return Result.isFailure(companionReturns) ? Result.fail(companionReturns.failure) : Result.succeed(following)
+    }
+    for (const move of requiredFollowing(event, state, history, head) ?? []) {
+      const consumed = consume(move)
+      if (Result.isFailure(consumed)) return Result.fail(consumed.failure)
+      if (event.line !== 'Act') continue
+      for (const targetCompanion of requiredFollowing(consumed.success, state, history) ?? []) {
+        const inner = consume(targetCompanion)
+        if (Result.isFailure(inner)) return Result.fail(inner.failure)
+      }
     }
     const returning = returnsAfter(event)
     if (Result.isFailure(returning)) return Result.fail(returning.failure)

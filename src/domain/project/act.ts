@@ -1,0 +1,180 @@
+import { Schema } from 'effect'
+import type { Project } from './records.ts'
+import { Answer, QuestionOwner } from './question.ts'
+import { Partition } from './task-tree.ts'
+import { FoundField, attemptToDrop } from './task.ts'
+import { line } from './lines.ts'
+import {
+  EventNumber, Goal, Markdown, ProposalKey, QuestionKey, Rationale, RelayedActKey,
+  StaffSessionKey, TaskKey, type Of,
+} from './values.ts'
+
+// The finite target is exactly one existing line move, with its checked input.
+export const ActTarget = Schema.Union([
+  Schema.TaggedStruct('Answer', { owner: QuestionOwner, key: QuestionKey, answer: Answer }),
+  Schema.TaggedStruct('SendBack', { proposal: ProposalKey, why: Rationale }),
+  Schema.TaggedStruct('Back', { task: TaskKey, goal: Goal, why: Rationale }),
+  Schema.TaggedStruct('TakeAsIs', { task: TaskKey, why: Rationale }),
+  Schema.TaggedStruct('TryAgain', { task: TaskKey }),
+  Schema.TaggedStruct('Start', {}),
+  Schema.TaggedStruct('End', {}),
+  Schema.TaggedStruct('Drop', { task: TaskKey, why: Rationale, found: FoundField }),
+  Schema.TaggedStruct('Accept', { proposal: ProposalKey }),
+  Schema.TaggedStruct('Split', { task: TaskKey, partition: Partition }),
+])
+export type ActTarget = Of<typeof ActTarget>
+
+export const Risk = Schema.Union([
+  Schema.TaggedStruct('Direct', {}),
+  Schema.TaggedStruct('Risky', { why: Rationale }),
+])
+export type Risk = Of<typeof Risk>
+
+export const ActPhase = Schema.Union([
+  Schema.TaggedStruct('Asked', {}),
+  Schema.TaggedStruct('Applied', { in: EventNumber }),
+  Schema.TaggedStruct('Declined', { why: Rationale }),
+])
+export type ActPhase = Of<typeof ActPhase>
+
+export const RelayedAct = Schema.Struct({
+  key: RelayedActKey,
+  target: ActTarget,
+  words: Markdown,
+  risk: Risk,
+  relayedBy: StaffSessionKey,
+  askedIn: EventNumber,
+  phase: ActPhase,
+  changedIn: EventNumber,
+})
+export type RelayedAct = Of<typeof RelayedAct>
+
+const empty = Schema.Record(Schema.String, Schema.Never)
+const relayed = Schema.Struct({ words: Markdown, risk: Risk, target: ActTarget })
+export const RelayedActDraft = Schema.Struct({ key: RelayedActKey, ...relayed.fields })
+export type RelayedActDraft = Of<typeof RelayedActDraft>
+const why = Schema.Struct({ why: Rationale })
+
+// One act line: the host relays the owner's words, and a wide act waits for the owner.
+export const actLine = line({
+  null: { from: Schema.Null, owes: 'Host', moves: {
+    relay: { to: ['Asked', 'Applied'], input: relayed, submission: { move: 'relay', input: relayed } },
+  } },
+  Asked: { from: Schema.Literal('Asked'), owes: 'Owner', moves: {
+    accept: { to: ['Applied'], input: empty, submission: { move: 'accept', input: empty } },
+    decline: { to: ['Declined'], input: why, submission: { move: 'decline', input: why } },
+    withdraw: { to: ['Declined'], input: why, owes: 'Host', submission: { move: 'withdraw', input: why } },
+  } },
+  Applied: { from: Schema.Literal('Applied'), owes: 'None', moves: {} },
+  Declined: { from: Schema.Literal('Declined'), owes: 'None', moves: {} },
+})
+
+export type Bucket = 'Direct' | 'Ask' | 'Judged'
+export const targetBucket = (target: ActTarget): Bucket => {
+  switch (target._tag) {
+    case 'Answer': case 'SendBack': case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Start':
+      return 'Direct'
+    case 'End': case 'Drop': case 'Accept': return 'Ask'
+    case 'Split': return 'Judged'
+  }
+}
+
+export const targetTask = (target: ActTarget) => {
+  switch (target._tag) {
+    case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Drop': case 'Split': return target.task
+    default: return undefined
+  }
+}
+
+const questionOf = (project: Project, target: Extract<ActTarget, { _tag: 'Answer' }>) => {
+  switch (target.owner._tag) {
+    case 'Project': return project.questions.get(target.key)
+    case 'Task': return project.tasks.get(target.owner.key)?.questions.get(target.key)
+    case 'Proposal': return project.proposals.get(target.owner.key)?.questions.get(target.key)
+  }
+}
+const proposalOf = (project: Project, target: Extract<ActTarget, { _tag: 'SendBack' | 'Accept' }>) =>
+  project.proposals.get(target.proposal)
+
+// The target's latest change, the basis the relay and the yes are checked against.
+export const targetChangedIn = (project: Project, target: ActTarget): Of<typeof EventNumber> | undefined => {
+  switch (target._tag) {
+    case 'Answer': return questionOf(project, target)?.changedIn
+    case 'SendBack': case 'Accept': return proposalOf(project, target)?.changedIn
+    case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Drop': case 'Split':
+      return project.tasks.get(target.task)?.changedIn
+    case 'Start': case 'End': return project.changedIn
+  }
+}
+
+const sameTarget = Schema.toEquivalence(ActTarget)
+
+export const openAskFor = (project: Project, target: ActTarget): RelayedAct | undefined =>
+  [...project.acts.values()].find((act) => act.phase._tag === 'Asked' && sameTarget(act.target, target))
+
+// The single link from a target event back to its act. Only a stored Applied act
+// whose exact target event this is can widen an authority branch.
+export const relayedTarget = (
+  project: Project, number: Of<typeof EventNumber>, tag: ActTarget['_tag'],
+): RelayedAct | undefined =>
+  [...project.acts.values()].find((act) => act.phase._tag === 'Applied' && act.phase.in === number &&
+    act.target._tag === tag)
+
+// The finite target's own subject and phase constraints. The target's ordinary
+// guard still decides feasibility.
+export const targetProblem = (project: Project, target: ActTarget): Of<typeof Rationale> | undefined => {
+  const invalid = (why: string) => Rationale.make(why)
+  switch (target._tag) {
+    case 'Answer': {
+      const question = questionOf(project, target)
+      if (!question) return invalid('The question does not exist.')
+      if (question.to._tag !== 'Human') return invalid('Only a question addressed to the owner can be answered by relay.')
+      if (question.state._tag !== 'Open') return invalid(`The question is ${question.state._tag}; only an open question can be answered.`)
+      return undefined
+    }
+    case 'SendBack': {
+      const proposal = proposalOf(project, target)
+      if (!proposal) return invalid('The proposal does not exist.')
+      if (proposal.subject._tag !== 'Fix') return invalid('A relayed send back applies only to a fix proposal.')
+      if (proposal.phase._tag !== 'WaitingForOwner')
+        return invalid(`The proposal is ${proposal.phase._tag}; only a proposal waiting for the owner can be sent back.`)
+      return undefined
+    }
+    case 'Accept': {
+      const proposal = proposalOf(project, target)
+      if (!proposal) return invalid('The proposal does not exist.')
+      if (proposal.subject._tag !== 'Fix') return invalid('A relayed accept applies only to a fix proposal.')
+      if (proposal.phase._tag !== 'WaitingForOwner')
+        return invalid(`The proposal is ${proposal.phase._tag}; only a proposal waiting for the owner can be accepted.`)
+      if (proposal.value._tag !== 'Direction' && proposal.value._tag !== 'Staffing')
+        return invalid('A relayed accept applies only to guidance or staffing.')
+      return undefined
+    }
+    case 'End':
+      return project.phase._tag === 'Active'
+        ? undefined : invalid(`The project is ${project.phase._tag}; only active work can end.`)
+    case 'Drop': {
+      const task = project.tasks.get(target.task)
+      if (!task) return invalid('The task does not exist.')
+      switch (task.phase._tag) {
+        case 'Sent': case 'Working': case 'ReadyToReview': case 'Reviewing': case 'Split': case 'Raised':
+          if (attemptToDrop(project, task) !== undefined && target.found._tag === 'None')
+            return invalid('Report what the active attempt found before dropping it.')
+          return undefined
+        default:
+          return invalid(`The task is ${task.phase._tag}; only a sent, working, ready, reviewing, split or raised task can be dropped.`)
+      }
+    }
+    case 'Split': {
+      const task = project.tasks.get(target.task)
+      if (!task) return invalid('The task does not exist.')
+      if (task.phase._tag === 'Sent' || task.phase._tag === 'Split') return undefined
+      if (task.phase._tag === 'Raised' && (task.phase.reason === 'TooBig' || task.phase.reason === 'WrongTask'))
+        return undefined
+      return invalid(task.phase._tag === 'Raised'
+        ? `The task is raised for ${task.phase.reason}; only TooBig or WrongTask can be split.`
+        : `The task is ${task.phase._tag}; only a sent, split, or raised TooBig or WrongTask task can be split.`)
+    }
+    default: return undefined
+  }
+}

@@ -12,7 +12,7 @@ export const recordsByKey = <S extends Schema.Top, K extends Schema.Top>(
     encode: SchemaGetter.transform((map) => [...map.values()]),
   }))
 
-type Prefix = 'staff' | 'task' | 'session' | 'role' | 'subscription' | 'question' | 'proposal'
+type Prefix = 'staff' | 'task' | 'session' | 'role' | 'subscription' | 'question' | 'proposal' | 'act'
 const keyWithPrefix = (prefix: Prefix) => Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9]*:[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/u),
   Schema.makeFilter((value) => value.startsWith(prefix + ':')),
@@ -21,6 +21,7 @@ const keyWithPrefix = (prefix: Prefix) => Schema.String.check(
 export const StaffKey = keyWithPrefix('staff').pipe(Schema.brand('StaffKey'))
 export const QuestionKey = keyWithPrefix('question').pipe(Schema.brand('QuestionKey'))
 export const ProposalKey = keyWithPrefix('proposal').pipe(Schema.brand('ProposalKey'))
+export const RelayedActKey = keyWithPrefix('act').pipe(Schema.brand('RelayedActKey'))
 export const TaskKey = keyWithPrefix('task').pipe(Schema.brand('TaskKey'))
 export const StaffSessionKey = keyWithPrefix('session').pipe(Schema.brand('StaffSessionKey'))
 export const RoleKey = keyWithPrefix('role').pipe(Schema.brand('RoleKey'))

@@ -2,7 +2,7 @@ import { Result, Schema } from 'effect'
 import { noHistory, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
-import { AttemptNumber, DirectionVersion, Introduction, LineNumber, Markdown, acceptedContract, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ContractText, type PreviousResult, type TaskEvidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, Introduction, LineNumber, Markdown, acceptedContract, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ActTarget, type ContractText, type PreviousResult, type RelayedAct, type TaskEvidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task } from '../../core/schema/project.ts'
 
 // Every next attempt opens by observing what the earlier attempt left. The three
 // outcomes keep a partly applied change from being redone as fresh work.
@@ -173,11 +173,44 @@ export const projectTaskWords = (
     ...(phase._tag === 'ReadyToReview' ? [blocked ?? 'Waiting for the committed command outcomes.'] : []),
     ...(phase._tag === 'Reviewing' || phase._tag === 'Done' ? phase.outcomes.map((outcome) =>
       `${outcomeCriterion(outcome).name}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`) : []),
+    ...taskActs(project, task),
   ].join('\n'))
 }
 
 export const questionAddressText = ({ owner, key }: Pick<QuestionEvent, 'owner' | 'key'>) =>
   `${owner._tag === 'Project' ? 'project' : owner.key}/${key}` as const
+
+export const actTargetWords = (target: Of<typeof ActTarget>): string => {
+  switch (target._tag) {
+    case 'Answer': return `Answer question ${questionAddressText(target)}`
+    case 'SendBack': return `Send back proposal ${target.proposal}`
+    case 'Back': return `Back task ${target.task} with a corrected brief`
+    case 'TakeAsIs': return `Take task ${target.task} as is`
+    case 'TryAgain': return `Try task ${target.task} again`
+    case 'Start': return 'Start project work'
+    case 'End': return 'End the project'
+    case 'Drop': return `Drop task ${target.task}`
+    case 'Accept': return `Accept proposal ${target.proposal}`
+    case 'Split': return `Split task ${target.task} into ${target.partition.parts.length} parts`
+  }
+}
+
+export const relayedActWords = (project: Project, act: RelayedAct): string => {
+  const relayer = project.sessions.get(act.relayedBy)
+  const name = relayer ? (staffByKey(project, relayer.staff.key)?.name ?? relayer.staff.key) : act.relayedBy
+  return [
+    `Relayed act ${act.key} · ${act.phase._tag}`,
+    `Relayed by ${name} (${act.relayedBy})`,
+    `Words: ${act.words}`,
+    `Target: ${actTargetWords(act.target)}`,
+    `Risk: ${act.risk._tag === 'Risky' ? act.risk.why : 'direct'}`,
+    ...(act.phase._tag === 'Applied' ? [`Applied in event ${act.phase.in}`] : []),
+    ...(act.phase._tag === 'Declined' ? [`Declined: ${act.phase.why}`] : []),
+  ].join('\n')
+}
+
+const taskActs = (project: Project, task: Task) =>
+  [...project.acts.values()].filter((act) => targetTask(act.target) === task.key).map((act) => relayedActWords(project, act))
 
 const questionAnswerWords = (expects: Question['expects']) => {
   const kind = `Answer kind ${expects._tag}`
@@ -216,6 +249,7 @@ export const projectIntroductionWords = (
       `Accepted direction ${direction.value.name} (version ${direction.number})`,
       JSON.stringify(encodeDirection(direction), null, 2),
     ]) : ['No accepted directions yet.']),
+    ...(project.acts.size ? ['Relayed owner acts:', ...[...project.acts.values()].map((act) => relayedActWords(project, act))] : []),
     `Continue with work wait <token> --on=${read}`,
   ].join('\n'))
 }
@@ -247,6 +281,10 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         return 'Project work started.'
       }
       case 'Session': return `Session ${event.key} · ${event.from === 'Paused' || event.from === 'Live' ? event.input.observed : 'Live'}.`
+      case 'Act': {
+        const act = project.acts.get(event.key)
+        return act ? relayedActWords(project, act) : `Relayed act ${event.key}.`
+      }
       case 'Question': {
         const address = questionAddressText(event)
         if (event.from === null)

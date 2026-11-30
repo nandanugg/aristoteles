@@ -2,9 +2,16 @@ import { Schema } from 'effect'
 import type { Project } from './records.ts'
 import type { Proposal } from './proposal.ts'
 import {
-  EventNumber, Markdown, OptionIndex, OptionText, QuestionKey, Rationale, ShortAnswer, StaffKey, StoredActor,
-  type Of,
+  EventNumber, Markdown, OptionIndex, OptionText, ProposalKey, QuestionKey, Rationale, ShortAnswer,
+  StaffKey, StoredActor, TaskKey, type Of,
 } from './values.ts'
+
+export const QuestionOwner = Schema.Union([
+  Schema.TaggedStruct('Project', {}),
+  Schema.TaggedStruct('Proposal', { key: ProposalKey }),
+  Schema.TaggedStruct('Task', { key: TaskKey }),
+])
+export type QuestionOwner = Of<typeof QuestionOwner>
 
 const kinds = {
   ShortAnswer: Schema.TaggedStruct('ShortAnswer', {}),

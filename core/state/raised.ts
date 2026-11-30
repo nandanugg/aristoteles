@@ -1,7 +1,7 @@
 import { checkSender } from './task-tree.ts'
 import { Result } from 'effect'
 import {
-  Rationale, RetryCount, assessmentEligibility, takeAsIsEligibility, isParentTask, liveSession, pendingFix, pipelineStaff, refuse, staffedIn, taskRole,
+  Rationale, RetryCount, assessmentEligibility, takeAsIsEligibility, isParentTask, liveSession, pendingFix, pipelineStaff, refuse, relayedTarget, staffedIn, taskRole,
   type Project, type ProposalValue, type Refusal, type Task, type TaskEvent, type LeafTask, type ParentTask,
 } from '../schema/project.ts'
 
@@ -20,7 +20,8 @@ export const applyRaisedMove = (
   const pending = pendingFix(project, task.key)
   if (pending && pending.changedIn > read)
     return Result.fail(refuse('Stale', Rationale.make('Read the current fix proposal before acting on the task.')))
-  if (move === 'drop') return Result.flatMap(checkSender(project, task, actor, read), () => {
+  if (move === 'drop') return Result.flatMap(checkSender(project, task, actor, read,
+    relayedTarget(project, event.number, 'Drop') !== undefined), () => {
     const { retained } = raised
     const observed = retained._tag === 'Retained' && retained.result._tag === 'Attempt'
       ? { _tag: 'Present' as const, result: retained.result } : { _tag: 'None' as const }
@@ -81,8 +82,10 @@ export const applyRaisedMove = (
           ? { _tag: 'Present', result: retained.result } : { _tag: 'None' } }, { retryCount: RetryCount.make(0) })
   }
   const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined
-  if (!session || session.staff.key !== pipelineStaff(project)?.key) return wrongActor()
-  if (read < session.startedIn) return Result.fail(refuse('Stale', Rationale.make('Read this case from the live pipeline session.')))
+  const ownerTryAgain = move === 'tryAgain' && actor._tag === 'Human' &&
+    relayedTarget(project, event.number, 'TryAgain') !== undefined
+  if (!ownerTryAgain && (!session || session.staff.key !== pipelineStaff(project)?.key)) return wrongActor()
+  if (session && read < session.startedIn) return Result.fail(refuse('Stale', Rationale.make('Read this case from the live pipeline session.')))
   if (move === 'tryAgain') {
     if (isParentTask(task) || fix._tag !== 'Assessed' || fix.assessment.missed === 'Guidance' ||
         task.automaticRetry !== 'Available' || retained._tag !== 'Retained' || pending) return wrong()

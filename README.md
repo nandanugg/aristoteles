@@ -209,6 +209,28 @@ is wrong, `work session launch` says that the pane exited and names the template
 `work doctor` names a missing host tool; `work stop` stops this project’s detached
 page.
 
+### Relay an owner act
+
+The bound host may relay the owner’s instruction as an Act. The host records the
+owner’s words, its risk assessment, and the exact target:
+
+```sh
+work act relay "$ARISTOTELES_TOKEN" --on=<read> --file=act.yaml
+work act accept <act-key> --on=<read>
+work act decline <act-key> --on=<read> --why=<reason>
+work act withdraw <act-key> --on=<read> --why=<reason>
+```
+
+`work act relay` applies a reversible target at once as the owner’s act: an
+answer to an owner question, a fix send back, a raised brief correction, take as
+is, try again, or start work. It asks the owner first for `End`, `Drop`, and a
+A relayed `Drop` of a started attempt carries the same `found` observation as a direct
+drop: `Finished`, `NotStarted`, or `Partly`, each with its evidence. `Accept` for a fix
+proposal, and `End`, are recorded as asked; the owner accepts or declines on the page.
+`Split` is the host’s judged target. `Reviewing.sendBack`, `Session.next`, contracts, onboarding
+activation, and task review are not relay targets. A stale or infeasible ask is
+refused; the host can withdraw a moot ask.
+
 ## Verify
 
 Install the local Chromium test browser with `bunx playwright install chromium`.

@@ -1,7 +1,7 @@
 import { Result } from 'effect'
 import {
   actorFor, type ReadPosition, currentQuestion, observationWaits, parentOf, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork,
-  fixDuty, pendingFix, pipelineStaff, senderOf, takeAsIsEligibility, taskAdmission, taskDropRequest, taskMembership, taskRole, type Human, type LiveSession, type Project, type Proposal, type Question, type QuestionEvent, type Of, type Task, type StoredEvent,
+  fixDuty, pendingFix, pipelineStaff, senderOf, takeAsIsEligibility, taskAdmission, taskDropRequest, taskMembership, taskRole, type Human, type LiveSession, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent,
 } from '../../schema/project.ts'
 import { lastSessionAct } from './session-read.ts'
 import { mayAssignTaskReview } from './review.ts'
@@ -13,7 +13,7 @@ export type Selection =
   | {
       readonly _tag: 'Available'
       readonly subject: { readonly _tag: 'Task'; readonly task: Task } | { readonly _tag: 'Question'; readonly question: Question; readonly owner: QuestionEvent['owner'] }
-        | { readonly _tag: 'Proposal'; readonly proposal: Proposal }
+        | { readonly _tag: 'Proposal'; readonly proposal: Proposal } | { readonly _tag: 'Act'; readonly act: RelayedAct }
       readonly for: 'Report' | 'Answer' | 'Choose' | 'Assign' | 'Split' | 'Assess' | 'TryAgain' | 'DraftFix' | 'Contract' | 'Stop' | 'Interference'
       readonly read: Of<typeof ReadPosition>
     }
@@ -112,7 +112,11 @@ export const nextStep = (
     if (owner || (proposing && proposal.subject._tag !== 'Fix')) due.push({ _tag: 'Available', subject: { _tag: 'Proposal', proposal },
       for: actor?._tag === 'Human' ? 'Choose' : 'Report', read: project.read })
   }
+  if (authority._tag === 'Human')
+    for (const act of project.acts.values())
+      if (act.phase._tag === 'Asked') due.push({ _tag: 'Available', subject: { _tag: 'Act', act }, for: 'Choose', read: project.read })
   const since = ({ subject }: typeof due[number]) =>
-    (subject._tag === 'Task' ? subject.task : subject._tag === 'Question' ? subject.question : subject.proposal).changedIn
+    (subject._tag === 'Task' ? subject.task : subject._tag === 'Question' ? subject.question
+      : subject._tag === 'Act' ? subject.act : subject.proposal).changedIn
   return due.sort((left, right) => since(left) - since(right))[0] ?? { _tag: 'Awaiting' }
 }

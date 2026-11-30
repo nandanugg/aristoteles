@@ -9,19 +9,14 @@ import { line, protocol } from './lines.ts'
 import { Attempt, CommandOutcomes, FoundField, RaiseReason, TaskOutcome, WorkResult, type TaskPhase } from './task.ts'
 import { Evidence, PartResult } from './evidence.ts'
 import { DirectionVersion, Fact } from './direction.ts'
-import { Answer, AnswerKind, QuestionRecipient } from './question.ts'
+import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
+import { actLine } from './act.ts'
 import { Human, Pane, Roles, Staff, Subscription } from './staff.ts'
 import {
   AttemptNumber, ContractText, EventNumber, Goal, Name, ProposalKey, QuestionKey, Markdown, Rationale,
-  RetryLimit, RoleKey, StaffSessionKey, TaskKey, type Of,
+  RelayedActKey, RetryLimit, RoleKey, StaffSessionKey, TaskKey, type Of,
 } from './values.ts'
 import { TaskEvidence } from './evidence.ts'
-
-const questionOwner = Schema.Union([
-  Schema.TaggedStruct('Project', {}),
-  Schema.TaggedStruct('Proposal', { key: ProposalKey }),
-  Schema.TaggedStruct('Task', { key: TaskKey }),
-])
 
 const configuration = Schema.Struct({ owner: Human, roles: Roles, staff: Staff, subscription: Subscription })
 export const TaskDraft = Schema.Struct({
@@ -321,7 +316,7 @@ export const SessionEvent = Schema.Union([
   sessionProtocol.event('Paused', 'next'),
 ])
 export type SessionEvent = Of<typeof SessionEvent>
-const questionProtocol = protocol({ line: Schema.Literal('Question'), owner: questionOwner, key: QuestionKey }, questionLine)
+const questionProtocol = protocol({ line: Schema.Literal('Question'), owner: QuestionOwner, key: QuestionKey }, questionLine)
 export const QuestionEvent = Schema.Union([
   questionProtocol.event('null', 'open'),
   questionProtocol.event('Open', 'answer'),
@@ -357,7 +352,21 @@ const proposalRequests = [
   proposalProtocol.request('WaitingForOwner', proposalLine.WaitingForOwner.moves.accept),
   proposalProtocol.request('WaitingForOwner', proposalLine.WaitingForOwner.moves.remove),
 ]
-export const StoredEvent = Schema.Union([ProjectEvent, TaskEvent, SessionEvent, QuestionEvent, ProposalEvent])
+const actProtocol = protocol({ line: Schema.Literal('Act'), key: RelayedActKey }, actLine)
+export const ActEvent = Schema.Union([
+  actProtocol.event('null', 'relay'),
+  actProtocol.event('Asked', 'accept'),
+  actProtocol.event('Asked', 'decline'),
+  actProtocol.event('Asked', 'withdraw'),
+])
+export type ActEvent = Of<typeof ActEvent>
+const actRequests = [
+  actProtocol.request('null', actLine.null.moves.relay),
+  actProtocol.request('Asked', actLine.Asked.moves.accept),
+  actProtocol.request('Asked', actLine.Asked.moves.decline),
+  actProtocol.request('Asked', actLine.Asked.moves.withdraw),
+]
+export const StoredEvent = Schema.Union([ProjectEvent, TaskEvent, SessionEvent, QuestionEvent, ProposalEvent, ActEvent])
   .check(Schema.makeFilter((event) => event.read < event.number))
 export type StoredEvent = Of<typeof StoredEvent>
 export const StoredEvents = Schema.Array(StoredEvent)
@@ -366,8 +375,9 @@ export const ProjectSubmission = Schema.Union(projectRequests.map(({ schema }) =
 export const TaskSubmission = Schema.Union(taskRequests.map(({ schema }) => schema))
 export const ProposalSubmission = Schema.Union(proposalRequests.map(({ schema }) => schema))
 export const QuestionSubmission = Schema.Union(questionRequests.map(({ schema }) => schema))
-export const Submission = Schema.Union([ProjectSubmission, TaskSubmission, QuestionSubmission, ProposalSubmission])
+export const ActSubmission = Schema.Union(actRequests.map(({ schema }) => schema))
+export const Submission = Schema.Union([ProjectSubmission, TaskSubmission, QuestionSubmission, ProposalSubmission, ActSubmission])
 export type Submission = Of<typeof Submission>
-const requests = [...projectRequests, ...taskRequests, ...questionRequests, ...proposalRequests]
+const requests = [...projectRequests, ...taskRequests, ...questionRequests, ...proposalRequests, ...actRequests]
 export const submissionParty = (request: Submission) =>
   requests.find(({ schema }) => Schema.is(schema)(request))?.party

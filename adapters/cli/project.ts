@@ -21,11 +21,11 @@ import { newStaffSession, projectRuns } from '../live/project-runs.ts'
 import { guideLines } from './guide.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import {
-  projectBriefCommand, projectOnboard, projectQuestionCommand, projectReportCommand,
-  projectSendCommand, waitOnProject, waitOnTaskReview,
+  projectBriefCommand, projectOnboard, projectQuestionCommand, projectReportCommand, 
+  projectSendCommand, projectActCommand, waitOnProject, waitOnTaskReview,
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
-import { projectIntroductionWords, projectQuestionWords, projectTaskWords, sessionUpdateWords } from '../words/project.ts'
+import { projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords } from '../words/project.ts'
 
 // Raw argv stays at the CLI boundary. Each command checks its flags before decoding input.
 const parseArgs = (argv: readonly string[]) => {
@@ -74,6 +74,8 @@ const help = [
   'work stopped <token> <task> --on=<read>',
   'work question [<token>] <recipient> --on=<read> --file=question.yaml',
   'work answer [<token>] <question-address> --on=<read> --file=answer.yaml',
+  'work act relay <token> --on=<read> --file=act.yaml',
+  'work act accept|decline|withdraw <act> --on=<read> [--why=<reason>]',
   'work skill install',
   'work help',
   'work --version',
@@ -329,7 +331,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     return [...commitWords(result), ...(yield* startingWords(journal, result.state, subject))]
   }
 
-  const allowed = ['onboard', 'status', 'project', 'activation', 'session', 'wait', 'send', 'brief', 'report', 'review', 'stopped', 'question', 'answer', 'assess', 'try-again', 'take-as-is', 'drop', 'split', 'join-parts', 'redistribute', 'send-back']
+  const allowed = ['onboard', 'status', 'project', 'activation', 'session', 'wait', 'send', 'brief', 'report', 'review', 'stopped', 'question', 'answer', 'assess', 'try-again', 'take-as-is', 'drop', 'split', 'join-parts', 'redistribute', 'send-back', 'act']
   if (!allowed.includes(command)) return yield* Effect.fail(invalid())
   const journal = yield* openProjectJournal(directory, 'Write')
   const runs = projectRuns(io.cwd, env.ARISTOTELES_DB, journal)
@@ -453,6 +455,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       ? 'The bound host can send a task. Read ' + view.read + '.' : 'Nothing is due.', follow]
     const { subject: target, read: basis } = step
     if (target._tag === 'Question') return [...updates, ...projectQuestionWords(target, basis), follow]
+    if (target._tag === 'Act') return [...updates, relayedActWords(view, target.act), follow]
     if (target._tag === 'Proposal') return [...updates, 'Read ' + basis + '. Proposal ' + target.proposal.key + ' is due.', follow]
     const task = target.task
     if (step.for === 'Assign') {
@@ -484,6 +487,15 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   if (!known(['on', 'file', 'why'])) return yield* Effect.fail(invalid())
   const basis = yield* read()
   const write = (input: Submission) => submit(journal, input).pipe(asActor)
+  if (command === 'act') {
+    if (act === 'relay' && !subject && known(['on', 'file']))
+      return commitWords(yield* projectActCommand(journal, 'relay', undefined, basis, yield* file()).pipe(asActor))
+    if (act === 'accept' && subject && known(['on']))
+      return commitWords(yield* projectActCommand(journal, 'accept', subject, basis).pipe(asActor))
+    if ((act === 'decline' || act === 'withdraw') && subject && known(['on', 'why']))
+      return commitWords(yield* projectActCommand(journal, act, subject, basis, undefined, parsed.one('why')).pipe(asActor))
+    return yield* Effect.fail(invalid())
+  }
   if (command === 'stopped' && act && !subject && known(['on'])) {
     const key = yield* decode(TaskKey, act)
     const by = yield* actor

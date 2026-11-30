@@ -108,6 +108,19 @@ export const commitProjectMove = (
         }
         const planned = append(moves)
         if (Result.isFailure(planned)) return Result.fail(planned.failure)
+        // A relayed act's target carries its ordinary consequences in the same batch.
+        const targetCompanions = (): Result.Result<readonly MoveInput[], Refusal> => {
+          const [target] = following
+          if (entry.line !== 'Act' || following.length !== 1 || !target) return Result.succeed([])
+          const applied = applyEvent(primary, target, nextHistory)
+          return Result.isFailure(applied) ? Result.fail(applied.failure)
+            : Result.succeed(requiredFollowing(target, applied.success, nextHistory) ?? [])
+        }
+        const companions = Result.flatMap(targetCompanions(), (extra) => {
+          const grown = append(extra)
+          return Result.isFailure(grown) ? grown : Result.succeed(undefined)
+        })
+        if (Result.isFailure(companions)) return Result.fail(companions.failure)
         // An accepted contract application returns the parts its finding cited in the
         // same batch, so the repair and the rework land together.
         const companionReturns = (): Result.Result<readonly MoveInput[], Refusal> => {
@@ -156,7 +169,7 @@ const planProjectMoves = (
     let simulated: Project = state
     let nextHistory = history
     const written: StoredEvent[] = []
-    const append = (move: MoveInput, before: Project, companion = false): Result.Result<undefined, Refusal> => {
+    const append = (move: MoveInput, before: Project, companion = false, chain = false): Result.Result<undefined, Refusal> => {
       const eventNumber = EventNumber.make(Math.min(number + written.length, Number.MAX_SAFE_INTEGER))
       const entry: StoredEvent = { ...move, number: eventNumber,
         actor: companion ? { _tag: 'Human' } : actor,
@@ -170,11 +183,14 @@ const planProjectMoves = (
       nextHistory = withCompletion(nextHistory, simulated, entry)
       const returning = returnedParts(simulated, nextHistory, entry)
       if (Result.isFailure(returning)) return Result.fail(returning.failure)
+      // A relayed act's target carries its own ordinary companions in the same batch.
       const following: readonly MoveInput[] = returning.success.length
         ? returning.success.map(({ key, reason }) => ({ line: 'Task', key, from: 'Done', move: 'back', input: reason }))
-        : companion ? [] : followingMoves(entry, simulated, before, nextHistory, head)
+        : companion
+          ? chain ? requiredFollowing(entry, simulated, nextHistory) ?? [] : []
+          : followingMoves(entry, simulated, before, nextHistory, head)
       for (const follow of following) {
-        const grown = append(follow, simulated, true)
+        const grown = append(follow, simulated, true, !companion && entry.line === 'Act')
         if (Result.isFailure(grown)) return Result.fail(grown.failure)
       }
       return Result.succeed(undefined)
@@ -258,6 +274,14 @@ const moveFor = (
     return moved({ ...request, from: 'Active' })
   }
   if (!project) return Result.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
+  if (request.line === 'Act') {
+    if (request.move === 'relay') {
+      if (authenticated._tag !== 'Host' || boundHostSession(project)?.key !== authenticated.session.key)
+        return Result.fail(wrongActor())
+      return moved({ ...request, from: null })
+    }
+    return moved({ ...request, from: 'Asked' })
+  }
   const current = authenticated._tag === 'Staff' || authenticated._tag === 'Review'
     ? liveSession(project, authenticated.session.key) : null
   if ((authenticated._tag === 'Staff' || authenticated._tag === 'Review') &&

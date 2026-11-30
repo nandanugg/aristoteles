@@ -8,7 +8,7 @@ import { Authority as ProjectAuthority, submit, submitChecked, type Authenticate
 import { reportTaskReview } from '../../../core/actions/task-review.ts'
 import { decodeQuestionInput } from '../../../core/actions/question.ts'
 import {
-  Answer as ProjectAnswer, ProposalSubmission, ReadPosition, StaffSessionKey, Rationale, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, taskLine, refuse as projectRefuse,
+  Answer as ProjectAnswer, ProposalSubmission, ReadPosition, RelayedActDraft, RelayedActKey, StaffSessionKey, Rationale, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, taskLine, refuse as projectRefuse,
   type Of, type Refusal as ProjectRefusal,
 } from '../../../core/schema/project.ts'
 import type { Committed, Journal } from '../../../core/services/project.ts'
@@ -92,9 +92,32 @@ export const projectBriefCommand = (journal: Journal, target: string) => Effect.
   return projectTaskWords(project, task, null, history)
 })
 
+// The host relays the owner's words, and the owner accepts or declines the ask.
+export const projectActCommand = (
+  journal: Journal, command: 'relay' | 'accept' | 'decline' | 'withdraw', target: string | undefined,
+  read: Of<typeof ReadPosition>, yaml?: string, why?: string,
+): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> => Effect.gen(function* () {
+  const invalid = () => projectRefuse('InvalidInput', Rationale.make('Use the checked act target and address.'))
+  if (command === 'relay') {
+    if (!yaml) return yield* Effect.fail(invalid())
+    const input = yield* Effect.try({
+      try: (): unknown => Bun.YAML.parse(yaml),
+      catch: () => projectRefuse('InvalidInput', Rationale.make('Load a valid YAML act.')),
+    })
+    const draft = yield* checkedTaskInput(RelayedActDraft, input)
+    return yield* submit(journal, { read, line: 'Act', key: draft.key, move: 'relay',
+      input: { words: draft.words, risk: draft.risk, target: draft.target } })
+  }
+  if (!target) return yield* Effect.fail(invalid())
+  const key = yield* checkedTaskInput(RelayedActKey, target)
+  if (command === 'accept') return yield* submit(journal, { read, line: 'Act', key, move: 'accept', input: {} })
+  if (!why) return yield* Effect.fail(invalid())
+  const reason = yield* checkedTaskInput(Rationale, why)
+  return yield* submit(journal, { read, line: 'Act', key, move: command, input: { why: reason } })
+})
+
 // Authored YAML uses the same proposal intake as the page.
-export const projectOnboard = (
-  journal: Journal, read: Of<typeof ReadPosition>, yaml: string, review?: Effect.Effect<Committed | null, ProjectRefusal>,
+export const projectOnboard = (  journal: Journal, read: Of<typeof ReadPosition>, yaml: string, review?: Effect.Effect<Committed | null, ProjectRefusal>,
 ): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> => Effect.gen(function* () {
   const input = yield* Effect.try({
     try: () => Bun.YAML.parse(yaml),

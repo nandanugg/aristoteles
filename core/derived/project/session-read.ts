@@ -39,6 +39,10 @@ export const sessionUpdates = (
       }
       case 'Session':
         return event.key === session.key && (event.from === 'Starting' && event.move === 'next' || event.from === 'Paused' || event.from === 'Live')
+      case 'Act': {
+        const act = project.acts.get(event.key)
+        return !!act && act.relayedBy === session.key
+      }
       case 'Question': {
         if (event.from === null) return addressed(event.input.to)
         const { owner, key } = event

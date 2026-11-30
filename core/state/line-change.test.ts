@@ -3,8 +3,8 @@ import { Effect, Result } from 'effect'
 import { open, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { resultInput, taskKey, toWorking } from '../../src/store/task.probe.ts'
 import {
-  ProjectEvent, ProposalEvent, QuestionEvent, ReadPosition, SessionEvent, StoredEvent, TaskEvent,
-  projectLine, proposalLine, questionLine, sessionLine, taskLine, type Task,
+  ActEvent, ProjectEvent, ProposalEvent, QuestionEvent, ReadPosition, SessionEvent, StoredEvent, TaskEvent,
+  actLine, projectLine, proposalLine, questionLine, sessionLine, taskLine, type Task,
 } from '../schema/project.ts'
 import { lineChange } from './line-change.ts'
 import { applyEvent, fold } from './project.ts'
@@ -13,6 +13,7 @@ test('each stored event belongs to one edge and every declared move has a codec'
   const lines = [
     ['Project', projectLine, ProjectEvent], ['Task', taskLine, TaskEvent], ['Session', sessionLine, SessionEvent],
     ['Proposal', proposalLine, ProposalEvent], ['Question', questionLine, QuestionEvent],
+    ['Act', actLine, ActEvent],
   ] as const
   expect(StoredEvent.members).toHaveLength(lines.length)
   expect(new Set(StoredEvent.members)).toEqual(new Set(lines.map(([, , schema]) => schema)))
