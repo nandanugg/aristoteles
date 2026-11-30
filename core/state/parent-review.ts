@@ -188,6 +188,8 @@ export const currentCollectedFiles = (
     Rationale.make('Place every changed line of a collected result in the parent’s real file.')))
   const untraceable = () => Result.fail(refuse('InvalidEvidence',
     Rationale.make('Trace each changed line to the part that wrote it.')))
+  const writtenTwice = () => Result.fail(refuse('InvalidEvidence',
+    Rationale.make('Write each changed line by one part.')))
   const collected = collectedReview(project, history, collection)
   if (Result.isFailure(collected)) return Result.fail(collected.failure)
   const contributions = new Map<WholeFile['path'], Contribution[]>()
@@ -251,6 +253,13 @@ export const currentCollectedFiles = (
         const replacement = place(contribution, lines, cells)
         if (!replacement) return unplaceable()
         const start = Number(lines.first) - 1
+        // Without a serial chain there is no real file to prefer: a later part that would
+        // replace another part's changed line leaves its owner open, so the whole image is
+        // refused instead of letting the later Done win. Identical text keeps both writers.
+        if (replacement.some((text, offset) => {
+          const existing = cells[start + offset]
+          return existing !== undefined && existing.writers.length > 0 && existing.text !== text
+        })) return writtenTwice()
         const next = replacement.map((text, offset) => {
           const existing = cells[start + offset]
           const writers = contribution.writers.get(LineNumber.make(Number(lines.first) + offset)) ?? [contribution.reference]
@@ -270,7 +279,7 @@ export const currentCollectedFiles = (
       addOwners(owners, line, cell.owners)
       return cell.text
     })
-    files.set(path, { path, file: wholeFile(path, text, owners, base.file.image._tag === 'Deleted'), writers, owners })
+    files.set(path, { path, file: wholeFile(path, text, owners, ordered.at(-1)!.file.image._tag === 'Deleted'), writers, owners })
   }
   return Result.succeed(files)
 }

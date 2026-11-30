@@ -54,6 +54,10 @@ const split = (...parts: ReturnType<typeof part>[]) => ({
 const file = (contents: string, changed: number, path = shared) => ({
   path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
+const deleted = (previousContents: string, changed: number, path = shared) => ({
+  path, image: { _tag: 'Deleted' as const, previousContents }, changed: [{ first: changed, last: changed }],
+})
+type TestFile = ReturnType<typeof file> | ReturnType<typeof deleted>
 const quote = (line: number, contents: string, path = shared) => ({
   _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents,
 })
@@ -61,7 +65,7 @@ const quote = (line: number, contents: string, path = shared) => ({
 const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type, live = session) =>
   staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {} }, live)
 const report = (
-  journal: Journal, project: Project, key: typeof TaskKey.Type, result: ReturnType<typeof file>,
+  journal: Journal, project: Project, key: typeof TaskKey.Type, result: TestFile,
   attempt: number, live = session,
 ) => staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {
   attempt, summary: 'Checked result', files: [result],
@@ -87,7 +91,7 @@ const rootFacts = (project: Project, evidence: unknown, verdict: 'Holds' | 'Brea
 })
 
 const finish = (
-  journal: Journal, project: Project, key: typeof TaskKey.Type, result: ReturnType<typeof file>,
+  journal: Journal, project: Project, key: typeof TaskKey.Type, result: TestFile,
   evidence: unknown, live = session,
 ) => Effect.gen(function* () {
   const phase = project.tasks.get(key)?.phase
@@ -192,6 +196,40 @@ test('B6: a partial overlap refuses instead of dropping the earlier part’s oth
     const refused = yield* Effect.result(reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence)))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(reviewer.tasks.get(taskKey)?.phase._tag).toBe('Reviewing')
+  })))))
+
+test('B6: two Independent writers that change one line differently are refused instead of the later Done winning', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const initial = yield* openSerial(journal, [])
+    const a = yield* finish(journal, initial, first, file('OLD\nFACT', 1), quote(1, 'OLD'))
+    const b = yield* finish(journal, a.state, second, file('NEW\nFACT', 1), quote(1, 'NEW'))
+    const reviewer = yield* assigned(journal, b.state, taskKey)
+    const collection = collectionOf(reviewer.tasks.get(taskKey)!.phase)!
+    const whole = currentCollectedFiles(reviewer, yield* historyAt(journal), collection)
+    expect(whole).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    if (whole._tag === 'Failure') expect(whole.failure.why).toContain('Write each changed line by one part')
+    const evidence = { ...quote(1, 'NEW'), source: { task: second, doneIn: b.event.number } }
+    const refused = yield* Effect.result(reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence)))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(reviewer.read)).toEqual([])
+    expect(reviewer.tasks.get(taskKey)?.phase._tag).toBe('Reviewing')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(reviewer)
+  })))))
+
+for (const [label, earlier, later, image] of [
+  ['a later deletion', file('OLD\nKEPT', 1), deleted('NEW\nKEPT', 2), { _tag: 'Deleted', previousContents: 'OLD\nKEPT' }],
+  ['a later present image', deleted('OLD\nKEPT', 1), file('NEW\nKEPT', 2), { _tag: 'Present', contents: 'OLD\nKEPT' }],
+] as const) test('B6: a composed file takes its image from ' + label + ', not the first', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const initial = yield* openSerial(journal, [])
+    const a = yield* finish(journal, initial, first, earlier, quote(1, 'OLD'))
+    const b = yield* finish(journal, a.state, second, later, quote(2, 'KEPT'))
+    const reviewer = yield* assigned(journal, b.state, taskKey)
+    const collection = collectionOf(reviewer.tasks.get(taskKey)!.phase)!
+    const whole = Result.getOrThrow(currentCollectedFiles(reviewer, yield* historyAt(journal), collection))
+    expect([...whole.values()][0]!.file).toMatchObject({ image })
   })))))
 
 test('B8: a sourced superseded break returns the current line owner', () =>
