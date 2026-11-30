@@ -3,6 +3,7 @@ import { join, relative, resolve } from 'node:path'
 import { Schema } from 'effect'
 import { FilePath } from '../../core/schema/project.ts'
 import { excludeFromGit } from '../live/git-exclude.ts'
+import { removeRetiredSkills } from '../live/skill-install.ts'
 
 export const linkProjectSkills = (directory: string): void => {
   const file = join(directory, 'aristoteles.yaml')
@@ -14,6 +15,9 @@ export const linkProjectSkills = (directory: string): void => {
   for (const folder of new Set(Object.values(parsed.models ?? {}).flatMap(({ skills }) => skills ? [skills] : []))) {
     const at = join(directory, folder)
     mkdirSync(at, { recursive: true })
+    // A configured folder is a skills folder like the install's defaults: the links earlier
+    // installs made for the replaced skills go, a skill of the project's own stays.
+    removeRetiredSkills(directory, folder)
     const ours = []
     for (const skill of ['aristoteles']) {
       const path = join(at, skill)

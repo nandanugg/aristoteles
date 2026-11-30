@@ -48,6 +48,30 @@ const isAristotelesFolder = (target: string, skill: string): boolean => {
       resolve(target) === resolve(ROOT, 'skills', skill))
 }
 
+// The earlier installs linked the assessment, work, and role-fitness skills. Their text lives
+// in the CLI guides now; a link into an Aristoteles checkout goes with them. The folder is
+// relative to the project, so any configured skills folder takes the same rule.
+export const removeRetiredSkills = (dir: string, folder: string): readonly string[] => {
+  const removed: string[] = []
+  for (const skill of RETIRED_SKILLS) {
+    const skillPath = join(dir, folder, skill)
+    const folderAt = at(skillPath)
+    if (folderAt._tag === 'Link' && isAristotelesFolder(absoluteTarget(skillPath, folderAt.to), skill)) {
+      unlinkSync(skillPath)
+      removed.push(`${join(folder, skill)} (the CLI guides replaced the /${skill} skill)`)
+      continue
+    }
+    const file = join(folder, skill, 'SKILL.md')
+    const fileAt = at(join(dir, file))
+    if (fileAt._tag === 'Link' && isAristotelesSkill(absoluteTarget(join(dir, file), fileAt.to), skill)) {
+      unlinkSync(join(dir, file))
+      try { rmdirSync(join(dir, folder, skill)) } catch { /* the project keeps something else here */ }
+      removed.push(`${file} (the CLI guides replaced the /${skill} skill)`)
+    }
+  }
+  return removed
+}
+
 export const installSkill = (dir: string): string => {
   const linked: Array<{ readonly skill: Skill; readonly files: Array<string> }> = []
   const updated: Array<string> = []
@@ -100,24 +124,9 @@ export const installSkill = (dir: string): string => {
       else linked.push({ skill, files: [file] })
       ours.push(file)
     }
-    // The earlier installs linked the assessment, work, and role-fitness skills. Their text
-    // lives in the CLI guides now; a link into an Aristoteles checkout goes with them.
-    for (const skill of RETIRED_SKILLS) {
-      const skillPath = join(dir, folder, skill)
-      const folderAt = at(skillPath)
-      if (folderAt._tag === 'Link' && isAristotelesFolder(absoluteTarget(skillPath, folderAt.to), skill)) {
-        unlinkSync(skillPath)
-        removed.push(`${join(folder, skill)} (the CLI guides replaced the /${skill} skill)`)
-        continue
-      }
-      const file = join(folder, skill, 'SKILL.md')
-      const fileAt = at(join(dir, file))
-      if (fileAt._tag === 'Link' && isAristotelesSkill(absoluteTarget(join(dir, file), fileAt.to), skill)) {
-        unlinkSync(join(dir, file))
-        try { rmdirSync(join(dir, folder, skill)) } catch { /* the project keeps something else here */ }
-        removed.push(`${file} (the CLI guides replaced the /${skill} skill)`)
-      }
-    }
+    // The earlier installs linked the assessment, work, and role-fitness skills; the CLI
+    // guides replaced them.
+    removed.push(...removeRetiredSkills(dir, folder))
   }
   const excluded = excludeFromGit(dir, ours)
   const lines = [
