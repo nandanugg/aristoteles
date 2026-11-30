@@ -23,7 +23,7 @@ export function ActCard({ act, project, read, submit }: {
   const [busy, setBusy] = useState(false)
   const [why, setWhy] = useState('')
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
-  if (act.phase._tag !== 'Asked') return html`<article class="review-stage">
+  if (act.phase._tag !== 'Asked') return html`<article class="review-stage relay-card">
     <p>${relayedActWords(project, act)}</p>
   </article>`
   const choose = async (move: 'accept' | 'decline') => {
@@ -35,12 +35,14 @@ export function ActCard({ act, project, read, submit }: {
     setFailure(Result.isFailure(result) ? result.failure : null)
     setBusy(false)
   }
-  return html`<article class="review-stage" id=${act.key}>
+  return html`<article class="review-stage relay-card" id=${act.key}>
     <h3>Relayed owner act</h3>
     ${actCardWords(project, act).map((words) => html`<p>${words}</p>`)}
-    <button class="btn primary" disabled=${busy} onClick=${() => void choose('accept')}>Accept</button>
-    <label>Why decline?<input value=${why} onInput=${(event: Event) => setWhy((event.target as HTMLInputElement).value)} /></label>
-    <button class="btn" disabled=${busy || why.trim() === ''} onClick=${() => void choose('decline')}>Decline</button>
+    <div class="relay-choices">
+      <button class="btn primary" disabled=${busy} onClick=${() => void choose('accept')}>Yes</button>
+      <label>Why no?<input value=${why} onInput=${(event: Event) => setWhy((event.target as HTMLInputElement).value)} /></label>
+      <button class="btn" disabled=${busy || why.trim() === ''} onClick=${() => void choose('decline')}>No</button>
+    </div>
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
   </article>`
 }

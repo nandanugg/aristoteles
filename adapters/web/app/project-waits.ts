@@ -3,6 +3,7 @@ import { ownerWaits, type OwnerWait } from '../../../core/derived/project/owner-
 import { roleOf } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { questionAddressText } from '../../words/project.ts'
+import { ActCard } from './project-act.ts'
 
 const kindWord = (wait: OwnerWait) => wait.kind === 'system' ? 'system problem'
   : wait.kind === 'guidance' ? 'guidance problem'
@@ -29,15 +30,30 @@ const subjectWords = (project: ScreenProps['project'], wait: OwnerWait): readonl
 
 // One list of everything that needs the owner, derived from the engine's due steps and phases.
 // Nothing here is stored: a change in the journal changes the list.
-export function WaitsView({ project }: ScreenProps) {
+export function WaitsView({ project, submit }: ScreenProps) {
   const waits = ownerWaits(project, project.owner)
-  return html`<section class="review-stage" aria-label="Waits for you">
+  return html`<section class="review-stage waits-screen" aria-label="Waits for you">
+    <style>
+      .waits-screen .waits-list { display: grid; gap: 12px; list-style: none; margin: 0; padding: 0; }
+      .waits-screen .waits-list > li { display: block; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+      .waits-screen .relay-card { display: grid; gap: 10px; margin: 10px 0 0; padding: 0; border: 0; background: transparent; }
+      .waits-screen .relay-card h3, .waits-screen .relay-card p { margin: 0; }
+      .waits-screen .relay-card p { color: var(--muted); }
+      .waits-screen .relay-choices { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
+      .waits-screen .relay-card label { display: grid; gap: 5px; width: min(360px, 100%); color: var(--muted); font-size: 13px; }
+      .waits-screen .relay-card input { width: 100%; }
+      .waits-screen .relay-card .btn { width: auto; min-width: 96px; }
+    </style>
     ${waits.length ? html`<ol class="waits-list">${waits.map((wait, index) => html`<li class="owed" key=${index}>
-      <div class="owed-words">
+      ${wait.subject._tag === 'Act' && wait.subject.act.phase._tag === 'Asked'
+        ? html`<span class=${`chip kind-${wait.kind}`}>${kindWord(wait)}</span>
+          <${ActCard} act=${wait.subject.act} project=${project} read=${project.read} submit=${submit} />`
+        : null}
+      ${wait.subject._tag === 'Act' ? null : html`<div class="owed-words">
         <span class=${`chip kind-${wait.kind}`}>${kindWord(wait)}</span>
         ${subjectWords(project, wait).map((words, at) => html`<p key=${at} class=${at === 0 ? 'decision' : ''}>${words}</p>`)}
         <span class="muted">for · ${wait.for}</span>
-      </div>
+      </div>`}
     </li>`)}</ol>` : html`<p class="muted">Nothing waits for you.</p>`}
   </section>`
 }
