@@ -29,24 +29,24 @@ accepted versions carry the same checked staffing map shapes by value.
 | Tag | `Accepted`, `Activating`, `Active`, `Answered`, `Anyone`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
 | Tag | `Attempted`, `Audience`, `Available`, `Breaks`, `Brief`, `BrokenPromise`, `CollectedResults`, `Command`, `CommandOutput`, `Company`, `Contract`, `ContractWrong`, `Deleted` |
 | Tag | `Direction`, `Done`, `Drafting`, `Dropped`, `Ended`, `Engine`, `Estimated`, `Everywhere`, `Field`, `File` |
-| Tag | `Fix`, `Guidance`, `Holds`, `Host`, `Human`, `InvalidEvidence`, `InvalidInput`, `Language`, `Limited`, `Live` |
+| Tag | `Fix`, `Finished`, `Guidance`, `Holds`, `Host`, `Human`, `Independent`, `InvalidEvidence`, `InvalidInput`, `Language`, `Limited`, `Live` |
 | Tag | `Leaf`, `Local`, `MadeUp`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Misses`, `MovingTarget`, `NoCapacity` |
 | Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotStarted`, `Onboarding`, `OneChoice`, `Open`, `Output`, `Owner` |
 | Tag | `Parallel`, `Parent`, `Part`, `Partition`, `Passage`, `Paused`, `Pipeline`, `Present`, `Project`, `ProjectEnded`, `Prompt` |
-| Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `RejectedByHuman`, `Removed` |
+| Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `RejectedByHuman`, `Removed`, `Result` |
 | Tag | `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `RollingBack` |
 | Tag | `Rule`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `ShortAnswer`, `Split`, `Staff`, `Staffing` |
 | Tag | `StaffingAccepted`, `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Subagent`, `System`, `Task`, `TooBig` |
 | Tag | `Tries`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
 | Tag | `Work`, `Working`, `WrongActor`, `WrongMove`, `WrongTask` |
 | Tag | `Interference`, `Requested`, `Stopped` |
-| Field | `_tag`, `accepted`, `acceptedIn`, `account`, `actor`, `address`, `answer`, `approvedIn`, `assessment`, `assignment` |
+| Field | `_tag`, `accepted`, `acceptedIn`, `account`, `actor`, `address`, `after`, `answer`, `approvedIn`, `assessment`, `assignment` |
 | Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `by`, `cells`, `changed` |
-| Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `contract`, `dependency`, `dependsOn`, `direction`, `duties` |
+| Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `contract`, `direction`, `duties` |
 | Field | `endedIn`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `facts`, `feedback`, `file`, `files` |
 | Field | `findings`, `first`, `fix`, `folder`, `from`, `goal`, `hash`, `holds`, `image`, `input` |
 | Field | `introduction`, `key`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `limit`, `line`, `lines`, `max` |
-| Field | `missed`, `model`, `move`, `name`, `number`, `observed`, `openedIn`, `options`, `origin` |
+| Field | `missed`, `model`, `move`, `name`, `needs`, `number`, `observed`, `openedIn`, `options`, `order`, `origin` |
 | Field | `outcomes`, `owner`, `pane`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `promises` |
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `read` |
 | Field | `reason`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `reviewFit`, `reviewer`, `reviewerResponsibility` |

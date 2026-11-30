@@ -22,7 +22,7 @@ const why = Rationale.make('The review evidence identifies the cause.')
 const quote = (file: string) => ({ _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7' }) as const
 const part = (key: typeof TaskKey.Type) => ({
   task: key, name: key, goal: 'Complete the part.', role: host.key,
-  dependency: { _tag: 'Serial', dependsOn: [] } as const, why: 'This part fits one attempt.',
+  order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
 })
 const plan = (key: typeof TaskKey.Type) => ({
   why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.', parts: [part(key)],

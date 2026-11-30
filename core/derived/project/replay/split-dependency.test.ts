@@ -8,10 +8,8 @@ import { projectEvents, projectSnapshot } from '../../../../adapters/web/project
 import { create, host, open, ownerInput, pipeline, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { direction } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { activateTasks, draftFor, resultInput, reviewAs, send, taskKey } from '../../../../src/store/task.probe.ts'
-import { Authority, submit } from '../../../actions/project.ts'
-import { startChild } from '../../../actions/staff-session.ts'
-import { recordTaskCommands } from '../../../actions/task.ts'
+import { activateTasks, draftFor, send, taskKey } from '../../../../src/store/task.probe.ts'
+import { Authority } from '../../../actions/project.ts'
 import { Direction, ReadPosition, TaskKey, parentOf, taskMembership, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold, readPosition } from '../../../state/project.ts'
@@ -34,7 +32,9 @@ const projectFor = (journal: Journal, stageCount = 3) => Effect.gen(function* ()
 })
 const part = (key: string, dependsOn: readonly typeof TaskKey.Type[] = []) => ({
   task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.',
-  role: host.key, dependency: { _tag: 'Serial', dependsOn }, why: 'This work fits the assigned staff model.',
+  role: host.key, order: dependsOn.length
+    ? { _tag: 'Serial' as const, after: dependsOn, needs: 'Result' as const }
+    : { _tag: 'Independent' as const }, why: 'This work fits the assigned staff model.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
   why: 'Separate the work by purpose.', reviewFit: 'The handoff can be reviewed in one pass.', parts,
@@ -47,85 +47,51 @@ const firstSplit = (journal: Journal, project: Project, partition: ReturnType<ty
 }
 const beginPart = (journal: Journal, project: Project, key: typeof TaskKey.Type, read = project.read) =>
   staffInput(journal, { line: 'Task', key, move: 'next', read, input: {} })
-const finishPart = (journal: Journal, working: Project, key: typeof TaskKey.Type) => Effect.gen(function* () {
-  const reported = yield* staffInput(journal, { ...resultInput(working.read), key })
-  const ready = yield* submitNothingToReview(journal, reported.state, key)
-  const line = { line: 'Task', key } as const
-  const assigned = yield* startChild(journal, ready, key, session, 'Review')
-  return (yield* submit(journal, { ...line, read: assigned.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } } })
-    .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))).state
-})
-const submitNothingToReview = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
-  Effect.map(recordTaskCommands(journal, key, project.read, []), ({ state }) => state)
 
-for (const kind of ['success', 'fault', 'mutant'] as const) test('ordered partition and serial admission — ' + kind, () =>
+for (const kind of ['success', 'fault', 'mutant'] as const) test('a meaning-based partition names distinct parts at the current read — ' + kind, () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const trace = readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
     let project = yield* projectFor(journal)
-    const initialRead = project.read
     const snapshot = yield* projectSnapshot(journal)
     const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => snapshot.json()), () => {}))
     let revision = 0
     let blocked = false
     for (const step of trace.states.slice(1)) {
+      if (step.action !== 'split') continue
       const prior = project
-      switch (step.action) {
-        case '': break
-        case 'open':
-        case 'split': {
-          const parts = [part('revision-' + revision + '-0'), part('revision-' + revision + '-1')]
-          const pickedRead = integer(picked(step.picks.read))
-          const read = pickedRead === revision ? project.read
-            : pickedRead === 0 ? initialRead : ReadPosition.make(project.read + 1)
-          const partition = plan(...parts)
-          const result = yield* Effect.result(step.action === 'open' ? firstSplit(journal, project, partition, read)
-            : ownerInput(journal, { ...rootLine, read, move: 'split', input: partition }))
-          const wanted = integer(step.state.basis)
-          if (Result.isFailure(result)) {
-            expect(result.failure.code).toBe(pickedRead === revision ? 'InvalidInput' : 'Stale')
-            expect(yield* journal.eventsAfter(prior.read)).toEqual([])
-          } else {
-            expect(result.success.following.map(({ input }) => input)).toEqual([{ _tag: 'Part' }, { _tag: 'Part' }])
-            project = result.success.state
-            if (kind === 'mutant' && step.state.refusedMeaning === true) {
-              // The mutant demands a stage spine. The engine accepts the meaning-based
-              // partition, so the replay records the disagreement and stops.
-              blocked = true
-            } else {
-              expect(wanted).toBe(revision + 1)
-              expect(result.success.event.move).toBe(revision === 0 ? 'open' : 'split')
-              revision = wanted
-            }
-          }
-          break
-        }
-        case 'startFirst':
-        case 'startSecond':
-        case 'finishFirst': {
-          const parent = project.tasks.get(taskKey)!
-          const [first, second] = taskChildren(project, parent)
-          if (!first || !second) throw new Error('The split must have two parts')
-          if (step.action === 'startFirst') {
-            const refused = yield* Effect.result(beginPart(journal, project, second.key))
-            expect(Result.getOrThrow(Result.flip(refused)).code).toBe('WrongMove')
-            project = (yield* beginPart(journal, project, first.key)).state
-          } else if (step.action === 'finishFirst') {
-            project = yield* finishPart(journal, project, first.key)
-          } else project = (yield* beginPart(journal, project, second.key)).state
-          break
-        }
-        default: throw new Error('Unexpected split witness action: ' + step.action)
+      const pickedBasis = integer(picked(step.picks.basis))
+      const chosen = picked(step.picks.chosen)
+      if (!Array.isArray(chosen)) throw new Error('The witness must pick a partition')
+      const keys = chosen.map((key) => String(key).toLowerCase())
+      const duplicate = new Set(keys).size !== keys.length
+      const stale = pickedBasis !== revision
+      const read = stale ? ReadPosition.make(project.read + 1) : project.read
+      const partition = plan(...keys.map((key) => part('revision-' + revision + '-' + key)))
+      const result = yield* Effect.result(revision === 0
+        ? firstSplit(journal, project, partition, read)
+        : ownerInput(journal, { ...rootLine, read, move: 'split', input: partition }))
+      if (Result.isFailure(result)) {
+        expect(result.failure.code).toBe(stale ? 'Stale' : 'InvalidInput')
+        expect(yield* journal.eventsAfter(prior.read)).toEqual([])
+        // The mutant accepts a duplicated part; the engine refuses it, so the
+        // replay records the disagreement and stops.
+        if (kind === 'mutant' && !stale && duplicate) blocked = true
+      } else {
+        expect({ stale, duplicate }).toEqual({ stale: false, duplicate: false })
+        expect(result.success.following.map(({ input }) => input)).toEqual([{ _tag: 'Part' }, { _tag: 'Part' }])
+        project = result.success.state
+        revision += 1
       }
       const events = yield* projectEvents(journal, readPosition(page.current()))
       expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => events.json())))).toEqual(project)
       expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin)))).toEqual(project)
       if (blocked) break
-      expect(revision).toBe(integer(step.state.basis))
+      expect(revision).toBe(integer(step.state.read))
       const parent = project.tasks.get(taskKey)
       if (!parent) continue
       const parts = taskChildren(project, parent)
-      expect<unknown>(parts.map(({ phase }) => phase._tag)).toEqual([step.state.first, step.state.second])
+      expect(parts.map(({ phase }) => phase._tag)).toEqual(keys.map(() => 'Sent'))
       expect(parts.every((task) => task.direction.acceptedIn === parent.direction.acceptedIn)).toBe(true)
       expect(parts.every((task) => !('stages' in task) && !('attachments' in task))).toBe(true)
     }

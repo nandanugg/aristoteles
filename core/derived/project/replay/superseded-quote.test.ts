@@ -30,7 +30,9 @@ const part = (
   task: typeof TaskKey.Type, dependsOn: readonly typeof TaskKey.Type[] = [], role = host.key,
 ) => ({
   task, name: task, goal: 'Complete the part.',
-  role, dependency: { _tag: 'Serial' as const, dependsOn }, why: 'This part fits one attempt.',
+  role, order: dependsOn.length
+    ? { _tag: 'Serial' as const, after: dependsOn, needs: 'Result' as const }
+    : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
 const split = (...parts: ReturnType<typeof part>[]) => ({
   why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.', parts,

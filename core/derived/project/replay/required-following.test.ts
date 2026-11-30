@@ -23,7 +23,7 @@ const partition = (journal: Journal) => Effect.gen(function* () {
   const { key, ...draft } = draftFor(before)
   const parts = ['left', 'right'].map((name) => ({
     task: 'task:' + name, name, goal: 'Do this part.', role: host.key,
-    dependency: { _tag: 'Serial', dependsOn: [] }, why: 'Fits one attempt.',
+    order: { _tag: 'Independent' }, why: 'Fits one attempt.',
   }))
   const committed = yield* ownerInput(journal, { line: 'Task', key, read: before.read, move: 'open', input: {
     ...draft, _tag: 'Partition', partition: { why: 'Split by purpose.', reviewFit: 'Fits one review.', parts },
@@ -61,7 +61,7 @@ const staged = (...names: readonly string[]) => Schema.decodeUnknownSync(Directi
 })
 const part = (name: string) => ({
   task: TaskKey.make('task:' + name), name, goal: 'Complete the part.', role: host.key,
-  dependency: { _tag: 'Serial', dependsOn: [] } as const, why: 'This part fits one attempt.',
+  order: { _tag: 'Independent' }, why: 'This part fits one attempt.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
   why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.', parts,

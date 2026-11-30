@@ -45,7 +45,7 @@ const validateValue = (
 const contractVersion = (project: Project, subject: Of<typeof ProposalSubject>): Version<ProposalValue> | undefined =>
   subject._tag === 'Contract' ? acceptedContract(project, subject.parent) : undefined
 
-// Pin the partition and dependency edges in the contract draft, or refuse a draft
+// Pin the partition and its part order in the contract draft, or refuse a draft
 // whose intended basis no longer matches the parent’s current partition.
 const pinContract = (
   project: Project, subject: Of<typeof ProposalSubject>, value: ProposalValue,

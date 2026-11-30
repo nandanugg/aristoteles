@@ -111,7 +111,7 @@ const startReplacement = (journal: Journal, project: Project) =>
 
 const chainPart = (key: Of<typeof TaskKey>) => ({
   task: key, name: key, goal: 'Complete the part.', role: session.staff.roles[0]!,
-  dependency: { _tag: 'Serial' as const, dependsOn: [] }, why: 'This part fits one attempt.',
+  order: { _tag: 'Independent' }, why: 'This part fits one attempt.',
 })
 const chainPlan = (key: Of<typeof TaskKey>) => ({
   why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.', parts: [chainPart(key)],

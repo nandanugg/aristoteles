@@ -146,8 +146,8 @@ export function TaskPanel({ task, project, commandBlock, submit }: TaskPanelProp
     ${task.work._tag === 'Parent' ? html`<section aria-label="Current partition">
       <p>${task.work.partition.why}</p><p>${task.work.partition.reviewFit}</p>
       <ol>${task.work.partition.parts.map((part) => html`<li key=${part.task}>
-        <a href=${'#' + part.task}>${part.name}</a> · ${roleOf(project, part.role)?.name ?? part.role} · ${part.dependency._tag}
-        ${part.dependency.dependsOn.length ? html`<span> · needs results from ${part.dependency.dependsOn.join(', ')}</span>` : null}
+        <a href=${'#' + part.task}>${part.name}</a> · ${roleOf(project, part.role)?.name ?? part.role} · ${part.order._tag}
+        ${part.order._tag === 'Serial' ? html`<span> · after ${part.order.after.join(', ')} (${part.order.needs})</span>` : null}
       </li>`)}</ol>
     </section>` : null}
     ${phase._tag === 'Working' ? html`<p>Attempt ${phase.attempt.number}</p>` : null}

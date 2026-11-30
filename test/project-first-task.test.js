@@ -372,16 +372,17 @@ exec sleep 90
     expect(Bun.spawnSync([realTmux, '-L', bootstrapSocket(dir), 'has-session', '-t', '=boot-' + childKey]).exitCode).not.toBe(0)
     expect((await call(['wait'], { token: fixReviewer.token })).code).toBe(1)
 
-    const treePart = (key, title) => ({
+    const treePart = (key, title, order = { _tag: 'Independent' }) => ({
       task: key, name: title, goal: 'Complete the assigned part.',
-      role: pipeline.key, dependency: { _tag: 'Serial', dependsOn: [] }, why: 'This part fits one attempt.',
+      role: pipeline.key, order, why: 'This part fits one attempt.',
     })
     put('split.yaml', { key: 'task:tree',
       name: 'Stage partition', goal: 'Work through the direction in order.', role: pipeline.key,
       reviewer: pipeline.key, direction: accepted, facts: [],
     partition: {
       why: 'Separate preparation from the remaining work.', reviewFit: 'Review the handoff in one pass.',
-      parts: [treePart('task:prepare', 'Prepare'), treePart('task:write-check', 'Write and check')],
+      parts: [treePart('task:prepare', 'Prepare'),
+        treePart('task:write-check', 'Write and check', { _tag: 'Serial', after: ['task:prepare'], needs: 'Finished' })],
     } })
     const beforeOpen = await basis()
     await apply(['send', beforeOpen, '--file=split.yaml'], undefined, 'split before sending')

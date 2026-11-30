@@ -30,16 +30,19 @@ type Part = {
   readonly name: string
   readonly goal: string
   readonly role: Of<typeof RoleKey>
-  readonly dependency: { readonly _tag: 'Parallel' | 'Serial'; readonly dependsOn: readonly Of<typeof TaskKey>[] }
+  readonly order: { readonly _tag: 'Parallel' } | {
+    readonly _tag: 'Serial'; readonly after: readonly Of<typeof TaskKey>[]; readonly needs: 'Result'
+  } | { readonly _tag: 'Independent' }
   readonly why: string
 }
-const part = (key: string, dependsOn: readonly Of<typeof TaskKey>[] = []): Part => ({
+const base = (key: string) => ({
   task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.', role: host.key,
-  dependency: { _tag: 'Parallel', dependsOn },
   why: 'This part runs beside its sibling under the parent’s contract.',
 })
-const serial = (key: string, dependsOn: readonly Of<typeof TaskKey>[] = []): Part => ({
-  ...part(key, dependsOn), dependency: { _tag: 'Serial', dependsOn },
+const part = (key: string): Part => ({ ...base(key), order: { _tag: 'Parallel' } })
+const independent = (key: string): Part => ({ ...base(key), order: { _tag: 'Independent' } })
+const serial = (key: string, after: readonly Of<typeof TaskKey>[]): Part => ({
+  ...base(key), order: { _tag: 'Serial', after, needs: 'Result' },
   why: 'This part waits for the named result.',
 })
 const plan = (...parts: readonly Part[]) => ({
@@ -97,10 +100,10 @@ const slotKey = (project: Project, slot: Slot) => {
   if (!entry) throw new Error('Missing partition slot ' + slot)
   return entry.task
 }
-const revision = () => plan(part('revision-first'), part('revision-second', [TaskKey.make('task:revision-first')]))
+const revision = () => plan(part('revision-first'), part('revision-second'))
 const firstPartition = (prefix: string) => plan(
   part(prefix + '-first'),
-  part(prefix + '-second', [TaskKey.make('task:' + prefix + '-first')]),
+  part(prefix + '-second'),
 )
 
 const replayWitness = (kind: 'success' | 'fault' | 'mutant') => withJournal((path) =>
@@ -226,7 +229,7 @@ test('a missing, wrong-parent or stale promise set does not admit a dependent pa
     expect(admissionOf(project, dependent)).toBe('Allowed')
     project = (yield* ownerInput(journal, {
       line: 'Task', key: parentKey, read: project.read, move: 'redistribute',
-      input: plan(part('revision-left'), part('revision-right', [TaskKey.make('task:revision-left')])),
+      input: plan(part('revision-left'), part('revision-right')),
     })).state
     const revised = TaskKey.make('task:revision-right')
     expect(admissionOf(project, revised)).toBe('Contract')
@@ -236,12 +239,12 @@ test('a missing, wrong-parent or stale promise set does not admit a dependent pa
     expect(Number(acceptedContract(project, parentKey)?.number)).toBe(2)
   })))))
 
-test('independent parallel parts start together without a contract', () => withJournal((path) =>
+test('independent parts start together without a contract', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* projectFor(journal)
     project = yield* openParent(journal, project, parentKey,
-      plan(part('free-left'), part('free-right')))
+      plan(independent('free-left'), independent('free-right')))
     expect(admissionOf(project, TaskKey.make('task:free-left'))).toBe('Allowed')
     expect(admissionOf(project, TaskKey.make('task:free-right'))).toBe('Allowed')
     expect(acceptedContract(project, parentKey)).toBeUndefined()
@@ -256,8 +259,9 @@ test('a serial part waits for its predecessor', () => withJournal((path) =>
     const journal = yield* open(path)
     let project = yield* projectFor(journal)
     const serialParent = TaskKey.make('task:serial')
+    const left = TaskKey.make('task:waiting-left')
     project = yield* openParent(journal, project, serialParent,
-      plan(serial('waiting-left'), serial('waiting-right')))
+      plan(independent('waiting-left'), serial('waiting-right', [left])))
     const waiting = TaskKey.make('task:waiting-right')
     expect(admissionOf(project, waiting)).toBe('Predecessor')
     const refused = yield* Effect.result(beginPart(journal, project, waiting))
@@ -388,12 +392,12 @@ test('a contract draft pins its partition and dependency basis for review', () =
     if (parent?.work._tag !== 'Parent' || pinned?.value._tag !== 'Contract' || pinned.value.basis._tag !== 'Present')
       throw new Error('The contract draft must pin its basis')
     expect(Number(pinned.value.basis.partition)).toBe(Number(parent.work.acceptedIn))
-    expect(pinned.value.basis.parts.map(({ task, dependsOn }) => [task, dependsOn])).toEqual([
-      [TaskKey.make('task:basis-first'), []],
-      [TaskKey.make('task:basis-second'), [TaskKey.make('task:basis-first')]],
+    expect(pinned.value.basis.parts.map(({ task, order }) => [task, order])).toEqual([
+      [TaskKey.make('task:basis-first'), 'Parallel'],
+      [TaskKey.make('task:basis-second'), 'Parallel'],
     ])
-    // The reviewer reads the same draft text, including the dependency basis.
-    expect(proposalText(pinned.value)).toContain('"dependsOn"')
+    // The reviewer reads the same draft text, including the part order basis.
+    expect(proposalText(pinned.value)).toContain('"order"')
     expect(proposalText(pinned.value)).toContain('task:basis-first')
   })))))
 

@@ -1,17 +1,23 @@
 import { Schema } from 'effect'
-import { applicableContract, coversDependency } from './contract.ts'
+import { applicableContract } from './contract.ts'
 import type { Project } from './records.ts'
 import { staffOf } from './staff.ts'
 import type { Task } from './task.ts'
 import { Goal, Name, Rationale, ReadPosition, RoleKey, StaffKey, TaskKey, type Of } from './values.ts'
 
-export const StageDependency = Schema.Union([
-  Schema.TaggedStruct('Serial', { dependsOn: Schema.Array(TaskKey) }),
-  Schema.TaggedStruct('Parallel', { dependsOn: Schema.Array(TaskKey) }),
+// A part's order in its parent's partition. A Serial part names the parts it
+// follows and whether it needs their finished state or their result; a Parallel
+// part relies on the parent's accepted contract for the promises between parts.
+export const PartOrder = Schema.Union([
+  Schema.TaggedStruct('Independent', {}),
+  Schema.TaggedStruct('Serial', {
+    after: Schema.NonEmptyArray(TaskKey), needs: Schema.Literals(['Finished', 'Result']),
+  }),
+  Schema.TaggedStruct('Parallel', {}),
 ])
 export const Part = Schema.Struct({
   task: TaskKey, name: Name, goal: Goal, role: RoleKey,
-  dependency: StageDependency, why: Rationale,
+  order: PartOrder, why: Rationale,
 })
 export const Partition = Schema.Struct({
   why: Rationale, reviewFit: Rationale, parts: Schema.NonEmptyArray(Part),
@@ -91,24 +97,17 @@ export const taskAdmission = (
   const ordered = parent.work.partition.parts
   const index = ordered.findIndex((part) => part.task === task.key)
   if (index < 0) return 'Replaced'
-  const dependency = ordered[index]!.dependency
-  if (dependency._tag === 'Serial') {
-    for (const part of ordered.slice(0, index)) {
-      const prior = project.tasks.get(part.task)
-      const needsResult = dependency.dependsOn.includes(part.task)
-      if (!prior || prior.changedIn > read ||
-          (prior.phase._tag !== 'Done' && (prior.phase._tag !== 'Dropped' || needsResult))) return 'Predecessor'
+  const order = ordered[index]!.order
+  if (order._tag === 'Serial') {
+    for (const key of order.after) {
+      const prior = project.tasks.get(key)
+      if (!prior || prior.changedIn > read) return 'Predecessor'
+      if (prior.phase._tag === 'Done') continue
+      if (order.needs === 'Finished' && prior.phase._tag === 'Dropped') continue
+      return 'Predecessor'
     }
     return 'Allowed'
   }
-  // A dependent parallel part also needs the accepted promises that cover its exact edge.
-  for (const key of dependency.dependsOn) {
-    const prior = project.tasks.get(key)
-    if (!prior || prior.phase._tag === 'Dropped') return 'Predecessor'
-  }
-  if (dependency.dependsOn.length > 0) {
-    const contract = applicableContract(project, parent, read)
-    if (!contract || coversDependency(contract, task.key, dependency.dependsOn) !== 'Covered') return 'Contract'
-  }
+  if (order._tag === 'Parallel') return applicableContract(project, parent, read) ? 'Allowed' : 'Contract'
   return 'Allowed'
 }

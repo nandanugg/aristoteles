@@ -4,10 +4,10 @@ import type { ProposalValue } from './proposal.ts'
 import type { Task } from './task.ts'
 import { ContractText, EventNumber, ReadPosition, TaskKey, VersionNumber, type Of } from './values.ts'
 
-// The partition and dependency edges a contract was written against. Pinning them
+// The partition and part order a contract was written against. Pinning them
 // in the draft makes a replaced partition a stale basis instead of a silent edit.
 export const ContractPart = Schema.Struct({
-  task: TaskKey, dependency: Schema.Literals(['Serial', 'Parallel']), dependsOn: Schema.Array(TaskKey),
+  task: TaskKey, order: Schema.Literals(['Independent', 'Serial', 'Parallel']),
 })
 export const ContractBasis = Schema.Union([
   Schema.TaggedStruct('None', {}),
@@ -47,13 +47,11 @@ export const acceptedContract = (project: Project, parent: Of<typeof TaskKey>): 
   return found
 }
 
-// The exact partition and dependency edges the writer saw.
+// The exact partition and part order the writer saw.
 export const partitionBasis = (parent: Task): ContractBasis => parent.work._tag === 'Parent'
   ? {
     _tag: 'Present', partition: parent.work.acceptedIn,
-    parts: parent.work.partition.parts.map(({ task, dependency }) => ({
-      task, dependency: dependency._tag, dependsOn: dependency.dependsOn,
-    })),
+    parts: parent.work.partition.parts.map(({ task, order }) => ({ task, order: order._tag })),
   }
   : { _tag: 'None' }
 
@@ -70,9 +68,9 @@ export const pinnedValue = (parent: Task, value: ContractValue): ContractValue |
   return sameBasis(value.basis, current) ? value : undefined
 }
 
-// A dependent parallel part starts only under the latest accepted contract for
-// its parent whose pinned basis is still the current partition and no
-// replacement is being reviewed.
+// A Parallel part starts under the latest accepted contract for its parent whose
+// pinned basis is still the current partition and no replacement is being
+// reviewed. Which promises bind which part is read from that contract.
 export const applicableContract = (
   project: Project, parent: Task, read: Of<typeof ReadPosition>,
 ): AcceptedContract | undefined => {
@@ -86,16 +84,6 @@ export const applicableContract = (
     subject._tag === 'Contract' && subject.parent === parent.key && changedIn > contract.acceptedIn &&
     (phase._tag === 'Drafting' || phase._tag === 'Reviewing' || phase._tag === 'WaitingForOwner'))
   return pending ? undefined : contract
-}
-
-// The contract must name this part's exact dependency edge before it admits it.
-export const coversDependency = (
-  contract: AcceptedContract, task: Of<typeof TaskKey>, dependsOn: readonly Of<typeof TaskKey>[],
-): 'Covered' | 'Missing' => {
-  const part = contract.value.basis._tag === 'Present'
-    ? contract.value.basis.parts.find(({ task: key }) => key === task) : undefined
-  return part && part.dependsOn.length === dependsOn.length &&
-    part.dependsOn.every((key, index) => key === dependsOn[index]) ? 'Covered' : 'Missing'
 }
 
 export const brokenPromise = (contract: AcceptedContract | undefined, text: string) =>

@@ -139,7 +139,7 @@ test('an unready parent does not hold a slot and takes priority once ready', () 
     const rc = TaskKey.make('task:rc')
     const part = (task: Of<typeof TaskKey>) => ({
       task, name: task, goal: 'Complete the part.',
-      role: host.key, dependency: { _tag: 'Serial', dependsOn: [] }, why: 'This part fits one attempt.',
+      role: host.key, order: { _tag: 'Independent' }, why: 'This part fits one attempt.',
     })
     const { key: ignored, ...draft } = draftFor(base, sa, host, maker)
     let state = (yield* ownerInput(journal, { read: base.read, ...line(sa), move: 'open', input: {
@@ -192,7 +192,7 @@ const parentFixture = (journal: Journal, base: Project) =>
   Effect.gen(function* () {
     const part = (task: Of<typeof TaskKey>) => ({
       task, name: task, goal: 'Complete the part.',
-      role: host.key, dependency: { _tag: 'Serial', dependsOn: [] } as const, why: 'This part fits one attempt.',
+      role: host.key, order: { _tag: 'Independent' }, why: 'This part fits one attempt.',
     })
     const { key: ignored, ...draft } = draftFor(base, ids[5], host, maker)
     return (yield* ownerInput(journal, { read: base.read, ...line(ids[5]), move: 'open', input: {
@@ -308,7 +308,7 @@ test('a nested host group keeps its place after its intermediate parent becomes 
     const other = TaskKey.make('task:priority-other')
     const part = (task: Of<typeof TaskKey>) => ({
       task, name: task, goal: 'Complete the part.',
-      role: host.key, dependency: { _tag: 'Serial' as const, dependsOn: [] }, why: 'This part fits one attempt.',
+      role: host.key, order: { _tag: 'Independent' }, why: 'This part fits one attempt.',
     })
     const { key: ignored, ...draft } = draftFor(project, rootKey, host, maker)
     const opened = (yield* ownerInput(journal, { read: project.read, ...line(rootKey), move: 'open', input: {
@@ -385,7 +385,7 @@ test('a released review returns at its original queue entry', () =>
 
 const fifoPart = (task: Of<typeof TaskKey>) => ({
   task, name: task, goal: 'Complete the part.',
-  role: host.key, dependency: { _tag: 'Serial' as const, dependsOn: [] }, why: 'This part fits one attempt.',
+  role: host.key, order: { _tag: 'Independent' }, why: 'This part fits one attempt.',
 })
 const contractLine = (key: string) => ({ line: 'Proposal', key: ProposalKey.make(key) } as const)
 const contractValue = (text: string) => ({

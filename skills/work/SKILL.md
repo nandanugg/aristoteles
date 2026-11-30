@@ -76,13 +76,13 @@ as the file’s top-level record.
 
 A partition has `why`, `reviewFit`, and one or more `parts`. Split the work by
 meaning and deliverable, and say what fits in one cross-part review. Each part
-provides `task`, `name`, `goal`, `role`, `dependency: { _tag: Serial, dependsOn: [] }`,
-and `why` it fits. The parent’s direction stages guide the cut; no part stores a
-stage range. Use fresh task keys for changed parts. For a Serial part, list the
-earlier parts whose results it needs in `dependsOn`. A Dropped part satisfies
-ordering and supplies no result. Use `dependsOn: []` when the later part needs
-only ordering. If a shared checkout interferes with the work, raise Interference
-so the sender can decide how to handle the shared checkout.
+provides `task`, `name`, `goal`, `role`, `order`, and `why` it fits. No part
+stores a stage range. `order` is `{ _tag: Independent }`, `{ _tag: Serial,
+after: [earlier part keys], needs: Finished | Result }`, or `{ _tag: Parallel }`.
+A Serial `Finished` part starts when every named part is Done or Dropped; a
+Serial `Result` part starts only when every named part is Done, so a Dropped
+one blocks. A `Parallel` part starts only under the parent’s accepted contract;
+if a shared checkout interferes, raise Interference to the sender.
 
 An assignee can report `{ reason: TooBig, why }` on a Sent task before
 beginning. While Working, report TooBig, WrongTask, or Interference with the attempt and
