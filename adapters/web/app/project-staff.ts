@@ -1,26 +1,13 @@
 import { html } from 'htm/preact'
 import {
-  capacityWords, estimateWords, hostReviewQueue, hostTaskGroups, reviewCohort, rowRoleWords,
-  staffingRows, subscriptionsOf, taskRoleName, type StaffingRow,
+  capacityWords, estimateWords, hostReviewQueue, hostTaskGroups, paneAddress, reviewCohort,
+  rowRoleWords, sessionStatusClass, staffingRows, subscriptionsOf, taskRoleName, type StaffingRow,
 } from './model.ts'
 import {
   staffOf, taskRole, type Project, type Role, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
-import { StaffWaitChip, WaitReasonChip } from './project-reasons.ts'
-
-// One map from a session's domain tag to the old status colours, and one "the session holds a
-// pane" predicate, shared by the staff screen, the role directory and the terminal view.
-export const sessionStatusClass = (session: StaffSession): string =>
-  session._tag === 'Live' ? 'run'
-    : session._tag === 'Paused' ? 'waits'
-      : session._tag === 'Starting' ? 'starting' : 'closed'
-
-export const hasPane = (session: StaffSession): session is Extract<StaffSession, { _tag: 'Live' | 'Paused' }> =>
-  session._tag === 'Live' || session._tag === 'Paused'
-
-export const paneAddress = (session: StaffSession): string | undefined =>
-  hasPane(session) ? session.pane.address : undefined
+import { WaitReasonChip } from './project-reasons.ts'
 
 function SessionStatus({ session }: { readonly session: StaffSession }) {
   const pane = paneAddress(session)
@@ -58,7 +45,9 @@ function RoleTasks({ project, role }: { readonly project: Project; readonly role
 }
 
 // One role, once: its staff and that staff's model, launch and assigned roles, the subscription's
-// estimate (or No estimate), its capacity, its current session and pane, and its tasks.
+// estimate (or No estimate), its capacity, its current session and pane, and its tasks. The
+// Session and Capacity rows already carry every staff wait condition (no live session, paused,
+// or full slots), so no separate reason chip repeats them.
 function StaffRoleCard({ project, row, openTerminal }: {
   readonly project: Project
   readonly row: StaffingRow
@@ -91,7 +80,6 @@ function StaffRoleCard({ project, row, openTerminal }: {
             : html`<${SessionStatus} session=${session} />`}</span></div>
         ${pane === undefined ? null : html`<div class="kv"><span class="k">Pane</span>
           <span class="v" title=${pane}>${pane}</span></div>`}
-        <${StaffWaitChip} project=${project} staff=${row.staff} />
       `}
       <div class="staff-label">Tasks</div>
       <${RoleTasks} project=${project} role=${role} />

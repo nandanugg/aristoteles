@@ -1,6 +1,6 @@
 import { html } from 'htm/preact'
 import { Modal } from './modal.ts'
-import { hasPane } from './project-staff.ts'
+import { hasPane } from './model.ts'
 import type { ScreenProps } from './project-shell.ts'
 
 // The terminal of a staff session is transport, never journaled: W4 replaces this shell with

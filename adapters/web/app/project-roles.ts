@@ -3,8 +3,7 @@ import { useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 import { ProposalKey, ProposalValue, rolesOf, Rationale, refuse, type Project, type Refusal as ProjectRefusal, type Role, type Submission } from '../../../core/schema/project.ts'
 import type { ProposalReply } from './project-api.ts'
-import { staffingRows } from './model.ts'
-import { sessionStatusClass } from './project-staff.ts'
+import { sessionStatusClass, staffingRows } from './model.ts'
 
 const ROLE_CSS = `.role-directory { display: grid; gap: 1rem; }
 .role-directory-heading { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
