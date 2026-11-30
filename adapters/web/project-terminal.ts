@@ -1,5 +1,5 @@
 import { Effect, Result } from 'effect'
-import type { Project, Refusal } from '../../core/schema/project.ts'
+import { PaneAddress, StaffSessionKey, type Of, type Project, type Refusal } from '../../core/schema/project.ts'
 
 // The live terminal of a staff session: the page polls the pane's screen and types into it.
 // This is transport only: no byte here is journaled. W4 implements the tmux transport.
@@ -12,7 +12,8 @@ export const terminalRequest = (
 
 export const terminalAvailable = (_project: Project): boolean => false
 
-export const terminalPanes = (_project: Project): readonly string[] => []
+export const terminalPanes = (_project: Project): readonly Of<typeof PaneAddress>[] => []
 
-export const terminalSessionOf = (_project: Project, _key: string): Result.Result<string, Refusal> =>
+export const terminalSessionOf = (_project: Project, _key: Of<typeof StaffSessionKey>):
+Result.Result<Of<typeof StaffSessionKey>, Refusal> =>
   Result.fail({ _tag: 'Refusal', code: 'WrongMove', why: 'The terminal transport is not ready.' } as unknown as Refusal)

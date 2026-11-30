@@ -22,7 +22,7 @@ function renderOnboarding({ project, history, submit, markerFiles }: {
   return html`<section aria-label="Onboarding">
     ${[...project.acts.values()].filter(({ phase }) => phase._tag === 'Asked').map((act) =>
       html`<${ActCard} key=${act.key} act=${act} project=${project} read=${project.read} submit=${submit} />`)}
-    ${[...project.acts.values()].filter(({ phase }) => phase._tag === 'Applied').map((act) =>
+    ${[...project.acts.values()].filter(({ phase }) => phase._tag !== 'Asked').map((act) =>
       html`<${ActCard} key=${act.key} act=${act} project=${project} read=${project.read} submit=${submit} />`)}
     ${ownerProposals(project).map((proposal) => html`<${ProposalCard} key=${proposal.key} proposal=${proposal} project=${project}
       read=${project.read} submit=${submit} />`)}

@@ -205,7 +205,7 @@ export const relayedActWords = (project: Project, act: RelayedAct): string => [
   `Relayed by ${sessionOwnerWords(project, act.relayedBy)}`,
   `Words: ${act.words}`,
   `Target: ${actTargetWords(act.target)}`,
-  `Risk: ${act.risk._tag === 'Risky' ? act.risk.why : 'direct'}`,
+  ...(act.phase._tag === 'Asked' ? [`Risk: ${act.risk._tag === 'Risky' ? act.risk.why : 'direct'}`] : []),
   ...(act.phase._tag === 'Applied' ? [`Applied in event ${act.phase.in}`] : []),
   // F6: the same Declined state reads as the owner's refusal or the host's withdrawal.
   ...(act.phase._tag === 'Declined' ? [act.phase.by._tag === 'Human'
