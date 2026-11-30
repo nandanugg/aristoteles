@@ -6,6 +6,7 @@ import type { ScreenProps } from './project-shell.ts'
 import { QuestionCard } from './project-question.ts'
 import { TaskTree } from './task.ts'
 import { contractLines, taskForest } from './model.ts'
+import './project-board.css'
 
 // The board: the task tree of the project, the owner's questions, and the accepted contracts.
 // A task keeps the engine's own phase and shows the review facts it carries.
@@ -27,7 +28,7 @@ export function BoardView({ project, history, submit }: ScreenProps) {
     <section class="board-column" aria-label="Questions">
       <h2 class="col-title">Questions on you</h2>
       ${questions.length ? questions.map(({ question, owner }) => html`<${QuestionCard} key=${question.key}
-        question=${question} owner=${owner} read=${project.read} submit=${answer} />`)
+        question=${question} owner=${owner} project=${project} read=${project.read} submit=${answer} />`)
         : html`<p class="muted">No question waits for you.</p>`}
     </section>
     <section class="board-column" aria-label="Contracts">

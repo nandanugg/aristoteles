@@ -3,7 +3,7 @@ import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import {
   Answer, Rationale, answerFor, refuse, type AnswerKind,
-  type Of, type Question as ProjectQuestion, type QuestionEvent, type ReadPosition, type Refusal, type Submission,
+  type Of, type Project, type Question as ProjectQuestion, type QuestionEvent, type ReadPosition, type Refusal, type Submission,
 } from '../../../core/schema/project.ts'
 
 export const answerFromForm = (expects: AnswerKind, data: FormData): Answer | null => {
@@ -46,10 +46,11 @@ export const questionAnswerSubmission = (
 })
 
 export function QuestionCard({
-  question, owner, read, submit,
+  question, owner, project, read, submit,
 }: {
   readonly question: ProjectQuestion
   readonly owner: QuestionEvent['owner']
+  readonly project: Project
   readonly read: Of<typeof ReadPosition>
   readonly submit: (submission: Submission) => Promise<Refusal | null>
 }): ReturnType<typeof html> | null {
@@ -74,7 +75,9 @@ export function QuestionCard({
       setBusy(false)
     }
   }}>
-    ${owner._tag === 'Project' ? null : html`<p>${owner._tag} ${owner.key}</p>`}
+    ${owner._tag === 'Project' ? html`<p class="question-owner">Project question</p>`
+      : owner._tag === 'Task' ? html`<p class="question-owner">Task · ${project.tasks.get(owner.key)?.name ?? owner.key}</p>`
+        : html`<p class="question-owner">Proposal · ${project.proposals.get(owner.key)?.value._tag ?? owner.key}</p>`}
     <fieldset disabled=${busy}><legend>${question.text}</legend>${fieldsFor(question.expects)}</fieldset>
     <button class="btn primary" type="submit" disabled=${busy}>Answer</button>
     ${failure ? html`<p class="error" role="alert">${failure.why}</p>` : null}

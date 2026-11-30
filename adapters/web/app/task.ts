@@ -7,7 +7,8 @@ import type { History } from '../../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection, type CurrentFile } from '../../../core/state/parent-review.ts'
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { ReviewEvidence } from './project-evidence.ts'
-import { Rationale, FilePath, LineNumber, QuoteText, acceptedContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type Found, type ContractText, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { WaitReasonChip } from './project-reasons.ts'
+import { Rationale, FilePath, LineNumber, QuoteText, proposalText, acceptedContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type Found, type ContractText, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 
 function FileResult({ file }: { readonly file: WholeFile }) {
   const { image } = file
@@ -199,6 +200,8 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
     from !== undefined && Number(from.attempt) === Number(duty) ? from : undefined
   const ownNotice = phase._tag === 'Working' && duty !== undefined && inherited === undefined ? duty : undefined
   const waits = observationWaits(project, task)
+  const priorCompletions = [...history.values()].filter((completion) => completion.task === task.key)
+    .sort((left, right) => left.doneIn - right.doneIn)
   return html`<article aria-label=${task.name} id=${task.key}>
     ${nextAttempt === undefined ? null : html`<section aria-label="Next attempt">
       <p>Observe what attempt ${nextAttempt} left and report it.</p>
@@ -222,7 +225,8 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
       </section>`]
     })}
     <h3>${task.name}</h3><p>${task.goal}</p>
-    <p>${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · ${phase._tag === 'ReadyToReview' ? 'Ready to review' : phase._tag}</p>
+    <p>${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · ${phase._tag === 'ReadyToReview' ? 'Ready to review' : phase._tag}
+      <${WaitReasonChip} project=${project} task=${task} /></p>
     <details>
       <summary>Task brief</summary>
       <p>${task.direction.value.name} · version ${task.direction.number}</p>
@@ -267,6 +271,19 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
     </section>` : null}
     ${phase._tag === 'Working' ? html`<p>Attempt ${phase.attempt.number}</p>` : null}
     ${previous ? html`<${PreviousResultView} previous=${previous} />` : null}
+    ${priorCompletions.length ? html`<details class="task-history">
+      <summary>Earlier results from the journal · ${priorCompletions.length}</summary>
+      ${priorCompletions.map((completion) => html`<section key=${completion.doneIn} aria-label=${`Result completed at ${completion.doneIn}`}>
+        <h4>Done at ${completion.doneIn} · reported at ${completion.result.reportedIn}</h4>
+        ${completion.result._tag === 'Attempt' ? html`<p>${completion.result.summary}</p>
+          ${completion.result.files.map((file) => html`<${FileResult} key=${file.path} file=${file} />`)}` : null}
+        ${completion.outcomes.map((outcome, index) => html`<details key=${index}>
+          <summary>${outcomeCriterion(outcome).name} · ${outcome._tag}</summary>
+          <${ReviewEvidence} evidence=${outcome.evidence} />
+        </details>`)}
+        <p class="muted">Accepted · ${completion.accepted._tag}${completion.accepted._tag === 'Owner' ? ` · ${completion.accepted.why}` : ''}</p>
+      </section>`)}
+    </details>` : null}
     ${collected && (Result.isSuccess(collected) ? html`<${CollectedInputs} inputs=${collected.success} current=${currentFiles} />`
       : html`<p role="status">${collected.failure.why}</p>`)}
     ${currentFiles ? html`<${CurrentImages} files=${currentFiles} />` : null}
@@ -296,7 +313,10 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
         ${raised.fix.assessment.missed === 'MovingTarget' ? html`<p>Follow the app’s directions for a moving target.</p>` : null}
       `}
       ${proposal?.phase._tag === 'WaitingForOwner'
-        ? html`<p><a href=${'#' + proposal.key}>Review the fix proposal</a></p>`
+        ? html`<details class="raised-fix"><summary>Fix proposal · waiting for you</summary>
+            <p>${proposal.value._tag}</p><pre>${proposalText(proposal.value)}</pre>
+            <p><a href=${'#' + proposal.key}>Open proposal</a></p>
+          </details>`
         : proposal ? html`<p>Fix proposal · ${proposal.phase._tag}</p>` : null}
       ${submit && current && takeAsIsEligibility(raised) === 'Allowed' ? html`
         <${ReviewInput} label="Why accept the finished result?" action="Take as is" onSubmit=${(why: string) => choose('takeAsIs', why)} />
