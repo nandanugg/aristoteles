@@ -44,3 +44,6 @@ stopIntentLive	crash,duplicate	120	600
 stopIntentStale	crash,duplicate	120	600
 stopIntentEnded	crash,partial execution	120	600
 acceptanceGroupStop	crash,duplicate,partial execution	120	600
+acceptanceRestart	crash,partial execution	120	600
+stopIntentProposal	crash,partial execution	120	600
+durableLaunch	crash,duplicate	120	600
