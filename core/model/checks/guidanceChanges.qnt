@@ -4,8 +4,11 @@
 // and keeps S1, so the engine computes the recheck once: checked = [R2], dropped = [R1],
 // unchanged = [S1]. A newer acceptance (`V3`) supersedes that basis while the old review
 // child is still running. `exactBasis` is the guard that a report belongs to the exact
-// basis now dispatched. `exactList` is the guard that the dispatched recheck lists exactly
-// the changed or new criteria: never an unchanged one, never a missing change.
+// basis now dispatched: without it the old child's report lands on the newer acceptance
+// and closes Done with the superseded outcomes.
+//
+// The exact shape of the dispatched list is its own claim in `guidanceList`. This check
+// keeps `exactList` at its faithful value so its one mutant certifies only `exactBasis`.
 //
 // Note (no edit here): the implementation replaces the open basis in the acceptance append
 // (`recheckFollowing` in core/state/required-following.ts, the same append that stops the
@@ -106,8 +109,5 @@ module guidanceChanges {
   import guidanceChangesCase(exactBasis = true, exactList = true).* from "./guidanceChanges"
 }
 module guidanceChangesMutant {
-  import guidanceChangesCase(exactBasis = true, exactList = false).* from "./guidanceChanges"
-}
-module guidanceChangesBasisMutant {
   import guidanceChangesCase(exactBasis = false, exactList = true).* from "./guidanceChanges"
 }
