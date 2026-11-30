@@ -251,6 +251,9 @@ export const applyTaskMove = (
     }
     case 'Raised': {
       if (event.move === 'drop') {
+        // Who may drop comes before what the drop must state: a wrong actor learns nothing.
+        const sender = checkSender(project, task, actor, read)
+        if (Result.isFailure(sender)) return Result.fail(sender.failure)
         const toDrop = attemptToDrop(project, task)
         if (toDrop !== undefined && event.input.found._tag === 'None') return missingFound(toDrop)
       }
@@ -268,10 +271,16 @@ export const applyTaskMove = (
       if (!session || actor._tag !== 'Session') return retired()
       if (read < session.startedIn) return stale()
       if (!staff || staff.key !== session.staff.key) return wrongActor()
-      if (event.move === 'raise') return enterLeaf({
-        _tag: 'Raised', reason: 'TooBig', origin: { _tag: 'Brief', why: event.input.why },
-        evidence: [], found: { _tag: 'None' }, retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
-      })
+      if (event.move === 'raise') {
+        // A brief raise states what an earlier started attempt left, exactly like a work
+        // raise; the finding rides on the raise rather than on a separate observation move.
+        const toObserve = attemptToObserve(project, task)
+        if (toObserve !== undefined && event.input.found._tag === 'None') return missingFound(toObserve)
+        return enterLeaf({
+          _tag: 'Raised', reason: 'TooBig', origin: { _tag: 'Brief', why: event.input.why },
+          evidence: [], found: event.input.found, retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
+        })
+      }
       const { where, staffedIn: basis } = event.input
       if (basis !== staffedIn(project) || read < basis) return stale()
       const admission = taskAdmission(project, task, read)

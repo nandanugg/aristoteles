@@ -36,7 +36,9 @@ const opening = Schema.Union([
   Schema.TaggedStruct('Partition', TaskDraftWithPartition.fields),
 ])
 const openTask = Schema.Union([...opening.members, Schema.TaggedStruct('Part', {})])
-const beforeWorkProblem = Schema.Struct({ reason: Schema.Literal('TooBig'), why: Rationale })
+// A brief raise before work reports what an earlier started attempt left, exactly like a
+// work raise: the finding rides on the raise beside the reason it gives.
+const beforeWorkProblem = Schema.Struct({ reason: Schema.Literal('TooBig'), why: Rationale, found: FoundField })
 const correction = Schema.Struct({ goal: Goal, why: Rationale })
 const empty = Schema.Record(Schema.String, Schema.Never)
 const staffing = Schema.Struct({ staffedIn: EventNumber })
