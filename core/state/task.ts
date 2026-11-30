@@ -159,18 +159,12 @@ export const applyTaskMove = (
         return enterLeaf({ _tag: 'ReadyToReview', result: artifact.result, basis: plan.basis }, fields)
       }
       const parent = parentOf(project, task.key)
-      const leave = (
-        feedback: Of<typeof ReviewFeedback>, result: Extract<Extract<TaskState['phase'], { _tag: 'Done' }>['result'], { _tag: 'Attempt' }>,
-      ) => {
+      // A returned task joins the work queue as Sent for its role; it never resumes the
+      // old session's attempt directly. Pickup starts the next attempt under the current
+      // staff serving that role and checks capacity like any other start.
+      const leave = (feedback: Of<typeof ReviewFeedback>) => {
         const fields = { ...(parent ? { direction: parent.direction } : {}) }
-        const { attempt } = result
-        const session = project.sessions.get(attempt.actor.key)
-        // The executor rule: a live or paused session keeps the attempt; an ended one starts fresh.
-        if (session?._tag !== 'Live' && session?._tag !== 'Paused')
-          return enterLeaf({ _tag: 'Sent', feedback }, fields)
-        return enterLeaf({
-          _tag: 'Working', attempt: pinnedAttempt(project, task, { ...attempt, feedback }, read), drop: { _tag: 'None' },
-        }, fields)
+        return enterLeaf({ _tag: 'Sent', feedback }, fields)
       }
       if (event.input._tag === 'Reuse') {
         const part = parent?.work._tag === 'Parent'
@@ -182,7 +176,7 @@ export const applyTaskMove = (
         if (parent.work._tag === 'Parent' && reusable(project, history, parent, task) !== 'ReviewAgain') return wrongMove()
         return before.result._tag === 'CollectedResults'
           ? enterParent({ _tag: 'Split', feedback: { _tag: 'None' } }, { direction: parent.direction })
-          : leave({ _tag: 'None' }, before.result)
+          : leave({ _tag: 'None' })
       }
       if (event.input._tag === 'BrokenPromise') {
         const [promise] = event.input.promises
@@ -194,7 +188,7 @@ export const applyTaskMove = (
             feedback: { _tag: 'BrokenPromise', text: promise.text,
               evidence: [event.input.promises[0]!.evidence, ...event.input.promises.slice(1).map(({ evidence }) => evidence)] },
           }, { direction: parent.direction })
-        return leave(feedback, before.result)
+        return leave(feedback)
       }
       const fields = {
         retryCount: RetryCount.make(task.retryCount + 1),
@@ -207,13 +201,11 @@ export const applyTaskMove = (
             breaks: [event.input.breaks[0]!, ...event.input.breaks.slice(1)] },
         }, fields)
       const { attempt } = before.result
-      const session = project.sessions.get(attempt.actor.key)
       const earlier = attempt.feedback._tag === 'Review' ? attempt.feedback.breaks : []
       const resumed = { _tag: 'Review', breaks: [event.input.breaks[0]!, ...event.input.breaks.slice(1), ...earlier] } as const
-      // A live or paused executor keeps the same attempt and receives the routed breaks.
-      if (session?._tag === 'Live' || session?._tag === 'Paused')
-        return enterLeaf({ _tag: 'Working', attempt: pinnedAttempt(project, task, { ...attempt, feedback: resumed }, read), drop: { _tag: 'None' } }, fields)
-      return enterLeaf({ _tag: 'Sent', feedback: resumed }, fields)
+      // A returned task waits in Sent for the staff serving its role; the old session
+      // does not resume directly, whatever its state (Live, Paused or Ended).
+      return leave(resumed)
     }
     case 'Raised': {
       if (event.move === 'back') {
@@ -369,8 +361,9 @@ export const applyTaskMove = (
           return wrongMove()
         if (phase._tag === 'Working') {
           const { attempt } = phase
-          const working = liveSession(project, attempt.actor.key)
-          const staff = working && staffByKey(project, working.staff.key)
+          const working = project.sessions.get(attempt.actor.key)
+          const staff = working && (working._tag === 'Live' || working._tag === 'Paused')
+            ? staffByKey(project, working.staff.key) : undefined
           if (!staff) return retired()
           if (attempt.where === 'Subagent' && staff.key !== session.staff.key &&
               subagentCapacity(project, staff).freeSubagents === 0) return noChild()
