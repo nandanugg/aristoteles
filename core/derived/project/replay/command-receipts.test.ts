@@ -6,17 +6,17 @@ import { Deferred, Effect, Fiber, Schema } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import {
-  Direction, DirectionVersion, OptionIndex, TaskKey,
+  Direction, DirectionVersion, OptionIndex, Rationale, TaskKey, refuse,
   promptCriteriaIn, taskCommandRules, taskPromptCriteria,
   type LiveSession, type Of, type Project, type Refusal, type Task,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
-import { readCommandCapture, reserveCommandCapture } from '../../../services/project.ts'
+import { readCommandCapture } from '../../../services/project.ts'
 import { open, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import {
   acceptDirection, artifactQuote, promptDirection, resultInput, reviewAs, taskKey, taskLine, toWorking,
 } from '../../../../src/store/task.probe.ts'
-import { runReadyTaskCommands, runTaskCommands, taskCommandBlock } from '../../../effects/project-commands.ts'
+import { runReadyTaskCommands, runTaskCommands } from '../../../effects/project-commands.ts'
 import { liveTaskCommands } from '../../../../adapters/live/task-commands.ts'
 import { runProjectCli } from '../../../../adapters/cli/project.ts'
 
@@ -124,7 +124,6 @@ test('a second recheck re-observes unchanged command rules by identity', () => w
       _tag: 'Reviewing',
       outcomes: [{ rule: { name: 'A' } }, { rule: { name: 'B', verification: { text: c } } }],
     })
-    expect(yield* taskCommandBlock(journal, taskKey, commands)).toBeNull()
     // A further recheck is a new observation moment: A and C run once more.
     expect(readFileSync(join(directory, 'counter'), 'utf8')).toBe('A\nB\nA\nC\nA\nC\n')
   })))), 30_000)
@@ -158,14 +157,14 @@ test('the engine resumes a captured command after the receipt area is lost', () 
     expect(readFileSync(join(directory, 'engine-count'), 'utf8')).toBe('resumed\n')
   })))), 30_000)
 
-// Finding 8: an issuance whose reply was lost is reconciliation work. It is never shown
-// as NotStarted after a restore, and the runner never starts it again.
-test('an issued command with a lost reply stays unconfirmed after a restore', () => withJournal((path) =>
+// B20: a review command whose reply was lost is simply run again. The receipt is not an
+// unconfirmed state and there is no reconciliation entry: the runner observes again.
+test('a review command whose reply was lost is simply run again', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
     writeFileSync(join(directory, 'artifact'), '7')
     const journal = yield* open(path)
-    const working = yield* toWorking(journal, mixedDirection("printf 'issued\\n' >> restored-count"))
+    const working = yield* toWorking(journal, mixedDirection("printf 'issued\\n' >> rerun-count"))
     const ready = yield* staffInput(journal, resultInput(working.state.read))
     const task = ready.state.tasks.get(taskKey)!
     const rule = commandRuleOf(ready.state, task)
@@ -174,15 +173,21 @@ test('an issued command with a lost reply stays unconfirmed after a restore', ()
       directory: journal.directory, database: journal.database,
       reportedIn: task.phase.result.reportedIn, slot: OptionIndex.make(0), rule,
     }
-    expect(yield* reserveCommandCapture(directory, receipt)).toMatchObject({ _tag: 'Reserved' })
-    rmSync(join(directory, '.work', 'command-receipts'), { recursive: true, force: true })
+    const commands = liveTaskCommands(directory)
+    // The effect ran but its reply never reached the caller, so no capture was saved.
+    const lossy = { ...commands, run: (command: Parameters<typeof commands.run>[0]) =>
+      Effect.flatMap(commands.run(command), () =>
+        Effect.fail(refuse('Unavailable', Rationale.make('The reply was lost.')))) }
+    expect(yield* Effect.result(runTaskCommands(journal, taskKey, lossy)))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
+    expect(readFileSync(join(directory, 'rerun-count'), 'utf8')).toBe('issued\n')
+    expect(yield* readCommandCapture(directory, receipt)).toEqual({ _tag: 'NotStarted' })
 
     const reopened = yield* open(path)
-    expect(yield* readCommandCapture(directory, receipt)).toEqual({ _tag: 'Running' })
-    expect(yield* taskCommandBlock(reopened, taskKey, liveTaskCommands(directory))).toContain('unconfirmed')
-    expect(yield* Effect.result(runTaskCommands(reopened, taskKey, liveTaskCommands(directory))))
-      .toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
-    expect(existsSync(join(directory, 'restored-count'))).toBe(false)
+    const reviewed = yield* runTaskCommands(reopened, taskKey, liveTaskCommands(directory))
+    expect(reviewed.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing' })
+    // Observe-only: the lost reply is recovered by running the command again.
+    expect(readFileSync(join(directory, 'rerun-count'), 'utf8')).toBe('issued\nissued\n')
   })))), 30_000)
 
 // Finding 7: a reservation that waits while guidance is replaced must not start the
@@ -216,9 +221,8 @@ test('a command reserved before a basis replacement is not started', () => withJ
     yield* Deferred.succeed(go, undefined)
     expect(yield* Fiber.join(pending)).toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
     expect(existsSync(join(directory, 'live-target'))).toBe(false)
-    // The reservation belonged to a command that never started, so it is not reconciliation work.
+    // The reservation belonged to a command that never started, so it is released.
     expect(yield* readCommandCapture(directory, oldReceipt)).toEqual({ _tag: 'NotStarted' })
-    expect(yield* taskCommandBlock(journal, taskKey, commands)).toBeNull()
   })))), 30_000)
 
 // Finding 10: the reporter is not the only driver. `work wait` is the engine's poll, so it
