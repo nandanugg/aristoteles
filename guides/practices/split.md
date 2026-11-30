@@ -23,8 +23,8 @@ sender.
 
 An assignee can report `{ reason: TooBig, why }` on a Sent task before beginning; when the
 brief reports an earlier started attempt, the raise also carries `found` with its observation
-evidence (guides/practices/live-work.md). While
-Working, report TooBig, WrongTask, or Interference with the attempt and evidence
+evidence (guides/practices/live-work.md). While Working, report TooBig, WrongTask, or
+Interference with the attempt and evidence
 (guides/practices/raised.md). For TooBig or WrongTask, the sender can split the raised brief or
 send a correction for the same part with
 `work send-back <task-key> --on=<read> --file=brief.yaml` and `{ goal, why }`.
