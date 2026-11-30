@@ -6,7 +6,6 @@ import type { ScreenProps } from './project-shell.ts'
 import { QuestionCard } from './project-question.ts'
 import { TaskTree } from './task.ts'
 import { contractLines, taskForest } from './model.ts'
-import './project-board.css'
 
 // The board: the task tree of the project, the owner's questions, and the accepted contracts.
 // A task keeps the engine's own phase and shows the review facts it carries.

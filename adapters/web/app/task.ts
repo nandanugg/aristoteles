@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 import { html } from 'htm/preact'
-import { Result } from 'effect'
+import { Result, Schema } from 'effect'
 import { ReviewInput } from './review-input.ts'
 import type { ProposalReply } from './project-api.ts'
 import type { History } from '../../../core/state/history.ts'
@@ -8,7 +8,28 @@ import { collectedReview, currentCollectedFiles, type CollectedReview, type Curr
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { ReviewEvidence } from './project-evidence.ts'
 import { WaitReasonChip } from './project-reasons.ts'
-import { Rationale, FilePath, LineNumber, QuoteText, proposalText, acceptedContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type Found, type ContractText, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, refuse, proposalText, acceptedContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type ContractText, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+
+const DROP_FORM_CSS = `.task-drop-form { display:flex; flex-direction:column; align-items:stretch; gap:4px; }
+.task-drop-form .field { flex:none; width:100%; min-width:0; margin:0 0 8px; }
+.task-drop-form input, .task-drop-form textarea, .task-drop-form select { box-sizing:border-box; width:100%; }
+.task-drop-form button { align-self:flex-start; }`
+
+export const dropFindingFromForm = (
+  tag: string, file: string, first: string, last: string, text: string,
+): Result.Result<Of<typeof Found>, Refusal> => {
+  const refusal = () => Result.fail(refuse('InvalidInput', Rationale.make('Use a valid file quote and safe, ordered line numbers.')))
+  if (!/^\d+$/u.test(first) || !/^\d+$/u.test(last)) return refusal()
+  const value = {
+    _tag: tag,
+    evidence: [{
+      _tag: 'Quote', file: file.trim(),
+      lines: { first: Number(first), last: Number(last) },
+      text: text.trim(),
+    }],
+  }
+  return Schema.is(Found)(value) ? Result.succeed(value) : refusal()
+}
 
 function FileResult({ file }: { readonly file: WholeFile }) {
   const { image } = file
@@ -105,22 +126,18 @@ function DropInput({ requiresFound, action, onSubmit }: {
   const [last, setLast] = useState('1')
   const [text, setText] = useState('')
   const [saving, setSaving] = useState(false)
-  const seen = file.trim().length > 0 && text.trim().length > 0 &&
-    /^\d+$/u.test(first) && /^\d+$/u.test(last) && Number(first) >= 1 && Number(last) >= Number(first)
-  const ready = why.trim().length > 0 && (!requiresFound || (found !== '' && seen))
-  const withEvidence = () => ({ _tag: found as Of<typeof Found>['_tag'], evidence: [{
-    _tag: 'Quote' as const, file: FilePath.make(file.trim()),
-    lines: { first: LineNumber.make(Number(first)), last: LineNumber.make(Number(last)) },
-    text: QuoteText.make(text.trim()),
-  }] }) as Of<typeof Found>
-  return html`<form class="review-input" onSubmit=${async (event: Event) => {
+  const finding = found === '' ? undefined : dropFindingFromForm(found, file, first, last, text)
+  const ready = why.trim().length > 0 && (!requiresFound || (finding !== undefined && Result.isSuccess(finding)))
+  const hasFindingInput = found !== '' || file !== '' || text !== '' || first !== '1' || last !== '1'
+  return html`<form class="review-input task-drop-form" onSubmit=${async (event: Event) => {
     event.preventDefault()
     if (!ready || saving) return
     setSaving(true)
     try {
-      await onSubmit(why.trim(), requiresFound ? withEvidence() : undefined)
+      await onSubmit(why.trim(), requiresFound && finding && Result.isSuccess(finding) ? finding.success : undefined)
     } finally { setSaving(false) }
   }}>
+    <style>${DROP_FORM_CSS}</style>
     ${requiresFound ? html`<label class="field">What did this attempt find?
       <select value=${found} onChange=${(e: Event) => setFound((e.currentTarget as HTMLSelectElement).value as Of<typeof Found>['_tag'] | '')}>
         <option value="">Choose a finding</option>
@@ -139,7 +156,9 @@ function DropInput({ requiresFound, action, onSubmit }: {
           onInput=${(e: Event) => setLast((e.currentTarget as HTMLInputElement).value)} /></label>
       <label class="field">What it showed
         <textarea rows="2" aria-label="What it showed" value=${text}
-          onInput=${(e: Event) => setText((e.currentTarget as HTMLTextAreaElement).value)} /></label>` : null}
+          onInput=${(e: Event) => setText((e.currentTarget as HTMLTextAreaElement).value)} /></label>
+      ${hasFindingInput && finding && Result.isFailure(finding)
+        ? html`<p class="error" role="alert">${finding.failure.why}</p>` : null}` : null}
     <label class="field">Why drop this task?
       <textarea rows="2" aria-label="Why drop this task?" value=${why}
         onInput=${(e: Event) => setWhy((e.currentTarget as HTMLTextAreaElement).value)} /></label>
@@ -202,7 +221,11 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
   const waits = observationWaits(project, task)
   const priorCompletions = [...history.values()].filter((completion) => completion.task === task.key)
     .sort((left, right) => left.doneIn - right.doneIn)
-  return html`<article aria-label=${task.name} id=${task.key}>
+  return html`<article class=${parentOf(project, task.key) ? 'card task inside' : 'card task'} aria-label=${task.name} id=${task.key}>
+    <div class="card-head"><strong class="task-title">${task.name}</strong>
+      <span class=${`state ${phase._tag.toLowerCase()}`}>${phase._tag === 'ReadyToReview' ? 'Ready to review' : phase._tag}</span>
+    </div>
+    <div class="card-body">
     ${nextAttempt === undefined ? null : html`<section aria-label="Next attempt">
       <p>Observe what attempt ${nextAttempt} left and report it.</p>
       <p>Already done: that is the result; do not redo it. Not done: do it. Partly done: report what stands first, then finish it.</p>
@@ -224,8 +247,8 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
         <p>This part waits until ${key} attempt ${attempt} is observed and reported.</p>
       </section>`]
     })}
-    <h3>${task.name}</h3><p>${task.goal}</p>
-    <p>${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · ${phase._tag === 'ReadyToReview' ? 'Ready to review' : phase._tag}
+    <p>${task.goal}</p>
+    <p>${roleOf(project, taskRole(task))?.name ?? taskRole(task)}
       <${WaitReasonChip} project=${project} task=${task} /></p>
     <details>
       <summary>Task brief</summary>
@@ -333,6 +356,7 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
     ${phase._tag === 'Dropped' ? html`<p>${phase.why}</p>
       ${phase.found._tag === 'None' ? null : html`<p>Found: ${phase.found._tag}</p>
         ${phase.found.evidence.map((evidence, index) => html`<${ReviewEvidence} key=${index} evidence=${evidence} />`)}`}` : null}
+    </div>
   </article>`
 }
 
