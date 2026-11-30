@@ -1254,6 +1254,7 @@ blockquote.breaking { border-left-color: var(--reject); background: var(--reject
 .staff-side > section { display: flex; flex-direction: column; gap: 8px; }
 .staff-side .card { cursor: default; }
 .role-card .kv .v { white-space: normal; overflow-wrap: anywhere; }
+.role-card .reason-chip { align-self: flex-start; }
 .staff-label {
   font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
   color: var(--faint); margin-top: 4px;

@@ -7,7 +7,7 @@ import {
   staffOf, taskRole, type Project, type Role, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
-import { WaitReasonChip } from './project-reasons.ts'
+import { StaffWaitChip, WaitReasonChip } from './project-reasons.ts'
 
 // One map from a session's domain tag to the old status colours, and one "the session holds a
 // pane" predicate, shared by the staff screen, the role directory and the terminal view.
@@ -91,6 +91,7 @@ function StaffRoleCard({ project, row, openTerminal }: {
             : html`<${SessionStatus} session=${session} />`}</span></div>
         ${pane === undefined ? null : html`<div class="kv"><span class="k">Pane</span>
           <span class="v" title=${pane}>${pane}</span></div>`}
+        <${StaffWaitChip} project=${project} staff=${row.staff} />
       `}
       <div class="staff-label">Tasks</div>
       <${RoleTasks} project=${project} role=${role} />
