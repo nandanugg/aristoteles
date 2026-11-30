@@ -11,7 +11,8 @@ import {
 } from '../../../core/schema/project.ts'
 import { acceptedDirections, questionsFor } from '../../../core/derived/project/next-step.ts'
 import { staffingPlanOf } from '../../../core/derived/project/staffing.ts'
-import { estimateWords } from '../../../core/derived/project/usage.ts'
+import { usageEstimate } from '../../../core/derived/project/usage.ts'
+import { usageEstimateWords as estimateWords } from './project-usage.ts'
 export { estimateWords }
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { hostReviewQueue, hostTaskGroups, reviewCohort } from '../../../core/state/host-review.ts'
@@ -51,7 +52,7 @@ export const staffingRows = (project: Project): readonly StaffingRow[] => rolesO
   if (!subscription || !served) return { _tag: 'Unstaffed', role }
   const latest = latestSession(project, staff)
   return {
-    _tag: 'Staffed', role, staff, capacity: served, estimate: subscription.estimate,
+    _tag: 'Staffed', role, staff, capacity: served, estimate: usageEstimate(subscription),
     session: latest ? { _tag: 'Session', session: latest } : { _tag: 'NoSession' },
   }
 })
@@ -71,7 +72,9 @@ export const subscriptionsOf = (project: Project): readonly Subscription[] => {
     const subscription = subscriptionOf(project, staff)
     if (subscription) seen.set(subscription.key, subscription)
   }
-  return [...seen.values()]
+  return [...seen.values()].map((subscription) => ({
+    ...subscription, estimate: usageEstimate(subscription),
+  }))
 }
 
 // The plan's own subscriptions, for a page that shows the arrangement before any role is served.
