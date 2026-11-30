@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { bootstrapSocket } from '../adapters/live/bootstrap.ts'
@@ -336,6 +336,35 @@ test('plain work prints the onboarding step and hook stopped writes an idempoten
     expect(again.out).toContain('already marked')
     expect(run(['hook', 'stopped', 'not-a-run'], { dir, env }).code).toBe(1)
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('owner choices need the owner terminal and the hook marker stays inside the project', () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  const outside = mkdtempSync(join(tmpdir(), 'hook-out-'))
+  try {
+    put(dir, 'project.yaml', opening('sleep 1'))
+    const env = { ARISTOTELES_DB: db }
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+    const ownerOnly = run(['project', 'start', '--on=1'], { dir, env })
+    expect(ownerOnly.code).toBe(1)
+    expect(ownerOnly.err).toContain('owner’s terminal')
+
+    const hooks = join(dir, '.work', 'hooks')
+    mkdirSync(hooks, { recursive: true })
+    symlinkSync(outside, join(hooks, 'stopped'))
+    const linked = run(['hook', 'stopped', 'b'.repeat(32)], { dir, env })
+    expect(linked.code).toBe(1)
+    expect(readdirSync(outside)).toEqual([])
+    rmSync(join(hooks, 'stopped'), { force: true })
+    writeFileSync(join(hooks, 'stopped'), 'not a directory\n')
+    const file = run(['hook', 'stopped', 'c'.repeat(32)], { dir, env })
+    expect(file.code).toBe(1)
+    expect(file.err).toContain('plain directory')
+  } finally {
+    rmSync(outside, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('stop ends this project page and a second stop reports no page', async () => {

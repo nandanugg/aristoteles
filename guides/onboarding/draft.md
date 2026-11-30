@@ -121,11 +121,11 @@ the opening file counts the same way and needs staffing before tasks use it.
 
 ## The page and activation
 
-Run `work start --detach` with the same `cd` and `ARISTOTELES_DB`, or have the owner run it in
-the same pane; the AI shell and the owner pane must share the exact journal path. Share the
-printed local page address with the owner. The page is a project dashboard, not a terminal.
-The staff acknowledges in the launched pane with `work session ack <session>` and follows the
-wait command printed with its introduction.
+Run `work` (or `work start`) from the host shell; the journal defaults to
+`<project>/.work/journal.db`, and `ARISTOTELES_DB` is optional. The page is a project dashboard,
+not a terminal. Share the printed local page address with the owner. The staff acknowledges in
+the launched pane with `work session ack <session>` and follows the wait command printed with
+its introduction.
 
 The owner reviews the instruction-file inventory and approves activation from the page.
 Activation starts a new host pane, not the original host session. In that pane, run

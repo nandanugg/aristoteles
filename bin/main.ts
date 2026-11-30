@@ -28,7 +28,11 @@ const run = async (argv: readonly string[], dir: string): Promise<0 | 1 | 3> => 
     if (noguide) return
     process.stdout.write(guideLines(args, command).join('\n') + '\n')
   }
-  if (args.length === 0) return plainWorkCommand(io, noguide)
+  const startPage = async (at: string, vars: Readonly<Record<string, string | undefined>>) => {
+    const { startProjectCommand } = await import('../adapters/web/project-start.ts')
+    return startProjectCommand(at, ['start', '--detach'], vars)
+  }
+  if (args.length === 0) return plainWorkCommand(io, noguide, startPage)
   if (args[0] === '--version' || args[0] === 'version') {
     process.stdout.write(versionCommand() + '\n')
     guide(['version'])

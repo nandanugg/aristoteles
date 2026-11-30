@@ -163,7 +163,7 @@ fresh `ARISTOTELES_DB` does not isolate them.
 ## Onboard and send work
 
 1. Launch the initial staff with `work session launch <staff-key>` from the
-   owner’s terminal. The launched staff acknowledges from its pane with
+   host shell. The launched staff acknowledges from its pane with
    `work session ack <session>`. The host submits direction, staffing, and
    responsibility proposals at the current read position. `work status` and
    `work onboard status` show the read basis. A fresh review records facts

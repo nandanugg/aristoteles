@@ -254,9 +254,13 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   // The host may run the owner's setup commands from any shell. A staff session or token
   // still names its own actor and never becomes the human owner.
   const ownerShell = () => !token && !env.ARISTOTELES_SESSION
+  // Setup commands need only the owner's shell; an owner choice needs the owner's terminal,
+  // so the host cannot make it from its own AI shell.
+  const ownerTerminal = () => ownerShell() && io.isTTY
   const ownerProblem = () => token || env.ARISTOTELES_SESSION
-    ? refuse('WrongActor', Rationale.make('Use the owner’s shell without a staff session or token.'))
-    : denied()
+    ? refuse('WrongActor', Rationale.make('Use the owner’s terminal without a staff session or token.'))
+    : refuse('WrongActor', Rationale.make('The owner’s terminal is required for this choice.'))
+  const requireOwnerTerminal = () => ownerTerminal() ? Effect.void : Effect.fail(ownerProblem())
   const open = command === 'onboard' && act === 'open'
   const file = () => {
     const name = parsed.one('file')
@@ -395,6 +399,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     return yield* Effect.fail(invalid())
   }
   if (command === 'activation' && known([]) && !subject && (act === 'resume' || act === 'relaunch' || act === 'rollback')) {
+    yield* requireOwnerTerminal()
     yield* requireOwner
     yield* requireTools(['tmux'])
     yield* resumeProjectActivation(journal,
@@ -494,10 +499,14 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   if (command === 'act') {
     if (act === 'relay' && !subject && known(['on', 'file']))
       return commitWords(yield* projectActCommand(journal, 'relay', undefined, basis, yield* file()).pipe(asActor))
-    if (act === 'accept' && subject && known(['on']))
+    if (act === 'accept' && subject && known(['on'])) {
+      yield* requireOwnerTerminal()
       return commitWords(yield* projectActCommand(journal, 'accept', subject, basis).pipe(asActor))
-    if ((act === 'decline' || act === 'withdraw') && subject && known(['on', 'why']))
+    }
+    if ((act === 'decline' || act === 'withdraw') && subject && known(['on', 'why'])) {
+      if (act === 'decline') yield* requireOwnerTerminal()
       return commitWords(yield* projectActCommand(journal, act, subject, basis, undefined, parsed.one('why')).pipe(asActor))
+    }
     return yield* Effect.fail(invalid())
   }
   if (command === 'stopped' && act && !subject && known(['on'])) {
@@ -519,14 +528,17 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     }
     return yield* Effect.fail(invalid())
   }
-  if (command === 'project' && (act === 'start' || act === 'end') && !subject && known(['on']))
+  if (command === 'project' && (act === 'start' || act === 'end') && !subject && known(['on'])) {
+    yield* requireOwnerTerminal()
     return [words((yield* write({ read: basis, line: 'Project', move: act, input: {} })).event)]
+  }
   if (command === 'onboard' && act === 'submit' && !subject && known(['on', 'file'])) {
     const result = yield* projectOnboard(journal, basis, yield* file(), runs.review).pipe(asActor)
     return commitWords(result)
   }
   if (command === 'onboard' && (act === 'accept' || act === 'remove' || act === 'send-back') &&
       known(act === 'send-back' ? ['on', 'why'] : ['on'])) {
+    yield* requireOwnerTerminal()
     const key = yield* decode(ProposalKey, subject)
     const proposal = { read: basis, line: 'Proposal', key } as const
     const request: Submission = act === 'send-back'
@@ -544,12 +556,14 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     if (command === 'try-again' && known(['on']))
       return commitWords(yield* write({ ...target, move: 'tryAgain', input: {} }))
     if (command === 'take-as-is' && known(['on', 'why'])) {
+      yield* requireOwnerTerminal()
       const why = yield* decode(Rationale, parsed.one('why'))
       const committed = yield* write({ ...target, move: 'takeAsIs', input: { why } })
       yield* Effect.result(runs.review)
       return commitWords(committed)
     }
     if (command === 'drop' && known(['on', 'why', 'file'])) {
+      if (ownerShell() && !io.isTTY) return yield* Effect.fail(ownerProblem())
       const why = yield* decode(Rationale, parsed.one('why'))
       const named = parsed.one('file')
       // A started drop reads the whole finding, evidence included, from its checked file.
@@ -635,7 +649,10 @@ const onboardingStep = (project: Project, step: Selection): string => {
 // Plain `work`: link the skill, then print the next step for this folder's state with the
 // guide of the command that state needs. The page is started only before a project exists;
 // onboarding and active projects already have their own state on the page and in the journal.
-export const plainWorkCommand = async (io: Parameters<typeof runProjectCli>[1], noguide: boolean): Promise<0 | 1 | 3> => {
+export const plainWorkCommand = async (
+  io: Parameters<typeof runProjectCli>[1], noguide: boolean,
+  startPage: (dir: string, env: Parameters<typeof runProjectCli>[1]['env']) => Promise<0 | 1 | 3>,
+): Promise<0 | 1 | 3> => {
   try {
     io.out(installSkill(io.cwd))
   } catch {
@@ -652,8 +669,7 @@ export const plainWorkCommand = async (io: Parameters<typeof runProjectCli>[1], 
   }).pipe(withProjectEnv(io.env)))))
   if (loaded._tag === 'Failure') {
     io.out('This folder has no project yet. The page opens on onboarding.')
-    const { startProjectCommand } = await import('../web/project-start.ts')
-    const code = await startProjectCommand(io.cwd, ['start', '--detach'], io.env)
+    const code = await startPage(io.cwd, io.env)
     io.out('Onboard on the page: the owner from `git config user.name`, Host and Pipeline, the initial staff, and the subscription.')
     guide(['onboard', 'open'])
     return code

@@ -40,7 +40,7 @@ export const startProjectCommand = async (
   dir: string, argv: readonly string[], env: Readonly<Record<string, string | undefined>>,
 ): Promise<0 | 1 | 3> => {
   if (env.ARISTOTELES_SESSION || env.ARISTOTELES_TOKEN || argv.slice(1).some((flag) => flag !== '--detach') || argv.length > 2) {
-    process.stderr.write('Start the Project page from the owner’s terminal.\n')
+    process.stderr.write('Start the Project page from the host shell.\n')
     return 1
   }
   const missing = missingTools(['tmux'])
@@ -68,8 +68,13 @@ export const startProjectCommand = async (
     return saved && alive(saved.pid) ? healthOf(new URL(`http://127.0.0.1:${saved.port}/`), dir) : null
   }
   const report = (url: URL) => process.stdout.write(`Project page ${url.href}\n`)
+  const openPage = (url: URL, vars: Readonly<Record<string, string | undefined>>) => {
+    if (vars.WORK_NO_OPEN) return
+    const opener = process.platform === 'darwin' ? 'open' : 'xdg-open'
+    if (Bun.which(opener)) Bun.spawn([opener, url.href], { stdout: 'ignore', stderr: 'ignore' })
+  }
   const previous = await running()
-  if (previous) { report(previous); return 0 }
+  if (previous) { report(previous); openPage(previous, env); return 0 }
   mkdirSync(dirname(record), { recursive: true, mode: 0o700 })
   if (argv.includes('--detach')) {
     const log = openSync(record + '.log', 'a', 0o600)
@@ -81,7 +86,7 @@ export const startProjectCommand = async (
     for (let i = 0; i < 100; i++) {
       await Bun.sleep(100)
       const url = await running()
-      if (url) { report(url); return 0 }
+      if (url) { report(url); openPage(url, env); return 0 }
       if (child.exitCode !== null) break
     }
     process.stderr.write('The Project page could not start.\n')
@@ -104,10 +109,7 @@ export const startProjectCommand = async (
     process.once('SIGTERM', stop)
     process.once('SIGINT', stop)
     report(server.url)
-    if (!env.WORK_NO_OPEN) {
-      const opener = process.platform === 'darwin' ? 'open' : 'xdg-open'
-      if (Bun.which(opener)) Bun.spawn([opener, server.url.href], { stdout: 'ignore', stderr: 'ignore' })
-    }
+    openPage(server.url, env)
     return 0 as const
   }))).pipe(Effect.result))
   if (started._tag === 'Success') return started.success
@@ -119,7 +121,7 @@ export const stopProjectCommand = async (
   dir: string, env: Readonly<Record<string, string | undefined>>,
 ): Promise<0 | 1 | 3> => {
   if (env.ARISTOTELES_SESSION || env.ARISTOTELES_TOKEN) {
-    process.stderr.write('Stop the Project page from the owner’s terminal.\n')
+    process.stderr.write('Stop the Project page from the host shell.\n')
     return 1
   }
   const { record } = recordOf(dir, env)

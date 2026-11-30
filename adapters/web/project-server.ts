@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission } from '../../core/actions/project.ts'
@@ -13,7 +14,7 @@ import { liveTaskCommands } from '../live/task-commands.ts'
 import { projectActivationApproval, projectEvents, projectSnapshot, projectSubmission } from './project.ts'
 import { terminalRequest } from './project-terminal.ts'
 
-const html = await Bun.file(join(import.meta.dir, 'app', 'index.html')).text()
+const html = readFileSync(join(import.meta.dir, 'app', 'index.html'), 'utf8')
 // The page's static files: the two stylesheets, the role icons and the terminal's vendor
 // scripts (loaded when the first terminal opens). xterm.js ships in node_modules.
 const pageFiles: Readonly<Record<string, readonly [string, string]>> = {
