@@ -81,13 +81,14 @@ export const reviewTask = (
   const supported = (evidence: Of<typeof TaskEvidence>, currentClaim: boolean) => evidence._tag === 'Quote'
     ? !!(currentClaim ? heldFile(evidence) : quotedFile(evidence))
     // A command observation is a receipt of its moment: only the capture this review took
-    // counts. A parent's citation also names the part it returns, which routes the return;
-    // the bytes must be this review's own, never a part's older capture. A leaf cites the
+    // counts. A parent's break or finding names the part it returns, which routes the return;
+    // a claim that holds returns nothing, so it cites the parent's own capture without a name.
+    // The bytes must be this review's own, never a part's older capture. A leaf cites the
     // observation its own review captured. The command text never proves bytes by itself.
     : evidence._tag === 'CommandOutput' &&
       phase.outcomes.some((outcome) => sameObservation(outcome.evidence, evidence) === 'Same') &&
       (result._tag === 'CollectedResults'
-        ? 'source' in evidence && namedPart(collected.success, evidence) !== undefined
+        ? currentClaim || ('source' in evidence && namedPart(collected.success, evidence) !== undefined)
         : !('source' in evidence))
   if (facts.outcomes.some((outcome) => !supported(outcome.evidence, outcome._tag === 'Holds')) ||
       facts.findings.some(({ evidence }) => !supported(evidence, false))) {
@@ -147,6 +148,10 @@ export const reviewTask = (
   if (task.retryCount >= limit) return raise('Tries', [first.evidence, ...rest.map(({ evidence }) => evidence)])
   if (result._tag === 'CollectedResults') {
     const breaks = [first, ...rest] as const
+    // A parent's own command capture belongs to this review, not to a part, so it has no
+    // source to route a return. Raise it as the parent's own breach instead.
+    if (breaks.some(({ evidence }) => evidence._tag === 'CommandOutput' && !('source' in evidence)))
+      return raise('NoRule', breaks.map(({ evidence }) => evidence))
     return Result.map(routeBack(project, history, task, result, { _tag: 'Break', breaks }), () =>
       ({ _tag: 'Split', feedback: { _tag: 'Review', result, breaks } }))
   }
