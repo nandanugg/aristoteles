@@ -2,15 +2,15 @@ import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
-import { observeSession, startChild } from '../../../actions/staff-session.ts'
+import { startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  Direction, DirectionVersion, StaffSessionKey, TaskKey, promptCriteriaIn, staffedIn, taskPromptCriteria,
+  Direction, DirectionVersion, TaskKey, promptCriteriaIn, taskPromptCriteria,
   type LiveSession, type Of, type Project, type Refusal,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold, readPosition } from '../../../state/project.ts'
-import { open, session, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
+import { open, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import {
   acceptDirection, artifactQuote, promptDirection, resultInput, reviewAs, taskKey, taskLine, toWorking,
 } from '../../../../src/store/task.probe.ts'
@@ -145,12 +145,6 @@ for (const kind of ['success', 'fault', 'mutant'] as const)
             state = yield* assigned(journal, ready.state, taskKey)
             break
           }
-          case 'stopReview': {
-            const phase = state.tasks.get(taskKey)?.phase
-            if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Expected an assigned review')
-            state = (yield* observeSession(journal, state, phase.assignment.actor.key, 'Ended')).state
-            break
-          }
           case 'reportDone': {
             const reviewing = state.tasks.get(taskKey)?.phase
             const assignedState = reviewing?._tag === 'Reviewing' && reviewing.assignment._tag === 'Assigned'
@@ -178,9 +172,10 @@ for (const kind of ['success', 'fault', 'mutant'] as const)
       }
     })))), 30_000)
 
-// The executor stops an assigned fresh child before its work moves; the stop's append releases
-// the review and supersedes the basis, so the stopped child's report is stale.
-test('a stopped review child cannot report into the superseded recheck', () => withJournal((path) =>
+// An acceptance stops the assigned recheck's fresh child (the app confirms the process) and
+// releases it in the same append: the newest basis is dispatched and the old child's report
+// cannot merge.
+test('an acceptance releases the assigned recheck on the newest basis in its own append', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let state = yield* openRecheck(journal)
@@ -188,11 +183,15 @@ test('a stopped review child cannot report into the superseded recheck', () => w
     const child = state.tasks.get(taskKey)?.phase
     if (child?._tag !== 'Reviewing' || child.assignment._tag !== 'Assigned')
       throw new Error('Expected the fresh review child')
-    state = (yield* observeSession(journal, state, child.assignment.actor.key, 'Ended')).state
+    const before = state.read
     state = yield* accept(journal, state, v3)
     expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'ReadyToReview', basis: { _tag: 'Recheck' } })
     expect(basisOf(state).changed.map(({ text }) => text).join()).toContain('Use the clearest wording.')
-    // The stopped child's late report is refused, never merged into the new basis.
+    // The release and the one new recheck land with the acceptance, never after a separate stop.
+    expect((yield* journal.eventsAfter(before)).slice(-3).map((event) => [event.line, event.move])).toEqual([
+      ['Proposal', 'accept'], ['Task', 'release'], ['Task', 'back'],
+    ])
+    // The released child's late report is refused, never merged into the new basis.
     const late = yield* Effect.result(submit(journal, {
       ...taskLine, key: taskKey, read: state.read, move: 'review',
       input: { facts: { outcomes: [], findings: [] } },
@@ -200,13 +199,8 @@ test('a stopped review child cannot report into the superseded recheck', () => w
       actor: Effect.succeed({ _tag: 'Review' as const, session, queuedIn: child.assignment.queuedIn, ...taskLine }),
     })))
     expect(late).toMatchObject({ _tag: 'Failure' })
-    const replacement = yield* startSession(journal, state, {
-      key: StaffSessionKey.make('session:replace'), staff: session.staff.key, pane: session.pane,
-      staffedIn: staffedIn(state),
-    })
-    state = replacement.state
     const ready = yield* recordTaskCommands(journal, taskKey, state.read, [])
-    state = yield* assigned(journal, ready.state, taskKey, replacement.state.sessions.get(StaffSessionKey.make('session:replace')) as LiveSession)
+    state = yield* assigned(journal, ready.state, taskKey)
     state = (yield* reviewed(journal, state, taskKey, changedFacts(state, taskKey))).state
     expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Reviewed' } })
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(state)

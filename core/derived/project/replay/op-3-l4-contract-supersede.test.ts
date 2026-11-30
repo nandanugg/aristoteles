@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { recordTaskCommands } from '../../../actions/task.ts'
-import { observeSession, startChild } from '../../../actions/staff-session.ts'
+import { startChild } from '../../../actions/staff-session.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { reviewAs } from '../../../../src/store/task.probe.ts'
 import { cliProposal, direction, evidence } from '../../../../src/store/proposal.probe.ts'
@@ -152,19 +152,24 @@ test('a live recheck child cannot report the old list; its stop rechecks the new
     state = reviewer.state
     const assigned = state.tasks.get(first)?.phase
     if (assigned?._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned') throw new Error('Expected the fresh child')
-    state = yield* acceptContract(journal, state, ProposalKey.make('proposal:a-v3'), 'v3')
-    // Live assignment: not released yet; the executor rule keeps its work in place.
-    expect(state.tasks.get(first)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
     const line = { line: 'Task', key: first } as const
-    const late = yield* Effect.result(submit(journal, {
-      ...line, read: state.read, move: 'review',
-      input: { facts: { outcomes: contractFacts(state, first), findings: [] } },
-    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(state, line)) })))
-    expect(late).toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
-    state = (yield* observeSession(journal, state, assigned.assignment.actor.key, 'Ended')).state
+    const child = reviewAs(state, line)
+    const before = state.read
+    state = yield* acceptContract(journal, state, ProposalKey.make('proposal:a-v3'), 'v3')
+    // The acceptance stops the assigned child (the adapter confirms the process) and releases
+    // the review on the newest promises in its own append.
     const phase = state.tasks.get(first)?.phase
     if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck') throw new Error('Expected the released recheck')
     expect(phase.basis.changed.map(({ text }) => text)).toEqual([...promises('v3')])
+    expect((yield* journal.eventsAfter(before)).slice(-3).map((event) => [event.line, event.move])).toEqual([
+      ['Proposal', 'next'], ['Task', 'release'], ['Task', 'back'],
+    ])
+    // The released child's late report is refused, never merged into the new basis.
+    const late = yield* Effect.result(submit(journal, {
+      ...line, read: state.read, move: 'review',
+      input: { facts: { outcomes: contractFacts(state, first), findings: [] } },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(child) })))
+    expect(late).toMatchObject({ _tag: 'Failure' })
   })))))
 
 test('a part that started under V1 reviews the promises accepted before it reports', () => withJournal((path) =>

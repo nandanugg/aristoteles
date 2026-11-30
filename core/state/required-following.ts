@@ -163,8 +163,11 @@ const recheckFollowing = (
       moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } })
       continue
     }
+    // The acceptance stops the assigned fresh child (the app confirms the process stop) and
+    // releases it here, in this append. Other assigned work keeps the executor rule.
+    const superseded = phase.basis._tag === 'Recheck' && supersedePlan(project, task, phase.basis)
     const session = project.sessions.get(phase.assignment.actor.key)
-    if (session?._tag !== 'Ended') continue
+    if (!superseded && session?._tag !== 'Ended') continue
     moves.push({
       line: 'Task', key: task.key, from: 'Reviewing', move: 'release',
       input: { session: phase.assignment.actor.key },
@@ -280,8 +283,8 @@ export const requiredFollowing = (
         input: { _tag: 'Recheck' as const } }]
     })
     // One acceptance supersedes every open recheck of this parent instead of leaving its old
-    // to-check list in place. A live assigned child is stopped first under the executor rule:
-    // its late report is refused, and the session's Ended append releases it.
+    // to-check list in place. The acceptance stops the assigned fresh child (the app confirms
+    // the process stop) and releases it here, in this append; its late report is refused.
     const open = [...project.tasks.values()].flatMap((part): readonly MoveInput[] => {
       const phase = part.phase
       if (phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing') return []
@@ -293,8 +296,6 @@ export const requiredFollowing = (
         return [{ line: 'Task', key: part.key, from: 'ReadyToReview', move: 'back', input: { _tag: 'Recheck' } }]
       if (phase.assignment._tag === 'Waiting')
         return [{ line: 'Task', key: part.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } }]
-      const session = project.sessions.get(phase.assignment.actor.key)
-      if (session?._tag !== 'Ended') return []
       return [
         { line: 'Task', key: part.key, from: 'Reviewing', move: 'release', input: { session: phase.assignment.actor.key } },
         { line: 'Task', key: part.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } },
