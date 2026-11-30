@@ -2,11 +2,26 @@ import { Result, Schema } from 'effect'
 import { noHistory, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
-import { DirectionVersion, Introduction, LineNumber, Markdown, acceptedContract, parentOf, pendingFix, roleOf, staffByKey, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, TaskBriefText, type TaskEvidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task } from '../../core/schema/project.ts'
+import { DirectionVersion, Introduction, LineNumber, Markdown, acceptedContract, parentOf, pendingFix, roleOf, staffByKey, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, TaskBriefText, type ContractText, type PreviousResult, type TaskEvidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task } from '../../core/schema/project.ts'
 
 const taskEvidenceWords = (evidence: Of<typeof TaskEvidence>) => evidence._tag === 'Quote'
   ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${'source' in evidence ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
   : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}`
+
+const brokenPromiseWords = (
+  promises: readonly { readonly text: Of<typeof ContractText>; readonly evidence: Of<typeof TaskEvidence> }[],
+): readonly string[] => promises.map(({ text, evidence }) =>
+  `Broken promise: ${text} · ${taskEvidenceWords(evidence)}`)
+
+const previousWords = (previous: Of<typeof PreviousResult>): readonly string[] =>
+  previous._tag === 'Present' ? [
+    `Previous result: ${previous.result.summary}`,
+    ...previous.result.files.flatMap((file) => {
+      const text = file.image._tag === 'Present' ? file.image.contents : file.image.previousContents
+      return [`Previous ${file.path}${file.image._tag === 'Deleted' ? ' (deleted)' : ''}:`,
+        ...(text === '' ? ['  (empty)'] : text.split(/\r?\n/u))]
+    }),
+  ] : []
 
 const collectedWords = (items: readonly CollectedReview[]): readonly string[] =>
   items.flatMap(({ reference, completion, inputs }) => [
@@ -77,13 +92,14 @@ export const projectTaskWords = (
     ...(collected ? Result.isSuccess(collected) ? collectedWords(collected.success) : [collected.failure.why] : []),
     ...(current && Result.isSuccess(current) ? currentWords(current.success) : []),
     ...(phase._tag === 'Working' ? [`Attempt ${phase.attempt.number}`] : []),
+    ...((phase._tag === 'Working' || phase._tag === 'Sent') ? previousWords(phase.previous) : []),
     ...((phase._tag === 'Working' || phase._tag === 'Sent') ? (() => {
       const feedback = phase._tag === 'Working' ? phase.attempt.feedback : phase.feedback
       return feedback._tag === 'Review' ? feedback.breaks.map((outcome) =>
         `Review feedback for ${outcomeCriterion(outcome).name}: ${taskEvidenceWords(outcome.evidence)}`)
-        : feedback._tag === 'BrokenPromise' ? [`Broken promise: ${feedback.text}`] : []
+        : feedback._tag === 'BrokenPromise' ? brokenPromiseWords(feedback.promises) : []
     })() : []),
-    ...(phase._tag === 'Split' && phase.feedback._tag === 'BrokenPromise' ? [`Broken promise: ${phase.feedback.text}`] : []),
+    ...(phase._tag === 'Split' && phase.feedback._tag === 'BrokenPromise' ? brokenPromiseWords(phase.feedback.promises) : []),
     ...(phase._tag === 'Raised' ? [
       `Reason: ${phase.reason}`, ...(phase.origin._tag === 'Brief' ? [phase.origin.why] : phase.evidence.map(taskEvidenceWords)),
       ...(retained?._tag === 'Attempt' ? [`Finished result: ${retained.summary}`] : []),
@@ -235,7 +251,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
           if (reason._tag === 'Reuse')
             return `Task ${event.key} returned to recheck ${reason.repaired} after its repair at ${reason.doneIn}.`
           if (reason._tag === 'BrokenPromise')
-            return `Task ${event.key} returned for a broken promise · ${reason.promises[0]?.text ?? ''}`
+            return `Task ${event.key} returned for a broken promise · ${reason.promises.map(({ text }) => text).join('; ')}`
           return `Task ${event.key} returned by its parent’s review · ${reason.breaks.length} break(s).`
         }
         if (event.from === 'ReadyToReview' && event.move === 'back')

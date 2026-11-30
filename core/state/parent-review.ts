@@ -507,6 +507,31 @@ const citedOwner = (
   return directs.length === 1 ? directs[0] : undefined
 }
 
+// A return cites the part it returns to, so its evidence is read from that part’s
+// current text. A passage whose exact text still stands is cited as written; a passage
+// the current whole replaced is re-anchored to the text and result of its current owner,
+// never to the superseded writer’s quote.
+type Citation = Readonly<{ direct: Of<typeof PartResult>; evidence: Of<typeof TaskEvidence> }>
+
+const currentCitation = (
+  project: Project, files: CurrentCollection, reviews: readonly CollectedReview[],
+  sources: readonly { readonly direct: Of<typeof PartResult>; readonly source: Of<typeof PartResult>; readonly file: WholeFile }[],
+  evidence: Of<typeof TaskEvidence>,
+): Citation | undefined => {
+  const direct = citedOwner(project, files, reviews, sources, evidence)
+  if (!direct || evidence._tag !== 'Quote') return direct ? { direct, evidence } : undefined
+  const file = files.get(evidence.file)
+  if (!file) return undefined
+  if (currentQuoteAt(file, evidence)) return { direct, evidence }
+  const text = linesAt(fileText(file.file), evidence.lines)
+  if (!text) return undefined
+  const current = { _tag: 'Quote' as const, file: evidence.file, lines: evidence.lines, text: QuoteText.make(text.join('\n')) }
+  const owner = sources.find(({ direct: part, file: own }) =>
+    samePart(part, direct) && quoteAt(own, current) === 'Found' &&
+    own.changed.some(({ first, last }) => first <= evidence.lines.first && evidence.lines.last <= last))
+  return owner ? { direct, evidence: { ...current, source: owner.source } } : undefined
+}
+
 // One generic routeBack for any feedback that cites lines. Breaks and broken promises
 // use the same matcher, group each citation under its direct part, and recurse into a
 // cited parent part. A citation that cannot be traced refuses the whole return so the
@@ -539,14 +564,14 @@ export const routeBack = (
     return scoped
   }
   for (const outcome of reason._tag === 'Break' ? reason.breaks : []) {
-    const owner = citedOwner(project, files.success, collected.success, sources, outcome.evidence)
-    if (!owner) return unroutable()
-    assign(owner.task).breaks.push(outcome)
+    const cited = currentCitation(project, files.success, collected.success, sources, outcome.evidence)
+    if (!cited) return unroutable()
+    assign(cited.direct.task).breaks.push({ ...outcome, evidence: cited.evidence })
   }
   for (const promise of reason._tag === 'BrokenPromise' ? reason.promises : []) {
-    const owner = citedOwner(project, files.success, collected.success, sources, promise.evidence)
-    if (!owner) return unroutable()
-    assign(owner.task).promises.push(promise)
+    const cited = currentCitation(project, files.success, collected.success, sources, promise.evidence)
+    if (!cited) return unroutable()
+    assign(cited.direct.task).promises.push({ ...promise, evidence: cited.evidence })
   }
   const moves: PartReturn[] = []
   for (const { task: key } of collection.results) {
