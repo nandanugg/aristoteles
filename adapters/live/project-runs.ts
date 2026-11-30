@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '../../core/actions/project.ts'
 import { acknowledgeSession, readOpenProject } from '../../core/actions/staff-session.ts'
@@ -96,7 +96,7 @@ const acceptanceOf = (project: Project, request: Extract<Submission, { line: 'Pr
 export const newStaffSession = () => StaffSessionKey.make('session:' + newKey())
 
 export const projectRuns = (dir: string, db: string | undefined, journal: Journal) => {
-  const database = resolve(dir, dbPath({ ARISTOTELES_DB: db }))
+  const database = dbPath(dir, { ARISTOTELES_DB: db })
   const area = join(dir, '.work', 'project-runs', digest(journal.directory.href + '\0' + database))
   const file = (key: string) => join(area, key + '.json')
   // Stop intents live beside the run records, not inside them: an interrupted acceptance
