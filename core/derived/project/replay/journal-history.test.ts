@@ -1,11 +1,11 @@
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
-import { openPageProject } from '../../../../adapters/web/app/project-state.ts'
+import { openPageProject, receiveProjectPayload, replaceProjectSnapshot } from '../../../../adapters/web/app/project-state.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  Direction, Projection, ReadPosition, StoredEvents, TaskKey, taskReviewCriteria, type CompletedResult, type Project, type StoredEvent,
+  Direction, Projection, ReadPosition, StoredEvents, TaskKey, taskReviewCriteria, type Project, type StoredEvent,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { continueFolded, fold, foldWithHistory, type Folded } from '../../../state/project.ts'
@@ -125,6 +125,7 @@ test('the same journal suffix folds the same whatever history a caller holds', (
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
     const prefix = events.filter((event) => event.number < repaired.event.number)
     const suffix = [repaired.event, ...repaired.following]
+    const encodedSuffix = Schema.encodeSync(StoredEvents)(suffix)
 
     // The journal prefix, folded once, is the only base the suffix extends.
     const base = Result.getOrThrow(foldWithHistory(prefix))
@@ -133,21 +134,38 @@ test('the same journal suffix folds the same whatever history a caller holds', (
       .toEqual(repaired.state)
     expect(Result.getOrThrow(fold(events))).toEqual(repaired.state)
 
-    // The page folds the same prefix. Tampering with the map it exposes does not reach
-    // the fold: the canonical history belongs to the fold that produced it.
+    // The page folds the same prefix. Its history is a fresh map of frozen results, so
+    // neither replacing an entry nor mutating one in place reaches the same suffix.
     const page = openBase(repaired.before!, prefix)
-    const held = page.history() as unknown as Map<unknown, CompletedResult>
-    const old = [...held.values()].find((completion) => completion.doneIn === prepared.firstReference.doneIn)!
-    held.set(old.doneIn, { ...old, task: otherPiece })
-    expect(Result.getOrThrow(page.receive(suffix))).toEqual(repaired.state)
+    const held = page.history()
+    const exposed = held.get(prepared.firstReference.doneIn)!
+    expect(exposed.doneIn).toBe(prepared.firstReference.doneIn)
+    expect(Object.isFrozen(exposed)).toBe(true)
+    expect(Reflect.set(exposed, 'task', otherPiece)).toBe(false)
+    expect(Reflect.set(exposed.result, 'reportedIn', 0)).toBe(false)
+    const changed = held as unknown as Map<unknown, unknown>
+    changed.set(exposed.doneIn, { ...exposed, task: otherPiece })
+    expect(Result.getOrThrow(receiveProjectPayload(page, encodedSuffix))).toEqual(repaired.state)
 
-    // Two pages from the same snapshot and the same suffix project the same state.
+    // Two pages from the same snapshot and the same suffix project the same state even
+    // after a caller mutates the history one of them returned.
     const clean = openBase(repaired.before!, prefix)
     const tampered = openBase(repaired.before!, prefix)
-    const changed = tampered.history() as unknown as Map<unknown, CompletedResult>
-    changed.set(old.doneIn, { ...old, task: otherPiece })
-    expect(Result.getOrThrow(tampered.receive(suffix)))
-      .toEqual(Result.getOrThrow(clean.receive(suffix)))
+    const returned = tampered.history().get(prepared.firstReference.doneIn)!
+    expect(Reflect.set(returned, 'task', otherPiece)).toBe(false)
+    expect(Result.getOrThrow(receiveProjectPayload(tampered, encodedSuffix)))
+      .toEqual(Result.getOrThrow(receiveProjectPayload(clean, encodedSuffix)))
+
+    // A bare projection is not a continuation origin; the page starts and replaces only
+    // from the journal snapshot it folds itself.
+    expect(openPageProject(Schema.encodeSync(Projection)(repaired.before!), () => {})).toMatchObject({
+      _tag: 'Failure', failure: { code: 'InvalidInput' },
+    })
+    expect(replaceProjectSnapshot(clean, Schema.encodeSync(Projection)(repaired.state))).toMatchObject({
+      _tag: 'Failure', failure: { code: 'InvalidInput' },
+    })
+    expect(openBase(repaired.before!, prefix).replace(Result.getOrThrow(foldWithHistory([], repaired.before!))))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
 
     // A history map a caller assembles is not a fold result; the fold refuses it.
     const forged = { state: repaired.before, history: new Map(held) } as Folded

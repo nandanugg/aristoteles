@@ -8,7 +8,7 @@ import { applyProjectPhase } from './project-activation.ts'
 import { applyProposalMove } from './proposal.ts'
 import { hostTaskGroups, nextHostReview } from './host-review.ts'
 import { Result, Schema } from 'effect'
-import { hostRole,
+import { CompletedResult, hostRole,
   ReadPosition, Rationale, RetryCount, activeWork, actorFor, boundHostSession, liveSession, parentOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
   type EventNumber, type LiveSession, type Of, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskState, type Projection, type Question, type Refusal, type TaskKey,
 } from '../schema/project.ts'
@@ -268,12 +268,26 @@ export const applyEvent = (
   dispatch?: Of<typeof EventNumber>,
 ): Result.Result<Project, Refusal> => applyStoredEvent(state, event, history, dispatch)
 
+// A Done result is a record held by value. The history hands out frozen copies so a
+// reader cannot change the same suffix by mutating a result it was given.
+const immutable = <T>(value: T): T => {
+  if (Array.isArray(value)) return Object.freeze(value.map(immutable)) as T
+  if (value !== null && typeof value === 'object') {
+    const copy: Record<string, unknown> = {}
+    for (const [key, child] of Object.entries(value)) copy[key] = immutable(child)
+    return Object.freeze(copy) as T
+  }
+  return value
+}
+
 const completedIn = (project: Project, event: StoredEvent): History | undefined => {
   if (event.line !== 'Task') return undefined
   const task = project.tasks.get(event.key)
   if (task?.phase._tag !== 'Done') return undefined
   const { result, outcomes, accepted } = task.phase
-  return new Map([[event.number, { task: task.key, doneIn: event.number, result, outcomes, accepted }]])
+  return new Map([[event.number, immutable<CompletedResult>(
+    { task: task.key, doneIn: event.number, result, outcomes, accepted },
+  )]])
 }
 
 // A batch fold after its initiating event keeps the Done that event may have recorded.
