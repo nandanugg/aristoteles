@@ -52,9 +52,11 @@ Waiting reviews are grouped under their parent in the guidance tree, across task
 group takes one fresh child. The child's assignment covers every member: wait prints every
 member's own facts and one review command, and the file carries `members` with one
 `{ task, facts }` per member. Each member's facts cite that member's own result, never a
-sibling's. A single task's `facts` is a group of one. A member with a requested stop gets the
-stop command under the same group credential; after a confirmed stop the rest of the group
-keeps its review.
+sibling's. A single task's `facts` is a group of one. A group report is all or nothing: every
+member's facts are required, so a file that names only some members is refused. A member with a
+requested stop gets the stop command under the same group credential. Stopping a later member
+keeps the group's review for the rest; stopping the head ends the group's assignment, and the
+remaining members return to the queue together at the group's place for a fresh review.
 
 A Done outcome is reused on a recheck, a serial reuse, or a parent review only when the file
 image it quotes is unchanged (the same hash). A command observation is never reused: re-run

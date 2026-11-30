@@ -1,7 +1,7 @@
 import {
-  DirectionVersion, Name, acceptedContract, criterionMultiset, criterionOfOutcome, directionInLineage, guidanceDiff,
+  DirectionVersion, Name, acceptedContract, criterionContent, criterionMultiset, criterionOfOutcome, directionInLineage, guidanceDiff,
   latestDirection, outcomesFor, ProposalKey, parentOf, taskCriteria, taskDepth, taskMembership,
-  type CompletedResult, type Of, type Project, type RecheckBasis, type Task, type TaskOutcome,
+  type CompletedResult, type Of, type Project, type RecheckBasis, type ReviewCriterion, type Task, type TaskOutcome,
 } from '../schema/project.ts'
 
 type DirectionValue = Of<typeof DirectionVersion>
@@ -55,8 +55,8 @@ export const recheckPlan = (project: Project, task: Task, artifact: CompletedRes
 
 const sameCriteria = (left: readonly unknown[], right: readonly unknown[]) =>
   left.length === right.length &&
-  left.map((criterion) => JSON.stringify(criterion)).sort().join('\u0000') ===
-    right.map((criterion) => JSON.stringify(criterion)).sort().join('\u0000')
+  left.map((criterion) => JSON.stringify(criterionContent(criterion as ReviewCriterion))).sort().join('\u0000') ===
+    right.map((criterion) => JSON.stringify(criterionContent(criterion as ReviewCriterion))).sort().join('\u0000')
 
 // A newer acceptance replaces an open recheck's basis. Outcomes the new basis drops do not
 // carry over, and an acceptance that changes nothing applicable leaves the old basis alone.

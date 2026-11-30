@@ -14,6 +14,12 @@ export type Criterion = Of<typeof Criterion>
 export const ReviewCriterion = Schema.Union([Rule, Criterion])
 export type ReviewCriterion = Of<typeof ReviewCriterion>
 export const CriterionOutcome = outcomeOf({ criterion: Criterion, evidence: TaskEvidence })
+// A promise's contract number and ordinal are display only. Matching compares the promise
+// text, so the same text carried into a newer contract is the same criterion.
+export const criterionContent = (
+  criterion: ReviewCriterion,
+): ReviewCriterion | { readonly _tag: 'Contract'; readonly text: Of<typeof ContractText> } =>
+  criterion._tag === 'Contract' ? { _tag: 'Contract', text: criterion.text } : criterion
 export const TaskPromptOutcome = Schema.Union([
   outcomeOf({ rule: Rule, evidence: TaskEvidence }).check(Schema.makeFilter(prompt)),
   CriterionOutcome,

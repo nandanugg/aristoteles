@@ -136,6 +136,10 @@ export function TaskPanel({ task, project, history, commandBlock, submit }: Task
   const outcomes = phase._tag === 'Reviewing' || phase._tag === 'Done' ? phase.outcomes : retained?.outcomes
   const recheck = (phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing') && phase.basis._tag === 'Recheck'
     ? phase.basis : null
+  // The current accepted contract is what this review checks. A part's earlier execution
+  // pin is history; it must never read as a current requirement.
+  const contracts = taskReviewCriteria(project, task).filter((criterion) => criterion._tag === 'Contract')
+  const earlierContracts = pinnedContracts(project, task)
   const unsettled = unsettledAttempt(task)
   const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && task.lastAttempt._tag === 'Attempted'
     ? task.lastAttempt.number : undefined
@@ -180,11 +184,15 @@ export function TaskPanel({ task, project, history, commandBlock, submit }: Task
       <ul>${contract.value.promises.map((promise) => html`<li>${promise}</li>`)}</ul>
       ${contract.value.basis._tag === 'Present' ? html`<p>Dependency basis · ${JSON.stringify(contract.value.basis)}</p>` : null}
     </section>` : null}
-    ${task.work._tag === 'Parent' && pinnedContracts(project, task).length ? html`<section aria-label="Pinned contract basis">
+    ${task.work._tag === 'Parent' && contracts.length ? html`<section aria-label="Contracts this review checks">
       <h4>Contracts this review checks</h4>
-      ${pinnedContracts(project, task).map(({ contract: pinned }) => html`<div key=${pinned.number}>
-        <p>Contract ${pinned.number} · ${JSON.stringify(pinned.value.basis)}</p>
-        <ul>${pinned.value.promises.map((promise) => html`<li>${promise}</li>`)}</ul>
+      <ul>${contracts.map((criterion, index) => html`<li key=${'contract-' + index}>${criterion.name} · ${criterion.text}</li>`)}</ul>
+    </section>` : null}
+    ${task.work._tag === 'Parent' && earlierContracts.length ? html`<section aria-label="Earlier execution contracts">
+      <h4>Earlier execution contracts · history</h4>
+      ${earlierContracts.map(({ contract }) => html`<div key=${contract.number}>
+        <p>History · contract ${contract.number} · ${JSON.stringify(contract.value.basis)}</p>
+        <ul>${contract.value.promises.map((promise) => html`<li>${promise}</li>`)}</ul>
       </div>`)}
     </section>` : null}
     ${task.work._tag === 'Parent' ? html`<section aria-label="Current partition">

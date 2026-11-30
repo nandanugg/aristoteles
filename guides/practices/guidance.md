@@ -78,7 +78,10 @@ completion stays in the task's completion history.
 
 A recheck has one mechanism for every kind of guidance. A part under a contract parent is
 judged against the current accepted contract's promises, never the contract it executed
-under: a promise that is new or reworded is changed, and a promise the current contract no
-longer asks for is removed. Criteria compare by meaning, not by position, so a duplicate
-criterion counts by multiplicity. A removed criterion is listed under removed and is not
-answered again; submit outcomes only for the changed and new criteria.
+under: a promise whose text is new or reworded is changed, and a promise the current contract
+no longer asks for is removed. A promise carried unchanged into a newer contract is unchanged;
+its contract number and ordinal are display only, so its earlier outcome is kept and not
+checked again. Criteria compare by meaning, not by position, so a duplicate criterion counts
+by multiplicity. A removed criterion is listed under removed and is not answered again; submit
+outcomes only for the changed and new criteria. A task's earlier execution contract stays in
+the brief as history, never as a criterion the current review checks.

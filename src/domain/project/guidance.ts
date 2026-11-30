@@ -1,7 +1,6 @@
-import { Schema } from 'effect'
 import { DirectionVersion as DirectionVersionSchema } from './direction.ts'
 import type { Project } from './records.ts'
-import { ReviewCriterion } from './review.ts'
+import { ReviewCriterion, criterionContent } from './review.ts'
 import { taskReviewCriteria, type Task, type TaskOutcome } from './task.ts'
 import { ProposalKey as ProposalKeyValue, type Of } from './values.ts'
 
@@ -13,8 +12,6 @@ export type GuidanceDiff = Readonly<{
   removed: readonly ReviewCriterion[]
   unaffected: readonly ReviewCriterion[]
 }>
-
-const sameCriterion = Schema.toEquivalence(ReviewCriterion)
 
 const successors = (project: Project, version: DirectionVersion, excluded?: ProposalKey) =>
   [...project.proposals.values()].filter(({ key, phase, basis }) =>
@@ -73,7 +70,7 @@ export const criterionMultiset = (before: readonly ReviewCriterion[], after: rea
   const unaffected: ReviewCriterion[] = []
   const changed: ReviewCriterion[] = []
   for (const item of after) {
-    const index = remaining.findIndex((candidate) => sameCriterion(candidate, item))
+    const index = remaining.findIndex((candidate) => JSON.stringify(criterionContent(candidate)) === JSON.stringify(criterionContent(item)))
     if (index < 0) changed.push(item)
     else {
       remaining.splice(index, 1)
@@ -105,7 +102,7 @@ export const outcomesFor = (
   const kept: TaskOutcome[] = []
   for (const outcome of outcomes) {
     const criterion = criterionOfOutcome(outcome)
-    const index = remaining.findIndex((candidate) => sameCriterion(candidate, criterion))
+    const index = remaining.findIndex((candidate) => JSON.stringify(criterionContent(candidate)) === JSON.stringify(criterionContent(criterion)))
     if (index < 0) continue
     remaining.splice(index, 1)
     kept.push(outcome)
@@ -129,7 +126,7 @@ export const promptCriteriaIn = (
   const found: ReviewCriterion[] = []
   for (const criterion of criteria) {
     if (!isPromptCriterion(criterion)) continue
-    const index = remaining.findIndex((candidate) => sameCriterion(candidate, criterion))
+    const index = remaining.findIndex((candidate) => JSON.stringify(criterionContent(candidate)) === JSON.stringify(criterionContent(criterion)))
     if (index < 0) continue
     remaining.splice(index, 1)
     found.push(criterion)

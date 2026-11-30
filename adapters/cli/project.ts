@@ -116,6 +116,7 @@ export const taskReviewWaitText = (
     const criteria = recheck
       ? promptCriteriaIn(taskPromptCriteria(view, task), recheck.changed)
       : taskReviewCriteria(view, task)
+    const pinned = pinnedContracts(view, task)
     return [
       ...(group.length > 1 ? [`Member ${task.key}`] : []),
       projectTaskWords(view, task, null, history),
@@ -124,11 +125,16 @@ export const taskReviewWaitText = (
         `Recheck of Done at ${recheck.result.doneIn} under direction version ${recheck.direction.number}`,
         ...recheck.removed.map((criterion) => `Removed guidance: ${criterion.name}: ${criterion.text}`),
       ] : []),
+      'Criteria this review checks:',
       ...criteria.map((criterion) => JSON.stringify(criterion)),
-      ...pinnedContracts(view, task).flatMap(({ contract }) => [
-        `Pinned contract ${contract.number} basis: ${JSON.stringify(contract.value.basis)}`,
-        ...contract.value.promises.map((promise) => '- ' + promise),
-      ]),
+      // A part's earlier execution pin is history, not a criterion of the current review.
+      ...(pinned.length ? [
+        'Earlier execution contracts (history):',
+        ...pinned.flatMap(({ contract }) => [
+          `Earlier contract ${contract.number} basis: ${JSON.stringify(contract.value.basis)}`,
+          ...contract.value.promises.map((promise) => '- ' + promise),
+        ]),
+      ] : []),
     ]
   }
   const lines = stopping.length ? [
