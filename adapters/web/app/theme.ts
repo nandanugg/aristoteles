@@ -16,25 +16,10 @@ export const themeOf = (saved: string | null, systemDark: boolean): Theme =>
 // The sound is on unless this browser saved it off.
 export const soundOf = (saved: string | null): Sound => saved === 'off' ? 'off' : 'on'
 
-// Stable identities come from the wait's domain subject, its address, kind and owed move.
-// The identity list is only an in-memory comparison baseline; owner waits remain derived.
-export const waitIdentity = (wait: OwnerWait): string => {
-  const subject = wait.subject
-  const address = subject._tag === 'Project' ? [subject._tag]
-    : subject._tag === 'Task' ? [subject._tag, subject.task.key]
-      : subject._tag === 'Proposal' ? [subject._tag, subject.proposal.key]
-        : subject._tag === 'Act' ? [subject._tag, subject.act.key]
-          : [subject._tag, subject.owner._tag, subject.owner._tag === 'Project' ? null : subject.owner.key, subject.question.key]
-  return JSON.stringify([wait.kind, address, wait.for])
-}
-
-// Ring when any wait identity is new. A same-size replacement is still news; the first read
-// establishes a silent baseline.
-export const chimeFor = (seen: readonly string[] | null, current: readonly string[], on: Sound): boolean => {
-  if (on !== 'on' || seen === null) return false
-  const prior = new Set(seen)
-  return current.some((identity) => !prior.has(identity))
-}
+// Ring only when the owner's list is longer than the previous reading. The first reading is
+// the silent baseline; a shorter or equal list is not news.
+export const chimeFor = (seen: number | null, count: number, on: Sound): boolean =>
+  on === 'on' && seen !== null && count > seen
 
 const stored = (key: string): string | null => {
   try { return localStorage.getItem(key) } catch { return null }
@@ -126,16 +111,15 @@ const play = (): void => {
 }
 
 export const useChime = (waits: readonly OwnerWait[], on: Sound): void => {
-  const identities = waits.map(waitIdentity)
-  const signature = JSON.stringify(identities)
-  const seen = useRef<readonly string[] | null>(null)
+  const count = waits.length
+  const seen = useRef<number | null>(null)
   const hear = useRef(on)
   hear.current = on
   useEffect(() => {
-    const ring = chimeFor(seen.current, identities, hear.current)
-    seen.current = identities
+    const ring = chimeFor(seen.current, count, hear.current)
+    seen.current = count
     if (ring) play()
-  }, [signature])
+  }, [count])
 }
 
 // The two settings' marks: the current theme's sun or moon, and the speaker on or crossed out.
