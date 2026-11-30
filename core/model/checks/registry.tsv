@@ -17,7 +17,7 @@ unevenReview	corruption,out of order	120	600
 collectResults	corruption,out of order	120	600
 feedbackChain	corruption,out of order,partial execution	120	600
 parentReturns	corruption,out of order,partial execution	120	600
-parentReturnsExecutor	crash,timing	120	600
+parentReturnsExecutor	concurrency,timing	120	600
 requiredFollowing	partial execution,corruption	120	600
 parentFinish	corruption,out of order	120	600
 parentResult	corruption,out of order	120	600

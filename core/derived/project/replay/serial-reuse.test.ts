@@ -5,16 +5,16 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { observeSession, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  Direction, EventNumber, ReadPosition, StaffSessionKey, TaskKey, taskReviewCriteria,
+  Direction, EventNumber, ReadPosition, StaffSessionKey, TaskKey, staffedIn, taskReviewCriteria,
   type Project, type Task,
 } from '../../../schema/project.ts'
 import type { Committed, Journal } from '../../../services/project.ts'
 import { applyEvent, fold, historyOf } from '../../../state/project.ts'
 import { resolveResult, reusable } from '../../../state/parent-review.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, host, open, ownerInput, session, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
 import { launchStaff, maker, sharedStaffing } from '../../../../src/store/staff-session.probe.ts'
-import { activateTasks, draftFor, promptDirection, reviewAs, taskKey } from '../../../../src/store/task.probe.ts'
+import { activateTasks, draftFor, promptDirection, reviewAs, send, taskKey } from '../../../../src/store/task.probe.ts'
 import { openPageProject } from '../../../../adapters/web/app/project-state.ts'
 import { projectSnapshot } from '../../../../adapters/web/project.ts'
 import { readTrace, record } from './driver.ts'
@@ -387,31 +387,57 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('return executo
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const trace = readTrace(join(import.meta.dir, 'traces', executorCheck + '-' + kind + '.itf.json.gz'), executorCheck, kind)
     const action = trace.states.find((step) => step.action === 'back')
+    const pickup = trace.states.find((step) => step.action === 'pickup')
     if (!action) throw new Error('Expected the return step in the model')
     const session = tagOf(action.state.session)
+    const slot = tagOf(action.state.slot)
     const journal = yield* open(path)
     const opened = yield* openHandoff(journal, [first])
     const doneFirst = yield* finish(journal, opened.state, first, file('A1\nFACT\nC1', 1), quote(1, 'A1'))
     const doneSecond = yield* finish(journal, doneFirst.state, second, file('B1\nFACT\nC1', 1), quote(1, 'B1'), opened.worker)
     const secondReference = { task: second, doneIn: doneSecond.event.number }
     let state = doneSecond.state
-    if (session === 'Paused' || session === 'Ended')
-      state = (yield* observeSession(journal, state, workerKey, session)).state
+    // A full slot means another subagent holds the role's single slot at pickup time.
+    if (slot === 'Full') {
+      const sentPiece = yield* send(journal, state.read, piece, maker)
+      state = (yield* startChild(journal, sentPiece.state, piece, opened.worker, 'Work')).state
+    }
+    if (session !== 'Live') state = (yield* observeSession(journal, state, workerKey, session as 'Paused' | 'Ended')).state
     const reviewer = yield* assigned(journal, state, taskKey)
     const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(
       reviewer, { ...quote(1, 'B1'), source: secondReference }, 'Breaks'))
     const actual = laterPhase(returned.state, second)
-    // The production guard holds the work for live and paused sessions; the mutant sends a
-    // paused part to Sent, which is the modeled violation.
-    if (kind === 'mutant') {
-      expect(tagOf(action.state.phase)).toBe('Sent')
-      expect(actual).toMatchObject({ _tag: 'Working', attempt: { number: 1, actor: { key: workerKey } } })
-    } else {
-      expect(String(actual?._tag)).toBe(tagOf(action.state.phase))
-      expect(actual).toMatchObject(session === 'Ended'
-        ? { _tag: 'Sent' } : { _tag: 'Working', attempt: { number: 1, actor: { key: workerKey } } })
+    // A Done return joins the queue whatever the old session state; the mutant resumes a
+    // paused part directly, which the production guard refuses.
+    expect(tagOf(action.state.phase)).toBe(kind === 'mutant' ? 'Working' : 'Sent')
+    expect(actual).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'Review' } })
+    let final = returned.state
+    if (pickup) {
+      // Pickup from the queue needs a live session serving the role and a free slot.
+      let queue = returned.state
+      let live = opened.worker
+      if (session === 'Ended') {
+        const freshKey = StaffSessionKey.make('session:3')
+        const fresh = yield* startSession(journal, queue, {
+          key: freshKey, staff: opened.worker.staff.key, pane: opened.worker.pane, staffedIn: staffedIn(queue),
+        })
+        queue = fresh.state
+        live = fresh.state.sessions.get(freshKey) as typeof opened.worker
+      } else if (session === 'Paused') {
+        queue = (yield* observeSession(journal, queue, workerKey, 'Live')).state
+        live = queue.sessions.get(workerKey) as typeof opened.worker
+      }
+      const picked = yield* Effect.result(startChild(journal, queue, second, live, 'Work'))
+      if (slot === 'Full') {
+        expect(picked).toMatchObject({ _tag: 'Failure', failure: { code: 'NoCapacity' } })
+        expect(laterPhase(queue, second)).toMatchObject({ _tag: 'Sent' })
+        final = queue
+      } else {
+        final = Result.getOrThrow(picked).state
+        expect(laterPhase(final, second)).toMatchObject({ _tag: 'Working' })
+      }
     }
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(returned.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(final)
   })))))
 
 const variants = {
