@@ -6,7 +6,7 @@ import { FoundField, attemptToDrop } from './task.ts'
 import { line } from './lines.ts'
 import {
   EventNumber, Goal, Markdown, ProposalKey, QuestionKey, Rationale, RelayedActKey,
-  StaffSessionKey, TaskKey, type Of,
+  StaffSessionKey, StoredActor, TaskKey, type Of,
 } from './values.ts'
 
 // The finite target is exactly one existing line move, with its checked input.
@@ -33,7 +33,8 @@ export type Risk = Of<typeof Risk>
 export const ActPhase = Schema.Union([
   Schema.TaggedStruct('Asked', {}),
   Schema.TaggedStruct('Applied', { in: EventNumber }),
-  Schema.TaggedStruct('Declined', { why: Rationale }),
+  // `by` keeps the owner's decline distinct from the host's withdrawal of its own ask.
+  Schema.TaggedStruct('Declined', { why: Rationale, by: StoredActor }),
 ])
 export type ActPhase = Of<typeof ActPhase>
 
@@ -50,7 +51,9 @@ export const RelayedAct = Schema.Struct({
 export type RelayedAct = Of<typeof RelayedAct>
 
 const empty = Schema.Record(Schema.String, Schema.Never)
-const relayed = Schema.Struct({ words: Markdown, risk: Risk, target: ActTarget })
+// The host supplies a risk judgement only for the judged split target; the direct and ask
+// buckets derive their own risk and destination (B24).
+const relayed = Schema.Struct({ words: Markdown, target: ActTarget, risk: Schema.optional(Risk) })
 export const RelayedActDraft = Schema.Struct({ key: RelayedActKey, ...relayed.fields })
 export type RelayedActDraft = Of<typeof RelayedActDraft>
 const why = Schema.Struct({ why: Rationale })
@@ -76,6 +79,18 @@ export const targetBucket = (target: ActTarget): Bucket => {
       return 'Direct'
     case 'End': case 'Drop': case 'Accept': return 'Ask'
     case 'Split': return 'Judged'
+  }
+}
+
+const askedWhy = Rationale.make('This target waits for the owner’s yes.')
+
+// The destination and its risk follow the target's ruling-5 bucket, never the host. Only the
+// judged split target keeps the host's own risk judgement; undefined means the host must state it.
+export const relayedRisk = (target: ActTarget, judged?: Risk): Risk | undefined => {
+  switch (targetBucket(target)) {
+    case 'Direct': return { _tag: 'Direct' }
+    case 'Ask': return { _tag: 'Risky', why: askedWhy }
+    case 'Judged': return judged
   }
 }
 
@@ -143,11 +158,12 @@ export const targetProblem = (project: Project, target: ActTarget): Of<typeof Ra
     case 'Accept': {
       const proposal = proposalOf(project, target)
       if (!proposal) return invalid('The proposal does not exist.')
-      if (proposal.subject._tag !== 'Fix') return invalid('A relayed accept applies only to a fix proposal.')
+      // B26: the owner's yes covers a task fix, a project-wide direction, staffing, a
+      // responsibility edit and a new role. A contract is a task promise, not an owner act.
+      if (proposal.value._tag === 'Contract')
+        return invalid('A relayed accept applies only to guidance, staffing, a responsibility or a role.')
       if (proposal.phase._tag !== 'WaitingForOwner')
         return invalid(`The proposal is ${proposal.phase._tag}; only a proposal waiting for the owner can be accepted.`)
-      if (proposal.value._tag !== 'Direction' && proposal.value._tag !== 'Staffing')
-        return invalid('A relayed accept applies only to guidance or staffing.')
       return undefined
     }
     case 'End':
