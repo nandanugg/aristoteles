@@ -15,8 +15,8 @@ describe('themeOf', () => {
 })
 
 describe('soundOf', () => {
-  test('the sound is on unless this browser saved it off', () => {
-    expect(soundOf(null)).toBe('on')
+  test('the sound is off unless this browser saved it on', () => {
+    expect(soundOf(null)).toBe('off')
     expect(soundOf('on')).toBe('on')
     expect(soundOf('off')).toBe('off')
   })

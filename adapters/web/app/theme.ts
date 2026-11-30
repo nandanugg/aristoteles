@@ -13,8 +13,8 @@ const SOUND_KEY = 'aristoteles.sound'
 // A saved choice wins; without one the browser's own preference decides.
 export const themeOf = (saved: string | null, systemDark: boolean): Theme =>
   saved === 'light' || saved === 'dark' ? saved : systemDark ? 'dark' : 'light'
-// The sound is on unless this browser saved it off.
-export const soundOf = (saved: string | null): Sound => saved === 'off' ? 'off' : 'on'
+// The sound is off unless this browser saved it on.
+export const soundOf = (saved: string | null): Sound => saved === 'on' ? 'on' : 'off'
 
 // Ring only when the owner's list is longer than the previous reading. The first reading is
 // the silent baseline; a shorter or equal list is not news.
