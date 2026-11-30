@@ -29,6 +29,8 @@ module pageCatchUpCase {
   var state: State
 
   action init = state' = { page: { read: 0, events: [] }, floor: 0, outcome: Waiting, connected: true }
+  // The browser drops the connection; the projection it shows stays put.
+  action disconnect = all { state' = { ...state, connected: false } }
   // The snapshot installs the journal it folded, at the read it describes.
   action replace = { nondet read = Set(0, 1, 2, 3).oneOf()
     all { checkRead implies read >= state.page.read,
@@ -48,7 +50,7 @@ module pageCatchUpCase {
   action submit = { nondet basis = Set(0, 1, 2, 3).oneOf()
     all { basis < state.page.read, state' = { ...state, outcome: Refused(Stale) } } }
 
-  action step = any { replace, receive, gap, submit }
+  action step = any { disconnect, replace, receive, gap, submit }
 
   val Safety = state.page.events == prefix(state.page.read) and state.page.read >= state.floor and
     state.page.read >= 0 and state.page.read <= journal.length()

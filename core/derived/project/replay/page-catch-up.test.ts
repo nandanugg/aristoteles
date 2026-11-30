@@ -180,6 +180,8 @@ for (const kind of kinds) test('page catch-up witness — ' + kind, () => withJo
       } else if (step.action === 'submit') {
         // The model only submits at an older read; the page already shows the newer one.
         expect(integer(picked(step.picks.basis)!)).toBeLessThan(readPosition(page.current()))
+      } else if (step.action === 'disconnect') {
+        // A dropped connection keeps the projection on the page.
       } else throw new Error('Unexpected page catch-up action: ' + step.action)
       expect(Number(readPosition(page.current()))).toBe(modelRead)
     }
