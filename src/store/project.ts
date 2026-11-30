@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { closeSync, existsSync, mkdirSync, openSync, statSync } from 'node:fs'
+import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Effect, Result, Schema, type Scope } from 'effect'
@@ -28,6 +28,21 @@ const foreign = () => new JournalError(refuse('InvalidInput', Rationale.make(
 const damaged = () => new JournalError(refuse('InvalidInput', Rationale.make(
   'The project journal has an invalid event row or a missing number.',
 )))
+const newer = (path: string) => new JournalError(refuse('InvalidInput', Rationale.make(
+  `${path} is from a newer aristoteles than this one (format ${PROJECT_FORMAT}). Update aristoteles and open it again.`,
+)))
+const symbolic = (path: string) => new JournalError(refuse('InvalidInput', Rationale.make(
+  `${path} is a symbolic link. The project journal must be a plain file.`,
+)))
+const plain = (path: string) => new JournalError(refuse('InvalidInput', Rationale.make(
+  `${path} is not a plain file. The project journal must be a regular file.`,
+)))
+const plainArea = (path: string) => new JournalError(refuse('InvalidInput', Rationale.make(
+  `${path} is not a plain directory. The project's .work area must be a real directory.`,
+)))
+const ignoredJournal = (old: string, path: string) => new JournalError(refuse('InvalidInput', Rationale.make(
+  `The old journal at ${old} was ignored. The project journal ${path} does not exist yet; open the project to create it.`,
+)))
 const sql = <A>(operation: () => A): Effect.Effect<A, Refusal> => Effect.try({
   try: operation,
   catch: (error) => {
@@ -37,50 +52,115 @@ const sql = <A>(operation: () => A): Effect.Effect<A, Refusal> => Effect.try({
   },
 })
 
-// A journal of ours at an older version, or a file that is not readable as this format at all.
-// The old home store is looked at only to leave it alone: it is never opened for use.
-type Found = 'Missing' | 'Current' | 'Old' | 'Foreign'
+const unreadableError = (error: unknown): boolean => error instanceof Error && (
+  ('code' in error && (error.code === 'SQLITE_CANTOPEN' || error.code === 'EACCES' || error.code === 'EPERM')) ||
+  /unable to open database file/iu.test(error.message)
+)
+
+// A journal of ours at another version, a file that cannot be read as this format at all, or a
+// planted link. The old home store is looked at only to report it and leave it alone: it is never
+// opened for use.
+type Found = 'Missing' | 'Current' | 'Old' | 'Newer' | 'Unreadable' | 'Foreign' | 'Symlink'
 const found = (path: string): Found => {
+  let stats
   try {
-    if (!existsSync(path) || statSync(path).size === 0) return 'Missing'
+    stats = lstatSync(path)
+  } catch { return 'Missing' }
+  if (stats.isSymbolicLink()) return 'Symlink'
+  if (!stats.isFile()) return 'Foreign'
+  if (stats.size === 0) return 'Missing'
+  try {
     const db = new Database(path, { readonly: true })
     try {
       const { user_version } = db.query<{ user_version: number }, []>('PRAGMA user_version').get()!
       const { application_id } = db.query<{ application_id: number }, []>('PRAGMA application_id').get()!
       if (application_id !== PROJECT_APPLICATION) return 'Foreign'
-      if (user_version !== PROJECT_FORMAT) return 'Old'
+      if (user_version < PROJECT_FORMAT) return 'Old'
+      if (user_version > PROJECT_FORMAT) return 'Newer'
       return db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE name = 'project_event'").get()
         ? 'Current' : 'Foreign'
     } finally { db.close() }
-  } catch { return 'Foreign' }
+  } catch (error) {
+    return unreadableError(error) ? 'Unreadable' : 'Foreign'
+  }
 }
 
 // One process tells the person once; a server opens the journal per request.
 const reported = new Set<string>()
-const notice = (path: string): void => {
-  if (reported.has(path)) return
-  reported.add(path)
-  process.stderr.write(`${path} (old format, ignored)\n`)
+const notice = (key: string, line: string): void => {
+  if (reported.has(key)) return
+  reported.add(key)
+  process.stderr.write(`${line}\n`)
+}
+const ignored = (path: string): void => notice(`ignored:${path}`, `${path} (old format, ignored)`)
+
+type Choice =
+  | { readonly _tag: 'Open'; readonly path: string; readonly ignored: string | null }
+  | { readonly _tag: 'Refuse'; readonly refusal: Refusal }
+
+// An explicitly configured store that is an older or unreadable journal of ours is ignored
+// rather than migrated; the project starts its fresh default journal. A newer journal is refused
+// (falling back would silently split a team journal), and so is a planted link. A foreign file is
+// still refused when it is opened.
+const choose = (dir: string, env: Readonly<Record<string, string | undefined>>): Choice => {
+  const configured = dbPath(dir, env)
+  const fallback = defaultPath(dir)
+  if (configured === fallback) return { _tag: 'Open', path: configured, ignored: null }
+  const state = found(configured)
+  if (state === 'Old' || state === 'Unreadable') {
+    ignored(configured)
+    return { _tag: 'Open', path: fallback, ignored: configured }
+  }
+  if (state === 'Newer') return { _tag: 'Refuse', refusal: newer(configured).refusal }
+  if (state === 'Symlink') return { _tag: 'Refuse', refusal: symbolic(configured).refusal }
+  return { _tag: 'Open', path: configured, ignored: null }
 }
 
-// An explicitly configured store that is an older journal of ours is ignored rather than
-// migrated; the project starts its fresh default journal. A foreign file is still refused
-// when it is opened.
-const journalPath = (dir: string, env: Readonly<Record<string, string | undefined>>): string => {
-  const configured = dbPath(dir, env)
-  if (configured !== defaultPath(dir) && found(configured) === 'Old') {
-    notice(configured)
-    return defaultPath(dir)
+const plainParent = (path: string): void => {
+  const parent = dirname(path)
+  try {
+    mkdirSync(parent, { recursive: true, mode: 0o700 })
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && (error.code === 'EEXIST' || error.code === 'ENOTDIR')) {
+      throw plainArea(parent)
+    }
+    throw error
   }
-  return configured
+  if (!lstatSync(parent).isDirectory()) throw plainArea(parent)
 }
 
 const createPrivate = (path: string): void => {
   try {
-    closeSync(openSync(path, 'wx', 0o600))
+    closeSync(openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600))
   } catch (error) {
     if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error
   }
+  const stats = lstatSync(path)
+  if (stats.isSymbolicLink()) throw symbolic(path)
+  if (!stats.isFile()) throw plain(path)
+}
+
+const probe = (path: string, readonly: boolean): void => {
+  try {
+    closeSync(openSync(path, (readonly ? constants.O_RDONLY : constants.O_RDWR) | constants.O_NOFOLLOW))
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ELOOP') throw symbolic(path)
+    throw error
+  }
+}
+
+const connection = (path: string, ignoredPath: string | null, mode: 'Read' | 'Write' | 'Create'): Database => {
+  if (mode === 'Create') {
+    plainParent(path)
+    createPrivate(path)
+  } else {
+    if (!existsSync(path)) throw ignoredPath === null ? foreign() : ignoredJournal(ignoredPath, path)
+    const stats = lstatSync(path)
+    if (stats.isSymbolicLink()) throw symbolic(path)
+    if (!stats.isFile()) throw plain(path)
+    probe(path, mode === 'Read')
+  }
+  return new Database(path, { create: mode === 'Create', readonly: mode === 'Read' })
 }
 
 const prepare = (db: Database, mode: 'Read' | 'Write' | 'Create'): void => {
@@ -142,27 +222,47 @@ const journal = (db: Database, directory: URL, database: URL): Journal => {
   }
 }
 
+// A current-format store from the old home location holds this project's history. It is never
+// used, but starting a fresh empty journal without saying so would hide the owner's project.
+const legacyHolds = (path: string, project: string): boolean => {
+  try {
+    const db = new Database(path, { readonly: true })
+    try {
+      return db.query<{ present: number }, [string]>(
+        'SELECT 1 AS present FROM project_event WHERE project = ? LIMIT 1',
+      ).get(project) !== null
+    } finally { db.close() }
+  } catch { return false }
+}
+
 const openJournal = (
   dir: string, project: URL, env: Readonly<Record<string, string | undefined>>, mode: 'Read' | 'Write' | 'Create',
 ): Effect.Effect<Journal, Refusal, Scope.Scope> => Effect.gen(function* () {
-  const path = journalPath(dir, env)
-  // The old home store holds nothing for this directory: report it when the project's own
-  // default is in use, and leave it untouched.
+  const choice = choose(dir, env)
+  if (choice._tag === 'Refuse') return yield* Effect.fail(choice.refusal)
+  const path = choice.path
+  // The old home store is never used. Report it when the project's own default is in use and it
+  // holds this project's history, so an upgrade does not start empty by surprise; leave it alone.
   if (path === defaultPath(dir)) {
     const legacy = legacyDbPath(env)
     if (legacy !== path) {
-      const old = found(legacy)
-      if (old !== 'Current' && old !== 'Missing') notice(legacy)
+      const state = found(legacy)
+      if (state === 'Current') {
+        if (legacyHolds(legacy, project.href)) {
+          notice(`legacy:${legacy}`, `${legacy} (current format, not used; the journal is now ${path})`)
+        }
+      } else if (state !== 'Missing') {
+        ignored(legacy)
+      }
     }
   }
-  const db = yield* Effect.acquireRelease(sql(() => {
-    if (mode !== 'Create' && !existsSync(path)) throw foreign()
-    if (mode === 'Create') {
-      mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-      createPrivate(path)
-    }
-    return new Database(path, { create: mode === 'Create', readonly: mode === 'Read' })
-  }), (connection) => Effect.sync(() => connection.close()))
+  const state = found(path)
+  if (state === 'Symlink') return yield* Effect.fail(symbolic(path).refusal)
+  if (state === 'Newer') return yield* Effect.fail(newer(path).refusal)
+  const db = yield* Effect.acquireRelease(
+    sql(() => connection(path, choice.ignored, mode)),
+    (connection) => Effect.sync(() => connection.close()),
+  )
   yield* sql(() => {
     db.exec('PRAGMA busy_timeout = 5000')
     if (mode === 'Create') db.transaction(() => prepare(db, mode)).immediate()
