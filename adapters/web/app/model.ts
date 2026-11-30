@@ -5,7 +5,7 @@
 // the CLI and the page read one model.
 import {
   acceptedContract, capacity, latestSession, parentOf, pendingFix, proposalLine, roleOf, rolesOf,
-  staffOf, subscriptionOf, takeAsIsEligibility, taskRole, taskAdmission,
+  staffOf, subscriptionOf, takeAsIsEligibility, taskRole,
   type AcceptedContract, type Party, type Project, type Proposal, type Role, type Staff, type StaffSession,
   type Subscription, type Task,
 } from '../../../core/schema/project.ts'
@@ -17,10 +17,9 @@ import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { hostReviewQueue, hostTaskGroups, reviewCohort } from '../../../core/state/host-review.ts'
 import { ownerProposals } from '../../../core/derived/project/review.ts'
 import { ownerWaits, type OwnerWait, type StepKind } from '../../../core/derived/project/owner-waits.ts'
-import { waitReason, type WaitReason } from '../../../core/derived/project/waits.ts'
 
-export { hostReviewQueue, hostTaskGroups, reviewCohort, ownerProposals, ownerWaits, waitReason }
-export type { OwnerWait, StepKind, WaitReason }
+export { hostReviewQueue, hostTaskGroups, reviewCohort, ownerProposals, ownerWaits }
+export type { OwnerWait, StepKind }
 
 // Staffing: every role the project has, once, with the staff that serves it, its current session,
 // its capacity and its subscription's estimate. A role no staff serves stays in the list. The
@@ -61,6 +60,19 @@ export const capacityWords = (value: NonNullable<ReturnType<typeof capacity>>): 
     ? value.sessionLimit.max + ' sessions' : 'unlimited sessions'}`,
   `${value.usedSubagents}/${value.usedSubagents + value.freeSubagents} subagents in use`,
 ]
+
+// A session's state as the old status colours, and the one predicate that says whether it
+// still holds a pane. The staff screen, the role directory and the terminal view share them.
+export const sessionStatusClass = (session: StaffSession): string =>
+  session._tag === 'Live' ? 'run'
+    : session._tag === 'Paused' ? 'waits'
+      : session._tag === 'Starting' ? 'starting' : 'closed'
+
+export const hasPane = (session: StaffSession): session is Extract<StaffSession, { _tag: 'Live' | 'Paused' }> =>
+  session._tag === 'Live' || session._tag === 'Paused'
+
+export const paneAddress = (session: StaffSession): string | undefined =>
+  hasPane(session) ? session.pane.address : undefined
 
 export const subscriptionsOf = (project: Project): readonly Subscription[] => {
   const seen = new Map<string, Subscription>()
@@ -138,23 +150,6 @@ export const contractLines = (project: Project): readonly ContractLine[] =>
 // A staff row's words: the role names it serves and the admission that holds its task.
 export const rowRoleWords = (project: Project, row: StaffingRow): readonly string[] =>
   row._tag === 'Unstaffed' ? [] : row.staff.roles.map((key) => roleOf(project, key)?.name ?? key)
-
-export const taskWaitWords = (
-  project: Project, task: Task,
-): readonly string[] => {
-  if (taskAdmission(project, task) !== 'Allowed') return [`admission · ${taskAdmission(project, task)}`]
-  const reason = waitReason(project, task)
-  switch (reason._tag) {
-    case 'Ready': return []
-    case 'Replaced': return ['replaced by a partition']
-    case 'Predecessor': return ['waits for its predecessor']
-    case 'Contract': return ['waits for its parent’s contract']
-    case 'Capacity': return ['waits for a subagent slot']
-    case 'Paused': return ['its staff is paused']
-    case 'Unsettled': return [`attempt ${reason.attempt} is unsettled`]
-    case 'ReviewQueue': return [`queued for review at ${reason.position}`]
-  }
-}
 
 export const roleWords = (project: Project, key: Task['role']): string => roleOf(project, key)?.name ?? key
 

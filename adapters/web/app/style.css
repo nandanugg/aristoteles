@@ -1437,3 +1437,66 @@ blockquote.breaking { border-left-color: var(--reject); background: var(--reject
 .act-by { font-weight: 600; color: var(--amber); }
 .question-owner { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
 .board-acts .act-card button { align-self: flex-start; }
+/* Brief 4c W3: the staff screen's role tasks, session list and derived review groups. */
+.staff-side > section { display: flex; flex-direction: column; gap: 8px; }
+.staff-side .card { cursor: default; }
+.role-card .kv .v { white-space: normal; overflow-wrap: anywhere; }
+.role-card .reason-chip { align-self: flex-start; }
+.staff-label {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+  color: var(--faint); margin-top: 4px;
+}
+.staff-tasks, .staff-queue, .staff-groups, .staff-sessions, .staff-group-members {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px;
+}
+.staff-tasks li, .staff-queue li { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; }
+.staff-task-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600;
+}
+.staff-tasks .chip { margin-left: auto; flex: none; }
+.staff-queue-position, .staff-group-position {
+  font: 12px var(--mono); color: var(--muted); flex: none;
+}
+.staff-queue .for, .staff-tasks .for { margin-left: auto; flex: none; }
+.staff-sessions li {
+  display: flex; align-items: center; gap: 8px; font-size: 13px;
+  border-top: 1px solid var(--line); padding-top: 6px;
+}
+.staff-sessions li:first-child { border-top: 0; padding-top: 0; }
+.staff-session-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.staff-sessions .status { flex: none; }
+.staff-sessions .btn.small { margin-left: auto; }
+.staff-group {
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 4px; background: var(--surface-2);
+}
+.staff-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.staff-group-members { padding-left: 16px; list-style: decimal; font-size: 13px; }
+.staff-group-members li { overflow-wrap: anywhere; }
+.chip.state-running { background: var(--accept-tint); color: var(--accept); }
+.chip.state-waiting { background: var(--amber-tint); color: var(--amber); }
+.staff-subscription { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+
+/* W8 screen: the reason a task or staff row waits. The tag is the derived WaitReason, never
+   stored; the colors only separate admission (blue) from session/slot (amber) and replaced. */
+.reason-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 9px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .01em;
+  overflow-wrap: anywhere;
+}
+.reason-Predecessor,
+.reason-Contract,
+.reason-ReviewQueue { border-color: var(--blue-line); background: var(--blue-tint); color: var(--blue); }
+.reason-Capacity,
+.reason-Paused,
+.reason-Unsettled { border-color: var(--amber-line); background: var(--amber-tint); color: var(--amber); }
+.reason-Replaced,
+.reason-NoSession { border-color: var(--line-strong); background: var(--surface-2); color: var(--muted); }
