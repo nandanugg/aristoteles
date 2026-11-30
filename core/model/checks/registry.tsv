@@ -1,19 +1,24 @@
 # check	fault classes	target seconds	cutoff seconds
 taskReportRace	concurrency,duplicate,partial execution	120	600
+reportAppend	concurrency,duplicate,partial execution	120	600
 reviewEvidence	corruption,dependency failure	120	600
 reviewSlot	concurrency,timing,out of order	120	600
 staffCapacity	concurrency,config changes	120	600
 onboardingReview	dependency failure,config changes	120	600
+onboardingServed	dependency failure,config changes	120	600
 activationCommit	crash,partial execution,out of order	120	600
 activationRollback	human intervention,config changes,data loss,crash	120	600
 activationHostBinding	human intervention,crash,out of order,partial execution	120	600
 staffReplacement	crash,human intervention	120	600
+staffLifetime	crash,human intervention	120	600
 questionAnswer	human intervention,duplicate,dependency failure	120	600
 questionFollowsTask	human intervention,dependency failure	120	600
 fixOwnerChoice	human intervention,out of order,duplicate	120	600
+fixOwnerRetry	human intervention,out of order,duplicate	120	600
 splitDependency	concurrency,corruption	120	600
 partOrder	dependency failure,corruption	120	600
 unevenReview	corruption,out of order	120	600
+unevenTier	corruption,out of order	120	600
 collectResults	corruption,out of order	120	600
 feedbackChain	corruption,out of order,partial execution	120	600
 parentReturns	corruption,out of order,partial execution	120	600
@@ -34,9 +39,11 @@ serialReuse	dependency failure,out of order	120	600
 serialReuseFacts	dependency failure,out of order	120	600
 contractAdmission	dependency failure,concurrency,config changes	120	600
 guidanceChanges	config changes,out of order,concurrency	120	600
+guidanceList	config changes,out of order,concurrency	120	600
 recheckSupersede	config changes,out of order,crash	120	600
 guidanceReopen	config changes	120	600
 guidanceOutcomes	config changes,out of order	120	600
 unsettledAttempt	crash,partial execution	120	600
 commandRecovery	concurrency,crash,partial execution	120	600
 relayedAct	human intervention,duplicate,out of order	120	600
+relayedAsk	human intervention,duplicate,out of order	120	600

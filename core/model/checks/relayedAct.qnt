@@ -9,8 +9,11 @@
 // owner acceptance, an infeasible target, and an out-of-order pair (the first
 // act changes the target; the second is refused, then the stale yes is refused).
 // Safety also requires the applied target to equal the asked target.
-// Mutant 1 drops the ask guard: a wide target applies at relay time with no
-// owner confirmation. Mutant 2 applies a different target than the one asked.
+//
+// `targetGuard` is this check's one guard: without it the owner's yes applies a
+// target other than the one asked. The ask-only claim (a wide act is never applied
+// without an ask) is `relayedAsk`; this check keeps `askGuard` at its faithful
+// value so its one mutant certifies only target equality.
 
 module relayedActCase {
   type Target = TakeAsIs | EndProject | Judged
@@ -23,7 +26,7 @@ module relayedActCase {
 
   // The first mutant flips askGuard to false.
   const askGuard: bool
-  // The second mutant flips targetGuard to false (apply a different target).
+  // This check's mutant flips targetGuard to false (apply a different target).
   const targetGuard: bool
 
   var state: {
@@ -225,9 +228,5 @@ module relayedAct {
 }
 
 module relayedActMutant {
-  import relayedActCase(askGuard = false, targetGuard = true).* from "./relayedAct"
-}
-
-module relayedActTargetMutant {
   import relayedActCase(askGuard = true, targetGuard = false).* from "./relayedAct"
 }

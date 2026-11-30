@@ -1,7 +1,18 @@
+// Paused retains the attempt, review, proposal and question.
+//
+// A pause is not an end: the session stays live under its executor and its work, review,
+// proposal and answer stay with it. `retainOnPause` is the guard; without it the pause
+// releases the work and both reviews as if the session had ended, while the session is
+// still Paused.
+//
+// Executor lifetime (work moves only after the session ended with its process stopped) is
+// `staffLifetime`; this check keeps `stopBeforeEnd` at its faithful value so its one mutant
+// certifies only the pause retention.
 module staffReplacementCase {
   import lines.* from "../lines"
   import people.* from "../people"
   const retainOnPause: bool
+  const stopBeforeEnd: bool
   pure val attempt: Attempt = { number: 1, session: 1, retries: 1, pointedOut: Set(1) }
   pure val waiting = Reviewing({ result: { artifact: 7, attempt: attempt },
     commands: [{ rule: 1, breaks: false, evidence: true }], review: Waiting })
@@ -34,8 +45,9 @@ module staffReplacementCase {
     | Paused(_) => all { not(state.stopped), state' = { ...state, stopped: true, intervened: true } }
     | _ => all { false, state' = state }
   }
+  // The end moves the work only after the process is confirmed stopped.
   action retire = all {
-    state.stopped, state.work == Working(attempt),
+    (not(stopBeforeEnd) or state.stopped), state.work == Working(attempt),
     state' = { ...state, session: end(state.session), work: restartTask(state.work, 1),
       review: releaseTaskReview(state.review, 1), proposal: releaseProposalReview(state.proposal, 1) }
   }
@@ -78,8 +90,8 @@ module staffReplacementCase {
   val Intervention = ended and state.intervened and taskPhase(state.work) == ReadyToReview(NoPayload)
 }
 module staffReplacement {
-  import staffReplacementCase(retainOnPause = true).* from "./staffReplacement"
+  import staffReplacementCase(retainOnPause = true, stopBeforeEnd = true).* from "./staffReplacement"
 }
 module staffReplacementMutant {
-  import staffReplacementCase(retainOnPause = false).* from "./staffReplacement"
+  import staffReplacementCase(retainOnPause = false, stopBeforeEnd = true).* from "./staffReplacement"
 }

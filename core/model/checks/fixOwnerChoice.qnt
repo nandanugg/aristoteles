@@ -1,3 +1,13 @@
+// An owner acceptance on an older basis is refused; so is another actor's acceptance
+// and a take-as-is with no retained result.
+//
+// After a send-back the proposal is WaitingForOwner(2). An acceptance that read draft 1
+// (`basisGuard`) is refused; without the guard it applies the stale read and the version
+// moves on an older basis. The actor and take-as-is refusals are structural: `ownerChoice`
+// and the retained check never produce a competing acceptance.
+//
+// The one-retry rule is its own claim in `fixOwnerRetry`. This check keeps `retryGuard`
+// at its faithful value so its one mutant certifies only the stale basis.
 module fixOwnerChoiceCase {
   import lines.* from "../lines"
   type Resolution = Unresolved | SentAgain | Taken | Dropped
@@ -70,8 +80,5 @@ module fixOwnerChoice {
   import fixOwnerChoiceCase(basisGuard = true, retryGuard = true).* from "./fixOwnerChoice"
 }
 module fixOwnerChoiceMutant {
-  import fixOwnerChoiceCase(basisGuard = true, retryGuard = false).* from "./fixOwnerChoice"
-}
-module fixOwnerChoiceBasisMutant {
   import fixOwnerChoiceCase(basisGuard = false, retryGuard = true).* from "./fixOwnerChoice"
 }
