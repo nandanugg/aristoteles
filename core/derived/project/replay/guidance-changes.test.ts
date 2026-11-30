@@ -3,10 +3,11 @@ import { dirname, join } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
-import { observeSession, startChild } from '../../../actions/staff-session.ts'
+import { observeSession, readProjectWithHistory, startChild } from '../../../actions/staff-session.ts'
+import { taskReviewWaitText } from '../../../../adapters/cli/project.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  CommandOutcome, Direction, DirectionVersion, OptionIndex, Rationale, staffedIn, StaffSessionKey, TaskKey,
+  CommandOutcome, Direction, DirectionVersion, EventNumber, OptionIndex, Rationale, staffedIn, StaffSessionKey, TaskKey,
   promptCriteriaIn, taskCommandRules, taskPromptCriteria,
   type LiveSession, type Of, type Project, type Refusal, type Task,
 } from '../../../schema/project.ts'
@@ -251,20 +252,19 @@ test('a superseding acceptance refuses the old report, replaces the basis and co
     const oldFacts = changedFacts(oldChild, taskKey)
 
     const superseded = yield* acceptDirection(journal, oldChild, v3, accepted.tasks.get(taskKey)!.direction)
+    // The acceptance stops the assigned fresh child and releases it in the same flow: the
+    // newest basis is already dispatched, never left on the old list.
     expect(superseded.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'Reviewing', basis: { _tag: 'Recheck', direction: { value: v2 } },
-    })
-    const stale = yield* Effect.result(reviewed(journal, superseded, taskKey, oldFacts))
-    expect(stale).toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
-
-    const ended = (yield* observeSession(journal, superseded, session.key, 'Ended')).state
-    expect(ended.tasks.get(taskKey)?.phase).toMatchObject({
       _tag: 'ReadyToReview', basis: { _tag: 'Recheck', direction: { value: v3 } },
     })
+    const child = reviewAs(oldChild, taskLine)
+    const stale = yield* Effect.result(submit(journal, {
+      ...taskLine, key: taskKey, read: superseded.read, move: 'review', input: { facts: oldFacts },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(child) })))
+    expect(stale).toMatchObject({ _tag: 'Failure' })
 
-    const replacement = yield* startReplacement(journal, ended)
-    const ready = yield* recordTaskCommands(journal, taskKey, replacement.read, [])
-    const fresh = yield* assigned(journal, ready.state, taskKey, workerSession(replacement))
+    const ready = yield* recordTaskCommands(journal, taskKey, superseded.read, [])
+    const fresh = yield* assigned(journal, ready.state, taskKey)
     const final = yield* reviewed(journal, fresh, taskKey, changedFacts(fresh, taskKey))
     expect(final.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
     const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null))))
@@ -296,6 +296,24 @@ const mixedDirection = (commandText: string): Direction => Schema.decodeUnknownS
   })),
 })
 const quoteForText = (file: string, text: string) => ({ _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text })
+// One prompt rule beside the live command observation a recheck must renew.
+const observedRule = {
+  _tag: 'Rule' as const, name: 'Observed marker', text: 'Observe the live target.',
+  verification: { _tag: 'Command' as const, text: 'cat marker' },
+  knownBreaks: [],
+  examples: { holds: [{ _tag: 'MadeUp' as const, text: 'Observed.' }], breaks: [{ _tag: 'MadeUp' as const, text: 'Not observed.' }] },
+}
+const observedDirection = (text: string): Direction => Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  standards: promptDirection.standards.map((standard) => ({
+    ...standard, rules: [{ ...rule, text }, observedRule],
+  })),
+})
+const recordedOutcome = (project: Project, key: Of<typeof TaskKey>) => {
+  const phase = project.tasks.get(key)?.phase
+  if (phase?._tag !== 'Reviewing' || !phase.outcomes[0]) throw new Error('Expected a recorded command outcome')
+  return phase.outcomes[0]
+}
 
 test('a recheck re-observes every command rule and drops removed outcomes', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -350,6 +368,52 @@ test('a prompt rule before a command does not shift the command’s receipt iden
     expect(reviewing.tasks.get(taskKey)?.phase).toMatchObject({
       _tag: 'Reviewing', outcomes: [{ rule: { name: 'Command check', verification: { text: "printf 'C\\n' >> mixed-count" } } }],
     })
+  })))), 30_000)
+
+test('an unchanged prompt whose evidence must be re-observed is listed and required on the recheck', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(path)
+    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'marker'), '3')
+    const journal = yield* open(path)
+    const initial = observedDirection('Use clear wording.')
+    const working = yield* toWorking(journal, initial)
+    yield* staffInput(journal, resultInput(working.state.read))
+    const queued = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
+    const child = yield* assigned(journal, queued, taskKey)
+    // The prompt outcomes cite the recorded command observation, never a file.
+    const observed = recordedOutcome(queued, taskKey).evidence
+    const done = (yield* reviewed(journal, child, taskKey, currentFacts(child, taskKey, 'Holds', observed))).state
+    expect(done.tasks.get(taskKey)?.phase._tag).toBe('Done')
+
+    const accepted = yield* acceptDirection(journal, done, observedDirection('Use clearer wording.'), latestAccepted(done))
+    const task = accepted.tasks.get(taskKey)!
+    const phase = task.phase
+    if (phase._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck') throw new Error('Expected the recheck')
+    // No receipt carries, so the review asks again for every prompt it must judge, including
+    // the unchanged direction criterion whose only outcome was a command observation.
+    expect(phase.basis.unaffected).toEqual([])
+    expect(promptCriteriaIn(taskPromptCriteria(accepted, task), phase.basis.changed)
+      .map((criterion) => String(criterion.text))).toEqual([String(task.direction.value.text), 'Use clearer wording.'])
+
+    const reviewing = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
+    const fresh = yield* assigned(journal, reviewing, taskKey)
+    const freshTask = fresh.tasks.get(taskKey)!
+    const freshPhase = freshTask.phase
+    if (freshPhase._tag !== 'Reviewing' || freshPhase.basis._tag !== 'Recheck') throw new Error('Expected the fresh recheck')
+    const { history } = yield* readProjectWithHistory(journal)
+    const wait = taskReviewWaitText(reviewing, history, [reviewing.tasks.get(taskKey)!], taskKey, reviewing.read)
+    // The wait lists both prompt criteria and leaves the unchanged command rule to the capture.
+    const criteria = wait.slice(wait.indexOf('Criteria this review checks:'), wait.indexOf('work review'))
+    expect(criteria).toContain('Use clearer wording.')
+    expect(criteria).toContain(task.direction.value.text)
+    expect(criteria).not.toContain('Observe the live target.')
+    const promised = reviewFacts(promptCriteriaIn(taskPromptCriteria(fresh, freshTask), freshPhase.basis.changed),
+      'Holds', recordedOutcome(reviewing, taskKey).evidence)
+    const ruleOnly = { ...promised, outcomes: promised.outcomes.filter((outcome) => 'rule' in outcome) }
+    expect(yield* Effect.result(reviewed(journal, fresh, taskKey, ruleOnly)))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect((yield* reviewed(journal, fresh, taskKey, promised)).state.tasks.get(taskKey)?.phase._tag).toBe('Done')
   })))), 30_000)
 
 test('a changed command after a prompt rule runs in a fresh slot instead of refusing', () => withJournal((path) =>
@@ -712,14 +776,18 @@ for (const kind of kinds) test('guidance changes witness — ' + kind, () => wit
     const live: LiveSession = session
     let staleRefused = false
     let finished = false
+    let child: { readonly session: LiveSession; readonly queuedIn: Of<typeof EventNumber> } | undefined
     for (const step of trace.states.slice(1)) {
       if (!step.action) continue
       const modeled = step.state
       switch (step.action) {
         case 'startReview': {
           state = yield* assigned(journal, state, taskKey, live)
-          expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
-          dispatchedList(modeled, state.tasks.get(taskKey)?.phase, kind)
+          const phase = state.tasks.get(taskKey)?.phase
+          if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
+            throw new Error('Expected the fresh review child')
+          child = { session: live, queuedIn: phase.assignment.queuedIn }
+          dispatchedList(modeled, phase, kind)
           break
         }
         case 'report': {
@@ -731,20 +799,28 @@ for (const kind of kinds) test('guidance changes witness — ' + kind, () => wit
         case 'supersede': {
           const version = versionOf(tagOf(modeled.accepted))
           state = yield* acceptDirection(journal, state, version, state.tasks.get(taskKey)!.direction)
+          // The acceptance stops the assigned child and releases the review in the same
+          // flow: the newest basis is dispatched, never left in review on the old list.
           expect(state.tasks.get(taskKey)?.phase).toMatchObject({
-            _tag: 'Reviewing', basis: { _tag: 'Recheck', direction: { value: v2 } },
+            _tag: 'ReadyToReview', basis: { _tag: 'Recheck', direction: { value: v3 } },
           })
           break
         }
         case 'reportOld': {
-          const refused = yield* Effect.result(reviewed(journal, state, taskKey, changedFacts(state, taskKey)))
-          expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
+          if (!child) throw new Error('Expected the replaced child')
+          const refused = yield* Effect.result(submit(journal, {
+            ...taskLine, key: taskKey, read: state.read, move: 'review',
+            input: { facts: { outcomes: [], findings: [] } },
+          }).pipe(Effect.provideService(Authority, {
+            actor: Effect.succeed({ _tag: 'Review' as const, session: child.session, queuedIn: child.queuedIn, ...taskLine }),
+          })))
+          expect(refused).toMatchObject({ _tag: 'Failure' })
           staleRefused = true
           break
         }
         case 'replace': {
-          const ended = (yield* observeSession(journal, state, live.key, 'Ended')).state
-          state = yield* startReplacement(journal, ended)
+          // The acceptance already disposed the old child and dispatched the newest basis;
+          // the model's separate replacement step has nothing left to change.
           expect(state.tasks.get(taskKey)?.phase).toMatchObject({
             _tag: 'ReadyToReview', basis: { _tag: 'Recheck', direction: { value: v3 } },
           })
@@ -764,17 +840,13 @@ for (const kind of kinds) test('guidance changes witness — ' + kind, () => wit
       expect(staleRefused).toBe(true)
       expect(finished).toBe(false)
     }
-    if (kind === 'fault') {
-      expect(state.tasks.get(taskKey)?.phase).toMatchObject({
-        _tag: 'Reviewing', basis: { _tag: 'Recheck', direction: { value: v2 } },
-      })
-    }
-    // The list mutant is caught after the explicit replacement: the dispatched V3 check list
-    // would include the unchanged criterion again.
-    if (kind === 'mutant') {
+    // The superseding acceptance refuses the old report and replaces the basis in its own
+    // flow; both the fault and the list mutant end on the newest dispatched list.
+    if (kind === 'fault' || kind === 'mutant') {
       expect(state.tasks.get(taskKey)?.phase).toMatchObject({
         _tag: 'ReadyToReview', basis: { _tag: 'Recheck', direction: { value: v3 } },
       })
+      dispatchedList(trace.states.at(-1)!.state, state.tasks.get(taskKey)?.phase, kind)
     }
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(state)
   })))), 30_000)

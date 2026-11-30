@@ -1,11 +1,11 @@
 // An acceptance while a recheck of the same task is open supersedes that recheck.
 //
 // A Done artifact proved R1 and S1 under V1. Accepting V2 opens one recheck that asks for R2
-// and keeps S1. Before that review finishes, V3 is accepted. The acceptance releases the open
-// review (an assigned fresh child is stopped first, under the executor rule), discards its
-// pending result as stale, and dispatches exactly one new recheck whose to-check list is
-// computed against the newest guidance: R3 is new, S1 is still proved, so only R3 is asked
-// again. A late report from the released review is refused.
+// and keeps S1. Before that review finishes, V3 is accepted. The acceptance stops the open
+// review's fresh child (the app confirms its process stopped, under the executor rule) and
+// releases it in the same flow: one new recheck is dispatched whose to-check list is computed
+// against the newest guidance, so R3 is new, S1 is still proved, and only R3 is asked again.
+// A late report from the released review is refused.
 //
 // `supersedeAtAccept` is the one guard: without it the acceptance keeps the old basis and its
 // old to-check list, so the stale review would close Done on guidance that is gone.
@@ -13,7 +13,7 @@ module recheckSupersedeCase {
   const supersedeAtAccept: bool
   type Version = V1 | V2 | V3
   type Criterion = R1 | R2 | R3 | S1
-  type Open = Waiting | Assigned | Stopped
+  type Open = Waiting | Assigned
   type Phase = ReadyToReview | Reviewing | Done
   type Basis = { version: Version, toCheck: List[Criterion] }
   var state: {
@@ -21,7 +21,6 @@ module recheckSupersedeCase {
     accepted: Version,
     basis: Basis,
     review: Open,
-    pending: bool,
     outcomes: List[Criterion],
     superseded: bool,
     refused: bool,
@@ -43,35 +42,22 @@ module recheckSupersedeCase {
 
   action init = state' = {
     phase: Reviewing, accepted: V2, basis: { version: V2, toCheck: changed(V2) },
-    review: Waiting, pending: false, outcomes: proved, superseded: false, refused: false,
+    review: Waiting, outcomes: proved, superseded: false, refused: false,
   }
   // A fresh review child takes the open recheck.
   action takeReview = all {
     state.phase == Reviewing, state.review == Waiting,
     state' = { ...state, review: Assigned },
   }
-  // A newer acceptance arrives while the recheck is open. A waiting review is released at
-  // once; an assigned fresh child is stopped first and the stop's append releases it.
+  // A newer acceptance arrives while the recheck is open. The acceptance stops the assigned
+  // fresh child and releases it in the same flow: there is no state between the two.
   action acceptV3 = all {
-    state.phase == Reviewing, state.accepted == V2, not(state.pending),
-    if (supersedeAtAccept and state.review != Assigned)
+    state.phase == Reviewing, state.accepted == V2,
+    if (supersedeAtAccept)
       state' = { ...state, phase: ReadyToReview, accepted: V3,
         basis: { version: V3, toCheck: changed(V3) }, review: Waiting, superseded: true }
-    else if (supersedeAtAccept)
-      state' = { ...state, accepted: V3, pending: true, superseded: true }
     else
       state' = { ...state, accepted: V3 },
-  }
-  // The executor stops the assigned fresh child; that append releases the review and
-  // dispatches the one new recheck against the newest guidance.
-  action stopReview = all {
-    state.review == Assigned, state.accepted == V3, state.pending,
-    if (supersedeAtAccept)
-      state' = { ...state, phase: ReadyToReview,
-        basis: { version: V3, toCheck: changed(V3) }, review: Waiting,
-        pending: false, superseded: true }
-    else
-      state' = { ...state, review: Stopped, pending: false },
   }
   // The released review reports on its old basis: refused, never merged.
   action lateReport = all {
@@ -88,7 +74,7 @@ module recheckSupersedeCase {
     state.basis == { version: state.accepted, toCheck: changed(state.accepted) },
     state' = { ...state, phase: Done, outcomes: current(state.accepted) },
   }
-  action step = any { takeReview, acceptV3, stopReview, lateReport, startReview, reportDone, state' = state }
+  action step = any { takeReview, acceptV3, lateReport, startReview, reportDone, state' = state }
 
   val Safety = all {
     // No stale outcome survives: the Done outcomes are exactly the current criteria.
@@ -98,13 +84,9 @@ module recheckSupersedeCase {
     match state.phase {
     | ReadyToReview => state.review == Waiting and
         state.basis == { version: state.accepted, toCheck: changed(state.accepted) }
-    | Reviewing => state.basis == { version: state.accepted, toCheck: changed(state.accepted) } or
-        (state.accepted == V3 and state.pending and state.review == Assigned)
+    | Reviewing => state.basis == { version: state.accepted, toCheck: changed(state.accepted) }
     | Done => true
     },
-    // An acceptance that reached its stop append leaves no review on the old basis.
-    (state.accepted == V3 and not(state.pending) and state.phase == Reviewing) implies
-      state.basis == { version: V3, toCheck: changed(V3) },
   }
   // The ordinary V2 recheck completes on V2.
   val Success = state.phase == Done and state.accepted == V2 and state.outcomes == current(V2)

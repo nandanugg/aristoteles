@@ -5,11 +5,13 @@ import { Effect, Result, Schema } from 'effect'
 import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '../../core/actions/project.ts'
 import { acknowledgeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import {
-  EventNumber, HostCredential, LaunchNonce, LaunchVerifier, boundHostSession, PaneAddress, ProjectCredential, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
-  activeWork, pendingFix, taskMembership, takeAsIsEligibility, refuse, type Of, type Project, type Refusal, type Staff,
+  EventNumber, HostCredential, LaunchNonce, LaunchVerifier, acceptedContract, boundHostSession, directionInLineage, PaneAddress, parentOf, ProjectCredential, ProposalKey, Rationale, ReadPosition, reviewOutcome, StaffSessionKey, TaskKey, VersionNumber,
+  activeWork, pendingFix, taskMembership, takeAsIsEligibility, refuse, type Of, type Project, type Refusal, type Staff, type Submission,
 } from '../../core/schema/project.ts'
 import { dbPath, digest, projectLock, removeProjectSession } from '../../core/services/project.ts'
 import type { Journal } from '../../core/services/project.ts'
+import type { Acceptance } from '../../core/state/guidance-changes.ts'
+import { supersedePlan } from '../../core/state/guidance-changes.ts'
 import { checkSender } from '../../core/state/task-tree.ts'
 import { liveProjectBootstrap } from './activation.ts'
 import { hostSessionCredentials } from './host-session.ts'
@@ -57,6 +59,25 @@ const current = (project: Project, run: Of<typeof Run>): AuthenticatedActor | nu
   return line._tag === 'Task' ? { ...actor, line: 'Task', key: line.key } : { ...actor, line: 'Proposal', key: line.key }
 }
 
+// What a proposal submission accepts, if it accepts anything a recheck can be judged against.
+const acceptanceOf = (project: Project, request: Extract<Submission, { line: 'Proposal' }>): Acceptance | undefined => {
+  const proposal = project.proposals.get(request.key)
+  const phase = proposal?.phase
+  if (!phase) return undefined
+  // A contract review's hold accepts the exact reviewed version.
+  if (request.move === 'review' && phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
+      proposal.value._tag === 'Contract' && proposal.subject._tag === 'Contract' &&
+      reviewOutcome(request.input.facts) === 'Holds') {
+    const previous = acceptedContract(project, proposal.subject.parent)
+    return { contract: { number: VersionNumber.make((previous?.number ?? 0) + 1), value: proposal.value } }
+  }
+  // The owner accepts the reviewed direction version.
+  if (request.move === 'accept' && phase._tag === 'WaitingForOwner' && proposal.value._tag === 'Direction' &&
+      proposal.basis._tag === 'Version' && proposal.basis.version.value._tag === 'Direction')
+    return { direction: proposal.value }
+  return undefined
+}
+
 export const newStaffSession = () => StaffSessionKey.make('session:' + newKey())
 
 export const projectRuns = (dir: string, db: string | undefined, journal: Journal) => {
@@ -100,6 +121,35 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
     launch(newKey(), { _tag: 'Review', session: { _tag: 'Session', key: session.key }, line, queuedIn }, session.staff,
       'You have a fresh review. Run work wait with the credential in ARISTOTELES_TOKEN and report facts with evidence.')
   })
+  // Stop the fresh child bound to one open review. `stop` removes the run record and confirms
+  // its process ended; a child with no record cannot act, so nothing is holding the review. A
+  // grouped review's one child is bound to the head but carries the group's queuedIn.
+  const stopChild = (queuedIn: Of<typeof EventNumber>, session: Of<typeof StaffSessionKey>) => {
+    for (const key of keys()) {
+      const run = read(key)
+      if (run._tag === 'Review' && run.queuedIn === queuedIn && run.session.key === session &&
+          observeBootstrap(dir, key) !== 'ended') stop(key)
+    }
+  }
+  // The assigned fresh children an acceptance supersedes. The executor rule stops each one and
+  // confirms its process ended before the append, so the acceptance releases the review and
+  // dispatches the newest to-check list in the same flow.
+  const supersededChildren = (project: Project, request: Extract<Submission, { line: 'Proposal' }>, accepted: Acceptance) => {
+    const proposal = project.proposals.get(request.key)
+    const parent = accepted.contract ? (proposal?.subject._tag === 'Contract' ? proposal.subject.parent : undefined) : undefined
+    const basis = proposal?.basis
+    return [...project.tasks.values()].flatMap((task) => {
+      const phase = task.phase
+      if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return []
+      if (phase.basis._tag !== 'Recheck' || taskMembership(project, task) !== 'Current') return []
+      // A contract binds only the parts under its parent; a direction binds its own lineage.
+      if (accepted.contract && (parent === undefined || parentOf(project, task.key)?.key !== parent)) return []
+      if (accepted.direction && (basis?._tag !== 'Version' ||
+          directionInLineage(project, task.direction, basis.version.acceptedIn, request.key) !== 'Inside')) return []
+      if (!supersedePlan(project, task, phase.basis, accepted)) return []
+      return [{ queuedIn: phase.assignment.queuedIn, session: phase.assignment.actor.key }]
+    })
+  }
   const reviews: Reviews = {
     reconcile: (project) => Effect.gen(function* () {
       yield* reconcile(project)
@@ -155,8 +205,15 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
     commitSubmission: ((request, actor, commit) => Effect.scoped(Effect.gen(function* () {
       // Keep authority-changing submissions out of the review-stop preflight and append.
       yield* projectLock(dir)
-      if (request.line !== 'Task' || (request.move !== 'drop' && request.move !== 'takeAsIs')) return yield* commit
       const project = yield* readOpenProject(journal)
+      if (request.line === 'Proposal') {
+        const accepted = acceptanceOf(project, request)
+        if (accepted) yield* perform(() => {
+          for (const { queuedIn, session } of supersededChildren(project, request, accepted)) stopChild(queuedIn, session)
+        })
+        return yield* commit
+      }
+      if (request.move !== 'drop' && request.move !== 'takeAsIs') return yield* commit
       const task = project.tasks.get(request.key)
       const phase = task?.phase
       if (activeWork(project) && task && taskMembership(project, task) === 'Current' && phase?._tag === 'Raised' &&
