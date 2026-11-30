@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { bootstrapSocket } from '../adapters/live/bootstrap.ts'
@@ -277,6 +277,33 @@ test('stop leaves another project page running', async () => {
     for (const [dir, db] of [[first, firstDb], [second, secondDb]]) run(['stop'], { dir, env: { ARISTOTELES_DB: db } })
     rmSync(first, { recursive: true, force: true })
     rmSync(second, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test('page startup removes retired skill links in a configured model folder', () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  const env = { ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
+  try {
+    put(dir, 'project.yaml', opening('sleep 1'))
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+    const folder = join(dir, 'custom-skills')
+    mkdirSync(folder)
+    writeFileSync(join(dir, 'aristoteles.yaml'), 'models:\n  example:\n    skills: custom-skills\n')
+    for (const skill of ['assess', 'work', 'role-fitness'])
+      symlinkSync(resolve(import.meta.dir, '../skills', skill), join(folder, skill), 'dir')
+    mkdirSync(join(folder, 'team-notes'))
+    writeFileSync(join(folder, 'team-notes', 'SKILL.md'), 'our own skill\n')
+    const started = run(['start', '--detach', '--noguide'], { dir, env })
+    expect(started.code).toBe(0)
+    expect(started.out).not.toContain('[guide')
+    expect(lstatSync(join(folder, 'aristoteles')).isSymbolicLink()).toBe(true)
+    for (const skill of ['assess', 'work', 'role-fitness'])
+      expect(() => lstatSync(join(folder, skill)), skill).toThrow()
+    expect(readFileSync(join(folder, 'team-notes', 'SKILL.md'), 'utf8')).toBe('our own skill\n')
+  } finally {
+    run(['stop'], { dir, env })
+    rmSync(dir, { recursive: true, force: true })
   }
 }, 20_000)
 

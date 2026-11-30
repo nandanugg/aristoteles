@@ -51,8 +51,8 @@ promise and its evidence, and pickup checks capacity as for any start.
 A review command observes; it never changes the target. The app guarantees the boundary (for
 example read-only credentials for reviewers); the runner does not try to detect a change. If a
 command would write to the reviewed target, it is not a review command: leave it out, and
-report what it would change as a finding. Commands whose output the review cites are
-re-observed every time; an observation is a receipt of its moment and is never reused
+report what it would change as a finding. Every Command criterion is re-observed for each
+review and recheck; an observation is a receipt of its moment and is never reused
 (guides/practices/review.md).
 
 ## Questions

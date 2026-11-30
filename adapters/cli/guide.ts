@@ -148,7 +148,8 @@ const COMMANDS: readonly {
     input: [], guides: [], surface: 'host', dispatch: 'cli' },
 ]
 
-// The argv a person typed, read the same way for a command's guides as the CLI reads it.
+// The command words of the plain forms the main dispatcher takes, for a caller that has no
+// parsed command to hand: `work start --detach`, `work doctor`, `work --version`.
 const commandKey = (argv: readonly string[]): readonly string[] => {
   if (argv[0] === '--version' || argv[0] === 'version') return ['version']
   const words = argv.filter((word) => !word.startsWith('-') && !word.startsWith('run.') && !word.startsWith('host.'))
@@ -156,13 +157,10 @@ const commandKey = (argv: readonly string[]): readonly string[] => {
 }
 
 // The command a call runs. A command with acts is found by its first two words; anything else
-// falls back to its first word, so a numeric --on value never hides the command.
-const specFor = (argv: readonly string[]) => {
-  const key = commandKey(argv)
-  return COMMANDS
-    .filter((spec) => spec.path.every((part, index) => key[index] === part))
-    .sort((left, right) => right.path.length - left.path.length)[0]
-}
+// falls back to its first word.
+const specFor = (command: readonly string[]) => COMMANDS
+  .filter((spec) => spec.path.every((part, index) => command[index] === part))
+  .sort((left, right) => right.path.length - left.path.length)[0]
 
 // The command reference for one surface, generated from the command definitions and inputs.
 const reference = (surface: Surface): readonly string[] => COMMANDS
@@ -186,9 +184,13 @@ const guideBody = (guide: Guide): readonly string[] => {
   }
 }
 
-// The guide of the command a call runs, with its CLI reference. Empty when no command matches.
-export const guideLines = (argv: readonly string[]): readonly Of<typeof FileContents>[] => {
-  const spec = specFor(argv)
+// The guide of the command a call runs, with its CLI reference. The project CLI passes the
+// command it parsed, so a value flag such as `--on 12` never hides the command; a caller
+// without a parse passes the argv it typed. Empty when no command matches.
+export const guideLines = (
+  argv: readonly string[], command?: readonly string[],
+): readonly Of<typeof FileContents>[] => {
+  const spec = specFor(command ?? commandKey(argv))
   if (!spec) return []
   const guides: readonly Guide[] = [...spec.guides, `cli/${spec.surface}`]
   return [

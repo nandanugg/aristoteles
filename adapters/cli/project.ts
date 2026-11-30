@@ -224,9 +224,17 @@ const sessionPhaseWords = (phase: string | undefined): string =>
         : phase === 'Paused' ? 'The session is paused.'
           : 'The session is unknown.'
 
-const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjectCli>[1]) => Effect.gen(function* () {
+// The command a parsed call runs: a credential or token is not a command word, and bare help,
+// `--help`, and `help` all print the help. The guide selector reads this same parse, so a value
+// flag such as `--on 12` never hides the command.
+const commandWords = (parsed: ReturnType<typeof parseArgs>): readonly string[] => {
+  const [command, act] = parsed.positional.filter((word) => !word.startsWith('run.') && !word.startsWith('host.'))
+  if (!command || command === 'help') return ['help']
+  return act === undefined ? [command] : [command, act]
+}
+
+const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typeof runProjectCli>[1]) => Effect.gen(function* () {
   const env = io.env
-  const parsed = parseArgs(argv)
   const explicit = parsed.positional.filter((word) => word.startsWith('run.') || word.startsWith('host.'))
   const token = explicit[0] ?? env.ARISTOTELES_TOKEN
   const [command, act, subject, ...extra] = parsed.positional.filter((word) => !explicit.includes(word))
@@ -564,13 +572,15 @@ export const runProjectCli = async (argv: readonly string[], io: {
   readonly isTTY: boolean
   readonly gitUser: () => string
 }): Promise<0 | 1 | 3> => {
-  const result = await Effect.runPromiseExit(Effect.scoped(projectCommand(argv.filter((word) => word !== '--noguide'), io)).pipe(
+  const args = argv.filter((word) => word !== '--noguide')
+  const parsed = parseArgs(args)
+  const result = await Effect.runPromiseExit(Effect.scoped(projectCommand(parsed, io)).pipe(
     withProjectEnv(io.env),
     Effect.catch((failure) => Effect.sync(() => { io.err(`${failure.code} · ${failure.why}`); return null })),
   ))
   if (Exit.isFailure(result)) { io.err('The project command failed.'); return 3 }
   if (result.value === null) return 1
   // Every command prints its guide with its output; --noguide keeps the output alone.
-  io.out((argv.includes('--noguide') ? result.value : [...result.value, ...guideLines(argv)]).join('\n'))
+  io.out((argv.includes('--noguide') ? result.value : [...result.value, ...guideLines(args, commandWords(parsed))]).join('\n'))
   return 0
 }
