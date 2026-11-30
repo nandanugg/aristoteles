@@ -1,10 +1,11 @@
+import { isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
-import { ProjectCredential, ReadPosition, Refusal, Rationale, Name, Human, refuse } from '../../core/schema/project.ts'
+import { ProjectCredential, ReadPosition, Refusal, Rationale, Name, Human, refuse, type Of } from '../../core/schema/project.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
 import { withProjectEnv } from '../../core/services/project.ts'
 import { openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
@@ -26,19 +27,36 @@ const pageFiles: Readonly<Record<string, readonly [string, string]>> = {
   '/vendor/addon-fit.js': [join(import.meta.dir, '..', '..', 'node_modules', '@xterm', 'addon-fit', 'lib', 'addon-fit.js'), 'text/javascript; charset=utf-8'],
 }
 
+// The page's files never let another page frame them (a frame could trick a click).
+const frameless = {
+  'content-security-policy': "frame-ancestors 'none'",
+  'x-frame-options': 'DENY',
+} as const
+
+// An address of an interface of this machine, checked as an IPv4 or IPv6 literal. The OS
+// reports addresses as strings; the page admits and prints them through this checked word.
+const NetworkAddress = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f:.]+$/iu),
+  Schema.makeFilter((value) => isIP(value) !== 0),
+).pipe(Schema.brand('NetworkAddress'))
+// A link-local or zone-scoped address names one interface, not this machine: another
+// machine cannot open it, so it is neither printed nor admitted.
+const reachable = (address: {
+  readonly address: string; readonly family: string; readonly internal: boolean; readonly scopeid?: number
+}): boolean => {
+  if (address.internal || address.address.includes('%')) return false
+  const ipv6 = String(address.family) === 'IPv6' || String(address.family) === '6'
+  return !ipv6 || ((address.scopeid ?? 0) === 0 && !/^fe80:/iu.test(address.address))
+}
 // The addresses of this machine's network interfaces (IPv4 and IPv6, not loopback): another
 // machine opens the page at one of them. Read on each call, since an address can change.
-type NetworkAddress = { readonly address: string; readonly family: 'IPv4' | 'IPv6' }
-export const networkAddresses = (): ReadonlyArray<NetworkAddress> =>
+export const networkAddresses = (): ReadonlyArray<Of<typeof NetworkAddress>> =>
   Object.values(networkInterfaces()).flatMap((list) => list ?? [])
-    .filter((address) => !address.internal)
-    .map((address) => ({
-      address: address.address,
-      family: String(address.family) === 'IPv6' || String(address.family) === '6' ? 'IPv6' as const : 'IPv4' as const,
-    }))
+    .filter(reachable)
+    .map((address) => Schema.decodeUnknownSync(NetworkAddress)(address.address))
 // A URL names an IPv6 address in brackets.
-const hostOfAddress = (address: NetworkAddress) =>
-  address.family === 'IPv6' ? `[${address.address.replace('%', '%25')}]` : address.address
+const hostOfAddress = (address: Of<typeof NetworkAddress>) =>
+  address.includes(':') ? `[${address}]` : address
 // The names that a request may give this server in its Host header and its Origin.
 const ownNames = (): ReadonlyArray<string> =>
   ['localhost', '127.0.0.1', '[::1]', ...networkAddresses().map(hostOfAddress)]
@@ -151,11 +169,11 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
       if (url.pathname === '/api/project/terminal' && !ownOrigin(request, requestPort)) return foreignPage()
       switch (url.pathname) {
         case '/health': return Response.json({ dir, format: PROJECT_FORMAT })
-        case '/': return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } })
-        case '/app.js': return new Response(script, { headers: { 'content-type': 'text/javascript; charset=utf-8' } })
+        case '/': return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', ...frameless } })
+        case '/app.js': return new Response(script, { headers: { 'content-type': 'text/javascript; charset=utf-8', ...frameless } })
         default: {
           const file = pageFiles[url.pathname]
-          if (file) return new Response(Bun.file(file[0]), { headers: { 'content-type': file[1] } })
+          if (file) return new Response(Bun.file(file[0]), { headers: { 'content-type': file[1], ...frameless } })
         }
       }
       if (!url.pathname.startsWith('/api/project/')) return new Response(null, { status: 404 })

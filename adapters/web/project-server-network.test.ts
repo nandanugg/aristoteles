@@ -15,6 +15,14 @@ test('the served project accepts this machine and rejects foreign host and page 
     const page = await fetch(server.url)
     expect(page.status).toBe(200)
     expect(await page.text()).toContain('id="app"')
+    for (const path of ['', 'app.js', 'style.css']) {
+      const file = await fetch(new URL(path, server.url))
+      expect(file.status).toBe(200)
+      expect(file.headers.get('content-security-policy')).toBe("frame-ancestors 'none'")
+      expect(file.headers.get('x-frame-options')).toBe('DENY')
+    }
+    // A link-local address names one interface, not this machine; it is not offered.
+    expect(networkAddresses().every((address) => !address.includes('%') && !/^fe80:/iu.test(address))).toBe(true)
 
     const snapshot = await fetch(new URL('api/project/snapshot', server.url))
     expect(snapshot.status).toBe(200)
@@ -38,7 +46,7 @@ test('the served project accepts this machine and rejects foreign host and page 
 
     const admitted = networkAddresses()[0]
     if (admitted) {
-      const host = admitted.family === 'IPv6' ? `[${admitted.address.replace('%', '%25')}]` : admitted.address
+      const host = admitted.includes(':') ? `[${admitted}]` : admitted
       const request = new Request(`http://${host}:${port}/`, { headers: { host: `${host}:${port}` } })
       expect(ownHost(request, port)).toBe(true)
       expect(ownOrigin(new Request(request, { headers: { host: `${host}:${port}`, origin: `http://${host}:${port}` } }), port)).toBe(true)
