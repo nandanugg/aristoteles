@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { Effect } from 'effect'
 import { ReadPosition } from '../../core/schema/project.ts'
 import { readPosition } from '../../core/state/project.ts'
@@ -45,17 +46,35 @@ test('the project opens with one Host and one Pipeline in the role map', () => w
 
 test.each([
   ['old store', 'CREATE TABLE event (seq); PRAGMA user_version = 10'],
-  ['previous project format', `${PROJECT_EVENTS} PRAGMA application_id = ${PROJECT_APPLICATION}; PRAGMA user_version = ${PROJECT_FORMAT - 1}`],
   ['foreign SQLite database', 'CREATE TABLE unrelated (row)'],
   ['foreign matching version', `CREATE TABLE project_event (row); PRAGMA user_version = ${PROJECT_FORMAT}`],
   ['regular file', ''],
-])('refuses a foreign or old journal before modifying it: %s', (_name, sql) => withJournal(async (path) => {
+])('refuses a foreign journal before modifying it: %s', (_name, sql) => withJournal(async (path) => {
   if (sql) query(path, (db) => db.exec(sql))
   else writeFileSync(path, 'regular file contents')
   const before = readFileSync(path)
   const outcome = await Effect.runPromise(Effect.scoped(Effect.result(open(path))))
   expect(outcome).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
   expect(readFileSync(path)).toEqual(before)
+}))
+
+test('an old-format configured journal is left untouched and a fresh default opens', () => withJournal(async (path) => {
+  query(path, (db) => db.exec(
+    `${PROJECT_EVENTS} PRAGMA application_id = ${PROJECT_APPLICATION}; PRAGMA user_version = ${PROJECT_FORMAT - 1}`,
+  ))
+  const before = readFileSync(path)
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    expect(yield* journal.eventsAfter(start)).toEqual([])
+  })))
+  const fresh = join(dirname(path), '.work', 'journal.db')
+  expect(existsSync(fresh)).toBe(true)
+  expect(readFileSync(path)).toEqual(before)
+  query(fresh, (db) => {
+    expect(db.query('PRAGMA user_version').get()).toEqual({ user_version: PROJECT_FORMAT })
+    expect(db.query('PRAGMA application_id').get()).toEqual({ application_id: PROJECT_APPLICATION })
+    expect(db.query('SELECT count(*) AS rows FROM project_event').get()).toEqual({ rows: 0 })
+  })
 }))
 
 test('write allocation is per project even with interleaved commits in one file', () => withJournal((path) =>
