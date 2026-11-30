@@ -11,7 +11,7 @@ export interface TaskCommands {
   readonly files: (files: readonly WholeFile[]) => Effect.Effect<void, Refusal>
   readonly read: (receipt: CommandRecord) => Effect.Effect<CommandCapture, Refusal>
   readonly reserve: (receipt: CommandRecord) => Effect.Effect<
-    { readonly _tag: 'Reserved'; readonly release: Effect.Effect<void, Refusal> } | { readonly _tag: 'Exists' },
+    { readonly _tag: 'Reserved'; readonly release: Effect.Effect<void> } | { readonly _tag: 'Exists' },
     Refusal
   >
   readonly save: (receipt: CommandRecord, outcome: CommandOutcome) => Effect.Effect<void, Refusal>
@@ -82,27 +82,39 @@ export const runTaskCommands = (
       outcome = capture.outcome
     } else {
       // A review command only observes the target (B14). A receipt left issued without a
-      // capture is a lost reply: the command is simply run again, and never reused.
+      // capture is a lost reply: the command is simply run again, but only while no live
+      // runner holds its execution guard.
       yield* stillCurrent(journal, key, expected)
       yield* commands.files(result.files)
       const reservation = yield* commands.reserve(receipt)
-      // The reservation can spend time waiting behind another writer; the basis may have
-      // been replaced before the external command started.
-      const current = yield* Effect.result(stillCurrent(journal, key, expected))
-      if (Result.isFailure(current)) {
-        // The command never started, so the receipt is not an issuance to keep.
-        if (reservation._tag === 'Reserved') yield* reservation.release
-        return yield* Effect.fail(current.failure)
+      if (reservation._tag === 'Exists') {
+        // Another runner holds the guard, or it captured while this one waited. Read once
+        // more: a capture is usable, a receipt still without one is a live execution.
+        const settled = yield* commands.read(receipt)
+        if (settled._tag !== 'Captured')
+          return yield* Effect.fail(refuse('Unavailable', Rationale.make('Another runner is executing this command.')))
+        outcome = settled.outcome
+      } else {
+        // The guard covers the external command and the append's evidence. Its finalizer
+        // runs on failure and interruption; process death releases the kernel lock.
+        const started = yield* Effect.result(Effect.gen(function* () {
+          // The reservation can spend time waiting behind another writer; the basis may
+          // have been replaced before the external command started.
+          const current = yield* Effect.result(stillCurrent(journal, key, expected))
+          if (Result.isFailure(current)) return yield* Effect.fail(current.failure)
+          const evidence = yield* commands.run(command)
+          yield* commands.files(result.files)
+          const captured = { _tag: evidence.exit === 0 ? 'Holds' : 'Breaks', evidence, rule } as const
+          if (!Schema.is(CommandOutcome)(captured)) return yield* Effect.fail(invalid())
+          // Keep the captured outcome even when the basis is replaced mid-run: the receipt
+          // belongs to its observation moment, while the append below is refused.
+          yield* commands.save(receipt, captured)
+          return captured
+        }).pipe(Effect.ensuring(reservation.release)))
+        if (Result.isFailure(started)) return yield* Effect.fail(started.failure)
+        outcome = started.success
+        yield* stillCurrent(journal, key, expected)
       }
-      const evidence = yield* commands.run(command)
-      yield* commands.files(result.files)
-      const captured = { _tag: evidence.exit === 0 ? 'Holds' : 'Breaks', evidence, rule } as const
-      if (!Schema.is(CommandOutcome)(captured)) return yield* Effect.fail(invalid())
-      outcome = captured
-      // Keep the captured outcome even when the basis is replaced mid-run: the receipt
-      // belongs to its observation moment, while the append below is refused.
-      yield* commands.save(receipt, outcome)
-      yield* stillCurrent(journal, key, expected)
     }
     // A capture is a receipt of the image it observed; a changed image is not that basis.
     yield* commands.files(result.files)
