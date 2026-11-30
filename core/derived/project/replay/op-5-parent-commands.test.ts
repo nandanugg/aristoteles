@@ -299,3 +299,33 @@ test('unnamed, forged and wrong-part command citations are still refused', () =>
       } finally { server.stop() }
     } finally { kill() }
   })))), 180_000)
+
+test('a named part break of the parent’s own capture still routes', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const dir = dirname(path)
+    const journal = yield* open(path)
+    let state = yield* partsDone(journal)
+    writeFileSync(join(dir, 'marker'), '7')
+    const seen = yield* observeParent(journal, dir, path, state)
+    state = seen.state
+    const own = recorded(state, parent).evidence
+    const kill = seen.kill
+    try {
+      const reviewKey = '6'.repeat(32)
+      writeRun(dir, journal, path, reviewKey, reviewRun(reviewKey, seen.queuedIn, parent))
+      boot(dir, reviewKey)
+      const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+      try {
+        const facts = factsFor(state, parent, {
+          ...own, source: { task: first, doneIn: state.tasks.get(first)!.changedIn },
+        }, 'Breaks')
+        const said = yield* Effect.promise(() => post(server, token(reviewKey), {
+          read: state.read, ...line(parent), move: 'review', input: { facts },
+        }))
+        expect(said.status).toBe(200)
+        const after = yield* readOpenProject(journal)
+        expect(after.tasks.get(parent)?.phase).toMatchObject({ _tag: 'Split' })
+        expect(after.tasks.get(first)?.phase).toMatchObject({ _tag: 'Sent' })
+      } finally { server.stop() }
+    } finally { kill() }
+  })))), 180_000)
