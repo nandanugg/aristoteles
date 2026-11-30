@@ -1,4 +1,5 @@
 import { html } from 'htm/preact'
+import { estimateWords } from '../../../core/derived/project/usage.ts'
 import { roleOf, type Project, type StaffingPlan as ProjectStaffing } from '../../../core/schema/project.ts'
 
 function renderStaffing({ plan, project }: { readonly plan: ProjectStaffing; readonly project: Project }): ReturnType<typeof html> {
@@ -10,7 +11,7 @@ function renderStaffing({ plan, project }: { readonly plan: ProjectStaffing; rea
     <h4>Subscriptions</h4>
     <ul>${[...plan.subscriptions.values()].map((sub) => html`<li key=${sub.key}>
       ${sub.provider} · ${sub.account} · ${sub.plan}
-      ${sub.estimate._tag === 'Estimated' ? html`<p>${sub.estimate.share * 100}% · ${sub.estimate.why}</p>` : ' · No estimate'}
+      <p>${estimateWords(sub.estimate)}</p>
     </li>`)}</ul>
   </section>`
 }

@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks'
 import { ReviewEvidence } from './project-evidence.ts'
 import { ReviewInput } from './review-input.ts'
 import { Result } from 'effect'
-import { Rationale, roleOf, type Of, type Project, type Proposal as ProjectProposal, type ReadPosition, type Refusal as ProjectRefusal, type Submission } from '../../../core/schema/project.ts'
+import { Rationale, proposalLine, roleOf, type Of, type Project, type Proposal as ProjectProposal, type ReadPosition, type Refusal as ProjectRefusal, type Submission } from '../../../core/schema/project.ts'
 import { StaffingView } from './project-staffing.ts'
 import type { ProposalReply } from './project-api.ts'
 
@@ -17,6 +17,7 @@ export function ProposalCard({ proposal, project, read, submit }: {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   if (phase._tag !== 'WaitingForOwner' && phase._tag !== 'Accepted') return null
+  const canRemove = Object.hasOwn(proposalLine[phase._tag].moves, 'remove')
   type OwnerMove = Extract<Submission, { line: 'Proposal'; move: 'accept' | 'remove' | 'sendBack' }>
   type Choice<M> = M extends OwnerMove ? Pick<M, 'move' | 'input'> : never
   const choose = async (choice: Choice<OwnerMove>) => {
@@ -51,7 +52,7 @@ export function ProposalCard({ proposal, project, read, submit }: {
     ${phase._tag === 'WaitingForOwner' ? html`
       <ul>${phase.facts.outcomes.map((outcome) => html`<li><strong>${outcome.rule.name} · ${outcome._tag}</strong><${ReviewEvidence} evidence=${outcome.evidence} /></li>`)}</ul>
       <button class="btn primary" disabled=${busy} onClick=${() => void choose({ move: 'accept', input: {} })}>Accept</button>
-      ${proposal.subject._tag === 'Onboarding'
+      ${canRemove
         ? html`<button class="btn" disabled=${busy} onClick=${() => void choose({ move: 'remove', input: {} })}>Remove</button>` : null}
       <${ReviewInput} label="What should change?" action="Send back" onSubmit=${(why: string) =>
         choose({ move: 'sendBack', input: { why: Rationale.make(why) } })} />
