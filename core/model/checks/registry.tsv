@@ -39,6 +39,8 @@ guidanceReopen	config changes	120	600
 guidanceOutcomes	config changes,out of order	120	600
 unsettledAttempt	crash,partial execution	120	600
 commandRecovery	concurrency,crash,partial execution	120	600
+commandCapture	crash,partial execution	120	600
+commandOrdering	crash,partial execution	120	600
 relayedAct	human intervention,duplicate,out of order	120	600
 stopIntentLive	crash,duplicate	120	600
 stopIntentStale	crash,duplicate	120	600
