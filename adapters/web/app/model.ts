@@ -23,31 +23,44 @@ export { hostReviewQueue, hostTaskGroups, reviewCohort, ownerProposals, ownerWai
 export type { OwnerWait, StepKind, WaitReason }
 
 // Staffing: every role the project has, once, with the staff that serves it, its current session,
-// its capacity and its subscription's estimate. A role no staff serves stays in the list.
-export type StaffingRow = Readonly<{
-  readonly role: Role
-  readonly staff: Staff | undefined
-  readonly session: StaffSession | undefined
-  readonly capacity: ReturnType<typeof capacity>
-  readonly estimate: Subscription['estimate'] | undefined
-}>
+// its capacity and its subscription's estimate. A role no staff serves stays in the list. The
+// row is a tagged sum, so a staffed row cannot carry a missing staff or estimate: the presence
+// of a session is its own tagged state, not an optional field that can disagree.
+export type StaffSessionRow =
+  | { readonly _tag: 'NoSession' }
+  | { readonly _tag: 'Session'; readonly session: StaffSession }
 
-export const staffingRows = (project: Project): readonly StaffingRow[] => rolesOf(project).map((role) => {
+export type StaffingRow =
+  | { readonly _tag: 'Unstaffed'; readonly role: Role }
+  | {
+    readonly _tag: 'Staffed'
+    readonly role: Role
+    readonly staff: Staff
+    readonly session: StaffSessionRow
+    readonly capacity: NonNullable<ReturnType<typeof capacity>>
+    readonly estimate: Subscription['estimate']
+  }
+
+export const staffingRows = (project: Project): readonly StaffingRow[] => rolesOf(project).map((role): StaffingRow => {
   const staff = staffOf(project, role.key)
+  if (!staff) return { _tag: 'Unstaffed', role }
+  const subscription = subscriptionOf(project, staff)
+  const served = capacity(project, staff)
+  // The domain's staffing plan guarantees a subscription for every staff; a broken plan is
+  // shown as an unstaffed role rather than an impossible capacity/estimate.
+  if (!subscription || !served) return { _tag: 'Unstaffed', role }
+  const latest = latestSession(project, staff)
   return {
-    role, staff,
-    session: staff === undefined ? undefined : latestSession(project, staff),
-    capacity: staff === undefined ? null : capacity(project, staff),
-    estimate: staff === undefined ? undefined : subscriptionOf(project, staff)?.estimate,
+    _tag: 'Staffed', role, staff, capacity: served, estimate: subscription.estimate,
+    session: latest ? { _tag: 'Session', session: latest } : { _tag: 'NoSession' },
   }
 })
 
-export const capacityWords = (row: Pick<StaffingRow, 'capacity'>): readonly string[] =>
-  row.capacity === null ? [] : [
-    `${row.capacity.liveSessions} live · ${row.capacity.sessionLimit._tag === 'Limited'
-      ? row.capacity.sessionLimit.max + ' sessions' : 'unlimited sessions'}`,
-    `${row.capacity.usedSubagents}/${row.capacity.usedSubagents + row.capacity.freeSubagents} subagents in use`,
-  ]
+export const capacityWords = (value: NonNullable<ReturnType<typeof capacity>>): readonly string[] => [
+  `${value.liveSessions} live · ${value.sessionLimit._tag === 'Limited'
+    ? value.sessionLimit.max + ' sessions' : 'unlimited sessions'}`,
+  `${value.usedSubagents}/${value.usedSubagents + value.freeSubagents} subagents in use`,
+]
 
 export const subscriptionsOf = (project: Project): readonly Subscription[] => {
   const seen = new Map<string, Subscription>()
@@ -122,7 +135,7 @@ export const contractLines = (project: Project): readonly ContractLine[] =>
 
 // A staff row's words: the role names it serves and the admission that holds its task.
 export const rowRoleWords = (project: Project, row: StaffingRow): readonly string[] =>
-  (row.staff?.roles ?? []).map((key) => roleOf(project, key)?.name ?? key)
+  row._tag === 'Unstaffed' ? [] : row.staff.roles.map((key) => roleOf(project, key)?.name ?? key)
 
 export const taskWaitWords = (
   project: Project, task: Task,

@@ -25,24 +25,33 @@ export function StaffView({ project, openTerminal }: ScreenProps) {
   const subscriptions = subscriptionsOf(project)
   return html`<div class="staff-stage">
     <section class="staff-grid" aria-label="Roles">
-      ${rows.map(({ role, staff, session, capacity, estimate }) => html`<article class="card role-card" key=${role.key}>
-        <div class="card-head"><span class="role-mark">${role.name.slice(0, 1)}</span>
-          <span class="role-name">${role.name}</span>
-          <span class="tags">${role._tag}</span></div>
-        <div class="card-body">
-          <div class="kv"><span class="k">Staff</span><span class="v">${staff?.name ?? '—'}</span></div>
-          ${staff ? html`<div class="kv"><span class="k">Model</span><span class="v">${staff.model}</span></div>` : null}
-          ${staff ? html`<div class="kv"><span class="k">Subagents</span><span class="v">${staff.subagents}</span></div>` : null}
-          <div class="kv"><span class="k">Session</span><span class="v">
-            ${session ? html`<span class=${`status ${statusClass(session._tag)}`}>${sessionWords(session)}</span>`
-              : html`<span class="muted">No session yet</span>`}</span></div>
-          ${capacity ? html`<div class="kv"><span class="k">Capacity</span><span class="v">${capacityWords({ capacity }).join(' · ')}</span></div>` : null}
-          <div class="kv"><span class="k">Estimate</span><span class="v">${estimateWords(estimate)}</span></div>
-          ${staff ? html`<div class="muted">roles · ${staff.roles.map((key) => roleOf(project, key)?.name ?? key).join(', ')}</div>` : null}
-          ${session && (session._tag === 'Live' || session._tag === 'Paused')
-            ? html`<button class="btn wide" onClick=${() => openTerminal(session.key)}>Open the terminal</button>` : null}
-        </div>
-      </article>`)}
+      ${rows.map((row) => {
+        if (row._tag === 'Unstaffed') return html`<article class="card role-card" key=${row.role.key}>
+          <div class="card-head"><span class="role-mark">${row.role.name.slice(0, 1)}</span>
+            <span class="role-name">${row.role.name}</span><span class="tags">${row.role._tag}</span></div>
+          <div class="card-body"><p class="muted">No staff serves this role yet.</p></div>
+        </article>`
+        const session = row.session
+        const live = session._tag === 'Session' && (session.session._tag === 'Live' || session.session._tag === 'Paused')
+        return html`<article class="card role-card" key=${row.role.key}>
+          <div class="card-head"><span class="role-mark">${row.role.name.slice(0, 1)}</span>
+            <span class="role-name">${row.role.name}</span>
+            <span class="tags">${row.role._tag}</span></div>
+          <div class="card-body">
+            <div class="kv"><span class="k">Staff</span><span class="v">${row.staff.name}</span></div>
+            <div class="kv"><span class="k">Model</span><span class="v">${row.staff.model}</span></div>
+            <div class="kv"><span class="k">Subagents</span><span class="v">${row.staff.subagents}</span></div>
+            <div class="kv"><span class="k">Session</span><span class="v">
+              ${session._tag === 'NoSession' ? html`<span class="muted">No session yet</span>`
+                : html`<span class=${`status ${statusClass(session.session._tag)}`}>${sessionWords(session.session)}</span>`}</span></div>
+            <div class="kv"><span class="k">Capacity</span><span class="v">${capacityWords(row.capacity).join(' · ')}</span></div>
+            <div class="kv"><span class="k">Estimate</span><span class="v">${estimateWords(row.estimate)}</span></div>
+            <div class="muted">roles · ${row.staff.roles.map((key) => roleOf(project, key)?.name ?? key).join(', ')}</div>
+            ${live && session._tag === 'Session'
+              ? html`<button class="btn wide" onClick=${() => openTerminal(session.session.key)}>Open the terminal</button>` : null}
+          </div>
+        </article>`
+      })}
     </section>
     <section class="staff-side" aria-label="Review queue">
       <h2 class="col-title">Review queue</h2>
