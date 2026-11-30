@@ -1,8 +1,9 @@
 import { Database } from 'bun:sqlite'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
+import { runProjectCli } from '../../../../adapters/cli/project.ts'
 import { bootstrapSocket, observeBootstrap } from '../../../../adapters/live/bootstrap.ts'
 import { startProjectServer } from '../../../../adapters/web/project-server.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
@@ -13,11 +14,12 @@ import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
-import { startChild } from '../../../actions/staff-session.ts'
+import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import { hostTaskGroups } from '../../../state/host-review.ts'
+import { mayAssignTaskReview } from '../review.ts'
 import {
-  ContractText, Direction, EventNumber, ProposalKey, ReadPosition, Staff, TaskKey,
+  ContractText, Direction, EventNumber, ProposalKey, Rationale, ReadPosition, Staff, TaskKey, taskPromptCriteria,
   type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -37,6 +39,7 @@ import { activateTasks, draftFor, reviewAs } from '../../../../src/store/task.pr
 
 const parentKey = TaskKey.make('task:sample')
 const first = TaskKey.make('task:first')
+const second = TaskKey.make('task:second')
 const other = TaskKey.make('task:other')
 const peer = TaskKey.make('task:first-peer')
 const selected = Schema.decodeUnknownSync(Direction)({
@@ -167,6 +170,58 @@ const acceptThroughHttp = (server: Awaited<ReturnType<typeof startProjectServer>
 const acceptanceInput = (read: number, proposal: Of<typeof ProposalKey>) => ({
   read, line: 'Proposal', key: proposal, move: 'review', input: { facts: evidence('Holds', 'Contract') },
 })
+const stopArea = (dir: string, journal: Journal, path: string) =>
+  join(dir, '.work', 'project-stops', digest(journal.directory.href + '\0' + path))
+const runRecords = (dir: string, journal: Journal, path: string) => readdirSync(runArea(dir, journal, path)).flatMap((name) => {
+  const key = /^([a-f0-9]{32})\.json$/u.exec(name)?.[1]
+  return key === undefined ? [] : [{ key, record: JSON.parse(readFileSync(join(runArea(dir, journal, path), name), 'utf8')) as {
+    _tag: string; queuedIn: number; line: { _tag: string; key: string }
+  } }]
+})
+// The shipped polls run on a timer; wait for the one state the test asserts.
+const until = (journal: Journal, pick: (project: Project) => boolean) => Effect.gen(function* () {
+  for (let index = 0; index < 80; index++) {
+    const project = yield* readOpenProject(journal)
+    if (pick(project)) return project
+    yield* Effect.promise(() => Bun.sleep(50))
+  }
+  throw new Error('Timed out waiting for the shipped poll')
+})
+const cli = (dir: string, path: string, token: string, args: readonly string[]) => {
+  const printed: string[] = []
+  return Effect.runPromise(Effect.promise(() => runProjectCli(args, {
+    cwd: dir, isTTY: true,
+    env: { ...process.env, ARISTOTELES_DB: path, ARISTOTELES_TOKEN: token },
+    out: (text) => printed.push(text), err: (text) => printed.push(text), gitUser: () => 'Owner',
+  }))).then((status) => ({ status, printed: printed.join('\n') }))
+}
+const staffRun = (dir: string, journal: Journal, path: string, token: string) => {
+  const key = session.key.slice('session:'.length)
+  const area = runArea(dir, journal, path)
+  mkdirSync(area, { recursive: true })
+  writeFileSync(join(area, key + '.json'), JSON.stringify({
+    _tag: 'Staff', session: { _tag: 'Session', key: session.key }, verifier: digest(token), proof: digest('proof'),
+  }))
+}
+// A review fact set for the exact prompts the current review checks, each held by a quote in
+// the part's reported file.
+const reviewFacts = (project: Project, key: Of<typeof TaskKey>) => {
+  const task = project.tasks.get(key)
+  if (!task) throw new Error('Missing reviewed task')
+  return {
+    outcomes: taskPromptCriteria(project, task).map((criterion) => ({
+      _tag: 'Holds' as const, criterion,
+      evidence: { _tag: 'Quote' as const, file: 'first.txt', text: '7', lines: { first: 1, last: 1 } },
+    })),
+    findings: [],
+  }
+}
+const reviewThroughHttp = (server: Awaited<ReturnType<typeof startProjectServer>>, token: string,
+  read: number, key: Of<typeof TaskKey>, facts: unknown) => fetch(new URL('api/project/submissions', server.url), {
+  method: 'POST',
+  headers: { origin: server.url.origin, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+  body: JSON.stringify({ read, line: 'Task', key, move: 'review', input: { facts } }),
+})
 
 test('a refused real HTTP acceptance stops nothing', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -243,12 +298,21 @@ test('a valid real HTTP acceptance stops the recheck child and releases it in on
       // The child process ended before the append, and its record is gone with it.
       expect(observeBootstrap(directory, childRun)).toBe('ended')
       expect(existsSync(join(runArea(directory, journal, path), childRun + '.json'))).toBe(false)
-      const view = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))
       expect((yield* journal.eventsAfter(before)).slice(-3).map((event) => [event.line, event.move])).toEqual([
         ['Proposal', 'next'], ['Task', 'release'], ['Task', 'back'],
       ])
-      expect(view?.tasks.get(first)?.phase).toMatchObject({ _tag: 'ReadyToReview', basis: { _tag: 'Recheck' } })
-      expect(view?.sessions.get(session.key)?._tag).toBe('Live')
+      // The prompt-only replacement takes its empty outcome list on the ordinary poll and
+      // enters the review queue at the group's place, ready for a fresh reviewer.
+      const view = yield* until(journal, (project) => project.tasks.get(first)?.phase._tag === 'Reviewing')
+      expect(view.tasks.get(first)?.phase).toMatchObject({
+        _tag: 'Reviewing', basis: { _tag: 'Recheck' }, assignment: { _tag: 'Waiting' },
+      })
+      expect((yield* journal.eventsAfter(before)).slice(-4).map((event) => [event.line, event.move])).toEqual([
+        ['Proposal', 'next'], ['Task', 'release'], ['Task', 'back'], ['Task', 'next'],
+      ])
+      // The waiting review is the reviewer staff's next dispatchable duty.
+      expect(Result.isSuccess(mayAssignTaskReview(view, view.tasks.get(first)!, session))).toBe(true)
+      expect(view.sessions.get(session.key)?._tag).toBe('Live')
     } finally { server.stop(); kill() }
   })))), 60_000)
 
@@ -295,16 +359,19 @@ test('a grouped real HTTP acceptance releases every member and rechecks only the
         acceptThroughHttp(server, token(proposalRun), acceptanceInput(before, pending.key)))
       expect(accepted.status).toBe(200)
       expect(observeBootstrap(directory, childRun)).toBe('ended')
-      const view = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))
-      // The superseded member rechecks; the unaffected member returns to the queue at the
-      // group's place and keeps its own basis, never stranded under the stopped child.
-      expect(view?.tasks.get(first)?.phase).toMatchObject({ _tag: 'ReadyToReview', basis: { _tag: 'Recheck' } })
-      expect(view?.tasks.get(peer)?.phase).toMatchObject({
+      // The superseded member rechecks and its prompt-only replacement enters the queue on the
+      // ordinary poll; the unaffected member returns to the queue at the group's place and
+      // keeps its own basis, never stranded under the stopped child.
+      const view = yield* until(journal, (project) => project.tasks.get(first)?.phase._tag === 'Reviewing')
+      expect(view.tasks.get(first)?.phase).toMatchObject({
+        _tag: 'Reviewing', basis: { _tag: 'Recheck' }, assignment: { _tag: 'Waiting' },
+      })
+      expect(view.tasks.get(peer)?.phase).toMatchObject({
         _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: group.assignment.queuedIn },
       })
-      expect(view?.sessions.get(session.key)?._tag).toBe('Live')
+      expect(view.sessions.get(session.key)?._tag).toBe('Live')
       // The queue derives the peer as a fresh dispatchable group at its place.
-      expect(hostTaskGroups(view!).some(({ head, members }) =>
+      expect(hostTaskGroups(view).some(({ head, members }) =>
         head.key === peer && members.some(({ key }) => key === peer))).toBe(true)
     } finally { server.stop(); kill() }
   })))), 60_000)
@@ -364,7 +431,158 @@ test('an acceptance whose append fails gives the stopped review a fresh child', 
         acceptThroughHttp(server, token(proposalRun), acceptanceInput(before, pending.key)))
       expect(retried.status).toBe(200)
       expect(observeBootstrap(directory, runs[0]!.key)).toBe('ended')
-      const accepted = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))
-      expect(accepted?.tasks.get(first)?.phase).toMatchObject({ _tag: 'ReadyToReview', basis: { _tag: 'Recheck' } })
+      const accepted = yield* until(journal, (project) => project.tasks.get(first)?.phase._tag === 'Reviewing')
+      expect(accepted.tasks.get(first)?.phase).toMatchObject({
+        _tag: 'Reviewing', basis: { _tag: 'Recheck' }, assignment: { _tag: 'Waiting' },
+      })
     } finally { db.close(); server.stop(); kill() }
+  })))), 60_000)
+
+// Additional finding 1: a prompt-only replacement recheck is not stranded. A real HTTP
+// acceptance supersedes the assigned recheck; the ordinary poll takes the replacement's empty
+// outcome list into the review queue, `work wait` dispatches it, and the review follows it to
+// Done through the shipped routes.
+test('a prompt-only replacement recheck is dispatched by wait and reviewed to Done', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(path)
+    const journal = yield* open(path)
+    let state = yield* shellProjectFor(journal)
+    state = yield* openParent(journal, state)
+    state = yield* approve(journal, state, 'v1')
+    state = yield* finishPart(journal, state, first)
+    state = yield* approve(journal, state, 'v2')
+    state = (yield* recordTaskCommands(journal, first, state.read, [])).state
+    state = (yield* startChild(journal, state, first, session, 'Review')).state
+    // The second part is out of scope here: dropping it leaves the recheck as the reviewer
+    // staff's next dispatchable duty, so the ordinary wait offers exactly this review.
+    state = (yield* staffInput(journal, { read: state.read, line: 'Task', key: second, move: 'drop',
+      input: { why: Rationale.make('This regression reviews the first part only.'), found: { _tag: 'None' } } })).state
+    const assigned = state.tasks.get(first)?.phase
+    if (assigned?._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned')
+      throw new Error('Expected the assigned recheck')
+    const v3 = ProposalKey.make('proposal:v3')
+    state = yield* pendingContract(journal, state, v3)
+    const pending = state.proposals.get(v3)
+    if (pending?.phase._tag !== 'Reviewing' || pending.phase.assignment._tag !== 'Assigned')
+      throw new Error('Expected the v3 contract review')
+    const childRun = '7'.repeat(32)
+    const kill = launchRun(directory, journal, path, childRun, reviewRun(childRun, assigned.assignment.queuedIn,
+      { _tag: 'Task', key: first }))
+    const proposalRun = '9'.repeat(32)
+    launchRun(directory, journal, path, proposalRun, reviewRun(proposalRun, pending.phase.assignment.queuedIn,
+      { _tag: 'Proposal', key: pending.key }))
+    const server = yield* Effect.promise(() => startProjectServer(directory, { ARISTOTELES_DB: path }, 0))
+    try {
+      const accepted = yield* Effect.promise(() =>
+        acceptThroughHttp(server, token(proposalRun), acceptanceInput(state.read, pending.key)))
+      expect(accepted.status).toBe(200)
+      const queued = yield* until(journal, (project) => project.tasks.get(first)?.phase._tag === 'Reviewing')
+      const waiting = queued.tasks.get(first)?.phase
+      if (waiting?._tag !== 'Reviewing' || waiting.assignment._tag !== 'Waiting')
+        throw new Error('Expected the replacement in the review queue')
+      // The staff's ordinary wait opens the fresh review child for the queued task.
+      const staffToken = token(session.key.slice('session:'.length))
+      staffRun(directory, journal, path, staffToken)
+      const waited = yield* Effect.promise(() => cli(directory, path, staffToken, ['wait', '--on=' + queued.read]))
+      expect(waited.status).toBe(0)
+      expect(waited.printed).toContain('Opened a fresh task review.')
+      const dispatched = yield* readOpenProject(journal)
+      const withChild = dispatched.tasks.get(first)?.phase
+      if (withChild?._tag !== 'Reviewing' || withChild.assignment._tag !== 'Assigned')
+        throw new Error('Expected the wait to assign the review')
+      // The dispatched review credential reads the replacement's own to-check list.
+      const reviewKey = '8'.repeat(32)
+      const reviewToken = token(reviewKey)
+      launchRun(directory, journal, path, reviewKey, reviewRun(reviewKey, withChild.assignment.queuedIn,
+        { _tag: 'Task', key: first }))
+      const brief = yield* Effect.promise(() => cli(directory, path, reviewToken, ['wait', '--on=' + dispatched.read]))
+      expect(brief.status).toBe(0)
+      expect(brief.printed).toContain('Recheck of Done')
+      const current = yield* readOpenProject(journal)
+      const reviewed = yield* Effect.promise(() => reviewThroughHttp(server, reviewToken, current.read, first,
+        reviewFacts(current, first)))
+      expect(reviewed.status).toBe(200)
+      expect((yield* readOpenProject(journal)).tasks.get(first)?.phase?._tag).toBe('Done')
+    } finally { server.stop(); kill() }
+  })))), 60_000)
+
+// Additional finding 2: the stop of a superseded recheck child and the acceptance append are
+// not atomic. Here the child's stop is confirmed, the append fails, and the in-process restore
+// cannot launch its replacement; the durable stop intent survives. A restarted served page
+// detects the Assigned review without a child and gives the same assignment a fresh one.
+test('a restarted server replaces the child an interrupted acceptance left behind', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(path)
+    const journal = yield* open(path)
+    let state = yield* shellProjectFor(journal)
+    state = yield* openParent(journal, state)
+    state = yield* approve(journal, state, 'v1')
+    state = yield* finishPart(journal, state, first)
+    state = yield* approve(journal, state, 'v2')
+    state = (yield* recordTaskCommands(journal, first, state.read, [])).state
+    state = (yield* startChild(journal, state, first, session, 'Review')).state
+    const assigned = state.tasks.get(first)?.phase
+    if (assigned?._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned')
+      throw new Error('Expected the assigned recheck')
+    const v3 = ProposalKey.make('proposal:v3')
+    state = yield* pendingContract(journal, state, v3)
+    const pending = state.proposals.get(v3)
+    if (pending?.phase._tag !== 'Reviewing' || pending.phase.assignment._tag !== 'Assigned')
+      throw new Error('Expected the v3 contract review')
+    const childRun = '7'.repeat(32)
+    const kill = launchRun(directory, journal, path, childRun, reviewRun(childRun, assigned.assignment.queuedIn,
+      { _tag: 'Task', key: first }))
+    const proposalRun = '9'.repeat(32)
+    launchRun(directory, journal, path, proposalRun, reviewRun(proposalRun, pending.phase.assignment.queuedIn,
+      { _tag: 'Proposal', key: pending.key }))
+    const db = new Database(path)
+    // The durable state at the crash boundary: the review child is stopped and its run record
+    // is gone, while the journal still holds the assignment. The acceptance then writes its
+    // stop intent, cannot append, and the interrupted process cannot restore a child.
+    const mux = (...args: string[]) => Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(directory), ...args])
+    expect(mux('kill-session', '-t', '=boot-' + childRun).exitCode).toBe(0)
+    unlinkSync(join(runArea(directory, journal, path), childRun + '.json'))
+    chmodSync(runArea(directory, journal, path), 0o500)
+    const server = yield* Effect.promise(() => startProjectServer(directory, { ARISTOTELES_DB: path }, 0))
+    try {
+      db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
+      const failed = yield* Effect.promise(() =>
+        acceptThroughHttp(server, token(proposalRun), acceptanceInput(state.read, pending.key)))
+      expect(failed.status).toBe(400)
+      // The confirmed stop landed, the append wrote nothing, and the intent survived.
+      expect(observeBootstrap(directory, childRun)).toBe('ended')
+      expect(yield* journal.eventsAfter(state.read)).toEqual([])
+      expect(readdirSync(stopArea(directory, journal, path)).length).toBe(1)
+    } finally {
+      chmodSync(runArea(directory, journal, path), 0o700)
+      db.close()
+      server.stop()
+    }
+    const restarted = yield* Effect.promise(() => startProjectServer(directory, { ARISTOTELES_DB: path }, 0))
+    try {
+      const replacement = yield* Effect.gen(function* () {
+        for (let index = 0; index < 80; index++) {
+          const live = runRecords(directory, journal, path).filter(({ key, record }) =>
+            record._tag === 'Review' && record.line._tag === 'Task' &&
+            record.queuedIn === assigned.assignment.queuedIn && observeBootstrap(directory, key) === 'live')
+          if (live.length) return live[0]!
+          yield* Effect.promise(() => Bun.sleep(50))
+        }
+        throw new Error('Timed out waiting for the restart to replace the child')
+      })
+      expect(replacement.key).not.toBe(childRun)
+      expect(readdirSync(stopArea(directory, journal, path))).toEqual([])
+      const view = yield* readOpenProject(journal)
+      // Reconciliation replaced the child; it never invented a release or a new basis.
+      expect(view.read).toBe(state.read)
+      expect(view.tasks.get(first)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
+      // The recovered assignment is dispatchable through the shipped CLI with the same recheck.
+      const reviewKey = '8'.repeat(32)
+      const reviewToken = token(reviewKey)
+      launchRun(directory, journal, path, reviewKey, reviewRun(reviewKey, assigned.assignment.queuedIn,
+        { _tag: 'Task', key: first }))
+      const brief = yield* Effect.promise(() => cli(directory, path, reviewToken, ['wait', '--on=' + view.read]))
+      expect(brief.status).toBe(0)
+      expect(brief.printed).toContain('Recheck of Done')
+    } finally { restarted.stop(); kill() }
   })))), 60_000)

@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '../../core/actions/project.ts'
@@ -29,6 +29,20 @@ const Run = Schema.Union([
 ])
 const decode = Schema.decodeUnknownSync(Run, { onExcessProperty: 'error' })
 const encode = Schema.encodeSync(Run)
+// The reviewer credential a superseding acceptance stops. The intent outlives the process
+// that wrote it, so a restart can recover an assignment whose child is gone.
+const StopIntent = Schema.TaggedStruct('Stop', {
+  session: sessionFields,
+  queuedIn: EventNumber,
+  line: Schema.TaggedStruct('Task', { key: TaskKey }),
+})
+const decodeStop = Schema.decodeUnknownSync(StopIntent, { onExcessProperty: 'error' })
+const encodeStop = Schema.encodeSync(StopIntent)
+type StoppedReview = Readonly<{
+  queuedIn: Of<typeof EventNumber>
+  session: Of<typeof StaffSessionKey>
+  line: { readonly _tag: 'Task'; readonly key: Of<typeof TaskKey> }
+}>
 const newKey = () => randomBytes(16).toString('hex')
 const suffix = (key: Of<typeof StaffSessionKey>) => {
   const suffix = key.slice('session:'.length)
@@ -84,7 +98,32 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
   const database = resolve(dir, dbPath({ ARISTOTELES_DB: db }))
   const area = join(dir, '.work', 'project-runs', digest(journal.directory.href + '\0' + database))
   const file = (key: string) => join(area, key + '.json')
+  // Stop intents live beside the run records, not inside them: an interrupted acceptance
+  // writes one before it stops anything, and a restart reads it even when the run area is
+  // unwritable.
+  const stops = join(dir, '.work', 'project-stops', digest(journal.directory.href + '\0' + database))
+  const stopFile = (key: string) => join(stops, 'stop-' + key + '.json')
   const read = (key: string) => decode(JSON.parse(readFileSync(file(key), 'utf8')))
+  const stopKeys = () => existsSync(stops)
+    ? readdirSync(stops).flatMap((name) => /^stop-([a-f0-9]{32})\.json$/u.exec(name)?.[1] ?? [])
+    : []
+  const readStop = (key: string) => decodeStop(JSON.parse(readFileSync(stopFile(key), 'utf8')))
+  // The intent is written whole and renamed into place: a process that dies mid-write leaves
+  // no half intent for the restart to misread.
+  const writeStop = (key: string, item: StoppedReview) => {
+    mkdirSync(stops, { mode: 0o700, recursive: true })
+    const pending = stopFile(key) + '.tmp'
+    writeFileSync(pending, JSON.stringify(encodeStop({ _tag: 'Stop',
+      session: { _tag: 'Session', key: item.session }, queuedIn: item.queuedIn, line: item.line })),
+    { mode: 0o600 })
+    renameSync(pending, stopFile(key))
+  }
+  // A leftover intent is safe: reconciliation clears it once its assignment has a live child.
+  const clearStop = (key: string) => {
+    try {
+      if (existsSync(stopFile(key))) unlinkSync(stopFile(key))
+    } catch {}
+  }
   const launch = (key: string, record: Omit<Extract<Of<typeof Run>, { _tag: 'Staff' }>, 'verifier'> |
     Omit<Extract<Of<typeof Run>, { _tag: 'Review' }>, 'verifier'>, staff: Staff, prompt: string, nonce?: Of<typeof LaunchNonce>) => {
     const token = 'run.' + key + '.' + randomBytes(32).toString('hex')
@@ -107,13 +146,48 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
     return run._tag === 'Review' && run.line._tag === 'Proposal' && run.line.key === proposal &&
       run.queuedIn === queuedIn && observeBootstrap(dir, key) !== 'ended'
   })
-  const reconcile = (project: Project) => perform(() => {
-    for (const key of keys()) {
+  const taskReviewIsRunning = (queuedIn: Of<typeof EventNumber>, session: Of<typeof StaffSessionKey>) =>
+    keys().some((key) => {
       const run = read(key)
-      const session = project.sessions.get(run.session.key)
-      const held = session && session._tag !== 'Ended' && (run._tag === 'Staff' || assigned(project, run))
-      if (held && observeBootstrap(dir, key) !== 'ended') continue
-      stop(key)
+      return run._tag === 'Review' && run.line._tag === 'Task' && run.queuedIn === queuedIn &&
+        run.session.key === session && observeBootstrap(dir, key) !== 'ended'
+    })
+  const reconcile = (project: Project) => Effect.gen(function* () {
+    yield* perform(() => {
+      for (const key of keys()) {
+        const run = read(key)
+        const session = project.sessions.get(run.session.key)
+        const held = session && session._tag !== 'Ended' && (run._tag === 'Staff' || assigned(project, run))
+        if (held && observeBootstrap(dir, key) !== 'ended') continue
+        stop(key)
+      }
+    })
+    // A stop intent outlives the process that wrote it. Where the stop landed but its append
+    // did not, the assignment lost its child: give the same assignment a fresh child so no
+    // review stays Assigned under a dead credential.
+    for (const key of stopKeys()) {
+      const read = yield* Effect.result(perform(() => readStop(key)))
+      if (Result.isFailure(read)) continue
+      const intent = read.success
+      if (yield* perform(() => taskReviewIsRunning(intent.queuedIn, intent.session.key))) {
+        yield* perform(() => clearStop(key))
+        continue
+      }
+      const latest = yield* readOpenProject(journal)
+      const session = latest.sessions.get(intent.session.key)
+      const head = reviewCohort(latest, intent.line.key)[0]?.key ?? intent.line.key
+      const phase = latest.tasks.get(head)?.phase
+      // The assignment is gone (the append landed or another flow released it): nothing to
+      // recover. A paused session keeps its work, so its intent waits for a live session.
+      if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned' ||
+          phase.assignment.actor.key !== intent.session.key ||
+          phase.assignment.queuedIn !== intent.queuedIn) {
+        yield* perform(() => clearStop(key))
+        continue
+      }
+      if (session?._tag !== 'Live') continue
+      const replaced = yield* Effect.result(child(session, { _tag: 'Task', key: head }, intent.queuedIn))
+      if (Result.isSuccess(replaced)) yield* perform(() => clearStop(key))
     }
   })
   const child = (session: Extract<AuthenticatedActor, { _tag: 'Staff' }>['session'],
@@ -133,11 +207,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
   }
   // A confirmed stop whose append failed leaves the review assigned with no child to report
   // it. Give the same assignment a fresh child: no member stays Assigned under a dead credential.
-  const relaunch = (project: Project, stopped: {
-    queuedIn: Of<typeof EventNumber>
-    session: Of<typeof StaffSessionKey>
-    line: { readonly _tag: 'Task'; readonly key: Of<typeof TaskKey> }
-  }) =>
+  const relaunch = (project: Project, stopped: StoppedReview) =>
     Effect.gen(function* () {
       const session = project.sessions.get(stopped.session)
       if (session?._tag !== 'Live') return
@@ -153,11 +223,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
   const releaseStops = (project: Project, planned: readonly StoredEvent[]) => {
     const isRelease = (move: StoredEvent): move is Extract<StoredEvent, { line: 'Task'; move: 'release' }> =>
       move.line === 'Task' && move.from === 'Reviewing' && move.move === 'release'
-    const stops = new Map<string, {
-      queuedIn: Of<typeof EventNumber>
-      session: Of<typeof StaffSessionKey>
-      line: { readonly _tag: 'Task'; readonly key: Of<typeof TaskKey> }
-    }>()
+    const stops = new Map<string, StoppedReview>()
     for (const move of planned) {
       if (!isRelease(move)) continue
       const key = move.key as Of<typeof TaskKey>
@@ -232,6 +298,12 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
         // Validate the exact move, read and companions first: a refused acceptance stops nothing.
         const planned = yield* preview
         const stops = releaseStops(project, planned)
+        // The intent is durable before any process stops. An interruption between the stop and
+        // the append leaves the engine the assignment to recover on its next start.
+        const intents = stops.map((item) => ({ item, key: newKey() }))
+        yield* perform(() => {
+          for (const { item, key } of intents) writeStop(key, item)
+        })
         const stopped: typeof stops = []
         const stopping = yield* Effect.result(Effect.gen(function* () {
           for (const item of stops) {
@@ -239,17 +311,26 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
             stopped.push(item)
           }
         }))
-        // A confirmed stop whose append fails must not leave the review without a child.
+        // Clear each intent once its assignment has a live child again; a failed restore keeps
+        // the intent for the restart reconciler.
         const restore = Effect.gen(function* () {
           const after = yield* readOpenProject(journal)
           for (const item of stopped) yield* Effect.catch(relaunch(after, item), () => Effect.void)
+          for (const { item, key } of intents)
+            if (yield* perform(() => taskReviewIsRunning(item.queuedIn, item.session)))
+              yield* perform(() => clearStop(key))
         })
         if (Result.isFailure(stopping)) {
           yield* Effect.catch(restore, () => Effect.void)
           return yield* Effect.fail(stopping.failure)
         }
-        return yield* Effect.catch(commit, (failure) =>
-          Effect.andThen(Effect.catch(restore, () => Effect.void), Effect.fail(failure)))
+        const committed = yield* Effect.result(commit)
+        if (Result.isSuccess(committed)) {
+          yield* perform(() => { for (const { key } of intents) clearStop(key) })
+          return committed.success
+        }
+        yield* Effect.catch(restore, () => Effect.void)
+        return yield* Effect.fail(committed.failure)
       }
       if (request.move !== 'drop' && request.move !== 'takeAsIs') return yield* commit
       const task = project.tasks.get(request.key)

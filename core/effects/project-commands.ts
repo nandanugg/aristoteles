@@ -144,17 +144,18 @@ export const runTaskCommands = (
   return yield* recordTaskCommands(journal, key, project.read, outcomes)
 })
 
-// Drive every committed result that is waiting on commands, not only the caller that
-// recorded the report. A captured run is appended; an issued one without a capture is
-// simply run again. A parent observes its collected whole at its own review moment.
+// Drive every committed result that is waiting for review, not only the caller that
+// recorded the report: a command rule runs first, and a review with no command rule takes
+// its empty outcome list in one ordinary move. A captured run is appended; an issued one
+// without a capture is simply run again. A parent observes its collected whole at its own
+// review moment.
 export const runReadyTaskCommands = (
   journal: Journal, commands: TaskCommands,
 ): Effect.Effect<readonly Committed[], Refusal> => Effect.gen(function* () {
   const { project } = yield* readOpenProjectWithHistory(journal)
   if (!activeWork(project)) return []
   const keys = [...project.tasks.values()]
-    .filter((task) => taskMembership(project, task) === 'Current' && task.phase._tag === 'ReadyToReview' &&
-      taskCommandRules(project, task).some(({ verification }) => verification._tag === 'Command'))
+    .filter((task) => taskMembership(project, task) === 'Current' && task.phase._tag === 'ReadyToReview')
     .map((task) => task.key)
   const committed: Committed[] = []
   for (const key of keys) {
