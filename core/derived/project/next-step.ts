@@ -52,19 +52,22 @@ export const acceptedDirections = (project: Project) => {
   return accepted.map(({ version }) => version).filter(({ acceptedIn }) => !superseded.has(acceptedIn))
 }
 
-export const nextStep = (
-  project: Project, authority: LiveSession | Of<typeof Human>, events: readonly StoredEvent[], on?: Of<typeof ReadPosition>,
-): Selection => {
-  if (project.phase._tag === 'Ended') return { _tag: 'Awaiting' }
+// A stop the session asked for and has not yet carried out comes before everything else.
+const pendingStop = (project: Project, current: LiveSession | undefined): Task | undefined =>
+  current === undefined ? undefined : [...project.tasks.values()].find((task) => task.phase._tag === 'Working' &&
+    task.phase.attempt.actor.key === current.key && taskDropRequest(task))
+
+export type AvailableStep = Extract<Selection, { _tag: 'Available' }>
+
+// Every step that is due for the authority, oldest change first, is the same derivation the
+// single next step takes its head from: the owner's list is not a second model.
+export const availableSteps = (
+  project: Project, authority: LiveSession | Of<typeof Human>,
+): readonly AvailableStep[] => {
+  if (project.phase._tag === 'Ended') return []
   const current = authority._tag === 'Live' ? currentSession(project, authority) : undefined
-  if (current && (on === undefined || on < current.startedIn) && !lastSessionAct(current, events))
-    return { _tag: 'Introduction', subject: project, read: project.read }
   const [question] = questionsFor(project, authority)
-  if (current) {
-    const pending = [...project.tasks.values()].find((task) => task.phase._tag === 'Working' &&
-      task.phase.attempt.actor.key === current.key && taskDropRequest(task))
-    if (pending) return { _tag: 'Available', subject: { _tag: 'Task', task: pending }, for: 'Stop', read: project.read }
-  }
+  const stopped = pendingStop(project, current)
   const owes = (task: Task): boolean => {
     if (!current || !activeWork(project)) return false
     const { phase } = task
@@ -77,7 +80,8 @@ export const nextStep = (
         return false
     }
   }
-  const due: Extract<Selection, { _tag: 'Available' }>[] = []
+  const due: AvailableStep[] = []
+  if (stopped) due.push({ _tag: 'Available', subject: { _tag: 'Task', task: stopped }, for: 'Stop', read: project.read })
   if (question) due.push({ _tag: 'Available', subject: { _tag: 'Question', ...question }, for: 'Answer', read: project.read })
   const pipeline = current && activeWork(project) && pipelineStaff(project)?.key === current.staff.key
   const actor = authority._tag === 'Human' ? { _tag: 'Human' } as const : current && actorFor(project, { _tag: 'Session', key: current.key })
@@ -115,8 +119,20 @@ export const nextStep = (
   if (authority._tag === 'Human')
     for (const act of project.acts.values())
       if (act.phase._tag === 'Asked') due.push({ _tag: 'Available', subject: { _tag: 'Act', act }, for: 'Choose', read: project.read })
-  const since = ({ subject }: typeof due[number]) =>
+  const since = ({ subject }: AvailableStep) =>
     (subject._tag === 'Task' ? subject.task : subject._tag === 'Question' ? subject.question
       : subject._tag === 'Act' ? subject.act : subject.proposal).changedIn
-  return due.sort((left, right) => since(left) - since(right))[0] ?? { _tag: 'Awaiting' }
+  return due.sort((left, right) => since(left) - since(right))
+}
+
+export const nextStep = (
+  project: Project, authority: LiveSession | Of<typeof Human>, events: readonly StoredEvent[], on?: Of<typeof ReadPosition>,
+): Selection => {
+  if (project.phase._tag === 'Ended') return { _tag: 'Awaiting' }
+  const current = authority._tag === 'Live' ? currentSession(project, authority) : undefined
+  if (current && (on === undefined || on < current.startedIn) && !lastSessionAct(current, events))
+    return { _tag: 'Introduction', subject: project, read: project.read }
+  const stopped = pendingStop(project, current)
+  if (stopped) return { _tag: 'Available', subject: { _tag: 'Task', task: stopped }, for: 'Stop', read: project.read }
+  return availableSteps(project, authority)[0] ?? { _tag: 'Awaiting' }
 }
