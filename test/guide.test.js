@@ -2,13 +2,23 @@ import { expect, test } from 'bun:test'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { Effect } from 'effect'
 import { guideLines } from '../adapters/cli/guide.ts'
+import { create, open } from '../src/store/project.probe.ts'
+import { activateTasks } from '../src/store/task.probe.ts'
 
 const bin = resolve(import.meta.dir, '../bin/work.js')
 const ROOT = resolve(import.meta.dir, '..')
-const run = (args, dir) => {
-  const result = Bun.spawnSync([process.execPath, bin, ...args], { cwd: dir, env: { ...process.env, WORK_DIR: dir } })
-  return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() }
+const quote = (word) => "'" + word.replaceAll("'", "'\\''") + "'"
+const terminal = (args) => ['script', '-qec', [process.execPath, bin, ...args].map(quote).join(' '), '/dev/null']
+const run = (args, dir, { tty = false, env = {} } = {}) => {
+  const command = tty ? terminal(args) : [process.execPath, bin, ...args]
+  const result = Bun.spawnSync(command, { cwd: dir, env: { ...process.env, WORK_DIR: dir, ...env } })
+  return {
+    code: result.exitCode,
+    out: result.stdout.toString().replaceAll('\r', ''),
+    err: result.stderr.toString().replaceAll('\r', ''),
+  }
 }
 const project = () => {
   const dir = mkdtempSync(join(tmpdir(), 'work-guide-'))
@@ -112,3 +122,39 @@ test('work <command> prints its guide with its output, and --noguide prints none
     }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('bare help and --help print the help with its guide, not another command’s', () => {
+  const dir = project()
+  try {
+    for (const args of [[], ['--help'], ['help']]) {
+      const printed = run(args, dir)
+      expect(printed.code, args.join(' ')).toBe(0)
+      expect(printed.out, args.join(' ')).toContain('[guide cli/work]')
+      expect(printed.out, args.join(' ')).not.toContain('[guide practices/')
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('an interposed --on value leaves the command and its guide intact', async () => {
+  const dir = project()
+  const ready = (db) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(db)
+    const added = yield* create(journal)
+    return (yield* activateTasks(journal, added.state)).read
+  })))
+  try {
+    const guided = join(dir, 'guided.db')
+    const read = await ready(guided)
+    const started = run(['project', '--on', String(read), 'start'], dir, { tty: true, env: { ARISTOTELES_DB: guided } })
+    expect(started.code).toBe(0)
+    expect(started.out).toContain('Committed event')
+    expect(started.out).toContain('[guide practices/live-work]')
+    const silentDb = join(dir, 'silent.db')
+    const silentRead = await ready(silentDb)
+    const silent = run(['project', '--on', String(silentRead), 'start', '--noguide'], dir,
+      { tty: true, env: { ARISTOTELES_DB: silentDb } })
+    expect(silent.code).toBe(0)
+    expect(silent.out).toContain('Committed event')
+    expect(silent.out).not.toContain('[guide')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+}, 20_000)
