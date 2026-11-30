@@ -49,10 +49,11 @@ The brief names the criteria the review applies; the direction supplies them:
   its evidence (guides/practices/review.md);
 - the summary says what changed and why.
 
-If the direction pins only Command rules, a report with no changed files is complete: the
-captured command output is the evidence. If it pins a prompt criterion, a report with no
-changed files is refused, and the honest move is to raise the work problem
-(guides/practices/raised.md).
+A report is `attempt`, `summary`, the `files` images you touched, and the review's command
+observations. Omit `files` (or leave it empty) when the pinned Command rules prove the result:
+ReadyToReview runs them and their exact output is the evidence. Report an image for every file
+you touched; the file check applies only to images that were reported, and a prompt criterion
+quotes one, so report the file it is checked in.
 
 ## Begin and report
 

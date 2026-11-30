@@ -7,7 +7,7 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, edge, liveSession, observationWaits, parentOf, refuse, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, taskPromptCriteria, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
+  Attempt, AttemptNumber, ContractPin, EventNumber, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, edge, liveSession, observationWaits, parentOf, refuse, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
@@ -66,7 +66,12 @@ export const applyTaskMove = (
   if (task.changedIn > read) return stale()
   if (before._tag !== event.from) return wrongMove()
   const drop = (why: typeof Rationale.Type) => {
-    const phase = { _tag: 'Dropped', why } as const
+    // The dropped result is its observation: reporting before the drop settles the attempt.
+    const observed = before._tag === 'ReadyToReview' || before._tag === 'Reviewing'
+      ? before.result._tag === 'Attempt' ? { _tag: 'Present' as const, result: before.result } : { _tag: 'None' as const }
+      : before._tag === 'Raised' && before.retained._tag === 'Retained' && before.retained.result._tag === 'Attempt'
+        ? { _tag: 'Present' as const, result: before.retained.result } : { _tag: 'None' as const }
+    const phase = { _tag: 'Dropped', why, observed } as const
     return task.work._tag === 'Parent' ? enterParent(phase) : enterLeaf(phase)
   }
   if (event.move === 'drop' && event.from !== 'Raised') {
@@ -274,8 +279,7 @@ export const applyTaskMove = (
         retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
       })
       const latest = latestApplicable(project, task)
-      const current = latest ? { ...task, direction: latest } : task
-      if (taskPromptCriteria(project, current).length > 0 && !event.input.files.some((file) =>
+      if (event.input.files.length > 0 && !event.input.files.some((file) =>
         (file.image._tag === 'Present' ? file.image.contents : file.image.previousContents).trim().length > 0))
         return Result.fail(refuse('InvalidEvidence', Rationale.make(
           'Report a file with citable work, or raise the work problem instead.')))

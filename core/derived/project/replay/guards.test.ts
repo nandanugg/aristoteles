@@ -63,14 +63,17 @@ const finishPart = (journal: Journal, state: Project, key: typeof TaskKey.Type, 
   return yield* review(journal, reviewer.state, key, facts(reviewer.state, key, file))
 })
 
-test('a working report with no files is refused when a prompt criterion is pinned', () =>
+test('a working report with no files is admitted and leaves its prompt criterion to the review', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const working = (yield* toWorking(journal, promptDirection)).state
-    const refused = yield* Effect.result(report(journal, working, taskKey, []))
-    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
-    expect(yield* journal.eventsAfter(working.read)).toEqual([])
     expect(taskPromptCriteria(working, working.tasks.get(taskKey)!).length).toBeGreaterThan(0)
+    const reported = yield* report(journal, working, taskKey, [])
+    // B12: files may be omitted; a prompt criterion needs a quote from a reported image or a
+    // captured observation, which the review checks rather than the report guard.
+    expect(reported.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'ReadyToReview', result: { _tag: 'Attempt', files: [] },
+    })
   })))))
 
 test('a working report with no files is allowed when only a command rule is pinned', () =>

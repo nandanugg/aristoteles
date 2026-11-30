@@ -12,9 +12,9 @@ complete pinned `criterion` instead. The journal already has the command outcome
 outcome's evidence is a Quote or a CommandOutput; a Quote names the file and lines, and a
 CommandOutput must be the exact recorded command evidence.
 
-A result with no changed files is refused when the task pins a prompt criterion; raise the
-work problem instead. A task with only Command rules stays reportable because its captured
-output is the evidence.
+A result with no changed files is reviewed on the review's command observations. A prompt
+criterion quotes a reported file image, so it needs that file in the result; a task with only
+Command rules stays reviewable because its captured output is the evidence.
 
 A finding carries `{ text, evidence }` and names a problem the criteria do not cover.
 

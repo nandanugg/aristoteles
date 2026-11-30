@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { Deferred, Effect, Fiber, Schema } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
-import { startChild } from '../../../actions/staff-session.ts'
+import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import {
   Direction, DirectionVersion, OptionIndex, TaskKey,
   promptCriteriaIn, taskCommandRules, taskPromptCriteria,
@@ -18,6 +18,7 @@ import {
 } from '../../../../src/store/task.probe.ts'
 import { runReadyTaskCommands, runTaskCommands, taskCommandBlock } from '../../../effects/project-commands.ts'
 import { liveTaskCommands } from '../../../../adapters/live/task-commands.ts'
+import { runProjectCli } from '../../../../adapters/cli/project.ts'
 
 const rule = promptDirection.standards[0]!.rules[0]!
 const assigned = (journal: Journal, project: Project, key: Of<typeof TaskKey>, live: LiveSession = session): Effect.Effect<Project, Refusal> =>
@@ -89,9 +90,9 @@ const commandRuleOf = (project: Project, task: Task) => {
   return found
 }
 
-// Finding 9: two rechecks leave A and C unchanged while C moved to a fresh receipt. The
-// second recheck must find C by its rule, not by the position C used to occupy.
-test('a second recheck finds unchanged command captures by their rule identity', () => withJournal((path) =>
+// Finding 9 and B15: a recheck names its receipts by the rule and its own moment, so A and C
+// are re-observed rather than aliased by position or reused from an earlier review.
+test('a second recheck re-observes unchanged command rules by identity', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
     writeFileSync(join(directory, 'artifact'), '7')
@@ -113,7 +114,8 @@ test('a second recheck finds unchanged command captures by their rule identity',
     const second = yield* assigned(journal, rerun, taskKey)
     const doneAgain = yield* reviewed(journal, second, taskKey, changedFacts(second, taskKey))
     expect(doneAgain.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
-    expect(readFileSync(join(directory, 'counter'), 'utf8')).toBe('A\nB\nC\n')
+    // The changed recheck re-observed A as well as C; the first review's captures are history.
+    expect(readFileSync(join(directory, 'counter'), 'utf8')).toBe('A\nB\nA\nC\n')
 
     const third = yield* accept(journal, doneAgain.state, { ...changed, text: 'Revised purpose.' } as Direction)
     expect(third.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'ReadyToReview', basis: { _tag: 'Recheck' } })
@@ -123,7 +125,8 @@ test('a second recheck finds unchanged command captures by their rule identity',
       outcomes: [{ rule: { name: 'A' } }, { rule: { name: 'B', verification: { text: c } } }],
     })
     expect(yield* taskCommandBlock(journal, taskKey, commands)).toBeNull()
-    expect(readFileSync(join(directory, 'counter'), 'utf8')).toBe('A\nB\nC\n')
+    // A further recheck is a new observation moment: A and C run once more.
+    expect(readFileSync(join(directory, 'counter'), 'utf8')).toBe('A\nB\nA\nC\nA\nC\n')
   })))), 30_000)
 
 // Finding 8: the capture lives in the journal, so losing the workspace receipt area does
@@ -216,4 +219,34 @@ test('a command reserved before a basis replacement is not started', () => withJ
     // The reservation belonged to a command that never started, so it is not reconciliation work.
     expect(yield* readCommandCapture(directory, oldReceipt)).toEqual({ _tag: 'NotStarted' })
     expect(yield* taskCommandBlock(journal, taskKey, commands)).toBeNull()
+  })))), 30_000)
+
+// Finding 10: the reporter is not the only driver. `work wait` is the engine's poll, so it
+// resumes a captured run whose reporter died before the review append.
+test('work wait resumes a captured command whose reporter died', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(path)
+    writeFileSync(join(directory, 'artifact'), '7')
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, mixedDirection('cat artifact'))
+    const reported = (yield* staffInput(journal, resultInput(working.state.read))).state
+    const commands = liveTaskCommands(directory)
+    const db = new Database(path)
+    try {
+      db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
+      expect(yield* Effect.result(runTaskCommands(journal, taskKey, commands)))
+        .toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
+      db.exec('DROP TRIGGER interrupted')
+      expect(yield* journal.eventsAfter(reported.read)).toEqual([])
+      const printed: string[] = []
+      const status = yield* Effect.promise(() => runProjectCli(['wait'], {
+        cwd: directory, isTTY: true, env: { ...process.env, ARISTOTELES_DB: path },
+        out: (text) => printed.push(text), err: (text) => printed.push(text), gitUser: () => 'Owner',
+      }))
+      expect(status).toBe(0)
+      const after = yield* readOpenProject(journal)
+      expect(after.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Waiting' } })
+      // The capture is appended; the external command never runs twice.
+      expect(readFileSync(join(directory, 'artifact'), 'utf8')).toBe('7')
+    } finally { db.close() }
   })))), 30_000)

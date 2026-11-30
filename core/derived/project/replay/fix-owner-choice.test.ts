@@ -217,7 +217,7 @@ test('task closure and pending fix withdrawal share one append', () =>
     yield* write('DROP TRIGGER fail_withdrawal')
     const dropped = yield* taskMove(journal, reviewed, 'drop', true)
     expect(dropped.following.map(({ move }) => move)).toEqual(['remove'])
-    expect(dropped.state.tasks.get(taskKey)?.phase).toEqual({ _tag: 'Dropped', why })
+    expect(dropped.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Dropped', why, observed: { _tag: 'Present' } })
     expect(dropped.state.proposals.get(proposalLine.key)?.phase).toEqual({ _tag: 'Removed' })
   })))))
 

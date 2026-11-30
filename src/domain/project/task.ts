@@ -1,5 +1,5 @@
 import { hostRole } from './roles.ts'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { acceptedContract, ContractValue } from './contract.ts'
 import { DirectionVersion, Fact, Rule, Standard } from './direction.ts'
 import { CommandOutput, TaskEvidence, Lines, PartResult, outcomeOf } from './evidence.ts'
@@ -31,7 +31,10 @@ export const WholeFile = Schema.Struct({
 const WholeFiles = Schema.Array(WholeFile).check(
   Schema.makeFilter((files) => new Set(files.map(({ path }) => path)).size === files.length),
 )
-export const WorkResult = Schema.Struct({ attempt: AttemptNumber, summary: ResultSummary, files: WholeFiles })
+export const WorkResult = Schema.Struct({
+  attempt: AttemptNumber, summary: ResultSummary,
+  files: WholeFiles.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+})
 export const CommandOutcome = outcomeOf({ rule: Rule, evidence: CommandOutput }).check(Schema.makeFilter((outcome) =>
   (outcome._tag === 'Holds') === (outcome.evidence.exit === 0) &&
   outcome.rule.verification._tag === 'Command' && outcome.rule.verification.text === outcome.evidence.command.text))
@@ -127,7 +130,7 @@ const resultPhases = <const S extends Schema.Constraint, const R extends Schema.
     origin: Schema.Union([Schema.TaggedStruct('Work', {}), Schema.TaggedStruct('Brief', { why: Rationale })]),
   }).check(Schema.makeFilter(({ origin, reason, evidence }) =>
     origin._tag === 'Brief' ? reason === 'TooBig' && evidence.length === 0 : evidence.length > 0)),
-  Schema.TaggedStruct('Dropped', { why: Rationale }),
+  Schema.TaggedStruct('Dropped', { why: Rationale, observed: PreviousResult }),
 ] as const
 
 const leaf = {
@@ -186,15 +189,16 @@ export type WholeFile = Of<typeof WholeFile>
 // UNSETTLED is read from the journal's own record: the task's last attempt began
 // (lastAttempt) and the carried result is older than it (or absent). A later return
 // keeps the earlier result by value, so its attempt number still identifies it.
-// No agent marker decides it. A started Dropped has no result after its attempt, so
-// it stays unsettled: only the journal's own result event could settle it.
+// No agent marker decides it. A started Dropped stays unsettled until an observation
+// is reported: dropping after a result carries that result, dropping from work does not.
 const settled = (previous: Of<typeof PreviousResult> | undefined, attempt: Of<typeof AttemptNumber>) =>
   previous?._tag === 'Present' && Number(previous.result.attempt.number) === Number(attempt)
 export const unsettledAttempt = (task: Task): Of<typeof AttemptNumber> | undefined => {
   if (task.lastAttempt._tag !== 'Attempted') return undefined
   if (task.phase._tag === 'Sent')
     return settled(task.phase.previous, task.lastAttempt.number) ? undefined : task.lastAttempt.number
-  if (task.phase._tag === 'Dropped') return task.lastAttempt.number
+  if (task.phase._tag === 'Dropped')
+    return settled(task.phase.observed, task.lastAttempt.number) ? undefined : task.lastAttempt.number
   return undefined
 }
 
@@ -257,19 +261,43 @@ const contractCriteria = (project: Project, task: Task) => {
   })) : []
 }
 
-export const taskReviewCriteria = (project: Project, task: Task) => {
+// The criteria the current guidance and contract ask for, without any open recheck's own
+// to-check list: a newer acceptance compares against this, never against the list it replaces.
+export const taskCriteria = (project: Project, task: Task) => {
   const depth = taskDepth(project, task)
   const rules = task.work._tag === 'Leaf' ? taskRules(task) : []
   const base = depth !== 1 && depth !== 2 ? taskRules(task)
     : depth === 1 ? [{ _tag: task.direction.value._tag, name: task.direction.value.name, text: task.direction.value.text }, ...rules]
       : [...taskStandards(task).filter((standard, index, all) =>
         all.findIndex((candidate) => Schema.toEquivalence(Standard)(candidate, standard)) === index), ...rules]
+  return task.work._tag === 'Parent' ? [...base, ...contractCriteria(project, task)] : base
+}
+
+// A part that started under an older accepted contract still verifies the promises the
+// accepted contract asks; its first review is the recheck the newer acceptance needs.
+const pinnedPromises = (project: Project, task: Task) => {
+  const phase = task.phase
+  if (phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing') return []
+  if (phase.basis._tag === 'Recheck' || phase.result._tag !== 'Attempt') return []
+  const pin = phase.result.attempt.contract
+  if (pin._tag !== 'Present') return []
+  const parent = parentOf(project, task.key)
+  const accepted = parent ? acceptedContract(project, parent.key) : undefined
+  if (!accepted || accepted.acceptedIn === pin.version.acceptedIn) return []
+  return accepted.value.promises.map((promise, index) => ({
+    _tag: 'Contract' as const,
+    name: Name.make('Contract ' + accepted.number + ' promise ' + (index + 1)),
+    text: promise,
+  }))
+}
+
+export const taskReviewCriteria = (project: Project, task: Task) => {
   const basis = task.phase._tag === 'ReadyToReview' || task.phase._tag === 'Reviewing' ? task.phase.basis : undefined
   const rechecked = basis?._tag === 'Recheck'
     ? basis.changed.filter((criterion) => criterion._tag === 'Contract')
     : []
-  return task.work._tag === 'Parent'
-    ? [...base, ...contractCriteria(project, task)] : [...base, ...rechecked]
+  return task.work._tag === 'Parent' ? taskCriteria(project, task)
+    : [...taskCriteria(project, task), ...rechecked, ...pinnedPromises(project, task)]
 }
 
 export const taskPromptCriteria = (project: Project, task: Task) =>

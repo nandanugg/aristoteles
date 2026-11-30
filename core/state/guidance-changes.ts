@@ -1,6 +1,6 @@
 import {
   DirectionVersion, Name, acceptedContract, criterionMultiset, criterionOfOutcome, directionInLineage, guidanceDiff,
-  latestDirection, outcomesFor, ProposalKey, parentOf, taskDepth, taskMembership, taskReviewCriteria,
+  latestDirection, outcomesFor, ProposalKey, parentOf, taskCriteria, taskDepth, taskMembership,
   type CompletedResult, type Of, type Project, type RecheckBasis, type Task, type TaskOutcome,
 } from '../schema/project.ts'
 
@@ -23,7 +23,8 @@ export const artifactOf = (task: Task): CompletedResult | undefined =>
 // contract’s promises; a part under a contract parent carries that same current contract,
 // never the contract it executed under.
 const applicableCriteria = (project: Project, task: Task, direction: DirectionValue) => {
-  const criteria = taskReviewCriteria(project, { ...task, direction })
+  // The open basis's own to-check list is the thing being replaced, never an input.
+  const criteria = taskCriteria(project, { ...task, direction })
   if (task.work._tag === 'Parent') return criteria
   const parent = parentOf(project, task.key)
   const accepted = parent ? acceptedContract(project, parent.key) : undefined
@@ -52,14 +53,22 @@ export const recheckPlan = (project: Project, task: Task, artifact: CompletedRes
   }
 }
 
+const sameCriteria = (left: readonly unknown[], right: readonly unknown[]) =>
+  left.length === right.length &&
+  left.map((criterion) => JSON.stringify(criterion)).sort().join('\u0000') ===
+    right.map((criterion) => JSON.stringify(criterion)).sort().join('\u0000')
+
 // A newer acceptance replaces an open recheck's basis. Outcomes the new basis drops do not
 // carry over, and an acceptance that changes nothing applicable leaves the old basis alone.
 export const supersedePlan = (project: Project, task: Task, old: RecheckBasis): RecheckPlan | undefined => {
   const latest = latestDirection(project, task.direction)
-  if (latest.acceptedIn === task.direction.acceptedIn) return undefined
+  // The criteria come from the accepted guidance and contract only, so a contract-only
+  // acceptance supersedes too, and an acceptance that changes nothing applicable does not.
   const current = applicableCriteria(project, task, latest)
   const original = old.result.outcomes.map(criterionOfOutcome)
   const diff = criterionMultiset(original, current)
+  // The open basis already names this exact comparison: no newer acceptance changed it.
+  if (sameCriteria(diff.changed, old.changed) && sameCriteria(diff.removed, old.removed)) return undefined
   return {
     direction: latest,
     basis: {

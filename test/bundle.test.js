@@ -24,7 +24,7 @@ const ROOT = join(import.meta.dir, '..')
 // The code of aristoteles in a temp folder, with the installed packages of this one.
 const copy = () => {
   const dir = mkdtempSync(join(tmpdir(), 'work-code-'))
-  for (const part of ['bin', 'core', 'adapters', 'src', 'skills']) {
+  for (const part of ['bin', 'core', 'adapters', 'src', 'skills', 'guides']) {
     cpSync(join(ROOT, part), join(dir, part), { recursive: true })
   }
   for (const file of ['package.json', 'bun.lock', 'tsconfig.json']) {

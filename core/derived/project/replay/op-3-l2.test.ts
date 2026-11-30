@@ -1,11 +1,13 @@
+import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
-import { startChild } from '../../../actions/staff-session.ts'
+import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
+import { projectReportCommand } from '../../../../adapters/cli/commands/project.ts'
 import {
   Direction, DirectionVersion, ReadPosition, Staff, SubagentCount, TaskKey, taskPromptCriteria,
   type LiveSession, type Of, type Project, type StaffingPlan,
@@ -91,6 +93,11 @@ const reviewed = (journal: Journal, project: Project, key: Key, facts: unknown) 
 const recorded = (project: Project, key: Key) => {
   const phase = project.tasks.get(key)?.phase
   if (phase?._tag !== 'Reviewing' || !phase.outcomes[0]) throw new Error('Expected a captured command outcome')
+  return phase.outcomes[0]
+}
+const doneRecorded = (project: Project, key: Key) => {
+  const phase = project.tasks.get(key)?.phase
+  if (phase?._tag !== 'Done' || !phase.outcomes[0]) throw new Error('Expected a recorded outcome in Done')
   return phase.outcomes[0]
 }
 const reviewGroup = (
@@ -307,9 +314,123 @@ test('a later serial result that did not read the repaired image is returned for
       .toMatchObject({ _tag: 'Reuse', repaired: first })
   })))), 30_000)
 
-test.todo('a fileless result enters ordinary review and its command observations prove it (L1 request §1–2)')
-test.todo('work report without a files field triggers its command rules (L1 request §1)')
-test.todo('a recheck runs an unchanged command rule again (L3 request §3)')
-test.todo('a reused capture is refused when the workspace image changed (L3 request §4)')
-test.todo('a fileless later serial result is returned for review (L1 request §1–2)')
-test.todo('a parent breaks a fileless part on that part’s recorded observation (L1 request §1–2)')
+// Finding 1: a result is attempt + summary + the review's command observations. Files may
+// be omitted; the file check applies only to an image that was reported.
+test('a fileless result enters ordinary review and its command observations prove it', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(path)
+    writeFileSync(join(directory, 'marker'), '3')
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, markerDirection())
+    const reported = yield* staffInput(journal, { ...line(taskKey), read: working.state.read, move: 'next',
+      input: { attempt: 1, summary: 'VM a has 3 cores.' } })
+    expect(reported.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'ReadyToReview', result: { _tag: 'Attempt', files: [], summary: 'VM a has 3 cores.' },
+    })
+    const ready = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
+    const seen = recorded(ready, taskKey).evidence
+    expect(seen).toMatchObject({ _tag: 'CommandOutput', stdout: '3' })
+    const done = yield* reviewed(journal, yield* assigned(journal, ready, taskKey), taskKey, factsFor(ready, taskKey, seen))
+    expect(done.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done.state)
+  })))), 30_000)
+
+// Finding 1, CLI path: the trigger is the reported result, never the presence of `files`.
+test('work report without a files field triggers its command rules', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(path)
+    writeFileSync(join(directory, 'marker'), '3')
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, markerDirection())
+    yield* projectReportCommand(journal, String(taskKey), working.state.read,
+      'attempt: 1\nsummary: VM a has 3 cores.\n', liveTaskCommands(directory)).pipe(
+      Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Staff', session } as const) }))
+    const after = yield* readOpenProject(journal)
+    const phase = after.tasks.get(taskKey)?.phase
+    if (phase?._tag !== 'Reviewing') throw new Error('Expected the report’s commands to open the review')
+    expect(phase.outcomes[0]?.evidence).toMatchObject({ _tag: 'CommandOutput', stdout: '3' })
+  })))), 30_000)
+
+// Finding 11: a capture is a receipt of the image it observed. Reusing it after the workspace
+// changed is Stale, not a pass.
+test('a reused capture is refused when the workspace image changed', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(path)
+    writeFileSync(join(directory, 'marker'), '3')
+    writeFileSync(join(directory, 'plan.txt'), '7\n8')
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, markerDirection())
+    const commands = liveTaskCommands(directory)
+    const reported = (yield* staffInput(journal, { ...line(taskKey), read: working.state.read, move: 'next',
+      input: { attempt: 1, summary: 'Checked the target', files: [image('7\n8', 1, 'plan.txt')] } })).state
+    const db = new Database(path)
+    try {
+      db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
+      expect(yield* Effect.result(runTaskCommands(journal, taskKey, commands)))
+        .toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
+      db.exec('DROP TRIGGER interrupted')
+      expect(yield* journal.eventsAfter(reported.read)).toEqual([])
+      writeFileSync(join(directory, 'plan.txt'), 'different')
+      expect(yield* Effect.result(runTaskCommands(journal, taskKey, commands)))
+        .toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
+      expect(yield* journal.eventsAfter(reported.read)).toEqual([])
+    } finally { db.close() }
+  })))), 30_000)
+
+const finishFileless = (journal: Journal, project: Project, key: Key, marker = '3') => Effect.gen(function* () {
+  const written = project.tasks.get(key)?.phase?._tag === 'Working' ? project : (yield* begin(journal, project, key)).state
+  const phase = written.tasks.get(key)?.phase
+  if (phase?._tag !== 'Working') throw new Error('Expected the part to be working')
+  const directory = fileURLToPath(journal.directory)
+  writeFileSync(join(directory, 'marker'), marker)
+  yield* staffInput(journal, { ...line(key), read: written.read, move: 'next',
+    input: { attempt: Number(phase.attempt.number), summary: 'Observed the target' } })
+  const ready = (yield* runTaskCommands(journal, key, liveTaskCommands(directory))).state
+  const seen = recorded(ready, key).evidence
+  return yield* reviewed(journal, yield* assigned(journal, ready, key), key, factsFor(ready, key, seen))
+})
+
+// Finding 12: a later serial result with no files and only command evidence proves nothing
+// about the repaired prerequisite, so it is returned for review.
+test('a fileless later serial result is returned for review', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* openParts(journal, markerDirection(), [part(first), part(second, [first])])
+    const a = yield* finishFileless(journal, opened.state, first)
+    expect(a.state.tasks.get(first)?.phase._tag).toBe('Done')
+    const b = yield* finishFileless(journal, a.state, second, '5')
+    expect(b.state.tasks.get(second)?.phase._tag).toBe('Done')
+    const reviewer = yield* assigned(journal, b.state, opened.root)
+    // A break names the recorded observation of the part it cites, so the fileless part A
+    // is returned (a copied sibling observation would name B).
+    const returned = yield* reviewed(journal, reviewer, opened.root,
+      factsFor(reviewer, opened.root, doneRecorded(b.state, first).evidence, 'Breaks'))
+    expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
+      .toContainEqual([first, 'Done', 'back'])
+    const repaired = yield* finishFileless(journal, returned.state, first)
+    const back = repaired.following.find((event) => event.line === 'Task' && event.key === second)
+    expect(back?.line === 'Task' && back.from === 'Done' && back.move === 'back' && back.input)
+      .toMatchObject({ _tag: 'Reuse', repaired: first })
+  })))), 30_000)
+
+// Finding 2: a fileless part's break cites the observation recorded for that part, never a
+// sibling's copy.
+test('a parent breaks a fileless part on that part’s recorded observation', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* openParts(journal, markerDirection())
+    let state = (yield* finishFileless(journal, opened.state, first)).state
+    state = (yield* finishFileless(journal, state, second, '5')).state
+    const firstSeen = doneRecorded(state, first).evidence
+    const reviewing = yield* assigned(journal, state, opened.root)
+    // An observation no part recorded cannot prove a break.
+    const invented = { _tag: 'CommandOutput' as const, command: observedRule.verification, exit: 0, stdout: '9', stderr: '' }
+    const refused = yield* Effect.result(reviewed(journal, reviewing, opened.root,
+      factsFor(reviewing, opened.root, invented, 'Breaks')))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(reviewing.read)).toEqual([])
+    const returned = yield* reviewed(journal, reviewing, opened.root,
+      factsFor(reviewing, opened.root, firstSeen, 'Breaks'))
+    expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
+      .toEqual([[first, 'Done', 'back']])
+  })))), 30_000)

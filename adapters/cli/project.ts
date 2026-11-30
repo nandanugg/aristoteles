@@ -8,6 +8,7 @@ import {
   Assessment, EventNumber, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskBriefText, TaskKey, TaskReviewFacts, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { dbPath, openProjectJournal, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
+import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
 import type { History } from '../../core/state/history.ts'
 import {
   activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation,
@@ -382,6 +383,8 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
   if (command === 'wait' && !act && !subject && known(['on'])) {
     const on = parsed.flags.length ? yield* read() : undefined
     const by = yield* actor
+    // Resume any review whose command run was interrupted, not only its reporter.
+    yield* Effect.result(runReadyTaskCommands(journal, projectCommands))
     if (by._tag === 'Human') return ['Open the Project page to see what needs your attention.']
     const ahead = () => refuse('Stale', Rationale.make('That read is ahead of the journal. Run work wait from your last read.'))
     const continuation = (position: Of<typeof ReadPosition>) => `Continue with work wait <token> --on=${position}`

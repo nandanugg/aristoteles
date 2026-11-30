@@ -80,8 +80,11 @@ export const taskDropDisposition = (project: Project, task: Task, read = project
   if (phase._tag === 'Sent' || phase._tag === 'Raised') return 'Immediate'
   if (phase._tag === 'Working') return phase.drop._tag === 'None' ? 'Request' : 'Unavailable'
   if (phase._tag !== 'Split' && phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing') return 'Unavailable'
-  const parts = finishedParts(project, task)
-  if (!parts || parts.some((part) => part.changedIn > read)) return 'Unavailable'
+  // A parent's collection guard covers its parts; a leaf drops its own result phase.
+  if (task.work._tag === 'Parent') {
+    const parts = finishedParts(project, task)
+    if (!parts || parts.some((part) => part.changedIn > read)) return 'Unavailable'
+  }
   if (phase._tag !== 'Reviewing' || phase.assignment._tag === 'Waiting') return 'Immediate'
   return 'drop' in phase.assignment && phase.assignment.drop._tag !== 'None' ? 'Unavailable' : 'Request'
 }

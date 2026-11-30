@@ -68,6 +68,8 @@ export const runTaskCommands = (
     return yield* Effect.fail(refuse('WrongMove', Rationale.make('Run commands for a committed result awaiting review.')))
   const { result, basis } = task.phase
   const expected = { changedIn: task.changedIn, reportedIn: result.reportedIn, basis: JSON.stringify(basis) }
+  // A recheck is a new observation moment: its receipts start after the artifact's review.
+  const observedIn = basis._tag === 'Recheck' ? task.changedIn : result.reportedIn
   const outcomes: CommandOutcome[] = []
   const rules = taskCommandRules(project, task)
   const slots = occurrences(rules)
@@ -76,7 +78,7 @@ export const runTaskCommands = (
     if (command._tag !== 'Command') continue
     if (result._tag !== 'Attempt')
       return yield* Effect.fail(refuse('WrongMove', Rationale.make('Run commands against a work result with its own file material.')))
-    const receipt = receiptOf(journal, result.reportedIn, slots[index]!, rule)
+    const receipt = receiptOf(journal, observedIn, slots[index]!, rule)
     let capture = yield* commands.read(receipt)
     if (capture._tag === 'NotStarted') {
       yield* stillCurrent(journal, key, expected)
@@ -103,6 +105,8 @@ export const runTaskCommands = (
       capture = yield* commands.read(receipt)
     }
     if (capture._tag !== 'Captured') return yield* Effect.fail(blocked())
+    // A capture is a receipt of the image it observed; a changed image is not that basis.
+    yield* commands.files(result.files)
     if (!Schema.is(CommandOutcome)(capture.outcome) || JSON.stringify(capture.outcome.rule) !== JSON.stringify(rule))
       return yield* Effect.fail(invalid())
     outcomes.push(capture.outcome)
@@ -137,11 +141,12 @@ export const taskCommandBlock = (
   const task = project.tasks.get(key)
   if (task?.phase._tag !== 'ReadyToReview') return null
   const { reportedIn } = task.phase.result
+  const observedIn = task.phase.basis._tag === 'Recheck' ? task.changedIn : reportedIn
   const rules = taskCommandRules(project, task)
   const slots = occurrences(rules)
   for (const [index, rule] of rules.entries()) {
     if (rule.verification._tag !== 'Command') continue
-    const state = yield* commands.read(receiptOf(journal, reportedIn, slots[index]!, rule))
+    const state = yield* commands.read(receiptOf(journal, observedIn, slots[index]!, rule))
     if (state._tag === 'Running') return blocked().why
   }
   return null
@@ -157,10 +162,11 @@ export const recoverTaskCommand = (
   if (task?.phase._tag !== 'ReadyToReview' || task.phase.result.reportedIn !== reportedIn)
     return yield* Effect.fail(refuse('Stale', Rationale.make('The committed work result has changed.')))
   if (!Schema.is(CommandOutcome)(outcome)) return yield* Effect.fail(invalid())
+  const observedIn = task.phase.basis._tag === 'Recheck' ? task.changedIn : reportedIn
   const rules = taskCommandRules(project, task)
   const slots = occurrences(rules)
   const matches = rules.flatMap((rule, index) => JSON.stringify(rule) === JSON.stringify(outcome.rule)
-    ? [receiptOf(journal, reportedIn, slots[index]!, outcome.rule)] : [])
+    ? [receiptOf(journal, observedIn, slots[index]!, outcome.rule)] : [])
   const running: CommandRecord[] = []
   for (const receipt of matches) {
     if ((yield* commands.read(receipt))._tag === 'Running') running.push(receipt)

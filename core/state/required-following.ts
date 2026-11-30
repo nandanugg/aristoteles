@@ -6,7 +6,7 @@ import {
 import type { History } from './history.ts'
 import { collectParts, reuseReturn } from './parent-review.ts'
 import { reopenedParent } from './task.ts'
-import { affectedDone, artifactOf, latestApplicable, recheckPlan, staleCollection, supersededRecheck } from './guidance-changes.ts'
+import { affectedDone, artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan, supersededRecheck } from './guidance-changes.ts'
 
 type Moves = {
   [Event in StoredEvent as `${Event['line']}:${Event['from']}:${Event['move']}`]:
@@ -190,7 +190,9 @@ export const requiredFollowing = (event: StoredEvent, project: Project, history:
       if (phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' && phase.assignment.actor.key === event.key) {
         moves.push({ line: 'Task', key, from: 'Reviewing', move: pending ? 'close' : 'release', input })
         if (pending) closing.set(key, pending.why)
-        if (!pending && (staleCollection(project, task) === 'Stale' || supersededRecheck(project, task) || latestApplicable(project, task)))
+        const superseded = phase.basis._tag === 'Recheck' && supersedePlan(project, task, phase.basis)
+        if (!pending && (staleCollection(project, task) === 'Stale' || supersededRecheck(project, task) ||
+            latestApplicable(project, task) || superseded))
           moves.push({ line: 'Task', key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } })
       }
     }
@@ -255,7 +257,7 @@ export const requiredFollowing = (event: StoredEvent, project: Project, history:
     if (after.value._tag !== 'Contract') return []
     // An accepted replacement rechecks every current Done part whose outcomes do not yet name
     // the current contract’s promises. The plan carries the exact to-check list.
-    return [...project.tasks.values()].flatMap((part) => {
+    const done = [...project.tasks.values()].flatMap((part) => {
       if (part.phase._tag !== 'Done' || part.phase.result._tag !== 'Attempt') return []
       if (parentOf(project, part.key)?.key !== parentKey) return []
       const artifact = artifactOf(part)
@@ -263,6 +265,28 @@ export const requiredFollowing = (event: StoredEvent, project: Project, history:
       return [{ line: 'Task' as const, key: part.key, from: 'Done' as const, move: 'back' as const,
         input: { _tag: 'Recheck' as const } }]
     })
+    // One acceptance supersedes every open recheck of this parent instead of leaving its old
+    // to-check list in place. A live assigned child is stopped first under the executor rule:
+    // its late report is refused, and the session's Ended append releases it.
+    const open = [...project.tasks.values()].flatMap((part): readonly MoveInput[] => {
+      const phase = part.phase
+      if (phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing') return []
+      if (phase.basis._tag !== 'Recheck') return []
+      if (parentOf(project, part.key)?.key !== parentKey) return []
+      if (taskMembership(project, part) !== 'Current') return []
+      if (!supersedePlan(project, part, phase.basis)) return []
+      if (phase._tag === 'ReadyToReview')
+        return [{ line: 'Task', key: part.key, from: 'ReadyToReview', move: 'back', input: { _tag: 'Recheck' } }]
+      if (phase.assignment._tag === 'Waiting')
+        return [{ line: 'Task', key: part.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } }]
+      const session = project.sessions.get(phase.assignment.actor.key)
+      if (session?._tag !== 'Ended') return []
+      return [
+        { line: 'Task', key: part.key, from: 'Reviewing', move: 'release', input: { session: phase.assignment.actor.key } },
+        { line: 'Task', key: part.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } },
+      ]
+    })
+    return [...done, ...open]
   }
   if (event.line === 'Proposal' && event.from === 'WaitingForOwner' && event.move === 'accept') {
     const proposal = project.proposals.get(event.key)

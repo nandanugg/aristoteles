@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { dbPath, PROJECT_APPLICATION, PROJECT_FORMAT } from '../../core/services/project.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
-const REQUIRED = ['core', 'adapters', 'src', 'bin', 'skills/aristoteles/SKILL.md', 'package.json', 'tsconfig.json']
+const REQUIRED = ['core', 'adapters', 'src', 'bin', 'skills/aristoteles/SKILL.md', 'guides/practices/task.md', 'package.json', 'tsconfig.json']
 
 const packageVersion = (): string => {
   try {

@@ -160,7 +160,7 @@ test('activation opens a real marked tmux host and retires credential delivery o
     const cli = (action: 'ack' | 'collect', from = pane.pane) => Effect.promise(async () => {
       const out: string[] = []
       const err: string[] = []
-      const status = await runProjectCli(['session', action, key], {
+      const status = await runProjectCli(['session', action, key, '--noguide'], {
         cwd: f.directory, isTTY: false, out: (text) => { out.push(text) }, err: (text) => { err.push(text) },
         gitUser: () => '',
         env: {

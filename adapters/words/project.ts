@@ -122,8 +122,12 @@ export const projectTaskWords = (
     ...((phase._tag === 'Working' || phase._tag === 'Sent') ? previousWords(phase.previous) : []),
     ...((phase._tag === 'Working' || phase._tag === 'Sent') ? (() => {
       const feedback = phase._tag === 'Working' ? phase.attempt.feedback : phase.feedback
-      return feedback._tag === 'Review' ? feedback.breaks.map((outcome) =>
-        `Review feedback for ${outcomeCriterion(outcome).name}: ${taskEvidenceWords(outcome.evidence)}`)
+      return feedback._tag === 'Review' ? feedback.breaks.map((outcome) => {
+        const criterion = outcomeCriterion(outcome)
+        const guide = 'rule' in outcome && outcome.rule.verification._tag === 'Prompt'
+          ? ` · reread ${outcome.rule.verification.source.file}` : ''
+        return `Review feedback for ${criterion.name}: ${taskEvidenceWords(outcome.evidence)}${guide}`
+      })
         : feedback._tag === 'BrokenPromise' ? brokenPromiseWords(feedback.promises) : []
     })() : []),
     ...(phase._tag === 'Split' && phase.feedback._tag === 'BrokenPromise' ? brokenPromiseWords(phase.feedback.promises) : []),

@@ -7,7 +7,7 @@ import {
   Rationale, acceptedContract, brokenPromise, promptOutcomes, outcomeCriterion, refuse, taskPromptCriteria,
   type BreakingOutcome, type TaskEvidence, type Of, type TaskQuote, type WholeFile, type Refusal, type RetryLimit, type RaiseReason, type Project, type Task, type TaskPhase, type TaskReviewFacts, type ReviewFeedback,
 } from '../schema/project.ts'
-import { latestApplicable } from './guidance-changes.ts'
+import { latestApplicable, supersedePlan } from './guidance-changes.ts'
 
 const knownBreak = (outcome: BreakingOutcome, file: WholeFile | undefined) => {
   if (!('rule' in outcome) || file?.image._tag !== 'Present') return false
@@ -29,6 +29,9 @@ export const reviewTask = (
   const recheck = phase.basis._tag === 'Recheck' ? phase.basis : undefined
   // A newer accepted version invalidates the old basis; late facts are never merged.
   if (latestApplicable(project, task))
+    return Result.fail(refuse('Stale', Rationale.make('The guidance changed after this review read the result.')))
+  // A newer acceptance superseded this open recheck; its facts are stale, never merged.
+  if (recheck && supersedePlan(project, task, recheck))
     return Result.fail(refuse('Stale', Rationale.make('The guidance changed after this review read the result.')))
   // A parent may not review a collection whose direct result has left Done.
   if (result._tag === 'CollectedResults') {

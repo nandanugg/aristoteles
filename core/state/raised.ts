@@ -16,22 +16,25 @@ export const applyRaisedMove = (
   const wrongActor = () => Result.fail(refuse('WrongActor', Rationale.make('Use the pipeline’s live session or the owner’s choice for this move.')))
   const { actor, move, read } = event
   if (task.phase._tag !== 'Raised') return wrong()
+  const raised = task.phase
   const pending = pendingFix(project, task.key)
   if (pending && pending.changedIn > read)
     return Result.fail(refuse('Stale', Rationale.make('Read the current fix proposal before acting on the task.')))
   if (move === 'drop') return Result.flatMap(checkSender(project, task, actor, read), () => {
-    const dropped = { _tag: 'Dropped', why: event.input.why } as const
+    const { retained } = raised
+    const observed = retained._tag === 'Retained' && retained.result._tag === 'Attempt'
+      ? { _tag: 'Present' as const, result: retained.result } : { _tag: 'None' as const }
+    const dropped = { _tag: 'Dropped', why: event.input.why, observed } as const
     return isParentTask(task) ? enterParent(dropped) : enterLeaf(dropped)
   })
   if (move === 'takeAsIs') {
     if (actor._tag !== 'Human') return wrongActor()
-    const { retained } = task.phase
-    if (retained._tag !== 'Retained' || takeAsIsEligibility(task.phase) !== 'Allowed') return wrong()
+    const { retained } = raised
+    if (retained._tag !== 'Retained' || takeAsIsEligibility(raised) !== 'Allowed') return wrong()
     const { result, outcomes } = retained
     const done = { _tag: 'Done', outcomes, accepted: { _tag: 'Owner', why: event.input.why } } as const
     return result._tag === 'CollectedResults' ? enterParent({ ...done, result }) : enterLeaf({ ...done, result })
   }
-  const raised = task.phase
   const { fix, retained } = raised
   if (move === 'applyFix') {
     if (actor._tag !== 'Human') return wrongActor()

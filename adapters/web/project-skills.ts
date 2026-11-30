@@ -15,7 +15,7 @@ export const linkProjectSkills = (directory: string): void => {
     const at = join(directory, folder)
     mkdirSync(at, { recursive: true })
     const ours = []
-    for (const skill of ['work', 'assess', 'role-fitness']) {
+    for (const skill of ['aristoteles']) {
       const path = join(at, skill)
       const target = resolve(import.meta.dir, '..', '..', 'skills', skill)
       try { lstatSync(path) } catch (error) {

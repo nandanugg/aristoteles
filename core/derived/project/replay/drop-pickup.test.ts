@@ -83,9 +83,12 @@ test('sender and work report each win their respective drop races', () =>
     const working = (yield* staffInput(journal, { line: 'Task', key: other, read: sentOther.read, move: 'next', input: {} })).state
     const written = (yield* staffInput(journal, { ...resultInput(working.read), key: other })).state
     expect(written.tasks.get(other)?.phase._tag).toBe('ReadyToReview')
-    expect(yield* Effect.result(ownerInput(journal, { line: 'Task', key: other,
+    // B13: a drop after the report carries that report as its observation, so the attempt is
+    // settled even though the work was stopped.
+    const after = yield* ownerInput(journal, { line: 'Task', key: other,
       read: written.read, move: 'drop', input: { why: 'The work report arrived first.' },
-    }))).toMatchObject({ _tag: 'Failure' })
+    })
+    expect(after.state.tasks.get(other)?.phase).toMatchObject({ _tag: 'Dropped', observed: { _tag: 'Present' } })
   })))),
 )
 

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { runProjectCli } from '../adapters/cli/project.ts'
 import { doctorCommand, versionCommand } from '../adapters/cli/doctor.ts'
+import { guideLines } from '../adapters/cli/guide.ts'
 
 const dirOf = (start: string): string => {
   for (let dir = start; ; dir = dirname(dir)) {
@@ -13,18 +14,34 @@ const dirOf = (start: string): string => {
 const run = async (argv: readonly string[], dir: string): Promise<0 | 1 | 3> => {
   const db = process.env.ARISTOTELES_DB
   const env = db === undefined ? process.env : { ...process.env, ARISTOTELES_DB: resolve(dir, db) }
-  if (argv[0] === '--version' || argv[0] === 'version') {
+  // These commands are dispatched here, before the project CLI, and still print their guide.
+  const noguide = argv.includes('--noguide')
+  const args = argv.filter((word) => word !== '--noguide')
+  const guide = () => {
+    if (noguide) return
+    process.stdout.write(guideLines(args).join('\n') + '\n')
+  }
+  if (args[0] === '--version' || args[0] === 'version') {
     process.stdout.write(versionCommand() + '\n')
+    guide()
     return 0
   }
-  if (argv[0] === 'doctor' && argv.length === 1) return doctorCommand(dir, env) === 0 ? 0 : 1
-  if (argv[0] === 'stop' && argv.length === 1) {
-    const { stopProjectCommand } = await import('../adapters/web/project-start.ts')
-    return stopProjectCommand(dir, env)
+  if (args[0] === 'doctor' && args.length === 1) {
+    const code = doctorCommand(dir, env)
+    guide()
+    return code === 0 ? 0 : 1
   }
-  if (argv[0] === 'start') {
+  if (args[0] === 'stop' && args.length === 1) {
+    const { stopProjectCommand } = await import('../adapters/web/project-start.ts')
+    const code = await stopProjectCommand(dir, env)
+    guide()
+    return code
+  }
+  if (args[0] === 'start') {
     const { startProjectCommand } = await import('../adapters/web/project-start.ts')
-    return startProjectCommand(dir, argv, env)
+    const code = await startProjectCommand(dir, args, env)
+    guide()
+    return code
   }
   return runProjectCli(argv, {
     cwd: dir, env,

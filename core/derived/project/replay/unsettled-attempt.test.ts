@@ -249,3 +249,30 @@ test('a started drop leaves the Finished successor waiting until an observation 
     expect(words).toContain(`This part waits until ${first} attempt 1 is observed and reported.`)
   })))),
 )
+
+// B13/finding 6: local ownership and remote settlement are different. A drop that carries a
+// reported observation is settled, so a Serial Finished successor may start; a drop from work
+// without one stays unsettled (the test above).
+test('a drop after its observation is reported lets the Finished successor start', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const first = TaskKey.make('task:first')
+    const second = TaskKey.make('task:second')
+    let project = yield* projectFor(journal)
+    project = yield* openParent(journal, project, plan(
+      part('first'), part('second', { _tag: 'Serial', after: [first], needs: 'Finished' }),
+    ))
+    project = (yield* pickup(journal, project, first, live(project))).state
+    project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'next',
+      input: { attempt: 1, summary: 'The part observed the target.' } }, live(project))).state
+    expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'ReadyToReview' })
+    project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'drop',
+      input: { why: 'The observation is enough.' } }, live(project))).state
+    const dropped = project.tasks.get(first)
+    expect(dropped?.phase).toMatchObject({ _tag: 'Dropped', observed: { _tag: 'Present' } })
+    expect(unsettledAttempt(dropped!)).toBeUndefined()
+    expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
+    const started = yield* pickup(journal, project, second, live(project))
+    expect(started.state.tasks.get(second)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1 } })
+  })))),
+)

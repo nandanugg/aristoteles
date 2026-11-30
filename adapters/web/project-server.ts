@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
-import { runTaskCommands } from '../../core/effects/project-commands.ts'
+import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
 import { ReadPosition, Refusal, Rationale, TaskKey, refuse } from '../../core/schema/project.ts'
 import { withProjectEnv } from '../../core/services/project.ts'
 import { openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
@@ -55,6 +55,7 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
     const journal = yield* openProjectJournal(key, 'Write')
     const project = yield* readOpenProject(journal)
     const operations = projectRuns(dir, db, journal)
+    yield* Effect.result(runReadyTaskCommands(journal, commands))
     for (const session of project.sessions.values()) {
       if (session._tag !== 'Ended') yield* Effect.result(operations.sessions.observe(session.key))
     }

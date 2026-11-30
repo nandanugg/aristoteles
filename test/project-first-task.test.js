@@ -77,7 +77,7 @@ exec ${quote(realTmux)} "$@"
 umask 077
 if [ -n "$ARISTOTELES_BOOTSTRAP_PROJECT" ]; then
   ${quote(process.execPath)} ${quote(bin)} session ack "$ARISTOTELES_BOOTSTRAP_SESSION" > ${quote(captures)}/host.intro || exit
-  ${quote(process.execPath)} ${quote(bin)} session collect "$ARISTOTELES_BOOTSTRAP_SESSION" > ${quote(captures)}/host || exit
+  ${quote(process.execPath)} ${quote(bin)} session collect "$ARISTOTELES_BOOTSTRAP_SESSION" --noguide > ${quote(captures)}/host || exit
 else
   key=$(printf '%s' "$ARISTOTELES_SESSION" | cut -c 9-)
   if [ -n "$ARISTOTELES_LAUNCH_NONCE" ]; then
@@ -125,8 +125,6 @@ exec sleep 90
     const record = readdirSync(join(scratch, 'project-ui')).find((name) => name.endsWith('.json'))
     const webRecord = join(scratch, 'project-ui', record)
     webPid = JSON.parse(readFileSync(webRecord, 'utf8')).pid
-    for (const skill of ['work', 'assess', 'role-fitness'])
-      expect(existsSync(join(dir, '.claude', 'skills', skill, 'SKILL.md'))).toBe(true)
     const state = async () => (await (await fetch(new URL('api/project/snapshot', url))).json()).project
     const basis = async () => '--on=' + (await state()).read
     const events = async () => (await fetch(new URL('api/project/events?after=0', url))).json()
@@ -142,9 +140,11 @@ exec sleep 90
       const file = join(captures, key.slice(8) + '.token')
       const token = await until(() => existsSync(file) && readFileSync(file, 'utf8'), 'staff start')
       const introduction = readFileSync(join(captures, key.slice(8) + '.intro'), 'utf8').trimEnd()
+      // The command also prints its guide; the introduction itself ends where the guide begins.
+      const body = introduction.split('\nGuide for ')[0].trimEnd()
       const continuation = /--on=\d+/u.exec(introduction)?.[0]
       expect(continuation).toMatch(/^--on=\d+$/u)
-      return { key, token, introduction, continuation }
+      return { key, token, introduction, body, continuation }
     }
     let live = await launchStaff()
     expect(live.introduction).toContain('Session introduction for ' + local.name)
@@ -154,8 +154,8 @@ exec sleep 90
     expect(live.introduction).toContain(host.responsibility.value.introduction)
     expect(live.introduction).toContain('No accepted directions yet.')
     const introducedAt = (await state()).read
-    expect((await ok(['wait'], live)).trimEnd()).toBe(live.introduction.split('\n').slice(1).join('\n'))
-    expect((await ok(['wait', live.continuation], live)).trim()).toBe('Nothing is due.\nContinue with work wait <token> ' + live.continuation)
+    expect((await ok(['wait', '--noguide'], live)).trimEnd()).toBe(live.body.split('\n').slice(1).join('\n'))
+    expect((await ok(['wait', live.continuation, '--noguide'], live)).trim()).toBe('Nothing is due.\nContinue with work wait <token> ' + live.continuation)
     expect((await state()).read).toBe(introducedAt)
     const apply = async (args, token, label) => {
       const start = Date.now()
@@ -200,7 +200,7 @@ exec sleep 90
       })
       const reviewPrompt = await ok(['wait'], { token: review.token })
       expect(reviewPrompt).toContain('Draft for review (proposal.json)')
-      const checks = JSON.parse(await ok(['onboard', 'rules'])).rules[value._tag]
+      const checks = JSON.parse(await ok(['onboard', 'rules', '--noguide'])).rules[value._tag]
       for (const rule of checks) expect(reviewPrompt).toContain(rule.name)
       put('facts.yaml', { outcomes: checks.map((rule) => ({ _tag: 'Holds', rule,
         evidence: { _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify(value._tag) } })), findings: [] })
@@ -288,7 +288,7 @@ exec sleep 90
         const stale = await call(['report', key, '--on=' + resultReport.number, '--file=report.yaml'], live)
         expect(stale.code).toBe(1)
         expect(stale.err).toContain('Stale')
-        const returned = await ok(['wait', '--on=' + resultReport.number], live)
+        const returned = await ok(['wait', '--on=' + resultReport.number, '--noguide'], live)
         expect(returned).toContain('Task ' + key + ' returned')
         expect(returned).toContain('Clear wording · Breaks')
         expect(returned.indexOf('Task ' + key + ' returned')).toBeLessThan(returned.indexOf('work report'))
@@ -312,7 +312,7 @@ exec sleep 90
     live = await launchStaff(worker)
     expect((await call(['wait'], old)).code).toBe(1)
     expect(await ok(['wait', old.continuation], live)).toContain('Session introduction for ' + worker.name)
-    const due = await ok(['wait', live.continuation], live)
+    const due = await ok(['wait', live.continuation, '--noguide'], live)
     expect(due).toContain('work report')
     expect(due).not.toContain('Session introduction')
     await report(key, {}, 'restart begin')

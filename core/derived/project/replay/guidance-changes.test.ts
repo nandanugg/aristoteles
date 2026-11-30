@@ -297,7 +297,7 @@ const mixedDirection = (commandText: string): Direction => Schema.decodeUnknownS
 })
 const quoteForText = (file: string, text: string) => ({ _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text })
 
-test('a recheck reuses unchanged command captures, runs changed rules and drops removed outcomes', () => withJournal((path) =>
+test('a recheck re-observes every command rule and drops removed outcomes', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
     writeFileSync(join(directory, 'artifact'), '7')
@@ -315,8 +315,8 @@ test('a recheck reuses unchanged command captures, runs changed rules and drops 
     const accepted = yield* acceptDirection(journal, done.state, changed, latestAccepted(done.state))
     expect(accepted.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'ReadyToReview', basis: { _tag: 'Recheck' } })
     const reviewing = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
-    // A kept its capture; only the changed C ran.
-    expect(readFileSync(join(directory, 'call-count'), 'utf8')).toBe('A\nB\nC\n')
+    // B15: a command observation is never reused. A and C both re-observe on the new basis.
+    expect(readFileSync(join(directory, 'call-count'), 'utf8')).toBe('A\nB\nA\nC\n')
     expect(reviewing.tasks.get(taskKey)?.phase).toMatchObject({
       _tag: 'Reviewing', outcomes: [{ rule: { name: 'A' } }, { rule: { name: 'B', text: 'The second command passes.', verification: { text: "printf 'C\\n' >> call-count" } } }],
     })
@@ -326,7 +326,7 @@ test('a recheck reuses unchanged command captures, runs changed rules and drops 
     expect(currentFacts(fresh, taskKey).outcomes).toHaveLength(1)
   })))), 30_000)
 
-test('a prompt rule before a command does not shift an unchanged command receipt', () => withJournal((path) =>
+test('a prompt rule before a command does not shift the command’s receipt identity', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
     writeFileSync(join(directory, 'artifact'), '7')
@@ -345,7 +345,8 @@ test('a prompt rule before a command does not shift an unchanged command receipt
     expect(accepted.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'ReadyToReview', basis: { _tag: 'Recheck' } })
     expect(yield* taskCommandBlock(journal, taskKey, liveTaskCommands(directory))).toBeNull()
     const reviewing = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
-    expect(readFileSync(join(directory, 'mixed-count'), 'utf8')).toBe('C\n')
+    // The rule keeps its identity, and the recheck re-observes it once on the new basis.
+    expect(readFileSync(join(directory, 'mixed-count'), 'utf8')).toBe('C\nC\n')
     expect(reviewing.tasks.get(taskKey)?.phase).toMatchObject({
       _tag: 'Reviewing', outcomes: [{ rule: { name: 'Command check', verification: { text: "printf 'C\\n' >> mixed-count" } } }],
     })
@@ -392,8 +393,9 @@ test('recovery finds the changed command by its rule identity after an interrupt
     const reportedIn = task.phase.result.reportedIn
     const commandRule = taskCommandRules(accepted, task).find(({ verification }) => verification._tag === 'Command')
     if (!commandRule || commandRule.verification._tag !== 'Command') throw new Error('Expected the changed command rule')
+    // A recheck's receipt belongs to the review moment, not the result's original report.
     const receipt = {
-      directory: journal.directory, database: journal.database, reportedIn,
+      directory: journal.directory, database: journal.database, reportedIn: task.changedIn,
       slot: OptionIndex.make(0), rule: commandRule,
     }
     expect(yield* reserveCommandCapture(directory, receipt)).toMatchObject({ _tag: 'Reserved' })

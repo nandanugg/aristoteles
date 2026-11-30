@@ -30,8 +30,8 @@ Use aristoteles in this folder.
    export ARISTOTELES_DB="<the project directory>/.work/journal.db"
    `.work/assess` and `.work/drafts` are not isolated by ARISTOTELES_DB. Use a fresh copy of the
    project, or clean those folders, when you trial a project that already has them.
-3. Run `work skill install` in this folder. It links the /aristoteles, /assess, /work and
-   /role-fitness skills in `.claude/skills` and `.agents/skills`, out of git. A project-owned
+3. Run `work skill install` in this folder. It links the /aristoteles skill in
+   `.claude/skills` and `.agents/skills`, out of git. A project-owned
    skill file is kept and reported, not overwritten.
 4. Read <the aristoteles folder>/skills/aristoteles/SKILL.md and do what it says: you are the host.
 5. Your shell is not the owner's terminal. Fill every REPLACE value in project.yaml first:
@@ -47,7 +47,7 @@ Use aristoteles in this folder.
    ask the owner to attach to a tmux pane and run them there.
 ```
 
-`work skill install` links the four skills in `.claude/skills` and
+`work skill install` links the /aristoteles skill in `.claude/skills` and
 `.agents/skills`, and lists the links in `.git/info/exclude`. When the project
 already has its own skill file, the install keeps it and reports it. A link that
 still points at another Aristoteles checkout is replaced with this checkout's
@@ -59,7 +59,7 @@ and every other session of the directory reads your files as before. Rolling bac
 the activation restores the files.
 
 This is the prompt to paste in the project you want to run. The host then
-follows the assessment and onboarding skills; no separate project-specific
+follows the guides each onboarding command prints; no separate project-specific
 install prompt is needed.
 
 ## Open a project
@@ -91,8 +91,8 @@ use the exact same absolute `ARISTOTELES_DB`; `$PWD/.work/journal.db` inside the
 project is the recommended path. Then launch the staff with
 `work session launch <staff-key>` from the owner’s pane.
 
-The [assessment instructions](skills/assess/SKILL.md) show the required opening
-file and the proposal shapes. Use the owner’s interactive terminal for project
+The [drafting guide](guides/onboarding/draft.md) shows the required opening
+file and the proposal shapes; `work onboard open` prints it with its output. Use the owner’s interactive terminal for project
 opening. The `owner.name` in the file must match the project’s Git user name
 (`git config user.name`). A mismatch says which name the file has and which name
 the directory uses.
@@ -167,7 +167,7 @@ launch: "codex --model {model} {prompt}"
 ```
 
 An `aristoteles.yaml` file is optional. Create it when you want `work start` to
-link the three model skills into a folder of your CLI’s choice:
+link the /aristoteles skill into a folder of your CLI’s choice:
 
 ```yaml
 models:
@@ -175,7 +175,7 @@ models:
     skills: .claude/skills
 ```
 
-The four skills from `work skill install` are enough without this file.
+The /aristoteles skill from `work skill install` is enough without this file.
 
 Open the printed loopback URL to inspect the Project page. The journal lives at
 `~/.aristoteles/aristoteles.db` by default. Set `ARISTOTELES_DB` before opening
@@ -202,9 +202,8 @@ not journal data: a fresh `ARISTOTELES_DB` does not isolate them.
    the assigned prompt outcomes and evidence. The task reaches Done, returns with
    feedback, or reaches Raised with a checked reason and evidence.
 
-See `work help` for the command forms, the [host instructions](skills/aristoteles/SKILL.md)
-for activation and recovery, and the [work instructions](skills/work/SKILL.md) for
-task and review inputs. `work session observe <session>` reports whether the
+See `work help` for the command forms, and the [guides](guides/) for onboarding, task and
+review inputs, and activation and recovery; each command prints its guides. `work session observe <session>` reports whether the
 session ended, is still live, is starting, or is paused. If the launch template
 is wrong, `work session launch` says that the pane exited and names the template.
 `work doctor` names a missing host tool; `work stop` stops this project’s detached
