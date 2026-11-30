@@ -3,7 +3,7 @@ import { Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
-import { ReadPosition, Refusal, Rationale, TaskKey, refuse } from '../../core/schema/project.ts'
+import { ProjectCredential, ReadPosition, Refusal, Rationale, TaskKey, refuse } from '../../core/schema/project.ts'
 import { withProjectEnv } from '../../core/services/project.ts'
 import { openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
 import { activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation } from '../live/activation.ts'
@@ -28,6 +28,10 @@ const ownerName = (dir: string) => Effect.sync(() => {
   const git = Bun.spawnSync(['git', 'config', 'user.name'], { cwd: dir })
   return git.exitCode === 0 ? git.stdout.toString().trim() : ''
 })
+// The page runs in the owner's terminal; a staff report may carry its own project
+// credential instead, as the CLI does.
+const bearer = (request: Request): string | undefined =>
+  /^Bearer\s+(\S+)$/iu.exec(request.headers.get('authorization') ?? '')?.[1]
 
 export const startProjectServer = async (dir: string, vars: Readonly<Record<string, string | undefined>>, port: number) => {
   const key = projectDirectoryAt(dir)
@@ -78,7 +82,13 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
       if (write ? request.headers.get('origin') !== serving.url.origin : request.method !== 'GET') return invalid()
       const task = Effect.gen(function* () {
         const journal = yield* openProjectJournal(key, write ? 'Write' : 'Read')
-        const actor = Effect.flatMap(ownerName(dir), (name) => activationOwner(journal, name))
+        const token = bearer(request)
+        const actor = token === undefined
+          ? Effect.flatMap(ownerName(dir), (name) => activationOwner(journal, name))
+          : Effect.flatMap(Effect.try({
+            try: () => Schema.decodeUnknownSync(ProjectCredential)(token),
+            catch: () => refuse('RetiredSession', Rationale.make('Use a current project credential.')),
+          }), (credential) => projectRuns(dir, db, journal).authenticate(credential))
         const provide = Effect.provideService(Authority, { actor })
         yield* actor
         switch (url.pathname) {
