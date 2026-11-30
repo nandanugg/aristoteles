@@ -5,7 +5,7 @@ import { DirectionVersion, Fact, Rule, Standard } from './direction.ts'
 import { CommandOutput, TaskEvidence, Lines, PartResult, outcomeOf } from './evidence.ts'
 import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
 import { versionOf, type Version } from './version.ts'
-import { Partition, taskDepth } from './task-tree.ts'
+import { Partition, parentOf, taskDepth } from './task-tree.ts'
 import { Fix } from './fix.ts'
 import { Question } from './question.ts'
 import type { Project } from './records.ts'
@@ -182,6 +182,36 @@ export type ParentTask = Of<typeof ParentTask>
 export type TaskState = Pick<LeafTask, 'work' | 'phase'> | Pick<ParentTask, 'work' | 'phase'>
 export const isParentTask = (task: Task): task is ParentTask => task.work._tag === 'Parent'
 export type WholeFile = Of<typeof WholeFile>
+
+// UNSETTLED is read from the journal's own record: the task's last attempt began
+// (lastAttempt) and the carried result is older than it (or absent). A later return
+// keeps the earlier result by value, so its attempt number still identifies it.
+// No agent marker decides it. A started Dropped has no result after its attempt, so
+// it stays unsettled: only the journal's own result event could settle it.
+const settled = (previous: Of<typeof PreviousResult> | undefined, attempt: Of<typeof AttemptNumber>) =>
+  previous?._tag === 'Present' && Number(previous.result.attempt.number) === Number(attempt)
+export const unsettledAttempt = (task: Task): Of<typeof AttemptNumber> | undefined => {
+  if (task.lastAttempt._tag !== 'Attempted') return undefined
+  if (task.phase._tag === 'Sent')
+    return settled(task.phase.previous, task.lastAttempt.number) ? undefined : task.lastAttempt.number
+  if (task.phase._tag === 'Dropped') return task.lastAttempt.number
+  return undefined
+}
+
+// A Serial Finished part waits while a predecessor it follows was started and dropped.
+// It may not do fresh work on an unknown effect.
+export const observationWaits = (
+  project: Project, task: Task,
+): readonly Of<typeof TaskKey>[] => {
+  const parent = parentOf(project, task.key)
+  if (parent?.work._tag !== 'Parent' || parent.phase._tag !== 'Split') return []
+  const part = parent.work.partition.parts.find(({ task: key }) => key === task.key)
+  if (part?.order._tag !== 'Serial' || part.order.needs !== 'Finished') return []
+  return part.order.after.filter((key) => {
+    const prior = project.tasks.get(key)
+    return prior !== undefined && unsettledAttempt(prior) !== undefined
+  })
+}
 
 export const activeWork = ({ phase }: Project) => {
   if (phase._tag !== 'Active') return null

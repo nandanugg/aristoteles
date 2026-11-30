@@ -2,7 +2,16 @@ import { Result, Schema } from 'effect'
 import { noHistory, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
-import { DirectionVersion, Introduction, LineNumber, Markdown, acceptedContract, parentOf, pendingFix, roleOf, staffByKey, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, TaskBriefText, type ContractText, type PreviousResult, type TaskEvidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, Introduction, LineNumber, Markdown, acceptedContract, observationWaits, parentOf, pendingFix, roleOf, staffByKey, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ContractText, type PreviousResult, type TaskEvidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task } from '../../core/schema/project.ts'
+
+// Every next attempt opens by observing what the earlier attempt left. The three
+// outcomes keep a partly applied change from being redone as fresh work.
+const observationWords = (attempt: Of<typeof AttemptNumber>, subject = ''): readonly string[] => [
+  `Observe what attempt ${attempt}${subject} left and report it.`,
+  '  Already done: that is the result; do not redo it.',
+  '  Not done: do it.',
+  '  Partly done: report what stands first, then finish it.',
+]
 
 const taskEvidenceWords = (evidence: Of<typeof TaskEvidence>) => evidence._tag === 'Quote'
   ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${'source' in evidence ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
@@ -64,7 +73,23 @@ export const projectTaskWords = (
     ? phase.basis : undefined
   const collected = result?._tag === 'CollectedResults' ? collectedReview(project, history, result) : undefined
   const current = result?._tag === 'CollectedResults' ? currentCollectedFiles(project, history, result) : undefined
+  const unsettled = unsettledAttempt(task)
+  const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && task.lastAttempt._tag === 'Attempted'
+    ? task.lastAttempt.number : undefined
+  const waits = observationWaits(project, task)
   return TaskBriefText.make([
+    ...(nextAttempt === undefined ? [] : [
+      ...observationWords(nextAttempt),
+      ...(unsettled === undefined ? [] : [`Attempt ${unsettled} has no reported result; it stays unsettled.`]),
+    ]),
+    ...waits.flatMap((key) => {
+      const prior = project.tasks.get(key)
+      const attempt = prior && unsettledAttempt(prior)
+      return attempt === undefined ? [] : [
+        ...observationWords(attempt, ` of ${key}`),
+        `This part waits until ${key} attempt ${attempt} is observed and reported.`,
+      ]
+    }),
     `Task ${task.key}: ${task.name}`,
     `Goal: ${task.goal}`,
     `Direction: ${task.direction.value.name} (version ${task.direction.number})`,
@@ -76,6 +101,8 @@ export const projectTaskWords = (
     ...taskReviewCriteria(project, task).map((rule) => `${rule.name}: ${rule.text}`),
     `Phase: ${phase._tag}`,
     ...(pending ? [taskDropNotice(pending)] : []),
+    ...(pending && phase._tag === 'Working'
+      ? [`Stopping attempt ${phase.attempt.number} leaves it unsettled until an observation is reported.`] : []),
     ...(parent ? [`Parent: ${parent.key}`] : []),
     ...(taskMembership(project, task) === 'Replaced' ? ['This part was replaced.'] : []),
     ...(phase._tag === 'Sent' && taskAdmission(project, task) === 'Predecessor' ? ['Waiting for the preceding part.'] : []),

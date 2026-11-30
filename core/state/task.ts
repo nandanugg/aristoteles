@@ -7,7 +7,7 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, edge, liveSession, parentOf, refuse, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, taskPromptCriteria, activeWork, staffedIn, taskRole, taskReviewStaff,
+  Attempt, AttemptNumber, ContractPin, EventNumber, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, edge, liveSession, observationWaits, parentOf, refuse, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, taskPromptCriteria, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
@@ -237,6 +237,14 @@ export const applyTaskMove = (
         admission === 'Contract' ? 'Wait for the parent’s accepted contract.'
           : 'Wait for the preceding part to finish and read the current partition.',
       )))
+      const [waiting] = observationWaits(project, task)
+      if (waiting !== undefined) {
+        const prior = project.tasks.get(waiting)
+        const attempt = prior && unsettledAttempt(prior)
+        return Result.fail(refuse('WrongMove', Rationale.make(
+          'Observe what ' + waiting + ' attempt ' + (attempt ?? 1) +
+          ' left and report it before this part starts.')))
+      }
       if (where === 'Subagent' && subagentCapacity(project, staff).freeSubagents === 0) return noChild()
       const next = task.lastAttempt._tag === 'None' ? 1 : task.lastAttempt.number + 1
       if (!Schema.is(AttemptNumber)(next)) return wrongMove()
