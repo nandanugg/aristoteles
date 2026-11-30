@@ -240,7 +240,7 @@ const commandWords = (parsed: ReturnType<typeof parseArgs>): readonly string[] =
   return act === undefined ? [command] : [command, act]
 }
 
-const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: CliIo) => Effect.gen(function* () {
+const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typeof runProjectCli>[1]) => Effect.gen(function* () {
   const env = io.env
   const explicit = parsed.positional.filter((word) => word.startsWith('run.') || word.startsWith('host.'))
   const token = explicit[0] ?? env.ARISTOTELES_TOKEN
@@ -591,17 +591,17 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: CliIo) => Effe
   return yield* Effect.fail(invalid())
 })
 
-export type CliIo = {
+// The process's own surface at the CLI boundary: the directory, the environment, and the writers.
+// It is a parameter shape, not a ruled contract: every command decodes its input and refuses a
+// bad one. `isTTY` is kept for callers that still pass it; no command gates on a TTY.
+export const runProjectCli = async (argv: readonly string[], io: {
   readonly cwd: string
   readonly env: Readonly<Record<string, string | undefined>>
   readonly out: (line: string) => void
   readonly err: (line: string) => void
-  // Kept for callers that still pass it; no command gates on a TTY.
   readonly isTTY: boolean
   readonly gitUser: () => string
-}
-
-export const runProjectCli = async (argv: readonly string[], io: CliIo): Promise<0 | 1 | 3> => {
+}): Promise<0 | 1 | 3> => {
   const args = argv.filter((word) => word !== '--noguide')
   const parsed = parseArgs(args)
   const result = await Effect.runPromiseExit(Effect.scoped(projectCommand(parsed, io)).pipe(
@@ -635,7 +635,7 @@ const onboardingStep = (project: Project, step: Selection): string => {
 // Plain `work`: link the skill, then print the next step for this folder's state with the
 // guide of the command that state needs. The page is started only before a project exists;
 // onboarding and active projects already have their own state on the page and in the journal.
-export const plainWorkCommand = async (io: CliIo, noguide: boolean): Promise<0 | 1 | 3> => {
+export const plainWorkCommand = async (io: Parameters<typeof runProjectCli>[1], noguide: boolean): Promise<0 | 1 | 3> => {
   try {
     io.out(installSkill(io.cwd))
   } catch {
