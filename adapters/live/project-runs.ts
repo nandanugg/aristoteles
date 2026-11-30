@@ -5,13 +5,13 @@ import { Effect, Result, Schema } from 'effect'
 import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '../../core/actions/project.ts'
 import { acknowledgeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import {
-  EventNumber, HostCredential, LaunchNonce, LaunchVerifier, acceptedContract, boundHostSession, directionInLineage, PaneAddress, parentOf, ProjectCredential, ProposalKey, Rationale, ReadPosition, reviewOutcome, StaffSessionKey, TaskKey, VersionNumber,
-  activeWork, pendingFix, taskMembership, takeAsIsEligibility, refuse, type Of, type Project, type Refusal, type Staff, type Submission,
+  EventNumber, HostCredential, LaunchNonce, LaunchVerifier, acceptedContract, boundHostSession, PaneAddress, ProjectCredential, ProposalKey, Rationale, ReadPosition, reviewOutcome, StaffSessionKey, TaskKey, VersionNumber,
+  activeWork, pendingFix, taskMembership, takeAsIsEligibility, refuse, type Of, type Project, type Refusal, type Staff, type StoredEvent, type Submission,
 } from '../../core/schema/project.ts'
 import { dbPath, digest, projectLock, removeProjectSession } from '../../core/services/project.ts'
 import type { Journal } from '../../core/services/project.ts'
 import type { Acceptance } from '../../core/state/guidance-changes.ts'
-import { supersedePlan } from '../../core/state/guidance-changes.ts'
+import { reviewCohort } from '../../core/state/host-review.ts'
 import { checkSender } from '../../core/state/task-tree.ts'
 import { liveProjectBootstrap } from './activation.ts'
 import { hostSessionCredentials } from './host-session.ts'
@@ -131,24 +131,45 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
           observeBootstrap(dir, key) !== 'ended') stop(key)
     }
   }
-  // The assigned fresh children an acceptance supersedes. The executor rule stops each one and
-  // confirms its process ended before the append, so the acceptance releases the review and
-  // dispatches the newest to-check list in the same flow.
-  const supersededChildren = (project: Project, request: Extract<Submission, { line: 'Proposal' }>, accepted: Acceptance) => {
-    const proposal = project.proposals.get(request.key)
-    const parent = accepted._tag === 'Contract' ? (proposal?.subject._tag === 'Contract' ? proposal.subject.parent : undefined) : undefined
-    const basis = proposal?.basis
-    return [...project.tasks.values()].flatMap((task) => {
-      const phase = task.phase
-      if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return []
-      if (phase.basis._tag !== 'Recheck' || taskMembership(project, task) !== 'Current') return []
-      // A contract binds only the parts under its parent; a direction binds its own lineage.
-      if (accepted._tag === 'Contract' && (parent === undefined || parentOf(project, task.key)?.key !== parent)) return []
-      if (accepted._tag === 'Direction' && (basis?._tag !== 'Version' ||
-          directionInLineage(project, task.direction, basis.version.acceptedIn, request.key) !== 'Inside')) return []
-      if (!supersedePlan(project, task, phase.basis, accepted)) return []
-      return [{ queuedIn: phase.assignment.queuedIn, session: phase.assignment.actor.key }]
+  // A confirmed stop whose append failed leaves the review assigned with no child to report
+  // it. Give the same assignment a fresh child: no member stays Assigned under a dead credential.
+  const relaunch = (project: Project, stopped: {
+    queuedIn: Of<typeof EventNumber>
+    session: Of<typeof StaffSessionKey>
+    line: { readonly _tag: 'Task'; readonly key: Of<typeof TaskKey> }
+  }) =>
+    Effect.gen(function* () {
+      const session = project.sessions.get(stopped.session)
+      if (session?._tag !== 'Live') return
+      const head = reviewCohort(project, stopped.line.key)[0]?.key ?? stopped.line.key
+      const phase = project.tasks.get(head)?.phase
+      if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned' ||
+          phase.assignment.queuedIn !== stopped.queuedIn) return
+      yield* child(session, { _tag: 'Task', key: head }, stopped.queuedIn)
     })
+  // The assigned fresh children an acceptance supersedes. The validated append names each
+  // released task, so each planned release identifies the group's one child to stop. A group
+  // shares its actor and entry, so one stop ends every member's credential (B19).
+  const releaseStops = (project: Project, planned: readonly StoredEvent[]) => {
+    const isRelease = (move: StoredEvent): move is Extract<StoredEvent, { line: 'Task'; move: 'release' }> =>
+      move.line === 'Task' && move.from === 'Reviewing' && move.move === 'release'
+    const stops = new Map<string, {
+      queuedIn: Of<typeof EventNumber>
+      session: Of<typeof StaffSessionKey>
+      line: { readonly _tag: 'Task'; readonly key: Of<typeof TaskKey> }
+    }>()
+    for (const move of planned) {
+      if (!isRelease(move)) continue
+      const key = move.key as Of<typeof TaskKey>
+      const phase = project.tasks.get(key)?.phase
+      if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') continue
+      const { queuedIn, actor } = phase.assignment
+      const id = String(queuedIn) + '\0' + actor.key
+      if (!stops.has(id)) stops.set(id, {
+        queuedIn, session: actor.key, line: { _tag: 'Task', key },
+      })
+    }
+    return [...stops.values()]
   }
   const reviews: Reviews = {
     reconcile: (project) => Effect.gen(function* () {
@@ -202,16 +223,33 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
   return {
     sessions: staffSessionOperations(dir, journal, sessions, launchNextReview(dir, journal, reviews)),
     review: launchNextReview(dir, journal, reviews),
-    commitSubmission: ((request, actor, commit) => Effect.scoped(Effect.gen(function* () {
+    commitSubmission: ((request, actor, commit, preview) => Effect.scoped(Effect.gen(function* () {
       // Keep authority-changing submissions out of the review-stop preflight and append.
       yield* projectLock(dir)
       const project = yield* readOpenProject(journal)
       if (request.line === 'Proposal') {
-        const accepted = acceptanceOf(project, request)
-        if (accepted) yield* perform(() => {
-          for (const { queuedIn, session } of supersededChildren(project, request, accepted)) stopChild(queuedIn, session)
+        if (!acceptanceOf(project, request)) return yield* commit
+        // Validate the exact move, read and companions first: a refused acceptance stops nothing.
+        const planned = yield* preview
+        const stops = releaseStops(project, planned)
+        const stopped: typeof stops = []
+        const stopping = yield* Effect.result(Effect.gen(function* () {
+          for (const item of stops) {
+            yield* perform(() => { stopChild(item.queuedIn, item.session) })
+            stopped.push(item)
+          }
+        }))
+        // A confirmed stop whose append fails must not leave the review without a child.
+        const restore = Effect.gen(function* () {
+          const after = yield* readOpenProject(journal)
+          for (const item of stopped) yield* Effect.catch(relaunch(after, item), () => Effect.void)
         })
-        return yield* commit
+        if (Result.isFailure(stopping)) {
+          yield* Effect.catch(restore, () => Effect.void)
+          return yield* Effect.fail(stopping.failure)
+        }
+        return yield* Effect.catch(commit, (failure) =>
+          Effect.andThen(Effect.catch(restore, () => Effect.void), Effect.fail(failure)))
       }
       if (request.move !== 'drop' && request.move !== 'takeAsIs') return yield* commit
       const task = project.tasks.get(request.key)

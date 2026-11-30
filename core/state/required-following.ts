@@ -147,6 +147,7 @@ const recheckFollowing = (
     taskMembership(project, task) === 'Current' &&
     (task.phase._tag === 'ReadyToReview' || task.phase._tag === 'Reviewing'))
     .sort((left, right) => depth(right) - depth(left) || String(left.key).localeCompare(String(right.key)))
+  const released = new Set<Of<typeof TaskKey>>()
   for (const task of active) {
     const phase = task.phase
     if (phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing') continue
@@ -163,15 +164,22 @@ const recheckFollowing = (
       moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } })
       continue
     }
-    // The acceptance stops the assigned fresh child (the app confirms the process stop) and
-    // releases it here, in this append. Other assigned work keeps the executor rule.
+    // The acceptance stops the group's one fresh child (the app confirms the process stop)
+    // and releases every member here, in this append; only the superseded member rechecks.
+    // Other assigned work keeps the executor rule.
     const superseded = phase.basis._tag === 'Recheck' && supersedePlan(project, task, phase.basis)
     const session = project.sessions.get(phase.assignment.actor.key)
     if (!superseded && session?._tag !== 'Ended') continue
-    moves.push({
-      line: 'Task', key: task.key, from: 'Reviewing', move: 'release',
-      input: { session: phase.assignment.actor.key },
-    })
+    for (const member of reviewCohort(project, task.key)) {
+      if (released.has(member.key)) continue
+      const assigned = member.phase
+      if (assigned._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned') continue
+      released.add(member.key)
+      moves.push({
+        line: 'Task', key: member.key, from: 'Reviewing', move: 'release',
+        input: { session: assigned.assignment.actor.key },
+      })
+    }
     moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } })
   }
   return moves
@@ -285,22 +293,37 @@ export const requiredFollowing = (
     // One acceptance supersedes every open recheck of this parent instead of leaving its old
     // to-check list in place. The acceptance stops the assigned fresh child (the app confirms
     // the process stop) and releases it here, in this append; its late report is refused.
-    const open = [...project.tasks.values()].flatMap((part): readonly MoveInput[] => {
+    // B19: stopping the group's one child sends every member back to the queue at the group's
+    // place; only the member whose basis is replaced goes back to a fresh recheck.
+    const released = new Set<Of<typeof TaskKey>>()
+    const open: MoveInput[] = []
+    for (const part of project.tasks.values()) {
       const phase = part.phase
-      if (phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing') return []
-      if (phase.basis._tag !== 'Recheck') return []
-      if (parentOf(project, part.key)?.key !== parentKey) return []
-      if (taskMembership(project, part) !== 'Current') return []
-      if (!supersedePlan(project, part, phase.basis)) return []
-      if (phase._tag === 'ReadyToReview')
-        return [{ line: 'Task', key: part.key, from: 'ReadyToReview', move: 'back', input: { _tag: 'Recheck' } }]
-      if (phase.assignment._tag === 'Waiting')
-        return [{ line: 'Task', key: part.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } }]
-      return [
-        { line: 'Task', key: part.key, from: 'Reviewing', move: 'release', input: { session: phase.assignment.actor.key } },
-        { line: 'Task', key: part.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } },
-      ]
-    })
+      if (phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing') continue
+      if (phase.basis._tag !== 'Recheck') continue
+      if (parentOf(project, part.key)?.key !== parentKey) continue
+      if (taskMembership(project, part) !== 'Current') continue
+      if (!supersedePlan(project, part, phase.basis)) continue
+      if (phase._tag === 'ReadyToReview') {
+        open.push({ line: 'Task', key: part.key, from: 'ReadyToReview', move: 'back', input: { _tag: 'Recheck' } })
+        continue
+      }
+      if (phase.assignment._tag === 'Waiting') {
+        open.push({ line: 'Task', key: part.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } })
+        continue
+      }
+      for (const member of reviewCohort(project, part.key)) {
+        if (released.has(member.key)) continue
+        const assigned = member.phase
+        if (assigned._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned') continue
+        released.add(member.key)
+        open.push({
+          line: 'Task', key: member.key, from: 'Reviewing', move: 'release',
+          input: { session: assigned.assignment.actor.key },
+        })
+      }
+      open.push({ line: 'Task', key: part.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } })
+    }
     return [...done, ...open]
   }
   if (event.line === 'Proposal' && event.from === 'WaitingForOwner' && event.move === 'accept') {

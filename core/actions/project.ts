@@ -26,7 +26,10 @@ export class Authority extends Context.Service<Authority, {
 export const CommitSubmission = Context.Reference<(
   request: Submission,
   actor: StoredActor, commit: Effect.Effect<Committed, Refusal>,
-) => Effect.Effect<Committed, Refusal>>('project/CommitSubmission', { defaultValue: () => (_request, _actor, commit) => commit })
+  preview: Effect.Effect<readonly StoredEvent[], Refusal>,
+) => Effect.Effect<Committed, Refusal>>('project/CommitSubmission', {
+  defaultValue: () => (_request, _actor, commit, _preview) => commit,
+})
 
 type BuildMove = (state: Projection, events: readonly StoredEvent[], history: History) => Result.Result<MoveInput, Refusal>
 type BuildMoves = (state: Projection, events: readonly StoredEvent[], history: History) =>
@@ -139,6 +142,52 @@ export const commitProjectMove = (
   return yield* journal.transact(edit)
 })
 
+// The events a batch submission would append: the primary move, its companions, and the
+// companions each follow appends. Planning applies and folds the same moves a commit would,
+// so a preview and the commit that follows it accept and refuse exactly alike.
+const planProjectMoves = (
+  state: Project, events: readonly StoredEvent[], history: History, number: number,
+  actor: StoredActor, read: Of<typeof ReadPosition>, at: Of<typeof StoredEvent>['at'],
+  build: BuildMoves, head?: Of<typeof TaskKey>,
+): Result.Result<readonly StoredEvent[], Refusal> => {
+  if (read > readPosition(state)) return Result.fail(refuse('Stale', Rationale.make('That read is ahead of the journal.')))
+  return Result.flatMap(build(state, events, history), (moves) => {
+    if (!moves.length) return Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the current phase.')))
+    let simulated: Project = state
+    let nextHistory = history
+    const written: StoredEvent[] = []
+    const append = (move: MoveInput, before: Project, companion = false): Result.Result<undefined, Refusal> => {
+      const eventNumber = EventNumber.make(Math.min(number + written.length, Number.MAX_SAFE_INTEGER))
+      const entry: StoredEvent = { ...move, number: eventNumber,
+        actor: companion ? { _tag: 'Human' } : actor,
+        read: companion ? ReadPosition.make(eventNumber - 1) : read, at }
+      if (!Schema.is(StoredEvent)(entry))
+        return Result.fail(refuse('WrongMove', Rationale.make('The stored input must match the move on its line.')))
+      written.push(entry)
+      const applied = applyEvent(simulated, entry, nextHistory)
+      if (Result.isFailure(applied)) return Result.fail(applied.failure)
+      simulated = applied.success
+      nextHistory = withCompletion(nextHistory, simulated, entry)
+      const returning = returnedParts(simulated, nextHistory, entry)
+      if (Result.isFailure(returning)) return Result.fail(returning.failure)
+      const following: readonly MoveInput[] = returning.success.length
+        ? returning.success.map(({ key, reason }) => ({ line: 'Task', key, from: 'Done', move: 'back', input: reason }))
+        : companion ? [] : followingMoves(entry, simulated, before, nextHistory, head)
+      for (const follow of following) {
+        const grown = append(follow, simulated, true)
+        if (Result.isFailure(grown)) return Result.fail(grown.failure)
+      }
+      return Result.succeed(undefined)
+    }
+    for (const move of moves) {
+      const before = simulated
+      const appended = append(move, before)
+      if (Result.isFailure(appended)) return Result.fail(appended.failure)
+    }
+    return Result.succeed(written)
+  })
+}
+
 // A batch form of commitProjectMove: one transaction opens a review group, applies each
 // member's planned move at its own number, appends each move's companions, and folds the
 // whole batch once at the end.
@@ -149,40 +198,7 @@ export const commitProjectMoves = (
   const at = yield* DateTime.now
   const edit: Write = (events, number) => Result.flatMap(foldWithHistory(events), (journalFold) => {
     const { state, history } = journalFold
-    if (read > readPosition(state)) return Result.fail(refuse('Stale', Rationale.make('That read is ahead of the journal.')))
-    return Result.flatMap(build(state, events, history), (moves) => {
-      if (!moves.length) return Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the current phase.')))
-      let simulated: Project = state!
-      let nextHistory = history
-      const written: StoredEvent[] = []
-      const append = (move: MoveInput, before: Project, companion = false): Result.Result<undefined, Refusal> => {
-        const eventNumber = EventNumber.make(Math.min(number + written.length, Number.MAX_SAFE_INTEGER))
-        const entry: StoredEvent = { ...move, number: eventNumber,
-          actor: companion ? { _tag: 'Human' } : actor,
-          read: companion ? ReadPosition.make(eventNumber - 1) : read, at }
-        if (!Schema.is(StoredEvent)(entry))
-          return Result.fail(refuse('WrongMove', Rationale.make('The stored input must match the move on its line.')))
-        written.push(entry)
-        const applied = applyEvent(simulated, entry, nextHistory)
-        if (Result.isFailure(applied)) return Result.fail(applied.failure)
-        simulated = applied.success
-        nextHistory = withCompletion(nextHistory, simulated, entry)
-        const returning = returnedParts(simulated, nextHistory, entry)
-        if (Result.isFailure(returning)) return Result.fail(returning.failure)
-        const following: readonly MoveInput[] = returning.success.length
-          ? returning.success.map(({ key, reason }) => ({ line: 'Task', key, from: 'Done', move: 'back', input: reason }))
-          : companion ? [] : followingMoves(entry, simulated, before, nextHistory, head)
-        for (const follow of following) {
-          const grown = append(follow, simulated, true)
-          if (Result.isFailure(grown)) return Result.fail(grown.failure)
-        }
-        return Result.succeed(undefined)
-      }
-      for (const move of moves) {
-        const before = simulated
-        const appended = append(move, before)
-        if (Result.isFailure(appended)) return Result.fail(appended.failure)
-      }
+    return Result.flatMap(planProjectMoves(state!, events, history, number, actor, read, at, build, head), (written) => {
       const folded = continueFolded(written, journalFold)
       if (Result.isFailure(folded)) return Result.fail(folded.failure)
       const next = folded.success.state
@@ -192,6 +208,21 @@ export const commitProjectMoves = (
     })
   })
   return yield* journal.transact(edit)
+})
+
+// Validate a batch before its external consequences run, under the same lock: a refused
+// acceptance appends nothing and stops nothing. Returns the exact events a commit would
+// append, so the caller stops each recheck child the acceptance supersedes.
+export const previewProjectMoves = (
+  journal: Journal, actor: StoredActor, read: Of<typeof ReadPosition>, build: BuildMoves,
+  head?: Of<typeof TaskKey>,
+): Effect.Effect<readonly StoredEvent[], Refusal> => Effect.gen(function* () {
+  const at = yield* DateTime.now
+  const events = yield* journal.eventsAfter(ReadPosition.make(0))
+  const journalFold = yield* Effect.fromResult(foldWithHistory(events))
+  return yield* Effect.fromResult(planProjectMoves(
+    journalFold.state!, events, journalFold.history, (events.at(-1)?.number ?? 0) + 1,
+    actor, read, at, build, head))
 })
 
 const wrongActor = () => refuse('WrongActor', Rationale.make('Use the input for your authenticated actor.'))
@@ -386,10 +417,12 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
     // ends the group's assignment. The fold derives the same head from the journal.
     const head = authenticated._tag === 'Review' && request.line === 'Task' && request.move === 'stopped' &&
       authenticated.key === request.key ? request.key : undefined
-    const commit = commitProjectMoves(journal, actor, request.read, (project, _events, history) =>
-      Result.map(moveFor(project, request, authenticated, limit, history), (move) =>
-        Array.isArray(move) ? move : [move]), head)
-    return yield* (yield* CommitSubmission)(request, actor, commit)
+    const build = (_project: Projection, _events: readonly StoredEvent[], history: History) =>
+      Result.map(moveFor(_project, request, authenticated, limit, history), (move) =>
+        Array.isArray(move) ? move : [move])
+    const commit = commitProjectMoves(journal, actor, request.read, build, head)
+    const preview = previewProjectMoves(journal, actor, request.read, build, head)
+    return yield* (yield* CommitSubmission)(request, actor, commit, preview)
   })
 
 // The provider and other engine ports record the input of a specific line move.

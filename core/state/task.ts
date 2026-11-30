@@ -44,6 +44,20 @@ export const reopenedParent = (task: Of<typeof Task>): Of<typeof Task> | undefin
 const groupStopping = (project: Project, task: Task): boolean =>
   reviewCohort(project, task.key).some((member) => taskDropRequest(member)?._tag === 'Stopped')
 
+// An acceptance supersedes the group's open recheck when any member's basis is replaced.
+// Stopping the group's one child ends the assignment for every member (B19), so a member
+// whose own basis did not change may still return to the queue without a new acceptance.
+const groupSuperseded = (project: Project, task: Task): boolean => {
+  const phase = task.phase
+  if (phase._tag !== 'Reviewing') return false
+  const { queuedIn } = phase.assignment
+  return [...project.tasks.values()].some((member) => {
+    const open = member.phase
+    return open._tag === 'Reviewing' && open.assignment.queuedIn === queuedIn &&
+      open.basis._tag === 'Recheck' && supersedePlan(project, member, open.basis) !== undefined
+  })
+}
+
 export const applyTaskMove = (
   project: Project, task: Task, event: Exclude<TaskEvent, { from: null }>, history: History,
   dispatch?: Of<typeof EventNumber>,
@@ -384,7 +398,7 @@ export const applyTaskMove = (
         // A session's end releases its reviews. A stopped group head ends the whole group's
         // assignment: the remaining members return to the queue at the group's place (B19).
         if (ended?._tag !== 'Ended' && !superseded) {
-          if (!groupStopping(project, task)) return wrongMove()
+          if (!groupStopping(project, task) && !groupSuperseded(project, task)) return wrongMove()
         } else if (ended?._tag === 'Ended' && ended.changedIn > read) return stale()
         return assign({ _tag: 'Waiting', queuedIn: assignment.queuedIn })
       }
