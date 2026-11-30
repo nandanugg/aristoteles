@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { DirectionVersion, Rule, Standard } from './direction.ts'
-import { Evidence, Quote, TaskEvidence, TaskQuote, outcomeOf } from './evidence.ts'
+import { Evidence, Quote, TaskEvidence, outcomeOf } from './evidence.ts'
 import { ContractText, EventNumber, FileContents, Name, Rationale, StoredActor, type Of } from './values.ts'
 
 const prompt = ({ rule }: { readonly rule: Of<typeof Rule> }) => rule.verification._tag === 'Prompt'
@@ -13,9 +13,9 @@ export const Criterion = Schema.Union([
 export type Criterion = Of<typeof Criterion>
 export const ReviewCriterion = Schema.Union([Rule, Criterion])
 export type ReviewCriterion = Of<typeof ReviewCriterion>
-export const CriterionOutcome = outcomeOf({ criterion: Criterion, evidence: TaskQuote })
+export const CriterionOutcome = outcomeOf({ criterion: Criterion, evidence: TaskEvidence })
 export const TaskPromptOutcome = Schema.Union([
-  outcomeOf({ rule: Rule, evidence: TaskQuote }).check(Schema.makeFilter(prompt)),
+  outcomeOf({ rule: Rule, evidence: TaskEvidence }).check(Schema.makeFilter(prompt)),
   CriterionOutcome,
 ])
 export const outcomeCriterion = (outcome: { rule: Of<typeof Rule> } | { criterion: Of<typeof Criterion> }) =>

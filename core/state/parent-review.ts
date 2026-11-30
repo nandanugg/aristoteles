@@ -118,8 +118,14 @@ const changedRanges = (owners: Owners): readonly Of<typeof Lines>[] => {
   return ranges
 }
 
-const wholeFile = (path: WholeFile['path'], text: readonly string[], owners: Owners): WholeFile => ({
-  path, image: { _tag: 'Present', contents: FileContents.make(text.join('\n')) }, changed: changedRanges(owners),
+const wholeFile = (
+  path: WholeFile['path'], text: readonly string[], owners: Owners, deleted = false,
+): WholeFile => ({
+  path,
+  image: deleted
+    ? { _tag: 'Deleted', previousContents: FileContents.make(text.join('\n')) }
+    : { _tag: 'Present', contents: FileContents.make(text.join('\n')) },
+  changed: changedRanges(owners),
 })
 
 // The current serial whole: the latest part's result is the real file when the chain is
@@ -219,17 +225,20 @@ export const currentCollectedFiles = (
         const wrote = linesAt(fileText(contribution.file), lines)
         const stands = linesAt(text.join('\n'), lines)
         if (!wrote || !stands) return unplaceable()
-        if (wrote.join('\n') === stands.join('\n')) {
-          for (const line of lineRange(lines))
+        // Keep every line of the earlier edit that still stands. A line the real file
+        // changed must be covered by a later declared change; a partial overlap that
+        // leaves one of the earlier part's lines unexplained refuses the whole image.
+        for (const line of lineRange(lines)) {
+          const index = Number(line) - Number(lines.first)
+          if (wrote[index] === stands[index]) {
             addOwners(writers, line, contribution.writers.get(line) ?? [contribution.reference])
-          for (const line of lineRange(lines))
             addOwners(owners, line, contribution.writers.get(line) ?? [contribution.reference])
-          continue
+            continue
+          }
+          if (!latest.file.changed.some((span) => span.first <= line && line <= span.last)) return untraceable()
         }
-        // Only a later changed range may have replaced this edit.
-        if (!latest.file.changed.some((span) => span.first <= lines.last && lines.first <= span.last)) return untraceable()
       }
-      files.set(path, { path, file: wholeFile(path, text, owners), writers, owners })
+      files.set(path, { path, file: wholeFile(path, text, owners, latest.file.image._tag === 'Deleted'), writers, owners })
       continue
     }
     const base = ordered[0]!
@@ -261,7 +270,7 @@ export const currentCollectedFiles = (
       addOwners(owners, line, cell.owners)
       return cell.text
     })
-    files.set(path, { path, file: wholeFile(path, text, owners), writers, owners })
+    files.set(path, { path, file: wholeFile(path, text, owners, base.file.image._tag === 'Deleted'), writers, owners })
   }
   return Result.succeed(files)
 }
@@ -442,30 +451,60 @@ export type PartReturn = Readonly<{ key: Task['key']; reason: Of<typeof ReturnRe
 type PromiseCitation = Readonly<{ text: Of<typeof ContractText>; evidence: Of<typeof TaskEvidence> }>
 type Scoped = { readonly breaks: BreakingOutcome[]; readonly promises: PromiseCitation[] }
 
-// One matcher for every feedback that cites a passage. A sourced citation names the
-// result that reported the changed lines; an unsourced one must belong to exactly one
-// owner in the parent's current real file. Ambiguity refuses instead of guessing.
+// The direct part whose result contains a reference at any depth. A nested owner is
+// always routed through its direct part; the direct part then recurses to its own.
+const directPartFor = (
+  project: Project, sources: readonly { readonly direct: Of<typeof PartResult> }[], owner: Of<typeof PartResult>,
+): Of<typeof PartResult> | undefined => sources.map(({ direct }) => direct).find((direct) => withinPart(project, owner, direct))
+
+const carriesOutcome = (review: CollectedReview, evidence: Of<typeof TaskQuote> | Of<typeof TaskEvidence>): boolean =>
+  review.completion.outcomes.some((outcome) => JSON.stringify(outcome.evidence) === JSON.stringify(evidence)) ||
+  review.inputs.some((nested) => carriesOutcome(nested, evidence))
+
+// Command output names the part that recorded it. It is not a file quote, so line
+// ownership does not apply.
+const recordedBy = (
+  reviews: readonly CollectedReview[], evidence: Of<typeof TaskEvidence>,
+): Of<typeof PartResult> | undefined => {
+  if (evidence._tag !== 'CommandOutput') return undefined
+  const matches = reviews.filter((review) => carriesOutcome(review, evidence))
+  return matches.length === 1 ? matches[0]!.reference : undefined
+}
+
+// One matcher for every feedback that cites evidence. A file quote first follows the
+// current whole: its exact text resolves to the source that wrote it, while a replaced
+// (superseded) passage follows the current line's owner. A citation that is ambiguous,
+// or that no current part owns, refuses instead of guessing. A command output names the
+// part whose recorded outcome it is; line ownership is not consulted.
 const citedOwner = (
-  project: Project, files: CurrentCollection,
+  project: Project, files: CurrentCollection, reviews: readonly CollectedReview[],
   sources: readonly { readonly direct: Of<typeof PartResult>; readonly source: Of<typeof PartResult>; readonly file: WholeFile }[],
   evidence: Of<typeof TaskEvidence>,
 ): Of<typeof PartResult> | undefined => {
+  if (evidence._tag === 'CommandOutput') return recordedBy(reviews, evidence)
   if (evidence._tag !== 'Quote') return undefined
-  const found = sources.filter(({ source, file }) =>
-    (!('source' in evidence) || sameResult(source, evidence.source)) && quoteAt(file, evidence) === 'Found')
-  if (!found.length) return undefined
-  const covers = ({ file }: { readonly file: WholeFile }) =>
-    file.changed.some(({ first, last }) => first <= evidence.lines.first && last >= evidence.lines.last)
-  const directs = found.map(({ direct }) => direct)
-    .filter((direct, index, all) => all.findIndex((other) => samePart(other, direct)) === index)
-  if (directs.length !== 1) return undefined
-  if ('source' in evidence) return found.some(covers) ? directs[0]! : undefined
-  if (found.length !== 1 || !covers(found[0]!)) return undefined
   const file = files.get(evidence.file)
   if (!file) return undefined
+  const view = currentQuoteAt(file, evidence)
+  if (view) {
+    const match = findCurrentQuote(files, sources, evidence)
+    return match?.source.direct
+  }
+  // The quoted text no longer stands. The current owner of those lines decides, so a
+  // pinned historical quote cannot return the part whose edit was replaced.
+  const found = sources.filter(({ source, file: own }) =>
+    (!('source' in evidence) || sameResult(source, evidence.source)) && quoteAt(own, evidence) === 'Found')
+  const covers = ({ file: own }: { readonly file: WholeFile }) =>
+    own.changed.some(({ first, last }) => first <= evidence.lines.first && last >= evidence.lines.last)
+  if (!found.length) return undefined
+  if ('source' in evidence ? !found.some(covers) : found.length !== 1 || !covers(found[0]!)) return undefined
   const owners = lineRange(evidence.lines).flatMap((line) => file.owners.get(line) ?? [])
     .filter((owner, index, all) => all.findIndex((other) => samePart(other, owner)) === index)
-  return owners.length === 1 && withinPart(project, owners[0]!, found[0]!.direct) ? owners[0]! : undefined
+  const directs = owners.flatMap((owner) => {
+    const direct = directPartFor(project, sources, owner)
+    return direct ? [direct] : []
+  }).filter((direct, index, all) => all.findIndex((other) => samePart(other, direct)) === index)
+  return directs.length === 1 ? directs[0] : undefined
 }
 
 // One generic routeBack for any feedback that cites lines. Breaks and broken promises
@@ -500,12 +539,12 @@ export const routeBack = (
     return scoped
   }
   for (const outcome of reason._tag === 'Break' ? reason.breaks : []) {
-    const owner = citedOwner(project, files.success, sources, outcome.evidence)
+    const owner = citedOwner(project, files.success, collected.success, sources, outcome.evidence)
     if (!owner) return unroutable()
     assign(owner.task).breaks.push(outcome)
   }
   for (const promise of reason._tag === 'BrokenPromise' ? reason.promises : []) {
-    const owner = citedOwner(project, files.success, sources, promise.evidence)
+    const owner = citedOwner(project, files.success, collected.success, sources, promise.evidence)
     if (!owner) return unroutable()
     assign(owner.task).promises.push(promise)
   }
