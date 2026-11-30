@@ -1,0 +1,63 @@
+// A page catches up from the read it shows. Its projection is the fold of the journal
+// prefix at that read. A batch that starts at the next event continues the read; a gapped
+// batch is refused and recovered from the snapshot. A submission at an older read is
+// refused. The snapshot replaces the projection only at the current or a later read; the
+// mutant removes that guard, so a delayed older snapshot rewinds the page.
+module pageCatchUpCase {
+  type Actor = Host | Pipeline | Owner
+  type Phase = Sent | Working | Reviewing
+  type Event = { phase: Phase, owed: Actor }
+  type Refusal = Stale | Gap
+  type Seen = { phase: Phase, owed: Actor }
+  type Outcome = Waiting | Showing(Seen) | Refused(Refusal)
+  type Page = { read: int, events: List[Event] }
+  type State = { page: Page, floor: int, outcome: Outcome, connected: bool }
+
+  const checkRead: bool
+  pure val journal: List[Event] = [
+    { phase: Sent, owed: Host },
+    { phase: Working, owed: Pipeline },
+    { phase: Reviewing, owed: Owner },
+  ]
+
+  pure def prefix(read: int): List[Event] = journal.slice(0, read)
+  pure def shown(read: int): Outcome =
+    if (read == 0) Waiting
+    else { val event = journal[read - 1]; Showing({ phase: event.phase, owed: event.owed }) }
+  pure def later(now: int, seen: int): int = if (now > seen) now else seen
+
+  var state: State
+
+  action init = state' = { page: { read: 0, events: [] }, floor: 0, outcome: Waiting, connected: true }
+  // The snapshot installs the journal it folded, at the read it describes.
+  action replace = { nondet read = Set(0, 1, 2, 3).oneOf()
+    all { checkRead implies read >= state.page.read,
+      state' = { ...state, page: { read: read, events: prefix(read) },
+        floor: later(state.page.read, state.floor), outcome: shown(read), connected: true } } }
+  // The batch starts at the next event and runs on; its last event is the new read.
+  action receive = { nondet first = Set(1, 2, 3).oneOf()
+    nondet last = Set(1, 2, 3).oneOf()
+    all { first == state.page.read + 1, last >= first,
+      state' = { ...state, page: { read: last, events: prefix(last) },
+        floor: later(state.page.read, state.floor), outcome: shown(last), connected: true } } }
+  // A batch that starts after a missing event is a gap: refused, then recovered.
+  action gap = { nondet first = Set(1, 2, 3).oneOf()
+    all { first > state.page.read + 1,
+      state' = { ...state, outcome: Refused(Gap), connected: true } } }
+  // A submission at an older read is refused; the page keeps the facts it shows.
+  action submit = { nondet basis = Set(0, 1, 2, 3).oneOf()
+    all { basis < state.page.read, state' = { ...state, outcome: Refused(Stale) } } }
+
+  action step = any { replace, receive, gap, submit }
+
+  val Safety = state.page.events == prefix(state.page.read) and state.page.read >= state.floor and
+    state.page.read >= 0 and state.page.read <= journal.length()
+  // The page caught up from the journal and shows its current phase and owed actor.
+  val Success = state.page.read == journal.length() and state.page.events == journal and
+    state.outcome == Showing({ phase: Reviewing, owed: Owner }) and state.connected
+  // A gapped batch or an older read is refused without moving the projection.
+  val Fault = match state.outcome { | Refused(_) => true | _ => false }
+}
+
+module pageCatchUp { import pageCatchUpCase(checkRead = true).* from "./pageCatchUp" }
+module pageCatchUpMutant { import pageCatchUpCase(checkRead = false).* from "./pageCatchUp" }

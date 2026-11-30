@@ -72,3 +72,4 @@ holdWhileWaiting	timing,concurrency,partial execution	120	600
 holdCrashRelease	crash,partial execution	120	600
 noDeadEnds	human intervention,timing,dependency failure	120	600
 stuckShown	human intervention,timing,dependency failure	120	600
+pageCatchUp	network,out of order,data loss	120	600

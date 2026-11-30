@@ -6,7 +6,7 @@ exercise those paths with a matching mutant for each safety property. A file tha
 carries two independent claims names each claim in its own registry row, so the
 registered `<name>Mutant` falsifies exactly the row's claim. Each check imports its
 transitions from [lines](lines.qnt), [people](people.qnt), or
-[activation](activation.qnt); a split row imports the shared case. The wait line is the
+[activation](activation.qnt); a split row imports the shared case. Page catch-up is bounded by `pageCatchUp`. The wait line is the
 `waitLine` module in [lines](lines.qnt); the dead-end checks import it instead of copying
 the table.
 
