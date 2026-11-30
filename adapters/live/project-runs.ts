@@ -95,16 +95,29 @@ const acceptanceOf = (project: Project, request: Extract<Submission, { line: 'Pr
 
 export const newStaffSession = () => StaffSessionKey.make('session:' + newKey())
 
-export const projectRuns = (dir: string, db: string | undefined, journal: Journal) => {
+// One path and one decoder for a launch's run record: the reconciler and the page's stop
+// watcher read a run through the same schema.
+export const projectRunRecords = (dir: string, db: string | undefined, journal: Journal) => {
   const database = resolve(dir, dbPath({ ARISTOTELES_DB: db }))
   const area = join(dir, '.work', 'project-runs', digest(journal.directory.href + '\0' + database))
   const file = (key: string) => join(area, key + '.json')
+  return {
+    area,
+    database,
+    file,
+    read: (key: string) => decode(JSON.parse(readFileSync(file(key), 'utf8'))),
+  }
+}
+
+export const projectRuns = (dir: string, db: string | undefined, journal: Journal) => {
+  const records = projectRunRecords(dir, db, journal)
+  const { area, database, file } = records
   // Stop intents live beside the run records, not inside them: an interrupted acceptance
   // writes one before it stops anything, and a restart reads it even when the run area is
   // unwritable.
   const stops = join(dir, '.work', 'project-stops', digest(journal.directory.href + '\0' + database))
   const stopFile = (key: string) => join(stops, 'stop-' + key + '.json')
-  const read = (key: string) => decode(JSON.parse(readFileSync(file(key), 'utf8')))
+  const read = records.read
   const stopKeys = () => existsSync(stops)
     ? readdirSync(stops).flatMap((name) => /^stop-([a-f0-9]{32})\.json$/u.exec(name)?.[1] ?? [])
     : []
