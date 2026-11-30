@@ -1,20 +1,17 @@
 import { spawn } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { Effect, Schema } from 'effect'
-import { readOpenProject } from '../../core/actions/staff-session.ts'
-import { dbPath, digest, projectLock, withProjectEnv } from '../../core/services/project.ts'
-import { openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
-import { projectDirectoryAt } from '../live/activation.ts'
+import { dbPath, digest, projectLock } from '../../core/services/project.ts'
+import { PROJECT_FORMAT } from '../../core/services/project.ts'
 import { excludeFromGit } from '../live/git-exclude.ts'
 import { missingTools, missingToolsLine } from '../live/tools.ts'
-import { startProjectServer } from './project-server.ts'
+import { projectUrls, startProjectServer } from './project-server.ts'
 import { linkProjectSkills } from './project-skills.ts'
 
 const ServerPid = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand('ServerPid'))
 const ServerPort = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 })).pipe(Schema.brand('ServerPort'))
 const launchFile = Schema.Struct({ pid: ServerPid, port: ServerPort })
-const openFirst = 'Open the project first with `work onboard open --file=project.yaml`.'
 
 const recordOf = (dir: string, env: Readonly<Record<string, string | undefined>>) => {
   const database = resolve(dir, dbPath(env))
@@ -39,37 +36,37 @@ const healthOf = async (url: URL, dir: string) => {
 export const startProjectCommand = async (
   dir: string, argv: readonly string[], env: Readonly<Record<string, string | undefined>>,
 ): Promise<0 | 1 | 3> => {
-  if (env.ARISTOTELES_SESSION || env.ARISTOTELES_TOKEN || argv.slice(1).some((flag) => flag !== '--detach') || argv.length > 2) {
-    process.stderr.write('Start the Project page from the owner’s terminal.\n')
+  // The host may run start, and so may the owner: the page is served before a project exists.
+  // Only the two documented spellings are accepted.
+  if (argv.slice(1).some((flag) => flag !== '--detach') || argv.length > 2) {
+    process.stderr.write('Use `work start [--detach]`.\n')
     return 1
   }
-  const missing = missingTools(['flock', 'tmux'])
+  // Starting the page takes the project lock, which needs flock. The page itself serves
+  // without tmux; a project that launches staff reports the missing tool when it tries.
+  const missing = missingTools(['flock'])
   if (missing.length) {
     process.stderr.write('Unavailable · ' + missingToolsLine(missing) + '\n')
     return 1
   }
-  const { database, record } = recordOf(dir, env)
-  if (!existsSync(database) || statSync(database).size === 0) {
-    process.stderr.write(openFirst + '\n')
-    return 1
-  }
-  const ready = await Effect.runPromise(Effect.scoped(openProjectJournal(projectDirectoryAt(dir), 'Read').pipe(
-    Effect.flatMap(readOpenProject),
-    withProjectEnv(env),
-    Effect.result,
-  )))
-  if (ready._tag === 'Failure') {
-    process.stderr.write(ready.failure.code === 'WrongMove' && ready.failure.why.startsWith('Open the project first')
-      ? openFirst + '\n' : `${ready.failure.code} · ${ready.failure.why}\n`)
-    return 1
-  }
+  const { record } = recordOf(dir, env)
   const running = async () => {
     const saved = readRecord(record)
     return saved && alive(saved.pid) ? healthOf(new URL(`http://127.0.0.1:${saved.port}/`), dir) : null
   }
-  const report = (url: URL) => process.stdout.write(`Project page ${url.href}\n`)
+  // A machine without an opener (a server over ssh) keeps the printed address.
+  const openBrowser = (url: URL) => {
+    if (env.WORK_NO_OPEN) return
+    const opener = process.platform === 'darwin' ? 'open' : 'xdg-open'
+    if (Bun.which(opener)) Bun.spawn([opener, url.href], { stdout: 'ignore', stderr: 'ignore' })
+  }
+  const report = (url: URL, addresses = projectUrls(Number(url.port)).urls) => {
+    process.stdout.write(`Project page ${url.href}\n`)
+    const network = addresses.filter((address) => address.href !== url.href)
+    if (network.length) process.stdout.write(`From other machines: ${network.map((address) => address.href).join(', ')}\n`)
+  }
   const previous = await running()
-  if (previous) { report(previous); return 0 }
+  if (previous) { report(previous); openBrowser(previous); return 0 }
   mkdirSync(dirname(record), { recursive: true, mode: 0o700 })
   if (argv.includes('--detach')) {
     const log = openSync(record + '.log', 'a', 0o600)
@@ -81,7 +78,7 @@ export const startProjectCommand = async (
     for (let i = 0; i < 100; i++) {
       await Bun.sleep(100)
       const url = await running()
-      if (url) { report(url); return 0 }
+      if (url) { report(url); openBrowser(url); return 0 }
       if (child.exitCode !== null) break
     }
     process.stderr.write('The Project page could not start.\n')
@@ -89,7 +86,7 @@ export const startProjectCommand = async (
   }
   const started = await Effect.runPromise(Effect.scoped(Effect.andThen(projectLock(dir), Effect.tryPromise(async () => {
     const existing = await running()
-    if (existing) { report(existing); return 0 as const }
+    if (existing) { report(existing); openBrowser(existing); return 0 as const }
     linkProjectSkills(dir)
     excludeFromGit(dir, ['.work/'])
     const server = await startProjectServer(dir, env, Number(env.WORK_PORT ?? 0))
@@ -103,11 +100,8 @@ export const startProjectCommand = async (
     }
     process.once('SIGTERM', stop)
     process.once('SIGINT', stop)
-    report(server.url)
-    if (!env.WORK_NO_OPEN) {
-      const opener = process.platform === 'darwin' ? 'open' : 'xdg-open'
-      if (Bun.which(opener)) Bun.spawn([opener, server.url.href], { stdout: 'ignore', stderr: 'ignore' })
-    }
+    report(server.url, server.urls)
+    openBrowser(server.url)
     return 0 as const
   }))).pipe(Effect.result))
   if (started._tag === 'Success') return started.success
