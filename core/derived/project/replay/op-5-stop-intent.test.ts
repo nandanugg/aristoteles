@@ -131,6 +131,9 @@ const dropInput = (read: number) => ({
   read, line: 'Task', key: taskKey, move: 'drop',
   input: { why, found: { _tag: 'Partly' as const, evidence: [artifactQuote] } },
 })
+const bareDropInput = (read: number) => ({
+  read, line: 'Task', key: taskKey, move: 'drop', input: { why, found: { _tag: 'None' as const } },
+})
 const takeAsIsInput = (read: number) => ({ read, line: 'Task', key: taskKey, move: 'takeAsIs', input: { why } })
 
 test('a drop stop keeps its intent and restores the proposal review after a failed stop', () =>
@@ -185,6 +188,32 @@ test('a drop stop keeps its intent and restores the proposal review after a fail
       expect(readdirSync(stopArea(directory, journal, path))).toEqual([])
       expect(existsSync(join(area, recovered[0]!.key + '.json'))).toBe(false)
     } finally { chmodSync(area, 0o700); mux('kill-server') }
+  })))), 60_000)
+
+test('a refused bare drop stops nothing and writes no stop intent', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(path)
+    const journal = yield* open(path)
+    const fixture = yield* pendingFixReview(journal)
+    const reviewed = fixture.state
+    const area = runArea(directory, journal, path)
+    mkdirSync(area, { recursive: true })
+    const runKey = '9'.repeat(32)
+    writeFileSync(join(area, runKey + '.json'), JSON.stringify(reviewRecord(runKey, fixture.queuedIn,
+      { _tag: 'Proposal', key: proposalKey })))
+    const mux = boot(directory, runKey)
+    try {
+      const refused = yield* Effect.result(submitThrough(journal, projectRuns(directory, path, journal),
+        bareDropInput(reviewed.read)))
+      expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+      expect(yield* journal.eventsAfter(reviewed.read)).toEqual([])
+      expect(existsSync(stopArea(directory, journal, path))).toBe(false)
+      expect(observeBootstrap(directory, runKey)).toBe('live')
+      expect(existsSync(join(area, runKey + '.json'))).toBe(true)
+      expect((yield* readOpenProject(journal)).proposals.get(proposalKey)?.phase).toMatchObject({
+        _tag: 'Reviewing', assignment: { _tag: 'Assigned' },
+      })
+    } finally { mux('kill-server') }
   })))), 60_000)
 
 test('a take-as-is stop survives a failed append and completes on the retry', () =>

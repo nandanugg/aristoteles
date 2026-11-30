@@ -370,6 +370,8 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
               run.queuedIn === queuedIn
           })
           if (stopped.length) {
+            // Validate the exact move first: a refused drop must not stop the live fix reviewer.
+            yield* preview
             // The intent is durable before any process stops, exactly as an acceptance does.
             // A crash between the stop and the append leaves the proposal review reachable on
             // the next reconcile instead of stranded under a dead child.
