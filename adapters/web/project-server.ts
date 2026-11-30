@@ -136,6 +136,8 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
     yield* Effect.result(operations.review)
   })
   const server = Bun.serve({
+    // Every interface: `::` accepts both IPv4 and IPv6 on this platform (Bun's 0.0.0.0 is
+    // IPv4 only), so every network address printed below is reachable.
     hostname: '::', port,
     async fetch(request, serving) {
       const requestPort = serving.port ?? Number(serving.url.port)
@@ -182,13 +184,19 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
             return yield* projectEvents(journal, after)
           }
           case '/api/project/activation-files': return yield* projectActivationApproval(journal, dir).pipe(provide)
-          case '/api/project/submissions':
+          case '/api/project/submissions': {
             if (!write) return invalid()
-            return yield* projectSubmission(journal, request,
+            const submission = projectSubmission(journal, request,
               reviews.pipe(provideEnv), launch.pipe(provideEnv),
               (taskKey) => Effect.scoped(Effect.flatMap(openProjectJournal(key, 'Write'), (current) => runTaskCommands(current, taskKey, commands)))
-                .pipe(provideEnv)).pipe(provide,
-              Effect.provideService(CommitSubmission, projectRuns(dir, db, journal).commitSubmission))
+                .pipe(provideEnv)).pipe(provide)
+            // Before a project exists, the opening is a plain journal append. The live commit
+            // reads the open project first (its review-stop preflight); it applies from the
+            // opening on, when there is a project to stop work in.
+            const empty = yield* Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => events.length === 0)
+            return yield* (empty ? submission : submission.pipe(
+              Effect.provideService(CommitSubmission, projectRuns(dir, db, journal).commitSubmission)))
+          }
           default: return new Response(null, { status: 404 })
         }
       }).pipe(Effect.catch((error) => Effect.succeed(failure(error))))

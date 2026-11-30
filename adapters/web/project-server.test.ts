@@ -5,9 +5,9 @@ import { dirname, join, resolve } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runTaskCommands } from '../../core/effects/project-commands.ts'
-import { Direction, ReadPosition } from '../../core/schema/project.ts'
+import { Direction, ReadPosition, Staff } from '../../core/schema/project.ts'
 import { digest } from '../../core/services/project.ts'
-import { open, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
+import { host, open, owner, pipeline, session, staff, staffInput, subscription, withJournal } from '../../src/store/project.probe.ts'
 import { promptDirection, taskKey, toWorking } from '../../src/store/task.probe.ts'
 import { runProjectCli } from '../cli/project.ts'
 import { bootstrapSocket } from '../live/bootstrap.ts'
@@ -38,6 +38,36 @@ const runRecord = (dir: string, path: string, token: string, directory: string) 
   }))
   return runKey
 }
+
+// Brief 4b: `work start` serves a directory before a project exists. The page reads an empty
+// journal as no project, and the owner's opening is the first submission the route accepts.
+test('the page serves an empty journal and accepts the opening', () => withJournal(async (path) => {
+  const dir = dirname(path)
+  expect(existsSync(path)).toBe(false)
+  expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
+  expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
+  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  try {
+    expect(existsSync(path)).toBe(true)
+    const empty = await fetch(new URL('api/project/snapshot', server.url))
+    expect(empty.status).toBe(200)
+    expect(await empty.json()).toEqual({ project: null, events: [] })
+    const opened = await fetch(new URL('api/project/submissions', server.url), {
+      method: 'POST',
+      headers: { origin: server.url.origin, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        read: 0, line: 'Project', move: 'open', input: {
+          owner, roles: [host, pipeline], staff: Schema.encodeSync(Staff)(staff), subscription,
+        },
+      }),
+    })
+    expect(opened.status).toBe(200)
+    expect(await opened.json()).toMatchObject([{ line: 'Project', from: null, move: 'open' }])
+    const snapshot: { project: { phase: { _tag: string }, owner: { name: string } } | null } =
+      await (await fetch(new URL('api/project/snapshot', server.url))).json()
+    expect(snapshot.project).toMatchObject({ phase: { _tag: 'Onboarding' }, owner: { name: 'Owner' } })
+  } finally { server.stop() }
+}))
 
 // Finding 1/B12: the shipped HTTP route carries the staff's own project credential, so the
 // fileless result it reports is accepted for its attempt instead of becoming 403 WrongActor.
