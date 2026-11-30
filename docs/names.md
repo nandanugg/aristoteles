@@ -32,7 +32,7 @@ accepted versions carry the same checked staffing map shapes by value.
 | Tag | `Fix`, `Finished`, `Guidance`, `Holds`, `Host`, `Human`, `Independent`, `InvalidEvidence`, `InvalidInput`, `Language`, `Limited`, `Live` |
 | Tag | `Leaf`, `Local`, `MadeUp`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Misses`, `MovingTarget`, `NoCapacity` |
 | Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotStarted`, `Onboarding`, `OneChoice`, `Open`, `Output`, `Owner` |
-| Tag | `Parallel`, `Parent`, `Part`, `Partition`, `Passage`, `Paused`, `Pipeline`, `Present`, `Project`, `ProjectEnded`, `Prompt` |
+| Tag | `Parallel`, `Parent`, `Part`, `Partition`, `Partly`, `Passage`, `Paused`, `Pipeline`, `Present`, `Project`, `ProjectEnded`, `Prompt` |
 | Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `RejectedByHuman`, `Removed`, `Result` |
 | Tag | `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `RollingBack` |
 | Tag | `Rule`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `ShortAnswer`, `Split`, `Staff`, `Staffing` |
@@ -44,7 +44,7 @@ accepted versions carry the same checked staffing map shapes by value.
 | Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `by`, `cells`, `changed` |
 | Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `contract`, `direction`, `duties` |
 | Field | `endedIn`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `facts`, `feedback`, `file`, `files` |
-| Field | `findings`, `first`, `fix`, `folder`, `from`, `goal`, `hash`, `holds`, `image`, `input` |
+| Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `goal`, `hash`, `holds`, `image`, `input` |
 | Field | `introduction`, `key`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `limit`, `line`, `lines`, `max` |
 | Field | `members`, `missed`, `model`, `move`, `name`, `needs`, `number`, `observed`, `openedIn`, `options`, `order`, `origin` |
 | Field | `outcomes`, `owner`, `pane`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `promises` |

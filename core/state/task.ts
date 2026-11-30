@@ -7,7 +7,7 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, edge, liveSession, observationWaits, parentOf, refuse, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, attemptToDrop, attemptToObserve, edge, liveSession, observationWaits, parentOf, refuse, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
@@ -36,7 +36,7 @@ const pinnedAttempt = (project: Project, task: Task, attempt: Of<typeof Attempt>
 // A later parent part returns to its fresh Split and collects its own parts again.
 export const reopenedParent = (task: Of<typeof Task>): Of<typeof Task> | undefined =>
   task.work._tag === 'Parent'
-    ? { ...(task as ParentTask), phase: { _tag: 'Split', feedback: { _tag: 'None' } } }
+    ? { ...(task as ParentTask), lastAttempt: { _tag: 'None' }, phase: { _tag: 'Split', feedback: { _tag: 'None' } } }
     : undefined
 
 // A member of this review group is confirming a stop, so the group's assignment is over.
@@ -70,22 +70,26 @@ export const applyTaskMove = (
   }
   if (task.changedIn > read) return stale()
   if (before._tag !== event.from) return wrongMove()
-  const drop = (why: typeof Rationale.Type) => {
+  const drop = (why: typeof Rationale.Type, found: Of<typeof FoundField>) => {
     // The dropped result is its observation: reporting before the drop settles the attempt.
     const observed = before._tag === 'ReadyToReview' || before._tag === 'Reviewing'
       ? before.result._tag === 'Attempt' ? { _tag: 'Present' as const, result: before.result } : { _tag: 'None' as const }
       : before._tag === 'Raised' && before.retained._tag === 'Retained' && before.retained.result._tag === 'Attempt'
         ? { _tag: 'Present' as const, result: before.retained.result } : { _tag: 'None' as const }
-    const phase = { _tag: 'Dropped', why, observed } as const
+    const phase = { _tag: 'Dropped', why, observed, found } as const
     return task.work._tag === 'Parent' ? enterParent(phase) : enterLeaf(phase)
   }
+  const missingFound = (attempt: Of<typeof AttemptNumber>) => Result.fail(refuse('InvalidEvidence',
+    Rationale.make('Report what attempt ' + attempt + ' found: Finished, NotStarted or Partly.')))
   if (event.move === 'drop' && event.from !== 'Raised') {
     const sender = checkSender(project, task, actor, read)
     if (Result.isFailure(sender)) return Result.fail(sender.failure)
+    const toDrop = attemptToDrop(project, task)
+    if (toDrop !== undefined && event.input.found._tag === 'None') return missingFound(toDrop)
     const disposition = taskDropDisposition(project, task, read)
-    if (disposition === 'Immediate') return drop(event.input.why)
+    if (disposition === 'Immediate') return drop(event.input.why, event.input.found)
     if (disposition !== 'Request') return wrongMove()
-    const request = { _tag: 'Requested', why: event.input.why } as const
+    const request = { _tag: 'Requested', why: event.input.why, found: event.input.found } as const
     if (before._tag === 'Working') return enterLeaf({ ...before, drop: request })
     if (before._tag === 'Reviewing' && before.result._tag === 'CollectedResults' && before.assignment._tag === 'Assigned')
       return enterParent({ ...before, result: before.result, assignment: { ...before.assignment, drop: request } })
@@ -105,7 +109,7 @@ export const applyTaskMove = (
     if (actor._tag !== 'Human' || !pending || assigned !== event.input.session || read !== project.read) return wrongMove()
     const ended = project.sessions.get(event.input.session)
     return pending._tag === 'Stopped' || (ended?._tag === 'Ended' && ended.changedIn <= read)
-      ? drop(pending.why) : wrongMove()
+      ? drop(pending.why, pending.found) : wrongMove()
   }
   if (event.from === 'Split' && event.move === 'next') {
     if (actor._tag !== 'Human') return wrongActor()
@@ -131,8 +135,10 @@ export const applyTaskMove = (
         _tag: 'ReadyToReview' as const, result: { _tag: 'CollectedResults' as const, ...collection, reportedIn: number },
         basis: plan?.basis ?? { _tag: 'None' as const },
       }
-      return enterParent(phase, plan ? { direction: plan.direction, retryCount: RetryCount.make(0) }
-        : latest ? { direction: latest } : {})
+      // The collected result settles the attempt the split inherited; later parts start fresh.
+      return enterParent(phase, { lastAttempt: { _tag: 'None' },
+        ...(plan ? { direction: plan.direction, retryCount: RetryCount.make(0) }
+          : latest ? { direction: latest } : {}) })
     })
   }
   if (event.move === 'split' || event.from === 'Split') {
@@ -145,10 +151,18 @@ export const applyTaskMove = (
         ? [...task.work.previous, ...task.work.partition.parts.filter(({ task }) =>
           !checked.parts.some((part) => part.task === task)).map(({ task }) => task)]
         : []
+      // A settled earlier result needs no observation from the new parts; a started
+      // attempt without one stays on the task so its parts inherit the duty.
+      const settledSource = task.lastAttempt._tag === 'Attempted' && (
+        before._tag === 'Sent' && before.previous._tag === 'Present' &&
+          Number(before.previous.result.attempt.number) === Number(task.lastAttempt.number) ||
+        before._tag === 'Raised' && before.retained._tag === 'Retained' &&
+          before.retained.result._tag === 'Attempt' &&
+          Number(before.retained.result.attempt.number) === Number(task.lastAttempt.number))
       return entered({
         work: { _tag: 'Parent', partition: checked, previous, acceptedIn: number },
         phase: { _tag: 'Split', feedback: before._tag === 'Split' ? before.feedback : { _tag: 'None' } },
-      })
+      }, settledSource ? { lastAttempt: { _tag: 'None' } } : {})
     })
   }
   switch (event.from) {
@@ -222,6 +236,10 @@ export const applyTaskMove = (
       return leave(resumed)
     }
     case 'Raised': {
+      if (event.move === 'drop') {
+        const toDrop = attemptToDrop(project, task)
+        if (toDrop !== undefined && event.input.found._tag === 'None') return missingFound(toDrop)
+      }
       if (event.move === 'back') {
         const sender = checkSender(project, task, actor, read)
         if (Result.isFailure(sender)) return Result.fail(sender.failure)
@@ -280,6 +298,10 @@ export const applyTaskMove = (
       if (actor._tag !== 'Session') return wrongActor()
       if (session?.key !== attempt.actor.key) return retired()
       if (event.input.attempt !== attempt.number) return stale()
+      // A report after an unsettled attempt states what it found; the finding rides on
+      // the result (or raise) rather than on a separate observation move.
+      const toObserve = attemptToObserve(project, task)
+      if (toObserve !== undefined && event.input.found._tag === 'None') return missingFound(toObserve)
       if (event.move === 'raise') return enterLeaf({ _tag: 'Raised', reason: event.input.reason, evidence: event.input.evidence, origin: { _tag: 'Work' },
         retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
       })
@@ -290,7 +312,8 @@ export const applyTaskMove = (
           'Report a file with citable work, or raise the work problem instead.')))
       return enterLeaf({
         _tag: 'ReadyToReview', basis: { _tag: 'None' },
-        result: { _tag: 'Attempt', summary: event.input.summary, files: event.input.files, attempt, reportedIn: number },
+        result: { _tag: 'Attempt', summary: event.input.summary, files: event.input.files, attempt, reportedIn: number,
+          found: event.input.found },
       }, latest ? { direction: latest } : {})
     }
     case 'ReadyToReview': {

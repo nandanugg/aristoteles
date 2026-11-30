@@ -31,9 +31,22 @@ export const WholeFile = Schema.Struct({
 const WholeFiles = Schema.Array(WholeFile).check(
   Schema.makeFilter((files) => new Set(files.map(({ path }) => path)).size === files.length),
 )
+// What a later attempt found of an earlier unsettled attempt. The result or raise
+// that reports it carries the finding, so the next wait and the review can tell
+// completed work from fresh work. The finding is a fact with the act's own evidence.
+export const Found = Schema.Union([
+  Schema.TaggedStruct('Finished', {}),
+  Schema.TaggedStruct('NotStarted', {}),
+  Schema.TaggedStruct('Partly', {}),
+])
+export type Found = Of<typeof Found>
+// The finding is always present in the record; a result or drop without one reads None.
+const FoundObservation = Schema.Union([Schema.TaggedStruct('None', {}), Found])
+export const FoundField = FoundObservation.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const })))
 export const WorkResult = Schema.Struct({
   attempt: AttemptNumber, summary: ResultSummary,
   files: WholeFiles.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  found: FoundField,
 })
 export const CommandOutcome = outcomeOf({ rule: Rule, evidence: CommandOutput }).check(Schema.makeFilter((outcome) =>
   (outcome._tag === 'Holds') === (outcome.evidence.exit === 0) &&
@@ -66,7 +79,10 @@ export const Attempt = Schema.Struct({
 export const CollectedResults = Schema.TaggedStruct('CollectedResults', {
   reportedIn: EventNumber, results: Schema.NonEmptyArray(PartResult), feedback: ReviewFeedback,
 })
-const AttemptResult = Schema.TaggedStruct('Attempt', { summary: ResultSummary, files: WholeFiles, reportedIn: EventNumber, attempt: Attempt })
+const AttemptResult = Schema.TaggedStruct('Attempt', {
+  summary: ResultSummary, files: WholeFiles, reportedIn: EventNumber, attempt: Attempt,
+  found: FoundField,
+})
 export const PreviousResult = Schema.Union([
   Schema.TaggedStruct('None', {}),
   Schema.TaggedStruct('Present', { result: AttemptResult }),
@@ -108,8 +124,8 @@ export type ReviewBasis = Of<typeof ReviewBasis>
 export type RecheckBasis = Extract<ReviewBasis, { _tag: 'Recheck' }>
 
 export const DropRequest = Schema.Union([
-  Schema.TaggedStruct('Requested', { why: Rationale }),
-  Schema.TaggedStruct('Stopped', { why: Rationale }),
+  Schema.TaggedStruct('Requested', { why: Rationale, found: FoundField }),
+  Schema.TaggedStruct('Stopped', { why: Rationale, found: FoundField }),
 ])
 const DropStatus = Schema.Union([Schema.TaggedStruct('None', {}), DropRequest])
 const parentAssignment = Schema.Union([
@@ -130,7 +146,7 @@ const resultPhases = <const S extends Schema.Constraint, const R extends Schema.
     origin: Schema.Union([Schema.TaggedStruct('Work', {}), Schema.TaggedStruct('Brief', { why: Rationale })]),
   }).check(Schema.makeFilter(({ origin, reason, evidence }) =>
     origin._tag === 'Brief' ? reason === 'TooBig' && evidence.length === 0 : evidence.length > 0)),
-  Schema.TaggedStruct('Dropped', { why: Rationale, observed: PreviousResult }),
+  Schema.TaggedStruct('Dropped', { why: Rationale, observed: PreviousResult, found: FoundField }),
 ] as const
 
 const leaf = {
@@ -198,8 +214,50 @@ export const unsettledAttempt = (task: Task): Of<typeof AttemptNumber> | undefin
   if (task.phase._tag === 'Sent')
     return settled(task.phase.previous, task.lastAttempt.number) ? undefined : task.lastAttempt.number
   if (task.phase._tag === 'Dropped')
-    return settled(task.phase.observed, task.lastAttempt.number) ? undefined : task.lastAttempt.number
+    // A drop that reported what it found settles the started attempt on those facts.
+    return task.phase.found._tag !== 'None' || settled(task.phase.observed, task.lastAttempt.number)
+      ? undefined : task.lastAttempt.number
   return undefined
+}
+
+// A direct part of a splitting parent inherits the parent's started attempt. The part
+// must report what it found of that attempt for its slice before its work is fresh.
+const inheritedAttempt = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
+  const parent = parentOf(project, task.key)
+  if (parent?.work._tag !== 'Parent' || parent.phase._tag !== 'Split' ||
+      parent.lastAttempt._tag !== 'Attempted') return undefined
+  return parent.work.partition.parts.some(({ task: key }) => key === task.key)
+    ? parent.lastAttempt.number : undefined
+}
+
+// The earlier attempt a result or raise must account for. A working attempt reports on
+// the attempt it replaced; a settled earlier result needs no finding.
+export const attemptToObserve = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
+  if (task.lastAttempt._tag !== 'Attempted') return inheritedAttempt(project, task)
+  const attempt = task.lastAttempt.number
+  const phase = task.phase
+  if (phase._tag === 'Working') {
+    const prior = Number(attempt) - 1
+    return prior >= 1 && !settled(phase.previous, AttemptNumber.make(prior))
+      ? AttemptNumber.make(prior) : inheritedAttempt(project, task)
+  }
+  if (phase._tag === 'Sent')
+    return settled(phase.previous, attempt) ? inheritedAttempt(project, task) : attempt
+  if (phase._tag === 'Raised')
+    return phase.retained._tag === 'Retained' && phase.retained.result._tag === 'Attempt' &&
+      Number(phase.retained.result.attempt.number) === Number(attempt) ? undefined : attempt
+  if (phase._tag === 'Split') return attempt
+  return inheritedAttempt(project, task)
+}
+
+// The started attempt a drop must account for. A working attempt is started even when
+// no earlier attempt was left behind; its drop states what it found before it settles.
+export const attemptToDrop = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
+  if (task.phase._tag === 'ReadyToReview' || task.phase._tag === 'Reviewing' || task.phase._tag === 'Dropped')
+    return undefined
+  if (task.phase._tag === 'Working' && task.lastAttempt._tag === 'Attempted')
+    return task.lastAttempt.number
+  return attemptToObserve(project, task)
 }
 
 // A Serial Finished part waits while a predecessor it follows was started and dropped.

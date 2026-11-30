@@ -100,7 +100,7 @@ for (const kind of kinds) test('question follows its task witness — ' + kind, 
         }
         case 'dropTask': {
           current = (yield* staffInput(journal, { line: 'Task', key: firstKey, read: current.read, move: 'drop',
-            input: { why: 'The sender retires this part.' } })).state
+            input: { why: 'The sender retires this part.', found: { _tag: 'NotStarted' } } })).state
           break
         }
         case 'answer': {

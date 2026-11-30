@@ -285,7 +285,7 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
         const phase = project.tasks.get(taskKey)?.phase
         if (phase?._tag !== 'Working') throw new Error('The model reported after the attempt closed')
         const result = await Effect.runPromise(Effect.result(staffInput(journal,
-          resultInput(freshRead ? project.read : working.state.read, 11, phase.attempt.number), { ...session, key: source === 1 ? session.key : replacement })))
+          resultInput(freshRead ? project.read : working.state.read, 11, phase.attempt.number, 'Finished'), { ...session, key: source === 1 ? session.key : replacement })))
         if (Result.isSuccess(result)) return true
         expect(['RetiredSession', 'Stale']).toContain(result.failure.code)
         expect((await Effect.runPromise(readOpenProject(journal))).read).toBe(project.read)

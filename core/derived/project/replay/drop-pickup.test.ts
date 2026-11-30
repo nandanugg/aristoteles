@@ -15,7 +15,8 @@ import { fold } from '../../../state/project.ts'
 import { readTrace } from './driver.ts'
 
 const drop = (journal: Journal, state: Project) => ownerInput(journal, {
-  ...taskLine, read: state.read, move: 'drop', input: { why: 'The intended work has changed.' },
+  ...taskLine, read: state.read, move: 'drop',
+  input: { why: 'The intended work has changed.', found: { _tag: 'NotStarted' } },
 })
 const confirm = (journal: Journal, state: Project, attempt = 1) =>
   staffInput(journal, { ...taskLine, read: state.read, move: 'stopped', input: { _tag: 'Work', attempt } })

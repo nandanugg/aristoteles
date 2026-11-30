@@ -6,7 +6,7 @@ import { ProposalSubject, ProposalValue } from './proposal.ts'
 import { versionOf } from './version.ts'
 import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol } from './lines.ts'
-import { Attempt, CommandOutcomes, RaiseReason, TaskOutcome, WorkResult, type TaskPhase } from './task.ts'
+import { Attempt, CommandOutcomes, FoundField, RaiseReason, TaskOutcome, WorkResult, type TaskPhase } from './task.ts'
 import { Evidence, PartResult } from './evidence.ts'
 import { DirectionVersion, Fact } from './direction.ts'
 import { Answer, AnswerKind, QuestionRecipient } from './question.ts'
@@ -43,6 +43,8 @@ const staffing = Schema.Struct({ staffedIn: EventNumber })
 const session = Schema.Struct({ session: StaffSessionKey })
 const acceptedProposal = Schema.Struct({ proposal: ProposalKey })
 const why = Schema.Struct({ why: Rationale })
+// Dropping a started task reports what its attempt left; that finding settles it.
+const taskDrop = Schema.Struct({ why: Rationale, found: FoundField })
 const files = Schema.Struct({ files: ApprovedFiles })
 const previousVersion = Schema.Union([
   Schema.TaggedStruct('None', {}),
@@ -65,6 +67,7 @@ const reviewFacts = Schema.Struct({ facts: ReviewFacts })
 const proposalReviewReport = Schema.Struct({ ...reviewFacts.fields, queuedIn: EventNumber })
 const workProblem = Schema.Struct({
   attempt: AttemptNumber, reason: Schema.Literals(['TooBig', 'WrongTask', 'Interference']), evidence: Schema.NonEmptyArray(Evidence),
+  found: FoundField,
 })
 const stopped = Schema.Union([
   Schema.TaggedStruct('Work', { attempt: AttemptNumber }),
@@ -122,13 +125,13 @@ export const taskLine = line({
     next: { to: ['Working'], input: Schema.Struct({ ...staffing.fields, where: Attempt.fields.where }),
       submission: { move: 'next', input: empty } },
     split: { to: ['Split'], input: Partition, owes: 'Sender', submission: { move: 'split', input: Partition } },
-    drop: { to: ['Dropped'], input: why, owes: 'Sender' },
+    drop: { to: ['Dropped'], input: taskDrop, owes: 'Sender' },
     raise: { to: ['Raised'], input: beforeWorkProblem, submission: { move: 'tooBig', input: beforeWorkProblem } },
   } },
   Working: { from: Schema.Literal('Working'), owes: 'Assignee', moves: {
     next: { to: ['ReadyToReview'], input: WorkResult, submission: { move: 'next', input: WorkResult } },
     restart: { to: ['Sent'], input: session, owes: 'Engine' },
-    drop: { to: ['Working'], input: why, owes: 'Sender' },
+    drop: { to: ['Working'], input: taskDrop, owes: 'Sender' },
     stopped: { to: ['Working'], input: Schema.Struct({ attempt: AttemptNumber }),
       submission: { move: 'stopped', input: stopped } },
     close: { to: ['Dropped'], input: session, owes: 'Engine' },
@@ -137,12 +140,12 @@ export const taskLine = line({
   ReadyToReview: { from: Schema.Literal('ReadyToReview'), owes: 'Engine', moves: {
     next: { to: ['Reviewing'], input: Schema.Struct({ outcomes: CommandOutcomes }) },
     back: { to: ['Split', 'ReadyToReview'], input: recheck, owes: 'Engine' },
-    drop: { to: ['Dropped'], input: why, owes: 'Sender' },
+    drop: { to: ['Dropped'], input: taskDrop, owes: 'Sender' },
   } },
   Reviewing: { from: Schema.Literal('Reviewing'), owes: 'Reviewer', moves: {
     assign: { to: ['Reviewing'], input: staffing, owes: 'Engine' },
     release: { to: ['Reviewing'], input: session, owes: 'Engine' },
-    drop: { to: ['Reviewing', 'Dropped'], input: why, owes: 'Sender' },
+    drop: { to: ['Reviewing', 'Dropped'], input: taskDrop, owes: 'Sender' },
     stopped: { to: ['Reviewing'], input: Schema.Struct({ queuedIn: EventNumber }) },
     close: { to: ['Dropped'], input: session, owes: 'Engine' },
     next: { to: ['Done'], input: taskReviewReport,
@@ -154,7 +157,7 @@ export const taskLine = line({
     back: { to: ['Working', 'Sent', 'Split', 'ReadyToReview'], input: doneBack, owes: 'Engine' },
   } },
   Split: { from: Schema.Literal('Split'), owes: 'Sender', moves: {
-    drop: { to: ['Dropped'], input: why },
+    drop: { to: ['Dropped'], input: taskDrop },
     next: { to: ['ReadyToReview'], input: Schema.Struct({ results: Schema.NonEmptyArray(PartResult) }), owes: 'Engine' },
     split: { to: ['Split'], input: Partition },
     joinParts: { to: ['Split'], input: Partition, submission: { move: 'joinParts', input: Partition } },
@@ -167,7 +170,7 @@ export const taskLine = line({
     tryAgain: { to: ['Sent'], input: empty, owes: 'Pipeline', submission: { move: 'tryAgain', input: empty } },
     applyFix: { to: ['Sent', 'ReadyToReview', 'Split'], input: fixProposal, owes: 'Engine' },
     takeAsIs: { to: ['Done'], input: why, owes: 'Owner', submission: { move: 'takeAsIs', input: why } },
-    drop: { to: ['Dropped'], input: why, owes: 'Sender', submission: { move: 'drop', input: why } },
+    drop: { to: ['Dropped'], input: taskDrop, owes: 'Sender', submission: { move: 'drop', input: taskDrop } },
   } },
   Dropped: { from: Schema.Literal('Dropped'), owes: 'None', moves: {} },
 }) satisfies Readonly<Record<TaskPhase['_tag'], object>>

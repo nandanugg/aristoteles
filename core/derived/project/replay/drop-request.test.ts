@@ -66,7 +66,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop request w
         case 'request': {
           const actor = picked(step.picks.actor)
           const input = { line: 'Task', key: taskKey, read: current.read, move: 'drop',
-            input: { why: 'The sender withdraws this work.' } } as const
+            input: { why: 'The sender withdraws this work.', found: { _tag: 'NotStarted' } } } as const
           const outcome = yield* Effect.result(actor === 'Sender' ? ownerInput(journal, input) : staffInput(journal, input))
           if (Result.isSuccess(outcome)) current = outcome.success.state
           else if (actor === 'Other') saw.add('Unauthorized')
