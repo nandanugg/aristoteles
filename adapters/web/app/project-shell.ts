@@ -123,6 +123,7 @@ export const AppShell = ({ project, history, submit, markerFiles }: {
       onClose=${() => setTerminal(null)} />` : null}
     ${direction ? html`<${DirectionModal} project=${project} proposalKey=${direction.key}
       submit=${submit} onClose=${() => setDirection(null)} />` : null}
-    ${gear ? html`<${Gear} project=${project} onClose=${() => setGear(false)} />` : null}
+    ${gear ? html`<${Gear} project=${project} submit=${submit} markerFiles=${markerFiles}
+      theme=${theme} flipTheme=${flipTheme} sound=${sound} flipSound=${flipSound} onClose=${() => setGear(false)} />` : null}
   </div>`
 }

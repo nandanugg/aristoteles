@@ -3,44 +3,17 @@
 // owns the rollback and the resume; the page only shows those states.
 import { html } from 'htm/preact'
 import { useEffect, useState } from 'preact/hooks'
-import { Result, Schema } from 'effect'
+import { Result } from 'effect'
 import {
-  ApprovedFiles, Rationale, Refusal, Submission, approvedProposals, hostSession, projectLine, refuse, roleOf,
+  ApprovedFiles, Rationale, Refusal, Submission, approvedProposals, hostSession, projectLine, roleOf,
   type ApprovedFile, type Of, type Project, type ProjectPhase, type Proposal, type ProposalValue,
   type Version,
 } from '../../../core/schema/project.ts'
 import { ICONS, icon } from './icons.ts'
 import { Inline } from './markdown.ts'
 
-// The card's own transport is a fallback for the gear, which does not receive the page's
-// continuation. It posts the same checked Submission to the same endpoint; the shell's catch-up
-// folds the committed events and rerenders with the new project.
-export type ActivationReply = Result.Result<Project | null, Refusal>
-const encodeSubmission = Schema.encodeSync(Submission)
-const projectUrl = (path: string) => new URL('/api/project/' + path, location.origin)
-const unavailable = () => refuse('Unavailable', Rationale.make('Could not reach the project server.'))
-
-const postProject = async (submission: Submission): Promise<ActivationReply> => {
-  try {
-    const response = await fetch(projectUrl('submissions'), {
-      method: 'POST', body: JSON.stringify(encodeSubmission(submission)),
-      headers: { 'content-type': 'application/json' },
-    })
-    const body: unknown = await response.json()
-    if (response.ok) return Result.succeed(null)
-    const refusal = Schema.decodeUnknownResult(Refusal, { onExcessProperty: 'error' })(body)
-    return Result.isSuccess(refusal) ? Result.fail(refusal.success)
-      : Result.fail(refuse('Unavailable', Rationale.make('Could not read the project’s committed response.')))
-  } catch {
-    return Result.fail(unavailable())
-  }
-}
-
-const readActivationFiles = async (): Promise<Of<typeof ApprovedFiles>> => {
-  const response = await fetch(projectUrl('activation-files'))
-  return Schema.decodeUnknownSync(ApprovedFiles, { onExcessProperty: 'error' })(await response.json())
-}
-
+// One transport: the shell's submit continuation. The gear passes it too, so an activation
+// from Settings folds the committed events into the same page.
 // The line's own moves, so a card cannot offer a Project submission the table does not carry.
 const NEXT = projectLine.Onboarding.moves.next.submission
 const START = projectLine.Active.moves.start.submission
@@ -133,8 +106,8 @@ const allSessionsEnded = (project: Project): boolean =>
 
 export function ActivationPanel({ project, submit, markerFiles }: {
   readonly project: Project
-  readonly submit?: (submission: Submission) => Promise<ActivationReply>
-  readonly markerFiles?: () => Promise<Of<typeof ApprovedFiles>>
+  readonly submit: (submission: Submission) => Promise<Result.Result<Project, Refusal>>
+  readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
 }): ReturnType<typeof html> {
   const [reviewed, setReviewed] = useState<Of<typeof ApprovedFiles> | null>(null)
   const [failure, setFailure] = useState<Refusal['why'] | null>(null)
@@ -148,7 +121,7 @@ export function ActivationPanel({ project, submit, markerFiles }: {
     setBusy(true)
     setFailure(null)
     try {
-      const response = await (submit ?? postProject)(submission)
+      const response = await submit(submission)
       setFailure(Result.isFailure(response) ? response.failure.why : null)
     } finally { setBusy(false) }
   }
@@ -157,7 +130,7 @@ export function ActivationPanel({ project, submit, markerFiles }: {
     try {
       // The shared ApprovedFiles schema decodes the inventory; the owner sees exactly the paths,
       // hashes and prior marks that the Project next submission will carry.
-      setReviewed(await (markerFiles ?? readActivationFiles)())
+      setReviewed(await markerFiles())
       setFailure(null)
     } catch {
       setFailure(Rationale.make('Could not read valid activation files. Refresh and try again.'))

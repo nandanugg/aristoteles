@@ -15,7 +15,7 @@ import { Inline, Markdown } from './markdown.ts'
 import { ICONS, icon } from './icons.ts'
 import { Modal } from './modal.ts'
 import type { ScreenProps } from './project-shell.ts'
-import { useSound, useTheme } from './theme.ts'
+import type { Sound, Theme } from './theme.ts'
 
 type Tab = 'settings' | 'directions' | 'agents'
 
@@ -97,13 +97,19 @@ function Subscriptions({ project }: { readonly project: Project }) {
   </section>`
 }
 
-function SettingsTab({ project }: { readonly project: Project }) {
-  const [theme, flipTheme] = useTheme()
-  const [sound, flipSound] = useSound()
+function SettingsTab({ project, submit, markerFiles, theme, flipTheme, sound, flipSound }: {
+  readonly project: Project
+  readonly submit: ScreenProps['submit']
+  readonly markerFiles: ScreenProps['markerFiles']
+  readonly theme: Theme
+  readonly flipTheme: () => void
+  readonly sound: Sound
+  readonly flipSound: () => void
+}) {
   return html`<div>
     <${Preferences} theme=${theme} flipTheme=${flipTheme} sound=${sound} flipSound=${flipSound} />
     <section class="gear-section">
-      <${ActivationPanel} project=${project} />
+      <${ActivationPanel} project=${project} submit=${submit} markerFiles=${markerFiles} />
     </section>
     <${Roles} project=${project} />
     <${Subscriptions} project=${project} />
@@ -157,8 +163,14 @@ function AgentItem({ project, row }: { readonly project: Project; readonly row: 
   </li>`
 }
 
-export function Gear({ project, onClose }: {
+export function Gear({ project, submit, markerFiles, theme, flipTheme, sound, flipSound, onClose }: {
   readonly project: ScreenProps['project']
+  readonly submit: ScreenProps['submit']
+  readonly markerFiles: ScreenProps['markerFiles']
+  readonly theme: Theme
+  readonly flipTheme: () => void
+  readonly sound: Sound
+  readonly flipSound: () => void
   readonly onClose: () => void
 }) {
   const [tab, setTab] = useState<Tab>('settings')
@@ -178,7 +190,8 @@ export function Gear({ project, onClose }: {
         aria-selected=${tab === id} onClick=${() => setTab(id)}>${mark}${label}</button>`)}
     </div>
     <div class="gear-body">
-      ${tab === 'settings' ? html`<${SettingsTab} project=${project} />`
+      ${tab === 'settings' ? html`<${SettingsTab} project=${project} submit=${submit}
+        markerFiles=${markerFiles} theme=${theme} flipTheme=${flipTheme} sound=${sound} flipSound=${flipSound} />`
         : tab === 'directions' ? html`<${Directions} project=${project} />`
           : html`<${Agents} project=${project} />`}
     </div>
