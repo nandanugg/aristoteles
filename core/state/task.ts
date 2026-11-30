@@ -252,7 +252,7 @@ export const applyTaskMove = (
     case 'Raised': {
       if (event.move === 'drop') {
         // Who may drop comes before what the drop must state: a wrong actor learns nothing.
-        const sender = checkSender(project, task, actor, read)
+        const sender = checkSender(project, task, actor, read, relayedTarget(project, event.number, 'Drop') !== undefined)
         if (Result.isFailure(sender)) return Result.fail(sender.failure)
         const toDrop = attemptToDrop(project, task)
         if (toDrop !== undefined && event.input.found._tag === 'None') return missingFound(toDrop)
