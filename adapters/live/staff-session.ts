@@ -105,7 +105,7 @@ export const staffSessionOperations = (
       const open = (child: Parameters<Sessions['child']>[2]) =>
         changed(Effect.andThen(provider.child(session, taskKey, child), startChild(journal, project, taskKey, session, work)))
       if (work === 'Review') {
-        const queuedIn = yield* checkTaskReview(journal, project, taskKey, session)
+        const queuedIn = yield* checkTaskReview(project, taskKey, session)
         return yield* open({ _tag: 'Review', queuedIn })
       }
       if (task?.phase._tag !== 'Sent') return yield* wrongMove()

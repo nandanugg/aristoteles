@@ -1,17 +1,17 @@
 import { Result } from 'effect'
-import { hostRole, activeWork, liveSession, taskReviewStaff, EventNumber, Rationale, refuse, type Task, latestSession, staffOf, subagentCapacity, type LiveSession, type Of, type Project, type Proposal, type Refusal, type StoredEvent } from '../../schema/project.ts'
-import { hostQueuePositions, nextHostEntry } from '../../state/host-review.ts'
+import { hostRole, activeWork, liveSession, taskReviewStaff, EventNumber, Rationale, refuse, type Task, latestSession, staffOf, subagentCapacity, type LiveSession, type Of, type Project, type Proposal, type Refusal } from '../../schema/project.ts'
+import { nextHostEntry } from '../../state/host-review.ts'
 
 export { hostTaskQueue, nextHostReview } from '../../state/host-review.ts'
 
 export const nextProposalReview = (
-  project: Project, events: readonly StoredEvent[],
+  project: Project,
 ): Readonly<{ proposal: Proposal; session: LiveSession }> | null => {
   const host = staffOf(project, hostRole(project).key)
   if (!host || !subagentCapacity(project, host).freeSubagents) return null
   const session = latestSession(project, host)
   if (session?._tag !== 'Live') return null
-  const entry = nextHostEntry(project, hostQueuePositions(events))
+  const entry = nextHostEntry(project)
   return entry?._tag === 'Proposal' ? { proposal: entry.proposal, session } : null
 }
 
@@ -27,7 +27,7 @@ export const ownerProposals = (project: Project): readonly Proposal[] =>
 const waiting = (task: Task) => task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Waiting'
 
 export const mayAssignTaskReview = (
-  project: Project, events: readonly StoredEvent[], task: Task, session: LiveSession,
+  project: Project, task: Task, session: LiveSession,
 ): Result.Result<true, Refusal> => {
   if (!activeWork(project) || !waiting(task))
     return Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the current task phase.')))
@@ -40,7 +40,7 @@ export const mayAssignTaskReview = (
   if (!subagentCapacity(project, staff).freeSubagents)
     return Result.fail(refuse('NoCapacity', Rationale.make('The staff has no free subagent slot.')))
   if (staffOf(project, task.reviewer)?.subagents === 0) {
-    const head = nextHostEntry(project, hostQueuePositions(events))
+    const head = nextHostEntry(project)
     if (head?._tag !== 'Task' || head.task.key !== task.key)
       return Result.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
   }

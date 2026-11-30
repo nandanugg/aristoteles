@@ -96,7 +96,7 @@ export const nextStep = (
         (sender?._tag === 'Human' || takeAsIsEligibility(task.phase) === 'Allowed'))
       due.push({ _tag: 'Available', subject, for: 'Choose', read: project.read })
     else if (owes(task)) due.push({ _tag: 'Available', subject, for: 'Report', read: project.read })
-    else if (current && Result.isSuccess(mayAssignTaskReview(project, events, task, current)))
+    else if (current && Result.isSuccess(mayAssignTaskReview(project, task, current)))
       due.push({ _tag: 'Available', subject, for: 'Assign', read: project.read })
   }
   for (const proposal of project.proposals.values()) {

@@ -13,18 +13,19 @@ import { assignTaskReview } from '../../../actions/task-review.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
   ContractText, Direction, EventNumber, ProposalKey, ReadPosition, Staff, StaffSessionKey, TaskKey, staffedIn, taskReviewCriteria,
-  type LiveSession, type Project, type StoredEvent, type Task, type Of,
+  type LiveSession, type Project, type Task, type Of,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { mayAssignTaskReview } from '../../../derived/project/review.ts'
-import { hostQueuePositions, hostQueuePositionsOf, hostTaskQueue, nextHostReview } from '../../../state/host-review.ts'
+import { hostTaskGroups, hostTaskQueue, nextHostReview } from '../../../state/host-review.ts'
 import { fold } from '../../../state/project.ts'
 import { integer, readTrace, record, registeredChecks } from './driver.ts'
-import { picked, type Plain } from './itf.probe.ts'
+import { picked } from './itf.probe.ts'
 
-const check = 'hostFifo'
+const checks = ['hostFifoOrder', 'hostFifoGrouping', 'hostFifoSlotRelease'] as const
 const kinds = ['success', 'fault', 'mutant'] as const
-const fixture = (kind: typeof kinds[number]) => join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz')
+const fixture = (check: typeof checks[number], kind: typeof kinds[number]) =>
+  join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz')
 
 const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
 const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
@@ -84,15 +85,30 @@ const reviewed = (journal: Journal, project: Project, key: Of<typeof TaskKey>, l
       .pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))).state
   })
 
+const partition = (parts: readonly Of<typeof TaskKey>[], project: Project, parent: Of<typeof TaskKey>) => {
+  const { key: ignored, ...draft } = draftFor(project, parent, host, maker)
+  const part = (task: Of<typeof TaskKey>) => ({
+    task, name: task, goal: 'Complete the part.',
+    role: host.key, dependency: { _tag: 'Parallel', dependsOn: [] } as const, why: 'This part fits one attempt.',
+  })
+  return {
+    ...draft, _tag: 'Partition' as const,
+    partition: { why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.',
+      parts: parts.map(part) },
+  }
+}
+
 const queueOf = (journal: Journal, project: Project) =>
-  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) =>
-    hostTaskQueue(project, hostQueuePositions(events)).map(({ key }) => key))
+  Effect.map(journal.eventsAfter(ReadPosition.make(0)), () => hostTaskQueue(project).map(({ key }) => key))
 
 test('the host FIFO witnesses are registered and share a model revision', () => {
-  expect(registeredChecks(resolve(import.meta.dir, '../../../..'))).toContain(check)
-  const traces = kinds.map((kind) => readTrace(fixture(kind), check, kind))
-  expect(new Set(traces.map(({ modelRevision }) => modelRevision)).size).toBe(1)
-  expect(traces.every(({ states }) => states.length > 1)).toBe(true)
+  const registered = registeredChecks(resolve(import.meta.dir, '../../../..'))
+  for (const check of checks) {
+    expect(registered).toContain(check)
+    const traces = kinds.map((kind) => readTrace(fixture(check, kind), check, kind))
+    expect(new Set(traces.map(({ modelRevision }) => modelRevision)).size).toBe(1)
+    expect(traces.every(({ states }) => states.length > 1)).toBe(true)
+  }
 })
 
 test('a ready review cannot jump an earlier ready review', () =>
@@ -104,9 +120,8 @@ test('a ready review cannot jump an earlier ready review', () =>
     state = (yield* openRoot(journal, state, second)).state
     state = yield* queued(journal, state, first, live)
     state = yield* queued(journal, state, second, live)
-    const events = yield* journal.eventsAfter(ReadPosition.make(0))
-    expect(hostTaskQueue(state, hostQueuePositions(events)).map(({ key }) => key)).toEqual([first, second])
-    expect(nextHostReview(state, hostQueuePositions(events))?.key).toBe(first)
+    expect(yield* queueOf(journal, state)).toEqual([first, second])
+    expect(nextHostReview(state)?.key).toBe(first)
     const refused = yield* Effect.result(assignTaskReview(journal, state, second, live))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
     if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('host queue')
@@ -120,233 +135,46 @@ test('a ready review cannot jump an earlier ready review', () =>
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
     state = (yield* assignTaskReview(journal, state, first, live)).state
     expect(state.tasks.get(first)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
-    const after = yield* journal.eventsAfter(ReadPosition.make(0))
-    expect(nextHostReview(state, hostQueuePositions(after))?.key).toBe(second)
+    expect(nextHostReview(state)?.key).toBe(second)
     state = (yield* assignTaskReview(journal, state, second, live)).state
     expect(state.tasks.get(second)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )
 
-test('an unready parent does not hold a slot and takes priority once ready', () =>
+test('waiting reviews under the same guidance parent queue together', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project: base, live } = yield* ready(path)
-    const sa = TaskKey.make('task:sa')
-    const ra1 = TaskKey.make('task:ra1')
-    const ra2 = TaskKey.make('task:ra2')
-    const ra3 = TaskKey.make('task:ra3')
-    const rb = TaskKey.make('task:rb')
-    const rc = TaskKey.make('task:rc')
-    const part = (task: Of<typeof TaskKey>) => ({
-      task, name: task, goal: 'Complete the part.',
-      role: host.key, dependency: { _tag: 'Serial', dependsOn: [] }, why: 'This part fits one attempt.',
-    })
-    const { key: ignored, ...draft } = draftFor(base, sa, host, maker)
-    let state = (yield* ownerInput(journal, { read: base.read, ...line(sa), move: 'open', input: {
-      ...draft, _tag: 'Partition',
-      partition: { why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.',
-        parts: [part(ra1), part(ra2), part(ra3)] },
-    } })).state
-    expect(state.tasks.get(sa)?.phase._tag).toBe('Split')
-    expect([ra1, ra2, ra3].map((key) => state.tasks.get(key)?.phase._tag)).toEqual(['Sent', 'Sent', 'Sent'])
+    const sa = TaskKey.make('task:group-parent')
+    const ra1 = TaskKey.make('task:group-ra1')
+    const ra2 = TaskKey.make('task:group-ra2')
+    const rb = TaskKey.make('task:group-rb')
+    let state = (yield* ownerInput(journal, { read: base.read, ...line(sa), move: 'open',
+      input: partition([ra1, ra2], base, sa) })).state
     state = yield* queued(journal, state, ra1, live)
     state = (yield* openRoot(journal, state, rb)).state
     state = yield* queued(journal, state, rb, live)
-    state = (yield* openRoot(journal, state, rc)).state
-    state = yield* queued(journal, state, rc, live)
-    expect(yield* queueOf(journal, state)).toEqual([sa, ra1, rb, rc])
+    state = yield* queued(journal, state, ra2, live)
+    // The parts share their standard, so the second one takes the group's oldest entry
+    // and queues ahead of the unrelated review that arrived between them.
+    expect(hostTaskGroups(state).map(({ members }) => members.map(({ key }) => key)))
+      .toEqual([[ra1, ra2], [rb]])
+    expect(yield* queueOf(journal, state)).toEqual([ra1, ra2, rb])
+    expect(nextHostReview(state)?.key).toBe(ra1)
     state = (yield* assignTaskReview(journal, state, ra1, live)).state
-    expect(yield* queueOf(journal, state)).toEqual([sa, rb, rc])
-    // Sa is not ready, so Rb uses the second host slot.
-    state = (yield* assignTaskReview(journal, state, rb, live)).state
-    expect(yield* queueOf(journal, state)).toEqual([sa, rc])
+    // The group keeps its place while it is being reviewed, so its second member is next.
+    expect(yield* queueOf(journal, state)).toEqual([ra2, rb])
+    const refused = yield* Effect.result(assignTaskReview(journal, state, rb, live))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    state = (yield* assignTaskReview(journal, state, ra2, live)).state
+    // Both parts review at once, so the host has no slot left for the unrelated review.
+    const busy = yield* Effect.result(assignTaskReview(journal, state, rb, live))
+    expect(busy).toMatchObject({ _tag: 'Failure', failure: { code: 'NoCapacity' } })
     state = yield* reviewed(journal, state, ra1, live)
-    expect(state.tasks.get(sa)?.phase._tag).toBe('Split')
-    for (const key of [ra2, ra3] as const) {
-      state = yield* queued(journal, state, key, live)
-      if (key === ra2) {
-        const events = yield* journal.eventsAfter(ReadPosition.make(0))
-        expect(nextHostReview(state, hostQueuePositionsOf(state))?.key).toBe(
-          nextHostReview(state, hostQueuePositions(events))?.key)
-        expect(nextHostReview(state, hostQueuePositionsOf(state))?.key).toBe(ra2)
-      }
-      state = (yield* assignTaskReview(journal, state, key, live)).state
-      state = yield* reviewed(journal, state, key, live)
-    }
-    expect(state.tasks.get(sa)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Waiting' } })
-    const events = yield* journal.eventsAfter(ReadPosition.make(0))
-    expect(nextHostReview(state, hostQueuePositions(events))?.key).toBe(sa)
-    const raced = yield* Effect.result(assignTaskReview(journal, state, rc, live))
-    expect(raced).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
-    state = (yield* assignTaskReview(journal, state, sa, live)).state
-    expect(state.tasks.get(sa)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
+    state = (yield* assignTaskReview(journal, state, rb, live)).state
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )
-
-const ids = { 1: TaskKey.make('task:ra1'), 2: TaskKey.make('task:ra2'), 3: TaskKey.make('task:ra3'), 4: TaskKey.make('task:rb'), 5: TaskKey.make('task:sa') } as const
-type Id = keyof typeof ids
-const entries = new Map<number, Of<typeof EventNumber>>([[1, EventNumber.make(1)], [4, EventNumber.make(2)], [2, EventNumber.make(3)], [3, EventNumber.make(4)]])
-
-const parentFixture = (journal: Journal, base: Project) =>
-  Effect.gen(function* () {
-    const part = (task: Of<typeof TaskKey>) => ({
-      task, name: task, goal: 'Complete the part.',
-      role: host.key, dependency: { _tag: 'Serial', dependsOn: [] } as const, why: 'This part fits one attempt.',
-    })
-    const { key: ignored, ...draft } = draftFor(base, ids[5], host, maker)
-    return (yield* ownerInput(journal, { read: base.read, ...line(ids[5]), move: 'open', input: {
-      ...draft, _tag: 'Partition',
-      partition: { why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.',
-        parts: [part(ids[1]), part(ids[2]), part(ids[3])] },
-    } })).state
-  })
-
-const eventsAt = (arrived: readonly number[]): readonly StoredEvent[] =>
-  [...entries.entries()].flatMap(([id, number]) => arrived.includes(id)
-    ? [{ line: 'Task' as const, key: ids[id as Id], from: 'ReadyToReview' as const, move: 'next' as const, number }]
-    : []) as unknown as readonly StoredEvent[]
-
-test('the host FIFO traces replay the derived queue and its dispatch guard', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const { journal, project: base, live } = yield* ready(path)
-    let state = yield* parentFixture(journal, base)
-    const sentLeaf = state.tasks.get(ids[2])!
-    const splitParent = state.tasks.get(ids[5])!
-    state = yield* queued(journal, state, ids[1], live)
-    const waitingLeaf = state.tasks.get(ids[1])!
-    state = (yield* assignTaskReview(journal, state, ids[1], live)).state
-    const assignedLeaf = state.tasks.get(ids[1])!
-    state = yield* reviewed(journal, state, ids[1], live)
-    const doneLeaf = state.tasks.get(ids[1])!
-    for (const key of [ids[2], ids[3]] as const) {
-      state = yield* queued(journal, state, key, live)
-      state = (yield* assignTaskReview(journal, state, key, live)).state
-      state = yield* reviewed(journal, state, key, live)
-    }
-    const waitingParent = state.tasks.get(ids[5])!
-    state = (yield* assignTaskReview(journal, state, ids[5], live)).state
-    const assignedParent = state.tasks.get(ids[5])!
-    state = yield* reviewed(journal, state, ids[5], live, 'task:ra1.txt')
-    const doneParent = state.tasks.get(ids[5])!
-    state = (yield* openRoot(journal, state, ids[4])).state
-    state = yield* queued(journal, state, ids[4], live)
-    const baseProject = state
-    const withPhase = (id: Id, phase: Task['phase']): Task => ({
-      ...baseProject.tasks.get(ids[id])!, changedIn: entries.get(id) ?? EventNumber.make(90), phase,
-    } as Task)
-    const phaseFor = (id: Id, review: string, arrived: readonly number[], partsDone: boolean): Task => {
-      if (id === 5) {
-        if (review === 'Done') return withPhase(id, doneParent.phase)
-        if (review === 'Running') return withPhase(id, assignedParent.phase)
-        return withPhase(id, partsDone ? waitingParent.phase : splitParent.phase)
-      }
-      if (review === 'Done') return withPhase(id, doneLeaf.phase)
-      if (review === 'Running') return withPhase(id, assignedLeaf.phase)
-      return withPhase(id, arrived.includes(id) ? waitingLeaf.phase : sentLeaf.phase)
-    }
-    const fixtureFor = (modeled: Readonly<Record<string, Plain>>) => {
-      const arrived = modeled.arrived as readonly number[]
-      const review = modeled.review as ReadonlyMap<number, string>
-      const partsDone = [1, 2, 3].every((id) => review.get(id) === 'Done')
-      const tasks = new Map(baseProject.tasks)
-      for (const id of [1, 2, 3, 4, 5] as const)
-        tasks.set(ids[id], phaseFor(id, String(review.get(id) ?? 'Waiting'), arrived, partsDone))
-      const events = eventsAt(arrived)
-      return {
-        project: { ...baseProject, tasks } as Project, events,
-        positions: hostQueuePositions(events), arrived, review,
-      }
-    }
-    for (const kind of kinds) {
-      const trace = readTrace(fixture(kind), check, kind)
-      let previousModeled = record(trace.states[0]!.state)
-      let previousStarted: readonly number[] = previousModeled.started as readonly number[]
-      let guardedFault = false
-      for (const step of trace.states.slice(1)) {
-        const modeled = record(step.state)
-        const current = fixtureFor(modeled)
-        const queue = (modeled.queue as readonly number[]).map((id) => ids[id as Id])
-        const derived = hostTaskQueue(current.project, current.positions).map(({ key }) => key)
-          .filter((key) => key !== ids[5] || current.arrived.includes(5))
-        if (current.arrived.includes(5)) {
-          if (kind === 'mutant' && JSON.stringify(derived) !== JSON.stringify(queue)) {
-            guardedFault = true
-            break
-          }
-          expect(derived).toEqual(queue)
-        }
-        const started = modeled.started as readonly number[]
-        if (step.action === 'dispatch') {
-          const id = integer(picked(step.picks.id)) as Id
-          const before = fixtureFor(previousModeled)
-          const target = before.project.tasks.get(ids[id])
-          if (!target) throw new Error('Missing dispatch target')
-          const allowed = mayAssignTaskReview(before.project, before.events, target, live)
-          const grew = started.length > previousStarted.length
-          if (Result.isSuccess(allowed) !== grew) {
-            expect(kind).toBe('mutant')
-            guardedFault = true
-            break
-          }
-        }
-        previousStarted = started
-        previousModeled = modeled
-      }
-      if (kind === 'mutant') expect(guardedFault).toBe(true)
-    }
-  })))),
-)
-
-test('a nested host group keeps its place after its intermediate parent becomes ready', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const { journal, project } = yield* ready(path)
-    const rootKey = TaskKey.make('task:priority-root')
-    const branch = TaskKey.make('task:priority-branch')
-    const absent = TaskKey.make('task:priority-absent')
-    const piece = TaskKey.make('task:priority-piece')
-    const other = TaskKey.make('task:priority-other')
-    const part = (task: Of<typeof TaskKey>) => ({
-      task, name: task, goal: 'Complete the part.',
-      role: host.key, dependency: { _tag: 'Serial' as const, dependsOn: [] }, why: 'This part fits one attempt.',
-    })
-    const { key: ignored, ...draft } = draftFor(project, rootKey, host, maker)
-    const opened = (yield* ownerInput(journal, { read: project.read, ...line(rootKey), move: 'open', input: {
-      ...draft, _tag: 'Partition',
-      partition: { why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.',
-        parts: [part(branch), part(absent)] },
-    } })).state
-    const root = opened.tasks.get(rootKey)!
-    const branchTask = opened.tasks.get(branch)!
-    const leaf = { ...branchTask, key: piece }
-    const positions = new Map<Of<typeof TaskKey>, Of<typeof EventNumber>>([
-      [piece, EventNumber.make(10)], [other, EventNumber.make(20)],
-    ])
-    const waiting = (queuedIn: number) => ({ _tag: 'Reviewing' as const, assignment: { _tag: 'Waiting' as const, queuedIn: EventNumber.make(queuedIn) } })
-    const inner = {
-      ...branchTask, phase: { _tag: 'Split' as const, feedback: { _tag: 'None' as const } },
-      work: { _tag: 'Parent' as const, previous: [], acceptedIn: EventNumber.make(8),
-        partition: { why: 'Place the piece.', reviewFit: 'One review.', parts: [part(piece)] } },
-    }
-    const projectWith = (branchTaskValue: Task, pieceTask: Task): Project => ({
-      ...opened,
-      tasks: new Map<Of<typeof TaskKey>, Task>([
-        [rootKey, root], [branch, branchTaskValue], [piece, { ...pieceTask, key: piece } as unknown as Task],
-        [other, { ...leaf, key: other, phase: waiting(20) } as unknown as Task],
-      ]),
-    })
-    // The intermediate parent is still split: its group holds the earliest part's place.
-    expect(hostTaskQueue(projectWith(inner as unknown as Task,
-      { ...leaf, phase: waiting(10) } as unknown as Task), positions).map(({ key }) => key))
-      .toEqual([rootKey, branch, piece, other])
-    // Once the intermediate parent is ready, its group keeps the earliest part's place
-    // instead of moving to the intermediate parent's own entry. The outer group inherits
-    // that place, so the nested pair stays ahead of the later root.
-    positions.set(branch, EventNumber.make(50))
-    expect(hostTaskQueue(projectWith({ ...inner, phase: waiting(50) } as unknown as Task,
-      { ...leaf, phase: { _tag: 'Done' } } as unknown as Task), positions).map(({ key }) => key))
-      .toEqual([rootKey, branch, other])
-  })))))
 
 test('a released review returns at its original queue entry', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -371,8 +199,7 @@ test('a released review returns at its original queue entry', () =>
     })).state
     const current = state.sessions.get(replacement.key)
     if (current?._tag !== 'Live') throw new Error('Missing replacement host session')
-    const events = yield* journal.eventsAfter(ReadPosition.make(0))
-    expect(nextHostReview(state, hostQueuePositions(events))?.key).toBe(first)
+    expect(nextHostReview(state)?.key).toBe(first)
     const refused = yield* Effect.result(assignTaskReview(journal, state, second, current))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
     state = (yield* assignTaskReview(journal, state, first, current)).state
@@ -479,3 +306,139 @@ test('a contract submission rechecks the parent role’s current authority', () 
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongActor' } })
     expect(started.proposals.get(contract.key)?.phase._tag).toBe('Drafting')
   })))))
+
+// The traces describe the dispatcher; each cast maps the model's reviews to real tasks so
+// the derived queue and the scheduler's guard can be read back against the same trace.
+type Cast = Readonly<{
+  project: Project
+  keys: ReadonlyMap<number, Of<typeof TaskKey>>
+  base: ReadonlyMap<number, Task>
+}>
+
+const reviewPhase = (task: Task, review: string): Task['phase'] => {
+  const entry = task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Waiting'
+    ? task.phase.assignment.queuedIn : EventNumber.make(0)
+  if (review === 'Waiting') return { _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: entry } } as unknown as Task['phase']
+  if (review === 'Running')
+    return { _tag: 'Reviewing', assignment: { _tag: 'Assigned', actor: { _tag: 'Review', session, key: task.key }, queuedIn: entry } } as unknown as Task['phase']
+  return { _tag: 'Done' } as unknown as Task['phase']
+}
+
+const view = (cast: Cast, review: ReadonlyMap<number, string>): Project => {
+  const tasks = new Map(cast.project.tasks)
+  for (const [id, key] of cast.keys)
+    tasks.set(key, { ...cast.base.get(id)!, phase: reviewPhase(cast.base.get(id)!, String(review.get(id) ?? 'Waiting')) } as Task)
+  return { ...cast.project, tasks } as Project
+}
+
+const castOf = (project: Project, keys: ReadonlyMap<number, Of<typeof TaskKey>>): Cast => ({
+  project, keys,
+  base: new Map([...keys].map(([id, key]) => [id, project.tasks.get(key)!] as const)),
+})
+
+test('the host FIFO traces replay the derived queue and its dispatch guard', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    // Order and slot release: three and two unrelated root reviews.
+    const roots = [1, 2, 3].map((index) => TaskKey.make('task:trace-' + index))
+    let state = base
+    for (const key of roots) state = (yield* openRoot(journal, state, key)).state
+    for (const key of roots) state = yield* queued(journal, state, key, live)
+    const orderCast = castOf(state, new Map([[1, roots[0]!], [2, roots[1]!], [3, roots[2]!]]))
+    const releaseCast = castOf(state, new Map([[1, roots[0]!], [2, roots[1]!]]))
+    // Grouping: two parts of one parent around an unrelated root review.
+    const parent = TaskKey.make('task:trace-parent')
+    const part1 = TaskKey.make('task:trace-ra1')
+    const part2 = TaskKey.make('task:trace-ra2')
+    const other = TaskKey.make('task:trace-rb')
+    let grouped = (yield* ownerInput(journal, { read: state.read, ...line(parent), move: 'open',
+      input: partition([part1, part2], state, parent) })).state
+    grouped = yield* queued(journal, grouped, part1, live)
+    grouped = (yield* openRoot(journal, grouped, other)).state
+    grouped = yield* queued(journal, grouped, other, live)
+    grouped = yield* queued(journal, grouped, part2, live)
+    const groupingTasks = new Map([...grouped.tasks].filter(([key]) => [parent, part1, part2, other].includes(key)))
+    const groupingCast = { ...castOf(grouped, new Map([[1, part1], [2, other], [3, part2]])), project: { ...grouped, tasks: groupingTasks } }
+    const casts = { hostFifoOrder: orderCast, hostFifoGrouping: groupingCast, hostFifoSlotRelease: releaseCast }
+    for (const check of checks) {
+      const cast = casts[check]
+      for (const kind of kinds) {
+        const trace = readTrace(fixture(check, kind), check, kind)
+        let previous = record(trace.states[0]!.state)
+        let previousStarted = previous.started as readonly number[]
+        let guardedFault = false
+        for (const step of trace.states.slice(1)) {
+          const modeled = record(step.state)
+          const review = modeled.review as ReadonlyMap<number, string>
+          // A model whose reviews are all present from init carries no arrival set.
+          const arrived = (modeled.arrived as readonly number[] | undefined) ?? [...cast.keys.keys()]
+          const current = view(cast, review)
+          const waiting = arrived.flatMap((id) => {
+            const key = cast.keys.get(id)
+            return key ? [key] : []
+          })
+          const derived = hostTaskQueue(current).map(({ key }) => key).filter((key) => waiting.includes(key))
+          const queue = (modeled.queue as readonly number[]).flatMap((id) => {
+            const key = cast.keys.get(id)
+            return key ? [key] : []
+          })
+          if (kind === 'mutant' && JSON.stringify(derived) !== JSON.stringify(queue)) {
+            guardedFault = true
+            break
+          }
+          expect(derived).toEqual(queue)
+          const started = modeled.started as readonly number[]
+          if (step.action === 'dispatch') {
+            const id = integer(picked(step.picks.id)) as number
+            const before = view(cast, previous.review as ReadonlyMap<number, string>)
+            const target = before.tasks.get(cast.keys.get(id)!)
+            if (!target) throw new Error('Missing dispatch target')
+            const allowed = mayAssignTaskReview(before, target, live)
+            const grew = started.length > previousStarted.length
+            if (Result.isSuccess(allowed) !== grew) {
+              expect(kind).toBe('mutant')
+              guardedFault = true
+              break
+            }
+          }
+          previousStarted = started
+          previous = modeled
+        }
+        if (kind === 'mutant') expect(guardedFault).toBe(true)
+      }
+    }
+  })))),
+)
+
+test('the scheduler and the replay derive the same host FIFO on the same journal', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    const parent = TaskKey.make('task:replay-parent')
+    const ra1 = TaskKey.make('task:replay-ra1')
+    const ra2 = TaskKey.make('task:replay-ra2')
+    const rb = TaskKey.make('task:replay-rb')
+    let state = (yield* ownerInput(journal, { read: base.read, ...line(parent), move: 'open',
+      input: partition([ra1, ra2], base, parent) })).state
+    state = yield* queued(journal, state, ra1, live)
+    state = (yield* openRoot(journal, state, rb)).state
+    state = yield* queued(journal, state, rb, live)
+    state = yield* queued(journal, state, ra2, live)
+    state = (yield* assignTaskReview(journal, state, ra1, live)).state
+    state = (yield* assignTaskReview(journal, state, ra2, live)).state
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    // The replay folds the journal from its start; the live state is what the scheduler
+    // dispatched. Both read the same waiting entries, so both name the same FIFO.
+    const replayed = Result.getOrThrow(fold(events))!
+    expect(hostTaskQueue(replayed).map(({ key }) => key)).toEqual(hostTaskQueue(state).map(({ key }) => key))
+    expect(nextHostReview(replayed)?.key).toBe(nextHostReview(state)?.key)
+    // Each assignment in the journal took the head of the queue derived at that prefix.
+    const assigned: Of<typeof TaskKey>[] = []
+    for (const [index, event] of events.entries()) {
+      if (event.line !== 'Task' || event.from !== 'Reviewing' || event.move !== 'assign') continue
+      expect(nextHostReview(Result.getOrThrow(fold(events.slice(0, index)))!)?.key).toBe(event.key)
+      assigned.push(event.key)
+    }
+    // The group's second member took its place ahead of the unrelated review.
+    expect(assigned).toEqual([ra1, ra2])
+  })))),
+)

@@ -1,5 +1,4 @@
 import { companionKind, requiredFollowing } from './required-following.ts'
-import { hostQueuePositions, hostQueuePositionsOf, type HostQueuePositions } from './host-review.ts'
 import { returnedParts, type PartReturn } from './parent-review.ts'
 import { acceptedDirection, childDraft, validatePartition } from './task-tree.ts'
 import { lineChange } from './line-change.ts'
@@ -41,7 +40,6 @@ const applyProjectMove = (project: Projection, event: ProjectEvent): Result.Resu
       openedIn: number,
       staffing: { _tag: 'Staffing', staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) },
       proposals: new Map(), sessions: new Map(), tasks: new Map(), questions: new Map(), completions: [],
-      reviewQueue: [],
       phase: { _tag: 'Onboarding' }, changedIn: number,
       read: ReadPosition.make(number),
     })
@@ -221,7 +219,6 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
 
 const applyStoredEvent = (
   state: Projection, event: StoredEvent, returned?: PartReturn,
-  positions: HostQueuePositions = hostQueuePositionsOf(state),
 ): Result.Result<Project, Refusal> => {
   if (!Schema.is(StoredEvent)(event) || event.number !== readPosition(state) + 1) {
     return Result.fail(refuse('InvalidInput', Rationale.make('Apply stored events once and in journal order.')))
@@ -238,12 +235,12 @@ const applyStoredEvent = (
   const updated = event.line === 'Project' ? applyProjectMove(state, event) : ((): Result.Result<Project, Refusal> => {
     if (!state) return wrongMove()
     if (event.line === 'Session') return applySessionMove(state, event)
-    if (event.line === 'Proposal') return applyProposalMove(state, event, positions)
+    if (event.line === 'Proposal') return applyProposalMove(state, event)
     if (event.line === 'Question') return applyQuestionMove(state, event)
     if (event.from === null) return openTask(state, event)
     const task = state.tasks.get(event.key)
     if (!task) return wrongMove()
-    return Result.map(applyTaskMove(state, task, event, returned, positions), (changed) => {
+    return Result.map(applyTaskMove(state, task, event, returned), (changed) => {
       const tasks = new Map(state.tasks)
       tasks.set(changed.key, changed)
       return { ...state, tasks }
@@ -253,29 +250,24 @@ const applyStoredEvent = (
     if (lineChange(state, project, event) !== 'Allowed')
       return Result.fail(refuse('WrongMove', Rationale.make('An event must change only its line along a declared edge.')))
     const read = ReadPosition.make(event.number)
-    const reviewQueue = event.line === 'Task' && event.from === 'ReadyToReview' && event.move === 'next'
-      ? [...project.reviewQueue.filter(({ task }) => task !== event.key), { task: event.key, queuedIn: event.number }]
-      : project.reviewQueue
     const task = event.line === 'Task' ? project.tasks.get(event.key) : undefined
-    if (task?.phase._tag !== 'Done') return Result.succeed({ ...project, read, reviewQueue })
+    if (task?.phase._tag !== 'Done') return Result.succeed({ ...project, read })
     const { result, outcomes, accepted } = task.phase
     const completions = [...project.completions, { task: task.key, doneIn: event.number, result, outcomes, accepted }]
-    return Result.succeed({ ...project, read, completions, reviewQueue })
+    return Result.succeed({ ...project, read, completions })
   })
 }
 
 export const applyEvent = (
   state: Projection, event: StoredEvent,
-  positions: HostQueuePositions = hostQueuePositionsOf(state),
-): Result.Result<Project, Refusal> => applyStoredEvent(state, event, undefined, positions)
+): Result.Result<Project, Refusal> => applyStoredEvent(state, event)
 
 const sameStoredEvent = Schema.toEquivalence(StoredEvent)
 
 export const fold = (
-  events: readonly StoredEvent[], before: Projection = null, positions?: HostQueuePositions,
+  events: readonly StoredEvent[], before: Projection = null,
 ): Result.Result<Projection, Refusal> => {
   let state = before
-  let queue = new Map(positions ?? hostQueuePositionsOf(before))
   let index = 0
   // Resolve the full return against the Done results before the first child moves.
   const returnsAfter = (event: StoredEvent): Result.Result<undefined, Refusal> => {
@@ -286,29 +278,26 @@ export const fold = (
       const following = events[++index]
       if (following?.line !== 'Task' || following.key !== partReturn.key ||
           following.from !== 'Done' || following.move !== 'back') return wrongMove()
-      const returned = applyStoredEvent(state, following, partReturn, queue)
+      const returned = applyStoredEvent(state, following, partReturn)
       if (Result.isFailure(returned)) return Result.fail(returned.failure)
       state = returned.success
-      queue = new Map(hostQueuePositions([following], queue))
     }
     return Result.succeed(undefined)
   }
   while (index < events.length) {
     const event = events[index]!
     if (companionKind(event) === 'Required') return wrongMove()
-    const moved = applyEvent(state, event, queue)
+    const moved = applyEvent(state, event)
     if (Result.isFailure(moved)) return moved
     state = moved.success
-    queue = new Map(hostQueuePositions([event], queue))
     for (const move of requiredFollowing(event, state) ?? []) {
       const following = events[++index]
       if (!following || !Schema.is(StoredEvent)(following) || !sameStoredEvent(following, {
         ...move, number: following.number, at: following.at, actor: { _tag: 'Human' }, read: state.read,
       })) return wrongMove()
-      const applied = applyEvent(state, following, queue)
+      const applied = applyEvent(state, following)
       if (Result.isFailure(applied)) return applied
       state = applied.success
-      queue = new Map(hostQueuePositions([following], queue))
       // A companion can itself return parts, as a contract application does.
       const companionReturns = returnsAfter(following)
       if (Result.isFailure(companionReturns)) return Result.fail(companionReturns.failure)
