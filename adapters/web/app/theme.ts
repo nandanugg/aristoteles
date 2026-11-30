@@ -20,12 +20,12 @@ export const soundOf = (saved: string | null): Sound => saved === 'off' ? 'off' 
 // The identity list is only an in-memory comparison baseline; owner waits remain derived.
 export const waitIdentity = (wait: OwnerWait): string => {
   const subject = wait.subject
-  const address = subject._tag === 'Project' ? 'Project'
-    : subject._tag === 'Task' ? `Task:${subject.task.key}`
-      : subject._tag === 'Proposal' ? `Proposal:${subject.proposal.key}`
-        : subject._tag === 'Act' ? `Act:${subject.act.key}`
-          : `Question:${subject.owner._tag}:${subject.owner._tag === 'Project' ? '' : subject.owner.key}:${subject.question.key}`
-  return `${wait.kind}:${address}:${wait.for}`
+  const address = subject._tag === 'Project' ? [subject._tag]
+    : subject._tag === 'Task' ? [subject._tag, subject.task.key]
+      : subject._tag === 'Proposal' ? [subject._tag, subject.proposal.key]
+        : subject._tag === 'Act' ? [subject._tag, subject.act.key]
+          : [subject._tag, subject.owner._tag, subject.owner._tag === 'Project' ? null : subject.owner.key, subject.question.key]
+  return JSON.stringify([wait.kind, address, wait.for])
 }
 
 // Ring when any wait identity is new. A same-size replacement is still news; the first read

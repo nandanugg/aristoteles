@@ -15,6 +15,7 @@ import { useTheme, useSound, useChime, themeMark, soundMark } from './theme.ts'
 import { ICONS, icon } from './icons.ts'
 
 export type Screen = 'onboarding' | 'board' | 'staff' | 'directions' | 'waits' | 'terminal'
+export type DirectionMode = 'read' | 'edit'
 
 export interface ScreenProps {
   readonly project: Project
@@ -22,7 +23,7 @@ export interface ScreenProps {
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
   readonly openTerminal: (key: Of<typeof StaffSessionKey>) => void
-  readonly openDirection: (key: Of<typeof ProposalKey>, edit: boolean) => void
+  readonly openDirection: (key: Of<typeof ProposalKey>, mode: DirectionMode) => void
   readonly go: (screen: Screen) => void
 }
 
@@ -51,13 +52,13 @@ export const AppShell = ({ project, history, submit, markerFiles }: {
 }) => {
   const [screen, setScreen] = useState<Screen>(screenOf())
   const [terminal, setTerminal] = useState<Of<typeof StaffSessionKey> | null>(null)
-  const [direction, setDirection] = useState<{ readonly key: Of<typeof ProposalKey>; readonly edit: boolean } | null>(null)
+  const [direction, setDirection] = useState<{ readonly key: Of<typeof ProposalKey>; readonly mode: DirectionMode } | null>(null)
   const [gear, setGear] = useState(false)
   const [sidebar, setSidebar] = useState(location.hash === '#staff')
   const [theme, flipTheme] = useTheme()
   const [sound, flipSound] = useSound()
   const waits = ownerWaits(project, project.owner)
-  useChime(waits.length, sound)
+  useChime(waits, sound)
   useEffect(() => {
     const onHash = () => setScreen(screenOf())
     addEventListener('hashchange', onHash)
@@ -70,7 +71,7 @@ export const AppShell = ({ project, history, submit, markerFiles }: {
   const props: ScreenProps = {
     project, history, submit, markerFiles,
     openTerminal: setTerminal,
-    openDirection: (key, edit) => setDirection({ key, edit }),
+    openDirection: (key, mode) => setDirection({ key, mode }),
     go,
   }
   const body = screen === 'board' ? html`<${BoardView} ...${props} />`
@@ -110,8 +111,8 @@ export const AppShell = ({ project, history, submit, markerFiles }: {
           title=${theme === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'}
           onClick=${flipTheme}>${themeMark(theme)}</button>
         <button class="icon-button preference sound" type="button"
-          aria-label="Sound when something new waits" aria-pressed=${sound}
-          title=${sound ? 'Turn the sound off' : 'Turn the sound on'}
+          aria-label="Sound when something new waits" aria-pressed=${sound === 'on'}
+          title=${sound === 'on' ? 'Turn the sound off' : 'Turn the sound on'}
           onClick=${flipSound}>${soundMark(sound)}</button>
       </div>
     </nav>
@@ -121,7 +122,7 @@ export const AppShell = ({ project, history, submit, markerFiles }: {
     </main>
     ${terminal ? html`<${TerminalDialog} project=${project} sessionKey=${terminal}
       onClose=${() => setTerminal(null)} />` : null}
-    ${direction ? html`<${DirectionModal} project=${project} proposalKey=${direction.key} edit=${direction.edit}
+    ${direction ? html`<${DirectionModal} project=${project} proposalKey=${direction.key} edit=${direction.mode === 'edit'}
       submit=${submit} onClose=${() => setDirection(null)} />` : null}
     ${gear ? html`<${Gear} project=${project} onClose=${() => setGear(false)} />` : null}
   </div>`

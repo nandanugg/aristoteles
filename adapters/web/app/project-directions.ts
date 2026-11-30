@@ -81,7 +81,7 @@ export function DirectionsView({ project, openDirection }: ScreenProps) {
         ? proposal.phase.version.value : proposal.value._tag === 'Direction' ? proposal.value : undefined
       if (!direction) return null
       return html`<button class="review-card" key=${proposal.key} data-state=${proposal.phase._tag}
-        onClick=${() => openDirection(proposal.key, false)}>
+        onClick=${() => openDirection(proposal.key, 'read')}>
         <span class="review-card-top"><span class="chip review-state">${proposal.phase._tag}</span></span>
         <strong>${direction.name}</strong>
         <span class="review-description">${direction.summary}</span>
