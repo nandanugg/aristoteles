@@ -65,10 +65,12 @@ identical acceptance or an edit at another tier leaves Done work alone.
 
 A reopened task keeps its immutable Done artifact and the outcomes whose criteria did not
 change. Every Command rule runs again: an observation is a receipt of its moment, so the engine
-never reuses an earlier command receipt. Read the brief for the recheck basis, the changed and
-removed criteria, and the kept outcomes; it lists every criterion the fresh review will demand,
-including a prompt whose former outcome was a command observation. Answer exactly the criteria
-the brief lists. A first break on that basis returns the work to its role without counting the
+never reuses an earlier command receipt. Read the brief for the recheck basis, the criteria to
+check, the removed criteria and the kept outcomes. The list of criteria to check is every
+criterion the fresh review will demand and nothing else: a changed or new criterion, and an
+unchanged prompt whose former outcome was a command observation that must be observed again.
+Answer exactly that list; the brief has already worked out the difference, so never recompute it
+yourself. A first break on that basis returns the work to its role without counting the
 pre-recheck retry history. An ended attempt uses the ordinary fresh-attempt path.
 
 If a newer accepted version arrives while the recheck is open, the old basis is invalid. A

@@ -17,30 +17,30 @@ const run = async (argv: readonly string[], dir: string): Promise<0 | 1 | 3> => 
   // These commands are dispatched here, before the project CLI, and still print their guide.
   const noguide = argv.includes('--noguide')
   const args = argv.filter((word) => word !== '--noguide')
-  const guide = () => {
+  const guide = (command: readonly string[]) => {
     if (noguide) return
-    process.stdout.write(guideLines(args).join('\n') + '\n')
+    process.stdout.write(guideLines(args, command).join('\n') + '\n')
   }
   if (args[0] === '--version' || args[0] === 'version') {
     process.stdout.write(versionCommand() + '\n')
-    guide()
+    guide(['version'])
     return 0
   }
   if (args[0] === 'doctor' && args.length === 1) {
     const code = doctorCommand(dir, env)
-    guide()
+    guide(['doctor'])
     return code === 0 ? 0 : 1
   }
   if (args[0] === 'stop' && args.length === 1) {
     const { stopProjectCommand } = await import('../adapters/web/project-start.ts')
     const code = await stopProjectCommand(dir, env)
-    guide()
+    guide(['stop'])
     return code
   }
   if (args[0] === 'start') {
     const { startProjectCommand } = await import('../adapters/web/project-start.ts')
     const code = await startProjectCommand(dir, args, env)
-    guide()
+    guide(['start'])
     return code
   }
   return runProjectCli(argv, {

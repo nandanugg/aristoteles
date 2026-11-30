@@ -6,6 +6,14 @@
 // child is still running. `exactBasis` is the guard that a report belongs to the exact
 // basis now dispatched. `exactList` is the guard that the dispatched recheck lists exactly
 // the changed or new criteria: never an unchanged one, never a missing change.
+//
+// Note (no edit here): the implementation replaces the open basis in the acceptance append
+// (`recheckFollowing` in core/state/required-following.ts, the same append that stops the
+// superseded child), so it never reaches the separate `replace` action this model takes
+// after `supersede` and `reportOld`. The model stays a safe superset — its Safety allows the
+// old basis only in the superseded state and its replay treats `replace` as already done —
+// and the two actions can be folded into one in a later guidance-model pass, at the
+// granularity `recheckSupersede` now uses.
 module guidanceChangesCase {
   const exactBasis: bool
   const exactList: bool

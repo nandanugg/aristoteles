@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import { h, render } from 'preact'
-import { ApprovedFiles, Rationale, type Of, type Projection, type Submission, type TaskKey } from '../../../core/schema/project.ts'
+import { ApprovedFiles, type Projection, type Submission } from '../../../core/schema/project.ts'
 import type { History } from '../../../core/state/history.ts'
 import { readPosition } from '../../../core/state/project.ts'
 import { postProjectSubmission } from './project-api.ts'
@@ -18,17 +18,11 @@ if (!response.ok) {
   const initial: unknown = await response.json()
   let page: PageProject
   const submit = (input: Submission) => postProjectSubmission(url('submissions'), snapshot, page, input)
-  const commandBlock = async (key: Of<typeof TaskKey>) => {
-    const endpoint = url('command-status')
-    endpoint.searchParams.set('task', key)
-    const reply = await fetch(endpoint)
-    return reply.ok ? Schema.decodeUnknownSync(Schema.NullOr(Rationale))(await reply.json()) : null
-  }
   const draw = (project: Projection, history: History) => {
     root.setAttribute('data-read', String(project?.read ?? 0))
     status.textContent = project ? '' : 'Open the project with work onboard open.'
     render(project ? h(OnboardingView, {
-      project, history, submit, commandBlock,
+      project, history, submit,
       markerFiles: async () => Schema.decodeUnknownSync(ApprovedFiles, { onExcessProperty: 'error' })(
         await (await fetch(url('activation-files'))).json(),
       ),

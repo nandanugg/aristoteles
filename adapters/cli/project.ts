@@ -5,7 +5,7 @@ import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '..
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, EventNumber, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskBriefText, TaskKey, TaskReviewFacts, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
+  Assessment, EventNumber, Found, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskBriefText, TaskKey, TaskReviewFacts, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { dbPath, openProjectJournal, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -69,7 +69,8 @@ const help = [
   'work split|join-parts|redistribute|send-back [<token>] <task> --on=<read> --file=plan.yaml',
   'work assess <token> <task> --on=<read> --file=assessment.yaml',
   'work try-again <token> <task> --on=<read>',
-  'work take-as-is|drop <task> --on=<read> --why=<reason>',
+  'work take-as-is <task> --on=<read> --why=<reason>',
+  'work drop <task> --on=<read> --why=<reason> [--found=Finished|NotStarted|Partly]',
   'work stopped <token> <task> --on=<read>',
   'work question [<token>] <recipient> --on=<read> --file=question.yaml',
   'work answer [<token>] <question-address> --on=<read> --file=answer.yaml',
@@ -478,7 +479,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       `work report "$ARISTOTELES_TOKEN" ${task.key} --on=${basis} --file=report.yaml`, follow]
   }
   if (command === 'brief' && act && !subject && known([]))
-    return [yield* projectBriefCommand(journal, act, projectCommands).pipe(asActor)]
+    return [yield* projectBriefCommand(journal, act).pipe(asActor)]
 
   if (!known(['on', 'file', 'why'])) return yield* Effect.fail(invalid())
   const basis = yield* read()
@@ -526,9 +527,17 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     }
     if (command === 'try-again' && known(['on']))
       return commitWords(yield* write({ ...target, move: 'tryAgain', input: {} }))
-    if ((command === 'take-as-is' || command === 'drop') && known(['on', 'why'])) {
+    if (command === 'take-as-is' && known(['on', 'why'])) {
       const why = yield* decode(Rationale, parsed.one('why'))
-      const committed = yield* write({ ...target, move: command === 'drop' ? 'drop' : 'takeAsIs', input: { why } })
+      const committed = yield* write({ ...target, move: 'takeAsIs', input: { why } })
+      yield* Effect.result(runs.review)
+      return commitWords(committed)
+    }
+    if (command === 'drop' && known(['on', 'why', 'found'])) {
+      const why = yield* decode(Rationale, parsed.one('why'))
+      const tag = parsed.one('found')
+      const found = tag === undefined ? { _tag: 'None' as const } : yield* decode(Found, { _tag: tag })
+      const committed = yield* write({ ...target, move: 'drop', input: { why, found } })
       yield* Effect.result(runs.review)
       return commitWords(committed)
     }

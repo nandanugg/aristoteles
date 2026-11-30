@@ -1,5 +1,3 @@
-import { taskCommandBlock, type TaskCommands } from '../../core/effects/project-commands.ts'
-import { taskBrief } from '../../core/actions/task.ts'
 import { Effect, Result, Schema } from 'effect'
 import { projectActivationFiles } from '../live/activation.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
@@ -66,8 +64,3 @@ export const projectActivationApproval = (journal: Journal, directory: string): 
     const files = yield* projectActivationFiles(directory)
     return Response.json(Schema.encodeSync(ApprovedFiles)(files))
   })
-
-export const projectCommandStatus = (journal: Journal, key: Of<typeof TaskKey>, commands: TaskCommands) =>
-  Effect.flatMap(taskBrief(journal, key), () =>
-    Effect.map(taskCommandBlock(journal, key, commands), (why) =>
-      Response.json(Schema.encodeSync(Schema.NullOr(Rationale))(why))))

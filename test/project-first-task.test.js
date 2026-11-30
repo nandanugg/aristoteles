@@ -270,9 +270,11 @@ exec sleep 90
     for (const rule of accepted.value.standards[0].rules) expect(workBrief).toContain(rule.text)
     const beforeCrash = await report(key, {}, 'begin')
     const finish = async (attempt, result, outcome, work = { key, name, returned: true }) => {
-      const { key, name, returned: expectingReturn = true } = work
-      const resultReport = await report(key, { attempt, summary: 'A local sample', files: [{ path: 'sample.md',
-        image: { _tag: 'Present', contents: result + '\n' }, changed: [{ first: 1, last: 1 }] }] }, 'result')
+      const { key, name, returned: expectingReturn = true, found } = work
+      // A result after an attempt the app stopped states what that attempt left (B20).
+      const resultReport = await report(key, { attempt, summary: 'A local sample', ...(found ? { found: { _tag: found } } : {}),
+        files: [{ path: 'sample.md',
+          image: { _tag: 'Present', contents: result + '\n' }, changed: [{ first: 1, last: 1 }] }] }, 'result')
       await browser.phase(name, pipeline.name, 'Reviewing')
       const before = new Set(readdirSync(captures))
       await apply(['wait'], live.token, 'assign task review')
@@ -318,7 +320,7 @@ exec sleep 90
     await report(key, {}, 'restart begin')
     expect(await ok(['wait'], live)).not.toContain('Session introduction')
     writeFileSync(join(dir, 'sample.md'), 'Local second result\n')
-    await finish(2, 'Local second result', 'Holds')
+    await finish(2, 'Local second result', 'Holds', { key, name, found: 'Partly' })
     await browser.phase(name, pipeline.name, 'Done')
     const done = (await state()).tasks.find((task) => task.key === key)
     expect(done.phase.result.attempt.number).toBe(2)
@@ -332,6 +334,7 @@ exec sleep 90
     const wrongCut = browser.page.getByRole('article', { name: 'Wrong cut', exact: true })
     expect(await wrongCut.getByRole('button', { name: 'Take as is' }).count()).toBe(0)
     await wrongCut.getByRole('textbox', { name: 'Why drop this task?' }).fill('The sender will prepare a different brief.')
+    await wrongCut.getByRole('combobox', { name: 'What did this attempt find?' }).selectOption('Partly')
     await wrongCut.getByRole('button', { name: 'Drop task' }).click()
     await browser.phase('Wrong cut', pipeline.name, 'Dropped')
 
@@ -407,6 +410,7 @@ exec sleep 90
     await browser.phase(dropName, pipeline.name, 'Working')
     const dropCard = browser.page.getByRole('article', { name: dropName, exact: true })
     await dropCard.getByRole('textbox', { name: 'Why drop this task?' }).fill('The work is no longer needed.')
+    await dropCard.getByRole('combobox', { name: 'What did this attempt find?' }).selectOption('Finished')
     await dropCard.getByRole('button', { name: 'Request drop' }).click()
     await dropCard.getByText('Drop requested · The work is no longer needed.').waitFor()
     const stopTask = await ok(['wait'], live)

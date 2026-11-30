@@ -2,7 +2,7 @@ import { Effect, Schema } from 'effect'
 import { readOpenProjectWithHistory, staffAuthority } from '../../../core/actions/staff-session.ts'
 import { nextStep } from '../../../core/derived/project/next-step.ts'
 import { reportWork, sendTask, taskBrief } from '../../../core/actions/task.ts'
-import { runTaskCommands, taskCommandBlock, type TaskCommands } from '../../../core/effects/project-commands.ts'
+import { runTaskCommands, type TaskCommands } from '../../../core/effects/project-commands.ts'
 import { projectTaskWords } from '../../words/project.ts'
 import { Authority as ProjectAuthority, submit, submitChecked, type AuthenticatedActor } from '../../../core/actions/project.ts'
 import { reportTaskReview } from '../../../core/actions/task-review.ts'
@@ -86,11 +86,10 @@ export const projectReviewCommand = (
   return yield* reportTaskReview(journal, key, read, facts)
 })
 
-export const projectBriefCommand = (journal: Journal, target: string, commands?: TaskCommands) => Effect.gen(function* () {
+export const projectBriefCommand = (journal: Journal, target: string) => Effect.gen(function* () {
   const key = yield* checkedTaskInput(TaskKey, target)
   const { project, task, history } = yield* taskBrief(journal, key)
-  const blocked = commands && task.phase._tag === 'ReadyToReview' ? yield* taskCommandBlock(journal, key, commands) : null
-  return projectTaskWords(project, task, blocked, history)
+  return projectTaskWords(project, task, null, history)
 })
 
 // Authored YAML uses the same proposal intake as the page.

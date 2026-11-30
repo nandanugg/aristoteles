@@ -155,7 +155,7 @@ export const projectTaskWords = (
     ...(phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? [`Taken as is: ${phase.accepted.why}`] : []),
     ...(recheck ? [
       `Recheck of Done at ${recheck.result.doneIn} under direction version ${recheck.direction.number}`,
-      ...recheck.changed.map((criterion) => `Changed guidance: ${criterion.name}: ${criterion.text}`),
+      ...recheck.changed.map((criterion) => `To check: ${criterion.name}: ${criterion.text}`),
       ...recheck.removed.map((criterion) => `Removed guidance: ${criterion.name}: ${criterion.text}`),
       ...recheck.unaffected.map((outcome) =>
         `Unaffected outcome: ${outcomeCriterion(outcome).name} · ${outcome._tag}`),

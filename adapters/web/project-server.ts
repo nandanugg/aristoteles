@@ -3,13 +3,13 @@ import { Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
-import { ProjectCredential, ReadPosition, Refusal, Rationale, TaskKey, refuse } from '../../core/schema/project.ts'
+import { ProjectCredential, ReadPosition, Refusal, Rationale, refuse } from '../../core/schema/project.ts'
 import { withProjectEnv } from '../../core/services/project.ts'
 import { openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
 import { activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation } from '../live/activation.ts'
 import { projectRuns } from '../live/project-runs.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
-import { projectActivationApproval, projectCommandStatus, projectEvents, projectSnapshot, projectSubmission } from './project.ts'
+import { projectActivationApproval, projectEvents, projectSnapshot, projectSubmission } from './project.ts'
 
 const html = `<!doctype html>
 <html lang="en" data-theme="light">
@@ -100,10 +100,6 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
             return yield* projectEvents(journal, after)
           }
           case '/api/project/activation-files': return yield* projectActivationApproval(journal, dir).pipe(provide)
-          case '/api/project/command-status': {
-            const key = url.searchParams.get('task')
-            return Schema.is(TaskKey)(key) ? yield* projectCommandStatus(journal, key, commands).pipe(provide) : invalid()
-          }
           case '/api/project/submissions':
             if (!write) return invalid()
             return yield* projectSubmission(journal, request,

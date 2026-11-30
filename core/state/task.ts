@@ -376,11 +376,15 @@ export const applyTaskMove = (
         if (actor._tag !== 'Human') return wrongActor()
         const ended = project.sessions.get(event.input.session)
         if (assignment._tag !== 'Assigned' || assignment.actor.key !== event.input.session) return wrongMove()
+        // An acceptance stops a superseded recheck's fresh child itself (the app confirms the
+        // process stopped) and releases the review in the same append, so the staff session may
+        // still be Live with its other work.
+        const superseded = before.basis._tag === 'Recheck' && supersedePlan(project, task, before.basis)
         // A session's end releases its reviews. A stopped group head ends the whole group's
         // assignment: the remaining members return to the queue at the group's place (B19).
-        if (ended?._tag !== 'Ended') {
+        if (ended?._tag !== 'Ended' && !superseded) {
           if (!groupStopping(project, task)) return wrongMove()
-        } else if (ended.changedIn > read) return stale()
+        } else if (ended?._tag === 'Ended' && ended.changedIn > read) return stale()
         return assign({ _tag: 'Waiting', queuedIn: assignment.queuedIn })
       }
       if (event.move === 'assign') {

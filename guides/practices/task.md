@@ -49,8 +49,9 @@ The brief names the criteria the review applies; the direction supplies them:
   recorded command output as its evidence (guides/practices/review.md);
 - the summary says what changed and why.
 
-A report is `attempt`, `summary`, the `files` images you touched, and the review's command
-observations. Omit `files` (or leave it empty) when no file image is part of the result:
+A report is `attempt`, `summary`, the `files` images you touched, the review's command
+observations, and `found` when the brief reports an earlier started attempt.
+Omit `files` (or leave it empty) when no file image is part of the result:
 ReadyToReview runs the pinned Command rules and their exact output is the evidence. Report an
 image for every file you touched; the file check applies only to images that were reported. A
 prompt criterion is judged from a quoted image when you report that file, and from the

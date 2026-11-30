@@ -69,12 +69,12 @@ const acceptanceOf = (project: Project, request: Extract<Submission, { line: 'Pr
       proposal.value._tag === 'Contract' && proposal.subject._tag === 'Contract' &&
       reviewOutcome(request.input.facts) === 'Holds') {
     const previous = acceptedContract(project, proposal.subject.parent)
-    return { contract: { number: VersionNumber.make((previous?.number ?? 0) + 1), value: proposal.value } }
+    return { _tag: 'Contract', contract: { number: VersionNumber.make((previous?.number ?? 0) + 1), value: proposal.value } }
   }
   // The owner accepts the reviewed direction version.
   if (request.move === 'accept' && phase._tag === 'WaitingForOwner' && proposal.value._tag === 'Direction' &&
       proposal.basis._tag === 'Version' && proposal.basis.version.value._tag === 'Direction')
-    return { direction: proposal.value }
+    return { _tag: 'Direction', direction: proposal.value }
   return undefined
 }
 
@@ -136,15 +136,15 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
   // dispatches the newest to-check list in the same flow.
   const supersededChildren = (project: Project, request: Extract<Submission, { line: 'Proposal' }>, accepted: Acceptance) => {
     const proposal = project.proposals.get(request.key)
-    const parent = accepted.contract ? (proposal?.subject._tag === 'Contract' ? proposal.subject.parent : undefined) : undefined
+    const parent = accepted._tag === 'Contract' ? (proposal?.subject._tag === 'Contract' ? proposal.subject.parent : undefined) : undefined
     const basis = proposal?.basis
     return [...project.tasks.values()].flatMap((task) => {
       const phase = task.phase
       if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return []
       if (phase.basis._tag !== 'Recheck' || taskMembership(project, task) !== 'Current') return []
       // A contract binds only the parts under its parent; a direction binds its own lineage.
-      if (accepted.contract && (parent === undefined || parentOf(project, task.key)?.key !== parent)) return []
-      if (accepted.direction && (basis?._tag !== 'Version' ||
+      if (accepted._tag === 'Contract' && (parent === undefined || parentOf(project, task.key)?.key !== parent)) return []
+      if (accepted._tag === 'Direction' && (basis?._tag !== 'Version' ||
           directionInLineage(project, task.direction, basis.version.acceptedIn, request.key) !== 'Inside')) return []
       if (!supersedePlan(project, task, phase.basis, accepted)) return []
       return [{ queuedIn: phase.assignment.queuedIn, session: phase.assignment.actor.key }]

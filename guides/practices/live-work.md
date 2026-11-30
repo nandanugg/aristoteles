@@ -34,13 +34,17 @@ next attempt: observe what the earlier attempt left, then report it.
 - Not done: there is nothing to keep; do the work.
 - Partly done: report what stands first, then finish the rest.
 
+A result or raise after an earlier started attempt carries the finding with its evidence:
+`found: Finished | NotStarted | Partly`. Dropping a started task carries the same `found` in
+the drop input; the drop settles the attempt on that finding, so a `Serial` part with
+`needs: Finished` proceeds on it. A result or drop that reports no finding is refused.
+
 The same rule covers a restart after a crash, a `try-again`, a re-split or a correction (the
-brief says the work may be partly done), and a drop: a started task's `Dropped` stays
-unsettled until someone observes and reports it, and a `Serial` part with `needs: Finished`
-waits for that report. After a confirmed crash without a checkpoint, wait for a fresh session
-and begin the next numbered attempt. When the app shows the earlier attempt in the brief or
-the wait step, it opens with "observe what attempt N left and report it" and the three
-outcomes above; treat it that way even when you find the attempt yourself.
+brief says the work may be partly done). A re-split part inherits the parent's started attempt
+and must report what it found for its slice. After a confirmed crash without a checkpoint,
+wait for a fresh session and begin the next numbered attempt. When the app shows the earlier
+attempt in the brief or the wait step, it opens with "observe what attempt N left and report
+it" and the three outcomes above; treat it that way even when you find the attempt yourself.
 
 A returned task joins the work queue and stays with its role: whichever staff serves that
 role now continues from the previous result and the feedback, with every break or broken

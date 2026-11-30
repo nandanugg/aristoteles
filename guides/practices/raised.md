@@ -39,9 +39,11 @@ cause, the old draft is withdrawn.
 
 The owner can take a finished result as is with
 `work take-as-is <task-key> --on=<read> --why=<reason>`. As sender of the root task, the owner
-can also `work drop <task-key> --on=<read> --why=<reason>`. Both are available from the
-Project page.
+can also `work drop <task-key> --on=<read> --why=<reason> [--found=Finished|NotStarted|Partly]`.
+Both are available from the Project page.
 
-A drop request on a started task leaves the work unsettled until it is observed and reported
-(guides/practices/live-work.md). Stop the assignment first and run `work stopped` from the read
-that showed the request.
+A drop of a started task carries the finding its attempt left, with the same meaning as a
+report's `found`, and the drop settles the attempt on that finding; a `Serial` part with
+`needs: Finished` then proceeds (guides/practices/live-work.md). While an attempt is Working,
+the drop is a request: stop the assignment first and run `work stopped` from the read that
+showed the request.

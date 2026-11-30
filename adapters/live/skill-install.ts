@@ -2,6 +2,7 @@
 import { lstatSync, mkdirSync, readlinkSync, rmdirSync, symlinkSync, unlinkSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { excludeFromGit } from './git-exclude.ts'
+import { Rationale, type Of } from '../../core/schema/project.ts'
 
 // The code root, as the bundle sees it too: bin/work.js writes each source file's own folder in
 // place of import.meta.dir, so the link never points into .cache/.
@@ -51,14 +52,14 @@ const isAristotelesFolder = (target: string, skill: string): boolean => {
 // The earlier installs linked the assessment, work, and role-fitness skills. Their text lives
 // in the CLI guides now; a link into an Aristoteles checkout goes with them. The folder is
 // relative to the project, so any configured skills folder takes the same rule.
-export const removeRetiredSkills = (dir: string, folder: string): readonly string[] => {
-  const removed: string[] = []
+export const removeRetiredSkills = (dir: string, folder: string): readonly Of<typeof Rationale>[] => {
+  const removed: Of<typeof Rationale>[] = []
   for (const skill of RETIRED_SKILLS) {
     const skillPath = join(dir, folder, skill)
     const folderAt = at(skillPath)
     if (folderAt._tag === 'Link' && isAristotelesFolder(absoluteTarget(skillPath, folderAt.to), skill)) {
       unlinkSync(skillPath)
-      removed.push(`${join(folder, skill)} (the CLI guides replaced the /${skill} skill)`)
+      removed.push(Rationale.make(`${join(folder, skill)} (the CLI guides replaced the /${skill} skill)`))
       continue
     }
     const file = join(folder, skill, 'SKILL.md')
@@ -66,7 +67,7 @@ export const removeRetiredSkills = (dir: string, folder: string): readonly strin
     if (fileAt._tag === 'Link' && isAristotelesSkill(absoluteTarget(join(dir, file), fileAt.to), skill)) {
       unlinkSync(join(dir, file))
       try { rmdirSync(join(dir, folder, skill)) } catch { /* the project keeps something else here */ }
-      removed.push(`${file} (the CLI guides replaced the /${skill} skill)`)
+      removed.push(Rationale.make(`${file} (the CLI guides replaced the /${skill} skill)`))
     }
   }
   return removed

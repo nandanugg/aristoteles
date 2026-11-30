@@ -7,8 +7,8 @@ import { observeSession, readProjectWithHistory, startChild } from '../../../act
 import { taskReviewWaitText } from '../../../../adapters/cli/project.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  CommandOutcome, Direction, DirectionVersion, EventNumber, OptionIndex, Rationale, staffedIn, StaffSessionKey, TaskKey,
-  promptCriteriaIn, taskCommandRules, taskPromptCriteria,
+  Direction, DirectionVersion, EventNumber, Rationale, staffedIn, StaffSessionKey, TaskKey,
+  promptCriteriaIn, taskPromptCriteria,
   type LiveSession, type Of, type Project, type Refusal, type Task,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -19,10 +19,9 @@ import {
   acceptDirection, activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, taskKey, taskLine, toWorking,
 } from '../../../../src/store/task.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { recoverTaskCommand, runTaskCommands, taskCommandBlock } from '../../../effects/project-commands.ts'
+import { runTaskCommands } from '../../../effects/project-commands.ts'
 import { liveTaskCommands } from '../../../../adapters/live/task-commands.ts'
 import { readTrace, registeredChecks } from './driver.ts'
-import { reserveCommandCapture } from '../../../services/project.ts'
 
 const rule = promptDirection.standards[0]!.rules[0]!
 const revised = (text: string): Direction => Schema.decodeUnknownSync(Direction)({
@@ -361,7 +360,6 @@ test('a prompt rule before a command does not shift the command’s receipt iden
     const changedDirectionText = Schema.decodeUnknownSync(Direction)({ ...initial, text: 'A different whole purpose.' })
     const accepted = yield* acceptDirection(journal, done, changedDirectionText, latestAccepted(done))
     expect(accepted.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'ReadyToReview', basis: { _tag: 'Recheck' } })
-    expect(yield* taskCommandBlock(journal, taskKey, liveTaskCommands(directory))).toBeNull()
     const reviewing = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
     // The rule keeps its identity, and the recheck re-observes it once on the new basis.
     expect(readFileSync(join(directory, 'mixed-count'), 'utf8')).toBe('C\nC\n')
@@ -436,45 +434,6 @@ test('a changed command after a prompt rule runs in a fresh slot instead of refu
     expect(reviewing.tasks.get(taskKey)?.phase).toMatchObject({
       _tag: 'Reviewing', outcomes: [{ rule: { verification: { text: "printf 'D\\n' >> changed-count" } } }],
     })
-  })))), 30_000)
-
-test('recovery finds the changed command by its rule identity after an interrupted run', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
-    const journal = yield* open(path)
-    const initial = mixedDirection("printf 'C\\n' >> recover-count")
-    const working = yield* toWorking(journal, initial)
-    yield* staffInput(journal, resultInput(working.state.read))
-    const queued = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
-    const child = yield* assigned(journal, queued, taskKey)
-    const done = (yield* reviewed(journal, child, taskKey, currentFacts(child, taskKey))).state
-
-    const changed = mixedDirection("printf 'D\\n' >> recover-count")
-    const accepted = yield* acceptDirection(journal, done, changed, latestAccepted(done))
-    const task = accepted.tasks.get(taskKey)!
-    if (task.phase._tag !== 'ReadyToReview') throw new Error('Expected the changed command recheck')
-    const reportedIn = task.phase.result.reportedIn
-    const commandRule = taskCommandRules(accepted, task).find(({ verification }) => verification._tag === 'Command')
-    if (!commandRule || commandRule.verification._tag !== 'Command') throw new Error('Expected the changed command rule')
-    // A recheck's receipt belongs to the review moment, not the result's original report.
-    const receipt = {
-      directory: journal.directory, database: journal.database, reportedIn: task.changedIn,
-      slot: OptionIndex.make(0), rule: commandRule,
-    }
-    expect(yield* reserveCommandCapture(directory, receipt)).toMatchObject({ _tag: 'Reserved' })
-    expect(yield* taskCommandBlock(journal, taskKey, liveTaskCommands(directory))).toContain('unconfirmed')
-    const outcome = Schema.decodeUnknownSync(CommandOutcome)({
-      _tag: 'Holds', rule: commandRule,
-      evidence: { _tag: 'CommandOutput', command: commandRule.verification, exit: 0, stdout: 'observed', stderr: '' },
-    })
-    yield* recoverTaskCommand(journal, taskKey, reportedIn, outcome, liveTaskCommands(directory))
-    const reviewing = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
-    expect(reviewing.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'Reviewing', outcomes: [{ rule: { verification: { text: "printf 'D\\n' >> recover-count" } } }],
-    })
-    // Recovery reused the observed output; the changed command did not run again.
-    expect(readFileSync(join(directory, 'recover-count'), 'utf8')).toBe('C\n')
   })))), 30_000)
 
 test('a first break on a recheck uses the fresh retry basis and a live attempt resumes', () => withJournal((path) =>

@@ -81,23 +81,22 @@ const sameCriteria = (left: readonly unknown[], right: readonly unknown[]) =>
   left.map((criterion) => JSON.stringify(criterionContent(criterion as ReviewCriterion))).sort().join('\u0000') ===
     right.map((criterion) => JSON.stringify(criterionContent(criterion as ReviewCriterion))).sort().join('\u0000')
 
-// What an acceptance changes: a reviewed direction value, an accepted contract, or neither.
-export type Acceptance = Readonly<{
-  direction?: Of<typeof Direction>
-  contract?: Pick<AcceptedContract, 'number' | 'value'>
-}>
+// What an acceptance changes: the reviewed direction value, or the accepted contract.
+export type Acceptance =
+  | Readonly<{ _tag: 'Direction'; readonly direction: Of<typeof Direction> }>
+  | Readonly<{ _tag: 'Contract'; readonly contract: Pick<AcceptedContract, 'number' | 'value'> }>
 
 // A newer acceptance replaces an open recheck's basis. Outcomes the new basis drops do not
 // carry over, and an acceptance that changes nothing applicable leaves the old basis alone.
 export const supersedePlan = (
   project: Project, task: Task, old: RecheckBasis, accepted?: Acceptance,
 ): RecheckPlan | undefined => {
-  const latest = accepted?.direction
+  const latest = accepted?._tag === 'Direction'
     ? { ...latestDirection(project, task.direction), value: accepted.direction }
     : latestDirection(project, task.direction)
   // The criteria come from the accepted guidance and contract only, so a contract-only
   // acceptance supersedes too, and an acceptance that changes nothing applicable does not.
-  const current = applicableCriteria(project, task, latest, accepted?.contract)
+  const current = applicableCriteria(project, task, latest, accepted?._tag === 'Contract' ? accepted.contract : undefined)
   const diff = checkList(old.result.outcomes, current)
   // The open basis already names this exact comparison: no newer acceptance changed it.
   if (sameCriteria(diff.changed, old.changed) && sameCriteria(diff.removed, old.removed)) return undefined

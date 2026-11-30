@@ -9,14 +9,14 @@ import { dirname, join, resolve } from 'node:path'
 import { Deferred, Effect, Fiber, Result, Schema } from 'effect'
 import { projectBriefCommand, projectReportCommand, projectSendCommand } from '../../adapters/cli/commands/project.ts'
 import { liveTaskCommands } from '../../adapters/live/task-commands.ts'
-import { projectCommandStatus, projectEvents, projectSnapshot, projectSubmission } from '../../adapters/web/project.ts'
+import { projectEvents, projectSnapshot, projectSubmission } from '../../adapters/web/project.ts'
 import { agree, readyActivation, startWork } from '../../src/store/project-activation.probe.ts'
 import { pipeline, create, host, open, ownerInput, session, staffInput, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction, evidence } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { acceptDirection, activateTasks, boundHost, draftFor, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
-import { recoverTaskCommand, runTaskCommands, taskCommandBlock } from '../effects/project-commands.ts'
-import { Command, CommandOutcome, CommandText, Direction, EventNumber, Fact, Goal, ProposalKey, ReadPosition, RoleKey, StaffSessionKey, Summary, TaskKey, taskRole, taskRules, taskStandards, type Project } from '../schema/project.ts'
+import { runTaskCommands } from '../effects/project-commands.ts'
+import { Direction, Fact, Goal, ProposalKey, ReadPosition, RoleKey, StaffSessionKey, Summary, TaskKey, taskRole, taskStandards, type Project } from '../schema/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
 import { readOpenProject } from './staff-session.ts'
@@ -189,40 +189,28 @@ test('a lost command append reuses the exact captured output from disk', () => w
   }))),
 ))
 
-test('interrupted execution stays blocked until the provider recovers its observed output', () => withJournal((path) =>
+// B20: a review command whose reply was lost is simply run again. It is never shown as
+// unconfirmed and there is no separate recovery entry.
+test('a review command whose reply was lost is simply run again', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
     writeFileSync(join(directory, 'artifact'), '7')
     const journal = yield* open(path)
-    const working = yield* toWorking(journal, withCommand('printf observed'))
+    const working = yield* toWorking(journal, withCommand("printf 'observed\\n' >> rerun-count"))
     const ready = yield* staffInput(journal, resultInput(working.state.read))
-    const task = ready.state.tasks.get(taskKey)!
     const commands = liveTaskCommands(directory)
     const running = yield* Deferred.make<void>()
-    const fake = { ...commands, run: () => Effect.andThen(Deferred.succeed(running, undefined), Effect.never) }
+    // The command runs, but the reply never comes back to its caller.
+    const fake = { ...commands, run: (command: Parameters<typeof commands.run>[0]) =>
+      Effect.andThen(commands.run(command), Effect.andThen(Deferred.succeed(running, undefined), Effect.never)) }
     const fiber = yield* Effect.forkScoped(runTaskCommands(journal, taskLine.key, fake))
     yield* Deferred.await(running)
-    const contender = yield* Effect.result(runTaskCommands(journal, taskLine.key, commands))
-    expect(contender).toMatchObject(refused('Unavailable'))
+    const contender = yield* runTaskCommands(journal, taskLine.key, commands)
+    expect(contender.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing' })
     yield* Fiber.interrupt(fiber)
-    expect(yield* taskCommandBlock(journal, taskLine.key, commands)).toContain('unconfirmed')
-    const status = yield* projectCommandStatus(journal, taskLine.key, commands).pipe(auth(hostAuth))
-    expect(yield* Effect.promise(() => status.json())).toContain('unconfirmed')
-    expect(yield* projectBriefCommand(journal, taskKey, commands).pipe(auth(hostAuth))).toContain('unconfirmed')
-    expect(yield* journal.eventsAfter(ready.state.read)).toEqual([])
-    const rule = taskRules(task)[0]!
-    const outcome = Schema.decodeUnknownSync(CommandOutcome)({
-      _tag: 'Holds', rule, evidence: {
-        _tag: 'CommandOutput', command: Command.make({ _tag: 'Command', text: CommandText.make('printf observed') }),
-        exit: 0, stdout: 'observed', stderr: '',
-      },
-    })
-    if (task.phase._tag !== 'ReadyToReview') throw new Error('Missing result')
-    expect(yield* Effect.result(recoverTaskCommand(journal, taskLine.key, EventNumber.make(1), outcome, commands)))
-      .toMatchObject(refused('Stale'))
-    yield* recoverTaskCommand(journal, taskLine.key, task.phase.result.reportedIn, outcome, commands)
-    const review = yield* runTaskCommands(journal, taskLine.key, commands)
-    expect(review.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', outcomes: [outcome] })
+    // Observe-only: the lost reply is recovered by running the command a second time.
+    expect(readFileSync(join(directory, 'rerun-count'), 'utf8')).toBe('observed\nobserved\n')
+    expect(yield* journal.eventsAfter(ready.state.read)).toHaveLength(1)
   }))),
 ))
 
@@ -275,10 +263,6 @@ test('the task panel marks changed lines and shows only committed command outcom
           case '/app.js': return new Response(script, { headers: { 'content-type': 'text/javascript' } })
           case '/snapshot': return Effect.runPromise(projectSnapshot(journal))
           case '/events': return Effect.runPromise(projectEvents(journal, ReadPosition.make(Number(url.searchParams.get('after')))))
-          case '/command-block': {
-            if (url.searchParams.get('task') !== taskKey) return new Response(null, { status: 404 })
-            return Effect.runPromise(projectCommandStatus(journal, taskLine.key, commands).pipe(auth(ownerAuthority)))
-          }
           default: return new Response(null, { status: 404 })
         }
       },

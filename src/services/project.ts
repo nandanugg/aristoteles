@@ -32,5 +32,4 @@ export interface CommandRecord {
 
 export type CommandCapture =
   | { readonly _tag: 'NotStarted' }
-  | { readonly _tag: 'Running' }
   | { readonly _tag: 'Captured'; readonly outcome: CommandOutcome }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useState } from 'preact/hooks'
 import { html } from 'htm/preact'
 import { Result } from 'effect'
 import { ReviewInput } from './review-input.ts'
@@ -7,7 +7,7 @@ import type { History } from '../../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection, type CurrentFile } from '../../../core/state/parent-review.ts'
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { ReviewEvidence } from './project-evidence.ts'
-import { Rationale, LineNumber, acceptedContract, attemptToDrop, attemptToObserve, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type Found, type ContractText, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, acceptedContract, attemptToDrop, attemptToObserve, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type Found, type ContractText, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 
 function FileResult({ file }: { readonly file: WholeFile }) {
   const { image } = file
@@ -91,8 +91,9 @@ function CurrentImages({ files }: { readonly files: CurrentCollection }) {
 
 // Dropping a started task reports what its attempt left, so the drop input carries
 // the same finding a later result would.
-function DropInput({ requiresFound, onSubmit }: {
+function DropInput({ requiresFound, action, onSubmit }: {
   readonly requiresFound: boolean
+  readonly action: 'Drop task' | 'Request drop'
   readonly onSubmit: (why: string, found?: Of<typeof Found>) => Promise<void>
 }) {
   const [why, setWhy] = useState('')
@@ -117,7 +118,7 @@ function DropInput({ requiresFound, onSubmit }: {
     <label class="field">Why drop this task?
       <textarea rows="2" aria-label="Why drop this task?" value=${why}
         onInput=${(e: Event) => setWhy((e.currentTarget as HTMLTextAreaElement).value)} /></label>
-    <button class="btn primary" disabled=${saving || !ready}>Drop task</button>
+    <button class="btn primary" disabled=${saving || !ready}>${action}</button>
   </form>`
 }
 
@@ -126,10 +127,9 @@ type TaskPanelProps = {
   readonly project: Project
   readonly history: History
   readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
-  readonly commandBlock: ((key: Of<typeof TaskKey>) => Promise<Refusal['why'] | null>) | null
 }
 
-export function TaskPanel({ task, project, history, commandBlock, submit }: TaskPanelProps) {
+export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
   const { phase } = task
   const [failure, setFailure] = useState<Refusal | null>(null)
   const choose = async (move: 'takeAsIs' | 'drop', why: string, found?: Of<typeof Found>) => {
@@ -140,16 +140,6 @@ export function TaskPanel({ task, project, history, commandBlock, submit }: Task
       : await submit({ ...line, move, input: { why: Rationale.make(why), found: found ?? { _tag: 'None' } } })
     setFailure(Result.isFailure(result) ? result.failure : null)
   }
-  const [blocked, setBlocked] = useState<Refusal['why'] | null>(null)
-  useEffect(() => {
-    setBlocked(null)
-    if (!commandBlock || phase._tag !== 'ReadyToReview') return
-    let current = true
-    const update = () => { void commandBlock(task.key).then((why) => { if (current) setBlocked(why) }, () => {}) }
-    update()
-    const timer = setInterval(update, 1000)
-    return () => { current = false; clearInterval(timer) }
-  }, [task.key, task.changedIn, phase._tag, commandBlock])
   const admission = phase._tag === 'Sent' ? taskAdmission(project, task) : undefined
   const parent = parentOf(project, task.key)
   const contract = parent ? acceptedContract(project, parent.key) : undefined
@@ -219,10 +209,10 @@ export function TaskPanel({ task, project, history, commandBlock, submit }: Task
     </details>
     ${admission === 'Predecessor' ? html`<p>Waiting for the preceding part.</p>` : null}
     ${admission === 'Contract' ? html`<p>Waiting for the parent’s accepted contract.</p>` : null}
-    ${recheck ? html`<section aria-label="Changed guidance">
+    ${recheck ? html`<section aria-label="To check">
       <h4>Recheck · Done at ${recheck.result.doneIn} · direction version ${recheck.direction.number}</h4>
-      <ul aria-label="Changed criteria">${recheck.changed.map((criterion, index) =>
-        html`<li key=${'changed-' + index}>Changed · ${criterion.name} · ${criterion.text}</li>`)}</ul>
+      <ul aria-label="Criteria to check">${recheck.changed.map((criterion, index) =>
+        html`<li key=${'check-' + index}>To check · ${criterion.name} · ${criterion.text}</li>`)}</ul>
       ${recheck.removed.length ? html`<ul aria-label="Removed criteria">${recheck.removed.map((criterion, index) =>
         html`<li key=${'removed-' + index}>Removed · ${criterion.name} · ${criterion.text}</li>`)}</ul>` : null}
       <p>${recheck.unaffected.length} unaffected outcome${recheck.unaffected.length === 1 ? '' : 's'} kept.</p>
@@ -258,7 +248,7 @@ export function TaskPanel({ task, project, history, commandBlock, submit }: Task
     ${result?._tag === 'Attempt' ? html`<p>${result.summary}</p>
       ${result.found._tag === 'None' ? null : html`<p>Found: ${result.found._tag}</p>`}
       ${result.files.map((file) => html`<${FileResult} key=${file.path} file=${file} />`)}` : null}
-    ${phase._tag === 'ReadyToReview' ? html`<p role="status">${blocked ?? 'Waiting for committed command outcomes.'}</p>` : null}
+    ${phase._tag === 'ReadyToReview' ? html`<p role="status">Waiting for committed command outcomes.</p>` : null}
     ${outcomes?.map((outcome, index) => html`<details key=${index}>
       <summary>${outcomeCriterion(outcome).name} · ${outcome._tag}${outcome.evidence._tag === 'CommandOutput' ? ' · exit ' + outcome.evidence.exit : ''}</summary>
       <${ReviewEvidence} evidence=${outcome.evidence} current=${currentFor(outcome.evidence)} />
@@ -287,6 +277,7 @@ export function TaskPanel({ task, project, history, commandBlock, submit }: Task
     ${pending ? html`<p role="status">Drop requested · ${pending.why}</p>` : null}
     ${submit && !parentOf(project, task.key) && drop !== 'Unavailable' ? html`
       <${DropInput} requiresFound=${attemptToDrop(project, task) !== undefined}
+        action=${drop === 'Request' ? 'Request drop' : 'Drop task'}
         onSubmit=${(why: string, found?: Of<typeof Found>) => choose('drop', why, found)} />
     ` : null}
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
