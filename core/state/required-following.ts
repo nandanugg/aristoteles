@@ -4,6 +4,7 @@ import {
   type Of, type Project, type ProposalKey, type StoredEvent, type Task, type TaskKey,
 } from '../schema/project.ts'
 import type { History } from './history.ts'
+import { reviewCohort } from './host-review.ts'
 import { collectParts, reuseReturn } from './parent-review.ts'
 import { reopenedParent } from './task.ts'
 import { affectedDone, artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan, supersededRecheck } from './guidance-changes.ts'
@@ -174,7 +175,9 @@ const recheckFollowing = (
 }
 
 // Calculate required companions from the state just after the initiating event.
-export const requiredFollowing = (event: StoredEvent, project: Project, history: History): readonly MoveInput[] | undefined => {
+export const requiredFollowing = (
+  event: StoredEvent, project: Project, history: History, head?: Of<typeof TaskKey>,
+): readonly MoveInput[] | undefined => {
   if (event.line === 'Session') {
     const input = { session: event.key }
     if ((event.from !== 'Live' && event.from !== 'Paused') || event.input.observed !== 'Ended') return undefined
@@ -212,11 +215,22 @@ export const requiredFollowing = (event: StoredEvent, project: Project, history:
         { line: 'Task', key: event.key, from: 'Working', move: 'close', input: { session: phase.attempt.actor.key } },
         ...drops,
       ])
-    if (phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned')
+    if (phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned') {
+      const cohort = reviewCohort(project, event.key)
+      const actor = phase.assignment.actor.key
+      // The head holds the group's one review, so its stop ends the group's assignment: the
+      // remaining members return to the queue as a group at the group's place (B19), in this
+      // append. A later member's stop closes only that member.
+      const released = head === event.key ? cohort.filter(({ key }) => key !== event.key).map(({ key }) => ({
+        line: 'Task' as const, key, from: 'Reviewing' as const, move: 'release' as const,
+        input: { session: actor },
+      })) : []
       return withClosedParents(project, history, [
-        { line: 'Task', key: event.key, from: 'Reviewing', move: 'close', input: { session: phase.assignment.actor.key } },
+        ...released,
+        { line: 'Task', key: event.key, from: 'Reviewing', move: 'close', input: { session: actor } },
         ...drops,
       ])
+    }
   }
   if (event.line === 'Task') {
     const task = project.tasks.get(event.key)

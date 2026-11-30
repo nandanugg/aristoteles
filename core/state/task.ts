@@ -2,7 +2,7 @@ import { Result, Schema } from 'effect'
 import { checkSender, validatePartition } from './task-tree.ts'
 import { applyRaisedMove } from './raised.ts'
 import { completionBefore, type History } from './history.ts'
-import { hostGroupRunning, hostTaskGroups, nextHostReview } from './host-review.ts'
+import { hostGroupRunning, hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
@@ -38,6 +38,11 @@ export const reopenedParent = (task: Of<typeof Task>): Of<typeof Task> | undefin
   task.work._tag === 'Parent'
     ? { ...(task as ParentTask), phase: { _tag: 'Split', feedback: { _tag: 'None' } } }
     : undefined
+
+// A member of this review group is confirming a stop, so the group's assignment is over.
+// Only the head's stop releases the rest, and the engine emits that release itself.
+const groupStopping = (project: Project, task: Task): boolean =>
+  reviewCohort(project, task.key).some((member) => taskDropRequest(member)?._tag === 'Stopped')
 
 export const applyTaskMove = (
   project: Project, task: Task, event: Exclude<TaskEvent, { from: null }>, history: History,
@@ -347,10 +352,12 @@ export const applyTaskMove = (
         const { assignment } = before
         if (actor._tag !== 'Human') return wrongActor()
         const ended = project.sessions.get(event.input.session)
-        if (assignment._tag !== 'Assigned' || assignment.actor.key !== event.input.session || ended?._tag !== 'Ended')
-          return wrongMove()
-        if (ended.changedIn > read) return stale()
-        // A released review keeps the entry it already held in the host queue.
+        if (assignment._tag !== 'Assigned' || assignment.actor.key !== event.input.session) return wrongMove()
+        // A session's end releases its reviews. A stopped group head ends the whole group's
+        // assignment: the remaining members return to the queue at the group's place (B19).
+        if (ended?._tag !== 'Ended') {
+          if (!groupStopping(project, task)) return wrongMove()
+        } else if (ended.changedIn > read) return stale()
         return assign({ _tag: 'Waiting', queuedIn: assignment.queuedIn })
       }
       if (event.move === 'assign') {

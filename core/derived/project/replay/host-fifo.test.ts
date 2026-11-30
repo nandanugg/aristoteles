@@ -25,8 +25,8 @@ import { staffSessionOperations, type Sessions } from '../../../../adapters/live
 import { integer, readTrace, record, registeredChecks } from './driver.ts'
 import { picked } from './itf.probe.ts'
 
-const checks = ['hostFifoOrder', 'hostFifoGrouping', 'hostFifoSlotRelease'] as const
-const modelChecks = [...checks, 'hostFifoReport'] as const
+const checks = ['hostFifoOrder', 'hostFifoGrouping', 'hostFifoQueueOrder', 'hostFifoSlotRelease'] as const
+const modelChecks = [...checks, 'hostFifoReport', 'hostFifoAttribution'] as const
 const kinds = ['success', 'fault', 'mutant'] as const
 const fixture = (check: string, kind: typeof kinds[number]) =>
   join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz')
@@ -305,8 +305,8 @@ test('the CLI files a full review group and wait prints every member', () =>
   })))))
 
 test('the grouped report traces file each member fact under its own task', () => {
-  for (const kind of kinds) {
-    const trace = readTrace(fixture('hostFifoReport', kind), 'hostFifoReport', kind)
+  for (const check of ['hostFifoReport', 'hostFifoAttribution'] as const) for (const kind of kinds) {
+    const trace = readTrace(fixture(check, kind), check, kind)
     const last = record(trace.states.at(-1)!.state)
     const review = last.review as ReadonlyMap<number, string>
     const factOf = last.factOf as ReadonlyMap<number, number>
@@ -521,7 +521,8 @@ test('the host FIFO traces replay the derived queue and its dispatch guard', () 
     grouped = yield* queued(journal, grouped, part2, live)
     const groupingTasks = new Map([...grouped.tasks].filter(([key]) => [parent, part1, part2, other].includes(key)))
     const groupingCast = { ...castOf(grouped, new Map([[1, part1], [2, other], [3, part2]])), project: { ...grouped, tasks: groupingTasks } }
-    const casts = { hostFifoOrder: orderCast, hostFifoGrouping: groupingCast, hostFifoSlotRelease: releaseCast }
+    const casts = { hostFifoOrder: orderCast, hostFifoGrouping: groupingCast, hostFifoQueueOrder: groupingCast,
+      hostFifoSlotRelease: releaseCast }
     for (const check of checks) {
       const cast = casts[check]
       for (const kind of kinds) {

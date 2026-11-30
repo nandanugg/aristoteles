@@ -2,9 +2,10 @@
 // group under the group's oldest queue entry, before an unrelated later review.
 module hostFifoGroupingCase {
   import hostQueue.* from "../host-queue"
-  // grouped: the head opens the whole group. False opens only the chosen member, so the
-  // group's later member can open separately (and after the unrelated review).
-  const grouped: bool
+  // batched: the head opens the whole group. ordered: the group keeps its oldest member's
+  // entry, so its later member comes before a review that arrived between them.
+  const batched: bool
+  const ordered: bool
   type Review = | Waiting | Running | Reviewed
   pure val first = 1
   pure val second = 3
@@ -13,11 +14,11 @@ module hostFifoGroupingCase {
   pure val start = Map(first -> Waiting, second -> Waiting, unrelated -> Waiting)
   // The two members share a guidance group; the unrelated review stands alone.
   pure def groupOf(id: int): int = if (members.contains(id)) 1 else 10 + id
-  // Waiting reviews in queue order. A group keeps its oldest waiting member's entry.
+  // Waiting reviews in queue order. A group keeps its oldest member's entry (ordered) or
+  // its newest member's entry (not ordered).
   pure def waitOrder(review: int -> Review): List[int] = {
-    val waiting = List(first, unrelated, second).select(id => review.get(id) == Waiting)
-    if (not(grouped)) waiting
-    else waiting.select(id => members.contains(id)).concat(waiting.select(id => not(members.contains(id))))
+    val order = if (ordered) List(first, second, unrelated) else List(unrelated, first, second)
+    order.select(id => review.get(id) == Waiting)
   }
   var state: { queue: List[int], review: int -> Review, started: List[int], triedJump: bool }
   action init = state' = {
@@ -31,7 +32,7 @@ module hostFifoGroupingCase {
     all {
       state.review.get(id) == Waiting,
       if (groupOf(id) == due)
-        if (grouped and members.contains(id))
+        if (batched and members.contains(id))
           state' = { ...state, review: state.review.set(first, Running).set(second, Running),
             queue: waitOrder(state.review.set(first, Running).set(second, Running)),
             started: state.started.append(first) }
@@ -52,10 +53,9 @@ module hostFifoGroupingCase {
   val Fault = state.triedJump
 }
 module hostFifoGrouping {
-  import hostFifoGroupingCase(grouped = true).* from "./hostFifoGrouping"
+  import hostFifoGroupingCase(batched = true, ordered = true).* from "./hostFifoGrouping"
 }
-// Arrival order only: each member is its own review, so the second can open after the
-// unrelated review and the group opens twice.
+// One member at a time: the second opens separately, after the unrelated review.
 module hostFifoGroupingMutant {
-  import hostFifoGroupingCase(grouped = false).* from "./hostFifoGrouping"
+  import hostFifoGroupingCase(batched = false, ordered = true).* from "./hostFifoGrouping"
 }

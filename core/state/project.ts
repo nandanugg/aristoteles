@@ -6,7 +6,7 @@ import { lineChange } from './line-change.ts'
 import { applyTaskMove } from './task.ts'
 import { applyProjectPhase } from './project-activation.ts'
 import { applyProposalMove } from './proposal.ts'
-import { hostTaskGroups, nextHostReview } from './host-review.ts'
+import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { Result, Schema } from 'effect'
 import { CompletedResult, hostRole,
   ReadPosition, Rationale, RetryCount, activeWork, actorFor, boundHostSession, liveSession, parentOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
@@ -298,16 +298,26 @@ export const withCompletion = (history: History, project: Project, event: Stored
 
 const sameStoredEvent = Schema.toEquivalence(StoredEvent)
 
+const taskKeyOf = (event: StoredEvent): Of<typeof TaskKey> | undefined =>
+  event.line === 'Task' ? event.key : undefined
+
+// A report carries each member's facts. A recheck return is a different act on the same edge.
+const isReport = (event: StoredEvent): boolean =>
+  event.line === 'Task' && event.from === 'Reviewing' && 'facts' in event.input
+
 export type Folded = Readonly<{ state: Projection; history: History }>
 
 // The fold is the only producer of the history it resolves against. A reopened page
 // extends the result of its own journal fold, so no caller can hand a suffix a map of
 // Done results that the fold did not derive from the events it has seen.
 const foldedFrom = new WeakMap<Folded, History>()
+// A continuation also keeps the group heads the fold derived from the journal it saw.
+const headsFrom = new WeakMap<Folded, ReadonlyMap<string, Of<typeof TaskKey>>>()
 
-const sealed = (state: Projection, history: History): Folded => {
+const sealed = (state: Projection, history: History, heads: ReadonlyMap<string, Of<typeof TaskKey>>): Folded => {
   const folded = { state, history: new Map(history) }
   foldedFrom.set(folded, history)
+  headsFrom.set(folded, new Map(heads))
   return folded
 }
 
@@ -326,16 +336,47 @@ const dispatchCohort = (
   return { token: group.position, members: group.members.map(({ key }) => key) }
 }
 
+// The head of each running review group is the first member its dispatch assigned, kept
+// as the journal's own fact so a stop can tell the head from a later member without a
+// stored per-member entry.
 const foldJournal = (
-  events: readonly StoredEvent[], before: Projection, prior: History,
+  events: readonly StoredEvent[], before: Projection, prior: History, priorHeads: ReadonlyMap<string, Of<typeof TaskKey>>,
 ): Result.Result<Folded, Refusal> => {
   let state = before
   let history = prior
   let index = 0
+  const heads = new Map(priorHeads)
+  const groupKey = (actor: string, queuedIn: Of<typeof EventNumber>) => actor + '#' + queuedIn
+  // A grouped report is one act. The cohort and its order come from the state before its
+  // head's report; the remaining members' reports must follow in the same append, so a
+  // journal cut inside a grouped report is refused.
+  let reportQueue: readonly Of<typeof TaskKey>[] = []
+  let reportActor: StoredEvent['actor'] | undefined
+  let reportRead: Of<typeof ReadPosition> | undefined
+  const expectReport = (event: StoredEvent): Result.Result<undefined, Refusal> => {
+    const [next] = reportQueue
+    if (next === undefined) return Result.succeed(undefined)
+    if (!isReport(event) || event.line !== 'Task' || event.key !== next ||
+        JSON.stringify(event.actor) !== JSON.stringify(reportActor) || event.read !== reportRead)
+      return wrongMove()
+    return Result.succeed(undefined)
+  }
   const record = (event: StoredEvent) => {
     if (!state) return
     history = withCompletion(history, state, event)
+    if (event.line !== 'Task' || event.from !== 'Reviewing' || event.move !== 'assign') return
+    const phase = state.tasks.get(event.key)?.phase
+    if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return
+    const { actor, queuedIn } = phase.assignment
+    const running = [...state.tasks.values()].filter((task) => {
+      const other = task.phase
+      return other._tag === 'Reviewing' && other.assignment._tag === 'Assigned' &&
+        other.assignment.actor.key === actor.key && other.assignment.queuedIn === queuedIn
+    })
+    // The first assign of the group's current running is its head.
+    if (running.length === 1) heads.set(groupKey(actor.key, queuedIn), event.key)
   }
+
   // Resolve the full return against the Done results before the first child moves.
   const returnsAfter = (event: StoredEvent): Result.Result<undefined, Refusal> => {
     if (!state) return wrongMove()
@@ -355,14 +396,27 @@ const foldJournal = (
   }
   while (index < events.length) {
     const event = events[index]!
+    const expected = expectReport(event)
+    if (Result.isFailure(expected)) return Result.fail(expected.failure)
     if (companionKind(event) === 'Required') return wrongMove()
     // A group's head is applied with its cohort token; the remaining members must follow
     // immediately, so a journal cut inside the dispatch is refused here.
     const cohort = dispatchCohort(state, event)
+    const eventKey = taskKeyOf(event)
+    let report: readonly Task[] = []
+    if (state && isReport(event) && event.line === 'Task') report = reviewCohort(state, event.key)
+    if (report.length > 1 && report[0]!.key !== eventKey) return wrongMove()
     const moved = applyEvent(state, event, history, cohort?.token)
     if (Result.isFailure(moved)) return Result.fail(moved.failure)
     state = moved.success
     record(event)
+    if (report.length > 1) {
+      reportQueue = report.slice(1).map(({ key }) => key)
+      reportActor = event.actor
+      reportRead = event.read
+    } else if (reportQueue[0] === eventKey) {
+      reportQueue = reportQueue.slice(1)
+    }
     if (cohort) {
       for (const key of cohort.members.slice(1)) {
         const following = events[++index]
@@ -377,7 +431,12 @@ const foldJournal = (
         record(following)
       }
     }
-    for (const move of requiredFollowing(event, state, history) ?? []) {
+    // Only the group head's stop ends the group's assignment; a later member stops alone.
+    const stopped = state && event.line === 'Task' && event.move === 'stopped'
+      ? state.tasks.get(event.key)?.phase : undefined
+    const head = stopped?._tag === 'Reviewing' && stopped.assignment._tag === 'Assigned'
+      ? heads.get(groupKey(stopped.assignment.actor.key, stopped.assignment.queuedIn)) : undefined
+    for (const move of requiredFollowing(event, state, history, head) ?? []) {
       const following = events[++index]
       if (!following || !Schema.is(StoredEvent)(following) || !sameStoredEvent(following, {
         ...move, number: following.number, at: following.at, actor: { _tag: 'Human' }, read: state.read,
@@ -394,13 +453,14 @@ const foldJournal = (
     if (Result.isFailure(returning)) return Result.fail(returning.failure)
     index += 1
   }
-  return Result.succeed(sealed(state, history))
+  if (reportQueue.length) return wrongMove()
+  return Result.succeed(sealed(state, history, heads))
 }
 
 // One pass over the journal keeps its Done results as history.
 export const foldWithHistory = (
   events: readonly StoredEvent[], before: Projection = null,
-): Result.Result<Folded, Refusal> => foldJournal(events, before, noHistory)
+): Result.Result<Folded, Refusal> => foldJournal(events, before, noHistory, new Map())
 
 // Extend a fold with later journal events. Only a fold's own result carries the Done
 // history the suffix resolves against; a supplied history map is refused.
@@ -408,9 +468,10 @@ export const continueFolded = (
   events: readonly StoredEvent[], before: Folded,
 ): Result.Result<Folded, Refusal> => {
   const history = foldedFrom.get(before)
-  return history === undefined
+  const heads = headsFrom.get(before)
+  return history === undefined || heads === undefined
     ? Result.fail(refuse('InvalidInput', Rationale.make('Continue the fold from the journal result it built.')))
-    : foldJournal(events, before.state, history)
+    : foldJournal(events, before.state, history, heads)
 }
 
 export const fold = (

@@ -27,6 +27,8 @@ dropPause	concurrency,timing	120	600
 hostFifoOrder	out of order	120	600
 hostFifoGrouping	out of order,duplicate,corruption	120	600
 hostFifoReport	corruption,partial execution	120	600
+hostFifoAttribution	corruption,partial execution	120	600
+hostFifoQueueOrder	out of order	120	600
 hostFifoSlotRelease	timing	120	600
 serialReuse	dependency failure,out of order	120	600
 serialReuseFacts	dependency failure,out of order	120	600

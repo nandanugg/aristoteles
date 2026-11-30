@@ -2,9 +2,10 @@
 // completes the whole group together, or it files nothing.
 module hostFifoReportCase {
   import hostQueue.* from "../host-queue"
-  // grouped: one report files every member's fact under its own member and completes the
-  // group. False files the group's facts under the first member and completes one at a time.
-  const grouped: bool
+  // atomic: one report files every member's fact and completes the group together.
+  // attributed: each filed fact names the member that reported it.
+  const atomic: bool
+  const attributed: bool
   type Review = | Running | Reviewed
   pure val first = 1
   pure val second = 2
@@ -22,14 +23,16 @@ module hostFifoReportCase {
   action report = {
     nondet id = members.oneOf()
     if (state.review.get(id) == Running)
-      if (grouped)
+      if (atomic)
         all {
           state.review.get(first) == Running and state.review.get(second) == Running,
           state' = { ...state, review: state.review.set(first, Reviewed).set(second, Reviewed),
-            factOf: state.factOf.put(first, first).put(second, second) }
+            factOf: if (attributed)
+              state.factOf.put(first, first).put(second, second)
+              else state.factOf.put(first, first).put(second, first) }
         }
       else state' = { ...state, review: state.review.set(id, Reviewed),
-        factOf: state.factOf.put(id, first) }
+        factOf: state.factOf.put(id, if (attributed) id else first) }
     else state' = { ...state, triedAgain: true }
   }
   action step = any { report, state' = state }
@@ -44,10 +47,9 @@ module hostFifoReportCase {
   val Fault = state.triedAgain
 }
 module hostFifoReport {
-  import hostFifoReportCase(grouped = true).* from "./hostFifoReport"
+  import hostFifoReportCase(atomic = true, attributed = true).* from "./hostFifoReport"
 }
-// Flattened report: each member's fact lands on the first member and the group is reviewed
-// one member at a time.
+// Not atomic: each report completes one member alone and the group is reviewed one at a time.
 module hostFifoReportMutant {
-  import hostFifoReportCase(grouped = false).* from "./hostFifoReport"
+  import hostFifoReportCase(atomic = false, attributed = true).* from "./hostFifoReport"
 }

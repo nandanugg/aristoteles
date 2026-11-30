@@ -6,6 +6,7 @@ import {
 import type { Committed, Journal, Write } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { returnedParts } from '../state/parent-review.ts'
+import { reviewCohort } from '../state/host-review.ts'
 import { requiredFollowing, companionKind, type MoveInput } from '../state/required-following.ts'
 import { reviewTask } from '../state/task-review.ts'
 import { applyEvent, continueFolded, foldWithHistory, readPosition, withCompletion } from '../state/project.ts'
@@ -32,8 +33,9 @@ type BuildMoves = (state: Projection, events: readonly StoredEvent[], history: H
   Result.Result<readonly MoveInput[], Refusal>
 
 // These moves share an append transaction. Each one is folded on its own line.
-const followingMoves = (event: StoredEvent, project: Project, before: Projection, history: History): readonly MoveInput[] => {
-  const required = requiredFollowing(event, project, history)
+const followingMoves = (event: StoredEvent, project: Project, before: Projection, history: History,
+  head?: Of<typeof TaskKey>): readonly MoveInput[] => {
+  const required = requiredFollowing(event, project, history, head)
   if (required !== undefined) return required
   if (event.line === 'Session') {
     const input = { session: event.key }
@@ -142,6 +144,7 @@ export const commitProjectMove = (
 // whole batch once at the end.
 export const commitProjectMoves = (
   journal: Journal, actor: StoredActor, read: Of<typeof ReadPosition>, build: BuildMoves,
+  head?: Of<typeof TaskKey>,
 ): Effect.Effect<Committed, Refusal> => Effect.gen(function* () {
   const at = yield* DateTime.now
   const edit: Write = (events, number) => Result.flatMap(foldWithHistory(events), (journalFold) => {
@@ -168,7 +171,7 @@ export const commitProjectMoves = (
         if (Result.isFailure(returning)) return Result.fail(returning.failure)
         const following: readonly MoveInput[] = returning.success.length
           ? returning.success.map(({ key, reason }) => ({ line: 'Task', key, from: 'Done', move: 'back', input: reason }))
-          : companion ? [] : followingMoves(entry, simulated, before, nextHistory)
+          : companion ? [] : followingMoves(entry, simulated, before, nextHistory, head)
         for (const follow of following) {
           const grown = append(follow, simulated, true)
           if (Result.isFailure(grown)) return Result.fail(grown.failure)
@@ -275,31 +278,37 @@ const moveFor = (
       const group = request.input.members
       const head = project.tasks.get(request.key)
       const phase = head?.phase
-      if (!head || !group.some(({ task }) => task === request.key) ||
-          authenticated._tag !== 'Review' || authenticated.line !== 'Task' ||
+      if (!head || authenticated._tag !== 'Review' || authenticated.line !== 'Task' ||
           phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned' ||
           phase.assignment.actor.key !== current.key ||
           phase.assignment.queuedIn !== authenticated.queuedIn) return Result.fail(retired())
-      const pending = taskDropRequest(head)
-      if (pending) return Result.fail(refuse('WrongMove', taskDropNotice(pending)))
+      // The cohort is derived from the state before the report, never from the submitted
+      // order: a group report is all or nothing, and every member's facts are required.
+      const cohort = reviewCohort(project, head.key)
+      if (cohort[0]?.key !== head.key)
+        return Result.fail(refuse('WrongMove', Rationale.make('Start a group report at the group’s head.')))
+      if (cohort.length !== group.length || cohort.some((task) =>
+        !group.some(({ task: key }) => key === task.key)))
+        return Result.fail(refuse('InvalidEvidence', Rationale.make(
+          'Report one fact set for every member of this review group.')))
       const moves: MoveInput[] = []
-      for (const member of group) {
-        const task = project.tasks.get(member.task)
-        const stopping = task && taskDropRequest(task)
+      for (const task of cohort) {
+        const facts = group.find(({ task: key }) => key === task.key)!.facts
+        const stopping = taskDropRequest(task)
         if (stopping) return Result.fail(refuse('WrongMove', taskDropNotice(stopping)))
-        const reviewing = task?.phase
-        if (!task || reviewing?._tag !== 'Reviewing' || reviewing.assignment._tag !== 'Assigned' ||
+        const reviewing = task.phase
+        if (reviewing?._tag !== 'Reviewing' || reviewing.assignment._tag !== 'Assigned' ||
             reviewing.assignment.actor.key !== current.key ||
             reviewing.assignment.queuedIn !== authenticated.queuedIn) return Result.fail(retired())
-        const report = { queuedIn: authenticated.queuedIn, facts: member.facts, limit }
-        const reviewed = reviewTask(project, task, reviewing, member.facts, limit, history)
+        const report = { queuedIn: authenticated.queuedIn, facts, limit }
+        const reviewed = reviewTask(project, task, reviewing, facts, limit, history)
         if (Result.isFailure(reviewed)) return Result.fail(reviewed.failure)
         switch (reviewed.success._tag) {
-          case 'Raised': moves.push({ line: 'Task', key: member.task, from: 'Reviewing', move: 'raise',
+          case 'Raised': moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'raise',
             input: { _tag: 'Review', ...report, reason: reviewed.success.reason } }); break
-          case 'Done': moves.push({ line: 'Task', key: member.task, from: 'Reviewing', move: 'next',
+          case 'Done': moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'next',
             input: report }); break
-          default: moves.push({ line: 'Task', key: member.task, from: 'Reviewing', move: 'back',
+          default: moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'back',
             input: { _tag: 'Review', ...report } })
         }
       }
@@ -373,9 +382,13 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
     const limit = yield* RetryLimit
     const actor: StoredActor = authenticated._tag === 'Human' ? authenticated.actor
       : { _tag: 'Session', key: authenticated.session.key }
+    // A reviewer's stop names the group head the credential is bound to: only that stop
+    // ends the group's assignment. The fold derives the same head from the journal.
+    const head = authenticated._tag === 'Review' && request.line === 'Task' && request.move === 'stopped' &&
+      authenticated.key === request.key ? request.key : undefined
     const commit = commitProjectMoves(journal, actor, request.read, (project, _events, history) =>
       Result.map(moveFor(project, request, authenticated, limit, history), (move) =>
-        Array.isArray(move) ? move : [move]))
+        Array.isArray(move) ? move : [move]), head)
     return yield* (yield* CommitSubmission)(request, actor, commit)
   })
 
