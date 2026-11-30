@@ -8,7 +8,7 @@ import { openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.
 import { projectDirectoryAt } from '../live/activation.ts'
 import { excludeFromGit } from '../live/git-exclude.ts'
 import { missingTools, missingToolsLine } from '../live/tools.ts'
-import { startProjectServer } from './project-server.ts'
+import { projectUrls, startProjectServer } from './project-server.ts'
 import { linkProjectSkills } from './project-skills.ts'
 
 const ServerPid = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand('ServerPid'))
@@ -67,7 +67,11 @@ export const startProjectCommand = async (
     const saved = readRecord(record)
     return saved && alive(saved.pid) ? healthOf(new URL(`http://127.0.0.1:${saved.port}/`), dir) : null
   }
-  const report = (url: URL) => process.stdout.write(`Project page ${url.href}\n`)
+  const report = (url: URL, addresses = projectUrls(Number(url.port)).urls) => {
+    process.stdout.write(`Project page ${url.href}\n`)
+    const network = addresses.filter((address) => address.href !== url.href)
+    if (network.length) process.stdout.write(`From other machines: ${network.map((address) => address.href).join(', ')}\n`)
+  }
   const previous = await running()
   if (previous) { report(previous); return 0 }
   mkdirSync(dirname(record), { recursive: true, mode: 0o700 })
@@ -103,7 +107,7 @@ export const startProjectCommand = async (
     }
     process.once('SIGTERM', stop)
     process.once('SIGINT', stop)
-    report(server.url)
+    report(server.url, server.urls)
     if (!env.WORK_NO_OPEN) {
       const opener = process.platform === 'darwin' ? 'open' : 'xdg-open'
       if (Bun.which(opener)) Bun.spawn([opener, server.url.href], { stdout: 'ignore', stderr: 'ignore' })

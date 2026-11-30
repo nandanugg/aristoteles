@@ -1,3 +1,4 @@
+import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission } from '../../core/actions/project.ts'
@@ -23,6 +24,59 @@ const pageFiles: Readonly<Record<string, readonly [string, string]>> = {
   '/vendor/xterm.js': [join(import.meta.dir, '..', '..', 'node_modules', '@xterm', 'xterm', 'lib', 'xterm.js'), 'text/javascript; charset=utf-8'],
   '/vendor/xterm.css': [join(import.meta.dir, '..', '..', 'node_modules', '@xterm', 'xterm', 'css', 'xterm.css'), 'text/css; charset=utf-8'],
   '/vendor/addon-fit.js': [join(import.meta.dir, '..', '..', 'node_modules', '@xterm', 'addon-fit', 'lib', 'addon-fit.js'), 'text/javascript; charset=utf-8'],
+}
+
+// The addresses of this machine's network interfaces (IPv4 and IPv6, not loopback): another
+// machine opens the page at one of them. Read on each call, since an address can change.
+type NetworkAddress = { readonly address: string; readonly family: 'IPv4' | 'IPv6' }
+export const networkAddresses = (): ReadonlyArray<NetworkAddress> =>
+  Object.values(networkInterfaces()).flatMap((list) => list ?? [])
+    .filter((address) => !address.internal)
+    .map((address) => ({
+      address: address.address,
+      family: String(address.family) === 'IPv6' || String(address.family) === '6' ? 'IPv6' as const : 'IPv4' as const,
+    }))
+// A URL names an IPv6 address in brackets.
+const hostOfAddress = (address: NetworkAddress) =>
+  address.family === 'IPv6' ? `[${address.address.replace('%', '%25')}]` : address.address
+// The names that a request may give this server in its Host header and its Origin.
+const ownNames = (): ReadonlyArray<string> =>
+  ['localhost', '127.0.0.1', '[::1]', ...networkAddresses().map(hostOfAddress)]
+const requestAuthority = (request: Request, port: number): URL | undefined => {
+  const host = request.headers.get('host')
+  if (!host) return undefined
+  try {
+    const url = new URL(`http://${host}`)
+    if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) return undefined
+    if (Number(url.port || 80) !== port) return undefined
+    return url
+  } catch { return undefined }
+}
+const isOwnName = (hostname: string): boolean =>
+  ownNames().some((name) => name.toLowerCase() === hostname.toLowerCase())
+export const ownHost = (request: Request, port: number): boolean => {
+  const authority = requestAuthority(request, port)
+  return authority !== undefined && isOwnName(authority.hostname)
+}
+// An act and a terminal request come from the page of this server, never from another page.
+export const ownOrigin = (request: Request, port: number): boolean => {
+  const originText = request.headers.get('origin')
+  const authority = requestAuthority(request, port)
+  if (originText === null || authority === undefined) return false
+  try {
+    const origin = new URL(originText)
+    return origin.protocol === 'http:' && origin.origin === originText &&
+      Number(origin.port || 80) === port && origin.hostname.toLowerCase() === authority.hostname.toLowerCase() &&
+      isOwnName(origin.hostname)
+  } catch { return false }
+}
+const foreignHost = () => new Response('Open the address work start printed.', { status: 403 })
+const foreignPage = () => new Response('Open the page that this server serves.', { status: 403 })
+export const localProjectUrl = (port: number): URL => new URL(`http://127.0.0.1:${port}/`)
+// The local address first, then every address another machine can use.
+export const projectUrls = (port: number): { readonly url: URL; readonly urls: readonly URL[] } => {
+  const url = localProjectUrl(port)
+  return { url, urls: [url, ...networkAddresses().map((address) => new URL(`http://${hostOfAddress(address)}:${port}/`))] }
 }
 
 const failure = (refusal: Refusal) => Response.json(Schema.encodeSync(Refusal)(refusal), {
@@ -54,13 +108,13 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
   const provideEnv = withProjectEnv(vars)
   const run = <A, E>(effect: Effect.Effect<A, E, Effect.Services<ReturnType<typeof openProjectJournal>>>) =>
     Effect.runPromiseExit(Effect.scoped(provideEnv(effect)))
-  const entry = await run(Effect.flatMap(openProjectJournal(key, 'Read'), (journal) => journal.eventsAfter(ReadPosition.make(0))))
-  if (Exit.isFailure(entry)) {
-    const options = await Effect.runPromise(Effect.scoped(openProjectJournal(key, 'Read').pipe(
-      provideEnv, Effect.result,
-    )))
-    throw new Error(options._tag === 'Failure' ? options.failure.why : 'Open the project first with work onboard open.')
-  }
+  // `work start` also serves a directory before a project exists: Create makes the journal,
+  // and an empty journal folds to no project, which the page shows as its opening. A journal
+  // of another format is refused here, before the page is served.
+  const opened = await Effect.runPromise(Effect.scoped(Effect.result(provideEnv(
+    Effect.flatMap(openProjectJournal(key, 'Create'), (journal) => journal.eventsAfter(ReadPosition.make(0))),
+  ))))
+  if (opened._tag === 'Failure') throw new Error(opened.failure.why)
   const built = await Bun.build({ entrypoints: [join(import.meta.dir, 'app', 'project-main.ts')], target: 'browser' })
   const script = built.outputs[0]
   if (!built.success || !script) throw new Error('Could not build the Project page.')
@@ -82,10 +136,17 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
     yield* Effect.result(operations.review)
   })
   const server = Bun.serve({
-    hostname: '127.0.0.1', port,
+    hostname: '::', port,
     async fetch(request, serving) {
+      const requestPort = serving.port ?? Number(serving.url.port)
+      // A page of another name that points to this machine (DNS rebinding) reads nothing.
+      if (!ownHost(request, requestPort)) return foreignHost()
       const url = new URL(request.url)
-      if (url.origin !== serving.url.origin) return invalid()
+      // Every act is a POST; a terminal request that crosses origins carries an Origin. Both
+      // come only from this page, so another page in the same browser can neither act nor read
+      // a terminal.
+      if (request.method === 'POST' && !ownOrigin(request, requestPort)) return foreignPage()
+      if (url.pathname === '/api/project/terminal' && !ownOrigin(request, requestPort)) return foreignPage()
       switch (url.pathname) {
         case '/health': return Response.json({ dir, format: PROJECT_FORMAT })
         case '/': return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } })
@@ -97,7 +158,8 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
       }
       if (!url.pathname.startsWith('/api/project/')) return new Response(null, { status: 404 })
       const write = request.method === 'POST' && url.pathname === '/api/project/submissions'
-      if (write ? request.headers.get('origin') !== serving.url.origin : request.method !== 'GET') return invalid()
+      const terminal = url.pathname === '/api/project/terminal'
+      if (request.method !== 'GET' && !write && !terminal) return invalid()
       const task = Effect.gen(function* () {
         const journal = yield* openProjectJournal(key, write ? 'Write' : 'Read')
         const token = bearer(request)
@@ -141,7 +203,7 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
     try { await run(watched) } finally { checking = false }
   }, 250)
   return {
-    url: server.url,
+    ...projectUrls(Number(server.port)),
     stop: () => { clearInterval(timer); server.stop(true) },
   }
 }
