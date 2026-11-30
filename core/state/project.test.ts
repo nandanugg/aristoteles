@@ -5,7 +5,7 @@ import { projectEvents, projectSnapshot } from '../../adapters/web/project.ts'
 import { create, open, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { commandOutcomes, promptDirection, reportReview, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { startChild } from '../actions/staff-session.ts'
-import { EventNumber, ProposalKey, Projection, ReadPosition, StaffSessionKey, StoredEvent, Submission, TaskKey } from '../schema/project.ts'
+import { EventNumber, ProposalKey, Projection, ReadPosition, StaffSessionKey, StoredEvent, StoredEvents, Submission, TaskKey } from '../schema/project.ts'
 import { applyEvent, fold, readPosition } from './project.ts'
 
 const initial = ReadPosition.make(0)
@@ -129,7 +129,9 @@ test('the page deduplicates notifications and catches up via the canonical snaps
     expect(changes).toEqual([review.state])
     const all = yield* reopened.eventsAfter(initial)
     expect(Result.getOrThrow(fold(all))).toEqual(page.current())
-    const saved = Schema.encodeSync(Projection)(page.current())
+    const saved = Schema.encodeSync(Schema.Struct({ project: Projection, events: StoredEvents }))(
+      { project: page.current(), events: all },
+    )
     expect(Result.getOrThrow(openPageProject(saved, () => {})).current()).toEqual(review.state)
     expect(() => Schema.decodeUnknownSync(Submission, { onExcessProperty: 'error' })({
       ...(resultInput(after)), actor: { _tag: 'Staff', key: 'staff:worker' },
