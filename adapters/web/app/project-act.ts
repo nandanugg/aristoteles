@@ -1,18 +1,220 @@
 import { html } from 'htm/preact'
-import { useState } from 'preact/hooks'
-import { Result } from 'effect'
-import { Markdown, Rationale, type Of, type Project, type ReadPosition, type Refusal as ProjectRefusal, type RelayedAct, type Submission } from '../../../core/schema/project.ts'
-import { actTargetWords, relayedActWords } from '../../words/project.ts'
+import { useEffect, useState } from 'preact/hooks'
+import { Result, Schema } from 'effect'
+import {
+  Markdown, Rationale, RoleKey, StoredEvents, TaskKey, proposalText, roleOf,
+  type ActTarget, type Of, type Partition, type Project, type ReadPosition,
+  type Refusal as ProjectRefusal, type RelayedAct, type StoredActor, type StoredEvent,
+  type Submission, type TaskEvidence,
+} from '../../../core/schema/project.ts'
+import { actTargetWords } from '../../words/project.ts'
 import type { ProposalReply } from './project-api.ts'
+
+const taskLabel = (project: Project, key: Of<typeof TaskKey>) => project.tasks.get(key)?.name ?? key
+const roleLabel = (project: Project, key: Of<typeof RoleKey>) => roleOf(project, key)?.name ?? key
+
+const evidenceWords = (evidence: Of<typeof TaskEvidence>): string => {
+  const source = 'source' in evidence ? ` (from ${evidence.source.task} at ${evidence.source.doneIn})` : ''
+  const words = evidence._tag === 'CommandOutput'
+    ? `${evidence.command.text} · exit ${evidence.exit} · ${evidence.stdout}${evidence.stderr ? ' · ' + evidence.stderr : ''}${source}`
+    : `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} · ${evidence.text}${source}`
+  // A command's captured output is not a Markdown word; the journal's NUL filter still holds.
+  return words.replaceAll('\0', '')
+}
+
+const orderWords = (order: Partition['parts'][number]['order'], taskName: (key: Of<typeof TaskKey>) => string) =>
+  order._tag === 'Independent' ? 'Independent'
+    : order._tag === 'Parallel' ? 'Parallel'
+      : `Serial · after ${order.after.map(taskName).join(', ')} · needs ${order.needs}`
+
+// Every part of the proposed split, with its own goal, role, order and why, so the owner's yes
+// is a yes to the work the parts will do and not only to the count.
+export const splitEffectLines = (
+  partition: Partition,
+  roleName: (key: Of<typeof RoleKey>) => string,
+  taskName: (key: Of<typeof TaskKey>) => string,
+): readonly Of<typeof Markdown>[] => [
+  Markdown.make(`Why split: ${partition.why}`),
+  Markdown.make(`Fits the review: ${partition.reviewFit}`),
+  ...partition.parts.map((part, index) => Markdown.make(
+    `${index + 1}. ${part.name} · ${roleName(part.role)} · ${orderWords(part.order, taskName)} · goal: ${part.goal} · why: ${part.why}`)),
+]
+
+// A drop carries the finding the sender looked at; the owner sees the tag and the observation,
+// not only the reason the sender typed.
+export const dropEffectLines = (
+  taskName: string,
+  target: Extract<ActTarget, { _tag: 'Drop' }>,
+): readonly Of<typeof Markdown>[] => [
+  Markdown.make(`Drop ${taskName}: ${target.why}`),
+  ...(target.found._tag === 'None'
+    ? [Markdown.make('Found: no finding reported.')]
+    : [Markdown.make(`Found: ${target.found._tag} · ${target.found.evidence.map(evidenceWords).join('; ')}`)]),
+]
+
+export const backEffectLines = (
+  taskName: string,
+  target: Extract<ActTarget, { _tag: 'Back' }>,
+): readonly Of<typeof Markdown>[] => [
+  Markdown.make(`Back ${taskName} to a corrected brief.`),
+  Markdown.make(`New goal: ${target.goal}`),
+  Markdown.make(`Why: ${target.why}`),
+]
+
+const questionFor = (project: Project, target: Extract<ActTarget, { _tag: 'Answer' }>) => {
+  switch (target.owner._tag) {
+    case 'Project': return project.questions.get(target.key)
+    case 'Task': return project.tasks.get(target.owner.key)?.questions.get(target.key)
+    case 'Proposal': return project.proposals.get(target.owner.key)?.questions.get(target.key)
+  }
+}
+
+// The answer text as the journal carries it, with choice and matrix indexes named by the
+// question's own option labels.
+export const answerEffectLines = (
+  project: Project,
+  target: Extract<ActTarget, { _tag: 'Answer' }>,
+): readonly Of<typeof Markdown>[] => {
+  const expects = questionFor(project, target)?.expects
+  const choice = (index: number) => expects?._tag === 'OneChoice' || expects?._tag === 'ManyChoices'
+    ? expects.options[index] ?? String(index) : String(index)
+  const answer = target.answer
+  switch (answer._tag) {
+    case 'ShortAnswer':
+    case 'Markdown': return [Markdown.make(`Answer: ${answer.text}`)]
+    case 'OneChoice': return [Markdown.make(`Answer: ${choice(answer.picked)}`)]
+    case 'ManyChoices': return [Markdown.make(`Answer: ${answer.picked.map(choice).join(', ')}`)]
+    case 'Matrix': {
+      const rows = expects?._tag === 'Matrix' ? expects.rows : undefined
+      const columns = expects?._tag === 'Matrix' ? expects.columns : undefined
+      return answer.cells.map((cell, index) => Markdown.make(
+        `${rows?.[index] ?? `Row ${index + 1}`}: ${columns?.[cell] ?? cell}`))
+    }
+  }
+}
+
+// Accept names the exact subject and value the proposal carries: a direction's text and stages, a
+// responsibility's duties, a contract's promises or the staffing plan. A value added later (a new
+// role) falls back to its exact encoded value in actEffectValue.
+export const acceptEffectLines = (
+  project: Project,
+  target: Extract<ActTarget, { _tag: 'Accept' }>,
+): readonly Of<typeof Markdown>[] => {
+  const proposal = project.proposals.get(target.proposal)
+  if (!proposal) return [Markdown.make(`Accept proposal ${target.proposal}: the proposal is not in the journal.`)]
+  const value = proposal.value
+  const tag: string = value._tag
+  switch (value._tag) {
+    case 'Direction': return [
+      Markdown.make(`Accept the direction ${value.name}`),
+      Markdown.make(value.summary),
+      Markdown.make(value.text),
+      ...value.stages.map((stage) => Markdown.make(`Stage ${stage.name} · ${roleLabel(project, stage.role)} · ${stage.work}`)),
+    ]
+    case 'Responsibility': return [
+      Markdown.make(`Accept the responsibility of ${roleLabel(project, value.role)}`),
+      Markdown.make(value.summary),
+      Markdown.make(value.introduction),
+      ...value.duties.map((duty) => Markdown.make('- ' + duty)),
+    ]
+    case 'Contract': return [
+      Markdown.make(`Accept the contract with ${value.promises.length} promise${value.promises.length === 1 ? '' : 's'}`),
+      ...value.promises.map((promise) => Markdown.make('- ' + promise)),
+      ...(value.basis._tag === 'Present'
+        ? [Markdown.make(`Pinned basis: partition ${value.basis.partition} · ${value.basis.parts.map((part) =>
+          `${part.task} ${part.order}`).join(', ')}`)] : []),
+    ]
+    case 'Staffing': return [
+      Markdown.make('Accept the staffing arrangement'),
+      ...[...value.staff.values()].map((staff) => Markdown.make(
+        `${staff.name} · ${staff.model} · ${staff.roles.map((key) => roleLabel(project, key)).join(', ')}`)),
+    ]
+  }
+  return [Markdown.make(`Accept proposal ${proposal.key} · ${tag}`)]
+}
+
+export const endEffectLines = (project: Project): readonly Of<typeof Markdown>[] => [
+  Markdown.make(`End the project owned by ${project.owner.name}.`),
+  Markdown.make('Every session must end before the project closes.'),
+]
+
+export const actEffectLines = (project: Project, target: Of<typeof ActTarget>): readonly Of<typeof Markdown>[] => {
+  switch (target._tag) {
+    case 'Answer': return answerEffectLines(project, target)
+    case 'SendBack': return [Markdown.make(`Send the proposal ${target.proposal} back: ${target.why}`)]
+    case 'Back': return backEffectLines(taskLabel(project, target.task), target)
+    case 'TakeAsIs': return [Markdown.make(`Take ${taskLabel(project, target.task)} as is: ${target.why}`)]
+    case 'TryAgain': return [Markdown.make(`Try ${taskLabel(project, target.task)} again.`)]
+    case 'Start': return [Markdown.make('Start the project work.')]
+    case 'End': return endEffectLines(project)
+    case 'Drop': return dropEffectLines(taskLabel(project, target.task), target)
+    case 'Accept': return acceptEffectLines(project, target)
+    case 'Split':
+      return splitEffectLines(target.partition,
+        (key) => roleLabel(project, key), (key) => taskLabel(project, key))
+  }
+}
+
+// The exact encoded value behind an accept, for the value kinds the card cannot spell out.
+export const actEffectValue = (project: Project, target: Of<typeof ActTarget>): string | undefined => {
+  if (target._tag !== 'Accept') return undefined
+  const proposal = project.proposals.get(target.proposal)
+  return proposal ? proposalText(proposal.value) : undefined
+}
 
 export const actCardWords = (project: Project, act: RelayedAct): readonly Of<typeof Markdown>[] => [
   Markdown.make('Owner’s words: ' + act.words),
   Markdown.make('Relayed by ' + (project.sessions.get(act.relayedBy)?.staff.name ?? act.relayedBy) + ' (' + act.relayedBy + ')'),
   Markdown.make('Target: ' + actTargetWords(act.target)),
   Markdown.make('Risk: ' + (act.risk._tag === 'Risky' ? act.risk.why : 'direct')),
-  ...(act.target._tag === 'End'
-    ? [Markdown.make('Effect: End the project; every session must end first.')] : []),
+  ...actEffectLines(project, act.target),
 ]
+
+// The act line's own event names who ended an ask: the owner declines and the host withdraws.
+// The phase keeps only the reason, so the card reads the event at the act's changedIn from the
+// journal the page is already served; no state is copied onto the act.
+const actEvents = new Map<number, Promise<StoredEvent | undefined>>()
+
+const actEventOf = (act: RelayedAct): Promise<StoredEvent | undefined> => {
+  const cached = actEvents.get(act.changedIn)
+  if (cached) return cached
+  const load = (async () => {
+    if (typeof location === 'undefined' || typeof fetch === 'undefined') return undefined
+    try {
+      const response = await fetch(new URL('/api/project/events?after=' + (act.changedIn - 1), location.origin))
+      if (!response.ok) return undefined
+      const events = Schema.decodeUnknownSync(StoredEvents)(await response.json())
+      return events.find((event) => event.number === act.changedIn && event.line === 'Act' && event.key === act.key)
+    } catch {
+      return undefined
+    }
+  })()
+  actEvents.set(act.changedIn, load)
+  return load
+}
+
+export const declinedActWords = (project: Project, act: RelayedAct, actor: StoredActor | undefined): string => {
+  if (act.phase._tag !== 'Declined') return ''
+  if (actor?._tag === 'Human') return `Declined by ${project.owner.name}: ${act.phase.why}`
+  if (actor?._tag === 'Session') {
+    const session = project.sessions.get(actor.key)
+    return `Withdrawn by ${session?.staff.name ?? actor.key}: ${act.phase.why}`
+  }
+  return `Declined: ${act.phase.why}`
+}
+
+const useDeclinedActor = (act: RelayedAct): StoredActor | undefined => {
+  const [actor, setActor] = useState<StoredActor | undefined>(undefined)
+  useEffect(() => {
+    if (act.phase._tag !== 'Declined') return undefined
+    let live = true
+    void actEventOf(act).then((event) => {
+      if (live && event?.line === 'Act') setActor(event.actor)
+    })
+    return () => { live = false }
+  }, [act.key, act.changedIn, act.phase._tag])
+  return actor
+}
 
 export function ActCard({ act, project, read, submit }: {
   readonly act: RelayedAct
@@ -23,9 +225,8 @@ export function ActCard({ act, project, read, submit }: {
   const [busy, setBusy] = useState(false)
   const [why, setWhy] = useState('')
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
-  if (act.phase._tag !== 'Asked') return html`<article class="review-stage">
-    <p>${relayedActWords(project, act)}</p>
-  </article>`
+  const declinedBy = useDeclinedActor(act)
+  const value = actEffectValue(project, act.target)
   const choose = async (move: 'accept' | 'decline') => {
     if (busy) return
     setBusy(true)
@@ -35,9 +236,19 @@ export function ActCard({ act, project, read, submit }: {
     setFailure(Result.isFailure(result) ? result.failure : null)
     setBusy(false)
   }
-  return html`<article class="review-stage" id=${act.key}>
+  if (act.phase._tag !== 'Asked') {
+    return html`<article class="review-stage act-card" id=${act.key}>
+      <h3>Relayed owner act · ${act.phase._tag}</h3>
+      ${actCardWords(project, act).map((words) => html`<p>${words}</p>`)}
+      ${value ? html`<pre class="act-value">${value}</pre>` : null}
+      ${act.phase._tag === 'Declined'
+        ? html`<p class="act-by">${declinedActWords(project, act, declinedBy)}</p>` : null}
+    </article>`
+  }
+  return html`<article class="review-stage act-card" id=${act.key}>
     <h3>Relayed owner act</h3>
     ${actCardWords(project, act).map((words) => html`<p>${words}</p>`)}
+    ${value ? html`<pre class="act-value">${value}</pre>` : null}
     <button class="btn primary" disabled=${busy} onClick=${() => void choose('accept')}>Accept</button>
     <label>Why decline?<input value=${why} onInput=${(event: Event) => setWhy((event.target as HTMLInputElement).value)} /></label>
     <button class="btn" disabled=${busy || why.trim() === ''} onClick=${() => void choose('decline')}>Decline</button>

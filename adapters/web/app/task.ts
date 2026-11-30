@@ -6,9 +6,50 @@ import type { ProposalReply } from './project-api.ts'
 import type { History } from '../../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection, type CurrentFile } from '../../../core/state/parent-review.ts'
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
+import { availableSteps, type AvailableStep } from '../../../core/derived/project/next-step.ts'
 import { ReviewEvidence } from './project-evidence.ts'
 import { WaitReasonChip } from './project-reasons.ts'
-import { Rationale, LineNumber, Found, refuse, proposalText, acceptedContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type ContractText, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, refuse, proposalText, acceptedContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskLine, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type ContractText, type ContractValue, type Party, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+
+// The next move of a task, from the engine's own step for the owner and, when no owner step is
+// due, from the task line's owed party. The card never picks a move the line table does not owe.
+const NEXT_WORDS: Readonly<Record<AvailableStep['for'], string>> = {
+  Report: 'report the result',
+  Answer: 'answer the question',
+  Choose: 'choose the fix',
+  Assign: 'assign the review',
+  Split: 'split it into parts',
+  Assess: 'assess the fix',
+  TryAgain: 'try it again once',
+  DraftFix: 'draft the fix',
+  Contract: 'write the contract',
+  Stop: 'confirm the stop',
+  Interference: 'handle the interference',
+}
+const OWES_WORDS: Readonly<Record<Party, string>> = {
+  Assignee: 'the assignee reports',
+  Reviewer: 'the reviewer checks it',
+  Sender: 'the sender moves next',
+  Engine: 'the engine moves it on',
+  Host: 'the host relays',
+  Pipeline: 'the pipeline decides',
+  Owner: 'you move next',
+  Recipient: 'the recipient answers',
+  Proposer: 'the proposer moves next',
+  Anyone: 'anyone may move',
+  None: 'no move owed',
+}
+
+export const taskNextWords = (project: Project, task: Task): string => {
+  const step = availableSteps(project, project.owner).find((candidate) =>
+    candidate.subject._tag === 'Task' && candidate.subject.task.key === task.key)
+  return step ? 'you ' + NEXT_WORDS[step.for] : OWES_WORDS[taskLine[task.phase._tag].owes]
+}
+
+export const contractBasisWords = (project: Project, basis: Of<typeof ContractValue>['basis']): string =>
+  basis._tag === 'None' ? 'no pinned partition'
+    : `partition ${basis.partition} · ${basis.parts.map((part) =>
+      `${project.tasks.get(part.task)?.name ?? part.task} ${part.order}`).join(', ')}`
 
 const DROP_FORM_CSS = `.task-drop-form { display:flex; flex-direction:column; align-items:stretch; gap:4px; }
 .task-drop-form .field { flex:none; width:100%; min-width:0; margin:0 0 8px; }
@@ -247,8 +288,8 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
         <p>This part waits until ${key} attempt ${attempt} is observed and reported.</p>
       </section>`]
     })}
-    <p>${task.goal}</p>
-    <p>${roleOf(project, taskRole(task))?.name ?? taskRole(task)}
+    <p class="desc">${task.goal}</p>
+    <p class="for">for ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · next: ${taskNextWords(project, task)}
       <${WaitReasonChip} project=${project} task=${task} /></p>
     <details>
       <summary>Task brief</summary>
@@ -270,9 +311,9 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
       <p>${recheck.unaffected.length} unaffected outcome${recheck.unaffected.length === 1 ? '' : 's'} kept.</p>
     </section>` : null}
     ${contract ? html`<section aria-label="Parent contract">
-      <h4>Contract · version ${contract.number}</h4>
+      <h4>Contract · version ${contract.number} · accepted in event ${contract.acceptedIn}</h4>
       <ul>${contract.value.promises.map((promise) => html`<li>${promise}</li>`)}</ul>
-      ${contract.value.basis._tag === 'Present' ? html`<p>Dependency basis · ${JSON.stringify(contract.value.basis)}</p>` : null}
+      <p class="muted">Basis · ${contractBasisWords(project, contract.value.basis)}</p>
     </section>` : null}
     ${task.work._tag === 'Parent' && contracts.length ? html`<section aria-label="Contracts this review checks">
       <h4>Contracts this review checks</h4>
@@ -281,15 +322,16 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
     ${task.work._tag === 'Parent' && earlierContracts.length ? html`<section aria-label="Earlier execution contracts">
       <h4>Earlier execution contracts · history</h4>
       ${earlierContracts.map(({ contract }) => html`<div key=${contract.number}>
-        <p>History · contract ${contract.number} · ${JSON.stringify(contract.value.basis)}</p>
+        <p>History · contract ${contract.number} · ${contractBasisWords(project, contract.value.basis)}</p>
         <ul>${contract.value.promises.map((promise) => html`<li>${promise}</li>`)}</ul>
       </div>`)}
     </section>` : null}
     ${task.work._tag === 'Parent' ? html`<section aria-label="Current partition">
       <p>${task.work.partition.why}</p><p>${task.work.partition.reviewFit}</p>
       <ol>${task.work.partition.parts.map((part) => html`<li key=${part.task}>
-        <a href=${'#' + part.task}>${part.name}</a> · ${roleOf(project, part.role)?.name ?? part.role} · ${part.order._tag}
-        ${part.order._tag === 'Serial' ? html`<span> · after ${part.order.after.join(', ')} (${part.order.needs})</span>` : null}
+        <strong>${part.name}</strong> · ${roleOf(project, part.role)?.name ?? part.role} · ${part.order._tag}
+        ${part.order._tag === 'Serial' ? html`<span> · after ${part.order.after.map((key) => project.tasks.get(key)?.name ?? key).join(', ')} (${part.order.needs})</span>` : null}
+        <span> · ${part.why}</span>
       </li>`)}</ol>
     </section>` : null}
     ${phase._tag === 'Working' ? html`<p>Attempt ${phase.attempt.number}</p>` : null}
@@ -307,13 +349,19 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
         <p class="muted">Accepted · ${completion.accepted._tag}${completion.accepted._tag === 'Owner' ? ` · ${completion.accepted.why}` : ''}</p>
       </section>`)}
     </details>` : null}
-    ${collected && (Result.isSuccess(collected) ? html`<${CollectedInputs} inputs=${collected.success} current=${currentFiles} />`
+    ${collected && (Result.isSuccess(collected) ? html`<section aria-label="Collected results">
+        <h4>${raised ? 'Retained result' : 'Collected results'}</h4>
+        <${CollectedInputs} inputs=${collected.success} current=${currentFiles} />
+      </section>`
       : html`<p role="status">${collected.failure.why}</p>`)}
     ${currentFiles ? html`<${CurrentImages} files=${currentFiles} />` : null}
-    ${result?._tag === 'Attempt' ? html`<p>${result.summary}</p>
+    ${result?._tag === 'Attempt' ? html`<section aria-label=${raised ? 'Retained result' : 'Result'}>
+      <h4>${raised ? 'Retained result' : 'Result'}</h4>
+      <p>${result.summary}</p>
       ${result.found._tag === 'None' ? null : html`<p>Found: ${result.found._tag}</p>
         ${result.found.evidence.map((evidence, index) => html`<${ReviewEvidence} key=${index} evidence=${evidence} />`)}`}
-      ${result.files.map((file) => html`<${FileResult} key=${file.path} file=${file} />`)}` : null}
+      ${result.files.map((file) => html`<${FileResult} key=${file.path} file=${file} />`)}
+    </section>` : null}
     ${phase._tag === 'ReadyToReview' ? html`<p role="status">Waiting for committed command outcomes.</p>` : null}
     ${outcomes?.map((outcome, index) => html`<details key=${index}>
       <summary>${outcomeCriterion(outcome).name} · ${outcome._tag}${outcome.evidence._tag === 'CommandOutput' ? ' · exit ' + outcome.evidence.exit : ''}</summary>
@@ -324,23 +372,41 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
       ${feedback.breaks.map((outcome, index) => html`<div key=${index}><p>${outcomeCriterion(outcome).name}</p><${ReviewEvidence} evidence=${outcome.evidence} current=${currentFor(outcome.evidence)} /></div>`)}
     </section>` : feedback?._tag === 'BrokenPromise'
       ? html`<${BrokenPromisesView} promises=${feedback.promises} current=${currentFor} />` : null}
+    ${phase._tag === 'Split' && phase.feedback._tag === 'Review' ? html`<section aria-label="Review feedback">
+      <h4>Review feedback</h4>
+      ${phase.feedback.breaks.map((outcome, index) =>
+        html`<div key=${index}><p>${outcomeCriterion(outcome).name}</p><${ReviewEvidence} evidence=${outcome.evidence} current=${currentFor(outcome.evidence)} /></div>`)}
+    </section>` : null}
     ${phase._tag === 'Split' && phase.feedback._tag === 'BrokenPromise'
       ? html`<${BrokenPromisesView} promises=${phase.feedback.promises} current=${currentFor} />` : null}
     ${raised ? html`<section aria-label="Raised task">
-      <p>${raised.reason}${raised.origin._tag === 'Brief' ? ' · ' + raised.origin.why : ''}</p>
+      <h4>Raised · ${raised.reason}</h4>
+      <p>${raised.origin._tag === 'Brief'
+        ? 'The brief is too big: ' + raised.origin.why
+        : 'Reported by the work with its evidence.'}</p>
       ${raised.found._tag === 'None' ? null : html`<p>Found: ${raised.found._tag}</p>
         ${raised.found.evidence.map((evidence, index) => html`<${ReviewEvidence} key=${index} evidence=${evidence} />`)}`}
       ${raised.evidence.map((evidence) => html`<${ReviewEvidence} evidence=${evidence} />`)}
-      ${raised.fix._tag === 'Unassessed' ? null : html`
-        <p>${raised.fix.assessment.missed} · ${raised.fix.assessment.why}</p>
-        ${raised.fix.assessment.missed === 'MovingTarget' ? html`<p>Follow the app’s directions for a moving target.</p>` : null}
-      `}
+      ${raised.fix._tag === 'Unassessed'
+        ? html`<p class="muted">The fix is not assessed yet.</p>`
+        : html`<p><strong>Missed</strong> · ${raised.fix.assessment.missed} · ${raised.fix.assessment.why}</p>
+          ${raised.fix.assessment.missed === 'MovingTarget' ? html`<p>Follow the app’s directions for a moving target.</p>` : null}`}
+      ${retained
+        ? html`<p><strong>Retained result</strong> · ${retained.result._tag === 'Attempt'
+          ? `attempt ${retained.result.attempt.number}`
+          : 'collected part results'}${retained.outcomes.length
+          ? ` · ${retained.outcomes.length} outcome${retained.outcomes.length === 1 ? '' : 's'}` : ''}${retained.feedback._tag === 'None'
+          ? '' : ` · feedback ${retained.feedback._tag}`}</p>`
+        : html`<p class="muted">No result was retained.</p>`}
+      ${proposal
+        ? html`<p><strong>Fix proposal</strong> · ${proposal.key} · ${proposal.phase._tag}${proposal.phase._tag === 'WaitingForOwner' ? ' · waits for you' : ''}</p>`
+        : html`<p class="muted">No fix proposal yet.</p>`}
       ${proposal?.phase._tag === 'WaitingForOwner'
-        ? html`<details class="raised-fix"><summary>Fix proposal · waiting for you</summary>
-            <p>${proposal.value._tag}</p><pre>${proposalText(proposal.value)}</pre>
-            <p><a href=${'#' + proposal.key}>Open proposal</a></p>
+        ? html`<details class="raised-fix"><summary>Fix value · ${proposal.value._tag}</summary>
+            <pre>${proposalText(proposal.value)}</pre>
           </details>`
-        : proposal ? html`<p>Fix proposal · ${proposal.phase._tag}</p>` : null}
+        : proposal?.phase._tag === 'Drafting' && proposal.phase.feedback._tag === 'Owner'
+          ? html`<p class="muted">The owner returned this fix: ${proposal.phase.feedback.why}</p>` : null}
       ${submit && current && takeAsIsEligibility(raised) === 'Allowed' ? html`
         <${ReviewInput} label="Why accept the finished result?" action="Take as is" onSubmit=${(why: string) => choose('takeAsIs', why)} />
       ` : null}

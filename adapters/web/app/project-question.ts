@@ -57,7 +57,7 @@ export function QuestionCard({
   const [failure, setFailure] = useState<Refusal | null>(null)
   const [busy, setBusy] = useState(false)
   if (question.state._tag !== 'Open') return null
-  return html`<form aria-label=${question.text} onSubmit=${async (event: SubmitEvent) => {
+  return html`<form class="owed question" aria-label=${question.text} onSubmit=${async (event: SubmitEvent) => {
     event.preventDefault()
     const element = event.currentTarget
     if (!(element instanceof HTMLFormElement) || busy) return

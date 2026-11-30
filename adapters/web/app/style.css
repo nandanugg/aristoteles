@@ -1249,3 +1249,31 @@ blockquote.breaking { border-left-color: var(--reject); background: var(--reject
 .modal.wide { width: min(980px, calc(100vw - 32px)); }
 .modal.term { width: min(1100px, calc(100vw - 32px)); height: min(760px, calc(100vh - 48px)); display: flex; flex-direction: column; }
 .sidebar-note { padding: 8px; font-size: 12px; }
+
+/* Brief 4c W5: the board's task tree and the relayed act cards. The old card look stays; these
+   rules only give the restored task card and the act list the room their facts need. */
+.board-page { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.board .col.board-tasks { width: min(600px, 96vw); }
+.card.task { cursor: default; }
+.card.task .card-head .state { margin-left: auto; }
+.card.task .card-body { gap: 8px; }
+.card.task .card-body > * { margin: 0; }
+.card.task .card-body .desc { font-size: 13px; color: var(--text); }
+.card.task .card-body .for { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.card.task .card-body ul, .card.task .card-body ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.card.task .card-body h4 { margin: 8px 0 0; font-size: 12px; letter-spacing: 0.03em; text-transform: uppercase; color: var(--muted); }
+.card.task .card-body section { display: flex; flex-direction: column; gap: 6px; }
+.card.task .card-body section section { gap: 4px; }
+.card.task .card-body blockquote { margin: 0; }
+.card.task .card-body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.card.contract .card-body ul.promises { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.board-acts { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.board-acts .act-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; align-items: start; }
+.board-acts .act-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); min-width: 0; }
+.board-acts .act-card h3 { margin: 0; font-size: 14px; }
+.board-acts .act-card p { margin: 0; overflow-wrap: anywhere; }
+.board-acts .act-card label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.act-value { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); font: 12px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.act-by { font-weight: 600; color: var(--amber); }
+.question-owner { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+.board-acts .act-card button { align-self: flex-start; }
