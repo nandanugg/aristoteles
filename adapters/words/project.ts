@@ -15,7 +15,8 @@ const observationWords = (attempt: Of<typeof AttemptNumber>, subject = ''): read
 
 const taskEvidenceWords = (evidence: Of<typeof TaskEvidence>) => evidence._tag === 'Quote'
   ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${'source' in evidence ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
-  : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}`
+  : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}` +
+    `${'source' in evidence ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
 
 const brokenPromiseWords = (
   promises: readonly { readonly text: Of<typeof ContractText>; readonly evidence: Of<typeof TaskEvidence> }[],
@@ -37,7 +38,9 @@ const collectedWords = (items: readonly CollectedReview[]): readonly string[] =>
     `Collected result ${reference.task} · reported at ${completion.result.reportedIn}, Done at ${reference.doneIn}`,
     ...(completion.result._tag === 'Attempt' ? completion.result.files.map((file) => JSON.stringify({ source: reference, ...file })) : []),
     ...completion.outcomes.map((outcome) =>
-      `${outcomeCriterion(outcome).name}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`),
+      `${outcomeCriterion(outcome).name}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}` +
+      `${outcome.evidence._tag === 'CommandOutput' && !('source' in outcome.evidence)
+        ? ` (source ${reference.task} at ${reference.doneIn})` : ''}`),
     ...collectedWords(inputs),
   ])
 

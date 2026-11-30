@@ -70,7 +70,7 @@ const help = [
   'work assess <token> <task> --on=<read> --file=assessment.yaml',
   'work try-again <token> <task> --on=<read>',
   'work take-as-is <task> --on=<read> --why=<reason>',
-  'work drop <task> --on=<read> --why=<reason> [--found=Finished|NotStarted|Partly]',
+  'work drop <task> --on=<read> --why=<reason> [--file=found.yaml]',
   'work stopped <token> <task> --on=<read>',
   'work question [<token>] <recipient> --on=<read> --file=question.yaml',
   'work answer [<token>] <question-address> --on=<read> --file=answer.yaml',
@@ -533,10 +533,12 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       yield* Effect.result(runs.review)
       return commitWords(committed)
     }
-    if (command === 'drop' && known(['on', 'why', 'found'])) {
+    if (command === 'drop' && known(['on', 'why', 'file'])) {
       const why = yield* decode(Rationale, parsed.one('why'))
-      const tag = parsed.one('found')
-      const found = tag === undefined ? { _tag: 'None' as const } : yield* decode(Found, { _tag: tag })
+      const named = parsed.one('file')
+      // A started drop reads the whole finding, evidence included, from its checked file.
+      const found = named === undefined ? { _tag: 'None' as const }
+        : yield* decode(Found, yield* yaml(yield* file(), named))
       const committed = yield* write({ ...target, move: 'drop', input: { why, found } })
       yield* Effect.result(runs.review)
       return commitWords(committed)

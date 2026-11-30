@@ -8,7 +8,7 @@ import { projectTaskWords } from '../../../../adapters/words/project.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { launchStaff, maker, sharedStaffing } from '../../../../src/store/staff-session.probe.ts'
-import { activateTasks, draftFor, promptDirection, reviewAs, send, taskKey } from '../../../../src/store/task.probe.ts'
+import { activateTasks, artifactQuote, draftFor, promptDirection, reviewAs, send, taskKey } from '../../../../src/store/task.probe.ts'
 import { Authority, recordObserved, submit } from '../../../actions/project.ts'
 import { observeSession, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
@@ -815,7 +815,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
 
 const dropInput = (project: Project, key: typeof TaskKey.Type) => ({
   ...taskLine(key), read: project.read, move: 'drop',
-  input: { why: 'The sender has withdrawn this work.', found: { _tag: 'NotStarted' as const } },
+  input: { why: 'The sender has withdrawn this work.',
+    found: { _tag: 'NotStarted' as const, evidence: [artifactQuote] } },
 })
 const beginPart = (journal: Journal, project: Project, key: typeof TaskKey.Type, live = session) =>
   staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {} }, live)

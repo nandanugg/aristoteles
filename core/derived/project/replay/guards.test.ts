@@ -139,12 +139,14 @@ test('a parent break may cite a part’s captured command output', () =>
     const leafReviewer = yield* startChild(journal, queued, t3, session, 'Review')
     const leafDone = (yield* review(journal, leafReviewer.state, t3, { outcomes: [], findings: [] })).state
     expect(leafDone.tasks.get(t3)?.phase._tag).toBe('Done')
+    // A parent break names the part whose own review captured those bytes (B12).
+    const named = { ...outcome.evidence, source: { task: t3, doneIn: leafDone.tasks.get(t3)!.changedIn } }
     // The segment parent checks its own standard with the same captured output.
     const parent = leafDone.tasks.get(t2)!
     const parentReviewer = yield* startChild(journal, leafDone, t2, session, 'Review')
     const parentDone = (yield* review(journal, parentReviewer.state, t2, {
       outcomes: taskPromptCriteria(parentReviewer.state, parent).map((criterion) => ({
-        _tag: 'Holds' as const, criterion, evidence: outcome.evidence,
+        _tag: 'Holds' as const, criterion, evidence: named,
       })),
       findings: [],
     })).state
@@ -155,7 +157,7 @@ test('a parent break may cite a part’s captured command output', () =>
     const rootReviewer = yield* startChild(journal, parentDone, chain.root, session, 'Review')
     const returned = yield* review(journal, rootReviewer.state, chain.root, {
       outcomes: [{ _tag: 'Breaks', criterion: { _tag: 'Direction', name: directionValue.name, text: directionValue.text },
-        evidence: outcome.evidence }],
+        evidence: named }],
       findings: [],
     })
     expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move])).toEqual([

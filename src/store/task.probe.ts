@@ -77,7 +77,8 @@ export const resultInput = (
   read: Of<typeof ReadPosition>, artifact = 7, attempt = 1, found?: 'Finished' | 'NotStarted' | 'Partly',
 ): Submission =>
   Schema.decodeUnknownSync(Submission, { onExcessProperty: 'error' })({ read, ...taskLine, move: 'next', input: {
-    attempt, summary: 'Result', ...(found === undefined ? {} : { found: { _tag: found } }),
+    attempt, summary: 'Result',
+    ...(found === undefined ? {} : { found: { _tag: found, evidence: [artifactQuote] } }),
     files: [{ path: 'artifact', image: { _tag: 'Present', contents: String(artifact) }, changed: [{ first: 1, last: 1 }] }],
   } })
 export const commandOutcomes = (journal: Journal, read: Of<typeof ReadPosition>) => recordTaskCommands(journal, taskLine.key, read, [])

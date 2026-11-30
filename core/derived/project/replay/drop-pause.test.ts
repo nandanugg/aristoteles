@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { Effect, Result } from 'effect'
 import { waitOnProject } from '../../../../adapters/cli/commands/project.ts'
 import { open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { resultInput, toWorking } from '../../../../src/store/task.probe.ts'
+import { artifactQuote, resultInput, toWorking } from '../../../../src/store/task.probe.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
 import { ReadPosition, taskDropRequest, type Project } from '../../../schema/project.ts'
 import { readTrace } from './driver.ts'
@@ -54,7 +54,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop pause wit
         case '': break
         case 'request':
           current = (yield* ownerInput(journal, { line: 'Task', key: taskKeyOf(current), read: current.read,
-            move: 'drop', input: { why: 'The intended work has changed.', found: { _tag: 'NotStarted' } } })).state
+            move: 'drop', input: { why: 'The intended work has changed.',
+              found: { _tag: 'NotStarted', evidence: [artifactQuote] } } })).state
           break
         case 'availability':
           if (expected.session !== 'Paused' && expected.session !== 'Live' && expected.session !== 'Ended')

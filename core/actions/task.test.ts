@@ -205,9 +205,10 @@ test('a review command whose reply was lost is simply run again', () => withJour
       Effect.andThen(commands.run(command), Effect.andThen(Deferred.succeed(running, undefined), Effect.never)) }
     const fiber = yield* Effect.forkScoped(runTaskCommands(journal, taskLine.key, fake))
     yield* Deferred.await(running)
+    // The runner died before its reply came back; the guard is released.
+    yield* Fiber.interrupt(fiber)
     const contender = yield* runTaskCommands(journal, taskLine.key, commands)
     expect(contender.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing' })
-    yield* Fiber.interrupt(fiber)
     // Observe-only: the lost reply is recovered by running the command a second time.
     expect(readFileSync(join(directory, 'rerun-count'), 'utf8')).toBe('observed\nobserved\n')
     expect(yield* journal.eventsAfter(ready.state.read)).toHaveLength(1)

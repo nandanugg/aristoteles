@@ -63,3 +63,10 @@ A Done outcome is reused on a recheck, a serial reuse, or a parent review only w
 image it quotes is unchanged (the same hash). A command observation is never reused: every
 Command criterion runs again for the new review and its new output is the evidence. A reused
 quote that no longer resolves to the same image is re-observed, not passed on empty artifacts.
+
+A parent never runs commands. When its break cites a part's `CommandOutput`, it names that
+part's exact Done result with `source: { task, doneIn }` and repeats the bytes that part's
+review captured; wait prints that `source` beside the observation. This cites the part's
+recorded receipt, not a new observation of a Command criterion (the parent has none).
+Rerunning the command and citing new bytes proves nothing for the parent, and leaving
+`source` out is refused.

@@ -101,6 +101,7 @@ export const reviewTask = (
     feedback: Of<typeof ReviewFeedback> = retainedFeedback,
   ) => ({
     _tag: 'Raised', origin: { _tag: 'Work' }, reason, evidence, fix: { _tag: 'Unassessed' },
+    found: { _tag: 'None' },
     retained: { _tag: 'Retained', result: retained, outcomes, feedback },
   } as const)
   const raise = (

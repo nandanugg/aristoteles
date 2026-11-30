@@ -6,7 +6,7 @@ import { Effect, Result, Schema } from 'effect'
 import { create, host, open, ownerInput, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { direction } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { activateTasks, draftFor } from '../../../../src/store/task.probe.ts'
+import { activateTasks, artifactQuote, draftFor } from '../../../../src/store/task.probe.ts'
 import { Direction, QuestionKey, TaskKey, taskMembership, type Project, type StoredEvent } from '../../../schema/project.ts'
 import { readPosition } from '../../../state/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -100,7 +100,8 @@ for (const kind of kinds) test('question follows its task witness — ' + kind, 
         }
         case 'dropTask': {
           current = (yield* staffInput(journal, { line: 'Task', key: firstKey, read: current.read, move: 'drop',
-            input: { why: 'The sender retires this part.', found: { _tag: 'NotStarted' } } })).state
+            input: { why: 'The sender retires this part.',
+              found: { _tag: 'NotStarted', evidence: [artifactQuote] } } })).state
           break
         }
         case 'answer': {

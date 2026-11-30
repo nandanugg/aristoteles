@@ -5,7 +5,7 @@ import { openPageProject, receiveProjectPayload } from '../../../../adapters/web
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { cliProposal, direction } from '../../../../src/store/proposal.probe.ts'
-import { activateTasks, draftFor, promptDirection, resultInput, reviewAs, send, toWorking } from '../../../../src/store/task.probe.ts'
+import { activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, send, toWorking } from '../../../../src/store/task.probe.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
@@ -112,7 +112,8 @@ const confirmedClose = (journal: Journal) => Effect.gen(function* () {
   })).state
   const requested = (yield* staffInput(journal, {
     ...line(part('right').task), read: working.read, move: 'drop',
-    input: { why: 'The remaining part has no work.', found: { _tag: 'NotStarted' } },
+    input: { why: 'The remaining part has no work.',
+      found: { _tag: 'NotStarted', evidence: [artifactQuote] } },
   })).state
   const committed = yield* staffInput(journal, {
     ...line(part('right').task), read: requested.read, move: 'stopped', input: { _tag: 'Work', attempt: 1 },

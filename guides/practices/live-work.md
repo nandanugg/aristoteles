@@ -34,10 +34,13 @@ next attempt: observe what the earlier attempt left, then report it.
 - Not done: there is nothing to keep; do the work.
 - Partly done: report what stands first, then finish the rest.
 
-A result or raise after an earlier started attempt carries the finding with its evidence:
-`found: Finished | NotStarted | Partly`. Dropping a started task carries the same `found` in
-the drop input; the drop settles the attempt on that finding, so a `Serial` part with
-`needs: Finished` proceeds on it. A result or drop that reports no finding is refused.
+A result or raise after an earlier started attempt carries the finding and what was looked
+at: `found: Finished | NotStarted | Partly` with observation evidence. Even `NotStarted`
+names the file or command output that showed nothing happened. Dropping a started task
+carries the same finding in the drop input, including a task in ReadyToReview or Reviewing;
+the drop settles the attempt on it, so a `Serial` part with `needs: Finished` proceeds on
+that fact. A result, raise or started drop that reports no finding, or a finding with no
+observation evidence, is refused.
 
 The same rule covers a restart after a crash, a `try-again`, a re-split or a correction (the
 brief says the work may be partly done). A re-split part inherits the parent's started attempt

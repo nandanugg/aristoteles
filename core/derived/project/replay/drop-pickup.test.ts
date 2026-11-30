@@ -6,7 +6,7 @@ import { projectTaskWords } from '../../../../adapters/words/project.ts'
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
 import { open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { resultInput, send, taskKey, taskLine, toWorking } from '../../../../src/store/task.probe.ts'
+import { artifactQuote, resultInput, send, taskKey, taskLine, toWorking } from '../../../../src/store/task.probe.ts'
 import { Authority } from '../../../actions/project.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
 import { Projection, ReadPosition, StoredEvents, TaskKey, QuestionKey, taskDropRequest, type Project } from '../../../schema/project.ts'
@@ -16,7 +16,8 @@ import { readTrace } from './driver.ts'
 
 const drop = (journal: Journal, state: Project) => ownerInput(journal, {
   ...taskLine, read: state.read, move: 'drop',
-  input: { why: 'The intended work has changed.', found: { _tag: 'NotStarted' } },
+  input: { why: 'The intended work has changed.',
+    found: { _tag: 'NotStarted', evidence: [artifactQuote] } },
 })
 const confirm = (journal: Journal, state: Project, attempt = 1) =>
   staffInput(journal, { ...taskLine, read: state.read, move: 'stopped', input: { _tag: 'Work', attempt } })
@@ -87,7 +88,8 @@ test('sender and work report each win their respective drop races', () =>
     // B13: a drop after the report carries that report as its observation, so the attempt is
     // settled even though the work was stopped.
     const after = yield* ownerInput(journal, { line: 'Task', key: other,
-      read: written.read, move: 'drop', input: { why: 'The work report arrived first.' },
+      read: written.read, move: 'drop', input: { why: 'The work report arrived first.',
+        found: { _tag: 'Finished', evidence: [artifactQuote] } },
     })
     expect(after.state.tasks.get(other)?.phase).toMatchObject({ _tag: 'Dropped', observed: { _tag: 'Present' } })
   })))),

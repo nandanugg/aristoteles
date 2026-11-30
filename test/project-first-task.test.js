@@ -272,7 +272,8 @@ exec sleep 90
     const finish = async (attempt, result, outcome, work = { key, name, returned: true }) => {
       const { key, name, returned: expectingReturn = true, found } = work
       // A result after an attempt the app stopped states what that attempt left (B20).
-      const resultReport = await report(key, { attempt, summary: 'A local sample', ...(found ? { found: { _tag: found } } : {}),
+      const resultReport = await report(key, { attempt, summary: 'A local sample',
+        ...(found ? { found: { _tag: found, evidence: [excerpt(result)] } } : {}),
         files: [{ path: 'sample.md',
           image: { _tag: 'Present', contents: result + '\n' }, changed: [{ first: 1, last: 1 }] }] }, 'result')
       await browser.phase(name, pipeline.name, 'Reviewing')
@@ -335,6 +336,10 @@ exec sleep 90
     expect(await wrongCut.getByRole('button', { name: 'Take as is' }).count()).toBe(0)
     await wrongCut.getByRole('textbox', { name: 'Why drop this task?' }).fill('The sender will prepare a different brief.')
     await wrongCut.getByRole('combobox', { name: 'What did this attempt find?' }).selectOption('Partly')
+    await wrongCut.getByRole('textbox', { name: 'File you looked at' }).fill('sample.md')
+    await wrongCut.getByRole('textbox', { name: 'First line' }).fill('1')
+    await wrongCut.getByRole('textbox', { name: 'Last line' }).fill('1')
+    await wrongCut.getByRole('textbox', { name: 'What it showed' }).fill('Local second result')
     await wrongCut.getByRole('button', { name: 'Drop task' }).click()
     await browser.phase('Wrong cut', pipeline.name, 'Dropped')
 
@@ -411,6 +416,10 @@ exec sleep 90
     const dropCard = browser.page.getByRole('article', { name: dropName, exact: true })
     await dropCard.getByRole('textbox', { name: 'Why drop this task?' }).fill('The work is no longer needed.')
     await dropCard.getByRole('combobox', { name: 'What did this attempt find?' }).selectOption('Finished')
+    await dropCard.getByRole('textbox', { name: 'File you looked at' }).fill('sample.md')
+    await dropCard.getByRole('textbox', { name: 'First line' }).fill('1')
+    await dropCard.getByRole('textbox', { name: 'Last line' }).fill('1')
+    await dropCard.getByRole('textbox', { name: 'What it showed' }).fill('Local first result')
     await dropCard.getByRole('button', { name: 'Request drop' }).click()
     await dropCard.getByText('Drop requested · The work is no longer needed.').waitFor()
     const stopTask = await ok(['wait'], live)
