@@ -5,7 +5,7 @@ import { observeSession } from '../../core/actions/staff-session.ts'
 import { StaffSessionKey, type Of, type Project } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
 import { bootstrapPane } from '../live/bootstrap.ts'
-import { projectRunRecords } from '../live/project-runs.ts'
+import { readProjectRun } from '../live/project-runs.ts'
 
 const RUN = /^[a-f0-9]{32}$/u
 
@@ -13,17 +13,15 @@ const RUN = /^[a-f0-9]{32}$/u
 // watcher, not a project state of its own.
 export const stoppedDirectory = (dir: string): string => join(dir, '.work', 'hooks', 'stopped')
 
-type RunReader = ReturnType<typeof projectRunRecords>['read']
-
 // A staff run carries its session in the run name; a fresh review child carries its own run and
 // names the session it belongs to in its run record.
 const sessionOf = (
-  project: Project, run: string, read: RunReader,
+  project: Project, run: string, read: () => ReturnType<typeof readProjectRun>,
 ): Of<typeof StaffSessionKey> | undefined => {
   const direct = StaffSessionKey.make('session:' + run)
   if (project.sessions.has(direct)) return direct
   try {
-    const key = read(run).session.key
+    const key = read().session.key
     return project.sessions.has(key) ? key : undefined
   } catch {
     return undefined
@@ -55,12 +53,11 @@ export const watchStopped = (
   const paused = new Set<Of<typeof StaffSessionKey>>()
   const directory = stoppedDirectory(dir)
   if (!existsSync(directory)) return paused
-  const read = projectRunRecords(dir, db, journal).read
   for (const name of readdirSync(directory)) {
     const run = RUN.exec(name)?.[0]
     if (run === undefined) continue
     const file = join(directory, name)
-    const key = sessionOf(project, run, read)
+    const key = sessionOf(project, run, () => readProjectRun(dir, db, journal, run))
     const session = key === undefined ? undefined : project.sessions.get(key)
     if (key === undefined || session === undefined || session._tag === 'Ended') {
       remove(file)

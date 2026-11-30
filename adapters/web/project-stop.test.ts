@@ -8,7 +8,7 @@ import { digest } from '../../core/services/project.ts'
 import { open, session, withJournal } from '../../src/store/project.probe.ts'
 import { promptDirection, toWorking } from '../../src/store/task.probe.ts'
 import { bootstrapPane, bootstrapSocket } from '../live/bootstrap.ts'
-import { projectRunRecords } from '../live/project-runs.ts'
+import { projectRunArea } from '../live/project-runs.ts'
 import { stopHookSettings, withStopHook } from '../live/stop-hook.ts'
 import { startProjectServer } from './project-server.ts'
 import { stoppedDirectory, watchStopped } from './project-stop.ts'
@@ -125,14 +125,15 @@ test('a fresh review child run names the session it pauses', () => withJournal(a
   const area = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     yield* toWorking(journal, promptDirection)
-    return projectRunRecords(dir, path, journal).area
+    return projectRunArea(dir, path, journal)
   })))
   const run = session.key.slice('session:'.length)
   expect(tmux(dir, 'new-session', '-d', '-s', 'boot-' + run, 'sleep 60').exitCode).toBe(0)
   try {
     const child = 'a'.repeat(32)
-    mkdirSync(area, { recursive: true })
-    writeFileSync(join(area, child + '.json'), JSON.stringify({
+    const runs = join(dir, area)
+    mkdirSync(runs, { recursive: true })
+    writeFileSync(join(runs, child + '.json'), JSON.stringify({
       _tag: 'Staff', session: { _tag: 'Session', key: session.key }, verifier: digest('token'), proof: digest('proof'),
     }))
     const marker = join(stoppedDirectory(dir), child)
