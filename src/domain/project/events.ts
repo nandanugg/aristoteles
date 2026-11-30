@@ -179,8 +179,12 @@ const question = Schema.Struct({
 const answer = Schema.Struct({ answer: Answer })
 export const questionLine = line({
   null: { from: Schema.Null, owes: 'Anyone', moves: { open: { to: ['Open'], input: question, submission: { move: 'open', input: question } } } },
-  Open: { from: Schema.Literal('Open'), owes: 'Recipient', moves: { answer: { to: ['Answered'], input: answer, submission: { move: 'answer', input: answer } } } },
+  Open: { from: Schema.Literal('Open'), owes: 'Recipient', moves: {
+    answer: { to: ['Answered'], input: answer, submission: { move: 'answer', input: answer } },
+    drop: { to: ['Dropped'], input: why, owes: 'Engine' },
+  } },
   Answered: { from: Schema.Literal('Answered'), owes: 'None', moves: {} },
+  Dropped: { from: Schema.Literal('Dropped'), owes: 'None', moves: {} },
 })
 
 export const proposalLine = line({
@@ -298,6 +302,7 @@ const questionProtocol = protocol({ line: Schema.Literal('Question'), owner: que
 export const QuestionEvent = Schema.Union([
   questionProtocol.event('null', 'open'),
   questionProtocol.event('Open', 'answer'),
+  questionProtocol.event('Open', 'drop'),
 ])
 export type QuestionEvent = Of<typeof QuestionEvent>
 const questionRequests = [

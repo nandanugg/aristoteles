@@ -391,6 +391,7 @@ for (const surface of ['CLI', 'page'] as const) for (const kind of kinds) {
           const question = current.questions.get(questionKey)
           if (!question) throw new Error('Question is absent')
           const actual = question.state
+          if (actual._tag === 'Dropped') throw new Error('The answer replay saw a dropped question')
           const events = await Effect.runPromise(journal.eventsAfter(opened.state.read))
           const accepted = events.filter((event) => event.line === 'Question' && event.move === 'answer').length
           const by = actual._tag === 'Open' ? question.to : actorFor(current, actual.by)

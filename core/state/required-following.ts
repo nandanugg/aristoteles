@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  DirectionVersion, EventNumber, parentOf, pendingContract, pendingFix, taskCommandRules, taskDepth, taskDropRequest, taskMembership,
+  DirectionVersion, EventNumber, Rationale, parentOf, pendingContract, pendingFix, taskCommandRules, taskDepth, taskDropRequest, taskMembership,
   type Of, type Project, type ProposalKey, type StoredEvent, type Task, type TaskKey,
 } from '../schema/project.ts'
 import { collectParts, reusable } from './parent-review.ts'
@@ -49,6 +49,36 @@ const parentCollection = (
   const parent = parentOf(project, key)
   return parent ? collectionOf(project, parent, closed) : []
 }
+
+// A question lives only on a current task, so the append that drops a task, or replaces a
+// part, drops that task's open questions with it. A part removed from a partition takes its
+// descendants' questions with it. The dropped question stays in the journal and in the
+// task's history; a new part that needs the answer asks again.
+const replacedWhy = Rationale.make('The sender replaced the task that owns this question.')
+const questionDrops = (
+  project: Project, gone: ReadonlyMap<Of<typeof TaskKey>, Of<typeof Rationale>>,
+): readonly MoveInput[] => {
+  const moves: MoveInput[] = []
+  for (const task of project.tasks.values()) {
+    if (!task.questions.size) continue
+    let why: Of<typeof Rationale> | undefined
+    let node: Task | undefined = task
+    for (let level = 0; level < 5 && node && why === undefined; level += 1) {
+      why = gone.get(node.key)
+      node = parentOf(project, node.key)
+    }
+    if (why === undefined) continue
+    for (const question of task.questions.values())
+      if (question.state._tag === 'Open')
+        moves.push({ line: 'Question', owner: { _tag: 'Task', key: task.key }, key: question.key,
+          from: 'Open', move: 'drop', input: { why } })
+  }
+  return moves
+}
+const replacedQuestionDrops = (project: Project, task: Task): readonly MoveInput[] =>
+  task.work._tag === 'Parent'
+    ? questionDrops(project, new Map(task.work.previous.map((key) => [key, replacedWhy])))
+    : []
 
 // A confirmed close removes the task from its parent's current parts. Collect each parent once the
 // closes leave every current part Done or Dropped. A parent that is itself closing is not collected.
@@ -135,13 +165,17 @@ export const requiredFollowing = (event: StoredEvent, project: Project): readonl
     const input = { session: event.key }
     if ((event.from !== 'Live' && event.from !== 'Paused') || event.input.observed !== 'Ended') return undefined
     const moves: MoveInput[] = []
+    const closing = new Map<Of<typeof TaskKey>, Of<typeof Rationale>>()
     for (const task of project.tasks.values()) {
       const { key, phase } = task
       const pending = taskDropRequest(task)
-      if (phase._tag === 'Working' && phase.attempt.actor.key === event.key)
+      if (phase._tag === 'Working' && phase.attempt.actor.key === event.key) {
         moves.push({ line: 'Task', key, from: 'Working', move: pending ? 'close' : 'restart', input })
+        if (pending) closing.set(key, pending.why)
+      }
       if (phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' && phase.assignment.actor.key === event.key) {
         moves.push({ line: 'Task', key, from: 'Reviewing', move: pending ? 'close' : 'release', input })
+        if (pending) closing.set(key, pending.why)
         if (!pending && (staleCollection(project, task) === 'Stale' || supersededRecheck(project, task) || latestApplicable(project, task)))
           moves.push({ line: 'Task', key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } })
       }
@@ -150,23 +184,29 @@ export const requiredFollowing = (event: StoredEvent, project: Project): readonl
       if (phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' && phase.assignment.actor.key === event.key)
         moves.push({ line: 'Proposal', key, from: 'Reviewing', move: 'release', input: { _tag: 'SessionEnded', ...input } })
     }
-    return withClosedParents(project, moves)
+    return withClosedParents(project, [...moves, ...questionDrops(project, closing)])
   }
   if (event.line === 'Task' && event.move === 'stopped') {
-    const phase = project.tasks.get(event.key)?.phase
+    const task = project.tasks.get(event.key)
+    const phase = task?.phase
+    const pending = task && taskDropRequest(task)
+    const drops = pending ? questionDrops(project, new Map([[event.key, pending.why]])) : []
     if (phase?._tag === 'Working')
       return withClosedParents(project, [
         { line: 'Task', key: event.key, from: 'Working', move: 'close', input: { session: phase.attempt.actor.key } },
+        ...drops,
       ])
     if (phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned')
       return withClosedParents(project, [
         { line: 'Task', key: event.key, from: 'Reviewing', move: 'close', input: { session: phase.assignment.actor.key } },
+        ...drops,
       ])
   }
   if (event.line === 'Task') {
     const task = project.tasks.get(event.key)
     if (task?.phase._tag === 'Done' || task?.phase._tag === 'Dropped') {
       const moves: MoveInput[] = []
+      if (task.phase._tag === 'Dropped') moves.push(...questionDrops(project, new Map([[task.key, task.phase.why]])))
       const proposal = pendingFix(project, event.key) ?? pendingContract(project, event.key)
       const from = proposal?.phase._tag
       if (proposal && (from === 'Drafting' || from === 'Reviewing' || from === 'WaitingForOwner'))
@@ -183,7 +223,7 @@ export const requiredFollowing = (event: StoredEvent, project: Project): readonl
       const opens = task.work.partition.parts.filter(({ task: part }) => !project.tasks.has(part)).map(({ task: part }) => ({
         line: 'Task', key: part, from: null, move: 'open', input: { _tag: 'Part' },
       })) as readonly MoveInput[]
-      return opens.length ? opens : collectionOf(project, task)
+      return [...replacedQuestionDrops(project, task), ...(opens.length ? opens : collectionOf(project, task))]
     }
   }
   // A contract review's hold is its acceptance. A raised parent applies the

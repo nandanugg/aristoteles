@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 import type { Project } from './records.ts'
 import type { Proposal } from './proposal.ts'
 import {
-  EventNumber, Markdown, OptionIndex, OptionText, QuestionKey, ShortAnswer, StaffKey, StoredActor,
+  EventNumber, Markdown, OptionIndex, OptionText, QuestionKey, Rationale, ShortAnswer, StaffKey, StoredActor,
   type Of,
 } from './values.ts'
 
@@ -50,10 +50,13 @@ export const answerFor = (expects: AnswerKind, answer: Answer): Answer | null =>
 
 export const QuestionRecipient = Schema.Union([StoredActor.members[0], Schema.TaggedStruct('Staff', { key: StaffKey })])
 const open = Schema.TaggedStruct('Open', {})
+// A replaced or dropped task drops its open questions with it; the reason stays in the
+// journal and in the task's history.
+const dropped = Schema.TaggedStruct('Dropped', { why: Rationale })
 const questionOf = <K extends keyof typeof kinds>(kind: K) => Schema.Struct({
   key: QuestionKey, from: StoredActor, to: QuestionRecipient, text: Markdown,
   expects: kinds[kind], changedIn: EventNumber,
-  state: Schema.Union([open, Schema.TaggedStruct('Answered', { by: StoredActor, answer: answers[kind] })]),
+  state: Schema.Union([open, Schema.TaggedStruct('Answered', { by: StoredActor, answer: answers[kind] }), dropped]),
 })
 export const Question = Schema.Union([
   questionOf('ShortAnswer'), questionOf('Markdown'), questionOf('OneChoice'), questionOf('ManyChoices'), questionOf('Matrix'),

@@ -9,7 +9,7 @@ import { open, ownerInput, session, staffInput, withJournal } from '../../../../
 import { resultInput, send, taskKey, taskLine, toWorking } from '../../../../src/store/task.probe.ts'
 import { Authority } from '../../../actions/project.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
-import { Projection, ReadPosition, TaskKey, taskDropRequest, type Project } from '../../../schema/project.ts'
+import { Projection, ReadPosition, TaskKey, QuestionKey, taskDropRequest, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { readTrace } from './driver.ts'
@@ -86,6 +86,30 @@ test('sender and work report each win their respective drop races', () =>
     expect(yield* Effect.result(ownerInput(journal, { line: 'Task', key: other,
       read: written.read, move: 'drop', input: { why: 'The work report arrived first.' },
     }))).toMatchObject({ _tag: 'Failure' })
+  })))),
+)
+
+test('a pending drop closed by the session end drops the task’s open question in the same append', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal)).state
+    const subject = { line: 'Question', owner: { _tag: 'Task', key: taskKey }, key: QuestionKey.make('question:drop') } as const
+    const input = { to: { _tag: 'Human' }, text: 'Should this work continue?', expects: { _tag: 'ShortAnswer' } }
+    const asked = (yield* staffInput(journal, { ...subject, read: working.read, move: 'open', input })).state
+    const requested = (yield* drop(journal, asked)).state
+    const paused = (yield* observeSession(journal, requested, session.key, 'Paused')).state
+    const ended = yield* observeSession(journal, paused, session.key, 'Ended')
+    expect(ended.following).toMatchObject([
+      { key: taskKey, move: 'close' },
+      { ...subject, from: 'Open', move: 'drop', input: { why: 'The intended work has changed.' } },
+    ])
+    expect(ended.state.tasks.get(taskKey)?.questions.get(subject.key)?.state).toMatchObject({
+      _tag: 'Dropped', why: 'The intended work has changed.',
+    })
+    expect(yield* Effect.result(ownerInput(journal, { ...subject, read: ended.state.read, move: 'answer',
+      input: { answer: { _tag: 'ShortAnswer', text: 'Too late.' } } })))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(ended.state)
   })))),
 )
 
