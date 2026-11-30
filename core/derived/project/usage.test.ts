@@ -7,7 +7,7 @@ import type { Journal } from '../../services/project.ts'
 import {
   host, open, owner, ownerInput, pipeline, session, staff, startSession, withJournal,
 } from '../../../src/store/project.probe.ts'
-import { usageEstimate, usageWords } from './usage.ts'
+import { estimateWords, usageEstimate } from './usage.ts'
 
 const subscription = (sessions: unknown, estimate: unknown): SubscriptionValue =>
   Schema.decodeUnknownSync(Subscription)({
@@ -30,35 +30,8 @@ const withLiveSession = (journal: Journal, project: Project, staffedIn: Of<typeo
     key: session.key, staff: staff.key, pane: session.pane, staffedIn,
   })
 
-describe('the staffing view’s usage estimate over real session records', () => {
-  test('no sessions in use says No estimate', () => withJournal((path) =>
-    Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-      const plan = subscription({ _tag: 'Limited', max: 2 }, { _tag: 'NoEstimate' })
-      const { project } = yield* opened(path, plan)
-      expect(usageEstimate(project, plan)).toEqual({ _tag: 'NoEstimate' })
-      expect(usageWords(project, plan)).toBe('No estimate')
-    })))))
-
-  test('sessions in use show their measured share and the session evidence', () => withJournal((path) =>
-    Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-      const plan = subscription({ _tag: 'Limited', max: 2 }, { _tag: 'NoEstimate' })
-      const { journal, project, staffedIn: basis } = yield* opened(path, plan)
-      const started = yield* withLiveSession(journal, project, basis)
-      const estimate = usageEstimate(started.state, plan)
-      expect(estimate._tag).toBe('Estimated')
-      if (estimate._tag === 'Estimated') {
-        expect(Number(estimate.share)).toBe(0.5)
-        expect(String(estimate.why)).toBe(
-          '1 of 2 sessions in use in its 300-minute window, measured from the journal’s session records',
-        )
-      }
-      expect(usageWords(started.state, plan)).toBe(
-        '50% of the usage window · 1 of 2 sessions in use in its 300-minute window, ' +
-        'measured from the journal’s session records',
-      )
-    })))))
-
-  test('a recorded subscription estimate keeps its own share and why', () => withJournal((path) =>
+describe('the staffing view’s usage estimate', () => {
+  test('shows the subscription’s recorded estimate and its why verbatim', () => withJournal((path) =>
     Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       const plan = subscription(
         { _tag: 'Limited', max: 2 },
@@ -67,17 +40,23 @@ describe('the staffing view’s usage estimate over real session records', () =>
       const { journal, project, staffedIn: basis } = yield* opened(path, plan)
       const started = yield* withLiveSession(journal, project, basis)
       expect(usageEstimate(started.state, plan)).toEqual(plan.estimate)
-      expect(usageWords(started.state, plan)).toBe(
-        '37.5% of the usage window · Observed against the named workload.',
-      )
+      expect(estimateWords(plan.estimate)).toBe('37.5% of the window · Observed against the named workload.')
     })))))
 
-  test('unlimited sessions have no window allowance to measure', () => withJournal((path) =>
+  test('a session in use is not a window share: No estimate', () => withJournal((path) =>
     Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-      const plan = subscription({ _tag: 'Unlimited' }, { _tag: 'NoEstimate' })
+      const plan = subscription({ _tag: 'Limited', max: 2 }, { _tag: 'NoEstimate' })
       const { journal, project, staffedIn: basis } = yield* opened(path, plan)
       const started = yield* withLiveSession(journal, project, basis)
       expect(usageEstimate(started.state, plan)).toEqual({ _tag: 'NoEstimate' })
-      expect(usageWords(started.state, plan)).toBe('No estimate')
+      expect(estimateWords(usageEstimate(started.state, plan))).toBe('No estimate')
+    })))))
+
+  test('no recorded estimate and no sessions says No estimate', () => withJournal((path) =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const plan = subscription({ _tag: 'Limited', max: 2 }, { _tag: 'NoEstimate' })
+      const { project } = yield* opened(path, plan)
+      expect(usageEstimate(project, plan)).toEqual({ _tag: 'NoEstimate' })
+      expect(estimateWords(undefined)).toBe('No estimate')
     })))))
 })
