@@ -1,7 +1,7 @@
 import { Result } from 'effect'
 import type { History } from './history.ts'
 import {
-  collectedReview, currentCollectedFiles, findCurrentQuote, findQuotedFile, namedObservation, quoteAt,
+  collectedReview, currentCollectedFiles, findCurrentQuote, findQuotedFile, namedPart, quoteAt,
   routeBack, reviewFiles,
 } from './parent-review.ts'
 import {
@@ -80,13 +80,15 @@ export const reviewTask = (
   }
   const supported = (evidence: Of<typeof TaskEvidence>, currentClaim: boolean) => evidence._tag === 'Quote'
     ? !!(currentClaim ? heldFile(evidence) : quotedFile(evidence))
-    // A parent's break names the exact part whose review captured those bytes, and the
-    // submission must repeat that capture. A leaf cites the observation its own review
-    // captured. Neither the bytes' command text nor a unique match chooses a part alone.
-    : result._tag === 'CollectedResults'
-      ? 'source' in evidence && namedObservation(collected.success, evidence) !== undefined
-      : !('source' in evidence) &&
-        phase.outcomes.some((outcome) => sameObservation(outcome.evidence, evidence) === 'Same')
+    // A command observation is a receipt of its moment: only the capture this review took
+    // counts. A parent's citation also names the part it returns, which routes the return;
+    // the bytes must be this review's own, never a part's older capture. A leaf cites the
+    // observation its own review captured. The command text never proves bytes by itself.
+    : evidence._tag === 'CommandOutput' &&
+      phase.outcomes.some((outcome) => sameObservation(outcome.evidence, evidence) === 'Same') &&
+      (result._tag === 'CollectedResults'
+        ? 'source' in evidence && namedPart(collected.success, evidence) !== undefined
+        : !('source' in evidence))
   if (facts.outcomes.some((outcome) => !supported(outcome.evidence, outcome._tag === 'Holds')) ||
       facts.findings.some(({ evidence }) => !supported(evidence, false))) {
     return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite a passage in the result or its captured command output.')))

@@ -2,7 +2,7 @@ import { Result } from 'effect'
 import { completionBefore, resolveResult, type History } from './history.ts'
 export { resolveResult } from './history.ts'
 import {
-  EventNumber, FileContents, LineNumber, QuoteText, Rationale, finishedParts, parentOf, quoteIn, refuse, sameObservation, taskMembership,
+  EventNumber, FileContents, LineNumber, QuoteText, Rationale, finishedParts, parentOf, quoteIn, refuse, taskMembership,
   type BreakingOutcome, type CollectedResults, type CompletedResult, type ContractText, type Lines, type Of, type PartResult,
   type Project, type Refusal, type ReturnReason, type StoredEvent, type Task, type TaskEvidence, type TaskQuote, type WholeFile,
 } from '../schema/project.ts'
@@ -499,13 +499,6 @@ const directPartFor = (
   project: Project, sources: readonly { readonly direct: Of<typeof PartResult> }[], owner: Of<typeof PartResult>,
 ): Of<typeof PartResult> | undefined => sources.map(({ direct }) => direct).find((direct) => withinPart(project, owner, direct))
 
-// An observation belongs to the review that captured it. Only an outcome the review itself
-// read counts: a citation of a descendant's output is that descendant's capture, not this
-// review's, so naming the ancestor part never proves the bytes.
-const capturedBy = (review: CollectedReview, evidence: Of<typeof TaskEvidence>): boolean =>
-  review.completion.outcomes.some((outcome) =>
-    !('source' in outcome.evidence) && sameObservation(outcome.evidence, evidence) === 'Same')
-
 const exactReview = (reviews: readonly CollectedReview[], reference: Of<typeof PartResult>): CollectedReview | undefined => {
   for (const review of reviews) {
     if (sameResult(review.reference, reference)) return review
@@ -522,35 +515,28 @@ const containsReview = (review: CollectedReview, reference: Of<typeof PartResult
 const directReview = (reviews: readonly CollectedReview[], reference: Of<typeof PartResult>): CollectedReview | undefined =>
   reviews.find((review) => containsReview(review, reference))
 
-export const namedObservation = (
-  reviews: readonly CollectedReview[], evidence: Of<typeof TaskEvidence>,
-): CollectedReview | undefined => {
-  if (evidence._tag !== 'CommandOutput' || !('source' in evidence)) return undefined
-  const review = exactReview(reviews, evidence.source)
-  return review && capturedBy(review, evidence) ? review : undefined
-}
-
-// Command output only proves the part whose own review captured those bytes. The name is
-// required, and equal bytes never choose a part on their own. It is not a file quote, so
-// line ownership does not apply.
-const recordedBy = (
+// A command citation names the part whose work a break returns. The observation itself
+// belongs to the review that captured it, so the name resolves a part and never chooses
+// one by bytes; the review's own capture is checked where the facts are admitted.
+export const namedPart = (
   reviews: readonly CollectedReview[], evidence: Of<typeof TaskEvidence>,
 ): Of<typeof PartResult> | undefined => {
   if (evidence._tag !== 'CommandOutput' || !('source' in evidence)) return undefined
-  return namedObservation(reviews, evidence) ? directReview(reviews, evidence.source)?.reference : undefined
+  return exactReview(reviews, evidence.source) ? directReview(reviews, evidence.source)?.reference : undefined
 }
 
 // One matcher for every feedback that cites evidence. A file quote first follows the
 // current whole: its exact text resolves to the source that wrote it, while a replaced
 // (superseded) passage follows the current line's owner. A citation that is ambiguous,
 // or that no current part owns, refuses instead of guessing. A command output names the
-// part whose recorded outcome it is; line ownership is not consulted.
+// part it returns; the review's own capture proves its bytes. Line ownership is not
+// consulted for a command.
 const citedOwner = (
   project: Project, files: CurrentCollection, reviews: readonly CollectedReview[],
   sources: readonly { readonly direct: Of<typeof PartResult>; readonly source: Of<typeof PartResult>; readonly file: WholeFile }[],
   evidence: Of<typeof TaskEvidence>,
 ): Of<typeof PartResult> | undefined => {
-  if (evidence._tag === 'CommandOutput') return recordedBy(reviews, evidence)
+  if (evidence._tag === 'CommandOutput') return namedPart(reviews, evidence)
   if (evidence._tag !== 'Quote') return undefined
   const file = files.get(evidence.file)
   if (!file) return undefined
