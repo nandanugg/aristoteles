@@ -69,8 +69,9 @@ export const pinnedValue = (parent: Task, value: ContractValue): ContractValue |
 }
 
 // A Parallel part starts under the latest accepted contract for its parent whose
-// pinned basis is still the current partition and no replacement is being
-// reviewed. Which promises bind which part is read from that contract.
+// pinned basis is still the current partition. Only an accepted version binds: a
+// newer draft or review does not suspend the contract the part may start under.
+// Which promises bind which part is read from that contract.
 export const applicableContract = (
   project: Project, parent: Task, read: Of<typeof ReadPosition>,
 ): AcceptedContract | undefined => {
@@ -80,10 +81,7 @@ export const applicableContract = (
   const basis = partitionBasis(parent)
   if (basis._tag !== 'Present' || contract.value.basis._tag !== 'Present' ||
       !sameBasis(contract.value.basis, basis)) return undefined
-  const pending = [...project.proposals.values()].some(({ subject, phase, changedIn }) =>
-    subject._tag === 'Contract' && subject.parent === parent.key && changedIn > contract.acceptedIn &&
-    (phase._tag === 'Drafting' || phase._tag === 'Reviewing' || phase._tag === 'WaitingForOwner'))
-  return pending ? undefined : contract
+  return contract
 }
 
 export const brokenPromise = (contract: AcceptedContract | undefined, text: string) =>

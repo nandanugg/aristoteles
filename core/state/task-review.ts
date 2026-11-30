@@ -122,11 +122,11 @@ export const reviewTask = (
       ({ _tag: 'Split', feedback: { _tag: 'Review', result, breaks } }))
   }
   const attempt = { ...result.attempt, feedback: { _tag: 'Review', breaks: [first, ...rest, ...earlierBreaks] } as const }
-  // A recheck resumes a live or paused attempt; an ended one uses the ordinary fresh attempt.
-  if (recheck) {
-    const session = project.sessions.get(result.attempt.actor.key)
-    if (session?._tag !== 'Live' && session?._tag !== 'Paused') return Result.succeed({ _tag: 'Sent', feedback: attempt.feedback })
-  }
+  // A live or paused executor keeps the same attempt and the routed breaks; a paused
+  // one holds the work in progress until the reset. An ended or absent executor starts
+  // a fresh attempt from Sent, which joins the work queue for the task's role.
+  const session = project.sessions.get(result.attempt.actor.key)
+  if (session?._tag !== 'Live' && session?._tag !== 'Paused') return Result.succeed({ _tag: 'Sent', feedback: attempt.feedback })
   return Result.succeed({ _tag: 'Working', drop: { _tag: 'None' }, attempt })
 }
 
