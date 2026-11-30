@@ -55,23 +55,32 @@ const parentCollection = (
   return parent ? collectionOf(project, history, parent, closed) : []
 }
 
-// A question lives only on a current task, so the append that drops a task, or replaces a
-// part, drops that task's open questions with it. A part removed from a partition takes its
-// descendants' questions with it. The dropped question stays in the journal and in the
+// One retirement rule answers question creation, question drop and scheduling: a task takes a
+// question only while it and every ancestor stay in the current partition and none was dropped.
+// The append that drops a task, or replaces a part, retires its questions with it, and a part
+// removed from a partition takes its descendants' questions. `retiring` names the tasks whose
+// drop or close lands in this append. The dropped question stays in the journal and in the
 // task's history; a new part that needs the answer asks again.
 const replacedWhy = Rationale.make('The sender replaced the task that owns this question.')
+export const questionRetirement = (
+  project: Project, task: Task, retiring: ReadonlyMap<Of<typeof TaskKey>, Of<typeof Rationale>> = new Map(),
+): Of<typeof Rationale> | undefined => {
+  let node: Task | undefined = task
+  for (let level = 0; level <= TASK_DEPTH_CAP && node; level += 1) {
+    const why = retiring.get(node.key)
+    if (why !== undefined) return why
+    if (node.phase._tag === 'Dropped') return node.phase.why
+    node = parentOf(project, node.key)
+  }
+  return taskMembership(project, task) === 'Replaced' ? replacedWhy : undefined
+}
 const questionDrops = (
-  project: Project, gone: ReadonlyMap<Of<typeof TaskKey>, Of<typeof Rationale>>,
+  project: Project, retiring: ReadonlyMap<Of<typeof TaskKey>, Of<typeof Rationale>>,
 ): readonly MoveInput[] => {
   const moves: MoveInput[] = []
   for (const task of project.tasks.values()) {
     if (!task.questions.size) continue
-    let why: Of<typeof Rationale> | undefined
-    let node: Task | undefined = task
-    for (let level = 0; level <= TASK_DEPTH_CAP && node && why === undefined; level += 1) {
-      why = gone.get(node.key)
-      node = parentOf(project, node.key)
-    }
+    const why = questionRetirement(project, task, retiring)
     if (why === undefined) continue
     for (const question of task.questions.values())
       if (question.state._tag === 'Open')
