@@ -256,6 +256,7 @@ test('parent review collects current inputs and preserves historical evidence ac
     const latestPage = Result.getOrThrow(openPageProject(latestPayload, () => {}))
     const refreshedPage = Result.getOrThrow(openPageProject(initialPayload, () => {}))
     const refreshed = Result.getOrThrow(replaceProjectSnapshot(refreshedPage, latestPayload))
+    if (!refreshed) throw new Error('Expected the refreshed Project snapshot')
     const restored = latestPage.current()
     if (!restored) throw new Error('Expected the Project snapshot')
     expect(Result.getOrThrow(collectedReview(refreshed, refreshedPage.history(), original))).toEqual(originalInputs)

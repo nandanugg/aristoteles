@@ -1,9 +1,9 @@
 import { Result, Schema } from 'effect'
 import {
-  Projection, Refusal, StoredEvents, Rationale, refuse, type Project, type StoredEvent,
+  Projection, Refusal, StoredEvents, Rationale, refuse, type StoredEvent,
 } from '../../../core/schema/project.ts'
 import type { History } from '../../../core/state/history.ts'
-import { continueFolded, foldWithHistory, readPosition, type Folded } from '../../../core/state/project.ts'
+import { continueFolded, continuingBatch, foldWithHistory, readPosition, type Folded } from '../../../core/state/project.ts'
 
 const Snapshot = Schema.Struct({ project: Projection, events: StoredEvents })
 const snapshotOf = Schema.decodeUnknownResult(Snapshot, { onExcessProperty: 'error' })
@@ -57,7 +57,7 @@ export interface PageProject {
   readonly current: () => Projection
   readonly history: () => History
   readonly events: () => readonly StoredEvent[]
-  readonly replace: (fresh: Folded) => Result.Result<Project, Refusal>
+  readonly replace: (fresh: Folded) => Result.Result<Projection, Refusal>
   readonly receive: (events: readonly StoredEvent[]) => Result.Result<Projection, Refusal>
 }
 
@@ -68,22 +68,25 @@ export const openPageProject = (
   if (!initial) return Result.fail(invalidPayload())
   let folded = initial
   let seen = eventsFrom.get(initial) ?? []
-  const replace = (fresh: Folded): Result.Result<Project, Refusal> => {
-    if (!snapshotBases.has(fresh) || !fresh.state) return Result.fail(invalidPayload())
+  const replace = (fresh: Folded): Result.Result<Projection, Refusal> => {
+    if (!snapshotBases.has(fresh)) return Result.fail(invalidPayload())
     const state = folded.state
-    if (state && fresh.state.read < state.read) return Result.fail(invalidPayload())
-    if (!state || fresh.state.read > state.read) {
+    // An unopened snapshot reinstalls an unopened page, and an equal read may reinstall
+    // the snapshot authoritatively. An older read never rewinds a page that has facts.
+    if (state && (!fresh.state || fresh.state.read < state.read)) return Result.fail(invalidPayload())
+    if (!state || (fresh.state && fresh.state.read >= state.read)) {
       folded = fresh
       seen = eventsFrom.get(fresh) ?? seen
       changed(view(folded.state))
     }
-    return Result.succeed(view(folded.state!))
+    return Result.succeed(view(folded.state))
   }
   const receive = (events: readonly StoredEvent[]): Result.Result<Projection, Refusal> => {
     const after = readPosition(folded.state)
-    const fresh = events.filter((event) => event.number > after)
-    if (fresh.length === 0) return Result.succeed(view(folded.state))
-    const next = continueFolded(fresh, folded)
+    const fresh = continuingBatch(after, events)
+    if (Result.isFailure(fresh)) return Result.fail(fresh.failure)
+    if (fresh.success.length === 0) return Result.succeed(view(folded.state))
+    const next = continueFolded(fresh.success, folded)
     if (Result.isSuccess(next)) {
       folded = next.success
       seen = [...seen, ...fresh]
@@ -101,7 +104,7 @@ export const receiveProjectPayload = (page: PageProject, payload: unknown): Resu
   return Result.isFailure(events) ? Result.fail(invalidPayload()) : page.receive(events.success)
 }
 
-export const replaceProjectSnapshot = (page: PageProject, payload: unknown): Result.Result<Project, Refusal> => {
+export const replaceProjectSnapshot = (page: PageProject, payload: unknown): Result.Result<Projection, Refusal> => {
   const fresh = decodedBase(payload)
   return fresh ? page.replace(fresh) : Result.fail(invalidPayload())
 }

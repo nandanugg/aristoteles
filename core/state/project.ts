@@ -17,6 +17,24 @@ import { hostRole,
 export const readPosition = (state: Projection): typeof ReadPosition.Type =>
   state?.read ?? ReadPosition.make(0)
 
+// A batch continues a read when it starts at the next event and runs on without a hole.
+// A batch that starts after the read is stale, overlapping events add nothing, and a
+// skipped or repeated event is refused before any caller advances past it.
+export const continuingBatch = (
+  after: Of<typeof ReadPosition>, events: readonly StoredEvent[],
+): Result.Result<readonly StoredEvent[], Refusal> => {
+  const fresh = events.filter((event) => event.number > after)
+  const first = fresh[0]
+  if (!first) return Result.succeed([])
+  if (first.number > after + 1)
+    return Result.fail(refuse('Stale', Rationale.make('The batch starts after the read position.')))
+  for (const [index, event] of fresh.entries()) {
+    if (event.number !== first.number + index)
+      return Result.fail(refuse('InvalidInput', Rationale.make('The batch has a hole or an event out of order.')))
+  }
+  return Result.succeed(fresh)
+}
+
 const wrongMove = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the current phase.')))
 const wrongActor = () => Result.fail(refuse('WrongActor', Rationale.make('The event has the wrong actor for the addressed work.')))
 const retired = () => Result.fail(refuse('RetiredSession', Rationale.make('Use the current live staff session. Run work wait to see what is due.')))

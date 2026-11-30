@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Effect, Result, Schema, type Scope } from 'effect'
 import { StoredEvent } from '../domain/project/events.ts'
 import { EventNumber, Rationale, ReadPosition, refuse, type Of, type Refusal } from '../domain/project/values.ts'
+import { continuingBatch } from '../../core/state/project.ts'
 import { Env } from '../services/io.ts'
 import type { Journal } from '../services/project.ts'
 import { dbPath, legacyDbPath } from './path.ts'
@@ -208,16 +209,19 @@ const journal = (db: Database, directory: URL, database: URL): Journal => {
       throw new JournalError(refuse('Stale', Rationale.make('The journal does not contain that read position.')))
     }
     if (after > 0 && !hasPosition.get(partition, after)) throw damaged()
-    return select.all(partition, after).map((row, index) => {
+    const events = select.all(partition, after).map((row) => {
       let event: StoredEvent
       try {
         event = decode(row.event)
       } catch {
         throw damaged()
       }
-      if (event.number !== row.number || event.number !== after + index + 1) throw damaged()
+      if (event.number !== row.number) throw damaged()
       return event
     })
+    const continued = continuingBatch(after, events)
+    if (Result.isFailure(continued)) throw damaged()
+    return continued.success
   }
   return {
     directory, database,

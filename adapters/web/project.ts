@@ -9,6 +9,7 @@ import { foldWithHistory } from '../../core/state/project.ts'
 const Snapshot = Schema.Struct({ project: Projection, events: StoredEvents })
 const encodeSnapshot = Schema.encodeSync(Snapshot)
 const encodeEvents = Schema.encodeSync(StoredEvents)
+const noStore = { headers: { 'cache-control': 'no-store' } } as const
 
 // The server binds the journal to the authenticated project before supplying it to these handlers.
 // The snapshot carries the journal events beside the folded projection; the page folds the
@@ -17,14 +18,14 @@ export const projectSnapshot = (journal: Journal): Effect.Effect<Response, Refus
   Effect.flatMap(journal.eventsAfter(ReadPosition.make(0)), (events) => {
     const folded = foldWithHistory(events)
     return Result.isFailure(folded) ? Effect.fail(folded.failure) : Effect.succeed(Response.json(
-      encodeSnapshot({ project: folded.success.state, events }),
+      encodeSnapshot({ project: folded.success.state, events }), noStore,
     ))
   })
 
 export const projectEvents = (
   journal: Journal, after: Of<typeof ReadPosition>,
 ): Effect.Effect<Response, Refusal> =>
-  Effect.map(journal.eventsAfter(after), (events) => Response.json(encodeEvents(events)))
+  Effect.map(journal.eventsAfter(after), (events) => Response.json(encodeEvents(events), noStore))
 
 // The server supplies the journal and authenticates the actor before responding to the page.
 export const projectSubmission = (
