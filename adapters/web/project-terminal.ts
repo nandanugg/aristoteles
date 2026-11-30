@@ -53,34 +53,26 @@ const keyNames: Readonly<Record<TerminalKey, string>> = {
 }
 
 // The server authenticates requests without a bearer credential as the Git-named owner.
-// Host equality prevents a rewritten authority. GETs require the browser's unforgeable
-// same-origin marker; POSTs require the exact HTTP Origin.
-const ownerPage = (url: URL, request: Request) => {
-  if (request.headers.get('authorization') !== null || request.headers.get('host') !== url.host) return false
-  if (request.method === 'GET') {
-    const origin = request.headers.get('origin')
-    return request.headers.get('sec-fetch-site') === 'same-origin' && (origin === null || origin === url.origin)
-  }
-  return request.method === 'POST' && request.headers.get('origin') === url.origin
-}
+// Host equality prevents a rewritten authority, and every read and key is a POST from the
+// page's own Origin: a browser GET does not send an Origin, so it cannot name this page.
+const ownerPage = (url: URL, request: Request) =>
+  request.headers.get('authorization') === null &&
+  request.headers.get('host') === url.host &&
+  request.method === 'POST' &&
+  request.headers.get('origin') === url.origin
 
 export const terminalRequest = (
   dir: string, url: URL, request: Request, project: Project,
 ): Effect.Effect<Response, RefusalType> => Effect.gen(function* () {
-  if (request.method !== 'GET' && request.method !== 'POST')
-    return respond(refuse('WrongMove', Rationale.make('Use GET to read or POST to type.')), 405)
+  if (request.method !== 'POST')
+    return respond(refuse('WrongMove', Rationale.make('Use POST to read or type.')), 405)
   if (!ownerPage(url, request))
     return respond(refuse('WrongActor', Rationale.make('Only the owner page may use staff terminals.')))
 
-  let message: TerminalMessage
-  if (request.method === 'GET') {
-    message = yield* transport({ _tag: 'Read', session: url.searchParams.get('session') })
-  } else {
-    const body = yield* Effect.tryPromise({ try: () => request.json(), catch: invalid })
-    message = yield* transport(body)
-  }
+  const body = yield* Effect.tryPromise({ try: () => request.json(), catch: invalid })
+  const message = yield* transport(body)
 
-  if (message._tag === 'Read' && request.method === 'GET') {
+  if (message._tag === 'Read') {
     if (!live(project, message.session)) return respond(wrongSession())
     const pane = trackedPane(dir, project, message.session)
     if (!pane) return respond(unavailable())
@@ -108,7 +100,7 @@ export const terminalRequest = (
     }
   }
 
-  if ((message._tag === 'Write' || message._tag === 'Key') && request.method === 'POST') {
+  if (message._tag === 'Write' || message._tag === 'Key') {
     if (!live(project, message.session)) return respond(wrongSession())
     const pane = trackedPane(dir, project, message.session)
     if (!pane) return respond(unavailable())

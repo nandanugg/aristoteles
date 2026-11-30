@@ -12,17 +12,14 @@ const mux = (dir: string, ...args: string[]) =>
   Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
 const journalEvents = (path: string) => Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(
   Effect.flatMap((journal) => journal.eventsAfter(ReadPosition.make(0))))))
-const endpoint = (key: string) => {
-  const url = new URL('http://127.0.0.1:4184/api/project/terminal')
-  url.searchParams.set('session', key)
-  return url
-}
+const endpoint = () => new URL('http://127.0.0.1:4184/api/project/terminal')
 const ownerHeaders = (url: URL) => ({
-  host: url.host, origin: url.origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json',
+  host: url.host, origin: url.origin, 'content-type': 'application/json',
 })
-const read = (dir: string, url: URL, project: Project, marker = 'same-origin') =>
+const read = (dir: string, url: URL, project: Project, key = session.key, origin = url.origin) =>
   Effect.runPromise(terminalRequest(dir, url, new Request(url, {
-    headers: { host: url.host, 'sec-fetch-site': marker, origin: url.origin },
+    method: 'POST', headers: { ...ownerHeaders(url), origin },
+    body: JSON.stringify(Schema.encodeSync(TerminalTransport)({ _tag: 'Read', session: key })),
   }), project))
 const post = (dir: string, url: URL, project: Project, message: unknown, origin = url.origin) =>
   Effect.runPromise(terminalRequest(dir, url, new Request(url, {
@@ -51,7 +48,7 @@ test('the checked terminal transport reads, types and navigates without journali
   })))
   const before = await journalEvents(path)
   try {
-    const url = endpoint(session.key)
+    const url = endpoint()
     const shown = await read(dir, url, project)
     expect(shown.status).toBe(200)
     expect(await reply(shown)).toMatchObject({ _tag: 'Capture', session: session.key, pane, cols: 80, rows: 24,
@@ -87,7 +84,13 @@ test('the checked terminal transport reads, types and navigates without journali
       'http://127.0.0.1:9999')
     expect(foreign.status).toBe(403)
     expect((await reply(foreign))._tag).toBe('Refusal')
-    expect((await read(dir, url, project, 'cross-site')).status).toBe(403)
+    // A read carries the same Origin; another page cannot read the pane either.
+    expect((await read(dir, url, project, session.key, 'https://other.example')).status).toBe(403)
+    // A browser GET has no Origin for the server to check, so the terminal accepts no GET.
+    const get = await Effect.runPromise(terminalRequest(dir, url, new Request(url, {
+      headers: { host: url.host, origin: url.origin },
+    }), project))
+    expect(get.status).toBe(405)
     const wrongMethod = await Effect.runPromise(terminalRequest(dir, url, new Request(url, {
       method: 'PUT', headers: { host: url.host, origin: url.origin },
     }), project))

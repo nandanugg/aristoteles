@@ -91,11 +91,7 @@ interface Opened {
 function openTerminal(
   el: HTMLElement, session: Of<typeof StaffSessionKey>, setState: (state: TerminalState) => void,
 ): Opened {
-  const endpoint = () => {
-    const url = new URL('/api/project/terminal', location.origin)
-    url.searchParams.set('session', session)
-    return url
-  }
+  const endpoint = () => new URL('/api/project/terminal', location.origin)
   const term = new window.Terminal({
     fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace',
     fontSize: FONT,
@@ -139,7 +135,12 @@ function openTerminal(
   }
   const read = async () => {
     try {
-      const response = await fetch(endpoint())
+      // A read is a POST too: only a request from this page carries its Origin.
+      const response = await fetch(endpoint(), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(Schema.encodeSync(TerminalTransport)({ _tag: 'Read', session })),
+      })
       if (closed) return
       if (!response.ok) {
         const reply = await decodedReply(response)
