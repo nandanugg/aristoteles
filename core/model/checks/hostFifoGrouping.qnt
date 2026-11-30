@@ -1,82 +1,78 @@
-// Waiting reviews with one guidance parent share a group at the oldest member's entry.
+// One fresh review serves a whole guidance group: dispatch opens every member in one act,
+// and each member's fact is filed against that member.
 module hostFifoGroupingCase {
   import hostQueue.* from "../host-queue"
-
-  // grouped: a waiting review queues at its group's entry (the ruling). False keeps arrival order.
+  // grouped: a group is one review and files each fact under its own member. False flattens
+  // it into one review per member and files the group's fact under the first member.
   const grouped: bool
-
-  type Review = | Waiting | Running
+  type Review = | Waiting | Running | Reviewed
   pure val first = 1
-  pure val unrelated = 2
   pure val second = 3
-  pure val reviews = Set(first, unrelated, second)
-
-  // The queue derived from the waiting reviews: the group keeps the oldest member's entry.
-  pure def waitOrder(review: int -> Review, arrived: Set[int]): List[int] = {
-    val waiting = List(first, unrelated, second).select(id =>
-      arrived.contains(id) and review.get(id) == Waiting)
+  pure val unrelated = 2
+  pure val members = Set(first, second)
+  pure val start = Map(first -> Waiting, second -> Waiting, unrelated -> Waiting)
+  // The two members share a guidance group; the unrelated review stands alone.
+  pure def groupOf(id: int): int = if (members.contains(id)) 1 else 10 + id
+  // Waiting reviews in queue order. A group keeps its oldest waiting member's entry.
+  pure def waitOrder(review: int -> Review): List[int] = {
+    val waiting = List(first, unrelated, second).select(id => review.get(id) == Waiting)
     if (not(grouped)) waiting
-    else {
-      val members = waiting.select(id => id == first or id == second)
-      val rest = waiting.select(id => id == unrelated)
-      val at = if (arrived.contains(first)) first else if (arrived.contains(second)) second else 99
-      if (at < unrelated) members.concat(rest) else rest.concat(members)
-    }
+    else waiting.select(id => members.contains(id)).concat(waiting.select(id => not(members.contains(id))))
   }
-
-  var state: {
-    queue: List[int], review: int -> Review, arrived: Set[int], started: List[int], triedJump: bool
-  }
-
+  var state: { queue: List[int], review: int -> Review, started: List[int], factOf: int -> int, triedJump: bool }
   action init = state' = {
-    queue: [],
-    review: Map(first -> Waiting, unrelated -> Waiting, second -> Waiting),
-    arrived: Set(), started: [], triedJump: false
+    queue: waitOrder(start), review: start, started: [], factOf: Map(), triedJump: false
   }
-
-  action arrive = {
-    nondet id = reviews.oneOf()
-    all {
-      id == state.arrived.size() + 1,
-      state' = { ...state, arrived: state.arrived.union(Set(id)),
-        queue: waitOrder(state.review, state.arrived.union(Set(id))) }
-    }
-  }
-
+  // Opening the grouped queue's head opens every waiting member in one act; any other
+  // attempt is a jump and changes nothing.
   action dispatch = {
-    nondet id = reviews.oneOf()
-    val due = if (state.queue.length() > 0) state.queue.nth(0) else -1
+    nondet id = Set(first, second, unrelated).oneOf()
+    val due = if (state.queue.length() > 0) groupOf(state.queue.nth(0)) else -1
     all {
-      state.arrived == reviews,
       state.review.get(id) == Waiting,
-      if (id == due)
-        state' = { ...state,
-          review: state.review.set(id, Running),
-          queue: waitOrder(state.review.set(id, Running), state.arrived),
-          started: state.started.append(id) }
+      if (groupOf(id) == due)
+        if (grouped and members.contains(id))
+          state' = { ...state, review: state.review.set(first, Running).set(second, Running),
+            queue: waitOrder(state.review.set(first, Running).set(second, Running)),
+            started: state.started.append(first) }
+        else state' = { ...state, review: state.review.set(id, Running),
+          queue: waitOrder(state.review.set(id, Running)), started: state.started.append(id) }
       else state' = { ...state, triedJump: true }
     }
   }
-
-  action step = any { arrive, dispatch, state' = state }
-
-  // The group's later member opens before the unrelated review; no review opens twice.
-  val Safety = unique(state.started) and
-    precedes(state.started, first, second) and precedes(state.started, second, unrelated)
-
-  // Every review opened in the grouped order with the queue drained.
-  val Success = state.started.length() == 3 and state.queue.length() == 0 and
-    state.started[1] == second and state.started[2] == unrelated
-
+  // A grouped report files every member's fact under that member; a flattened report files
+  // the group's fact under the first member.
+  action report = {
+    nondet id = Set(first, second, unrelated).oneOf()
+    all {
+      state.review.get(id) == Running,
+      if (grouped and members.contains(id))
+        all {
+          state.review.get(first) == Running and state.review.get(second) == Running,
+          state' = { ...state, review: state.review.set(first, Reviewed).set(second, Reviewed),
+            factOf: state.factOf.put(first, first).put(second, second) }
+        }
+      else state' = { ...state, review: state.review.set(id, Reviewed),
+        factOf: state.factOf.put(id, if (members.contains(id) and not(grouped)) first else id) }
+    }
+  }
+  action step = any { dispatch, report, state' = state }
+  // A group opens once, its later member opens before the unrelated review, and every filed
+  // fact names the member that reported it.
+  val groupOnce = state.started.indices().forall(i => state.started.indices().forall(j =>
+    i == j or groupOf(state.started[i]) != groupOf(state.started[j])))
+  val ownFacts = state.factOf.keys().forall(id => state.factOf.get(id) == id)
+  val Safety = groupOnce and ownFacts and precedes(state.started, first, unrelated)
+  // The group opened once in the grouped order and both members' facts are filed.
+  val Success = state.started.length() == 1 and groupOf(state.started[0]) == 1 and
+    state.factOf.keys() == members
   // The refused attempt: opening a review that is not the head of the grouped queue.
   val Fault = state.triedJump
 }
-
 module hostFifoGrouping {
   import hostFifoGroupingCase(grouped = true).* from "./hostFifoGrouping"
 }
-
-// Arrival order only: the unrelated review opens between the two group members.
+// Arrival order only: each member is its own review and the group's fact lands on the first.
 module hostFifoGroupingMutant {
   import hostFifoGroupingCase(grouped = false).* from "./hostFifoGrouping"
 }
