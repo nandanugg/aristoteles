@@ -8,9 +8,10 @@ import { assignProposalReview } from '../../../actions/proposal.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
+import { runTaskCommands, type TaskCommands } from '../../../effects/project-commands.ts'
 import {
-  CommandOutcome, Direction, ProposalKey, Rationale, ReadPosition, TaskKey, fixDuty, taskCommandRules, taskPromptCriteria,
-  taskReviewCriteria, type Project,
+  CommandOutcome, CommandOutput, Direction, ProposalKey, Rationale, ReadPosition, TaskKey, fixDuty, taskCommandRules,
+  taskPromptCriteria, taskReviewCriteria, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
@@ -92,7 +93,9 @@ test('a working report with no files is allowed when only a command rule is pinn
     })
   })))))
 
-test('a depth-3 parent collects under an Everywhere command rule and enters Reviewing in the same append', () =>
+// B15: a parent observes its own tier's command rules at ReadyToReview like a leaf. The
+// collected whole does not enter the review until that observation is appended.
+test('a depth-3 parent collects under an Everywhere command rule and observes it before its review', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const t2 = TaskKey.make('task:t2')
@@ -110,25 +113,42 @@ test('a depth-3 parent collects under an Everywhere command rule and enters Revi
     const reviewer = yield* startChild(journal, queued, t4, session, 'Review')
     const completed = yield* review(journal, reviewer.state, t4, { outcomes: [], findings: [] })
     expect(completed.state.tasks.get(t4)?.phase._tag).toBe('Done')
+    // The collection lands; the parent waits for its own command observation.
     expect(completed.following.map(({ line: eventLine, from, move }) => [eventLine, from, move])).toEqual([
-      ['Task', 'Split', 'next'], ['Task', 'ReadyToReview', 'next'],
+      ['Task', 'Split', 'next'],
     ])
     const parent = completed.state.tasks.get(t3)
-    expect(parent?.phase._tag).toBe('Reviewing')
-    expect(taskCommandRules(completed.state, parent!)).toEqual([])
-    expect(taskPromptCriteria(completed.state, parent!)).toEqual([])
-    const parentReviewer = yield* startChild(journal, completed.state, t3, session, 'Review')
+    expect(parent?.phase._tag).toBe('ReadyToReview')
+    const parentRule = taskCommandRules(completed.state, parent!)
+    expect(parentRule).toHaveLength(1)
+    const commands: TaskCommands = {
+      files: () => Effect.void,
+      read: () => Effect.succeed({ _tag: 'NotStarted' }),
+      reserve: () => Effect.succeed({ _tag: 'Reserved', release: Effect.void }),
+      save: () => Effect.void,
+      run: (command) => Effect.succeed(Schema.decodeUnknownSync(CommandOutput)({
+        _tag: 'CommandOutput', command, exit: 0, stdout: 'ok', stderr: '',
+      })),
+    }
+    const observed = (yield* runTaskCommands(journal, t3, commands)).state
+    expect(observed.tasks.get(t3)?.phase).toMatchObject({
+      _tag: 'Reviewing', outcomes: [{ _tag: 'Holds', rule: parentRule[0] }],
+    })
+    expect(taskPromptCriteria(observed, observed.tasks.get(t3)!)).toEqual([])
+    const parentReviewer = yield* startChild(journal, observed, t3, session, 'Review')
     const parentDone = yield* review(journal, parentReviewer.state, t3, { outcomes: [], findings: [] })
     expect(parentDone.state.tasks.get(t3)?.phase._tag).toBe('Done')
   })))))
 
-test('a parent break may cite a part’s captured command output', () =>
+// B15: a parent with no command criterion at its tier has no observation to cite, so a
+// part's older capture never proves its break.
+test('a parent with no command criterion cannot reuse a part’s capture', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const t2 = TaskKey.make('task:t2-command')
     const t3 = TaskKey.make('task:t3-command')
     const chain = yield* openChain(journal, direction, [t2, t3])
-    // The deepest part has only a command rule, so its evidence is the captured output.
+    // The deepest part has only a command rule, so its own review captures that output.
     const working = (yield* staffInput(journal, { ...line(t3), read: chain.state.read, move: 'next', input: {} })).state
     const reported = (yield* report(journal, working, t3, [])).state
     const rule = taskCommandRules(reported, reported.tasks.get(t3)!)[0]!
@@ -139,34 +159,20 @@ test('a parent break may cite a part’s captured command output', () =>
     const leafReviewer = yield* startChild(journal, queued, t3, session, 'Review')
     const leafDone = (yield* review(journal, leafReviewer.state, t3, { outcomes: [], findings: [] })).state
     expect(leafDone.tasks.get(t3)?.phase._tag).toBe('Done')
-    // A parent break names the part whose own review captured those bytes (B12).
     const named = { ...outcome.evidence, source: { task: t3, doneIn: leafDone.tasks.get(t3)!.changedIn } }
-    // The segment parent checks its own standard with the same captured output.
+    // The depth-2 parent verifies its standard, not the leaf's command rule.
     const parent = leafDone.tasks.get(t2)!
+    expect(parent.phase._tag).toBe('Reviewing')
+    expect(taskCommandRules(leafDone, parent)).toEqual([])
     const parentReviewer = yield* startChild(journal, leafDone, t2, session, 'Review')
-    const parentDone = (yield* review(journal, parentReviewer.state, t2, {
+    const refused = yield* Effect.result(review(journal, parentReviewer.state, t2, {
       outcomes: taskPromptCriteria(parentReviewer.state, parent).map((criterion) => ({
-        _tag: 'Holds' as const, criterion, evidence: named,
+        _tag: 'Breaks' as const, ...(criterion._tag === 'Rule' ? { rule: criterion } : { criterion }), evidence: named,
       })),
       findings: [],
-    })).state
-    expect(parentDone.tasks.get(t2)?.phase._tag).toBe('Done')
-    // The root break cites that part's command output; the evidence routes to the part.
-    const root = parentDone.tasks.get(chain.root)!
-    const directionValue = root.direction.value
-    const rootReviewer = yield* startChild(journal, parentDone, chain.root, session, 'Review')
-    const returned = yield* review(journal, rootReviewer.state, chain.root, {
-      outcomes: [{ _tag: 'Breaks', criterion: { _tag: 'Direction', name: directionValue.name, text: directionValue.text },
-        evidence: named }],
-      findings: [],
-    })
-    expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move])).toEqual([
-      [t2, 'Done', 'back'], [t3, 'Done', 'back'],
-    ])
-    expect(returned.state.tasks.get(chain.root)?.phase._tag).toBe('Split')
-    expect(returned.state.tasks.get(t2)?.phase._tag).toBe('Split')
-    expect(returned.state.tasks.get(t3)?.phase).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'Review' } })
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(returned.state)
+    }))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(parentReviewer.state.read)).toEqual([])
   })))))
 
 test('a parent guidance fix reaches ReadyToReview and a breaking review returns the cited leaf to Sent', () =>

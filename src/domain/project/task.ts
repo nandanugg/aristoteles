@@ -369,11 +369,11 @@ export const taskReviewCriteria = (project: Project, task: Task) => {
 export const taskPromptCriteria = (project: Project, task: Task) =>
   taskReviewCriteria(project, task).filter((item) => item._tag !== 'Rule' || item.verification._tag === 'Prompt')
 
-// Command verification is a direct-executor duty. A parent's CollectedResults already pins the
-// command outcomes its parts recorded, so a parent never runs commands itself.
+// Command verification is an observation duty at the tier that owns the result. A leaf
+// observes its own workspace; a parent observes the collected whole. A part's captured
+// outcome is that part's review moment, so a parent review runs its own rules again (B15).
 export const taskCommandRules = (project: Project, task: Task) =>
-  (task.work._tag === 'Parent' ? [] : taskReviewCriteria(project, task))
-    .filter((criterion) => criterion._tag === 'Rule')
+  taskReviewCriteria(project, task).filter((criterion) => criterion._tag === 'Rule')
 
 export const taskRole = (task: Task) => task.role
 

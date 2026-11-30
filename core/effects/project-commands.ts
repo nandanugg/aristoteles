@@ -1,10 +1,12 @@
 import { Effect, Result, Schema } from 'effect'
-import { readOpenProject } from '../actions/staff-session.ts'
+import { readOpenProjectWithHistory } from '../actions/staff-session.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import {
   CommandOutcome, OptionIndex, Rationale, Rule, refuse, taskCommandRules, activeWork, taskMembership,
-  type Command, type CommandOutput, type EventNumber, type Of, type Refusal, type TaskKey, type WholeFile,
+  type Command, type CommandOutput, type EventNumber, type Of, type Project, type Refusal, type Task, type TaskKey, type WholeFile,
 } from '../schema/project.ts'
+import { currentCollectedFiles } from '../state/parent-review.ts'
+import type { History } from '../state/history.ts'
 import type { CommandCapture, CommandRecord, Committed, Journal } from '../services/project.ts'
 
 export interface TaskCommands {
@@ -41,29 +43,48 @@ const receiptOf = (
   directory: journal.directory, database: journal.database, reportedIn, slot: OptionIndex.make(occurrence), rule,
 })
 
+// The image a review observes: a leaf's own files, or the current whole its collected parts
+// compose. The workspace must hold exactly that image before and after the command runs.
+type ReviewResult = Extract<Of<typeof Task>['phase'], { _tag: 'ReadyToReview' }>['result']
+const reviewMaterial = (
+  project: Project, history: History, result: ReviewResult,
+): Result.Result<readonly WholeFile[], Refusal> =>
+  result._tag === 'Attempt'
+    ? Result.succeed(result.files)
+    : Result.map(currentCollectedFiles(project, history, result), (files) =>
+      [...files.values()].map(({ file }) => file))
+
 // An issued command belongs to the exact result and basis it was authorized for. Re-read
-// before starting and after capturing so a replaced basis is never extended.
+// before starting and after capturing so a replaced basis is never extended. A collected
+// result is current only while every part still stands at the exact Done it named.
 const stillCurrent = (
   journal: Journal, key: Of<typeof TaskKey>,
   expected: { changedIn: Of<typeof EventNumber>; reportedIn: Of<typeof EventNumber>; basis: string },
 ) => Effect.gen(function* () {
-  const project = yield* readOpenProject(journal)
+  const { project, history } = yield* readOpenProjectWithHistory(journal)
   const task = project.tasks.get(key)
   const phase = task?.phase
   if (!task || phase?._tag !== 'ReadyToReview' || task.changedIn !== expected.changedIn ||
       phase.result.reportedIn !== expected.reportedIn || JSON.stringify(phase.basis) !== expected.basis)
     return yield* Effect.fail(replaced())
-  return project
+  if (phase.result._tag === 'CollectedResults' && !phase.result.results.every(({ task: partKey, doneIn }) => {
+    const part = project.tasks.get(partKey)
+    return part?.phase._tag === 'Done' && part.changedIn === doneIn
+  })) return yield* Effect.fail(replaced())
+  return { project, history }
 })
 
 export const runTaskCommands = (
   journal: Journal, key: Of<typeof TaskKey>, commands: TaskCommands,
 ): Effect.Effect<Committed, Refusal> => Effect.gen(function* () {
-  const project = yield* readOpenProject(journal)
+  const { project, history } = yield* readOpenProjectWithHistory(journal)
   const task = project.tasks.get(key)
   if (!activeWork(project) || !task || task.phase._tag !== 'ReadyToReview')
     return yield* Effect.fail(refuse('WrongMove', Rationale.make('Run commands for a committed result awaiting review.')))
   const { result, basis } = task.phase
+  const material = reviewMaterial(project, history, result)
+  if (Result.isFailure(material)) return yield* Effect.fail(material.failure)
+  const files = material.success
   const expected = { changedIn: task.changedIn, reportedIn: result.reportedIn, basis: JSON.stringify(basis) }
   // A recheck is a new observation moment: its receipts start after the artifact's review.
   const observedIn = basis._tag === 'Recheck' ? task.changedIn : result.reportedIn
@@ -73,8 +94,6 @@ export const runTaskCommands = (
   for (const [index, rule] of rules.entries()) {
     const command = rule.verification
     if (command._tag !== 'Command') continue
-    if (result._tag !== 'Attempt')
-      return yield* Effect.fail(refuse('WrongMove', Rationale.make('Run commands against a work result with its own file material.')))
     const receipt = receiptOf(journal, observedIn, slots[index]!, rule)
     const capture = yield* commands.read(receipt)
     let outcome: CommandOutcome
@@ -85,7 +104,7 @@ export const runTaskCommands = (
       // capture is a lost reply: the command is simply run again, but only while no live
       // runner holds its execution guard.
       yield* stillCurrent(journal, key, expected)
-      yield* commands.files(result.files)
+      yield* commands.files(files)
       const reservation = yield* commands.reserve(receipt)
       if (reservation._tag === 'Exists') {
         // Another runner holds the guard, or it captured while this one waited. Read once
@@ -103,7 +122,7 @@ export const runTaskCommands = (
           const current = yield* Effect.result(stillCurrent(journal, key, expected))
           if (Result.isFailure(current)) return yield* Effect.fail(current.failure)
           const evidence = yield* commands.run(command)
-          yield* commands.files(result.files)
+          yield* commands.files(files)
           const captured = { _tag: evidence.exit === 0 ? 'Holds' : 'Breaks', evidence, rule } as const
           if (!Schema.is(CommandOutcome)(captured)) return yield* Effect.fail(invalid())
           // Keep the captured outcome even when the basis is replaced mid-run: the receipt
@@ -117,7 +136,7 @@ export const runTaskCommands = (
       }
     }
     // A capture is a receipt of the image it observed; a changed image is not that basis.
-    yield* commands.files(result.files)
+    yield* commands.files(files)
     if (!Schema.is(CommandOutcome)(outcome) || JSON.stringify(outcome.rule) !== JSON.stringify(rule))
       return yield* Effect.fail(invalid())
     outcomes.push(outcome)
@@ -127,15 +146,14 @@ export const runTaskCommands = (
 
 // Drive every committed result that is waiting on commands, not only the caller that
 // recorded the report. A captured run is appended; an issued one without a capture is
-// simply run again.
+// simply run again. A parent observes its collected whole at its own review moment.
 export const runReadyTaskCommands = (
   journal: Journal, commands: TaskCommands,
 ): Effect.Effect<readonly Committed[], Refusal> => Effect.gen(function* () {
-  const project = yield* readOpenProject(journal)
+  const { project } = yield* readOpenProjectWithHistory(journal)
   if (!activeWork(project)) return []
   const keys = [...project.tasks.values()]
     .filter((task) => taskMembership(project, task) === 'Current' && task.phase._tag === 'ReadyToReview' &&
-      task.phase.result._tag === 'Attempt' &&
       taskCommandRules(project, task).some(({ verification }) => verification._tag === 'Command'))
     .map((task) => task.key)
   const committed: Committed[] = []
