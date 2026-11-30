@@ -1,8 +1,9 @@
 import type { Project, Subscription } from '../../schema/project.ts'
 import { Markdown, type Of } from '../../schema/project.ts'
 
-// The staffing view's estimate: the subscription's own measured share, or the words
-// "No estimate". W12 folds real session data in here; never a number invented by the page.
+// The usage estimate is the subscription's own recorded estimate: an Estimated share with
+// the rationale naming its evidence, or NoEstimate. The fold exposes no session event times,
+// so a measured share of the usage window cannot be derived here.
 export const usageEstimate = (_project: Project, subscription: Subscription): Subscription['estimate'] =>
   subscription.estimate
 

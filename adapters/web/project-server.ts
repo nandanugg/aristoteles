@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs'
+import { isIP } from 'node:net'
+import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
-import { ProjectCredential, ReadPosition, Refusal, Rationale, Name, Human, refuse } from '../../core/schema/project.ts'
+import { ProjectCredential, ReadPosition, Refusal, Rationale, Name, Human, refuse, type Of } from '../../core/schema/project.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
 import { withProjectEnv } from '../../core/services/project.ts'
 import { openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
@@ -12,6 +14,7 @@ import { activationOwner, liveProjectBootstrap, projectActivationOperations, pro
 import { projectRuns } from '../live/project-runs.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import { projectActivationApproval, projectEvents, projectSnapshot, projectSubmission } from './project.ts'
+import { watchStopped } from './project-stop.ts'
 import { terminalRequest } from './project-terminal.ts'
 
 const html = readFileSync(join(import.meta.dir, 'app', 'index.html'), 'utf8')
@@ -24,6 +27,76 @@ const pageFiles: Readonly<Record<string, readonly [string, string]>> = {
   '/vendor/xterm.js': [join(import.meta.dir, '..', '..', 'node_modules', '@xterm', 'xterm', 'lib', 'xterm.js'), 'text/javascript; charset=utf-8'],
   '/vendor/xterm.css': [join(import.meta.dir, '..', '..', 'node_modules', '@xterm', 'xterm', 'css', 'xterm.css'), 'text/css; charset=utf-8'],
   '/vendor/addon-fit.js': [join(import.meta.dir, '..', '..', 'node_modules', '@xterm', 'addon-fit', 'lib', 'addon-fit.js'), 'text/javascript; charset=utf-8'],
+}
+
+// The page's files never let another page frame them (a frame could trick a click).
+const frameless = {
+  'content-security-policy': "frame-ancestors 'none'",
+  'x-frame-options': 'DENY',
+} as const
+
+// An address of an interface of this machine, checked as an IPv4 or IPv6 literal. The OS
+// reports addresses as strings; the page admits and prints them through this checked word.
+const NetworkAddress = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f:.]+$/iu),
+  Schema.makeFilter((value) => isIP(value) !== 0),
+).pipe(Schema.brand('NetworkAddress'))
+// A link-local or zone-scoped address names one interface, not this machine: another
+// machine cannot open it, so it is neither printed nor admitted.
+const reachable = (address: {
+  readonly address: string; readonly family: string; readonly internal: boolean; readonly scopeid?: number
+}): boolean => {
+  if (address.internal || address.address.includes('%')) return false
+  const ipv6 = String(address.family) === 'IPv6' || String(address.family) === '6'
+  return !ipv6 || ((address.scopeid ?? 0) === 0 && !/^fe80:/iu.test(address.address))
+}
+// The addresses of this machine's network interfaces (IPv4 and IPv6, not loopback): another
+// machine opens the page at one of them. Read on each call, since an address can change.
+export const networkAddresses = (): ReadonlyArray<Of<typeof NetworkAddress>> =>
+  Object.values(networkInterfaces()).flatMap((list) => list ?? [])
+    .filter(reachable)
+    .map((address) => Schema.decodeUnknownSync(NetworkAddress)(address.address))
+// A URL names an IPv6 address in brackets.
+const hostOfAddress = (address: Of<typeof NetworkAddress>) =>
+  address.includes(':') ? `[${address}]` : address
+// The names that a request may give this server in its Host header and its Origin.
+const ownNames = (): ReadonlyArray<string> =>
+  ['localhost', '127.0.0.1', '[::1]', ...networkAddresses().map(hostOfAddress)]
+const requestAuthority = (request: Request, port: number): URL | undefined => {
+  const host = request.headers.get('host')
+  if (!host) return undefined
+  try {
+    const url = new URL(`http://${host}`)
+    if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) return undefined
+    if (Number(url.port || 80) !== port) return undefined
+    return url
+  } catch { return undefined }
+}
+const isOwnName = (hostname: string): boolean =>
+  ownNames().some((name) => name.toLowerCase() === hostname.toLowerCase())
+export const ownHost = (request: Request, port: number): boolean => {
+  const authority = requestAuthority(request, port)
+  return authority !== undefined && isOwnName(authority.hostname)
+}
+// An act and a terminal request come from the page of this server, never from another page.
+export const ownOrigin = (request: Request, port: number): boolean => {
+  const originText = request.headers.get('origin')
+  const authority = requestAuthority(request, port)
+  if (originText === null || authority === undefined) return false
+  try {
+    const origin = new URL(originText)
+    return origin.protocol === 'http:' && origin.origin === originText &&
+      Number(origin.port || 80) === port && origin.hostname.toLowerCase() === authority.hostname.toLowerCase() &&
+      isOwnName(origin.hostname)
+  } catch { return false }
+}
+const foreignHost = () => new Response('Open the address work start printed.', { status: 403 })
+const foreignPage = () => new Response('Open the page that this server serves.', { status: 403 })
+export const localProjectUrl = (port: number): URL => new URL(`http://127.0.0.1:${port}/`)
+// The local address first, then every address another machine can use.
+export const projectUrls = (port: number): { readonly url: URL; readonly urls: readonly URL[] } => {
+  const url = localProjectUrl(port)
+  return { url, urls: [url, ...networkAddresses().map((address) => new URL(`http://${hostOfAddress(address)}:${port}/`))] }
 }
 
 const failure = (refusal: Refusal) => Response.json(Schema.encodeSync(Refusal)(refusal), {
@@ -55,13 +128,13 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
   const provideEnv = withProjectEnv(vars)
   const run = <A, E>(effect: Effect.Effect<A, E, Effect.Services<ReturnType<typeof openProjectJournal>>>) =>
     Effect.runPromiseExit(Effect.scoped(provideEnv(effect)))
-  const entry = await run(Effect.flatMap(openProjectJournal(key, 'Read'), (journal) => journal.eventsAfter(ReadPosition.make(0))))
-  if (Exit.isFailure(entry)) {
-    const options = await Effect.runPromise(Effect.scoped(openProjectJournal(key, 'Read').pipe(
-      provideEnv, Effect.result,
-    )))
-    throw new Error(options._tag === 'Failure' ? options.failure.why : 'Open the project first with work onboard open.')
-  }
+  // `work start` also serves a directory before a project exists: Create makes the journal,
+  // and an empty journal folds to no project, which the page shows as its opening. A journal
+  // of another format is refused here, before the page is served.
+  const opened = await Effect.runPromise(Effect.scoped(Effect.result(provideEnv(
+    Effect.flatMap(openProjectJournal(key, 'Create'), (journal) => journal.eventsAfter(ReadPosition.make(0))),
+  ))))
+  if (opened._tag === 'Failure') throw new Error(opened.failure.why)
   const built = await Bun.build({ entrypoints: [join(import.meta.dir, 'app', 'project-main.ts')], target: 'browser' })
   const script = built.outputs[0]
   if (!built.success || !script) throw new Error('Could not build the Project page.')
@@ -77,28 +150,39 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
     const project = yield* readOpenProject(journal)
     const operations = projectRuns(dir, db, journal)
     yield* Effect.result(runReadyTaskCommands(journal, commands))
+    const stopped = yield* watchStopped(dir, db, journal, project)
     for (const session of project.sessions.values()) {
-      if (session._tag !== 'Ended') yield* Effect.result(operations.sessions.observe(session.key))
+      if (session._tag !== 'Ended' && !stopped.has(session.key)) yield* Effect.result(operations.sessions.observe(session.key))
     }
     yield* Effect.result(operations.review)
   })
   const server = Bun.serve({
-    hostname: '127.0.0.1', port,
+    // Every interface: `::` accepts both IPv4 and IPv6 on this platform (Bun's 0.0.0.0 is
+    // IPv4 only), so every network address printed below is reachable.
+    hostname: '::', port,
     async fetch(request, serving) {
+      const requestPort = serving.port ?? Number(serving.url.port)
+      // A page of another name that points to this machine (DNS rebinding) reads nothing.
+      if (!ownHost(request, requestPort)) return foreignHost()
       const url = new URL(request.url)
-      if (url.origin !== serving.url.origin) return invalid()
+      // Every act is a POST; a terminal request that crosses origins carries an Origin. Both
+      // come only from this page, so another page in the same browser can neither act nor read
+      // a terminal.
+      if (request.method === 'POST' && !ownOrigin(request, requestPort)) return foreignPage()
+      if (url.pathname === '/api/project/terminal' && !ownOrigin(request, requestPort)) return foreignPage()
       switch (url.pathname) {
         case '/health': return Response.json({ dir, format: PROJECT_FORMAT })
-        case '/': return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } })
-        case '/app.js': return new Response(script, { headers: { 'content-type': 'text/javascript; charset=utf-8' } })
+        case '/': return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', ...frameless } })
+        case '/app.js': return new Response(script, { headers: { 'content-type': 'text/javascript; charset=utf-8', ...frameless } })
         default: {
           const file = pageFiles[url.pathname]
-          if (file) return new Response(Bun.file(file[0]), { headers: { 'content-type': file[1] } })
+          if (file) return new Response(Bun.file(file[0]), { headers: { 'content-type': file[1], ...frameless } })
         }
       }
       if (!url.pathname.startsWith('/api/project/')) return new Response(null, { status: 404 })
       const write = request.method === 'POST' && url.pathname === '/api/project/submissions'
-      if (write ? request.headers.get('origin') !== serving.url.origin : request.method !== 'GET') return invalid()
+      const terminal = url.pathname === '/api/project/terminal'
+      if (request.method !== 'GET' && !write && !terminal) return invalid()
       const task = Effect.gen(function* () {
         const journal = yield* openProjectJournal(key, write ? 'Write' : 'Read')
         const token = bearer(request)
@@ -121,13 +205,19 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
             return yield* projectEvents(journal, after)
           }
           case '/api/project/activation-files': return yield* projectActivationApproval(journal, dir).pipe(provide)
-          case '/api/project/submissions':
+          case '/api/project/submissions': {
             if (!write) return invalid()
-            return yield* projectSubmission(journal, request,
+            const submission = projectSubmission(journal, request,
               reviews.pipe(provideEnv), launch.pipe(provideEnv),
               (taskKey) => Effect.scoped(Effect.flatMap(openProjectJournal(key, 'Write'), (current) => runTaskCommands(current, taskKey, commands)))
-                .pipe(provideEnv)).pipe(provide,
-              Effect.provideService(CommitSubmission, projectRuns(dir, db, journal).commitSubmission))
+                .pipe(provideEnv)).pipe(provide)
+            // Before a project exists, the opening is a plain journal append. The live commit
+            // reads the open project first (its review-stop preflight); it applies from the
+            // opening on, when there is a project to stop work in.
+            const empty = yield* Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => events.length === 0)
+            return yield* (empty ? submission : submission.pipe(
+              Effect.provideService(CommitSubmission, projectRuns(dir, db, journal).commitSubmission)))
+          }
           default: return new Response(null, { status: 404 })
         }
       }).pipe(Effect.catch((error) => Effect.succeed(failure(error))))
@@ -142,7 +232,7 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
     try { await run(watched) } finally { checking = false }
   }, 250)
   return {
-    url: server.url,
+    ...projectUrls(Number(server.port)),
     stop: () => { clearInterval(timer); server.stop(true) },
   }
 }

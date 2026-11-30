@@ -15,7 +15,6 @@ import { useTheme, useSound, useChime, themeMark, soundMark } from './theme.ts'
 import { ICONS, icon } from './icons.ts'
 
 export type Screen = 'onboarding' | 'board' | 'staff' | 'directions' | 'waits' | 'terminal'
-export type DirectionMode = 'read' | 'edit'
 
 export interface ScreenProps {
   readonly project: Project
@@ -23,7 +22,7 @@ export interface ScreenProps {
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
   readonly openTerminal: (key: Of<typeof StaffSessionKey>) => void
-  readonly openDirection: (key: Of<typeof ProposalKey>, mode: DirectionMode) => void
+  readonly openDirection: (key: Of<typeof ProposalKey>) => void
   readonly go: (screen: Screen) => void
 }
 
@@ -52,7 +51,7 @@ export const AppShell = ({ project, history, submit, markerFiles }: {
 }) => {
   const [screen, setScreen] = useState<Screen>(screenOf())
   const [terminal, setTerminal] = useState<Of<typeof StaffSessionKey> | null>(null)
-  const [direction, setDirection] = useState<{ readonly key: Of<typeof ProposalKey>; readonly mode: DirectionMode } | null>(null)
+  const [direction, setDirection] = useState<{ readonly key: Of<typeof ProposalKey> } | null>(null)
   const [gear, setGear] = useState(false)
   const [sidebar, setSidebar] = useState(location.hash === '#staff')
   const [theme, flipTheme] = useTheme()
@@ -71,7 +70,7 @@ export const AppShell = ({ project, history, submit, markerFiles }: {
   const props: ScreenProps = {
     project, history, submit, markerFiles,
     openTerminal: setTerminal,
-    openDirection: (key, mode) => setDirection({ key, mode }),
+    openDirection: (key) => setDirection({ key }),
     go,
   }
   const body = screen === 'board' ? html`<${BoardView} ...${props} />`
@@ -122,8 +121,9 @@ export const AppShell = ({ project, history, submit, markerFiles }: {
     </main>
     ${terminal ? html`<${TerminalDialog} project=${project} sessionKey=${terminal}
       onClose=${() => setTerminal(null)} />` : null}
-    ${direction ? html`<${DirectionModal} project=${project} proposalKey=${direction.key} edit=${direction.mode === 'edit'}
+    ${direction ? html`<${DirectionModal} project=${project} proposalKey=${direction.key}
       submit=${submit} onClose=${() => setDirection(null)} />` : null}
-    ${gear ? html`<${Gear} project=${project} onClose=${() => setGear(false)} />` : null}
+    ${gear ? html`<${Gear} project=${project} submit=${submit} markerFiles=${markerFiles}
+      theme=${theme} flipTheme=${flipTheme} sound=${sound} flipSound=${flipSound} onClose=${() => setGear(false)} />` : null}
   </div>`
 }

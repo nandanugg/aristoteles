@@ -11,16 +11,16 @@ import {
 } from '../../../core/schema/project.ts'
 import { acceptedDirections, questionsFor } from '../../../core/derived/project/next-step.ts'
 import { staffingPlanOf } from '../../../core/derived/project/staffing.ts'
-import { estimateWords } from '../../../core/derived/project/usage.ts'
+import { estimateWords, usageEstimate } from '../../../core/derived/project/usage.ts'
 export { estimateWords }
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { hostReviewQueue, hostTaskGroups, reviewCohort } from '../../../core/state/host-review.ts'
 import { ownerProposals } from '../../../core/derived/project/review.ts'
 import { ownerWaits, type OwnerWait, type StepKind } from '../../../core/derived/project/owner-waits.ts'
-import { waitReason, type WaitReason } from '../../../core/derived/project/waits.ts'
+import { waitReason } from '../../../core/derived/project/waits.ts'
 
-export { hostReviewQueue, hostTaskGroups, reviewCohort, ownerProposals, ownerWaits, waitReason }
-export type { OwnerWait, StepKind, WaitReason }
+export { hostReviewQueue, hostTaskGroups, reviewCohort, ownerProposals, ownerWaits }
+export type { OwnerWait, StepKind }
 
 // Staffing: every role the project has, once, with the staff that serves it, its current session,
 // its capacity and its subscription's estimate. A role no staff serves stays in the list. The
@@ -51,7 +51,7 @@ export const staffingRows = (project: Project): readonly StaffingRow[] => rolesO
   if (!subscription || !served) return { _tag: 'Unstaffed', role }
   const latest = latestSession(project, staff)
   return {
-    _tag: 'Staffed', role, staff, capacity: served, estimate: subscription.estimate,
+    _tag: 'Staffed', role, staff, capacity: served, estimate: usageEstimate(project, subscription),
     session: latest ? { _tag: 'Session', session: latest } : { _tag: 'NoSession' },
   }
 })
@@ -62,6 +62,19 @@ export const capacityWords = (value: NonNullable<ReturnType<typeof capacity>>): 
   Markdown.make(`${value.usedSubagents}/${value.usedSubagents + value.freeSubagents} subagents in use`),
 ]
 
+// A session's state as the old status colours, and the one predicate that says whether it
+// still holds a pane. The staff screen, the role directory and the terminal view share them.
+export const sessionStatusClass = (session: StaffSession): string =>
+  session._tag === 'Live' ? 'run'
+    : session._tag === 'Paused' ? 'waits'
+      : session._tag === 'Starting' ? 'starting' : 'closed'
+
+export const hasPane = (session: StaffSession): session is Extract<StaffSession, { _tag: 'Live' | 'Paused' }> =>
+  session._tag === 'Live' || session._tag === 'Paused'
+
+export const paneAddress = (session: StaffSession): string | undefined =>
+  hasPane(session) ? session.pane.address : undefined
+
 export const subscriptionsOf = (project: Project): readonly Subscription[] => {
   const seen = new Map<string, Subscription>()
   for (const staff of rolesOf(project).flatMap((role) => {
@@ -71,7 +84,9 @@ export const subscriptionsOf = (project: Project): readonly Subscription[] => {
     const subscription = subscriptionOf(project, staff)
     if (subscription) seen.set(subscription.key, subscription)
   }
-  return [...seen.values()]
+  return [...seen.values()].map((subscription) => ({
+    ...subscription, estimate: usageEstimate(project, subscription),
+  }))
 }
 
 // The plan's own subscriptions, for a page that shows the arrangement before any role is served.
