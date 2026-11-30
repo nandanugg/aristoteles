@@ -412,7 +412,7 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
       ` : null}
     </section>` : null}
     ${pending ? html`<p role="status">Drop requested · ${pending.why}</p>` : null}
-    ${submit && !parentOf(project, task.key) && drop !== 'Unavailable' ? html`
+    ${submit && drop !== 'Unavailable' ? html`
       <${DropInput} requiresFound=${attemptToDrop(project, task) !== undefined}
         action=${drop === 'Request' ? 'Request drop' : 'Drop task'}
         onSubmit=${(why: string, found?: Of<typeof Found>) => choose('drop', why, found)} />

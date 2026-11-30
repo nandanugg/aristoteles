@@ -7,7 +7,7 @@ import {
   type Refusal as ProjectRefusal, type RelayedAct, type StoredActor, type StoredEvent,
   type Submission, type TaskEvidence,
 } from '../../../core/schema/project.ts'
-import { actTargetWords } from '../../words/project.ts'
+import { relayedActWords } from '../../words/project.ts'
 import type { ProposalReply } from './project-api.ts'
 
 const taskLabel = (project: Project, key: Of<typeof TaskKey>) => project.tasks.get(key)?.name ?? key
@@ -162,11 +162,13 @@ export const actEffectValue = (project: Project, target: Of<typeof ActTarget>): 
   return proposal ? proposalText(proposal.value) : undefined
 }
 
+// The card's shared lines are the words renderer's own lines, so the CLI and the page cannot
+// disagree about the relayer, the target or the risk. The effect lines are the card's own.
 export const actCardWords = (project: Project, act: RelayedAct): readonly Of<typeof Markdown>[] => [
-  Markdown.make('Owner’s words: ' + act.words),
-  Markdown.make('Relayed by ' + (project.sessions.get(act.relayedBy)?.staff.name ?? act.relayedBy) + ' (' + act.relayedBy + ')'),
-  Markdown.make('Target: ' + actTargetWords(act.target)),
-  Markdown.make('Risk: ' + (act.risk._tag === 'Risky' ? act.risk.why : 'direct')),
+  ...relayedActWords(project, act).split('\n')
+    // The actor line below replaces the phase's generic decline reason.
+    .filter((line) => act.phase._tag !== 'Declined' || !line.startsWith('Declined: '))
+    .map((line) => Markdown.make(line)),
   ...actEffectLines(project, act.target),
 ]
 
@@ -193,11 +195,13 @@ const actEventOf = (act: RelayedAct): Promise<StoredEvent | undefined> => {
   return load
 }
 
-export const declinedActWords = (project: Project, act: RelayedAct, actor: StoredActor | undefined): string => {
+export const declinedActWords = (
+  owner: Project['owner'], sessions: Project['sessions'], act: RelayedAct, actor: StoredActor | undefined,
+): string => {
   if (act.phase._tag !== 'Declined') return ''
-  if (actor?._tag === 'Human') return `Declined by ${project.owner.name}: ${act.phase.why}`
+  if (actor?._tag === 'Human') return `Declined by ${owner.name}: ${act.phase.why}`
   if (actor?._tag === 'Session') {
-    const session = project.sessions.get(actor.key)
+    const session = sessions.get(actor.key)
     return `Withdrawn by ${session?.staff.name ?? actor.key}: ${act.phase.why}`
   }
   return `Declined: ${act.phase.why}`
@@ -242,7 +246,7 @@ export function ActCard({ act, project, read, submit }: {
       ${actCardWords(project, act).map((words) => html`<p>${words}</p>`)}
       ${value ? html`<pre class="act-value">${value}</pre>` : null}
       ${act.phase._tag === 'Declined'
-        ? html`<p class="act-by">${declinedActWords(project, act, declinedBy)}</p>` : null}
+        ? html`<p class="act-by">${declinedActWords(project.owner, project.sessions, act, declinedBy)}</p>` : null}
     </article>`
   }
   return html`<article class="review-stage act-card" id=${act.key}>
