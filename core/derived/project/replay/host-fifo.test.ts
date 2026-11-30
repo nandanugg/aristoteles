@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { acceptStaffing, cliProposal, evidence } from '../../../../src/store/proposal.probe.ts'
@@ -7,7 +7,7 @@ import { create, host, open, ownerInput, pipeline, session, staff, staffInput, s
 import { activateTasks, draftFor, promptDirection, send } from '../../../../src/store/task.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
 import { Authority, recordObserved, submit } from '../../../actions/project.ts'
-import { observeSession, startChild } from '../../../actions/staff-session.ts'
+import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { assignTaskReview } from '../../../actions/task-review.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
@@ -18,13 +18,17 @@ import {
 import type { Journal } from '../../../services/project.ts'
 import { mayAssignTaskReview } from '../../../derived/project/review.ts'
 import { hostTaskGroups, hostTaskQueue, nextHostReview } from '../../../state/host-review.ts'
-import { fold } from '../../../state/project.ts'
+import { fold, foldWithHistory } from '../../../state/project.ts'
+import { reviewMembers, taskReviewWaitText } from '../../../../adapters/cli/project.ts'
+import { projectSubmission } from '../../../../adapters/web/project.ts'
+import { staffSessionOperations, type Sessions } from '../../../../adapters/live/staff-session.ts'
 import { integer, readTrace, record, registeredChecks } from './driver.ts'
 import { picked } from './itf.probe.ts'
 
 const checks = ['hostFifoOrder', 'hostFifoGrouping', 'hostFifoSlotRelease'] as const
+const modelChecks = [...checks, 'hostFifoReport'] as const
 const kinds = ['success', 'fault', 'mutant'] as const
-const fixture = (check: typeof checks[number], kind: typeof kinds[number]) =>
+const fixture = (check: string, kind: typeof kinds[number]) =>
   join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz')
 
 const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
@@ -94,7 +98,7 @@ const queueOf = (journal: Journal, project: Project) =>
 
 test('the host FIFO witnesses are registered and share a model revision', () => {
   const registered = registeredChecks(resolve(import.meta.dir, '../../../..'))
-  for (const check of checks) {
+  for (const check of modelChecks) {
     expect(registered).toContain(check)
     const traces = kinds.map((kind) => readTrace(fixture(check, kind), check, kind))
     expect(new Set(traces.map(({ modelRevision }) => modelRevision)).size).toBe(1)
@@ -221,6 +225,104 @@ test('a group review lands a break only on its own member', () =>
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )
+
+test('replay refuses a journal cut inside a grouped dispatch and no lone assign infers a group', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    const { ra1, ra2, state: opened } = yield* openGroup(journal, base)
+    let state = yield* queued(journal, opened, ra1, live)
+    state = yield* queued(journal, state, ra2, live)
+    // A single hosted assign cannot claim the group its projection suggests: the cohort
+    // must arrive in the same batch.
+    const forced = yield* Effect.result(recordObserved(journal, { _tag: 'Session', key: live.key }, state.read, {
+      line: 'Task', key: ra1, from: 'Reviewing', move: 'assign', input: { staffedIn: staffedIn(state) },
+    }))
+    expect(forced).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    expect(yield* journal.eventsAfter(state.read)).toEqual([])
+    // The real dispatch writes both assigns; a cut after the head is not a project.
+    const dispatched = yield* startChild(journal, state, ra1, live, 'Review')
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const cut = events.slice(0, events.findIndex(({ number }) => number === dispatched.event.number) + 1)
+    expect(Result.isFailure(fold(cut))).toBe(true)
+    expect(Result.getOrThrow(fold(events))).toEqual(dispatched.state)
+  })))))
+
+test('hosted dispatch refuses a FIFO jump before launching a provider child', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    const { ra1, rb, state: opened } = yield* openGroup(journal, base)
+    let state = (yield* openRoot(journal, opened, rb)).state
+    state = yield* queued(journal, state, rb, live)
+    state = yield* queued(journal, state, ra1, live)
+    expect(nextHostReview(state)?.key).toBe(rb)
+    let launches = 0
+    const provider: Sessions = {
+      reconcile: () => Effect.void, launch: () => Effect.succeed(null), stop: () => Effect.void,
+      observe: () => Effect.succeed('Running'),
+      child: () => Effect.sync(() => { launches++ }),
+    }
+    const operations = staffSessionOperations(dirname(path), journal, provider)
+    const refused = yield* Effect.result(operations.child(live.key, ra1, 'Review', staffedIn(state)))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    expect(launches).toBe(0)
+    expect(yield* journal.eventsAfter(state.read)).toEqual([])
+  })))))
+
+test('the CLI files a full review group and wait prints every member', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    const { ra1, ra2, state: opened } = yield* openGroup(journal, base)
+    let state = yield* queued(journal, opened, ra1, live)
+    state = yield* queued(journal, state, ra2, live)
+    state = (yield* startChild(journal, state, ra1, live, 'Review')).state
+    const phase = state.tasks.get(ra1)?.phase
+    if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing group head')
+    const token = phase.assignment.queuedIn
+    const members = [
+      { task: ra1, facts: facts(state, ra1) },
+      { task: ra2, facts: facts(state, ra2) },
+    ]
+    // The CLI's review decoder takes the group's members, and still normalises one fact set.
+    const decoded = yield* reviewMembers(ra1, { members })
+    expect(decoded.map(({ task }) => task)).toEqual([ra1, ra2])
+    expect(yield* reviewMembers(ra1, facts(state, ra1))).toMatchObject([{ task: ra1 }])
+    const { history } = Result.getOrThrow(foldWithHistory(yield* journal.eventsAfter(ReadPosition.make(0))))
+    const words = taskReviewWaitText(state, history,
+      [state.tasks.get(ra1)!, state.tasks.get(ra2)!], ra1, state.read)
+    expect(words).toContain('Member ' + ra1)
+    expect(words).toContain('Member ' + ra2)
+    expect(words).toContain('members: ' + ra1 + ', ' + ra2)
+    // The shipped HTTP submission carries the same group and files both members' facts.
+    const actor = { _tag: 'Review' as const, session: live, line: 'Task' as const, key: ra1, queuedIn: token }
+    const response = yield* projectSubmission(journal, new Request('http://localhost/project/submissions', {
+      method: 'POST', body: JSON.stringify({ read: state.read, line: 'Task', key: ra1, move: 'review', input: { members } }),
+    })).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))
+    expect(response.status).toBe(200)
+    const after = yield* readOpenProject(journal)
+    expect(after.tasks.get(ra1)?.phase._tag).toBe('Done')
+    expect(after.tasks.get(ra2)?.phase._tag).toBe('Done')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(after)
+  })))))
+
+test('the grouped report traces file each member fact under its own task', () => {
+  for (const kind of kinds) {
+    const trace = readTrace(fixture('hostFifoReport', kind), 'hostFifoReport', kind)
+    const last = record(trace.states.at(-1)!.state)
+    const review = last.review as ReadonlyMap<number, string>
+    const factOf = last.factOf as ReadonlyMap<number, number>
+    const own = [...factOf].every(([id, fact]) => id === fact)
+    const done = [...review.values()].filter((state) => state === 'Reviewed').length
+    if (kind === 'mutant') {
+      // The mutant files the group's fact under the first member or completes one member alone.
+      expect(own && (done === 0 || done === review.size)).toBe(false)
+    } else {
+      expect(own).toBe(true)
+      expect(done).toBe(2)
+      expect([...factOf.keys()].sort()).toEqual([1, 2])
+    }
+  }
+})
+
 
 test('a released review returns at its original queue entry', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {

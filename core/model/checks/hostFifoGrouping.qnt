@@ -1,9 +1,9 @@
-// One fresh review serves a whole guidance group: dispatch opens every member in one act,
-// and each member's fact is filed against that member.
+// A grouped dispatch is one act: the head opens every waiting member of its guidance
+// group under the group's oldest queue entry, before an unrelated later review.
 module hostFifoGroupingCase {
   import hostQueue.* from "../host-queue"
-  // grouped: a group is one review and files each fact under its own member. False flattens
-  // it into one review per member and files the group's fact under the first member.
+  // grouped: the head opens the whole group. False opens only the chosen member, so the
+  // group's later member can open separately (and after the unrelated review).
   const grouped: bool
   type Review = | Waiting | Running | Reviewed
   pure val first = 1
@@ -19,9 +19,9 @@ module hostFifoGroupingCase {
     if (not(grouped)) waiting
     else waiting.select(id => members.contains(id)).concat(waiting.select(id => not(members.contains(id))))
   }
-  var state: { queue: List[int], review: int -> Review, started: List[int], factOf: int -> int, triedJump: bool }
+  var state: { queue: List[int], review: int -> Review, started: List[int], triedJump: bool }
   action init = state' = {
-    queue: waitOrder(start), review: start, started: [], factOf: Map(), triedJump: false
+    queue: waitOrder(start), review: start, started: [], triedJump: false
   }
   // Opening the grouped queue's head opens every waiting member in one act; any other
   // attempt is a jump and changes nothing.
@@ -40,39 +40,22 @@ module hostFifoGroupingCase {
       else state' = { ...state, triedJump: true }
     }
   }
-  // A grouped report files every member's fact under that member; a flattened report files
-  // the group's fact under the first member.
-  action report = {
-    nondet id = Set(first, second, unrelated).oneOf()
-    all {
-      state.review.get(id) == Running,
-      if (grouped and members.contains(id))
-        all {
-          state.review.get(first) == Running and state.review.get(second) == Running,
-          state' = { ...state, review: state.review.set(first, Reviewed).set(second, Reviewed),
-            factOf: state.factOf.put(first, first).put(second, second) }
-        }
-      else state' = { ...state, review: state.review.set(id, Reviewed),
-        factOf: state.factOf.put(id, if (members.contains(id) and not(grouped)) first else id) }
-    }
-  }
-  action step = any { dispatch, report, state' = state }
-  // A group opens once, its later member opens before the unrelated review, and every filed
-  // fact names the member that reported it.
+  action step = any { dispatch, state' = state }
+  // A group opens once, at its oldest entry, and its later member opens before the
+  // unrelated review that arrived between them.
   val groupOnce = state.started.indices().forall(i => state.started.indices().forall(j =>
     i == j or groupOf(state.started[i]) != groupOf(state.started[j])))
-  val ownFacts = state.factOf.keys().forall(id => state.factOf.get(id) == id)
-  val Safety = groupOnce and ownFacts and precedes(state.started, first, unrelated)
-  // The group opened once in the grouped order and both members' facts are filed.
-  val Success = state.started.length() == 1 and groupOf(state.started[0]) == 1 and
-    state.factOf.keys() == members
+  val Safety = groupOnce and precedes(state.started, first, unrelated)
+  // The group opened once in the grouped order.
+  val Success = state.started.length() == 1 and groupOf(state.started[0]) == 1
   // The refused attempt: opening a review that is not the head of the grouped queue.
   val Fault = state.triedJump
 }
 module hostFifoGrouping {
   import hostFifoGroupingCase(grouped = true).* from "./hostFifoGrouping"
 }
-// Arrival order only: each member is its own review and the group's fact lands on the first.
+// Arrival order only: each member is its own review, so the second can open after the
+// unrelated review and the group opens twice.
 module hostFifoGroupingMutant {
   import hostFifoGroupingCase(grouped = false).* from "./hostFifoGrouping"
 }

@@ -1,9 +1,10 @@
-import { Effect, Result } from 'effect'
+import { DateTime, Effect, Result, Schema } from 'effect'
 import { mayAssignTaskReview } from '../derived/project/review.ts'
-import { Rationale, EventNumber, ReadPosition, refuse, staffedIn, type LiveSession, type Project, type Refusal, type TaskKey, type Of, type TaskReviewFacts } from '../schema/project.ts'
-import type { Committed, Journal } from '../services/project.ts'
+import { Rationale, EventNumber, ReadPosition, StoredEvent, refuse, staffedIn, type LiveSession, type Project, type Refusal, type TaskKey, type Of, type TaskReviewFacts } from '../schema/project.ts'
+import type { Committed, Journal, Write } from '../services/project.ts'
 import { hostTaskGroups } from '../state/host-review.ts'
-import { Authority, commitProjectMove, commitProjectMoves, submit } from './project.ts'
+import { continueFolded, foldWithHistory, readPosition } from '../state/project.ts'
+import { Authority, commitProjectMove, submit } from './project.ts'
 
 export const checkTaskReview = (
   project: Project, key: Of<typeof TaskKey>, session: LiveSession,
@@ -31,26 +32,54 @@ export const assignTaskReview = (
 })
 
 // One fresh review serves a whole guidance group: the head's dispatch opens every waiting
-// member in one append, all under the group token.
+// member in one append, all under the group token. The head must be the next review in the
+// shared host FIFO; this check runs before a provider child is launched.
+export const checkTaskReviewGroup = (
+  project: Project, key: Of<typeof TaskKey>, session: LiveSession,
+): Effect.Effect<Of<typeof EventNumber>, Refusal> => {
+  const [group] = hostTaskGroups(project)
+  if (!group || group.head.key !== key)
+    return Effect.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
+  const allowed = mayAssignTaskReview(project, group.head, session)
+  return Result.isFailure(allowed) ? Effect.fail(allowed.failure) : Effect.succeed(group.position)
+}
+
 export const assignTaskReviewGroup = (
   journal: Journal, project: Project, keys: readonly Of<typeof TaskKey>[], session: LiveSession,
-): Effect.Effect<Committed, Refusal> => commitProjectMoves(journal, { _tag: 'Session', key: session.key }, project.read, (current) => {
-  if (!current) return Result.fail(refuse('WrongMove', Rationale.make('That task is unavailable.')))
-  const head = current.tasks.get(keys[0]!)
-  if (!head || keys.some((key) => current.tasks.get(key)?.changedIn !== undefined &&
-      (current.tasks.get(key)!.changedIn > project.read)) ||
-      staffedIn(project) !== staffedIn(current))
-    return Result.fail(refuse('Stale', Rationale.make('The tasks or staffing changed before the review opened.')))
-  const group = hostTaskGroups(current)[0]
-  if (!group || group.head.key !== keys[0] || group.members.length !== keys.length ||
-      keys.some((key) => !group.members.some(({ key: member }) => member === key)))
-    return Result.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
-  const allowed = mayAssignTaskReview(current, head, session)
-  if (Result.isFailure(allowed)) return Result.fail(allowed.failure)
-  return Result.succeed(keys.map((key) => ({
-    line: 'Task' as const, key, from: 'Reviewing' as const, move: 'assign' as const,
-    input: { staffedIn: staffedIn(current) },
-  })))
+): Effect.Effect<Committed, Refusal> => Effect.gen(function* () {
+  const at = yield* DateTime.now
+  const edit: Write = (events, number) => Result.flatMap(foldWithHistory(events), (journalFold) => {
+    const { state } = journalFold
+    if (!state) return Result.fail(refuse('WrongMove', Rationale.make('That task is unavailable.')))
+    if (project.read > readPosition(state))
+      return Result.fail(refuse('Stale', Rationale.make('That read is ahead of the journal.')))
+    const head = state.tasks.get(keys[0]!)
+    if (!head || keys.some((key) => state.tasks.get(key)?.changedIn !== undefined &&
+        (state.tasks.get(key)!.changedIn > project.read)) ||
+        staffedIn(project) !== staffedIn(state))
+      return Result.fail(refuse('Stale', Rationale.make('The tasks or staffing changed before the review opened.')))
+    const group = hostTaskGroups(state)[0]
+    if (!group || group.head.key !== keys[0] || group.members.length !== keys.length ||
+        keys.some((key) => !group.members.some(({ key: member }) => member === key)))
+      return Result.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
+    const allowed = mayAssignTaskReview(state, head, session)
+    if (Result.isFailure(allowed)) return Result.fail(allowed.failure)
+    const written: StoredEvent[] = keys.map((key, index) => ({
+      line: 'Task' as const, key, from: 'Reviewing' as const, move: 'assign' as const,
+      input: { staffedIn: staffedIn(state) },
+      number: EventNumber.make(number + index), actor: { _tag: 'Session', key: session.key } as const,
+      read: project.read, at,
+    }))
+    if (written.some((entry) => !Schema.is(StoredEvent)(entry)))
+      return Result.fail(refuse('WrongMove', Rationale.make('The stored input must match the move on its line.')))
+    const folded = continueFolded(written, journalFold)
+    if (Result.isFailure(folded)) return Result.fail(folded.failure)
+    const next = folded.success.state
+    return next
+      ? Result.succeed({ event: written[0]!, following: written.slice(1), state: next })
+      : Result.fail(refuse('WrongMove', Rationale.make('Apply these moves to an open project.')))
+  })
+  return yield* journal.transact(edit)
 })
 
 export const reportTaskReview = (
