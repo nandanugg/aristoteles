@@ -5,12 +5,15 @@ import { Effect } from 'effect'
 import { runProjectCli } from '../../../../adapters/cli/project.ts'
 import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
 import { startProjectServer } from '../../../../adapters/web/project-server.ts'
-import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
+import { RetryLimit } from '../../../actions/project.ts'
+import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
-import { StaffSessionKey, TaskKey, staffedIn } from '../../../schema/project.ts'
+import {
+  AttemptNumber, RetryLimit as Limit, StaffSessionKey, TaskKey, staffedIn, unsettledAttempt,
+} from '../../../schema/project.ts'
 import { digest } from '../../../services/project.ts'
 import { host, open, ownerInput, session, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
-import { resultInput, taskKey, toWorking } from '../../../../src/store/task.probe.ts'
+import { promptDirection, reportReview, resultInput, taskKey, toWorking } from '../../../../src/store/task.probe.ts'
 
 const replacementKey = StaffSessionKey.make('session:' + '2'.repeat(32))
 const replacementToken = 'run.' + '2'.repeat(32) + '.' + '5'.repeat(64)
@@ -212,6 +215,50 @@ test('the shipped CLI refuses a raise finding with no observation evidence', () 
   })
 }))
 
+// Finding 4/B20 on the shipped CLI: a brief raise before work is a raise like any other. A
+// crashed attempt leaves the task Sent and unsettled, so the bare raise is refused and the
+// same raise with its finding and observation commits.
+test('the shipped CLI refuses a Sent raise after an unsettled attempt without found', () => withJournal(async (path) => {
+  const dir = dirname(path)
+  writeFileSync(join(dir, 'artifact'), '7')
+  const { read, directory } = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal)
+    const ended = yield* observeSession(journal, working.state, session.key, 'Ended')
+    const started = yield* startSession(journal, ended.state, {
+      key: replacementKey, staff: session.staff.key, pane: session.pane, staffedIn: staffedIn(ended.state),
+    })
+    return { read: started.state.read, directory: journal.directory.href }
+  })))
+  const crashed = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
+  expect(crashed.tasks.get(taskKey)?.phase._tag).toBe('Sent')
+  expect(unsettledAttempt(crashed.tasks.get(taskKey)!)).toBe(AttemptNumber.make(1))
+  const stop = boot(dir, runRecord(dir, path, directory))
+  const raise = (found: readonly string[]) => {
+    writeFileSync(join(dir, 'raise.yaml'), [
+      'reason: TooBig', 'why: This scope should be split.', ...found, '',
+    ].join('\n'))
+    return cli(dir, path, replacementToken,
+      ['report', replacementToken, taskKey, '--on=' + read, '--file=raise.yaml'])
+  }
+  try {
+    const refused = await raise([])
+    expect(refused.printed).toContain('InvalidEvidence')
+    expect(refused.status).toBe(1)
+    const accepted = await raise([
+      'found:', '  _tag: NotStarted', '  evidence:', '    - _tag: Quote', '      file: artifact',
+      '      lines: { first: 1, last: 1 }', "      text: '7'",
+    ])
+    expect(accepted.printed).toContain('Committed event')
+    expect(accepted.status).toBe(0)
+  } finally { stop() }
+  const after = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
+  expect(after.tasks.get(taskKey)?.phase).toMatchObject({
+    _tag: 'Raised', reason: 'TooBig', origin: { _tag: 'Brief' },
+    found: { _tag: 'NotStarted', evidence: [artifactQuote] },
+  })
+}))
+
 // Finding 6/B20 on the shipped HTTP route: a started task already in Reviewing drops only
 // with its finding and the observation behind it, exactly as the page posts it.
 test('the served page refuses a Reviewing drop with no finding', () => withJournal(async (path) => {
@@ -251,6 +298,49 @@ test('the served page refuses a Reviewing drop with no finding', () => withJourn
   const dropped = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
   expect(dropped.tasks.get(taskKey)?.phase).toMatchObject({
     _tag: 'Dropped', found: { _tag: 'NotStarted', evidence: [artifactQuote] },
+  })
+}))
+
+// Finding 6/B20 on the shipped HTTP route: a review's raise keeps the attempt it started and
+// its retained result, but the task is still started. The owner's drop states the finding
+// and the observation behind it; no phase exempts it.
+test('the served page refuses a started Raised drop with no finding', () => withJournal(async (path) => {
+  const dir = dirname(path)
+  const read = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, promptDirection)
+    const reported = yield* staffInput(journal, resultInput(working.state.read))
+    const ready = yield* recordTaskCommands(journal, taskKey, reported.state.read, [])
+    const assignment = yield* startChild(journal, ready.state, taskKey, session, 'Review')
+    const raised = yield* reportReview(journal, assignment.state, 'Breaks').pipe(
+      Effect.provideService(RetryLimit, Limit.make(0)))
+    expect(raised.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Raised', retained: { _tag: 'Retained', result: { _tag: 'Attempt' } },
+    })
+    return raised.state.read
+  })))
+  expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
+  expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
+  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  try {
+    const drop = (basis: unknown, input: unknown) => fetch(new URL('api/project/submissions', server.url), {
+      method: 'POST',
+      headers: { origin: server.url.origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ read: basis, line: 'Task', key: taskKey, move: 'drop', input }),
+    })
+    const refused = await drop(read, { why: 'This work is no longer needed.' })
+    expect(refused.status).toBe(400)
+    expect(await refused.json()).toMatchObject({ code: 'InvalidEvidence' })
+    const current = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
+    const accepted = await drop(current.read, {
+      why: 'This work is no longer needed.', found: { _tag: 'Partly', evidence: [artifactQuote] },
+    })
+    expect(accepted.status).toBe(200)
+  } finally { server.stop() }
+  const dropped = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
+  expect(dropped.tasks.get(taskKey)?.phase).toMatchObject({
+    _tag: 'Dropped', observed: { _tag: 'Present' },
+    found: { _tag: 'Partly', evidence: [artifactQuote] },
   })
 }))
 

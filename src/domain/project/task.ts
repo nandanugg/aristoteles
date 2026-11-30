@@ -259,11 +259,14 @@ export const attemptToObserve = (project: Project, task: Task): Of<typeof Attemp
 }
 
 // The started attempt a drop must account for. A working, ready or reviewing task began
-// even when an earlier result settles it; its drop states what it found before it settles.
+// even when an earlier result settles it; a Raised task keeps the attempt it started, and a
+// review that raised it may retain that result. Every such drop states what it found before
+// it settles: no phase exempts a started task from the finding.
 export const attemptToDrop = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
   if (task.phase._tag === 'Dropped') return undefined
   if ((task.phase._tag === 'Working' || task.phase._tag === 'ReadyToReview' ||
-      task.phase._tag === 'Reviewing') && task.lastAttempt._tag === 'Attempted')
+      task.phase._tag === 'Reviewing' || task.phase._tag === 'Raised') &&
+      task.lastAttempt._tag === 'Attempted')
     return task.lastAttempt.number
   return attemptToObserve(project, task)
 }
