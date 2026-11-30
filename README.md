@@ -58,9 +58,9 @@ files: a session whose first prompt is an Aristoteles launch ignores that file,
 and every other session of the directory reads your files as before. Rolling back
 the activation restores the files.
 
-This is the prompt to paste in the project you want to run — Metis included. The
-host then follows the assessment and onboarding skills; no separate
-project-specific install prompt is needed.
+This is the prompt to paste in the project you want to run. The host then
+follows the assessment and onboarding skills; no separate project-specific
+install prompt is needed.
 
 ## Open a project
 

@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  DirectionVersion, EventNumber, Rationale, parentOf, pendingContract, pendingFix, taskCommandRules, taskDepth, taskDropRequest, taskMembership,
+  DirectionVersion, EventNumber, Rationale, parentOf, pendingContract, pendingFix, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskDropRequest, taskMembership,
   type Of, type Project, type ProposalKey, type StoredEvent, type Task, type TaskKey,
 } from '../schema/project.ts'
 import type { History } from './history.ts'
@@ -68,7 +68,7 @@ const questionDrops = (
     if (!task.questions.size) continue
     let why: Of<typeof Rationale> | undefined
     let node: Task | undefined = task
-    for (let level = 0; level < 5 && node && why === undefined; level += 1) {
+    for (let level = 0; level <= TASK_DEPTH_CAP && node && why === undefined; level += 1) {
       why = gone.get(node.key)
       node = parentOf(project, node.key)
     }
@@ -118,7 +118,7 @@ const recheckFollowing = (
   const reopening = new Set(reopened.map(({ key }) => key))
   const depth = (task: Task) => {
     const value = taskDepth(project, task)
-    return value === 'Invalid' ? 5 : value
+    return value === 'Invalid' ? TASK_DEPTH_CAP + 1 : value
   }
   const moves: MoveInput[] = reopened.map((task) => ({
     line: 'Task', key: task.key, from: 'Done', move: 'back', input: { _tag: 'Recheck' },

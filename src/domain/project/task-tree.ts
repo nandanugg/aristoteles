@@ -29,6 +29,8 @@ export const parentOf = (project: Project, child: Of<typeof TaskKey>): Task | un
   [...project.tasks.values()].find(({ work }) => work._tag === 'Parent' &&
     (work.partition.parts.some(({ task }) => task === child) || work.previous.includes(child)))
 
+export const TASK_DEPTH_CAP = 4
+
 export const taskDepth = (project: Project, task: Task): 1 | 2 | 3 | 4 | 'Invalid' => {
   let node = task
   for (const depth of [1, 2, 3, 4] as const) {
