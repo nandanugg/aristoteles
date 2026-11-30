@@ -18,14 +18,16 @@ input:
 ```
 
 A contract is accepted by a fresh review with no owner gate. A broken promise is a
-parent-review finding whose text is exactly one promise. It raises the parent with
-`ContractWrong`, which you fix with a new `Contract` proposal through the same path. A
-partition change needs a new contract: the earlier accepted version no longer admits
-dependent starts.
+parent-review finding whose text is exactly one promise, and the parent's return carries
+every broken promise with its evidence. It raises the parent with `ContractWrong`, which you
+fix with a new `Contract` proposal through the same path. A partition change needs a new
+contract: the earlier accepted version no longer admits dependent starts.
 
 Wait prints `work onboard submit` when a dependent part waits for its promises. Submit the
 contract as an ordinary proposal. A dependent parallel part starts only under the latest
 accepted contract for its parent. Independent parts start together without one.
 
 A contract version accepted while parts already started under the old one rechecks every part
-pinned to the old version, as any guidance change does (guides/practices/guidance.md).
+pinned to the old version, as any guidance change does (guides/practices/guidance.md). The
+recheck is judged against the current accepted contract's promises: a new or reworded promise
+is changed, and a promise the current contract no longer asks for is removed.

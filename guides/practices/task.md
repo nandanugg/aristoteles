@@ -73,5 +73,6 @@ files:
 
 ReadyToReview runs the pinned command rules and records their exact output. A review that
 returns the work keeps the attempt and adds feedback. The return also carries the previous
-result, and the next attempt continues from it. The task keeps its retry count and its
-feedback; the next attempt reads them (guides/practices/live-work.md).
+result and, for a parent return, every broken promise with its evidence; the next attempt
+continues from it. The task keeps its retry count and its feedback; the next attempt reads
+them (guides/practices/live-work.md).

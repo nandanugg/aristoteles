@@ -43,8 +43,8 @@ the wait step, it opens with "observe what attempt N left and report it" and the
 outcomes above; treat it that way even when you find the attempt yourself.
 
 A returned task joins the work queue and stays with its role: whichever staff serves that
-role now continues from the previous result and the feedback, and pickup checks capacity as
-for any start.
+role now continues from the previous result and the feedback, with every break or broken
+promise and its evidence, and pickup checks capacity as for any start.
 
 ## Observation-only review commands
 

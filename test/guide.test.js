@@ -75,6 +75,8 @@ test('the CLI reference is generated from the command definitions and inputs', (
   expect(textOf(['split'])).toContain('input: Partition { why, reviewFit, parts }')
   expect(textOf(['send'])).toContain('input: TaskDraftWithPartition { name, goal, role, reviewer, direction, facts, partition }')
   expect(textOf(['onboard', 'open'])).toContain('input: opening { owner, roles, staff, subscription }')
+  expect(textOf(['review'])).toContain('input: facts { outcomes, findings }')
+  expect(textOf(['review'])).toContain('input: members [ { task, facts } ]')
 })
 
 test('work <command> prints its guide with its output, and --noguide prints none', () => {

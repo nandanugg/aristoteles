@@ -49,10 +49,12 @@ time; an observation is a receipt of its moment and is never reused.
 ## Grouped and reused reviews
 
 Waiting reviews are grouped under their parent in the guidance tree, across tasks, and one
-group takes one fresh child. The child's assignment covers every member; each member's
-submission names its task and cites that member's own result, never a sibling's. The journal
-takes a group as `members`, one `{ task, facts }` per reviewed task; a single task's `facts`
-is a group of one.
+group takes one fresh child. The child's assignment covers every member: wait prints every
+member's own facts and one review command, and the file carries `members` with one
+`{ task, facts }` per member. Each member's facts cite that member's own result, never a
+sibling's. A single task's `facts` is a group of one. A member with a requested stop gets the
+stop command under the same group credential; after a confirmed stop the rest of the group
+keeps its review.
 
 A Done outcome is reused on a recheck, a serial reuse, or a parent review only when the file
 image it quotes is unchanged (the same hash). A command observation is never reused: re-run
