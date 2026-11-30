@@ -1,6 +1,6 @@
+import { Database } from 'bun:sqlite'
 import { createHash } from 'node:crypto'
-import { closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, constants } from 'node:fs'
-import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Effect, Schema } from 'effect'
 import { CommandOutcome } from '../domain/project/task.ts'
 import { Rationale, refuse, type Refusal } from '../domain/project/values.ts'
@@ -13,70 +13,84 @@ const io = <A>(operation: () => A): Effect.Effect<A, Refusal> => Effect.try({
 const decode = Schema.decodeUnknownSync(Schema.fromJsonString(CommandOutcome), { onExcessProperty: 'error' })
 const encode = Schema.encodeSync(Schema.fromJsonString(CommandOutcome))
 
-const directoryAt = (directory: string, create: boolean): string | null => {
-  for (const part of ['.work', 'command-receipts']) {
-    directory = join(directory, part)
-    if (create) {
-      try { mkdirSync(directory, { mode: 0o700 }) } catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error }
-    }
-    try {
-      if (!lstatSync(directory).isDirectory()) throw new Error('Expected plain receipt directory')
-    } catch (error) {
-      if (!create && error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
-      throw error
-    }
-  }
-  return directory
-}
-const keyOf = ({ directory, database, reportedIn, slot }: CommandRecord) =>
-  createHash('sha256').update(JSON.stringify([directory.href, database.href, reportedIn, slot])).digest('hex')
+// A receipt belongs to the journal: a rule keeps the same identity when the review basis,
+// the guidance or its position among other rules changes. The outcome survives a restore
+// because it lives in the journal's own database, not a workspace sidecar.
+const identityOf = ({ reportedIn, slot, rule }: CommandRecord) =>
+  createHash('sha256').update(JSON.stringify([reportedIn, slot, rule])).digest('hex')
 
-const durable = (path: string, contents: string) => {
-  const fd = openSync(path, 'wx', 0o600)
-  try {
-    writeFileSync(fd, contents)
-    fsyncSync(fd)
-  } finally { closeSync(fd) }
-}
-const syncDirectory = (path: string) => {
-  const fd = openSync(path, constants.O_DIRECTORY | constants.O_RDONLY)
-  try { fsyncSync(fd) } finally { closeSync(fd) }
-}
-const read = (path: string): string | null => {
-  let fd
-  try { fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK) }
-  catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null; throw error }
-  try { return readFileSync(fd, 'utf8') } finally { closeSync(fd) }
+const store = (database: URL, create: boolean): Database => {
+  const db = new Database(fileURLToPath(database), { readonly: !create })
+  db.exec('PRAGMA busy_timeout = 5000')
+  if (create) db.exec(`CREATE TABLE IF NOT EXISTS project_command_capture (
+    project TEXT NOT NULL,
+    identity TEXT NOT NULL,
+    outcome TEXT,
+    PRIMARY KEY (project, identity)
+  )`)
+  return db
 }
 
 export const readCommandCapture = (directory: string, receipt: CommandRecord): Effect.Effect<CommandCapture, Refusal> => io(() => {
-  const area = directoryAt(directory, false)
-  if (!area) return { _tag: 'NotStarted' }
-  const path = join(area, keyOf(receipt))
-  if (read(path + '.issued') === null) return { _tag: 'NotStarted' }
-  const result = read(path + '.captured')
-  return result === null ? { _tag: 'Running' } : { _tag: 'Captured', outcome: decode(result) }
+  const db = store(receipt.database, false)
+  try {
+    const row = db.query<{ outcome: string | null }, [string, string]>(
+      'SELECT outcome FROM project_command_capture WHERE project = ? AND identity = ?',
+    ).get(directory, identityOf(receipt))
+    if (!row) return { _tag: 'NotStarted' }
+    return row.outcome === null ? { _tag: 'Running' } : { _tag: 'Captured', outcome: decode(row.outcome) }
+  } catch (error) {
+    // A journal written before any command ran has no receipt table yet; that is a clean start.
+    if (error instanceof Error && /no such table/iu.test(error.message)) return { _tag: 'NotStarted' }
+    throw error
+  } finally { db.close() }
 })
 
-export const reserveCommandCapture = (directory: string, receipt: CommandRecord): Effect.Effect<'Reserved' | 'Exists', Refusal> => io(() => {
-  const area = directoryAt(directory, true)!
-  try { durable(join(area, keyOf(receipt) + '.issued'), '') }
-  catch (error) { if (error instanceof Error && 'code' in error && error.code === 'EEXIST') return 'Exists'; throw error }
-  syncDirectory(area)
-  return 'Reserved'
+export type CommandReservation =
+  | { readonly _tag: 'Reserved'; readonly release: Effect.Effect<void, Refusal> }
+  | { readonly _tag: 'Exists' }
+
+export const reserveCommandCapture = (directory: string, receipt: CommandRecord): Effect.Effect<CommandReservation, Refusal> => Effect.gen(function* () {
+  const changes = yield* io(() => {
+    const db = store(receipt.database, true)
+    try {
+      return db.query(
+        'INSERT OR IGNORE INTO project_command_capture (project, identity, outcome) VALUES (?, ?, NULL)',
+      ).run(directory, identityOf(receipt)).changes
+    } finally { db.close() }
+  })
+  return changes === 1
+    ? { _tag: 'Reserved', release: releaseCommandCapture(directory, receipt) }
+    : { _tag: 'Exists' }
 })
 
 export const saveCommandCapture = (directory: string, receipt: CommandRecord, outcome: CommandOutcome): Effect.Effect<void, Refusal> => io(() => {
-  const area = directoryAt(directory, false)
-  if (!area || JSON.stringify(receipt.rule) !== JSON.stringify(outcome.rule)) throw new Error('Missing command reservation')
-  const path = join(area, keyOf(receipt))
-  if (read(path + '.issued') === null) throw new Error('Missing command reservation')
-  const result = encode(outcome)
-  const staging = path + '.' + crypto.randomUUID()
+  if (JSON.stringify(receipt.rule) !== JSON.stringify(outcome.rule)) throw new Error('The captured result must match the pinned command rule')
+  const db = store(receipt.database, true)
   try {
-    durable(staging, result)
-    try { linkSync(staging, path + '.captured') }
-    catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST') || read(path + '.captured') !== result) throw error }
-    syncDirectory(area)
-  } finally { rmSync(staging, { force: true }) }
+    const identity = identityOf(receipt)
+    const result = encode(outcome)
+    const row = db.query<{ outcome: string | null }, [string, string]>(
+      'SELECT outcome FROM project_command_capture WHERE project = ? AND identity = ?',
+    ).get(directory, identity)
+    if (!row) throw new Error('Missing command reservation')
+    if (row.outcome !== null) {
+      if (row.outcome !== result) throw new Error('A different command capture already exists')
+      return
+    }
+    db.query(
+      'UPDATE project_command_capture SET outcome = ? WHERE project = ? AND identity = ? AND outcome IS NULL',
+    ).run(result, directory, identity)
+  } finally { db.close() }
+})
+
+// A reservation whose basis was replaced before the command started is not an issuance:
+// drop it so the replacement review does not wait on a command that never ran.
+export const releaseCommandCapture = (directory: string, receipt: CommandRecord): Effect.Effect<void, Refusal> => io(() => {
+  const db = store(receipt.database, true)
+  try {
+    db.query(
+      'DELETE FROM project_command_capture WHERE project = ? AND identity = ? AND outcome IS NULL',
+    ).run(directory, identityOf(receipt))
+  } finally { db.close() }
 })
