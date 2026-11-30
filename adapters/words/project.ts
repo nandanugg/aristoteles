@@ -74,13 +74,22 @@ export const projectTaskWords = (
   const collected = result?._tag === 'CollectedResults' ? collectedReview(project, history, result) : undefined
   const current = result?._tag === 'CollectedResults' ? currentCollectedFiles(project, history, result) : undefined
   const unsettled = unsettledAttempt(task)
+  const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && task.lastAttempt._tag === 'Attempted'
+    ? task.lastAttempt.number : undefined
   const waits = observationWaits(project, task)
   return TaskBriefText.make([
-    ...(unsettled === undefined ? [] : observationWords(unsettled)),
-    ...waits.flatMap(({ task: prior, attempt }) => [
-      ...observationWords(attempt, ` of ${prior.key}`),
-      `This part waits until ${prior.key} attempt ${attempt} is observed and reported.`,
+    ...(nextAttempt === undefined ? [] : [
+      ...observationWords(nextAttempt),
+      ...(unsettled === undefined ? [] : [`Attempt ${unsettled} has no reported result; it stays unsettled.`]),
     ]),
+    ...waits.flatMap((key) => {
+      const prior = project.tasks.get(key)
+      const attempt = prior && unsettledAttempt(prior)
+      return attempt === undefined ? [] : [
+        ...observationWords(attempt, ` of ${key}`),
+        `This part waits until ${key} attempt ${attempt} is observed and reported.`,
+      ]
+    }),
     `Task ${task.key}: ${task.name}`,
     `Goal: ${task.goal}`,
     `Direction: ${task.direction.value.name} (version ${task.direction.number})`,
@@ -92,6 +101,8 @@ export const projectTaskWords = (
     ...taskReviewCriteria(project, task).map((rule) => `${rule.name}: ${rule.text}`),
     `Phase: ${phase._tag}`,
     ...(pending ? [taskDropNotice(pending)] : []),
+    ...(pending && phase._tag === 'Working'
+      ? [`Stopping attempt ${phase.attempt.number} leaves it unsettled until an observation is reported.`] : []),
     ...(parent ? [`Parent: ${parent.key}`] : []),
     ...(taskMembership(project, task) === 'Replaced' ? ['This part was replaced.'] : []),
     ...(phase._tag === 'Sent' && taskAdmission(project, task) === 'Predecessor' ? ['Waiting for the preceding part.'] : []),

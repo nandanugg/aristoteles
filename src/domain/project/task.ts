@@ -127,7 +127,7 @@ const resultPhases = <const S extends Schema.Constraint, const R extends Schema.
     origin: Schema.Union([Schema.TaggedStruct('Work', {}), Schema.TaggedStruct('Brief', { why: Rationale })]),
   }).check(Schema.makeFilter(({ origin, reason, evidence }) =>
     origin._tag === 'Brief' ? reason === 'TooBig' && evidence.length === 0 : evidence.length > 0)),
-  Schema.TaggedStruct('Dropped', { why: Rationale, observed: Schema.optional(PreviousResult) }),
+  Schema.TaggedStruct('Dropped', { why: Rationale }),
 ] as const
 
 const leaf = {
@@ -173,10 +173,8 @@ export const taskDropRequest = (task: Task) => {
   return status?._tag === 'Requested' || status?._tag === 'Stopped' ? status : undefined
 }
 
-export const taskDropNotice = ({ why }: Of<typeof DropRequest>, attempt?: Of<typeof AttemptNumber>) =>
-  Rationale.make('The sender requested a drop. Observe what ' +
-    (attempt === undefined ? 'this attempt' : 'attempt ' + attempt) +
-    ' left and report it, or stop this assignment and confirm the stop. Reason: ' + why)
+export const taskDropNotice = ({ why }: Of<typeof DropRequest>) =>
+  Rationale.make('The sender requested a drop. Stop this assignment and confirm the stop. Reason: ' + why)
 
 
 export type LeafTask = Of<typeof LeafTask>
@@ -185,45 +183,33 @@ export type TaskState = Pick<LeafTask, 'work' | 'phase'> | Pick<ParentTask, 'wor
 export const isParentTask = (task: Task): task is ParentTask => task.work._tag === 'Parent'
 export type WholeFile = Of<typeof WholeFile>
 
-// A drop records the observation it reports by value. A drop from a phase that has a
-// result carries that result; a drop that stopped first carries none, so a started
-// task stays unsettled.
-export const droppedObservation = (phase: TaskState['phase']): Of<typeof PreviousResult> => {
-  const result = phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing' ? phase.result
-    : phase._tag === 'Raised' && phase.retained._tag === 'Retained' ? phase.retained.result
-    : phase._tag === 'Split' && phase.feedback._tag === 'Review' ? phase.feedback.result
-    : undefined
-  return result?._tag === 'Attempt' ? { _tag: 'Present', result } : { _tag: 'None' }
-}
-
 // UNSETTLED is read from the journal's own record: the task's last attempt began
 // (lastAttempt) and the carried result is older than it (or absent). A later return
 // keeps the earlier result by value, so its attempt number still identifies it.
-// No agent marker decides it.
+// No agent marker decides it. A started Dropped has no result after its attempt, so
+// it stays unsettled: only the journal's own result event could settle it.
 const settled = (previous: Of<typeof PreviousResult> | undefined, attempt: Of<typeof AttemptNumber>) =>
   previous?._tag === 'Present' && Number(previous.result.attempt.number) === Number(attempt)
 export const unsettledAttempt = (task: Task): Of<typeof AttemptNumber> | undefined => {
   if (task.lastAttempt._tag !== 'Attempted') return undefined
   if (task.phase._tag === 'Sent')
     return settled(task.phase.previous, task.lastAttempt.number) ? undefined : task.lastAttempt.number
-  if (task.phase._tag === 'Dropped')
-    return settled(task.phase.observed, task.lastAttempt.number) ? undefined : task.lastAttempt.number
+  if (task.phase._tag === 'Dropped') return task.lastAttempt.number
   return undefined
 }
 
-// A Serial Finished part waits while a predecessor it follows was started and dropped
-// without a reported observation. The part may not do fresh work on an unknown effect.
+// A Serial Finished part waits while a predecessor it follows was started and dropped.
+// It may not do fresh work on an unknown effect.
 export const observationWaits = (
   project: Project, task: Task,
-): readonly { readonly task: Task; readonly attempt: Of<typeof AttemptNumber> }[] => {
+): readonly Of<typeof TaskKey>[] => {
   const parent = parentOf(project, task.key)
   if (parent?.work._tag !== 'Parent' || parent.phase._tag !== 'Split') return []
   const part = parent.work.partition.parts.find(({ task: key }) => key === task.key)
   if (part?.order._tag !== 'Serial' || part.order.needs !== 'Finished') return []
-  return part.order.after.flatMap((key) => {
+  return part.order.after.filter((key) => {
     const prior = project.tasks.get(key)
-    const attempt = prior && unsettledAttempt(prior)
-    return prior && attempt !== undefined ? [{ task: prior, attempt }] : []
+    return prior !== undefined && unsettledAttempt(prior) !== undefined
   })
 }
 
