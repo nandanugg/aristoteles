@@ -30,8 +30,9 @@ const Run = Schema.Union([
 const decode = Schema.decodeUnknownSync(Run, { onExcessProperty: 'error' })
 const encode = Schema.encodeSync(Run)
 // The reviewer credential a superseding acceptance stops. The intent outlives the process
-// that wrote it, so a restart can recover an assignment whose child is gone.
-const StopIntent = Schema.TaggedStruct('Stop', {
+// that wrote it, so a restart can recover an assignment whose child is gone. It is a plain
+// run file, not a project state: no tag is added to the ruled vocabulary.
+const StopIntent = Schema.Struct({
   session: sessionFields,
   queuedIn: EventNumber,
   line: Schema.TaggedStruct('Task', { key: TaskKey }),
@@ -113,7 +114,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
   const writeStop = (key: string, item: StoppedReview) => {
     mkdirSync(stops, { mode: 0o700, recursive: true })
     const pending = stopFile(key) + '.tmp'
-    writeFileSync(pending, JSON.stringify(encodeStop({ _tag: 'Stop',
+    writeFileSync(pending, JSON.stringify(encodeStop({
       session: { _tag: 'Session', key: item.session }, queuedIn: item.queuedIn, line: item.line })),
     { mode: 0o600 })
     renameSync(pending, stopFile(key))
