@@ -116,9 +116,13 @@ for (const kind of kinds) test('question follows its task witness — ' + kind, 
         default: throw new Error('Unknown question action: ' + step.action)
       }
       const actual = yield* observe()
-      // The mutant leaves the question open; the engine drops it with the task.
-      if (kind === 'mutant' && expected.question === 'Open' && actual.question === 'Dropped') {
-        expect(actual.journal).toEqual([...expected.journal, 'DropQuestion'])
+      // The mutant changes the question state without its explicit drop event; the
+      // engine appends the event in the same append as the task move.
+      if (kind === 'mutant' && !expected.journal.includes('DropQuestion') &&
+          actual.journal.includes('DropQuestion')) {
+        expect(actual.question).toBe('Dropped')
+        expect(actual.journal.filter((name) => name !== 'DropQuestion')).toEqual(expected.journal)
+        expect(actual.journal.at(-1)).toBe('DropQuestion')
         return
       }
       expect(actual).toEqual(expected)

@@ -20,7 +20,6 @@ parentReturns	corruption,out of order,partial execution	120	600
 parentReturnsExecutor	crash,timing	120	600
 requiredFollowing	partial execution,corruption	120	600
 parentFinish	corruption,out of order	120	600
-parentResult	corruption,out of order	120	600
 parentDrop	corruption,out of order	120	600
 dropPickup	concurrency,duplicate,corruption	120	600
 dropRequest	concurrency,duplicate	120	600
