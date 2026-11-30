@@ -109,7 +109,7 @@ const COMMANDS: readonly {
     summary: 'Begin or report an attempt: `{}` to begin, or `{ attempt, summary, files }`. Raise with `{ attempt, reason, evidence }`.',
     input: { name: 'WorkResult', fields: taskLine.Working.moves.next.submission.input.fields }, guides: ['practices/task', 'practices/live-work'], surface: 'work', dispatch: 'cli' },
   { path: ['review'], usage: 'work review <token> <task|proposal> --on=<read> --file=facts.yaml',
-    summary: 'Report the outcomes and findings of a fresh task or proposal review.',
+    summary: 'Report the outcomes and findings of a fresh task or proposal review. A grouped review child reports each member with its own result.',
     input: { name: 'facts', fields: TaskReviewFacts.fields }, guides: ['practices/review'], surface: 'work', dispatch: 'cli' },
   { path: ['split'], usage: 'work split [<token>] <task> --on=<read> --file=split.yaml',
     summary: 'Split a task by meaning and deliverable into ordered parts.',

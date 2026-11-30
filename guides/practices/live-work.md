@@ -38,8 +38,13 @@ The same rule covers a restart after a crash, a `try-again`, a re-split or a cor
 brief says the work may be partly done), and a drop: a started task's `Dropped` stays
 unsettled until someone observes and reports it, and a `Serial` part with `needs: Finished`
 waits for that report. After a confirmed crash without a checkpoint, wait for a fresh session
-and begin the next numbered attempt. The next attempt's brief and `work wait` step open with
-"observe what attempt N left and report it" and the three outcomes above.
+and begin the next numbered attempt. When the app shows the earlier attempt in the brief or
+the wait step, it opens with "observe what attempt N left and report it" and the three
+outcomes above; treat it that way even when you find the attempt yourself.
+
+A returned task joins the work queue and stays with its role: whichever staff serves that
+role now continues from the previous result and the feedback, and pickup checks capacity as
+for any start.
 
 ## Observation-only review commands
 

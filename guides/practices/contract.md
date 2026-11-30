@@ -26,3 +26,6 @@ dependent starts.
 Wait prints `work onboard submit` when a dependent part waits for its promises. Submit the
 contract as an ordinary proposal. A dependent parallel part starts only under the latest
 accepted contract for its parent. Independent parts start together without one.
+
+A contract version accepted while parts already started under the old one rechecks every part
+pinned to the old version, as any guidance change does (guides/practices/guidance.md).
