@@ -18,9 +18,6 @@ export interface TaskCommands {
   readonly run: (command: Of<typeof Command>) => Effect.Effect<Of<typeof CommandOutput>, Refusal>
 }
 
-const blocked = () => refuse('Unavailable', Rationale.make(
-  'A command’s completion is unconfirmed. Recover its captured output before continuing.',
-))
 const invalid = () => refuse('InvalidEvidence', Rationale.make('The captured result must match the pinned command rule.'))
 const replaced = () => refuse('Stale', Rationale.make('The review basis was replaced before the command ran.'))
 
@@ -79,43 +76,46 @@ export const runTaskCommands = (
     if (result._tag !== 'Attempt')
       return yield* Effect.fail(refuse('WrongMove', Rationale.make('Run commands against a work result with its own file material.')))
     const receipt = receiptOf(journal, observedIn, slots[index]!, rule)
-    let capture = yield* commands.read(receipt)
-    if (capture._tag === 'NotStarted') {
+    const capture = yield* commands.read(receipt)
+    let outcome: CommandOutcome
+    if (capture._tag === 'Captured') {
+      outcome = capture.outcome
+    } else {
+      // A review command only observes the target (B14). A receipt left issued without a
+      // capture is a lost reply: the command is simply run again, and never reused.
       yield* stillCurrent(journal, key, expected)
       yield* commands.files(result.files)
       const reservation = yield* commands.reserve(receipt)
-      if (reservation._tag === 'Reserved') {
-        // The reservation can spend time waiting behind another writer; the basis may have
-        // been replaced before the external command started.
-        const current = yield* Effect.result(stillCurrent(journal, key, expected))
-        if (Result.isFailure(current)) {
-          // The command never started, so this is not an issuance to reconcile.
-          yield* reservation.release
-          return yield* Effect.fail(current.failure)
-        }
-        const evidence = yield* commands.run(command)
-        yield* commands.files(result.files)
-        const outcome = { _tag: evidence.exit === 0 ? 'Holds' : 'Breaks', evidence, rule } as const
-        if (!Schema.is(CommandOutcome)(outcome)) return yield* Effect.fail(invalid())
-        // Keep the captured outcome even when the basis is replaced mid-run: the issuance
-        // stays recoverable, while the append below is refused for the new basis.
-        yield* commands.save(receipt, outcome)
-        yield* stillCurrent(journal, key, expected)
+      // The reservation can spend time waiting behind another writer; the basis may have
+      // been replaced before the external command started.
+      const current = yield* Effect.result(stillCurrent(journal, key, expected))
+      if (Result.isFailure(current)) {
+        // The command never started, so the receipt is not an issuance to keep.
+        if (reservation._tag === 'Reserved') yield* reservation.release
+        return yield* Effect.fail(current.failure)
       }
-      capture = yield* commands.read(receipt)
+      const evidence = yield* commands.run(command)
+      yield* commands.files(result.files)
+      const captured = { _tag: evidence.exit === 0 ? 'Holds' : 'Breaks', evidence, rule } as const
+      if (!Schema.is(CommandOutcome)(captured)) return yield* Effect.fail(invalid())
+      outcome = captured
+      // Keep the captured outcome even when the basis is replaced mid-run: the receipt
+      // belongs to its observation moment, while the append below is refused.
+      yield* commands.save(receipt, outcome)
+      yield* stillCurrent(journal, key, expected)
     }
-    if (capture._tag !== 'Captured') return yield* Effect.fail(blocked())
     // A capture is a receipt of the image it observed; a changed image is not that basis.
     yield* commands.files(result.files)
-    if (!Schema.is(CommandOutcome)(capture.outcome) || JSON.stringify(capture.outcome.rule) !== JSON.stringify(rule))
+    if (!Schema.is(CommandOutcome)(outcome) || JSON.stringify(outcome.rule) !== JSON.stringify(rule))
       return yield* Effect.fail(invalid())
-    outcomes.push(capture.outcome)
+    outcomes.push(outcome)
   }
   return yield* recordTaskCommands(journal, key, project.read, outcomes)
 })
 
 // Drive every committed result that is waiting on commands, not only the caller that
-// recorded the report. A captured run is appended; an unconfirmed one stays blocked.
+// recorded the report. A captured run is appended; an issued one without a capture is
+// simply run again.
 export const runReadyTaskCommands = (
   journal: Journal, commands: TaskCommands,
 ): Effect.Effect<readonly Committed[], Refusal> => Effect.gen(function* () {
@@ -132,47 +132,4 @@ export const runReadyTaskCommands = (
     if (Result.isSuccess(outcome)) committed.push(outcome.success)
   }
   return committed
-})
-
-export const taskCommandBlock = (
-  journal: Journal, key: Of<typeof TaskKey>, commands: TaskCommands,
-): Effect.Effect<Refusal['why'] | null, Refusal> => Effect.gen(function* () {
-  const project = yield* readOpenProject(journal)
-  const task = project.tasks.get(key)
-  if (task?.phase._tag !== 'ReadyToReview') return null
-  const { reportedIn } = task.phase.result
-  const observedIn = task.phase.basis._tag === 'Recheck' ? task.changedIn : reportedIn
-  const rules = taskCommandRules(project, task)
-  const slots = occurrences(rules)
-  for (const [index, rule] of rules.entries()) {
-    if (rule.verification._tag !== 'Command') continue
-    const state = yield* commands.read(receiptOf(journal, observedIn, slots[index]!, rule))
-    if (state._tag === 'Running') return blocked().why
-  }
-  return null
-})
-
-// A provider can recover an exact capture after losing the response to an issued command.
-export const recoverTaskCommand = (
-  journal: Journal, key: Of<typeof TaskKey>, reportedIn: Of<typeof EventNumber>,
-  outcome: CommandOutcome, commands: TaskCommands,
-): Effect.Effect<void, Refusal> => Effect.gen(function* () {
-  const project = yield* readOpenProject(journal)
-  const task = project.tasks.get(key)
-  if (task?.phase._tag !== 'ReadyToReview' || task.phase.result.reportedIn !== reportedIn)
-    return yield* Effect.fail(refuse('Stale', Rationale.make('The committed work result has changed.')))
-  if (!Schema.is(CommandOutcome)(outcome)) return yield* Effect.fail(invalid())
-  const observedIn = task.phase.basis._tag === 'Recheck' ? task.changedIn : reportedIn
-  const rules = taskCommandRules(project, task)
-  const slots = occurrences(rules)
-  const matches = rules.flatMap((rule, index) => JSON.stringify(rule) === JSON.stringify(outcome.rule)
-    ? [receiptOf(journal, observedIn, slots[index]!, outcome.rule)] : [])
-  const running: CommandRecord[] = []
-  for (const receipt of matches) {
-    if ((yield* commands.read(receipt))._tag === 'Running') running.push(receipt)
-  }
-  const [receipt] = running.length ? running : matches
-  if (!receipt || (running.length ? running.length !== 1 : matches.length !== 1)) return yield* Effect.fail(invalid())
-  if ((yield* commands.read(receipt))._tag === 'NotStarted') return yield* Effect.fail(invalid())
-  yield* commands.save(receipt, outcome)
 })

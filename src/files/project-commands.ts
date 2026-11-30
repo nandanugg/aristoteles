@@ -15,7 +15,9 @@ const encode = Schema.encodeSync(Schema.fromJsonString(CommandOutcome))
 
 // A receipt belongs to the journal: a rule keeps the same identity when the review basis,
 // the guidance or its position among other rules changes. The outcome survives a restore
-// because it lives in the journal's own database, not a workspace sidecar.
+// because it lives in the journal's own database, not a workspace sidecar. A reserved
+// receipt with no outcome is a command whose reply was lost; it is run again, not read as
+// an unconfirmed state.
 const identityOf = ({ reportedIn, slot, rule }: CommandRecord) =>
   createHash('sha256').update(JSON.stringify([reportedIn, slot, rule])).digest('hex')
 
@@ -37,8 +39,10 @@ export const readCommandCapture = (directory: string, receipt: CommandRecord): E
     const row = db.query<{ outcome: string | null }, [string, string]>(
       'SELECT outcome FROM project_command_capture WHERE project = ? AND identity = ?',
     ).get(directory, identityOf(receipt))
-    if (!row) return { _tag: 'NotStarted' }
-    return row.outcome === null ? { _tag: 'Running' } : { _tag: 'Captured', outcome: decode(row.outcome) }
+    // A reservation without an outcome is an issued command whose reply was lost. It is
+    // not a distinct state: the command is simply run again.
+    if (!row || row.outcome === null) return { _tag: 'NotStarted' }
+    return { _tag: 'Captured', outcome: decode(row.outcome) }
   } catch (error) {
     // A journal written before any command ran has no receipt table yet; that is a clean start.
     if (error instanceof Error && /no such table/iu.test(error.message)) return { _tag: 'NotStarted' }
