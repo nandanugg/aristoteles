@@ -22,7 +22,7 @@ export function RoleCard({ project, submit }: {
           if (!(form instanceof HTMLFormElement) || busy) return
           const fields = new FormData(form)
           const proposal = decodeProposal({
-            _tag: 'Responsibility', role, summary: fields.get('summary'),
+            _tag: 'Responsibility', role: role.key, summary: fields.get('summary'),
             introduction: fields.get('introduction'), duties: String(fields.get('duties') ?? '').split('\n').map((duty) => duty.trim()).filter(Boolean),
           })
           if (Result.isFailure(proposal)) {

@@ -139,7 +139,7 @@ activation needs recovery.
 
 ## Drafting proposals
 
-Draft and submit the directions, staffing, and responsibility changes through the journal.
+Draft and submit the directions, staffing, responsibility changes, and role proposals through the journal.
 Use `work status` or `work onboard status` to find the read basis and
 `work onboard show <proposal-key>` to inspect a draft. A staffing consultation is a Question
 about the staffing proposal at its current basis. Use `work question owner` and address the
