@@ -150,7 +150,9 @@ test('parent review collects current inputs and preserves historical evidence ac
     expect(taskMembership(state, state.tasks.get(piece)!)).toBe('Current')
     expect(parentOf(state, piece)?.key).toBe(handoff)
     expect(yield* Effect.result(recordObserved(journal, { _tag: 'Human' }, state.read, {
-      ...taskLine(piece), from: 'Done', move: 'back', input: { _tag: 'None' },
+      ...taskLine(piece), from: 'Done', move: 'back', input: {
+        _tag: 'Reuse', repaired: direct, doneIn: directDone!.changedIn,
+      },
     }))).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
 
     state = yield* assigned(journal, state, handoff)
@@ -383,8 +385,34 @@ const finishDirectPart = (journal: Journal, state: Project, key: typeof TaskKey.
     return { completed, before: Result.getOrThrow(applyEvent(reviewer, completed.event)) }
   })
 
-const collectEvent = (completion: Committed) => {
-  const event = completion.following[0]
+test('an unplaceable collected edit is refused instead of being dropped', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, direction))).state
+    let state = yield* openPair(journal, project, handoff)
+    const work = (key: typeof TaskKey.Type, contents: string, changed: number) => Effect.gen(function* () {
+      state = (yield* staffInput(journal, { ...taskLine(key), read: state.read, move: 'next', input: {} })).state
+      state = (yield* report(journal, state, key, ['shared.txt'], 1, changed, contents)).state
+      state = (yield* recordTaskCommands(journal, key, state.read, [])).state
+      state = yield* assigned(journal, state, key)
+      return yield* review(journal, state, key, facts(state, key, 'shared.txt', 'Holds'))
+    })
+    state = (yield* work(direct, '7\n8', 1)).state
+    const longer = yield* work(handoff, '7\n8\n9\n10', 4)
+    state = longer.state
+    expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', result: { _tag: 'CollectedResults' } })
+    const reviewer = yield* assigned(journal, state, taskKey)
+    // The later part changed line 4, which the collected whole cannot place.
+    const refused = yield* Effect.result(review(journal, reviewer, taskKey, facts(reviewer, taskKey, 'shared.txt', 'Holds')))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    if (refused._tag !== 'Failure') throw new Error('Expected the unplaceable edit to be refused')
+    expect(refused.failure.why).toContain('Place every changed line')
+    expect(yield* journal.eventsAfter(reviewer.read)).toEqual([])
+    expect(reviewer.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing' })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(reviewer)
+  })))))
+
+const collectEvent = (completion: Committed) => {  const event = completion.following[0]
   if (event?.line !== 'Task' || event.from !== 'Split' || event.move !== 'next')
     throw new Error('Expected a parent collection event')
   return event
@@ -618,10 +646,15 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('nested feedbac
     if (kind === 'fault' && executor === 'Live') {
       expect(observed).toEqual(new Set(['StaleSegment', 'StalePiece', 'Ambiguous', 'AfterWhole', 'AfterSegment']))
       const paused = (yield* observeSession(journal, state, workerKey, 'Paused')).state
-      expect(yield* Effect.result(review(journal, paused, taskKey, withSource(paused, taskKey, source))))
-        .toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
-      expect(yield* journal.eventsAfter(paused.read)).toEqual([])
-      current = paused
+      // A paused executor holds its work: the cited piece resumes the same attempt on that
+      // session instead of being refused or handed to anyone else.
+      const resumed = yield* review(journal, paused, taskKey, withSource(paused, taskKey, source))
+      const held = resumed.state.tasks.get(piece)?.phase
+      expect(held).toMatchObject({ _tag: 'Working', attempt: { number: 1, actor: { key: workerKey },
+        feedback: { _tag: 'Review' } } })
+      const reset = (yield* observeSession(journal, resumed.state, workerKey, 'Live')).state
+      expect(reset.tasks.get(piece)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1, actor: { key: workerKey } } })
+      current = reset
     }
     if (kind === 'success') {
       expect(Number(current.read)).toBe(state.read + 3)
@@ -660,7 +693,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const name = 'parentReturns'
     const trace = readTrace(join(import.meta.dir, 'traces', name + '-' + kind + '.itf.json.gz'), name, kind)
-    expect(trace.states[0]?.state.paused).toBe(false)
+    expect(trace.states[0]?.state.batch).toEqual([])
     const journal = yield* open(path)
     const tree = yield* openNested(journal, multiDirection, [
       part(otherPiece), { ...part(piece), role: maker.key }, part(spare),
@@ -740,11 +773,14 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
     if (kind === 'fault') {
       expect(observed).toEqual(new Set(['Ambiguous', 'Stale', 'Short', 'Reversed']))
       const paused = (yield* observeSession(journal, before, workerKey, 'Paused')).state
-      expect(yield* Effect.result(review(journal, paused, handoff, report('Current'))))
-        .toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
-      expect(yield* journal.eventsAfter(paused.read)).toEqual([])
-      expect(paused.tasks).toEqual(before.tasks)
-      state = paused
+      // A paused part receives the break and keeps its work for the reset.
+      const resumed = yield* review(journal, paused, handoff, report('Current'))
+      expect(resumed.state.tasks.get(piece)?.phase).toMatchObject({ _tag: 'Working',
+        attempt: { number: 1, actor: { key: workerKey }, feedback: { _tag: 'Review' } } })
+      expect(resumed.state.tasks.get(otherPiece)?.phase).toMatchObject({ _tag: 'Working',
+        attempt: { feedback: { _tag: 'Review' } } })
+      const reset = (yield* observeSession(journal, resumed.state, workerKey, 'Live')).state
+      state = reset
     }
     if (kind === 'success') expect(Number(state.read)).toBe(before.read + 3)
     expect(observed.has('BlockedMutant')).toBe(kind === 'mutant')

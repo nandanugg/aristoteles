@@ -6,15 +6,16 @@ import { ProposalSubject, ProposalValue } from './proposal.ts'
 import { versionOf } from './version.ts'
 import { ReviewFacts, TaskReviewFacts } from './review.ts'
 import { line, protocol } from './lines.ts'
-import { Attempt, CommandOutcomes, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
+import { Attempt, CommandOutcomes, RaiseReason, TaskOutcome, WorkResult, type TaskPhase } from './task.ts'
 import { Evidence, PartResult } from './evidence.ts'
 import { DirectionVersion, Fact } from './direction.ts'
 import { Answer, AnswerKind, QuestionRecipient } from './question.ts'
 import { Human, Pane, Roles, Staff, Subscription } from './staff.ts'
 import {
-  AttemptNumber, EventNumber, Goal, Name, ProposalKey, QuestionKey, Markdown, Rationale,
+  AttemptNumber, ContractText, EventNumber, Goal, Name, ProposalKey, QuestionKey, Markdown, Rationale,
   RetryLimit, RoleKey, StaffSessionKey, TaskKey, type Of,
 } from './values.ts'
+import { TaskEvidence } from './evidence.ts'
 
 const questionOwner = Schema.Union([
   Schema.TaggedStruct('Project', {}),
@@ -76,7 +77,20 @@ const recheck = Schema.TaggedStruct('Recheck', {})
 const reviewReport = Schema.TaggedStruct('Review', taskReviewReport.fields)
 const reviewRaise = Schema.TaggedStruct('Review', { ...taskReviewReport.fields, reason: RaiseReason })
 const reviewReturn = Schema.Union([reviewReport, recheck])
-const doneBack = Schema.Union([Schema.TaggedStruct('None', {}), recheck])
+const brokenPromise = Schema.Struct({ text: ContractText, evidence: TaskEvidence })
+const breakingOutcome = TaskOutcome.pipe(Schema.refine(
+  (outcome): outcome is Extract<Of<typeof TaskOutcome>, { _tag: 'Breaks' }> => outcome._tag === 'Breaks',
+))
+// Done -> back carries why. One move, one act: the return's own event states the
+// breaks, the repaired predecessor or the broken promises it hands to the part.
+export const ReturnReason = Schema.Union([
+  Schema.TaggedStruct('Break', { breaks: Schema.NonEmptyArray(breakingOutcome) }),
+  Schema.TaggedStruct('Reuse', { repaired: TaskKey, doneIn: EventNumber }),
+  Schema.TaggedStruct('BrokenPromise', { promises: Schema.NonEmptyArray(brokenPromise) }),
+  recheck,
+])
+export type ReturnReason = Of<typeof ReturnReason>
+const doneBack = ReturnReason
 
 export const projectLine = line({
   null: { from: Schema.Null, owes: 'Owner', moves: { open: { to: ['Onboarding'], input: configuration, submission: { move: 'open', input: configuration } } } },

@@ -1,8 +1,8 @@
 import { Result } from 'effect'
 import {
-  EventNumber, FileContents, LineNumber, QuoteText, Rationale, finishedParts, quoteIn, refuse, taskMembership,
+  EventNumber, FileContents, LineNumber, QuoteText, Rationale, finishedParts, parentOf, quoteIn, refuse, taskMembership,
   type BreakingOutcome, type CollectedResults, type CompletedResult, type ContractText, type Lines, type Of, type PartResult,
-  type Project, type Refusal, type ReviewFeedback, type StoredEvent, type Task, type TaskEvidence, type TaskQuote, type WholeFile,
+  type Project, type Refusal, type ReturnReason, type StoredEvent, type Task, type TaskEvidence, type TaskQuote, type WholeFile,
 } from '../schema/project.ts'
 
 const currentResult = (task: Task): Of<typeof PartResult> | undefined =>
@@ -135,9 +135,11 @@ const wholeFile = (path: WholeFile['path'], text: readonly string[], owners: Own
   path, image: { _tag: 'Present', contents: FileContents.make(text.join('\n')) }, changed: changedRanges(owners),
 })
 
-// The current serial whole: each direct part's exact result is applied by its Done event,
-// so a repaired earlier part lands after the later result it was built on. Every changed
-// line keeps its exact writer and its direct-part owner, and an unchanged line keeps none.
+// The current serial whole: the latest part's result is the real file when the chain is
+// serial, so its own image is used and the earlier changes are traced inside it. Where no
+// real file exists (an earlier repair landed after a later Done, or parallel parts edited
+// different lines), the changed lines are placed in Done order. A changed line that cannot
+// be placed, or that no later changed range explains, is refused instead of skipped.
 export type CurrentFile = {
   readonly path: WholeFile['path']
   readonly file: WholeFile
@@ -146,21 +148,57 @@ export type CurrentFile = {
 }
 export type CurrentCollection = ReadonlyMap<WholeFile['path'], CurrentFile>
 
+type Contribution = {
+  readonly reference: Of<typeof PartResult>
+  readonly file: WholeFile
+  readonly writers: Owners
+}
+
+const samePart = (left: Of<typeof PartResult>, right: Of<typeof PartResult>): boolean =>
+  sameResult(left, right)
+
+// A reference names the exact result of a task at or below the direct part's key.
+const withinPart = (project: Project, reference: Of<typeof PartResult>, direct: Of<typeof PartResult>): boolean => {
+  if (samePart(reference, direct)) return true
+  let parent = parentOf(project, reference.task)
+  while (parent) {
+    if (parent.key === direct.task && parent.changedIn === direct.doneIn) return true
+    parent = parentOf(project, parent.key)
+  }
+  return false
+}
+
+// The later direct part was built on the earlier one through its Serial order.
+const serialSuccessor = (project: Project, later: Of<typeof PartResult>, earlier: Of<typeof PartResult>): boolean => {
+  const parent = parentOf(project, later.task)
+  if (!parent || parent.key !== parentOf(project, earlier.task)?.key || parent.work._tag !== 'Parent') return false
+  const { partition } = parent.work
+  const follows = (key: Task['key'], seen: Set<string>): boolean => {
+    if (key === earlier.task) return true
+    if (seen.has(String(key))) return false
+    seen.add(String(key))
+    const part = partition.parts.find(({ task }) => task === key)
+    return part?.dependency._tag === 'Serial' && part.dependency.dependsOn.some((dep) => follows(dep, seen))
+  }
+  return follows(later.task, new Set())
+}
+
+const place = (contribution: Contribution, lines: Of<typeof Lines>, cells: readonly { readonly text: string }[]) => {
+  const replacement = linesAt(fileText(contribution.file), lines)
+  return replacement && Number(lines.last) <= cells.length ? replacement : undefined
+}
+
 export const currentCollectedFiles = (
   project: Project, collection: Of<typeof CollectedResults>,
 ): Result.Result<CurrentCollection, Refusal> => {
+  const unplaceable = () => Result.fail(refuse('InvalidEvidence',
+    Rationale.make('Place every changed line of a collected result in the parent’s real file.')))
+  const untraceable = () => Result.fail(refuse('InvalidEvidence',
+    Rationale.make('Trace each changed line to the part that wrote it.')))
   const collected = collectedReview(project, collection)
   if (Result.isFailure(collected)) return Result.fail(collected.failure)
-  const contributions = new Map<WholeFile['path'], {
-    readonly reference: Of<typeof PartResult>
-    readonly file: WholeFile
-    readonly writers: Owners
-  }[]>()
-  const contribute = (contribution: {
-    readonly reference: Of<typeof PartResult>
-    readonly file: WholeFile
-    readonly writers: Owners
-  }) => {
+  const contributions = new Map<WholeFile['path'], Contribution[]>()
+  const contribute = (contribution: Contribution) => {
     const list = contributions.get(contribution.file.path) ?? []
     list.push(contribution)
     contributions.set(contribution.file.path, list)
@@ -179,6 +217,34 @@ export const currentCollectedFiles = (
   const files: Map<WholeFile['path'], CurrentFile> = new Map()
   for (const [path, list] of contributions) {
     const ordered = [...list].sort((left, right) => Number(left.reference.doneIn) - Number(right.reference.doneIn))
+    const serial = ordered.length > 1 && ordered.slice(1).every((contribution, index) =>
+      serialSuccessor(project, contribution.reference, ordered[index]!.reference))
+    if (serial) {
+      const latest = ordered.at(-1)!
+      const text = textLines(fileText(latest.file))
+      const writers: Owners = new Map()
+      const owners: Owners = new Map()
+      for (const [line, refs] of latest.writers) {
+        addOwners(writers, line, refs)
+        addOwners(owners, line, refs)
+      }
+      for (const contribution of ordered.slice(0, -1)) for (const lines of contribution.file.changed) {
+        const wrote = linesAt(fileText(contribution.file), lines)
+        const stands = linesAt(text.join('\n'), lines)
+        if (!wrote || !stands) return unplaceable()
+        if (wrote.join('\n') === stands.join('\n')) {
+          for (const line of lineRange(lines))
+            addOwners(writers, line, contribution.writers.get(line) ?? [contribution.reference])
+          for (const line of lineRange(lines))
+            addOwners(owners, line, contribution.writers.get(line) ?? [contribution.reference])
+          continue
+        }
+        // Only a later changed range may have replaced this edit.
+        if (!latest.file.changed.some((span) => span.first <= lines.last && lines.first <= span.last)) return untraceable()
+      }
+      files.set(path, { path, file: wholeFile(path, text, owners), writers, owners })
+      continue
+    }
     const base = ordered[0]!
     const cells = textLines(fileText(base.file)).map((text, index) => {
       const writers = base.writers.get(LineNumber.make(index + 1)) ?? []
@@ -186,8 +252,8 @@ export const currentCollectedFiles = (
     })
     for (const contribution of ordered.slice(1)) {
       for (const lines of contribution.file.changed) {
-        const replacement = linesAt(fileText(contribution.file), lines)
-        if (!replacement || Number(lines.last) > cells.length) continue
+        const replacement = place(contribution, lines, cells)
+        if (!replacement) return unplaceable()
         const start = Number(lines.first) - 1
         const next = replacement.map((text, offset) => {
           const existing = cells[start + offset]
@@ -339,26 +405,32 @@ const consumedBase = (project: Project, key: Task['key'], before: Of<typeof Part
 
 export type ReuseDecision = 'Reuse' | 'ReviewAgain'
 
-// A later serial part keeps its exact Done reference after an earlier repair only when its
-// reviewed change still applies to the repaired image and the facts it checked still hold.
-export const reusable = (project: Project, parent: Task, later: Task): ReuseDecision => {
-  if (parent.work._tag !== 'Parent' || later.phase._tag !== 'Done') return 'Reuse'
+// A later serial part is returned for a fresh review after an earlier repair when its
+// reviewed change no longer applies to the repaired image or a fact its review checked
+// no longer holds. The return's own event names that repair.
+export const reuseReturn = (
+  project: Project, parent: Task, later: Task,
+): { readonly repaired: Task['key']; readonly doneIn: Of<typeof EventNumber> } | undefined => {
+  if (parent.work._tag !== 'Parent' || later.phase._tag !== 'Done') return undefined
   const part = parent.work.partition.parts.find(({ task }) => task === later.key)
-  if (part?.dependency._tag !== 'Serial') return 'Reuse'
+  if (part?.dependency._tag !== 'Serial') return undefined
   const own = completionReview(project, { task: later.key, doneIn: later.changedIn })
-  if (!own) return 'ReviewAgain'
-  const ownFiles = reviewFiles(own)
+  const ownFiles = own ? reviewFiles(own) : []
   for (const key of part.dependency.dependsOn) {
     const earlier = project.tasks.get(key)
     if (earlier?.phase._tag !== 'Done' || earlier.changedIn <= later.changedIn) continue
-    if (!consumedBase(project, key, later.changedIn)) return 'ReviewAgain'
+    const repairedReference = { repaired: key, doneIn: earlier.changedIn }
+    if (!own || !consumedBase(project, key, later.changedIn)) return repairedReference
     const repaired = completionReview(project, { task: key, doneIn: earlier.changedIn })
-    if (!repaired) return 'ReviewAgain'
+    if (!repaired) return repairedReference
     const repairedFiles = reviewFiles(repaired)
-    if (!changeApplies(ownFiles, repairedFiles) || !factsHold(project, own, repairedFiles)) return 'ReviewAgain'
+    if (!changeApplies(ownFiles, repairedFiles) || !factsHold(project, own, repairedFiles)) return repairedReference
   }
-  return 'Reuse'
+  return undefined
 }
+
+export const reusable = (project: Project, parent: Task, later: Task): ReuseDecision =>
+  reuseReturn(project, parent, later) ? 'ReviewAgain' : 'Reuse'
 
 export const collectParts = (
   project: Project, task: Task, read: Project['read'], closed: readonly Task['key'][] = [],
@@ -382,18 +454,46 @@ export const collectParts = (
   })
 }
 
-type Breaks = readonly [BreakingOutcome, ...BreakingOutcome[]]
-// A returned part carries the feedback its next attempt must read. A cited broken
-// promise also carries the evidence the part's own review cites.
-export type PartReturn = Readonly<{
-  key: Task['key']
-  feedback: Of<typeof ReviewFeedback>
-  evidence: readonly Of<typeof TaskEvidence>[]
-}>
+// A returned part carries the reason its own Done -> back event states.
+export type PartReturn = Readonly<{ key: Task['key']; reason: Of<typeof ReturnReason> }>
 
-export const routeParentBreaks = (
-  project: Project, parent: Task, collection: Of<typeof CollectedResults>, breaks: Breaks,
+type PromiseCitation = Readonly<{ text: Of<typeof ContractText>; evidence: Of<typeof TaskEvidence> }>
+type Scoped = { readonly breaks: BreakingOutcome[]; readonly promises: PromiseCitation[] }
+
+// One matcher for every feedback that cites a passage. A sourced citation names the
+// result that reported the changed lines; an unsourced one must belong to exactly one
+// owner in the parent's current real file. Ambiguity refuses instead of guessing.
+const citedOwner = (
+  project: Project, files: CurrentCollection,
+  sources: readonly { readonly direct: Of<typeof PartResult>; readonly source: Of<typeof PartResult>; readonly file: WholeFile }[],
+  evidence: Of<typeof TaskEvidence>,
+): Of<typeof PartResult> | undefined => {
+  if (evidence._tag !== 'Quote') return undefined
+  const found = sources.filter(({ source, file }) =>
+    (!('source' in evidence) || sameResult(source, evidence.source)) && quoteAt(file, evidence) === 'Found')
+  if (!found.length) return undefined
+  const covers = ({ file }: { readonly file: WholeFile }) =>
+    file.changed.some(({ first, last }) => first <= evidence.lines.first && last >= evidence.lines.last)
+  const directs = found.map(({ direct }) => direct)
+    .filter((direct, index, all) => all.findIndex((other) => samePart(other, direct)) === index)
+  if (directs.length !== 1) return undefined
+  if ('source' in evidence) return found.some(covers) ? directs[0]! : undefined
+  if (found.length !== 1 || !covers(found[0]!)) return undefined
+  const file = files.get(evidence.file)
+  if (!file) return undefined
+  const owners = lineRange(evidence.lines).flatMap((line) => file.owners.get(line) ?? [])
+    .filter((owner, index, all) => all.findIndex((other) => samePart(other, owner)) === index)
+  return owners.length === 1 && withinPart(project, owners[0]!, found[0]!.direct) ? owners[0]! : undefined
+}
+
+// One generic routeBack for any feedback that cites lines. Breaks and broken promises
+// use the same matcher, group each citation under its direct part, and recurse into a
+// cited parent part. A citation that cannot be traced refuses the whole return so the
+// parent stays put with the reason.
+export const routeBack = (
+  project: Project, parent: Task, collection: Of<typeof CollectedResults>, reason: Of<typeof ReturnReason>,
 ): Result.Result<readonly PartReturn[], Refusal> => {
+  if (reason._tag !== 'Break' && reason._tag !== 'BrokenPromise') return Result.succeed([])
   const unroutable = () => Result.fail(refuse('InvalidEvidence',
     Rationale.make('Resolve each cited passage to one current direct part at each tier.')))
   const parts = finishedParts(project, parent)
@@ -411,94 +511,36 @@ export const routeParentBreaks = (
   const sources = collected.success.flatMap((input) => reviewFiles(input).map((material) => ({
     direct: input.reference, ...material,
   })))
-  const byPart = new Map<Task['key'], [BreakingOutcome, ...BreakingOutcome[]]>()
-  for (const outcome of breaks) {
-    const { evidence } = outcome
-    if (evidence._tag !== 'Quote') return unroutable()
-    const matches = sources.filter(({ source, file }) =>
-      (!('source' in evidence) || sameResult(source, evidence.source)) && quoteAt(file, evidence) === 'Found')
-    if (!matches.length) return unroutable()
-    const changed = (file: WholeFile) =>
-      file.changed.some(({ first, last }) => first <= evidence.lines.first && last >= evidence.lines.last)
-    let owner: Of<typeof PartResult>
-    if ('source' in evidence) {
-      // A sourced break belongs to the part that reported the changed passage.
-      if (!matches.some(({ file }) => changed(file))) return unroutable()
-      const directs = matches.map(({ direct }) => direct)
-        .filter((direct, index, all) => all.findIndex((other) => sameResult(other, direct)) === index)
-      if (directs.length !== 1) return unroutable()
-      owner = directs[0]!
-    } else {
-      // Without a source the current whole must own the changed lines exactly once.
-      if (matches.length !== 1 || !changed(matches[0]!.file)) return unroutable()
-      const file = files.success.get(evidence.file)
-      if (!file) return unroutable()
-      const owners = lineRange(evidence.lines).flatMap((line) => file.owners.get(line) ?? [])
-        .filter((owner, index, all) => all.findIndex((other) => sameResult(other, owner)) === index)
-      if (owners.length !== 1 || !sameResult(owners[0]!, matches[0]!.direct)) return unroutable()
-      owner = owners[0]!
-    }
-    const assigned = byPart.get(owner.task)
-    if (assigned) assigned.push(outcome)
-    else byPart.set(owner.task, [outcome])
+  const byPart = new Map<Task['key'], Scoped>()
+  const assign = (key: Task['key']) => {
+    const scoped = byPart.get(key) ?? { breaks: [], promises: [] }
+    byPart.set(key, scoped)
+    return scoped
+  }
+  for (const outcome of reason._tag === 'Break' ? reason.breaks : []) {
+    const owner = citedOwner(project, files.success, sources, outcome.evidence)
+    if (!owner) return unroutable()
+    assign(owner.task).breaks.push(outcome)
+  }
+  for (const promise of reason._tag === 'BrokenPromise' ? reason.promises : []) {
+    const owner = citedOwner(project, files.success, sources, promise.evidence)
+    if (!owner) return unroutable()
+    assign(owner.task).promises.push(promise)
   }
   const moves: PartReturn[] = []
   for (const { task: key } of collection.results) {
     const scoped = byPart.get(key)
-    if (!scoped) continue
+    if (!scoped?.breaks.length && !scoped?.promises.length) continue
     const child = project.tasks.get(key)
     if (child?.phase._tag !== 'Done') return unroutable()
-    const { result } = child.phase
-    moves.push({ key, feedback: { _tag: 'Review', breaks: scoped }, evidence: [] })
-    if (result._tag === 'CollectedResults') {
-      const nested = routeParentBreaks(project, child, result, scoped)
+    const scopedReason: Of<typeof ReturnReason> = reason._tag === 'Break'
+      ? { _tag: 'Break', breaks: [scoped!.breaks[0]!, ...scoped!.breaks.slice(1)] }
+      : { _tag: 'BrokenPromise', promises: [scoped!.promises[0]!, ...scoped!.promises.slice(1)] }
+    moves.push({ key, reason: scopedReason })
+    if (child.phase.result._tag === 'CollectedResults') {
+      const nested = routeBack(project, child, child.phase.result, scopedReason)
       if (Result.isFailure(nested)) return nested
       moves.push(...nested.success)
-    } else if (project.sessions.get(result.attempt.actor.key)?._tag === 'Paused') {
-      return Result.fail(refuse('WrongMove', Rationale.make('Wait for the paused task session to resume or end.')))
-    }
-  }
-  return Result.succeed(moves)
-}
-
-// A broken promise returns the parts whose results a finding cited. The parent's
-// Split feedback keeps the promise text, and each returned part reads it in its
-// next attempt.
-const routeContractReturns = (
-  project: Project, collection: Of<typeof CollectedResults>, text: Of<typeof ContractText>,
-  evidence: readonly Of<typeof TaskEvidence>[],
-): Result.Result<readonly PartReturn[], Refusal> => {
-  const unroutable = () => Result.fail(refuse('InvalidEvidence',
-    Rationale.make('Resolve each cited passage to one current direct part at each tier.')))
-  const collected = collectedReview(project, collection)
-  if (Result.isFailure(collected)) return Result.fail(collected.failure)
-  const sources = collected.success.flatMap((input) => reviewFiles(input).map((material) => ({
-    owner: input.reference.task, ...material,
-  })))
-  const byPart = new Map<Task['key'], Of<typeof TaskEvidence>[]>()
-  for (const item of evidence) {
-    if (item._tag !== 'Quote') return unroutable()
-    const match = findQuotedFile(sources, item)
-    if (!match || !match.file.changed.some(({ first, last }) => first <= item.lines.first && last >= item.lines.last))
-      return unroutable()
-    const assigned = byPart.get(match.owner)
-    if (assigned) assigned.push(item)
-    else byPart.set(match.owner, [item])
-  }
-  const moves: PartReturn[] = []
-  for (const { task: key } of collection.results) {
-    const scoped = byPart.get(key)
-    if (!scoped) continue
-    const child = project.tasks.get(key)
-    if (child?.phase._tag !== 'Done') return unroutable()
-    const { result } = child.phase
-    moves.push({ key, feedback: { _tag: 'BrokenPromise', text }, evidence: scoped })
-    if (result._tag === 'CollectedResults') {
-      const nested = routeContractReturns(project, result, text, scoped)
-      if (Result.isFailure(nested)) return nested
-      moves.push(...nested.success)
-    } else if (project.sessions.get(result.attempt.actor.key)?._tag === 'Paused') {
-      return Result.fail(refuse('WrongMove', Rationale.make('Wait for the paused task session to resume or end.')))
     }
   }
   return Result.succeed(moves)
@@ -511,20 +553,30 @@ export const returnedParts = (
     const task = project.tasks.get(event.key)
     if (task?.phase._tag === 'Split' && task.phase.feedback._tag === 'Review') {
       const { result, breaks } = task.phase.feedback
-      return routeParentBreaks(project, task, result, breaks)
+      return routeBack(project, task, result, { _tag: 'Break', breaks })
     }
   }
   if (event.line === 'Task' && event.from === 'Raised' && event.move === 'applyFix') {
     const task = project.tasks.get(event.key)
     if (task?.phase._tag === 'Split' && task.phase.feedback._tag === 'BrokenPromise' &&
         task.work._tag === 'Parent') {
+      const { feedback } = task.phase
       const parts = finishedParts(project, task)
       if (!parts) return Result.fail(refuse('WrongMove', Rationale.make('Wait for all current direct parts to finish.')))
       const collection = collectParts(project, task, project.read)
       if (Result.isFailure(collection)) return Result.fail(collection.failure)
-      return routeContractReturns(project, {
+      const [evidence, ...rest] = feedback.evidence
+      if (!evidence) return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite the broken promise in the parent’s result.')))
+      const citations = [evidence, ...rest]
+      return routeBack(project, task, {
         _tag: 'CollectedResults', ...collection.success, reportedIn: EventNumber.make(Number(project.read)),
-      }, task.phase.feedback.text, task.phase.feedback.evidence)
+      }, {
+        _tag: 'BrokenPromise',
+        promises: [
+          { text: feedback.text, evidence: citations[0]! },
+          ...citations.slice(1).map((item) => ({ text: feedback.text, evidence: item })),
+        ],
+      })
     }
   }
   return Result.succeed([])

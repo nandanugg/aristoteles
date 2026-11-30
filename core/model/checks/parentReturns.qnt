@@ -1,13 +1,21 @@
+// A parent break returns every cited part once, in partition order.
+//
+// One parent review cites three findings: one for `Second` and two for `First`. Each
+// finding resolves to exactly one current direct part; the batch has one `PartBack` per
+// cited part in partition order. An ambiguous or stale citation, a missing part return or
+// a wrong order refuses the whole batch, so no part is silently skipped.
+//
+// The guard is `checkOrder`; the mutant accepts a reordered batch.
 module parentReturnsCase {
   const checkOrder: bool
   type Task = Parent | First | Second | Spare
   type Quote = FirstQuote | AlsoFirst | SecondQuote
   type Citation = Current | Ambiguous | Stale
   type Delivery = Complete | Short | Reversed
-  type Refusal = AmbiguousSource | StaleSource | PausedExecutor | Incomplete | WrongOrder
+  type Refusal = AmbiguousSource | StaleSource | Incomplete | WrongOrder
   type Phase = Reviewing | Split | Done | Working(List[Quote])
   type Move = ParentBack | PartBack({ task: Task, quotes: List[Quote] })
-  var state: { paused: bool, tasks: Task -> Phase, batch: List[Move], refused: Set[Refusal] }
+  var state: { tasks: Task -> Phase, batch: List[Move], refused: Set[Refusal] }
 
   pure val opening = Map(Parent -> Reviewing, First -> Done, Second -> Done, Spare -> Done)
   pure val partition = [First, Second, Spare]
@@ -24,10 +32,7 @@ module parentReturnsCase {
     | ParentBack => tasks.set(Parent, Split)
     | PartBack(part) => tasks.set(part.task, Working(part.quotes))
   }
-  action init = {
-    nondet paused = Set(false, true).oneOf()
-    state' = { paused: paused, tasks: opening, batch: [], refused: Set() }
-  }
+  action init = { state' = { tasks: opening, batch: [], refused: Set() } }
   action back = {
     nondet citation = Set(Current, Ambiguous, Stale).oneOf()
     nondet delivery = Set(Complete, Short, Reversed).oneOf()
@@ -45,7 +50,6 @@ module parentReturnsCase {
     all { state.tasks.get(Parent) == Reviewing,
       state' = if (sources(SecondQuote, citation).size() > 1) { ...state, refused: state.refused.union(Set(AmbiguousSource)) }
         else if (sources(SecondQuote, citation).size() == 0) { ...state, refused: state.refused.union(Set(StaleSource)) }
-        else if (state.paused) { ...state, refused: state.refused.union(Set(PausedExecutor)) }
         else if (supplied.length() != full.length()) { ...state, refused: state.refused.union(Set(Incomplete)) }
         else if (checkOrder and supplied != full) { ...state, refused: state.refused.union(Set(WrongOrder)) }
         else { ...state, batch: supplied, tasks: supplied.foldl(state.tasks, (tasks, event) => move(tasks, event)) } }
@@ -54,7 +58,7 @@ module parentReturnsCase {
   pure val expected = [ParentBack, PartBack({ task: First, quotes: [FirstQuote, AlsoFirst] }),
     PartBack({ task: Second, quotes: [SecondQuote] })]
   val Safety = if (state.batch == []) state.tasks == opening
-    else not(state.paused) and state.batch == expected and state.tasks ==
+    else state.batch == expected and state.tasks ==
       opening.set(Parent, Split).set(First, Working([FirstQuote, AlsoFirst])).set(Second, Working([SecondQuote]))
   val Success = state.batch == expected
   val Fault = state.batch == [] and Set(AmbiguousSource, StaleSource, Incomplete, WrongOrder).subseteq(state.refused)

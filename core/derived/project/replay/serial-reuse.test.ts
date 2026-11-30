@@ -8,7 +8,7 @@ import {
   Direction, EventNumber, ReadPosition, StaffSessionKey, TaskKey, taskReviewCriteria,
   type Project, type Task,
 } from '../../../schema/project.ts'
-import type { Journal } from '../../../services/project.ts'
+import type { Committed, Journal } from '../../../services/project.ts'
 import { applyEvent, fold } from '../../../state/project.ts'
 import { resolveResult, reusable } from '../../../state/parent-review.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
@@ -178,8 +178,9 @@ test('an unrelated repair reuses the later serial result and the parent reviews 
       _tag: 'Reviewing', result: { _tag: 'CollectedResults', results: collection.results },
     })
     // A return is not accepted when the predicate reuses the later result.
-    expect(applyEvent(repeated.state, { ...taskLine(second), from: 'Done', move: 'back', input: { _tag: 'None' },
-      actor: { _tag: 'Human' }, number: EventNumber.make(repeated.state.read + 1), read: repeated.state.read,
+    expect(applyEvent(repeated.state, { ...taskLine(second), from: 'Done', move: 'back', input: {
+      _tag: 'Reuse', repaired: first, doneIn: repeated.event.number,
+    },      actor: { _tag: 'Human' }, number: EventNumber.make(repeated.state.read + 1), read: repeated.state.read,
       at: repeated.event.at })).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
 
     // The parent still reviews the whole: the repaired first result and the reused later result.
@@ -338,7 +339,69 @@ test('a report with only empty file contents is refused before a review', () =>
     expect(yield* journal.eventsAfter(working.state.read)).toEqual([])
   })))))
 
-const check = 'serialReuse'
+test('a paused part receives a break and resumes the same attempt after the reset', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* openHandoff(journal, [first])
+    const doneFirst = yield* finish(journal, opened.state, first, file('A1\nFACT\nC1', 1), quote(1, 'A1'))
+    const doneSecond = yield* finish(journal, doneFirst.state, second, file('B1\nFACT\nC1', 1), quote(1, 'B1'), opened.worker)
+    const secondReference = { task: second, doneIn: doneSecond.event.number }
+    const reviewer = yield* assigned(journal, doneSecond.state, taskKey)
+    const paused = (yield* observeSession(journal, reviewer, workerKey, 'Paused')).state
+    const returned = yield* reviewed(journal, paused, taskKey, rootFacts(
+      paused, { ...quote(1, 'B1'), source: secondReference }, 'Breaks'))
+    expect(returned.following).toMatchObject([{ ...taskLine(second), from: 'Done', move: 'back',
+      input: { _tag: 'Break' } }])
+    expect(laterPhase(returned.state, second)).toMatchObject({
+      _tag: 'Working', attempt: { number: 1, actor: { key: workerKey }, feedback: { _tag: 'Review' } },
+    })
+    // The break's own event carries the scoped citations.
+    const returnedEvent = returned.following[0]
+    if (returnedEvent?.line !== 'Task' || returnedEvent.move !== 'back' ||
+        !('_tag' in returnedEvent.input) || returnedEvent.input._tag !== 'Break')
+      throw new Error('Expected the part’s own break event')
+    expect(returnedEvent.input.breaks[0]).toMatchObject({ evidence: { source: secondReference } })
+    // The reset resumes the held attempt on the same session; it is not a fresh attempt.
+    const reset = (yield* observeSession(journal, returned.state, workerKey, 'Live')).state
+    expect(laterPhase(reset, second)).toMatchObject({ _tag: 'Working', attempt: { number: 1, actor: { key: workerKey } } })
+    const continued = yield* finish(journal, reset, second, file('B2\nFACT\nC1', 1), quote(1, 'B2'), opened.worker)
+    expect(laterPhase(continued.state, second)).toMatchObject({ _tag: 'Done' })
+    expect(continued.state.tasks.get(second)!.lastAttempt).toMatchObject({ _tag: 'Attempted', number: 1 })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(continued.state)
+  })))))
+
+const executorCheck = 'parentReturnsExecutor'
+for (const kind of ['success', 'fault', 'mutant'] as const) test('return executor witness — ' + kind, () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const trace = readTrace(join(import.meta.dir, 'traces', executorCheck + '-' + kind + '.itf.json.gz'), executorCheck, kind)
+    const action = trace.states.find((step) => step.action === 'back')
+    if (!action) throw new Error('Expected the return step in the model')
+    const session = tagOf(action.state.session)
+    const journal = yield* open(path)
+    const opened = yield* openHandoff(journal, [first])
+    const doneFirst = yield* finish(journal, opened.state, first, file('A1\nFACT\nC1', 1), quote(1, 'A1'))
+    const doneSecond = yield* finish(journal, doneFirst.state, second, file('B1\nFACT\nC1', 1), quote(1, 'B1'), opened.worker)
+    const secondReference = { task: second, doneIn: doneSecond.event.number }
+    let state = doneSecond.state
+    if (session === 'Paused' || session === 'Ended')
+      state = (yield* observeSession(journal, state, workerKey, session)).state
+    const reviewer = yield* assigned(journal, state, taskKey)
+    const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(
+      reviewer, { ...quote(1, 'B1'), source: secondReference }, 'Breaks'))
+    const actual = laterPhase(returned.state, second)
+    // The production guard holds the work for live and paused sessions; the mutant sends a
+    // paused part to Sent, which is the modeled violation.
+    if (kind === 'mutant') {
+      expect(tagOf(action.state.phase)).toBe('Sent')
+      expect(actual).toMatchObject({ _tag: 'Working', attempt: { number: 1, actor: { key: workerKey } } })
+    } else {
+      expect(String(actual?._tag)).toBe(tagOf(action.state.phase))
+      expect(actual).toMatchObject(session === 'Ended'
+        ? { _tag: 'Sent' } : { _tag: 'Working', attempt: { number: 1, actor: { key: workerKey } } })
+    }
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(returned.state)
+  })))))
+
 const variants = {
   Unrelated: { result: repaired.Unrelated, evidence: repairedEvidence.Unrelated },
   SameLine: { result: repaired.SameLine, evidence: repairedEvidence.SameLine },
@@ -369,7 +432,7 @@ const modelParent = (state: Readonly<Record<string, unknown>>) => {
   return { tag: String(parent.tag), value: parent.value }
 }
 
-for (const kind of ['success', 'fault', 'mutant'] as const) test('serial reuse witness — ' + kind, () =>
+for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kind of ['success', 'fault', 'mutant'] as const) test(check + ' witness — ' + kind, () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const trace = readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
     const initial = trace.states[0]!.state
@@ -384,6 +447,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('serial reuse w
     let laterReviewed = laterDone
     let blocked = false
     let decisions = 0
+    let repairFollowing: Committed['following'] = []
     for (const step of trace.states.slice(1)) {
       if (!step.action) continue
       const modeled = step.state
@@ -397,6 +461,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('serial reuse w
         const chosen = variant(repair)
         const repeated = yield* finish(journal, state, first, chosen.result, chosen.evidence)
         firstRepaired = repeated.event.number
+        repairFollowing = repeated.following
         state = repeated.state
         continue
       }
@@ -411,7 +476,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('serial reuse w
         const returned = parent.tag === 'Returned'
         const phase = laterPhase(state, second)
         if (kind === 'mutant') {
-          // The mutant reuses a later result whose checked fact changed; the journal returns it.
+          // The mutant reuses a later result whose checked basis changed; the journal returns it.
           expect(returned).toBe(false)
           expect(phase).toMatchObject({ _tag: 'Working', attempt: { feedback: { _tag: 'None' } } })
           expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Split' })
@@ -419,6 +484,12 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('serial reuse w
           break
         }
         if (returned) {
+          // The part's own event carries the repair that invalidated its reviewed basis.
+          expect(parent.value).toMatchObject({ repaired: 'First', doneIn: 'FirstRepaired' })
+          const event = repairFollowing[0]
+          if (event?.line !== 'Task' || event.from !== 'Done' || event.move !== 'back' || event.input._tag !== 'Reuse')
+            throw new Error('Expected the part’s own reuse return')
+          expect(event.input).toEqual({ _tag: 'Reuse', repaired: first, doneIn: firstRepaired })
           expect(phase).toMatchObject({ _tag: 'Working', attempt: { feedback: { _tag: 'None' } } })
           expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Split' })
         } else {

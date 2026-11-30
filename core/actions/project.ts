@@ -86,7 +86,7 @@ export const commitProjectMove = (
         const returning = returnedParts(primary, entry)
         if (Result.isFailure(returning)) return Result.fail(returning.failure)
         const moves: readonly MoveInput[] = returning.success.length
-          ? returning.success.map(({ key }) => ({ line: 'Task', key, from: 'Done', move: 'back', input: { _tag: 'None' } }))
+          ? returning.success.map(({ key, reason }) => ({ line: 'Task', key, from: 'Done', move: 'back', input: reason }))
           : followingMoves(entry, primary, state)
         const following: StoredEvent[] = []
         const append = (moves: readonly MoveInput[]) => {
@@ -115,7 +115,7 @@ export const commitProjectMove = (
             const returning = returnedParts(simulated, item)
             if (Result.isFailure(returning)) return Result.fail(returning.failure)
             for (const part of returning.success)
-              returns.push({ line: 'Task', key: part.key, from: 'Done', move: 'back', input: { _tag: 'None' } })
+              returns.push({ line: 'Task', key: part.key, from: 'Done', move: 'back', input: part.reason })
           }
           return Result.succeed(returns)
         }

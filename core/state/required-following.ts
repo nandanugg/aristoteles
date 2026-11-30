@@ -3,7 +3,7 @@ import {
   DirectionVersion, EventNumber, parentOf, pendingContract, pendingFix, taskCommandRules, taskDepth, taskDropRequest, taskMembership,
   type Of, type Project, type ProposalKey, type StoredEvent, type Task, type TaskKey,
 } from '../schema/project.ts'
-import { collectParts, reusable } from './parent-review.ts'
+import { collectParts, reuseReturn } from './parent-review.ts'
 import { reopenedParent } from './task.ts'
 import { affectedDone, latestApplicable, staleCollection, supersededRecheck } from './guidance-changes.ts'
 
@@ -26,8 +26,12 @@ const collectionOf = (
     const returns: MoveInput[] = []
     for (const { task: key } of parent.work.partition.parts) {
       const part = project.tasks.get(key)
-      if (!part || reusable(project, parent, part) !== 'ReviewAgain') continue
-      returns.push({ line: 'Task', key, from: 'Done', move: 'back', input: { _tag: 'None' } })
+      if (!part) continue
+      const repair = reuseReturn(project, parent, part)
+      if (!repair) continue
+      returns.push({ line: 'Task', key, from: 'Done', move: 'back', input: {
+        _tag: 'Reuse', repaired: repair.repaired, doneIn: repair.doneIn,
+      } })
       if (part.work._tag === 'Parent') {
         const reopened = reopenedParent(part)
         if (reopened) returns.push(...collectionOf(project, reopened))
