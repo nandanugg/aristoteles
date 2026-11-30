@@ -4,7 +4,7 @@ import {
   staffingRows, subscriptionsOf, taskRoleName, type StaffingRow,
 } from './model.ts'
 import {
-  EventNumber, taskRole, type Of, type Project, type Role, type StaffSession, type Task,
+  taskRole, type Project, type Role, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { WaitReasonChip } from './project-reasons.ts'
@@ -121,57 +121,38 @@ function ReviewQueue({ project }: { readonly project: Project }) {
   </ol>`
 }
 
-// A waiting group is the hostTaskGroups derivation; a running one is the cohort the assigned
-// review opened, read through reviewCohort so every member of one fresh review stays together.
-type ReviewGroup =
-  | { readonly _tag: 'Waiting'; readonly position: Of<typeof EventNumber>; readonly members: readonly Task[] }
-  | {
-    readonly _tag: 'Running'; readonly position: Of<typeof EventNumber>
-    readonly actor: string; readonly members: readonly Task[]
-  }
-
-const runningGroups = (project: Project): readonly ReviewGroup[] => {
-  const seen = new Set<string>()
-  const groups: ReviewGroup[] = []
-  for (const task of project.tasks.values()) {
-    const { phase } = task
-    if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') continue
-    const id = phase.assignment.actor.key + '@' + phase.assignment.queuedIn
-    if (seen.has(id)) continue
-    seen.add(id)
-    const members = reviewCohort(project, task.key)
-    if (!members.length) continue
-    groups.push({
-      _tag: 'Running',
-      position: phase.assignment.queuedIn,
-      members,
-      actor: project.sessions.get(phase.assignment.actor.key)?.staff.name ?? phase.assignment.actor.key,
-    })
-  }
-  return groups
-}
-
-const reviewGroups = (project: Project): readonly ReviewGroup[] => [
-  ...hostTaskGroups(project).map(({ position, members }): ReviewGroup =>
-    ({ _tag: 'Waiting', position, members })),
-  ...runningGroups(project),
-].sort((left, right) => Number(left.position) - Number(right.position))
-
 function ReviewGroupCards({ project }: { readonly project: Project }) {
-  const groups = reviewGroups(project)
-  if (!groups.length) return html`<p class="muted">No task group yet.</p>`
+  const waiting = hostTaskGroups(project)
+  const running = [...project.tasks.values()].flatMap((task) => {
+    const phase = task.phase
+    if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return []
+    const members = reviewCohort(project, task.key)
+    if (!members.length || members[0]?.key !== task.key) return []
+    const actor = project.sessions.get(phase.assignment.actor.key)?.staff.name ?? phase.assignment.actor.key
+    return [html`<li class="staff-group" data-state="Running"
+      key=${actor + '@' + phase.assignment.queuedIn}>
+      <div class="staff-group-head">
+        <span class="staff-group-position">position ${phase.assignment.queuedIn}</span>
+        <span class="chip state-running">Running</span>
+      </div>
+      <p class="for" title=${actor}>${actor}</p>
+      <ol class="staff-group-members">
+        ${members.map((member) => html`<li key=${member.key} title=${member.goal}>${member.name}</li>`)}
+      </ol>
+    </li>`]
+  })
+  if (!waiting.length && !running.length) return html`<p class="muted">No task group yet.</p>`
   return html`<ul class="staff-groups" aria-label="Task groups">
-    ${groups.map((group) => html`<li class="staff-group" data-state=${group._tag}
-      key=${group._tag === 'Running' ? group.actor + '@' + group.position : 'waiting@' + group.position}>
+    ${waiting.map((group) => html`<li class="staff-group" data-state="Waiting" key=${'waiting@' + group.position}>
       <div class="staff-group-head">
         <span class="staff-group-position">position ${group.position}</span>
-        <span class=${`chip state-${group._tag.toLowerCase()}`}>${group._tag}</span>
+        <span class="chip state-waiting">Waiting</span>
       </div>
-      ${group._tag === 'Running' ? html`<p class="for" title=${group.actor}>${group.actor}</p>` : null}
       <ol class="staff-group-members">
         ${group.members.map((task) => html`<li key=${task.key} title=${task.goal}>${task.name}</li>`)}
       </ol>
     </li>`)}
+    ${running}
   </ul>`
 }
 

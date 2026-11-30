@@ -1,0 +1,22 @@
+import { expect, test } from 'bun:test'
+import { Result } from 'effect'
+import { RoleKey } from '../../core/schema/project.ts'
+import { responsibilityProposal } from './app/project-roles.ts'
+
+test('responsibility proposal input carries the checked role key', () => {
+  const key = RoleKey.make('role:host')
+  const fields = new FormData()
+  fields.set('summary', 'Review releases')
+  fields.set('introduction', 'Check every release candidate.')
+  fields.set('duties', 'Verify the build\nConfirm the release notes')
+  const decoded = responsibilityProposal(key, fields)
+  expect(Result.isSuccess(decoded)).toBe(true)
+  if (Result.isSuccess(decoded)) {
+    expect(decoded.success).toMatchObject({
+      _tag: 'Responsibility', role: key,
+      summary: 'Review releases',
+      introduction: 'Check every release candidate.',
+      duties: ['Verify the build', 'Confirm the release notes'],
+    })
+  }
+})

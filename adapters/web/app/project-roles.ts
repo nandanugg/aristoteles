@@ -1,7 +1,7 @@
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
-import { ProposalKey, ProposalValue, rolesOf, Rationale, refuse, type Project, type Refusal as ProjectRefusal, type Submission } from '../../../core/schema/project.ts'
+import { ProposalKey, ProposalValue, rolesOf, Rationale, refuse, type Project, type Refusal as ProjectRefusal, type Role, type Submission } from '../../../core/schema/project.ts'
 import type { ProposalReply } from './project-api.ts'
 import { staffingRows } from './model.ts'
 
@@ -30,6 +30,13 @@ const ROLE_CSS = `.role-directory { display: grid; gap: 1rem; }
 @media (max-width: 760px) { .role-directory-heading { align-items: center; } }`
 
 const decodeProposal = Schema.decodeUnknownResult(ProposalValue, { onExcessProperty: 'error' })
+
+export const responsibilityProposal = (role: Role['key'], fields: FormData) => decodeProposal({
+  _tag: 'Responsibility', role,
+  summary: fields.get('summary'),
+  introduction: fields.get('introduction'),
+  duties: String(fields.get('duties') ?? '').split('\n').map((duty) => duty.trim()).filter(Boolean),
+})
 
 export function RoleCard({ project, submit }: {
   readonly project: Project
@@ -67,10 +74,7 @@ export function RoleCard({ project, submit }: {
           const form = event.currentTarget
           if (!(form instanceof HTMLFormElement) || busy) return
           const fields = new FormData(form)
-          const proposal = decodeProposal({
-            _tag: 'Responsibility', role, summary: fields.get('summary'),
-            introduction: fields.get('introduction'), duties: String(fields.get('duties') ?? '').split('\n').map((duty) => duty.trim()).filter(Boolean),
-          })
+          const proposal = responsibilityProposal(role.key, fields)
           if (Result.isFailure(proposal)) {
             setFailure(refuse('InvalidInput', Rationale.make('Supply a summary, introduction and at least one duty.')))
             return
