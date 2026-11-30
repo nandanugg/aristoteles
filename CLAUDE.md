@@ -2,10 +2,10 @@
 
 ## Review principles
 
-- Read `plan/PRINCIPLES.md` before starting a round. Check the changes against
+- Read `plan/rebuild/principles.md` before starting a round. Check the changes against
   it before marking the round done.
-- The full suite checks the ruled vocabulary in `plan/types/CORE.md` §1,
-  record and key rules, and the journal’s line tables.
+- The full suite checks the ruled vocabulary in `docs/names.md`, record and key rules,
+  and the journal’s line tables.
 
 ## Only the current model and implementation are tested
 

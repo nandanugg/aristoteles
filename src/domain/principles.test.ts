@@ -9,9 +9,9 @@ const records = 'src/domain/project/records.ts'
 const values = 'src/domain/project/values.ts'
 
 const readRuledNames = () => {
-  const document = readFileSync(join(root, 'plan/types/CORE.md'), 'utf8')
-  const table = document.split('### Ruled names for the current journal\n')[1]?.split(/^## /m)[0]
-  if (!table) throw new Error('Missing ruled names table in CORE.md §1')
+  const document = readFileSync(join(root, 'docs/names.md'), 'utf8')
+  const table = document.split('| Kind | Ruled names |\n')[1]?.split(/\n\n/)[0]
+  if (!table) throw new Error('Missing ruled names table in docs/names.md')
   const ruled = { State: new Set<string>(), Move: new Set<string>(), Tag: new Set<string>(), Field: new Set<string>() }
   for (const row of table.matchAll(/^\| (State|Move|Tag|Field) \| ((?:`[A-Za-z_]\w*`(?:, )?)+) \|$/gm)) {
     const kind = nameKinds.find((candidate) => candidate === row[1])
@@ -25,7 +25,7 @@ const readRuledNames = () => {
   return ruled
 }
 
-test('the engine and browser use only the names ruled in CORE.md', () => {
+test('the engine and browser use only the names ruled in docs/names.md', () => {
   const ruled = readRuledNames()
   const graphs = programs(root)
   for (const graph of [graphs.engine, graphs.browser]) {

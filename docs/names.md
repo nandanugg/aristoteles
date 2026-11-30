@@ -1,0 +1,58 @@
+# Ruled names
+
+The engine and browser use only the names in this table. A new state, move, tag, or record field
+needs a ruling here before it ships; the name gates compare this table with the engine and browser
+types.
+
+- **Kind** tells what sort of name it is: a **State** is a phase label read with its owner (for
+  example `TaskPhase.Reviewing`); a **Move** is one act on a line; a **Tag** is a tagged value or a
+  refusal/evidence tag; a **Field** is a checked record or event field.
+- **Where** the names appear: the checked Effect schemas and line tables in `src/domain/project/`,
+  the folds and queries in `core/state/` and `core/derived/project/`, and the CLI and browser
+  projections in `adapters/`.
+- **Meaning** is the everyday meaning of the word. Names are sacred: reuse an existing word for an
+  existing idea, and never bring back a removed name.
+
+An unopened project is represented by a null projection. Project, Task, and Proposal each own
+questions about that subject using the same Question key and record type. Staffing drafts and
+accepted versions carry the same checked staffing map shapes by value.
+
+| Kind | Ruled names |
+| --- | --- |
+| State | `Accepted`, `Activating`, `Active`, `Answered`, `Done`, `Drafting`, `Dropped`, `Ended`, `Live`, `Onboarding` |
+| State | `Open`, `Paused`, `Raised`, `ReadyToReview`, `Removed`, `Reviewing`, `RollingBack`, `Sent`, `Split`, `Starting` |
+| State | `WaitingForOwner`, `Working` |
+| Move | `accept`, `answer`, `apply`, `applyFix`, `assess`, `assign`, `back`, `cancel`, `drop`, `end` |
+| Move | `joinParts`, `next`, `open`, `raise`, `redistribute`, `release`, `remove`, `restart`, `review` |
+| Move | `sendBack`, `split`, `start`, `submit`, `takeAsIs`, `tooBig`, `tryAgain` |
+| Move | `close`, `stopped` |
+| Tag | `Accepted`, `Activating`, `Active`, `Answered`, `Anyone`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
+| Tag | `Attempted`, `Audience`, `Available`, `Breaks`, `Brief`, `BrokenPromise`, `CollectedResults`, `Command`, `CommandOutput`, `Company`, `Contract`, `ContractWrong`, `Deleted` |
+| Tag | `Direction`, `Done`, `Drafting`, `Dropped`, `Ended`, `Engine`, `Estimated`, `Everywhere`, `Field`, `File` |
+| Tag | `Fix`, `Guidance`, `Holds`, `Host`, `Human`, `InvalidEvidence`, `InvalidInput`, `Language`, `Limited`, `Live` |
+| Tag | `Leaf`, `Local`, `MadeUp`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Misses`, `MovingTarget`, `NoCapacity` |
+| Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotStarted`, `Onboarding`, `OneChoice`, `Open`, `Output`, `Owner` |
+| Tag | `Parallel`, `Parent`, `Part`, `Partition`, `Passage`, `Paused`, `Pipeline`, `Present`, `Project`, `ProjectEnded`, `Prompt` |
+| Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `RejectedByHuman`, `Removed` |
+| Tag | `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `RollingBack` |
+| Tag | `Rule`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `ShortAnswer`, `Split`, `Staff`, `Staffing` |
+| Tag | `StaffingAccepted`, `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Subagent`, `System`, `Task`, `TooBig` |
+| Tag | `Tries`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
+| Tag | `Work`, `Working`, `WrongActor`, `WrongMove`, `WrongTask` |
+| Tag | `Interference`, `Requested`, `Stopped` |
+| Field | `_tag`, `accepted`, `acceptedIn`, `account`, `actor`, `address`, `answer`, `approvedIn`, `assessment`, `assignment` |
+| Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `by`, `cells`, `changed` |
+| Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `contract`, `dependency`, `dependsOn`, `direction`, `duties` |
+| Field | `endedIn`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `facts`, `feedback`, `file`, `files` |
+| Field | `findings`, `first`, `fix`, `folder`, `from`, `goal`, `hash`, `holds`, `image`, `input` |
+| Field | `introduction`, `key`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `limit`, `line`, `lines`, `max` |
+| Field | `missed`, `model`, `move`, `name`, `number`, `observed`, `openedIn`, `options`, `origin` |
+| Field | `outcomes`, `owner`, `pane`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `promises` |
+| Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `read` |
+| Field | `reason`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
+| Field | `role`, `roles`, `rows`, `rule`, `rules`, `scope`, `session`, `sessions`, `share`, `source` |
+| Field | `staff`, `staffedIn`, `staffing`, `stages`, `standards`, `startedIn`, `state`, `stderr`, `stdout` |
+| Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `task`, `tasks`, `text`, `to`, `usageWindow` |
+| Field | `value`, `verification`, `version`, `where`, `why`, `work` |
+| Field | `completions`, `criterion`, `doneIn`, `drop`, `results`, `reviewQueue` |
+| Field | `removed`, `unaffected` |
