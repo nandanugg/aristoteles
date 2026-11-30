@@ -1249,3 +1249,96 @@ blockquote.breaking { border-left-color: var(--reject); background: var(--reject
 .modal.wide { width: min(980px, calc(100vw - 32px)); }
 .modal.term { width: min(1100px, calc(100vw - 32px)); height: min(760px, calc(100vh - 48px)); display: flex; flex-direction: column; }
 .sidebar-note { padding: 8px; font-size: 12px; }
+
+/* W2: the direction modal (brief 4c). A direction reads in its own order: name and source,
+   summary, words, stages, then each standard with its scope and each rule's check, input and
+   two outputs. A holding sample keeps the green edge; a failing sample and a known break take
+   the red edge, so a break reads at once. The direction takes the full width of the window. */
+.modal.wide:has(.direction-page) { width: calc(100vw - 32px); max-width: 1600px; }
+.direction-page { display: flex; flex-direction: column; gap: 16px; max-width: 100%; }
+.direction-page .direction-head {
+  align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px;
+}
+.direction-page .direction-head h2 { font-size: 20px; overflow-wrap: anywhere; }
+.direction-source {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px;
+  max-width: 100%; font-size: 12px; color: var(--muted);
+}
+.direction-source code { font: 12px var(--mono); overflow-wrap: anywhere; }
+.source-tag {
+  font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  padding: 1px 8px; border-radius: 6px;
+  background: var(--amber-tint); color: var(--amber); border: 1px solid var(--amber-line);
+}
+.direction-page .direction-summary { max-width: none; }
+.direction-page .md { max-width: 88ch; }
+.stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.stage {
+  border: 1px solid var(--line); border-left: 4px solid var(--amber); border-radius: 8px;
+  padding: 8px 12px; background: var(--surface);
+}
+.stage-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.stage-head strong { overflow-wrap: anywhere; }
+.stage-role { font-size: 12px; font-weight: 600; color: var(--violet); }
+.stage p { margin: 4px 0; font-size: 13px; overflow-wrap: anywhere; }
+.stage-where { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.stage-where code { font: 12px var(--mono); }
+.direction-page .standard + .standard { margin-top: 12px; }
+.direction-page .standard h4 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.direction-page .standard > p { margin: 0 0 6px; font-size: 13px; }
+.standard-scope {
+  display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px;
+  font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere;
+}
+.standard-scope .k {
+  flex: none; font-size: 11px; font-weight: 700; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--faint);
+}
+.direction-page .rule + .rule { margin-top: 8px; }
+.direction-page .level-head { margin-bottom: 4px; }
+.direction-page .rule h5 { margin: 0; font-size: 13.5px; overflow-wrap: anywhere; }
+.direction-page .rule > p { margin: 0 0 6px; font-size: 13px; }
+.rule-facts {
+  display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 6px 10px;
+  align-items: start; margin: 0; font-size: 13px;
+}
+.rule-facts dt {
+  padding-top: 2px; font-size: 11px; font-weight: 700; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--faint);
+}
+.rule-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.rule-facts .check {
+  font: 12.5px var(--mono); padding: 0 4px; overflow-wrap: anywhere;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 4px;
+}
+.input-quote { display: flex; flex-direction: column; gap: 3px; }
+.input-quote .where, .rule-facts blockquote .where {
+  font: 11.5px var(--mono); color: var(--faint); overflow-wrap: anywhere;
+}
+.rule-facts blockquote {
+  display: flex; flex-direction: column; gap: 2px; margin: 3px 0 0; padding: 5px 9px;
+  border-left: 3px solid var(--line-strong); border-radius: 0 6px 6px 0; background: var(--surface);
+}
+.rule-facts blockquote.holds { border-left-color: var(--accept); background: var(--accept-tint); }
+.rule-facts blockquote.breaking { border-left-color: var(--reject); background: var(--reject-tint); }
+.rule-output { display: flex; flex-direction: column; gap: 2px; }
+.known-breaks {
+  display: flex; flex-direction: column; gap: 4px; padding: 6px 8px;
+  border: 1px dashed var(--reject); border-radius: 6px; background: var(--surface);
+}
+.known-breaks .fit-tag { align-self: flex-start; }
+.direction-actions {
+  display: flex; align-items: flex-start; flex-wrap: wrap; gap: 10px 14px;
+  margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line);
+}
+.direction-actions .review-input { flex: 1 1 320px; }
+.direction-actions .btn { align-self: flex-start; }
+.direction-review-note { flex-basis: 100%; margin: 0; }
+.direction-accepted, .direction-edit-note { margin: 16px 0 0; }
+.direction-card-meta { margin-top: auto; font-size: 12px; color: var(--faint); }
+@media (max-width: 720px) {
+  .modal.wide:has(.direction-page) { width: calc(100vw - 16px); }
+  .rule-facts { grid-template-columns: 1fr; gap: 2px; }
+  .rule-facts dt { padding-top: 8px; }
+  .direction-actions .btn, .direction-actions .review-input { flex-basis: 100%; }
+}
