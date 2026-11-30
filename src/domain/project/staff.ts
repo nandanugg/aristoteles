@@ -101,11 +101,13 @@ const occupiedProviderSlots = (project: Project, subscription: Subscription) => 
 
 export const subagentCapacity = (project: Project, staff: Staff) => {
   const used = new Set<string>()
-  for (const { phase } of project.tasks.values()) {
+  for (const [task, { phase }] of project.tasks) {
     if (phase._tag === 'Working') {
+      // Attempt numbers are per task, so the task is part of the work identity: two first
+      // attempts are two children. Only a grouped review shares one child across members.
       const { attempt } = phase
       if (attempt.where === 'Subagent' && project.sessions.get(attempt.actor.key)?.staff.key === staff.key)
-        used.add('attempt:' + attempt.actor.key + '@' + attempt.number)
+        used.add('attempt:' + task + '@' + attempt.number)
       continue
     }
     if (phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
