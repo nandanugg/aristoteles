@@ -9,6 +9,30 @@ const Snapshot = Schema.Struct({ project: Projection, events: StoredEvents })
 const snapshotOf = Schema.decodeUnknownResult(Snapshot, { onExcessProperty: 'error' })
 const decodeEvents = Schema.decodeUnknownResult(StoredEvents, { onExcessProperty: 'error' })
 const invalidPayload = () => refuse('InvalidInput', Rationale.make('The page received an invalid project payload.'))
+// The page folds its own private continuation state. Every projection it hands out is a
+// detached copy, so a consumer that changes what it was shown cannot change the state the
+// next fold continues from.
+const detached = <T>(value: T, seen: Map<object, unknown> = new Map()): T => {
+  if (value === null || typeof value !== 'object') return value
+  if (seen.has(value)) return seen.get(value) as T
+  if (value instanceof Map) {
+    const copy = new Map<unknown, unknown>()
+    seen.set(value, copy)
+    for (const [key, item] of value) copy.set(key, detached(item, seen))
+    return copy as T
+  }
+  if (Array.isArray(value)) {
+    const copy: unknown[] = []
+    seen.set(value, copy)
+    for (const item of value) copy.push(detached(item, seen))
+    return copy as T
+  }
+  const copy: Record<string, unknown> = {}
+  seen.set(value, copy)
+  for (const [key, item] of Object.entries(value)) copy[key] = detached(item, seen)
+  return copy as T
+}
+const view = <T>(value: T): T => detached(value)
 // Only a fold built by decodedBase is a continuation origin. A Folded a caller assembles
 // from a bare projection is not admitted, even if its shape is valid.
 const snapshotBases = new WeakSet<Folded>()
@@ -43,23 +67,23 @@ export const openPageProject = (
     if (state && fresh.state.read < state.read) return Result.fail(invalidPayload())
     if (!state || fresh.state.read > state.read) {
       folded = fresh
-      changed(folded.state)
+      changed(view(folded.state))
     }
-    return Result.succeed(folded.state!)
+    return Result.succeed(view(folded.state!))
   }
   const receive = (events: readonly StoredEvent[]): Result.Result<Projection, Refusal> => {
     const after = readPosition(folded.state)
     const fresh = events.filter((event) => event.number > after)
-    if (fresh.length === 0) return Result.succeed(folded.state)
+    if (fresh.length === 0) return Result.succeed(view(folded.state))
     const next = continueFolded(fresh, folded)
     if (Result.isSuccess(next)) {
       folded = next.success
-      changed(folded.state)
+      changed(view(folded.state))
     }
-    return Result.map(next, ({ state }) => state)
+    return Result.map(next, ({ state }) => view(state))
   }
   return Result.succeed({
-    current: () => folded.state, history: () => new Map(folded.history), receive, replace,
+    current: () => view(folded.state), history: () => new Map(folded.history), receive, replace,
   })
 }
 
