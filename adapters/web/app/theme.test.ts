@@ -1,0 +1,36 @@
+/// <reference types="bun-types" />
+import { describe, expect, test } from 'bun:test'
+import { chimeFor, soundOf, themeOf } from './theme.ts'
+
+describe('themeOf', () => {
+  test('a saved choice wins over the browser preference', () => {
+    expect(themeOf('light', true)).toBe('light')
+    expect(themeOf('dark', false)).toBe('dark')
+  })
+  test('without a saved choice the browser preference decides', () => {
+    expect(themeOf(null, true)).toBe('dark')
+    expect(themeOf(null, false)).toBe('light')
+    expect(themeOf('sepia', true)).toBe('dark')
+  })
+})
+
+describe('soundOf', () => {
+  test('the sound is on unless this browser saved it off', () => {
+    expect(soundOf(null)).toBe(true)
+    expect(soundOf('on')).toBe(true)
+    expect(soundOf('off')).toBe(false)
+  })
+})
+
+describe('chimeFor', () => {
+  test('never rings on the first reading', () => {
+    expect(chimeFor(null, 0, true)).toBe(false)
+    expect(chimeFor(null, 3, true)).toBe(false)
+  })
+  test('rings only when the list grows while the sound is on', () => {
+    expect(chimeFor(2, 3, true)).toBe(true)
+    expect(chimeFor(3, 3, true)).toBe(false)
+    expect(chimeFor(4, 3, true)).toBe(false)
+    expect(chimeFor(2, 3, false)).toBe(false)
+  })
+})

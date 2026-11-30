@@ -11,7 +11,7 @@ import { DirectionsView, DirectionModal } from './project-directions.ts'
 import { TerminalView, TerminalDialog } from './project-terminal.ts'
 import { Gear } from './project-gear.ts'
 import { WaitsView } from './project-waits.ts'
-import { useTheme, useSound, useChime } from './theme.ts'
+import { useTheme, useSound, useChime, themeMark, soundMark } from './theme.ts'
 import { ICONS, icon } from './icons.ts'
 
 export type Screen = 'onboarding' | 'board' | 'staff' | 'directions' | 'waits' | 'terminal'
@@ -105,10 +105,14 @@ export const AppShell = ({ project, history, submit, markerFiles }: {
       </div>
       <div class="sidebar-foot">
         <button class="icon-button" aria-label="Settings" onClick=${() => setGear(true)}>${icon(ICONS.gear, 18)}</button>
-        <button class="icon-button" aria-label=${theme === 'dark' ? 'Use the light theme' : 'Use the dark theme'}
-          onClick=${flipTheme}>${icon(theme === 'dark' ? ICONS.play : ICONS.check, 18)}</button>
-        <button class="icon-button" aria-label=${sound ? 'Turn the sound off' : 'Turn the sound on'}
-          onClick=${flipSound}>${icon(ICONS.decide, 18)}</button>
+        <button class="icon-button preference theme" type="button"
+          aria-label="Dark theme" aria-pressed=${theme === 'dark'}
+          title=${theme === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'}
+          onClick=${flipTheme}>${themeMark(theme)}</button>
+        <button class="icon-button preference sound" type="button"
+          aria-label="Sound when something new waits" aria-pressed=${sound}
+          title=${sound ? 'Turn the sound off' : 'Turn the sound on'}
+          onClick=${flipSound}>${soundMark(sound)}</button>
       </div>
     </nav>
     <main class="canvas">
