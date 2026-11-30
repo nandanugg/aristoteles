@@ -40,3 +40,6 @@ guidanceOutcomes	config changes,out of order	120	600
 unsettledAttempt	crash,partial execution	120	600
 commandRecovery	concurrency,crash,partial execution	120	600
 relayedAct	human intervention,duplicate,out of order	120	600
+acceptanceRestart	crash,partial execution	120	600
+stopIntentProposal	crash,partial execution	120	600
+durableLaunch	crash,duplicate	120	600
