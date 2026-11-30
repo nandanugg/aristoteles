@@ -1,16 +1,19 @@
 import { Database } from 'bun:sqlite'
-import { expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
-import { hostname, tmpdir } from 'node:os'
+import { expect, spyOn, test } from 'bun:test'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Effect, Option } from 'effect'
 import { activationLock } from '../src/files/activation.ts'
 import { reserveCommandCapture } from '../src/files/project-commands.ts'
+import { acquireLock, lockOwner, releaseLock } from '../src/store/locks.ts'
 import { lockPath } from '../src/store/path.ts'
 
 const root = resolve(import.meta.dir, '..')
 const folder = () => mkdtempSync(join(tmpdir(), 'locks-'))
+const rootUser = typeof process.getuid === 'function' && process.getuid() === 0
+const owner = lockOwner()
 const rows = (dir) => {
   const path = lockPath(dir)
   if (!existsSync(path)) return []
@@ -20,6 +23,21 @@ const rows = (dir) => {
   } catch {
     return []
   } finally { db.close() }
+}
+const seed = async (dir, name, pid, started = 0, host = owner.host, boot = owner.boot) => {
+  await Effect.runPromise(acquireLock(dir, 'seed'))
+  await Effect.runPromise(releaseLock(dir, 'seed'))
+  const db = new Database(lockPath(dir))
+  try {
+    db.query(`INSERT OR REPLACE INTO project_lock (name, pid, host, boot, started, acquired) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(name, pid, host, boot, started, Date.now())
+  } finally { db.close() }
+}
+const procState = (pid) => {
+  try {
+    const text = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    return text.slice(text.lastIndexOf(')') + 2).trim().split(/\s+/u)[0]
+  } catch { return null }
 }
 const until = async (stream, needle) => {
   const reader = stream.getReader()
@@ -55,7 +73,7 @@ test('the activation lock blocks a live owner and releases a dead one', async ()
   const child = holdActivation(dir)
   try {
     expect(await until(child.stdout, 'HELD')).toContain('HELD')
-    expect(rows(dir)).toEqual([{ name: 'activation', pid: child.pid, host: hostname() }])
+    expect(rows(dir)).toEqual([{ name: 'activation', pid: child.pid, host: owner.host }])
     expect(statSync(lockPath(dir)).mode & 0o777).toBe(0o600)
     const blocked = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       const waited = yield* activationLock(dir).pipe(Effect.timeoutOption('300 millis'))
@@ -63,14 +81,14 @@ test('the activation lock blocks a live owner and releases a dead one', async ()
     })))
     expect(blocked).toBe(true)
     // A live owner keeps its row; the waiter does not take it over.
-    expect(rows(dir)).toEqual([{ name: 'activation', pid: child.pid, host: hostname() }])
+    expect(rows(dir)).toEqual([{ name: 'activation', pid: child.pid, host: owner.host }])
     await kill(child)
     const acquired = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       const waited = yield* activationLock(dir).pipe(Effect.timeoutOption('5 seconds'))
       return { taken: Option.isSome(waited), rows: rows(dir) }
     })))
     expect(acquired.taken).toBe(true)
-    expect(acquired.rows).toEqual([{ name: 'activation', pid: process.pid, host: hostname() }])
+    expect(acquired.rows).toEqual([{ name: 'activation', pid: process.pid, host: owner.host }])
     // The effect's finalizer drops the row when its scope ends.
     expect(rows(dir)).toEqual([])
   } finally {
@@ -122,4 +140,128 @@ test('the command guard blocks a live runner and releases a dead one', async () 
     await kill(child)
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+const procStarted = (pid) => {
+  try {
+    const text = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    return Number(text.slice(text.lastIndexOf(')') + 2).trim().split(/\s+/u)[19])
+  } catch { return 0 }
+}
+
+const python = Bun.which('python3')
+const procfs = existsSync('/proc/self/stat')
+
+test.skipIf(python === null || !procfs)('a zombie owner is dead and does not keep the activation lock', async () => {
+  const dir = folder()
+  // Python forks without wait(): the exited child stays a zombie while its parent lives.
+  const parent = Bun.spawn(['python3', '-c', `
+import os, time
+pid = os.fork()
+if pid == 0:
+    os._exit(0)
+print(pid, flush=True)
+time.sleep(60)
+`], { cwd: root, stdout: 'pipe', stderr: 'pipe' })
+  try {
+    const zombie = Number((await until(parent.stdout, '\n')).trim())
+    for (let tryCount = 0; tryCount < 200 && procState(zombie) !== 'Z'; tryCount++) await Bun.sleep(10)
+    expect(procState(zombie)).toBe('Z')
+    await seed(dir, 'activation', zombie)
+    const acquired = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const waited = yield* activationLock(dir).pipe(Effect.timeoutOption('2 seconds'))
+      return { taken: Option.isSome(waited), rows: rows(dir) }
+    })))
+    expect(acquired.taken).toBe(true)
+    expect(acquired.rows).toEqual([{ name: 'activation', pid: process.pid, host: owner.host }])
+  } finally {
+    await kill(parent)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test.skipIf(!procfs)('a live pid with a stale start time is not the lock owner', async () => {
+  const dir = folder()
+  const child = Bun.spawn(['sleep', '60'], { cwd: root, stdout: 'ignore', stderr: 'ignore' })
+  try {
+    const started = procStarted(child.pid)
+    expect(started).toBeGreaterThan(0)
+    await seed(dir, 'activation', child.pid, started + 1)
+    const acquired = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const waited = yield* activationLock(dir).pipe(Effect.timeoutOption('2 seconds'))
+      return { taken: Option.isSome(waited), rows: rows(dir) }
+    })))
+    expect(acquired.taken).toBe(true)
+    expect(acquired.rows).toEqual([{ name: 'activation', pid: process.pid, host: owner.host }])
+  } finally {
+    await kill(child)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test.skipIf(rootUser)('a failed release is reported and the leaked own row is reclaimed', async () => {
+  const dir = folder()
+  try {
+    expect(await Effect.runPromise(acquireLock(dir, 'activation'))).toBe(true)
+    chmodSync(lockPath(dir), 0o400)
+    const warnings = []
+    const spy = spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      warnings.push(String(chunk))
+      return true
+    })
+    try {
+      await Effect.runPromise(releaseLock(dir, 'activation'))
+    } finally { spy.mockRestore() }
+    expect(warnings.join('')).toContain('could not be released')
+    expect(rows(dir)).toEqual([{ name: 'activation', pid: process.pid, host: owner.host }])
+    chmodSync(lockPath(dir), 0o600)
+    // The leaked row belongs to this process but to no live effect: the next acquire reclaims it.
+    expect(await Effect.runPromise(acquireLock(dir, 'activation'))).toBe(true)
+    await Effect.runPromise(releaseLock(dir, 'activation'))
+    expect(rows(dir)).toEqual([])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a symlinked .work area or lock store is refused before anything is written', async () => {
+  const dir = folder()
+  const outside = folder()
+  try {
+    symlinkSync(outside, join(dir, '.work'))
+    expect(await Effect.runPromise(Effect.result(acquireLock(dir, 'activation'))))
+      .toMatchObject({ _tag: 'Failure' })
+    expect(existsSync(join(outside, 'locks.db'))).toBe(false)
+    rmSync(join(dir, '.work'))
+    mkdirSync(join(dir, '.work'), { mode: 0o700 })
+    const target = join(outside, 'locks.db')
+    symlinkSync(target, lockPath(dir))
+    expect(await Effect.runPromise(Effect.result(acquireLock(dir, 'activation'))))
+      .toMatchObject({ _tag: 'Failure' })
+    expect(existsSync(target)).toBe(false)
+    rmSync(lockPath(dir))
+    symlinkSync(join(outside, 'missing.db'), lockPath(dir))
+    expect(await Effect.runPromise(Effect.result(acquireLock(dir, 'activation'))))
+      .toMatchObject({ _tag: 'Failure' })
+    expect(existsSync(join(outside, 'missing.db'))).toBe(false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
+  }
+})
+
+const waitActivation = async (dir, duration) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+  const waited = yield* activationLock(dir).pipe(Effect.timeoutOption(duration))
+  return { taken: Option.isSome(waited), rows: rows(dir) }
+})))
+
+test('a foreign machine row stays held and a row from another boot is stale', async () => {
+  const dir = folder()
+  try {
+    await seed(dir, 'activation', 424242, 0, 'another-machine')
+    const foreign = await waitActivation(dir, '300 millis')
+    expect(foreign).toEqual({ taken: false, rows: [{ name: 'activation', pid: 424242, host: 'another-machine' }] })
+    await seed(dir, 'activation', 424242, 0, owner.host, 'older-boot')
+    const rebooted = await waitActivation(dir, '2 seconds')
+    expect(rebooted.taken).toBe(true)
+    expect(rebooted.rows).toEqual([{ name: 'activation', pid: process.pid, host: owner.host }])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
