@@ -7,7 +7,7 @@ import type { History } from '../../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection, type CurrentFile } from '../../../core/state/parent-review.ts'
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { ReviewEvidence } from './project-evidence.ts'
-import { Rationale, LineNumber, acceptedContract, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, type ContractText, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, acceptedContract, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type ContractText, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 
 function FileResult({ file }: { readonly file: WholeFile }) {
   const { image } = file
@@ -136,7 +136,17 @@ export function TaskPanel({ task, project, history, commandBlock, submit }: Task
   const outcomes = phase._tag === 'Reviewing' || phase._tag === 'Done' ? phase.outcomes : retained?.outcomes
   const recheck = (phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing') && phase.basis._tag === 'Recheck'
     ? phase.basis : null
+  const unsettled = unsettledAttempt(task)
+  const waits = observationWaits(project, task)
   return html`<article aria-label=${task.name} id=${task.key}>
+    ${unsettled === undefined ? null : html`<section aria-label="Unsettled attempt">
+      <p>Observe what attempt ${unsettled} left and report it.</p>
+      <p>Already done: that is the result; do not redo it. Not done: do it. Partly done: report what stands first, then finish it.</p>
+    </section>`}
+    ${waits.map(({ task: prior, attempt }) => html`<section key=${prior.key} aria-label="Unsettled predecessor">
+      <p>Observe what attempt ${attempt} of ${prior.key} left and report it.</p>
+      <p>This part waits until ${prior.key} attempt ${attempt} is observed and reported.</p>
+    </section>`)}
     <h3>${task.name}</h3><p>${task.goal}</p>
     <p>${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · ${phase._tag === 'ReadyToReview' ? 'Ready to review' : phase._tag}</p>
     <details>

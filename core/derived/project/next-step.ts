@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  actorFor, type ReadPosition, currentQuestion, parentOf, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork,
+  actorFor, type ReadPosition, currentQuestion, observationWaits, parentOf, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork,
   fixDuty, pendingFix, pipelineStaff, senderOf, takeAsIsEligibility, taskAdmission, taskDropRequest, taskMembership, taskRole, type Human, type LiveSession, type Project, type Proposal, type Question, type QuestionEvent, type Of, type Task, type StoredEvent,
 } from '../../schema/project.ts'
 import { lastSessionAct } from './session-read.ts'
@@ -71,7 +71,8 @@ export const nextStep = (
     switch (taskLine[phase._tag].owes) {
       case 'Assignee':
         if (phase._tag === 'Working') return phase.attempt.actor.key === current.key
-        return taskAdmission(project, task) === 'Allowed' && staffOf(project, taskRole(task))?.key === current.staff.key
+        return taskAdmission(project, task) === 'Allowed' && observationWaits(project, task).length === 0 &&
+          staffOf(project, taskRole(task))?.key === current.staff.key
       default:
         return false
     }
