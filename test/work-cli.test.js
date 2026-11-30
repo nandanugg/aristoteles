@@ -144,33 +144,30 @@ test('onboard check refuses unfilled REPLACE values and names them', () => {
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('the owner gate names no TTY, a staff token, and an owner-name mismatch', () => {
+test('the owner gate names a staff token and an owner-name mismatch, and the host opens without a TTY', () => {
   const dir = project()
   const db = join(dir, 'journal.db')
   try {
     put(dir, 'project.yaml', opening('sleep 1'))
-    expect(Bun.spawnSync(['git', '-C', dir, 'config', '--unset', 'user.name']).exitCode).toBe(0)
-    const noTty = run(['onboard', 'open', '--file=project.yaml'], { dir, env: { ARISTOTELES_DB: db } })
-    expect(noTty.code).toBe(1)
-    expect(noTty.err).toContain('not a TTY')
-    const token = run(['onboard', 'open', '--file=project.yaml'], { dir,
-      env: { ARISTOTELES_DB: db, ARISTOTELES_TOKEN: 'run.' + 'a'.repeat(32) + '.' + 'b'.repeat(64) } })
-    expect(token.code).toBe(1)
-    expect(token.err).toContain('without a staff session or token')
+    Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Other'])
 
-    const global = join(dir, 'gitconfig')
-    writeFileSync(global, '[user]\n\tname = Other\n')
-    const mismatch = run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true,
-      env: { ARISTOTELES_DB: db, GIT_CONFIG_GLOBAL: global } })
+    const mismatch = run(['onboard', 'open', '--file=project.yaml'], { dir,
+      env: { ARISTOTELES_DB: db } })
     expect(mismatch.code).toBe(1)
     expect(mismatch.out + mismatch.err).toContain('owner.name is Owner')
     expect(mismatch.out + mismatch.err).toContain('Git user is Other')
 
-    writeFileSync(global, '[user]\n\tname = Owner\n')
-    const allowed = run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true,
-      env: { ARISTOTELES_DB: db, GIT_CONFIG_GLOBAL: global } })
-    expect(allowed.code).toBe(0)
-    expect(allowed.out).toContain('Committed event 1.')
+    Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner'])
+    const token = run(['onboard', 'open', '--file=project.yaml'], { dir,
+      env: { ARISTOTELES_DB: db,
+        ARISTOTELES_TOKEN: 'run.' + 'a'.repeat(32) + '.' + 'b'.repeat(64) } })
+    expect(token.code).toBe(1)
+    expect(token.err).toContain('without a staff session or token')
+
+    const noTty = run(['onboard', 'open', '--file=project.yaml'], { dir,
+      env: { ARISTOTELES_DB: db } })
+    expect(noTty.code).toBe(0)
+    expect(noTty.out).toContain('Committed event 1.')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -189,7 +186,7 @@ test('start says how to open a missing journal and doctor reports the host tools
     expect(doctor.out).toContain('ok   bun')
     expect(doctor.out).toContain('ok   git')
     expect(doctor.out).toContain('ok   tmux')
-    expect(doctor.out).toContain('ok   flock')
+    expect(doctor.out).not.toContain('flock')
     expect(doctor.out).toContain('format ' + PROJECT_FORMAT)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
@@ -313,6 +310,33 @@ test('page startup removes retired skill links in a configured model folder', ()
     rmSync(dir, { recursive: true, force: true })
   }
 }, 20_000)
+
+test('plain work prints the onboarding step and hook stopped writes an idempotent marker', () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  try {
+    put(dir, 'project.yaml', opening('sleep 1'))
+    const env = { ARISTOTELES_DB: db }
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+    const plain = run([], { dir, env })
+    expect(plain.code).toBe(0)
+    expect(plain.out).toContain('Onboarding:')
+    const silent = run(['--noguide'], { dir, env })
+    expect(silent.out).toContain('Onboarding:')
+    expect(silent.out).not.toContain('[guide')
+
+    const runKey = 'a'.repeat(32)
+    const marker = join(dir, '.work', 'hooks', 'stopped', runKey)
+    const first = run(['hook', 'stopped', runKey], { dir, env })
+    expect(first.code).toBe(0)
+    expect(existsSync(marker)).toBe(true)
+    expect(readFileSync(marker, 'utf8')).toBe('')
+    const again = run(['hook', 'stopped', runKey], { dir, env })
+    expect(again.code).toBe(0)
+    expect(again.out).toContain('already marked')
+    expect(run(['hook', 'stopped', 'not-a-run'], { dir, env }).code).toBe(1)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
 
 test('stop ends this project page and a second stop reports no page', async () => {
   const dir = project()

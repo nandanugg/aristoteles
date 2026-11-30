@@ -3,9 +3,10 @@ import { resolve } from 'node:path'
 import { Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
+import { nextStep, type Selection } from '../../core/derived/project/next-step.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, EventNumber, Found, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskBriefText, TaskKey, TaskReviewFacts, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
+  Assessment, EventNumber, Found, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskBriefText, TaskKey, TaskReviewFacts, approvedProposals, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { dbPath, openProjectJournal, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -48,6 +49,7 @@ const parseArgs = (argv: readonly string[]) => {
 }
 
 const help = [
+  'work  print the next step for this folder',
   'work onboard open --file=project.yaml',
   'work onboard check --file=project.yaml',
   'work onboard status | show <proposal> | rules',
@@ -56,6 +58,7 @@ const help = [
   'work onboard send-back <proposal> --on=<read> --why=<reason>',
   'work start [--detach]',
   'work stop',
+  'work hook stopped <run>',
   'work doctor',
   'work activation resume|relaunch|rollback',
   'work project start|end --on=<read>',
@@ -82,7 +85,7 @@ const help = [
 ]
 
 const invalid = () => refuse('InvalidInput', Rationale.make('Use the arguments and flags shown by work help.'))
-const denied = () => refuse('WrongActor', Rationale.make('Use the project owner’s terminal or a current project credential.'))
+const denied = () => refuse('WrongActor', Rationale.make('Use the project owner’s shell or a current project credential.'))
 const decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, value: unknown) =>
   Effect.mapError(Schema.decodeUnknownEffect(schema, { onExcessProperty: 'error' })(value), invalid)
 const load = (file: string) => Effect.try({
@@ -236,7 +239,7 @@ const commandWords = (parsed: ReturnType<typeof parseArgs>): readonly string[] =
   return act === undefined ? [command] : [command, act]
 }
 
-const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typeof runProjectCli>[1]) => Effect.gen(function* () {
+const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: CliIo) => Effect.gen(function* () {
   const env = io.env
   const explicit = parsed.positional.filter((word) => word.startsWith('run.') || word.startsWith('host.'))
   const token = explicit[0] ?? env.ARISTOTELES_TOKEN
@@ -247,12 +250,12 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     return yield* Effect.sync(() => [installSkill(io.cwd)])
 
   const ownerName = () => Effect.sync(() => io.gitUser())
-  const ownerTerminal = () => !token && !env.ARISTOTELES_SESSION && io.isTTY
+  // The host may run the owner's setup commands from any shell. A staff session or token
+  // still names its own actor and never becomes the human owner.
+  const ownerShell = () => !token && !env.ARISTOTELES_SESSION
   const ownerProblem = () => token || env.ARISTOTELES_SESSION
-    ? refuse('WrongActor', Rationale.make('Use the owner’s terminal without a staff session or token.'))
-    : !io.isTTY
-      ? refuse('WrongActor', Rationale.make('The owner’s interactive terminal is required; this shell is not a TTY.'))
-      : denied()
+    ? refuse('WrongActor', Rationale.make('Use the owner’s shell without a staff session or token.'))
+    : denied()
   const open = command === 'onboard' && act === 'open'
   const file = () => {
     const name = parsed.one('file')
@@ -290,7 +293,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
 
   if (open) {
     if (subject || !known(['file'])) return yield* Effect.fail(invalid())
-    if (!ownerTerminal()) return yield* Effect.fail(ownerProblem())
+    if (!ownerShell()) return yield* Effect.fail(ownerProblem())
     // An existing store must already be this format before any opening file is decoded or written.
     if (existsSync(resolve(io.cwd, dbPath(env)))) yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Read')
     const { input, configuration } = yield* openingFile()
@@ -336,7 +339,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   const journal = yield* openProjectJournal(directory, 'Write')
   const runs = projectRuns(io.cwd, env.ARISTOTELES_DB, journal)
   const actor: Effect.Effect<AuthenticatedActor, Refusal> = token ? Effect.flatMap(decode(ProjectCredential, token), runs.authenticate)
-    : ownerTerminal() ? Effect.flatMap(ownerName(), (name) => activationOwner(journal, name)) : Effect.fail(ownerProblem())
+    : ownerShell() ? Effect.flatMap(ownerName(), (name) => activationOwner(journal, name)) : Effect.fail(ownerProblem())
   const asActor = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
     Effect.provideService(Authority, { actor }), Effect.provideService(CommitSubmission, runs.commitSubmission),
   )
@@ -358,7 +361,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   if (command === 'session' && known([])) {
     yield* requireOwner
     if (act === 'launch') {
-      yield* requireTools(['tmux', 'flock'])
+      yield* requireTools(['tmux'])
       const staff = yield* decode(StaffKey, subject)
       const key = newStaffSession()
       const result = yield* runs.sessions.launch(staff, key, staffedIn(project))
@@ -392,7 +395,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   }
   if (command === 'activation' && known([]) && !subject && (act === 'resume' || act === 'relaunch' || act === 'rollback')) {
     yield* requireOwner
-    yield* requireTools(['tmux', 'flock'])
+    yield* requireTools(['tmux'])
     yield* resumeProjectActivation(journal,
       projectActivationOperations(io.cwd, journal, liveProjectBootstrap(io.cwd, env.ARISTOTELES_DB, journal.directory)), act)
     return ['Activation updated.']
@@ -587,14 +590,17 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   return yield* Effect.fail(invalid())
 })
 
-export const runProjectCli = async (argv: readonly string[], io: {
+export type CliIo = {
   readonly cwd: string
   readonly env: Readonly<Record<string, string | undefined>>
   readonly out: (line: string) => void
   readonly err: (line: string) => void
+  // Kept for callers that still pass it; no command gates on a TTY.
   readonly isTTY: boolean
   readonly gitUser: () => string
-}): Promise<0 | 1 | 3> => {
+}
+
+export const runProjectCli = async (argv: readonly string[], io: CliIo): Promise<0 | 1 | 3> => {
   const args = argv.filter((word) => word !== '--noguide')
   const parsed = parseArgs(args)
   const result = await Effect.runPromiseExit(Effect.scoped(projectCommand(parsed, io)).pipe(
@@ -605,5 +611,65 @@ export const runProjectCli = async (argv: readonly string[], io: {
   if (result.value === null) return 1
   // Every command prints its guide with its output; --noguide keeps the output alone.
   io.out((argv.includes('--noguide') ? result.value : [...result.value, ...guideLines(args, commandWords(parsed))]).join('\n'))
+  return 0
+}
+
+// The one onboarding step the owner sees, derived from the owner's next step and the
+// project's phase. The page is where the owner accepts, sends back, and activates.
+const onboardingStep = (project: Project, step: Selection): string => {
+  if (step._tag === 'Available') {
+    const { subject } = step
+    if (subject._tag === 'Proposal') return `proposal ${subject.proposal.key} is ready for the owner on the page`
+    if (subject._tag === 'Act') return `act ${subject.act.key} is asked; the owner decides it on the page`
+    if (subject._tag === 'Question') return 'a question is waiting for the owner on the page'
+    return `task ${subject.task.key} needs the owner’s choice on the page`
+  }
+  if (project.phase._tag === 'Activating') return 'waiting for the host to acknowledge activation'
+  if (project.phase._tag === 'RollingBack') return 'restoring the approved files'
+  return approvedProposals(project)
+    ? 'review the activation files and approve activation on the page'
+    : 'the host drafts the opening and its proposals; the owner accepts them on the page'
+}
+
+// Plain `work`: link the skill, then print the next step for this folder's state with the
+// guide of the command that state needs. The page is started only before a project exists;
+// onboarding and active projects already have their own state on the page and in the journal.
+export const plainWorkCommand = async (io: CliIo, noguide: boolean): Promise<0 | 1 | 3> => {
+  try {
+    io.out(installSkill(io.cwd))
+  } catch {
+    io.err('Unavailable · The /aristoteles skill could not be linked; run `work skill install`.')
+  }
+  const guide = (command: readonly string[]) => {
+    if (!noguide) io.out(guideLines([], command).join('\n'))
+  }
+  const loaded = await Effect.runPromise(Effect.scoped(Effect.result(Effect.gen(function* () {
+    const journal = yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Read')
+    const project = yield* readProject(journal)
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    return { project, events }
+  }).pipe(withProjectEnv(io.env)))))
+  if (loaded._tag === 'Failure') {
+    io.out('This folder has no project yet. The page opens on onboarding.')
+    const { startProjectCommand } = await import('../web/project-start.ts')
+    const code = await startProjectCommand(io.cwd, ['start', '--detach'], io.env)
+    io.out('Onboard on the page: the owner from `git config user.name`, Host and Pipeline, the initial staff, and the subscription.')
+    guide(['onboard', 'open'])
+    return code
+  }
+  const { project, events } = loaded.success
+  if (project.phase._tag === 'Ended') {
+    io.out('This project has ended.')
+    guide(['status'])
+    return 0
+  }
+  if (project.phase._tag === 'Active') {
+    io.out('The project is active. Run `work wait` (with `$ARISTOTELES_TOKEN` in a staff or host pane) for the next step.')
+    guide(['wait'])
+    return 0
+  }
+  io.out(`Onboarding: ${onboardingStep(project, nextStep(project, project.owner, events))}.`)
+  io.out('The owner accepts, sends back, and activates on the page; the host runs the setup commands.')
+  guide(['onboard', 'status'])
   return 0
 }
