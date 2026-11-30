@@ -1,13 +1,18 @@
 import {
   DirectionVersion, Name, acceptedContract, criterionMultiset, criterionOfOutcome, directionInLineage, guidanceDiff,
   latestDirection, outcomesFor, ProposalKey, parentOf, taskDepth, taskMembership, taskReviewCriteria,
-  type CompletedResult, type Of, type Project, type RecheckBasis, type Task,
+  type CompletedResult, type Of, type Project, type RecheckBasis, type Task, type TaskOutcome,
 } from '../schema/project.ts'
 
 type DirectionValue = Of<typeof DirectionVersion>
 type Proposal = Of<typeof ProposalKey>
 
 export type RecheckPlan = Readonly<{ direction: DirectionValue; basis: RecheckBasis }>
+
+// A command observation is a receipt of its moment, so a recheck re-observes it instead of
+// carrying it as an unaffected outcome. A file quote keeps the image its result pinned.
+const reusedOutcomes = (outcomes: readonly TaskOutcome[]): readonly TaskOutcome[] =>
+  outcomes.filter(({ evidence }) => evidence._tag !== 'CommandOutput')
 
 export const artifactOf = (task: Task): CompletedResult | undefined =>
   task.phase._tag === 'Done'
@@ -42,7 +47,7 @@ export const recheckPlan = (project: Project, task: Task, artifact: CompletedRes
     basis: {
       _tag: 'Recheck', result: artifact, direction: latest,
       changed: [...diff.changed], removed: [...diff.removed],
-      unaffected: [...outcomesFor(artifact.outcomes, current)],
+      unaffected: [...reusedOutcomes(outcomesFor(artifact.outcomes, current))],
     },
   }
 }
@@ -60,7 +65,7 @@ export const supersedePlan = (project: Project, task: Task, old: RecheckBasis): 
     basis: {
       ...old, direction: latest,
       changed: [...diff.changed], removed: [...diff.removed],
-      unaffected: [...outcomesFor(old.result.outcomes, current)],
+      unaffected: [...reusedOutcomes(outcomesFor(old.result.outcomes, current))],
     },
   }
 }
