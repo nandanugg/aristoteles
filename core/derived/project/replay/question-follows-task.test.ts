@@ -27,7 +27,7 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
 
 const part = (key: string) => ({
   task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.',
-  role: host.key, dependency: { _tag: 'Serial' as const, dependsOn: [] },
+  role: host.key, order: { _tag: 'Independent' } as const,
   why: 'This work fits the assigned staff model.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({

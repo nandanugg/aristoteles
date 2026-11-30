@@ -100,6 +100,15 @@ const openPair = (
   return root.state
 })
 
+// Two unordered parts keep separate images, so combining them must place every changed line.
+const openFreePair = (journal: Journal, project: Project, second: typeof TaskKey.Type) => Effect.gen(function* () {
+  const { key, ...draft } = draftFor(project)
+  const root = yield* ownerInput(journal, { ...taskLine(key), read: project.read, move: 'open', input: {
+    ...draft, _tag: 'Partition', partition: split(part(direct), part(second)),
+  } })
+  return root.state
+})
+
 const openBranches = (journal: Journal, project: Project) => Effect.gen(function* () {
   const root = yield* openPair(journal, project, handoff)
   const branch = yield* staffInput(journal, { ...taskLine(handoff), read: root.read, move: 'split',
@@ -404,7 +413,7 @@ test('an unplaceable collected edit is refused instead of being dropped', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const project = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, direction))).state
-    let state = yield* openPair(journal, project, handoff)
+    let state = yield* openFreePair(journal, project, handoff)
     const work = (key: typeof TaskKey.Type, contents: string, changed: number) => Effect.gen(function* () {
       state = (yield* staffInput(journal, { ...taskLine(key), read: state.read, move: 'next', input: {} })).state
       state = (yield* report(journal, state, key, ['shared.txt'], 1, changed, contents)).state
