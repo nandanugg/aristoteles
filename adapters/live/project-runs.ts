@@ -5,7 +5,7 @@ import { Effect, Result, Schema } from 'effect'
 import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '../../core/actions/project.ts'
 import { acknowledgeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import {
-  EventNumber, HostCredential, LaunchNonce, LaunchVerifier, acceptedContract, boundHostSession, PaneAddress, ProjectCredential, ProposalKey, Rationale, ReadPosition, reviewOutcome, StaffSessionKey, TaskKey, VersionNumber,
+  EventNumber, FilePath, HostCredential, LaunchNonce, LaunchVerifier, acceptedContract, boundHostSession, PaneAddress, ProjectCredential, ProposalKey, Rationale, ReadPosition, reviewOutcome, StaffSessionKey, TaskKey, VersionNumber,
   activeWork, pendingFix, taskMembership, takeAsIsEligibility, refuse, type Of, type Project, type Refusal, type Staff, type StoredEvent, type Submission,
 } from '../../core/schema/project.ts'
 import { dbPath, digest, projectLock, removeProjectSession } from '../../core/services/project.ts'
@@ -95,16 +95,35 @@ const acceptanceOf = (project: Project, request: Extract<Submission, { line: 'Pr
 
 export const newStaffSession = () => StaffSessionKey.make('session:' + newKey())
 
-export const projectRuns = (dir: string, db: string | undefined, journal: Journal) => {
+// One relative path and one decoder for a launch's run record: the reconciler and the page's
+// stop watcher read a run through the same schema.
+const runArea = (dir: string, db: string | undefined, journal: Journal) => {
   const database = resolve(dir, dbPath({ ARISTOTELES_DB: db }))
-  const area = join(dir, '.work', 'project-runs', digest(journal.directory.href + '\0' + database))
+  return {
+    database,
+    relative: FilePath.make(join('.work', 'project-runs', digest(journal.directory.href + '\0' + database))),
+  }
+}
+
+export const projectRunArea = (dir: string, db: string | undefined, journal: Journal): Of<typeof FilePath> =>
+  runArea(dir, db, journal).relative
+
+const decodeRun = (file: string): Of<typeof Run> => decode(JSON.parse(readFileSync(file, 'utf8')))
+
+export const readProjectRun = (
+  dir: string, db: string | undefined, journal: Journal, run: string,
+): Of<typeof Run> => decodeRun(join(dir, runArea(dir, db, journal).relative, run + '.json'))
+
+export const projectRuns = (dir: string, db: string | undefined, journal: Journal) => {
+  const { database, relative } = runArea(dir, db, journal)
+  const area = join(dir, relative)
   const file = (key: string) => join(area, key + '.json')
   // Stop intents live beside the run records, not inside them: an interrupted acceptance
   // writes one before it stops anything, and a restart reads it even when the run area is
   // unwritable.
   const stops = join(dir, '.work', 'project-stops', digest(journal.directory.href + '\0' + database))
   const stopFile = (key: string) => join(stops, 'stop-' + key + '.json')
-  const read = (key: string) => decode(JSON.parse(readFileSync(file(key), 'utf8')))
+  const read = (key: string) => decodeRun(file(key))
   const stopKeys = () => existsSync(stops)
     ? readdirSync(stops).flatMap((name) => /^stop-([a-f0-9]{32})\.json$/u.exec(name)?.[1] ?? [])
     : []

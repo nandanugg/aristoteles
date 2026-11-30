@@ -13,6 +13,7 @@ import { activationOwner, liveProjectBootstrap, projectActivationOperations, pro
 import { projectRuns } from '../live/project-runs.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import { projectActivationApproval, projectEvents, projectSnapshot, projectSubmission } from './project.ts'
+import { watchStopped } from './project-stop.ts'
 import { terminalRequest } from './project-terminal.ts'
 
 const html = await Bun.file(join(import.meta.dir, 'app', 'index.html')).text()
@@ -148,8 +149,9 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
     const project = yield* readOpenProject(journal)
     const operations = projectRuns(dir, db, journal)
     yield* Effect.result(runReadyTaskCommands(journal, commands))
+    const stopped = yield* watchStopped(dir, db, journal, project)
     for (const session of project.sessions.values()) {
-      if (session._tag !== 'Ended') yield* Effect.result(operations.sessions.observe(session.key))
+      if (session._tag !== 'Ended' && !stopped.has(session.key)) yield* Effect.result(operations.sessions.observe(session.key))
     }
     yield* Effect.result(operations.review)
   })
