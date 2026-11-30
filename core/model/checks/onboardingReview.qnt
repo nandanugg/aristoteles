@@ -1,7 +1,19 @@
+// The host serves its role before the owner accepts; a departed host cannot report.
+//
+// A proposal waits in a host review. A report may move it to the owner only when it belongs
+// to this review's child (`servedGuard`) and comes from the live host session (`liveGuard`).
+// After the host's session ends and a new lifetime starts, the old child's report is refused
+// and the new host must serve the review before acceptance. The owner accepts only a
+// proposal a live report served; the acceptance is refused otherwise and sets no early flag.
+//
+// `liveGuard` is the departed-host guard certified by this check's mutant: without it a
+// report from the ended session applies, the proposal reaches the owner unserved, and the
+// owner's acceptance is recorded as early. The report's child check is `onboardingServed`.
 module onboardingReviewCase {
   import lines.* from "../lines"
   import people.* from "../people"
   const liveGuard: bool
+  const servedGuard: bool
   // The host serves its role before any proposal has been accepted.
   pure val assignment: Staffing = {
     assignments: Map(1 -> 1), allowance: Map(1 -> 1), subscription: Map(1 -> 1),
@@ -37,13 +49,17 @@ module onboardingReviewCase {
   }
   action report = {
     nondet holds = Set(false, true).oneOf()
-    nondet source = Set((1, 1), (1, 2), (2, 3)).oneOf()
-    val fresh = source._2 == state.child and source._1 == state.reviewLifetime and current(state.session, 1, source._1)
-    val nextProposal = if (fresh or not(liveGuard)) proposalFacts(state.proposal, 1, holds) else state.proposal
+    nondet source = Set((1, 1), (1, 2), (2, 2), (2, 3)).oneOf()
+    // The report belongs to this review's child and comes from the live host lifetime.
+    val belongs = source._2 == state.child and source._1 == state.reviewLifetime
+    val served = current(state.session, 1, source._1)
+    val fresh = belongs and served
+    val accepted = fresh or not(liveGuard) or not(servedGuard)
+    val nextProposal = if (accepted) proposalFacts(state.proposal, 1, holds) else state.proposal
     all {
       proposalPhase(state.proposal) == ProposalReview(NoPayload), state.child > 0,
       state' = { ...state, proposal: nextProposal, child: if (nextProposal == state.proposal) state.child else 0,
-        staleTried: state.staleTried or (state.reviewLifetime == 2 and source == (1, 2)),
+        staleTried: state.staleTried or not(fresh),
         reviewLive: if (nextProposal == state.proposal) state.reviewLive else fresh,
         returnedOnce: state.returnedOnce or (nextProposal != state.proposal and not(holds)) }
     }
@@ -61,8 +77,8 @@ module onboardingReviewCase {
   val Fault = state.staleTried and current(state.session, 1, 2) and state.proposal == Accepted(1)
 }
 module onboardingReview {
-  import onboardingReviewCase(liveGuard = true).* from "./onboardingReview"
+  import onboardingReviewCase(liveGuard = true, servedGuard = true).* from "./onboardingReview"
 }
 module onboardingReviewMutant {
-  import onboardingReviewCase(liveGuard = false).* from "./onboardingReview"
+  import onboardingReviewCase(liveGuard = false, servedGuard = true).* from "./onboardingReview"
 }

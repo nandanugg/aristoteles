@@ -1,3 +1,12 @@
+// A known break in unchanged lines stays in the result.
+//
+// A direct part's report is accepted whole. A known break on lines the work did not change
+// is not a reason to drop the result: `checkChangedLines` keeps it as a break. Without the
+// guard a `KnownChanged` report marks the task Unfinished and the break disappears from the
+// result.
+//
+// Each task records the outcomes for its own tier is `unevenTier`; this check keeps
+// `tierGuard` at its faithful value so its one mutant certifies only the changed-lines rule.
 module unevenReviewCase {
   type Task = Whole | Direct | Handoff | Piece
   type Plan = WholeWork | Uneven
@@ -8,6 +17,7 @@ module unevenReviewCase {
   type Phase = Waiting | Ready(Basis) | Done({ basis: Basis, outcomes: Criterion -> Outcome }) | Unfinished
   type Refusal = Early | WrongTier
   const checkChangedLines: bool
+  const tierGuard: bool
   var state: { plan: Plan, report: Report, tasks: Task -> Phase, refused: Set[Refusal] }
 
   pure def parts(plan: Plan): Task -> Set[Task] =
@@ -41,7 +51,7 @@ module unevenReviewCase {
             else requiredTier.put(Rule, if (state.report == Complete) Holds else Breaks)
           val acceptedRule = state.report == Complete or state.report == KnownUnchanged or
             (state.report == KnownChanged and not(checkChangedLines))
-          state' = if (criterion != tier(task)) { ...state, refused: state.refused.union(Set(WrongTier)) }
+          state' = if (tierGuard and criterion != tier(task)) { ...state, refused: state.refused.union(Set(WrongTier)) }
             else if (direct and not(acceptedRule))
               { ...state, tasks: state.tasks.set(task, Unfinished) }
             else { ...state, tasks: state.tasks.set(task, Done({ basis: basis, outcomes: outcomes })) }
@@ -67,11 +77,12 @@ module unevenReviewCase {
           state.report == KnownUnchanged) Breaks else Holds))
   })
   val Success = state.plan == Uneven and state.report == KnownUnchanged and isDone(state.tasks.get(Whole))
-  val WholeSuccess = state.plan == WholeWork and isDone(state.tasks.get(Whole))
-  val WholeFault = state.plan == WholeWork and state.tasks.get(Whole) == Unfinished
   val SegmentFault = state.plan == Uneven and state.tasks.get(Direct) == Unfinished
-  val PieceFault = state.plan == Uneven and state.tasks.get(Piece) == Unfinished
   val Fault = SegmentFault and state.report == KnownChanged
 }
-module unevenReview { import unevenReviewCase(checkChangedLines = true).* from "./unevenReview" }
-module unevenReviewMutant { import unevenReviewCase(checkChangedLines = false).* from "./unevenReview" }
+module unevenReview {
+  import unevenReviewCase(checkChangedLines = true, tierGuard = true).* from "./unevenReview"
+}
+module unevenReviewMutant {
+  import unevenReviewCase(checkChangedLines = false, tierGuard = true).* from "./unevenReview"
+}

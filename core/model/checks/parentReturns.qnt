@@ -5,9 +5,11 @@
 // cited part in partition order. An ambiguous or stale citation, a missing part return or
 // a wrong order refuses the whole batch, so no part is silently skipped.
 //
-// The guard is `checkOrder`; the mutant accepts a reordered batch.
+// `checkSources` is the one guard: it holds the whole batch to one current source per cited
+// part, every part present, and partition order. Without it the ambiguous, stale, short or
+// reordered batch is applied as supplied, leaving a part unreturned or returned twice.
 module parentReturnsCase {
-  const checkOrder: bool
+  const checkSources: bool
   type Task = Parent | First | Second | Spare
   type Quote = FirstQuote | AlsoFirst | SecondQuote
   type Citation = Current | Ambiguous | Stale
@@ -48,10 +50,10 @@ module parentReturnsCase {
       | Reversed => if (full.length() == 3) [full[0], full[2], full[1]] else full
     }
     all { state.tasks.get(Parent) == Reviewing,
-      state' = if (sources(SecondQuote, citation).size() > 1) { ...state, refused: state.refused.union(Set(AmbiguousSource)) }
-        else if (sources(SecondQuote, citation).size() == 0) { ...state, refused: state.refused.union(Set(StaleSource)) }
-        else if (supplied.length() != full.length()) { ...state, refused: state.refused.union(Set(Incomplete)) }
-        else if (checkOrder and supplied != full) { ...state, refused: state.refused.union(Set(WrongOrder)) }
+      state' = if (checkSources and sources(SecondQuote, citation).size() > 1) { ...state, refused: state.refused.union(Set(AmbiguousSource)) }
+        else if (checkSources and sources(SecondQuote, citation).size() == 0) { ...state, refused: state.refused.union(Set(StaleSource)) }
+        else if (checkSources and supplied.length() != full.length()) { ...state, refused: state.refused.union(Set(Incomplete)) }
+        else if (checkSources and supplied != full) { ...state, refused: state.refused.union(Set(WrongOrder)) }
         else { ...state, batch: supplied, tasks: supplied.foldl(state.tasks, (tasks, event) => move(tasks, event)) } }
   }
   action step = any { back, state' = state }
@@ -63,5 +65,5 @@ module parentReturnsCase {
   val Success = state.batch == expected
   val Fault = state.batch == [] and Set(AmbiguousSource, StaleSource, Incomplete, WrongOrder).subseteq(state.refused)
 }
-module parentReturns { import parentReturnsCase(checkOrder = true).* from "./parentReturns" }
-module parentReturnsMutant { import parentReturnsCase(checkOrder = false).* from "./parentReturns" }
+module parentReturns { import parentReturnsCase(checkSources = true).* from "./parentReturns" }
+module parentReturnsMutant { import parentReturnsCase(checkSources = false).* from "./parentReturns" }

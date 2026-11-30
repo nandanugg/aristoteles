@@ -1,3 +1,13 @@
+// Two live copies of one task report the same result once.
+//
+// A copy claims the report, the other may not append while it holds it. If the claiming
+// copy dies before the append the report is still unwritten, so a later copy may report;
+// the task itself only moves once. `once` makes the append happen only for a report that
+// actually applies. Without it a copy that has nothing left to apply appends the result a
+// second time.
+//
+// The partial append itself (the journal write and the projection apply across a crash) is
+// `reportAppend`; this check keeps the append atomic and certifies only its count.
 module taskReportRaceCase {
   import lines.* from "../lines"
   const once: bool
