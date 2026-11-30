@@ -672,47 +672,43 @@ test('a restored rule keeps its original artifact outcome when the basis is supe
 
 // ---- Witness fixtures -------------------------------------------------------
 
-const check = 'guidanceChanges'
+const checks = ['guidanceChanges', 'guidanceReopen', 'guidanceOutcomes'] as const
 const kinds = ['success', 'fault', 'mutant'] as const
 const tagOf = (value: unknown): string =>
   typeof value === 'string' ? value : String((value as { tag: unknown }).tag)
+const traceOf = (check: string, kind: (typeof kinds)[number]) =>
+  readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
 
-test('guidance changes is registered with its witness fixtures', () => {
-  expect(registeredChecks(join(import.meta.dir, '../../../..'))).toContain(check)
-  expect(new Set(kinds.map((kind) =>
-    readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind).modelRevision)).size).toBe(1)
+test('guidance checks are registered with their witness fixtures', () => {
+  const root = join(import.meta.dir, '../../../..')
+  for (const check of checks) {
+    expect(registeredChecks(root)).toContain(check)
+    expect(new Set(kinds.map((kind) => traceOf(check, kind).modelRevision)).size).toBe(1)
+  }
 })
 
 for (const kind of kinds) test('guidance changes witness — ' + kind, () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const trace = readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
+    const trace = traceOf('guidanceChanges', kind)
     const done = yield* firstDone(journal)
-    let state = done.state
-    let live: LiveSession = session
-    let replaced = false
+    let state = yield* acceptDirection(journal, done.state, v2, done.state.tasks.get(taskKey)!.direction)
+    const live: LiveSession = session
     let staleRefused = false
     let finished = false
     for (const step of trace.states.slice(1)) {
       if (!step.action) continue
       const modeled = step.state
       switch (step.action) {
-        case 'acceptApplicable': {
-          const version = versionOf(tagOf(modeled.accepted))
-          state = yield* acceptDirection(journal, state, version, state.tasks.get(taskKey)!.direction)
-          expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', basis: { _tag: 'Recheck' } })
-          break
-        }
-        case 'acceptUnrelated': {
-          state = yield* acceptDirection(journal, state, unrelated, state.tasks.get(taskKey)!.direction)
-          expect(state.tasks.get(taskKey)?.phase._tag).toBe('Done')
-          break
-        }
         case 'startReview': {
-          const child = (state.tasks.get(taskKey)?.phase)
-          if (child?._tag === 'ReadyToReview') state = (yield* recordTaskCommands(journal, taskKey, state.read, [])).state
           state = yield* assigned(journal, state, taskKey, live)
           expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
+          break
+        }
+        case 'report': {
+          state = (yield* reviewed(journal, state, taskKey, changedFacts(state, taskKey))).state
+          expect(state.tasks.get(taskKey)?.phase._tag).toBe('Done')
+          finished = true
           break
         }
         case 'supersede': {
@@ -732,21 +728,55 @@ for (const kind of kinds) test('guidance changes witness — ' + kind, () => wit
         case 'replace': {
           const ended = (yield* observeSession(journal, state, live.key, 'Ended')).state
           state = yield* startReplacement(journal, ended)
-          live = workerSession(state)
-          replaced = true
           expect(state.tasks.get(taskKey)?.phase).toMatchObject({
             _tag: 'ReadyToReview', basis: { _tag: 'Recheck', direction: { value: v3 } },
           })
           break
         }
-        case 'reportNew': {
-          const before = state.tasks.get(taskKey)?.phase
-          if (before?._tag === 'ReadyToReview') state = (yield* recordTaskCommands(journal, taskKey, state.read, [])).state
-          const phase = state.tasks.get(taskKey)?.phase
-          if (phase?._tag === 'Reviewing' && phase.assignment._tag === 'Waiting')
-            state = yield* assigned(journal, state, taskKey, live)
+        default: throw new Error('Unexpected witness action: ' + step.action)
+      }
+    }
+    if (kind === 'success') {
+      expect(finished).toBe(true)
+      expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Reviewed' } })
+      expect(doneOutcomes(state).filter((outcome) => outcome._tag === 'Holds')).toHaveLength(2)
+    }
+    if (kind === 'fault' || kind === 'mutant') {
+      // The real guard refuses the delayed report; the mutant model would have closed Done.
+      expect(staleRefused).toBe(true)
+      expect(finished).toBe(false)
+      expect(state.tasks.get(taskKey)?.phase).toMatchObject({
+        _tag: 'Reviewing', basis: { _tag: 'Recheck', direction: { value: v2 } },
+      })
+    }
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(state)
+  })))), 30_000)
+
+for (const kind of kinds) test('guidance reopen witness — ' + kind, () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const trace = traceOf('guidanceReopen', kind)
+    const done = yield* firstDone(journal)
+    let state = done.state
+    let finished = false
+    for (const step of trace.states.slice(1)) {
+      if (!step.action) continue
+      switch (step.action) {
+        case 'accept': {
+          const version = versionOf(tagOf(step.state.accepted))
+          state = yield* acceptDirection(journal, state, version, done.state.tasks.get(taskKey)!.direction)
+          if (version === v2)
+            expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', basis: { _tag: 'Recheck' } })
+          else expect(state.tasks.get(taskKey)?.phase._tag).toBe('Done')
+          break
+        }
+        case 'startReview': {
+          state = yield* assigned(journal, state, taskKey)
+          expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
+          break
+        }
+        case 'report': {
           state = (yield* reviewed(journal, state, taskKey, changedFacts(state, taskKey))).state
-          expect(state.tasks.get(taskKey)?.phase._tag).toBe('Done')
           finished = true
           break
         }
@@ -759,18 +789,59 @@ for (const kind of kinds) test('guidance changes witness — ' + kind, () => wit
       expect(doneOutcomes(state).filter((outcome) => outcome._tag === 'Holds')).toHaveLength(2)
     }
     if (kind === 'fault') {
-      expect(staleRefused).toBe(true)
-      expect(replaced).toBe(true)
-      expect(finished).toBe(true)
-      expect(doneOutcomes(state)).toHaveLength(2)
+      // An unrelated acceptance leaves the Done artifact exactly as it was.
+      expect(finished).toBe(false)
+      expect(doneOutcomes(state)).toEqual(doneOutcomes(done.state))
+      expect(state.tasks.get(taskKey)?.phase._tag).toBe('Done')
     }
     if (kind === 'mutant') {
-      // The real guard refuses the delayed report; the mutant model would have closed Done.
-      expect(staleRefused).toBe(true)
-      expect(finished).toBe(false)
-      expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing' })
+      // The mutant model reopens; the real guard keeps the task Done.
+      expect(state.tasks.get(taskKey)?.phase._tag).toBe('Done')
     }
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(state)
   })))), 30_000)
 
-const versionOf = (tag: string) => tag === 'V2' ? v2 : tag === 'V3' ? v3 : promptDirection
+for (const kind of kinds) test('guidance outcomes witness — ' + kind, () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const trace = traceOf('guidanceOutcomes', kind)
+    const done = yield* firstDone(journal)
+    let state = done.state
+    let finished = false
+    for (const step of trace.states.slice(1)) {
+      if (!step.action) continue
+      switch (step.action) {
+        case 'accept': {
+          state = yield* acceptDirection(journal, state, v2, done.state.tasks.get(taskKey)!.direction)
+          expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', basis: { _tag: 'Recheck' } })
+          break
+        }
+        case 'startReview': {
+          state = yield* assigned(journal, state, taskKey)
+          expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
+          break
+        }
+        case 'report': {
+          state = (yield* reviewed(journal, state, taskKey, changedFacts(state, taskKey))).state
+          finished = true
+          break
+        }
+        default: throw new Error('Unexpected witness action: ' + step.action)
+      }
+    }
+    if (kind === 'success') {
+      expect(finished).toBe(true)
+      expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Reviewed' } })
+      expect(doneOutcomes(state).filter((outcome) => outcome._tag === 'Holds')).toHaveLength(2)
+    }
+    if (kind === 'fault' || kind === 'mutant') {
+      // The recheck keeps the unaffected outcome while the changed criterion is judged.
+      const basis = recheckBasis(state)
+      expect(basis.unaffected).toHaveLength(1)
+      expect(finished).toBe(false)
+    }
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(state)
+  })))), 30_000)
+
+const versionOf = (tag: string) =>
+  tag === 'V2' ? v2 : tag === 'V3' ? v3 : tag === 'Unrelated' ? unrelated : promptDirection

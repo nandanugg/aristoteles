@@ -17,8 +17,14 @@ feedbackChain	corruption,out of order,partial execution	120	600
 parentReturns	corruption,out of order,partial execution	120	600
 requiredFollowing	partial execution,corruption	120	600
 parentFinish	corruption,out of order	120	600
+parentResult	corruption,out of order	120	600
+parentDrop	corruption,out of order	120	600
 dropPickup	concurrency,duplicate,corruption	120	600
+dropRequest	concurrency,duplicate	120	600
+dropPause	concurrency,timing	120	600
 hostFifo	concurrency,timing,out of order	120	600
 serialReuse	dependency failure,out of order	120	600
 contractAdmission	dependency failure,concurrency,config changes	120	600
 guidanceChanges	config changes,out of order,concurrency	120	600
+guidanceReopen	config changes	120	600
+guidanceOutcomes	config changes,out of order	120	600
