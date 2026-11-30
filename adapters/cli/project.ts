@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
-import { readProject } from '../../core/actions/staff-session.ts'
+import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
   Assessment, EventNumber, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, StaffSessionKey, StaffKey, TaskKey, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission,
 } from '../../core/schema/project.ts'
@@ -327,7 +327,9 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
     const continuation = (position: Of<typeof ReadPosition>) => `Continue with work wait <token> --on=${position}`
     if (by._tag === 'Review') {
       const taskReview = by.line === 'Task' ? yield* waitOnTaskReview(journal, Effect.succeed(by)) : null
-      const view = taskReview?.project ?? (yield* readProject(journal))
+      const loaded = taskReview ?? (yield* readProjectWithHistory(journal))
+      const view = loaded.project
+      const history = loaded.history
       if (on !== undefined && on > view.read) return yield* Effect.fail(ahead())
       const after = ReadPosition.make(Math.max(by.queuedIn, on ?? by.queuedIn))
       const updates = (yield* journal.eventsAfter(after)).filter((event) =>
@@ -336,7 +338,7 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
         event.actor._tag === 'Session' && event.actor.key === by.session.key,
       ).map((event) => sessionUpdateWords(view, by.session, event))
       if (taskReview && taskDropRequest(taskReview.task)) return [...updates,
-        projectTaskWords(view, taskReview.task),
+        projectTaskWords(view, taskReview.task, null, history),
         `After stopping the review, run work stopped "$ARISTOTELES_TOKEN" ${taskReview.task.key} --on=${view.read}.`,
         continuation(view.read),
       ]
@@ -347,7 +349,7 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
           ? promptCriteriaIn(taskPromptCriteria(view, taskReview.task), recheck.changed)
           : taskReviewCriteria(view, taskReview.task)
         return [...updates,
-          projectTaskWords(view, taskReview.task),
+          projectTaskWords(view, taskReview.task, null, history),
           JSON.stringify(taskReview.task.phase, null, 2),
           ...(recheck ? [
             `Recheck of Done at ${recheck.result.doneIn} under direction version ${recheck.direction.number}`,
@@ -374,7 +376,7 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
         continuation(view.read),
       ]
     }
-    const { project: view, events, session, step } = yield* waitOnProject(journal, Effect.succeed(by.session.key), on)
+    const { project: view, history, events, session, step } = yield* waitOnProject(journal, Effect.succeed(by.session.key), on)
     if (on !== undefined && on > view.read) return yield* Effect.fail(ahead())
     const after = sessionRead(session, events, on)
     const updates = sessionUpdates(view, session, events, after).map((event) => sessionUpdateWords(view, session, event))
@@ -392,21 +394,21 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
       return [...updates, ...changed.map((event) => sessionUpdateWords(committed.state, session, event)),
         'Opened a fresh task review.', words(committed.event), continuation(committed.state.read)]
     }
-    if (step.for === 'Stop') return [...updates, projectTaskWords(view, task),
+    if (step.for === 'Stop') return [...updates, projectTaskWords(view, task, null, history),
       `After stopping work, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${view.read}.`, follow]
-    if (step.for === 'Interference') return [...updates, projectTaskWords(view, task),
+    if (step.for === 'Interference') return [...updates, projectTaskWords(view, task, null, history),
       'Review the reported interference; the sender and app decide how to handle the shared checkout.', follow]
-    if (step.for === 'Split') return [...updates, projectTaskWords(view, task),
+    if (step.for === 'Split') return [...updates, projectTaskWords(view, task, null, history),
       `work split "$ARISTOTELES_TOKEN" ${task.key} --on=${basis} --file=split.yaml`, follow]
-    if (step.for === 'Assess') return [...updates, projectTaskWords(view, task),
+    if (step.for === 'Assess') return [...updates, projectTaskWords(view, task, null, history),
       `work assess "$ARISTOTELES_TOKEN" ${task.key} --on=${basis} --file=assessment.yaml`, follow]
-    if (step.for === 'TryAgain') return [...updates, projectTaskWords(view, task),
+    if (step.for === 'TryAgain') return [...updates, projectTaskWords(view, task, null, history),
       `work try-again "$ARISTOTELES_TOKEN" ${task.key} --on=${basis}`, follow]
-    if (step.for === 'DraftFix') return [...updates, projectTaskWords(view, task),
+    if (step.for === 'DraftFix') return [...updates, projectTaskWords(view, task, null, history),
       `work onboard "$ARISTOTELES_TOKEN" submit --on=${basis} --file=fix.yaml`, follow]
-    if (step.for === 'Contract') return [...updates, projectTaskWords(view, task),
+    if (step.for === 'Contract') return [...updates, projectTaskWords(view, task, null, history),
       `work onboard "$ARISTOTELES_TOKEN" submit --on=${basis} --file=contract.yaml`, follow]
-    return [...updates, projectTaskWords(view, task),
+    return [...updates, projectTaskWords(view, task, null, history),
       `work report "$ARISTOTELES_TOKEN" ${task.key} --on=${basis} --file=report.yaml`, follow]
   }
   if (command === 'brief' && act && !subject && known([]))

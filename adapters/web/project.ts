@@ -4,18 +4,23 @@ import { Effect, Result, Schema } from 'effect'
 import { projectActivationFiles } from '../live/activation.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { Authority, submit } from '../../core/actions/project.ts'
-import { ApprovedFiles, approvedProposals, Projection, ReadPosition, Refusal, Rationale, StoredEvents, refuse, type Of, type TaskKey } from '../../core/schema/project.ts'
+import { ApprovedFiles, approvedProposals, CompletedResult, Projection, ReadPosition, Refusal, Rationale, StoredEvents, refuse, type Of, type TaskKey } from '../../core/schema/project.ts'
 import type { Committed, Journal } from '../../core/services/project.ts'
-import { fold } from '../../core/state/project.ts'
+import { foldWithHistory } from '../../core/state/project.ts'
 
-const encodeProjection = Schema.encodeSync(Projection)
+const Snapshot = Schema.Struct({ project: Projection, history: Schema.Array(CompletedResult) })
+const encodeSnapshot = Schema.encodeSync(Snapshot)
 const encodeEvents = Schema.encodeSync(StoredEvents)
 
 // The server binds the journal to the authenticated project before supplying it to these handlers.
+// The snapshot carries the journal's Done history with the projection, so a reloaded
+// page resolves a past result without re-reading the journal from its start.
 export const projectSnapshot = (journal: Journal): Effect.Effect<Response, Refusal> =>
   Effect.flatMap(journal.eventsAfter(ReadPosition.make(0)), (events) => {
-    const state = fold(events)
-    return Result.isFailure(state) ? Effect.fail(state.failure) : Effect.succeed(Response.json(encodeProjection(state.success)))
+    const folded = foldWithHistory(events)
+    return Result.isFailure(folded) ? Effect.fail(folded.failure) : Effect.succeed(Response.json(
+      encodeSnapshot({ project: folded.success.state, history: [...folded.success.history.values()] }),
+    ))
   })
 
 export const projectEvents = (

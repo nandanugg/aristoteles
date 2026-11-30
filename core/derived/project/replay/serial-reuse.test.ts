@@ -9,13 +9,18 @@ import {
   type Project, type Task,
 } from '../../../schema/project.ts'
 import type { Committed, Journal } from '../../../services/project.ts'
-import { applyEvent, fold } from '../../../state/project.ts'
+import { applyEvent, fold, historyOf } from '../../../state/project.ts'
 import { resolveResult, reusable } from '../../../state/parent-review.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { launchStaff, maker, sharedStaffing } from '../../../../src/store/staff-session.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, taskKey } from '../../../../src/store/task.probe.ts'
+import { openPageProject } from '../../../../adapters/web/app/project-state.ts'
+import { projectSnapshot } from '../../../../adapters/web/project.ts'
 import { readTrace, record } from './driver.ts'
+
+const historyAt = (journal: Journal) =>
+  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events)))
 
 const first = TaskKey.make('task:serial-first')
 const second = TaskKey.make('task:serial-second')
@@ -41,11 +46,11 @@ const pairedDirection = Schema.decodeUnknownSync(Direction)({
 })
 
 const part = (
-  task: typeof TaskKey.Type, dependsOn: readonly typeof TaskKey.Type[] = [], role = host.key,
+  task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [], role = host.key,
 ) => ({
   task, name: task, goal: 'Complete the part.',
-  role, order: dependsOn.length
-    ? { _tag: 'Serial' as const, after: dependsOn, needs: 'Result' as const }
+  role, order: after.length
+    ? { _tag: 'Serial' as const, after: after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
 const split = (...parts: ReturnType<typeof part>[]) => ({
@@ -102,17 +107,17 @@ const finish = (
   return { ...completed, before: reviewer }
 })
 
-const openSerial = (journal: Journal, dependsOn: readonly typeof TaskKey.Type[]) => Effect.gen(function* () {
+const openSerial = (journal: Journal, after: readonly typeof TaskKey.Type[]) => Effect.gen(function* () {
   const active = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, serialDirection))).state
   const { key, ...draft } = draftFor(active)
   const root = yield* ownerInput(journal, { ...taskLine(key), read: active.read, move: 'open', input: {
     ...draft, _tag: 'Partition',
-    partition: split(part(first), part(second, dependsOn)),
+    partition: split(part(first), part(second, after)),
   } })
   return root.state
 })
 
-const openHandoff = (journal: Journal, dependsOn: readonly typeof TaskKey.Type[]) => Effect.gen(function* () {
+const openHandoff = (journal: Journal, after: readonly typeof TaskKey.Type[]) => Effect.gen(function* () {
   const staffed = yield* sharedStaffing(journal)
   const active = (yield* startWork(journal, yield* activateTasks(journal, staffed, pairedDirection))).state
   const live = (yield* launchStaff(journal, active, 1, 2)).state
@@ -121,7 +126,7 @@ const openHandoff = (journal: Journal, dependsOn: readonly typeof TaskKey.Type[]
   const { key, ...draft } = draftFor(active)
   const root = yield* ownerInput(journal, { ...taskLine(key), read: active.read, move: 'open', input: {
     ...draft, _tag: 'Partition',
-    partition: split(part(first), part(second, dependsOn, maker.key)),
+    partition: split(part(first), part(second, after, maker.key)),
   } })
   return { state: root.state, worker }
 })
@@ -166,14 +171,15 @@ test('an unrelated repair reuses the later serial result and the parent reviews 
     const repeated = yield* repairFirst(journal, prepared.state, 'Unrelated')
     expect(repeated.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
       .toEqual([[taskKey, 'Split', 'next'], [taskKey, 'ReadyToReview', 'next']])
-    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event))
+    const history = yield* historyAt(journal)
+    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
     expect(laterPhase(decided, second)).toEqual(laterPhase(prepared.state, second))
-    expect(reusable(decided, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('Reuse')
+    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('Reuse')
     const collection = collectionOf(repeated.state.tasks.get(taskKey)!.phase)!
     expect(collection.results).toEqual([
       { task: first, doneIn: repeated.event.number }, prepared.laterReference,
     ])
-    expect(resolveResult(repeated.state, collection.results[0]!)?.result).toMatchObject({
+    expect(resolveResult(repeated.state, history, collection.results[0]!)?.result).toMatchObject({
       _tag: 'Attempt', files: [{ image: { contents: 'B1\nFACT\nC1repair' }, changed: [{ first: 3, last: 3 }] }],
     })
     expect(repeated.state.tasks.get(taskKey)?.phase).toMatchObject({
@@ -183,7 +189,7 @@ test('an unrelated repair reuses the later serial result and the parent reviews 
     expect(applyEvent(repeated.state, { ...taskLine(second), from: 'Done', move: 'back', input: {
       _tag: 'Reuse', repaired: first, doneIn: repeated.event.number,
     },      actor: { _tag: 'Human' }, number: EventNumber.make(repeated.state.read + 1), read: repeated.state.read,
-      at: repeated.event.at })).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+      at: repeated.event.at }, history)).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
 
     // The parent still reviews the whole: the repaired first result and the reused later result.
     const reviewer = yield* assigned(journal, repeated.state, taskKey)
@@ -216,9 +222,10 @@ for (const repair of ['SameLine', 'ChangedFact'] as const) test('a repair that r
     const repeated = yield* repairFirst(journal, prepared.state, repair)
     expect(repeated.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
       .toEqual([[second, 'Done', 'back']])
-    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event))
+    const history = yield* historyAt(journal)
+    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
     expect(laterPhase(decided, second)).toEqual(before)
-    expect(reusable(decided, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('ReviewAgain')
+    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('ReviewAgain')
     expect(repeated.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Split' })
     expect(laterPhase(repeated.state, second)).toMatchObject({
       _tag: 'Working', attempt: { number: 1, feedback: { _tag: 'None' } }, drop: { _tag: 'None' },
@@ -226,7 +233,7 @@ for (const repair of ['SameLine', 'ChangedFact'] as const) test('a repair that r
     expect(repeated.state.tasks.get(second)!.retryCount).toBe(retries)
     expect(repeated.state.tasks.get(second)!.direction).toEqual(pinned)
     // The exact earlier result stays resolvable after the repair and the return.
-    expect(resolveResult(repeated.state, prepared.firstReference)?.result).toMatchObject({
+    expect(resolveResult(repeated.state, history, prepared.firstReference)?.result).toMatchObject({
       _tag: 'Attempt', files: [{ image: { contents: 'A1\nFACT\nC1' } }],
     })
 
@@ -241,7 +248,7 @@ for (const repair of ['SameLine', 'ChangedFact'] as const) test('a repair that r
       { task: first, doneIn: repeated.event.number },
       { task: second, doneIn: fresh.event.number },
     ])
-    expect(reusable(fresh.state, fresh.state.tasks.get(taskKey)!, fresh.state.tasks.get(second)!)).toBe('Reuse')
+    expect(reusable(fresh.state, yield* historyAt(journal), fresh.state.tasks.get(taskKey)!, fresh.state.tasks.get(second)!)).toBe('Reuse')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(fresh.state)
   })))))
 
@@ -256,8 +263,9 @@ test('an independent later part is reused when the earlier part repairs the same
     expect(laterPhase(repeated.state, second)).toEqual(laterPhase(prepared.state, second))
     const collection = collectionOf(repeated.state.tasks.get(taskKey)!.phase)!
     expect(collection.results).toEqual([{ task: first, doneIn: repeated.event.number }, prepared.laterReference])
-    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event))
-    expect(reusable(decided, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('Reuse')
+    const history = yield* historyAt(journal)
+    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
+    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('Reuse')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(repeated.state)
   })))))
 
@@ -277,8 +285,9 @@ test('an ended later session falls back to Sent for the prerequisite recheck', (
     expect(laterPhase(repeated.state, second)).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'None' } })
     expect(repeated.state.tasks.get(second)!.retryCount).toBe(retries)
     expect(repeated.state.tasks.get(second)!.direction).toEqual(pinned)
-    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event))
-    expect(reusable(decided, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('ReviewAgain')
+    const history = yield* historyAt(journal)
+    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
+    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('ReviewAgain')
   })))))
 
 test('a later parent part returns to Split and collects its own parts again', () =>
@@ -324,8 +333,9 @@ test('a later parent part returns to Split and collects its own parts again', ()
     if (collection?._tag !== 'Reviewing' || collection.result._tag !== 'CollectedResults')
       throw new Error('Expected the later parent collection')
     expect(collection.result.feedback).toEqual({ _tag: 'None' })
-    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event))
-    expect(reusable(decided, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('ReviewAgain')
+    const history = yield* historyAt(journal)
+    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
+    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('ReviewAgain')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(repeated.state)
   })))))
 
@@ -521,3 +531,38 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
     expect(blocked).toBe(kind === 'mutant')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))))
+
+test('a past Done result resolves from the journal after a later Done and a page reload', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const splitState = yield* openSerial(journal, [first])
+    const prepared = yield* prepare(journal, splitState)
+    const repaired = yield* repairFirst(journal, prepared.state, 'Unrelated')
+    expect(repaired.state.tasks.get(first)?.phase).toMatchObject({ _tag: 'Done' })
+    expect(Number(repaired.state.tasks.get(first)!.changedIn)).toBeGreaterThan(Number(prepared.firstReference.doneIn))
+
+    // The earlier Done keeps its own immutable result after the task is Done again.
+    const history = yield* historyAt(journal)
+    expect(history.get(prepared.firstReference.doneIn)).toMatchObject({
+      task: first, result: { _tag: 'Attempt', files: [{ image: { contents: 'A1\nFACT\nC1' } }] },
+    })
+    expect(resolveResult(repaired.state, history, prepared.firstReference)?.result).toMatchObject({
+      _tag: 'Attempt', files: [{ image: { contents: 'A1\nFACT\nC1' } }],
+    })
+    expect(resolveResult(repaired.state, history, {
+      task: first, doneIn: repaired.event.number,
+    })?.result).toMatchObject({
+      _tag: 'Attempt', files: [{ image: { contents: 'B1\nFACT\nC1repair' } }],
+    })
+
+    // A browser reload carries the same journal history with the projection.
+    const snapshot = yield* projectSnapshot(journal)
+    const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => snapshot.json()), () => {}))
+    const restored = page.current()
+    if (!restored) throw new Error('Expected the reloaded project')
+    expect(resolveResult(restored, page.history(), prepared.firstReference)).toEqual(
+      resolveResult(repaired.state, history, prepared.firstReference))
+    expect(resolveResult(restored, page.history(), { task: first, doneIn: repaired.event.number })).toEqual(
+      resolveResult(repaired.state, history, { task: first, doneIn: repaired.event.number }))
+  })))),
+)

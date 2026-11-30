@@ -14,7 +14,7 @@ import { observeSession, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import { Direction, EventNumber, PartResult, ReadPosition, StaffSessionKey, TaskKey, taskDropRequest, outcomeCriterion, parentOf, taskMembership, taskReviewCriteria, type Project, type Task } from '../../../schema/project.ts'
 import type { Committed, Journal } from '../../../services/project.ts'
-import { applyEvent, fold } from '../../../state/project.ts'
+import { applyEvent, fold, historyOf } from '../../../state/project.ts'
 import { collectedReview, resolveResult } from '../../../state/parent-review.ts'
 import { readTrace, record } from './driver.ts'
 import { picked } from './itf.probe.ts'
@@ -36,6 +36,9 @@ export type LeafWithCollectedResults = Checked<Pair<'Leaf', Extract<Phase<'Done'
 // @ts-expect-error A parent's completed result comes from its partition.
 export type ParentWithAttempt = Checked<Pair<'Parent', Extract<Phase<'Done'>, { result: { _tag: 'Attempt' } }>>>
 
+const historyAt = (journal: Journal) =>
+  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events)))
+
 const direct = TaskKey.make('task:direct')
 const handoff = TaskKey.make('task:handoff')
 const piece = TaskKey.make('task:piece')
@@ -48,19 +51,19 @@ type TestPartOrder =
   | { readonly _tag: 'Independent' }
   | { readonly _tag: 'Serial'; readonly after: readonly typeof TaskKey.Type[]; readonly needs: 'Result' | 'Finished' }
 const part = (
-  task: typeof TaskKey.Type, dependsOn: readonly typeof TaskKey.Type[] = [],
+  task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [],
 ) => ({
   task, name: task, goal: 'Complete the part.',
-  role: host.key, order: (dependsOn.length
-    ? { _tag: 'Serial', after: dependsOn, needs: 'Result' }
+  role: host.key, order: (after.length
+    ? { _tag: 'Serial', after: after, needs: 'Result' }
     : { _tag: 'Independent' }) as TestPartOrder, why: 'This part fits one attempt.',
 })
 // `openPair` orders the second part behind the direct part: it needs the result
 // when a dependency is named, and only its finished state otherwise.
-const orderedPart = (task: typeof TaskKey.Type, dependsOn: readonly typeof TaskKey.Type[]) => ({
-  ...part(task, dependsOn),
-  order: (dependsOn.length
-    ? { _tag: 'Serial', after: dependsOn, needs: 'Result' }
+const orderedPart = (task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[]) => ({
+  ...part(task, after),
+  order: (after.length
+    ? { _tag: 'Serial', after: after, needs: 'Result' }
     : { _tag: 'Serial', after: [direct], needs: 'Finished' }) as TestPartOrder,
 })
 const split = (...parts: ReturnType<typeof part>[]) => ({
@@ -164,10 +167,11 @@ test('parent review collects current inputs and preserves historical evidence ac
     const originalReference = original.results[0]
     expect(originalReference).toEqual({ task: piece, doneIn: first.event.number })
     expect(original).not.toHaveProperty('files')
-    const originalInputs = Result.getOrThrow(collectedReview(state, original))
-    expect(resolveResult(state, { ...originalReference, task: direct })).toBeUndefined()
+    const history = yield* historyAt(journal)
+    const originalInputs = Result.getOrThrow(collectedReview(state, history, original))
+    expect(resolveResult(state, history, { ...originalReference, task: direct })).toBeUndefined()
     const reportPosition = originalInputs[0]!.completion.result.reportedIn
-    expect(resolveResult(state, { ...originalReference, doneIn: reportPosition })).toBeUndefined()
+    expect(resolveResult(state, history, { ...originalReference, doneIn: reportPosition })).toBeUndefined()
     expect(Schema.decodeUnknownResult(PartResult, { onExcessProperty: 'error' })({
       ...originalReference, reportedIn: reportPosition,
     })).toMatchObject({ _tag: 'Failure' })
@@ -195,8 +199,9 @@ test('parent review collects current inputs and preserves historical evidence ac
       attempt: { number: 1, feedback: { _tag: 'Review', breaks: [{ evidence: { source: originalReference } }] } },
     })
     expect(state.tasks.get(piece)?.direction).toEqual(state.tasks.get(handoff)?.direction)
-    expect(Result.getOrThrow(collectedReview(state, original))).toEqual(originalInputs)
-    expect(projectTaskWords(state, state.tasks.get(handoff)!))
+    const returnedHistory = yield* historyAt(journal)
+    expect(Result.getOrThrow(collectedReview(state, returnedHistory, original))).toEqual(originalInputs)
+    expect(projectTaskWords(state, state.tasks.get(handoff)!, null, returnedHistory))
       .toContain(`reported at ${reportPosition}, Done at ${originalReference.doneIn}`)
     expect(state.tasks.get(direct)).toEqual(directDone)
     expect(Result.isFailure(fold([returned.event], before))).toBe(true)
@@ -205,14 +210,15 @@ test('parent review collects current inputs and preserves historical evidence ac
     state = (yield* recordTaskCommands(journal, piece, state.read, [])).state
     state = yield* assigned(journal, state, piece)
     const repaired = yield* review(journal, state, piece, facts(state, piece, 'piece.txt', 'Holds'))
-    const repairedOnly = Result.getOrThrow(applyEvent(state, repaired.event))
+    const repairedHistory = yield* historyAt(journal)
+    const repairedOnly = Result.getOrThrow(applyEvent(state, repaired.event, repairedHistory))
     const newCollection = repaired.following[0]
     if (newCollection?.line !== 'Task' || newCollection.from !== 'Split' || newCollection.move !== 'next')
       throw new Error('Expected a new collection event')
-    expect(applyEvent(repairedOnly, { ...newCollection, input: { results: [originalReference] } }))
+    expect(applyEvent(repairedOnly, { ...newCollection, input: { results: [originalReference] } }, repairedHistory))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
-    expect(Result.getOrThrow(collectedReview(repaired.state, original))).toEqual(originalInputs)
-    expect(resolveResult(repaired.state, newCollection.input.results[0])?.result).toMatchObject({
+    expect(Result.getOrThrow(collectedReview(repaired.state, repairedHistory, original))).toEqual(originalInputs)
+    expect(resolveResult(repaired.state, repairedHistory, newCollection.input.results[0])?.result).toMatchObject({
       _tag: 'Attempt', files: [{ image: { contents: '7\nrepaired' } }, { image: { contents: '7\nrepaired' } }],
     })
     state = yield* assigned(journal, repaired.state, handoff)
@@ -250,9 +256,9 @@ test('parent review collects current inputs and preserves historical evidence ac
     const refreshed = Result.getOrThrow(replaceProjectSnapshot(refreshedPage, latestPayload))
     const restored = latestPage.current()
     if (!restored) throw new Error('Expected the Project snapshot')
-    expect(Result.getOrThrow(collectedReview(refreshed, original))).toEqual(originalInputs)
-    expect(Result.getOrThrow(collectedReview(restored, original))).toEqual(originalInputs)
-    expect(resolveResult(restored, originalReference)).toEqual(originalInputs[0]!.completion)
+    expect(Result.getOrThrow(collectedReview(refreshed, refreshedPage.history(), original))).toEqual(originalInputs)
+    expect(Result.getOrThrow(collectedReview(restored, latestPage.history(), original))).toEqual(originalInputs)
+    expect(resolveResult(restored, latestPage.history(), originalReference)).toEqual(originalInputs[0]!.completion)
     expect(restored.tasks.get(piece)).not.toHaveProperty('history')
   })))),
 )
@@ -455,7 +461,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('result collect
     const originalEvent = collectEvent(second.completed)
     const [original, unchanged] = originalEvent.input.results
     if (!unchanged) throw new Error('Expected both direct parts')
-    const originalMaterial = resolveResult(second.completed.state, original)
+    const originalMaterial = resolveResult(second.completed.state, yield* historyAt(journal), original)
     expect(originalMaterial?.outcomes).toContainEqual(expect.objectContaining({ _tag: 'Breaks', rule: pinned.standards[0]!.rules[0] }))
     let state = second.completed.state
     let preview = second.before
@@ -489,7 +495,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('result collect
           doneIn: requested.doneIn === 'FirstDone' ? original.doneIn
             : requested.doneIn === 'FirstReport' ? originalMaterial!.result.reportedIn : revised.doneIn,
         }
-        const result = applyEvent(preview, { ...event, input: { results: [reference, unchanged] } })
+        const previewHistory = yield* historyAt(journal)
+        const result = applyEvent(preview, { ...event, input: { results: [reference, unchanged] } }, previewHistory)
         const expectsReview = step.state.parent !== 'Split'
         if (Result.isSuccess(result)) {
           expect(expectsReview).toBe(true)
@@ -497,14 +504,15 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('result collect
             _tag: 'ReadyToReview', result: { _tag: 'CollectedResults', results: [reference, unchanged] },
           })
         } else {
+          const previewHistory = yield* historyAt(journal)
           const expectedRefusal = preview.tasks.get(direct)?.phase._tag !== 'Done' ? 'WrongMove'
-            : resolveResult(preview, reference) ? 'Stale' : 'InvalidEvidence'
+            : resolveResult(preview, previewHistory, reference) ? 'Stale' : 'InvalidEvidence'
           expect(result.failure.code).toBe(expectedRefusal)
           if (kind === 'mutant' && expectsReview) { blocked = true; break }
           expect(expectsReview).toBe(false)
         }
       } else throw new Error('Unexpected collection action from the model')
-      expect(resolveResult(state, original)).toEqual(originalMaterial)
+      expect(resolveResult(state, yield* historyAt(journal), original)).toEqual(originalMaterial)
     }
     expect(blocked).toBe(kind === 'mutant')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
@@ -689,12 +697,12 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('nested feedbac
       const root = restored?.tasks.get(taskKey)
       if (!restored || root?.phase._tag !== 'Split' || root.phase.feedback._tag !== 'Review')
         throw new Error('Expected the returned parent after reload')
-      const prior = Result.getOrThrow(collectedReview(restored, root.phase.feedback.result))
+      const prior = Result.getOrThrow(collectedReview(restored, page.history(), root.phase.feedback.result))
       const branch = prior.find(({ reference }) => reference.task === handoff)
       expect(branch).toMatchObject({ reference: { task: handoff, doneIn: segment }, inputs: [{ reference: source }, { reference: { task: otherPiece } }] })
-      expect(projectTaskWords(restored, root)).toContain(`Done at ${segment}`)
-      expect(projectTaskWords(restored, root)).toContain(`Done at ${source.doneIn}`)
-      expect(resolveResult(restored, older)?.doneIn).toBe(older.doneIn)
+      expect(projectTaskWords(restored, root, null, page.history())).toContain(`Done at ${segment}`)
+      expect(projectTaskWords(restored, root, null, page.history())).toContain(`Done at ${source.doneIn}`)
+      expect(resolveResult(restored, page.history(), older)?.doneIn).toBe(older.doneIn)
     }
     expect(observed.has('BlockedMutant')).toBe(kind === 'mutant')
     for (const sibling of [direct, otherPiece]) expect(current.tasks.get(sibling)).toEqual(state.tasks.get(sibling))
@@ -825,9 +833,9 @@ const finishPart = (journal: Journal, project: Project, key: typeof TaskKey.Type
   const reviewer = yield* assigned(journal, ready, key)
   return yield* review(journal, reviewer, key, facts(reviewer, key, file, 'Holds'))
 })
-const finishFixture = (journal: Journal, dependsOn: readonly typeof TaskKey.Type[]) => Effect.gen(function* () {
+const finishFixture = (journal: Journal, after: readonly typeof TaskKey.Type[]) => Effect.gen(function* () {
   const active = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, direction))).state
-  return yield* openPair(journal, active, handoff, dependsOn)
+  return yield* openPair(journal, active, handoff, after)
 })
 
 for (const kind of ['success', 'fault', 'mutant'] as const) test('parent finish witness — ' + kind, () =>

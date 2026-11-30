@@ -30,10 +30,10 @@ const projectFor = (journal: Journal, stageCount = 3) => Effect.gen(function* ()
   const opened = yield* create(journal)
   return (yield* startWork(journal, yield* activateTasks(journal, opened.state, selected))).state
 })
-const part = (key: string, dependsOn: readonly typeof TaskKey.Type[] = []) => ({
+const part = (key: string, after: readonly typeof TaskKey.Type[] = []) => ({
   task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.',
-  role: host.key, order: dependsOn.length
-    ? { _tag: 'Serial' as const, after: dependsOn, needs: 'Result' as const }
+  role: host.key, order: after.length
+    ? { _tag: 'Serial' as const, after: after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This work fits the assigned staff model.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({

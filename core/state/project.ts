@@ -1,4 +1,5 @@
 import { companionKind, requiredFollowing } from './required-following.ts'
+import { noHistory, type History } from './history.ts'
 import { returnedParts } from './parent-review.ts'
 import { acceptedDirection, childDraft, validatePartition } from './task-tree.ts'
 import { lineChange } from './line-change.ts'
@@ -39,7 +40,7 @@ const applyProjectMove = (project: Projection, event: ProjectEvent): Result.Resu
       owner, roles,
       openedIn: number,
       staffing: { _tag: 'Staffing', staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) },
-      proposals: new Map(), sessions: new Map(), tasks: new Map(), questions: new Map(), completions: [],
+      proposals: new Map(), sessions: new Map(), tasks: new Map(), questions: new Map(),
       phase: { _tag: 'Onboarding' }, changedIn: number,
       read: ReadPosition.make(number),
     })
@@ -226,7 +227,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
 }
 
 const applyStoredEvent = (
-  state: Projection, event: StoredEvent,
+  state: Projection, event: StoredEvent, history: History,
 ): Result.Result<Project, Refusal> => {
   if (!Schema.is(StoredEvent)(event) || event.number !== readPosition(state) + 1) {
     return Result.fail(refuse('InvalidInput', Rationale.make('Apply stored events once and in journal order.')))
@@ -248,7 +249,7 @@ const applyStoredEvent = (
     if (event.from === null) return openTask(state, event)
     const task = state.tasks.get(event.key)
     if (!task) return wrongMove()
-    return Result.map(applyTaskMove(state, task, event), (changed) => {
+    return Result.map(applyTaskMove(state, task, event, history), (changed) => {
       const tasks = new Map(state.tasks)
       tasks.set(changed.key, changed)
       return { ...state, tasks }
@@ -257,56 +258,77 @@ const applyStoredEvent = (
   return Result.flatMap(updated, (project) => {
     if (lineChange(state, project, event) !== 'Allowed')
       return Result.fail(refuse('WrongMove', Rationale.make('An event must change only its line along a declared edge.')))
-    const read = ReadPosition.make(event.number)
-    const task = event.line === 'Task' ? project.tasks.get(event.key) : undefined
-    if (task?.phase._tag !== 'Done') return Result.succeed({ ...project, read })
-    const { result, outcomes, accepted } = task.phase
-    const completions = [...project.completions, { task: task.key, doneIn: event.number, result, outcomes, accepted }]
-    return Result.succeed({ ...project, read, completions })
+    return Result.succeed({ ...project, read: ReadPosition.make(event.number) })
   })
 }
 
 export const applyEvent = (
-  state: Projection, event: StoredEvent,
-): Result.Result<Project, Refusal> => applyStoredEvent(state, event)
+  state: Projection, event: StoredEvent, history: History = noHistory,
+): Result.Result<Project, Refusal> => applyStoredEvent(state, event, history)
+
+const completedIn = (project: Project, event: StoredEvent): History | undefined => {
+  if (event.line !== 'Task') return undefined
+  const task = project.tasks.get(event.key)
+  if (task?.phase._tag !== 'Done') return undefined
+  const { result, outcomes, accepted } = task.phase
+  return new Map([[event.number, { task: task.key, doneIn: event.number, result, outcomes, accepted }]])
+}
+
+// A batch fold after its initiating event keeps the Done that event may have recorded.
+export const withCompletion = (history: History, project: Project, event: StoredEvent): History => {
+  const completed = completedIn(project, event)
+  return completed ? new Map([...history, ...completed]) : history
+}
 
 const sameStoredEvent = Schema.toEquivalence(StoredEvent)
 
-export const fold = (
-  events: readonly StoredEvent[], before: Projection = null,
-): Result.Result<Projection, Refusal> => {
+export type Folded = Readonly<{ state: Projection; history: History }>
+
+// One pass over the journal keeps its Done results as history. A batch fold from an
+// existing projection needs the history of the journal before it.
+export const foldWithHistory = (
+  events: readonly StoredEvent[], before: Projection = null, prior: History = noHistory,
+): Result.Result<Folded, Refusal> => {
   let state = before
+  let history = before === null ? noHistory : prior
   let index = 0
+  const record = (event: StoredEvent) => {
+    if (!state) return
+    history = withCompletion(history, state, event)
+  }
   // Resolve the full return against the Done results before the first child moves.
   const returnsAfter = (event: StoredEvent): Result.Result<undefined, Refusal> => {
     if (!state) return wrongMove()
-    const returning = returnedParts(state, event)
+    const returning = returnedParts(state, history, event)
     if (Result.isFailure(returning)) return Result.fail(returning.failure)
     for (const partReturn of returning.success) {
       const following = events[++index]
       if (following?.line !== 'Task' || following.key !== partReturn.key ||
           following.from !== 'Done' || following.move !== 'back' ||
           JSON.stringify(following.input) !== JSON.stringify(partReturn.reason)) return wrongMove()
-      const returned = applyStoredEvent(state, following)
+      const returned = applyStoredEvent(state, following, history)
       if (Result.isFailure(returned)) return Result.fail(returned.failure)
       state = returned.success
+      record(following)
     }
     return Result.succeed(undefined)
   }
   while (index < events.length) {
     const event = events[index]!
     if (companionKind(event) === 'Required') return wrongMove()
-    const moved = applyEvent(state, event)
-    if (Result.isFailure(moved)) return moved
+    const moved = applyEvent(state, event, history)
+    if (Result.isFailure(moved)) return Result.fail(moved.failure)
     state = moved.success
-    for (const move of requiredFollowing(event, state) ?? []) {
+    record(event)
+    for (const move of requiredFollowing(event, state, history) ?? []) {
       const following = events[++index]
       if (!following || !Schema.is(StoredEvent)(following) || !sameStoredEvent(following, {
         ...move, number: following.number, at: following.at, actor: { _tag: 'Human' }, read: state.read,
       })) return wrongMove()
-      const applied = applyEvent(state, following)
-      if (Result.isFailure(applied)) return applied
+      const applied = applyEvent(state, following, history)
+      if (Result.isFailure(applied)) return Result.fail(applied.failure)
       state = applied.success
+      record(following)
       // A companion can itself return parts, as a contract application does.
       const companionReturns = returnsAfter(following)
       if (Result.isFailure(companionReturns)) return Result.fail(companionReturns.failure)
@@ -315,5 +337,15 @@ export const fold = (
     if (Result.isFailure(returning)) return Result.fail(returning.failure)
     index += 1
   }
-  return Result.succeed(state)
+  return Result.succeed({ state, history })
 }
+
+export const fold = (
+  events: readonly StoredEvent[], before: Projection = null, history: History = noHistory,
+): Result.Result<Projection, Refusal> =>
+  Result.map(foldWithHistory(events, before, history), ({ state }) => state)
+
+// History comes from the same journal the fold reads, so a replay or reload can keep
+// every past Done result after the task has moved on.
+export const historyOf = (events: readonly StoredEvent[]): Result.Result<History, Refusal> =>
+  Result.map(foldWithHistory(events), ({ history }) => history)

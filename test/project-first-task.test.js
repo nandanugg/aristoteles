@@ -127,7 +127,7 @@ exec sleep 90
     webPid = JSON.parse(readFileSync(webRecord, 'utf8')).pid
     for (const skill of ['work', 'assess', 'role-fitness'])
       expect(existsSync(join(dir, '.claude', 'skills', skill, 'SKILL.md'))).toBe(true)
-    const state = async () => (await fetch(new URL('api/project/snapshot', url))).json()
+    const state = async () => (await (await fetch(new URL('api/project/snapshot', url))).json()).project
     const basis = async () => '--on=' + (await state()).read
     const events = async () => (await fetch(new URL('api/project/events?after=0', url))).json()
     const submit = (body, route = 'api/project/submissions') => fetch(new URL(route, url), {

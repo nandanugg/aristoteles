@@ -1,10 +1,11 @@
 import { Result, Schema } from 'effect'
 import { h, render } from 'preact'
 import { ApprovedFiles, Rationale, type Of, type Projection, type Submission, type TaskKey } from '../../../core/schema/project.ts'
+import type { History } from '../../../core/state/history.ts'
 import { readPosition } from '../../../core/state/project.ts'
 import { postProjectSubmission } from './project-api.ts'
 import { OnboardingView } from './project-onboarding.ts'
-import { openPageProject, receiveProjectPayload, replaceProjectSnapshot } from './project-state.ts'
+import { openPageProject, receiveProjectPayload, replaceProjectSnapshot, type PageProject } from './project-state.ts'
 
 const url = (path: string) => new URL('/api/project/' + path, location.origin)
 const root = document.querySelector('main')!
@@ -15,6 +16,7 @@ if (!response.ok) {
   status.textContent = 'The project journal could not be opened.'
 } else {
   const initial: unknown = await response.json()
+  let page: PageProject
   const submit = (input: Submission) => postProjectSubmission(url('submissions'), snapshot, page, input)
   const commandBlock = async (key: Of<typeof TaskKey>) => {
     const endpoint = url('command-status')
@@ -22,18 +24,18 @@ if (!response.ok) {
     const reply = await fetch(endpoint)
     return reply.ok ? Schema.decodeUnknownSync(Schema.NullOr(Rationale))(await reply.json()) : null
   }
-  const draw = (project: Projection) => {
+  const draw = (project: Projection, history: History) => {
     root.setAttribute('data-read', String(project?.read ?? 0))
     status.textContent = project ? '' : 'Open the project with work onboard open.'
     render(project ? h(OnboardingView, {
-      project, submit, commandBlock,
+      project, history, submit, commandBlock,
       markerFiles: async () => Schema.decodeUnknownSync(ApprovedFiles, { onExcessProperty: 'error' })(
         await (await fetch(url('activation-files'))).json(),
       ),
     }) : null, root)
   }
-  const page = Result.getOrThrow(openPageProject(initial, draw))
-  draw(page.current())
+  page = Result.getOrThrow(openPageProject(initial, (state) => draw(state, page.history())))
+  draw(page.current(), page.history())
   const catchUp = async () => {
     try {
       const changes = url('events')

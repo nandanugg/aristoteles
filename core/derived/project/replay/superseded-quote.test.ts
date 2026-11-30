@@ -8,11 +8,14 @@ import {
   type Project, type Task,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
-import { applyEvent, fold } from '../../../state/project.ts'
+import { applyEvent, fold, historyOf } from '../../../state/project.ts'
 import { resolveResult, reusable } from '../../../state/parent-review.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, taskKey } from '../../../../src/store/task.probe.ts'
+
+const historyAt = (journal: Journal) =>
+  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events)))
 
 const first = TaskKey.make('task:serial-first')
 const second = TaskKey.make('task:serial-second')
@@ -27,11 +30,11 @@ const serialDirection = Schema.decodeUnknownSync(Direction)({
 })
 
 const part = (
-  task: typeof TaskKey.Type, dependsOn: readonly typeof TaskKey.Type[] = [], role = host.key,
+  task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [], role = host.key,
 ) => ({
   task, name: task, goal: 'Complete the part.',
-  role, order: dependsOn.length
-    ? { _tag: 'Serial' as const, after: dependsOn, needs: 'Result' as const }
+  role, order: after.length
+    ? { _tag: 'Serial' as const, after: after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
 const split = (...parts: ReturnType<typeof part>[]) => ({
@@ -88,12 +91,12 @@ const finish = (
   return { ...completed, before: reviewer }
 })
 
-const openSerial = (journal: Journal, dependsOn: readonly typeof TaskKey.Type[]) => Effect.gen(function* () {
+const openSerial = (journal: Journal, after: readonly typeof TaskKey.Type[]) => Effect.gen(function* () {
   const active = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, serialDirection))).state
   const { key, ...draft } = draftFor(active)
   const root = yield* ownerInput(journal, { ...taskLine(key), read: active.read, move: 'open', input: {
     ...draft, _tag: 'Partition',
-    partition: split(part(first), part(second, dependsOn)),
+    partition: split(part(first), part(second, after)),
   } })
   return root.state
 })
@@ -127,14 +130,15 @@ test('a superseded serial quote cannot close the parent after an earlier repair'
     const repeated = yield* repairFirst(journal, prepared.state)
     expect(repeated.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
       .toEqual([[taskKey, 'Split', 'next'], [taskKey, 'ReadyToReview', 'next']])
-    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event))
+    const history = yield* historyAt(journal)
+    const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
     expect(laterPhase(decided, second)).toEqual(laterPhase(prepared.state, second))
-    expect(reusable(decided, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('Reuse')
+    expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('Reuse')
     const collection = collectionOf(repeated.state.tasks.get(taskKey)!.phase)!
     expect(collection.results).toEqual([
       { task: first, doneIn: repeated.event.number }, prepared.laterReference,
     ])
-    expect(resolveResult(repeated.state, collection.results[0]!)?.result).toMatchObject({
+    expect(resolveResult(repeated.state, history, collection.results[0]!)?.result).toMatchObject({
       _tag: 'Attempt', files: [{ image: { contents: 'B1\nFACT\nC1repair' }, changed: [{ first: 3, last: 3 }] }],
     })
     expect(repeated.state.tasks.get(taskKey)?.phase).toMatchObject({
@@ -144,7 +148,7 @@ test('a superseded serial quote cannot close the parent after an earlier repair'
     expect(applyEvent(repeated.state, { ...taskLine(second), from: 'Done', move: 'back', input: {
       _tag: 'Reuse', repaired: first, doneIn: repeated.event.number,
     },      actor: { _tag: 'Human' }, number: EventNumber.make(repeated.state.read + 1), read: repeated.state.read,
-      at: repeated.event.at })).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+      at: repeated.event.at }, history)).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
 
     // The reused result's old line 3 is no longer the current whole. Its historical quote
     // cannot support a holds claim, and the review appends nothing.

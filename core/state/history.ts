@@ -1,0 +1,36 @@
+import type {
+  CompletedResult, EventNumber, Of, PartResult, Project,
+} from '../schema/project.ts'
+
+// The journal owns history: every Done result is resolved by its own event.
+export type History = ReadonlyMap<Of<typeof EventNumber>, CompletedResult>
+
+export const noHistory: History = new Map()
+
+// A current result is the task's own Done. A past result is the journal entry for the
+// exact Done event the reference names; the journal keeps it after the task moved on.
+export const resolveResult = (
+  project: Project, history: History, reference: Of<typeof PartResult>,
+): CompletedResult | undefined => {
+  if (reference.doneIn > project.read) return undefined
+  const current = project.tasks.get(reference.task)
+  if (current?.phase._tag === 'Done' && current.changedIn === reference.doneIn)
+    return {
+      task: current.key, doneIn: current.changedIn, result: current.phase.result,
+      outcomes: current.phase.outcomes, accepted: current.phase.accepted,
+    }
+  const past = history.get(reference.doneIn)
+  return past && past.task === reference.task && past.result.reportedIn < reference.doneIn ? past : undefined
+}
+
+// The latest Done a task reported before a position. A recheck compares the artifact it
+// collects again with the task's own previous completion.
+export const completionBefore = (
+  history: History, task: Of<typeof PartResult>['task'], before: Of<typeof EventNumber>,
+): CompletedResult | undefined => {
+  let found: CompletedResult | undefined
+  for (const completion of history.values())
+    if (completion.task === task && completion.doneIn < before &&
+        (!found || completion.doneIn > found.doneIn)) found = completion
+  return found
+}

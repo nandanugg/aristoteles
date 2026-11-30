@@ -1,6 +1,7 @@
 import { Result, Schema } from 'effect'
 import { checkSender, validatePartition } from './task-tree.ts'
 import { applyRaisedMove } from './raised.ts'
+import { completionBefore, type History } from './history.ts'
 import { nextHostReview } from './host-review.ts'
 import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
@@ -39,7 +40,7 @@ export const reopenedParent = (task: Of<typeof Task>): Of<typeof Task> | undefin
     : undefined
 
 export const applyTaskMove = (
-  project: Project, task: Task, event: Exclude<TaskEvent, { from: null }>,
+  project: Project, task: Task, event: Exclude<TaskEvent, { from: null }>, history: History,
 ): Result.Result<Task, Refusal> => {
   const { actor, move, number, read } = event
   if (!activeWork(project) || taskMembership(project, task) !== 'Current') return wrongMove()
@@ -98,17 +99,18 @@ export const applyTaskMove = (
   if (event.from === 'Split' && event.move === 'next') {
     if (actor._tag !== 'Human') return wrongActor()
     return Result.flatMap(collectParts(project, task, read), (collection) => {
-      if (event.input.results.some((reference) => !resolveResult(project, reference)))
+      if (event.input.results.some((reference) => !resolveResult(project, history, reference)))
         return Result.fail(refuse('InvalidEvidence', Rationale.make('Resolve each collected result to its exact Done event.')))
       if (JSON.stringify(collection.results) !== JSON.stringify(event.input.results)) return stale()
       const again = task.work._tag === 'Parent' && task.work.partition.parts.some(({ task: key }) => {
         const part = project.tasks.get(key)
-        return part?.phase._tag === 'Done' && reusable(project, task, part) === 'ReviewAgain'
+        return part?.phase._tag === 'Done' && reusable(project, history, task, part) === 'ReviewAgain'
       })
       if (again) return Result.fail(refuse('Stale', Rationale.make('Review the later serial parts again after the earlier repair.')))
-      const previous = [...project.completions].findLast(({ task: key }) => key === task.key)
+      const previous = completionBefore(history, task.key, number)
       const artifact = previous && {
-        result: previous.result, outcomes: previous.outcomes, accepted: previous.accepted, doneIn: previous.doneIn,
+        task: previous.task, result: previous.result, outcomes: previous.outcomes,
+        accepted: previous.accepted, doneIn: previous.doneIn,
       }
       const sameCollection = previous?.result._tag === 'CollectedResults' &&
         JSON.stringify(previous.result.results) === JSON.stringify(collection.results)
@@ -177,7 +179,7 @@ export const applyTaskMove = (
             !part.order.after.includes(event.input.repaired)) return wrongMove()
         const repaired = project.tasks.get(event.input.repaired)
         if (repaired?.phase._tag !== 'Done' || repaired.changedIn !== event.input.doneIn) return stale()
-        if (parent.work._tag === 'Parent' && reusable(project, parent, task) !== 'ReviewAgain') return wrongMove()
+        if (parent.work._tag === 'Parent' && reusable(project, history, parent, task) !== 'ReviewAgain') return wrongMove()
         return before.result._tag === 'CollectedResults'
           ? enterParent({ _tag: 'Split', feedback: { _tag: 'None' } }, { direction: parent.direction })
           : leave({ _tag: 'None' }, before.result)
@@ -206,8 +208,8 @@ export const applyTaskMove = (
         }, fields)
       const { attempt } = before.result
       const session = project.sessions.get(attempt.actor.key)
-      const history = attempt.feedback._tag === 'Review' ? attempt.feedback.breaks : []
-      const resumed = { _tag: 'Review', breaks: [event.input.breaks[0]!, ...event.input.breaks.slice(1), ...history] } as const
+      const earlier = attempt.feedback._tag === 'Review' ? attempt.feedback.breaks : []
+      const resumed = { _tag: 'Review', breaks: [event.input.breaks[0]!, ...event.input.breaks.slice(1), ...earlier] } as const
       // A live or paused executor keeps the same attempt and receives the routed breaks.
       if (session?._tag === 'Live' || session?._tag === 'Paused')
         return enterLeaf({ _tag: 'Working', attempt: pinnedAttempt(project, task, { ...attempt, feedback: resumed }, read), drop: { _tag: 'None' } }, fields)
@@ -362,7 +364,7 @@ export const applyTaskMove = (
       const { queuedIn, facts, limit } = event.input
       if (assignment._tag !== 'Assigned' || queuedIn !== assignment.queuedIn) return retired()
       if (!session || read < session.startedIn || session.key !== assignment.actor.key) return retired()
-      return Result.flatMap(reviewTask(project, task, before, facts, limit), (phase) => {
+      return Result.flatMap(reviewTask(project, task, before, facts, limit, history), (phase) => {
         if (reviewMove(phase) !== event.move || (event.move === 'raise' && (phase._tag !== 'Raised' || phase.reason !== submittedReason)))
           return wrongMove()
         if (phase._tag === 'Working') {

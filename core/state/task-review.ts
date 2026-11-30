@@ -1,4 +1,5 @@
 import { Result } from 'effect'
+import type { History } from './history.ts'
 import {
   collectedReview, currentCollectedFiles, findCurrentQuote, findQuotedFile, quoteAt, routeBack, reviewFiles,
 } from './parent-review.ts'
@@ -21,7 +22,8 @@ const knownBreak = (outcome: BreakingOutcome, file: WholeFile | undefined) => {
 type ReviewedPhase = Extract<TaskPhase, { _tag: 'Done' | 'Raised' | 'Working' | 'Split' | 'Sent' }>
 
 export const reviewTask = (
-  project: Project, task: Task, phase: Extract<TaskPhase, { _tag: 'Reviewing' }>, facts: TaskReviewFacts, limit: Of<typeof RetryLimit>,
+  project: Project, task: Task, phase: Extract<TaskPhase, { _tag: 'Reviewing' }>, facts: TaskReviewFacts,
+  limit: Of<typeof RetryLimit>, history: History,
 ): Result.Result<ReviewedPhase, Refusal> => {
   const { result } = phase
   const recheck = phase.basis._tag === 'Recheck' ? phase.basis : undefined
@@ -46,9 +48,9 @@ export const reviewTask = (
   }
   if (unmatched.length)
     return Result.fail(refuse('InvalidEvidence', Rationale.make('Supply only the pinned criteria at this task’s review tier.')))
-  const collected = result._tag === 'CollectedResults' ? collectedReview(project, result) : Result.succeed([])
+  const collected = result._tag === 'CollectedResults' ? collectedReview(project, history, result) : Result.succeed([])
   if (Result.isFailure(collected)) return Result.fail(collected.failure)
-  const current = result._tag === 'CollectedResults' ? currentCollectedFiles(project, result) : undefined
+  const current = result._tag === 'CollectedResults' ? currentCollectedFiles(project, history, result) : undefined
   if (current && Result.isFailure(current)) return Result.fail(current.failure)
   const sources = collected.success.flatMap(reviewFiles)
   // A break names a defective part, so it may cite that part's historical result. A holds
@@ -109,17 +111,17 @@ export const reviewTask = (
     return Result.succeed(result._tag === 'Attempt' ? { ...done, result } : { ...done, result })
   }
   const feedback = result._tag === 'Attempt' ? result.attempt.feedback : result.feedback
-  const history = recheck ? [] : feedback._tag === 'Review' ? feedback.breaks : []
+  const earlierBreaks = recheck ? [] : feedback._tag === 'Review' ? feedback.breaks : []
   const [repeated, ...otherRepeated] = [first, ...rest].filter((now) =>
-    history.some((was) => JSON.stringify(outcomeCriterion(was)) === JSON.stringify(outcomeCriterion(now))))
+    earlierBreaks.some((was) => JSON.stringify(outcomeCriterion(was)) === JSON.stringify(outcomeCriterion(now))))
   if (repeated) return raise('Misses', [repeated.evidence, ...otherRepeated.map(({ evidence }) => evidence)])
   if (task.retryCount >= limit) return raise('Tries', [first.evidence, ...rest.map(({ evidence }) => evidence)])
   if (result._tag === 'CollectedResults') {
     const breaks = [first, ...rest] as const
-    return Result.map(routeBack(project, task, result, { _tag: 'Break', breaks }), () =>
+    return Result.map(routeBack(project, history, task, result, { _tag: 'Break', breaks }), () =>
       ({ _tag: 'Split', feedback: { _tag: 'Review', result, breaks } }))
   }
-  const attempt = { ...result.attempt, feedback: { _tag: 'Review', breaks: [first, ...rest, ...history] } as const }
+  const attempt = { ...result.attempt, feedback: { _tag: 'Review', breaks: [first, ...rest, ...earlierBreaks] } as const }
   // A recheck resumes a live or paused attempt; an ended one uses the ordinary fresh attempt.
   if (recheck) {
     const session = project.sessions.get(result.attempt.actor.key)

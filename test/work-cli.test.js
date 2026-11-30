@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { bootstrapSocket } from '../adapters/live/bootstrap.ts'
+import { PROJECT_FORMAT } from '../src/store/schema.ts'
 
 const bin = resolve(import.meta.dir, '../bin/work.js')
 const quote = (word) => "'" + word.replaceAll("'", "'\\''") + "'"
@@ -68,7 +69,7 @@ test('work help and --version name the install and recovery commands', () => {
     expect(version.code).toBe(0)
     expect(version.out).toContain('aristoteles 0.1.0')
     expect(version.out).toContain('code root ' + resolve(import.meta.dir, '..'))
-    expect(version.out).toContain('journal format 38')
+    expect(version.out).toContain('journal format ' + PROJECT_FORMAT)
     expect(version.out).toContain('bun ' + Bun.version)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
@@ -182,7 +183,7 @@ test('start says how to open a missing journal and doctor reports the host tools
     expect(doctor.out).toContain('ok   git')
     expect(doctor.out).toContain('ok   tmux')
     expect(doctor.out).toContain('ok   flock')
-    expect(doctor.out).toContain('format 38')
+    expect(doctor.out).toContain('format ' + PROJECT_FORMAT)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

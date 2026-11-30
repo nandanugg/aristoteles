@@ -11,7 +11,7 @@ export type RecheckPlan = Readonly<{ direction: DirectionValue; basis: RecheckBa
 
 export const artifactOf = (task: Task): CompletedResult | undefined =>
   task.phase._tag === 'Done'
-    ? { result: task.phase.result, outcomes: task.phase.outcomes, accepted: task.phase.accepted, doneIn: task.changedIn }
+    ? { task: task.key, result: task.phase.result, outcomes: task.phase.outcomes, accepted: task.phase.accepted, doneIn: task.changedIn }
     : undefined
 
 const planFrom = (

@@ -4,20 +4,31 @@ import {
   type StaffSessionKey, type EventNumber, type TaskKey,
 } from '../schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
-import { fold } from '../state/project.ts'
+import type { History } from '../state/history.ts'
+import { foldWithHistory } from '../state/project.ts'
 import { assignTaskReview } from './task-review.ts'
 import { recordObserved } from './project.ts'
 
-export const readProject = (journal: Journal): Effect.Effect<Project, Refusal> =>
+export const readProjectWithHistory = (journal: Journal): Effect.Effect<{ readonly project: Project; readonly history: History }, Refusal> =>
   Effect.flatMap(journal.eventsAfter(ReadPosition.make(0)), (events) => {
-    const state = fold(events)
-    if (Result.isFailure(state)) return Effect.fail(state.failure)
-    return state.success ? Effect.succeed(state.success) : Effect.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
+    const folded = foldWithHistory(events)
+    if (Result.isFailure(folded)) return Effect.fail(folded.failure)
+    const { state, history } = folded.success
+    return state
+      ? Effect.succeed({ project: state, history })
+      : Effect.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
   })
 
+export const readProject = (journal: Journal): Effect.Effect<Project, Refusal> =>
+  Effect.map(readProjectWithHistory(journal), ({ project }) => project)
+
+export const readOpenProjectWithHistory = (journal: Journal): Effect.Effect<{ readonly project: Project; readonly history: History }, Refusal> =>
+  Effect.flatMap(readProjectWithHistory(journal), ({ project, history }) => project.phase._tag === 'Ended'
+    ? Effect.fail(refuse('ProjectEnded', Rationale.make('This project has ended.')))
+    : Effect.succeed({ project, history }))
+
 export const readOpenProject = (journal: Journal): Effect.Effect<Project, Refusal> =>
-  Effect.flatMap(readProject(journal), (project) => project.phase._tag === 'Ended'
-    ? Effect.fail(refuse('ProjectEnded', Rationale.make('This project has ended.'))) : Effect.succeed(project))
+  Effect.map(readOpenProjectWithHistory(journal), ({ project }) => project)
 
 export const staffAuthority = (
   project: Project, key: Of<typeof StaffSessionKey>,

@@ -4,10 +4,11 @@ import {
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
+import type { History } from '../state/history.ts'
 import { returnedParts } from '../state/parent-review.ts'
 import { requiredFollowing, companionKind, type MoveInput } from '../state/required-following.ts'
 import { reviewTask } from '../state/task-review.ts'
-import { applyEvent, fold, readPosition } from '../state/project.ts'
+import { applyEvent, fold, foldWithHistory, readPosition, withCompletion } from '../state/project.ts'
 
 export type AuthenticatedActor =
   | { readonly _tag: 'Human'; readonly actor: Extract<StoredActor, { _tag: 'Human' }> }
@@ -26,11 +27,11 @@ export const CommitSubmission = Context.Reference<(
   actor: StoredActor, commit: Effect.Effect<Committed, Refusal>,
 ) => Effect.Effect<Committed, Refusal>>('project/CommitSubmission', { defaultValue: () => (_request, _actor, commit) => commit })
 
-type BuildMove = (state: Projection, events: readonly StoredEvent[]) => Result.Result<MoveInput, Refusal>
+type BuildMove = (state: Projection, events: readonly StoredEvent[], history: History) => Result.Result<MoveInput, Refusal>
 
 // These moves share an append transaction. Each one is folded on its own line.
-const followingMoves = (event: StoredEvent, project: Project, before: Projection): readonly MoveInput[] => {
-  const required = requiredFollowing(event, project)
+const followingMoves = (event: StoredEvent, project: Project, before: Projection, history: History): readonly MoveInput[] => {
+  const required = requiredFollowing(event, project, history)
   if (required !== undefined) return required
   if (event.line === 'Session') {
     const input = { session: event.key }
@@ -73,19 +74,20 @@ export const commitProjectMove = (
   journal: Journal, actor: StoredActor, read: Of<typeof ReadPosition>, build: BuildMove,
 ): Effect.Effect<Committed, Refusal> => Effect.gen(function* () {
   const at = yield* DateTime.now
-  const edit: Write = (events, number) => Result.flatMap(fold(events), (state) => {
+  const edit: Write = (events, number) => Result.flatMap(foldWithHistory(events), ({ state, history }) => {
     if (read > readPosition(state)) return Result.fail(refuse('Stale', Rationale.make('That read is ahead of the journal.')))
-    return Result.flatMap(build(state, events), (move) => {
+    return Result.flatMap(build(state, events, history), (move) => {
       const entry: StoredEvent = { ...move, number, actor, read, at }
       if (!Schema.is(StoredEvent)(entry)) {
         return Result.fail(refuse('WrongMove', Rationale.make('The stored input must match the move on its line.')))
       }
-      return Result.flatMap(applyEvent(state, entry), (primary) => {
-        const returning = returnedParts(primary, entry)
+      return Result.flatMap(applyEvent(state, entry, history), (primary) => {
+        const nextHistory = withCompletion(history, primary, entry)
+        const returning = returnedParts(primary, nextHistory, entry)
         if (Result.isFailure(returning)) return Result.fail(returning.failure)
         const moves: readonly MoveInput[] = returning.success.length
           ? returning.success.map(({ key, reason }) => ({ line: 'Task', key, from: 'Done', move: 'back', input: reason }))
-          : followingMoves(entry, primary, state)
+          : followingMoves(entry, primary, state, nextHistory)
         const following: StoredEvent[] = []
         const append = (moves: readonly MoveInput[]) => {
           for (const move of moves) {
@@ -105,10 +107,10 @@ export const commitProjectMove = (
           let simulated = primary
           const returns: MoveInput[] = []
           for (const item of following) {
-            const applied = applyEvent(simulated, item)
+            const applied = applyEvent(simulated, item, nextHistory)
             if (Result.isFailure(applied)) return Result.fail(applied.failure)
             simulated = applied.success
-            const returning = returnedParts(simulated, item)
+            const returning = returnedParts(simulated, nextHistory, item)
             if (Result.isFailure(returning)) return Result.fail(returning.failure)
             for (const part of returning.success)
               returns.push({ line: 'Task', key: part.key, from: 'Done', move: 'back', input: part.reason })
@@ -121,7 +123,7 @@ export const commitProjectMove = (
         })
         if (Result.isFailure(returned)) return Result.fail(returned.failure)
         if (!following.length && companionKind(entry) === 'Independent') return Result.succeed({ event: entry, following, state: primary })
-        const folded = fold([entry, ...following], state)
+        const folded = fold([entry, ...following], state, nextHistory)
         if (Result.isFailure(folded)) return Result.fail(folded.failure)
         return folded.success ? Result.succeed({ event: entry, following, state: folded.success })
           : Result.fail(refuse('WrongMove', Rationale.make('Apply these moves to an open project.')))
@@ -154,7 +156,8 @@ const maySubmit = (actor: AuthenticatedActor, party: Party | undefined) => {
 }
 
 const moveFor = (
-  project: Projection, request: Submission, authenticated: AuthenticatedActor, limit: Of<typeof RetryLimitValue>,
+  project: Projection, request: Submission, authenticated: AuthenticatedActor,
+  limit: Of<typeof RetryLimitValue>, history: History,
 ): Result.Result<MoveInput, Refusal> => {
   const moved = (input: MoveInput) => Result.succeed(input)
   if (request.line === 'Project') {
@@ -216,7 +219,7 @@ const moveFor = (
       const { facts } = request.input
       const report = { queuedIn: authenticated.queuedIn, facts, limit }
       const from = 'Reviewing' as const
-      return Result.flatMap(reviewTask(project, task, task.phase, facts, limit), (phase) => {
+      return Result.flatMap(reviewTask(project, task, task.phase, facts, limit, history), (phase) => {
         switch (phase._tag) {
           case 'Raised': return moved({ line, key, from, move: 'raise', input: { _tag: 'Review', ...report, reason: phase.reason } })
           case 'Sent':
@@ -283,7 +286,8 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
     const limit = yield* RetryLimit
     const actor: StoredActor = authenticated._tag === 'Human' ? authenticated.actor
       : { _tag: 'Session', key: authenticated.session.key }
-    const commit = commitProjectMove(journal, actor, request.read, (project) => moveFor(project, request, authenticated, limit))
+    const commit = commitProjectMove(journal, actor, request.read, (project, _events, history) =>
+      moveFor(project, request, authenticated, limit, history))
     return yield* (yield* CommitSubmission)(request, actor, commit)
   })
 

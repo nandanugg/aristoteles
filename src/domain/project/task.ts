@@ -76,7 +76,7 @@ export const RaiseReason = Schema.Literals(['Tries', 'Misses', 'NoRule', 'TooBig
 
 const completion = { outcomes: Schema.Array(TaskOutcome), accepted: Acceptance }
 export const CompletedResult = Schema.Struct({
-  ...completion, doneIn: EventNumber, result: Schema.Union([AttemptResult, CollectedResults]),
+  task: TaskKey, ...completion, doneIn: EventNumber, result: Schema.Union([AttemptResult, CollectedResults]),
 })
 export type CompletedResult = Of<typeof CompletedResult>
 

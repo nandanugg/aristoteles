@@ -3,6 +3,7 @@ import { html } from 'htm/preact'
 import { Result } from 'effect'
 import { ReviewInput } from './review-input.ts'
 import type { ProposalReply } from './project-api.ts'
+import type { History } from '../../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection, type CurrentFile } from '../../../core/state/parent-review.ts'
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { ReviewEvidence } from './project-evidence.ts'
@@ -67,11 +68,12 @@ function CurrentImages({ files }: { readonly files: CurrentCollection }) {
 type TaskPanelProps = {
   readonly task: Task
   readonly project: Project
+  readonly history: History
   readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
   readonly commandBlock: ((key: Of<typeof TaskKey>) => Promise<Refusal['why'] | null>) | null
 }
 
-export function TaskPanel({ task, project, commandBlock, submit }: TaskPanelProps) {
+export function TaskPanel({ task, project, history, commandBlock, submit }: TaskPanelProps) {
   const { phase } = task
   const [failure, setFailure] = useState<Refusal | null>(null)
   const choose = async (move: 'takeAsIs' | 'drop', why: string) => {
@@ -100,8 +102,8 @@ export function TaskPanel({ task, project, commandBlock, submit }: TaskPanelProp
   const proposal = raised ? pendingFix(project, task.key) : undefined
   const result = phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing' || phase._tag === 'Done' ? phase.result
     : phase._tag === 'Split' && phase.feedback._tag === 'Review' ? phase.feedback.result : retained?.result
-  const collected = result?._tag === 'CollectedResults' ? collectedReview(project, result) : undefined
-  const currentView = result?._tag === 'CollectedResults' ? currentCollectedFiles(project, result) : undefined
+  const collected = result?._tag === 'CollectedResults' ? collectedReview(project, history, result) : undefined
+  const currentView = result?._tag === 'CollectedResults' ? currentCollectedFiles(project, history, result) : undefined
   const currentFiles = currentView && Result.isSuccess(currentView) ? currentView.success : undefined
   const currentFor = (evidence: Of<typeof TaskEvidence>): CurrentFile | undefined =>
     evidenceCurrent(currentFiles, evidence)

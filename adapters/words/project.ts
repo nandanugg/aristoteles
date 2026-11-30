@@ -1,4 +1,5 @@
 import { Result, Schema } from 'effect'
+import { noHistory, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { DirectionVersion, Introduction, LineNumber, Markdown, acceptedContract, parentOf, pendingFix, roleOf, staffByKey, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, TaskBriefText, type TaskEvidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task } from '../../core/schema/project.ts'
@@ -33,7 +34,9 @@ const currentWords = (files: CurrentCollection): readonly string[] =>
     ]
   })
 
-export const projectTaskWords = (project: Project, task: Task, blocked: Refusal['why'] | null = null): Of<typeof TaskBriefText> => {
+export const projectTaskWords = (
+  project: Project, task: Task, blocked: Refusal['why'] | null = null, history: History = noHistory,
+): Of<typeof TaskBriefText> => {
   const { phase } = task
   const pending = taskDropRequest(task)
   const parent = parentOf(project, task.key)
@@ -44,8 +47,8 @@ export const projectTaskWords = (project: Project, task: Task, blocked: Refusal[
     : phase._tag === 'Split' && phase.feedback._tag === 'Review' ? phase.feedback.result : retained
   const recheck = (phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing') && phase.basis._tag === 'Recheck'
     ? phase.basis : undefined
-  const collected = result?._tag === 'CollectedResults' ? collectedReview(project, result) : undefined
-  const current = result?._tag === 'CollectedResults' ? currentCollectedFiles(project, result) : undefined
+  const collected = result?._tag === 'CollectedResults' ? collectedReview(project, history, result) : undefined
+  const current = result?._tag === 'CollectedResults' ? currentCollectedFiles(project, history, result) : undefined
   return TaskBriefText.make([
     `Task ${task.key}: ${task.name}`,
     `Goal: ${task.goal}`,
@@ -227,14 +230,13 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         if (event.from === 'Split' && event.move === 'next')
           return `Task ${event.key} collected direct results: ${event.input.results.map(({ task, doneIn }) => `${task} (Done at ${doneIn})`).join(', ')}.`
         if (event.from === 'Done' && event.move === 'back') {
-          const returned = project.tasks.get(event.key)
-          if (event.input._tag === 'Recheck')
-            return `Task ${event.key} reopened for changed guidance.`
-          const feedback = returned?.phase._tag === 'Sent' ? returned.phase.feedback
-            : returned?.phase._tag === 'Working' ? returned.phase.attempt.feedback : undefined
-          return feedback?._tag === 'BrokenPromise'
-            ? `Task ${event.key} returned for a broken promise · ${feedback.text}`
-            : `Task ${event.key} returned by its parent’s review.`
+          const reason = event.input
+          if (reason._tag === 'Recheck') return `Task ${event.key} reopened for changed guidance.`
+          if (reason._tag === 'Reuse')
+            return `Task ${event.key} returned to recheck ${reason.repaired} after its repair at ${reason.doneIn}.`
+          if (reason._tag === 'BrokenPromise')
+            return `Task ${event.key} returned for a broken promise · ${reason.promises[0]?.text ?? ''}`
+          return `Task ${event.key} returned by its parent’s review · ${reason.breaks.length} break(s).`
         }
         if (event.from === 'ReadyToReview' && event.move === 'back')
           return `Task ${event.key} recheck basis replaced by newer guidance.`

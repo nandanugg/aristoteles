@@ -12,7 +12,7 @@ import {
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { readPosition } from '../../../state/project.ts'
-import { fold } from '../../../state/project.ts'
+import { fold, historyOf } from '../../../state/project.ts'
 import { create, open, ownerInput, session, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
 import {
   acceptDirection, activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, taskKey, taskLine, toWorking,
@@ -166,9 +166,9 @@ test('a changed rule reopens Done, carries the unaffected direction outcome and 
     const final = yield* reviewed(journal, child, taskKey, changedFacts(child, taskKey))
     expect(final.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
     expect(doneOutcomes(final.state).filter((outcome) => outcome._tag === 'Holds')).toHaveLength(2)
-    expect(final.state.completions).toHaveLength(2)
-    expect(final.state.completions[0]!.doneIn).toBe(done.event.number)
-    expect(final.state.completions[0]!.outcomes).toEqual(before)
+    const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null))))
+    expect(history.size).toBe(2)
+    expect(history.get(done.event.number)?.outcomes).toEqual(before)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(final.state)
   })))), 30_000)
 
@@ -267,7 +267,8 @@ test('a superseding acceptance refuses the old report, replaces the basis and co
     const fresh = yield* assigned(journal, ready.state, taskKey, workerSession(replacement))
     const final = yield* reviewed(journal, fresh, taskKey, changedFacts(fresh, taskKey))
     expect(final.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
-    const basis = (final.state.completions.at(-1) as { outcomes: readonly unknown[] } | undefined)
+    const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null))))
+    const basis = [...history.values()].filter(({ task }) => task === taskKey).at(-1)
     expect(basis?.outcomes).toHaveLength(2)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(final.state)
   })))), 30_000)
@@ -471,7 +472,7 @@ test('a parent that re-enters review attaches its own changed tier basis', () =>
     const parentReviewer = yield* assigned(journal, accepted, chain.root)
     const parentAgain = (yield* reviewed(journal, parentReviewer, chain.root, changedFacts(parentReviewer, chain.root, 'Holds', quoteFor('piece.txt')))).state
     expect(parentAgain.tasks.get(chain.root)?.phase._tag).toBe('Done')
-    expect(parentAgain.completions).toHaveLength(3)
+    expect(Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null)))).size).toBe(3)
   })))), 30_000)
 
 test('a newly scoped standard reopens its Done part and returns the Done parent to Split', () => withJournal((path) =>
@@ -538,8 +539,9 @@ test('an owner-accepted completion stays in the history after a recheck', () => 
     const fresh = yield* assigned(journal, accepted, taskKey)
     const final = (yield* reviewed(journal, fresh, taskKey, changedFacts(fresh, taskKey))).state
     expect(final.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Reviewed' } })
-    expect(final.completions).toHaveLength(2)
-    expect(final.completions[0]).toMatchObject({ doneIn: firstEvent, accepted: { _tag: 'Owner', why } })
+    const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null))))
+    expect(history.size).toBe(2)
+    expect(history.get(firstEvent)).toMatchObject({ doneIn: firstEvent, accepted: { _tag: 'Owner', why } })
   })))), 30_000)
 
 test('a superseding acceptance resets the retry basis so the next break is fresh', () => withJournal((path) =>

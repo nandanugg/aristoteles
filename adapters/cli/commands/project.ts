@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect'
-import { readOpenProject, staffAuthority } from '../../../core/actions/staff-session.ts'
+import { readOpenProjectWithHistory, staffAuthority } from '../../../core/actions/staff-session.ts'
 import { nextStep } from '../../../core/derived/project/next-step.ts'
 import { reportWork, sendTask, taskBrief } from '../../../core/actions/task.ts'
 import { runTaskCommands, taskCommandBlock, type TaskCommands } from '../../../core/effects/project-commands.ts'
@@ -86,9 +86,9 @@ export const projectReviewCommand = (
 
 export const projectBriefCommand = (journal: Journal, target: string, commands?: TaskCommands) => Effect.gen(function* () {
   const key = yield* checkedTaskInput(TaskKey, target)
-  const { project, task } = yield* taskBrief(journal, key)
+  const { project, task, history } = yield* taskBrief(journal, key)
   const blocked = commands && task.phase._tag === 'ReadyToReview' ? yield* taskCommandBlock(journal, key, commands) : null
-  return projectTaskWords(project, task, blocked)
+  return projectTaskWords(project, task, blocked, history)
 })
 
 // Authored YAML uses the same proposal intake as the page.
@@ -112,24 +112,24 @@ export const waitOnProject = (
   journal: Journal, authenticate: Effect.Effect<Of<typeof StaffSessionKey>, ProjectRefusal>, on?: Of<typeof ReadPosition>,
 ) => Effect.gen(function* () {
   const key = yield* authenticate
-  const project = yield* readOpenProject(journal)
+  const { project, history } = yield* readOpenProjectWithHistory(journal)
   const session = yield* staffAuthority(project, key)
   const events = (yield* journal.eventsAfter(ReadPosition.make(0))).filter((event) => event.number <= project.read)
-  return { project, session, events, step: nextStep(project, session, events, on) }
+  return { project, history, session, events, step: nextStep(project, session, events, on) }
 })
 
 export const waitOnTaskReview = (
   journal: Journal, authenticate: Effect.Effect<AuthenticatedActor, ProjectRefusal>,
 ) => Effect.gen(function* () {
   const actor = yield* authenticate
-  const project = yield* readOpenProject(journal)
+  const { project, history } = yield* readOpenProjectWithHistory(journal)
   if (actor._tag === 'Review' && actor.line === 'Task') {
     const session = yield* staffAuthority(project, actor.session.key)
     const task = project.tasks.get(actor.key)
     if (task?.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Assigned' &&
         task.phase.assignment.actor.key === session.key && actor.session.staff.key === session.staff.key &&
         task.phase.assignment.queuedIn === actor.queuedIn) {
-      return { project, task }
+      return { project, task, history }
     }
   }
   return yield* Effect.fail(projectRefuse('RetiredSession', Rationale.make('Use the current child assigned to review this task.')))

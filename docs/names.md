@@ -54,5 +54,15 @@ accepted versions carry the same checked staffing map shapes by value.
 | Field | `staff`, `staffedIn`, `staffing`, `stages`, `standards`, `startedIn`, `state`, `stderr`, `stdout` |
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `task`, `tasks`, `text`, `to`, `usageWindow` |
 | Field | `value`, `verification`, `version`, `where`, `why`, `work` |
-| Field | `completions`, `criterion`, `doneIn`, `drop`, `results` |
+| Field | `criterion`, `doneIn`, `drop`, `results` |
 | Field | `removed`, `unaffected` |
+
+## Types
+
+These name a checked sum, not a line state, move, tag or record field, so the name gate reads the
+table above only.
+
+| Type | Ruled names |
+| --- | --- |
+| Part order | `PartOrder` = `Independent | Serial { after, needs } | Parallel` |
+| Return reason | `ReturnReason` = `Break | Reuse | BrokenPromise | Recheck` |

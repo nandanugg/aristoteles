@@ -5,14 +5,16 @@ import { ownerProposals } from '../../../core/derived/project/review.ts'
 import { questionAddressText } from '../../words/project.ts'
 import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import { Rationale, type ApprovedFiles, approvedProposals, boundHostSession, type Of, type Project, type Refusal, type Submission, type TaskKey, parentOf, taskMembership } from '../../../core/schema/project.ts'
+import type { History } from '../../../core/state/history.ts'
 import { ProposalCard } from './project-proposal.ts'
 import { RoleCard } from './project-roles.ts'
 import { QuestionCard } from './project-question.ts'
 import { TaskPanel, TaskTree } from './task.ts'
 import type { ProposalReply } from './project-api.ts'
 
-function renderOnboarding({ project, submit, markerFiles, commandBlock }: {
+function renderOnboarding({ project, history, submit, markerFiles, commandBlock }: {
   readonly project: Project
+  readonly history: History
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
   readonly commandBlock?: (key: Of<typeof TaskKey>) => Promise<Refusal['why'] | null>
@@ -30,12 +32,12 @@ function renderOnboarding({ project, submit, markerFiles, commandBlock }: {
       }} />`)}
     <${ActivationPanel} project=${project} submit=${submit} markerFiles=${markerFiles} />
     ${[...project.tasks.values()].filter(({ key }) => !parentOf(project, key)).map((task) =>
-      html`<${TaskTree} key=${task.key} task=${task} project=${project}
+      html`<${TaskTree} key=${task.key} task=${task} project=${project} history=${history}
         submit=${project.phase._tag === 'Active' ? submit : null} commandBlock=${commandBlock ?? null} />`)}
     ${[...project.tasks.values()].some((task) => taskMembership(project, task) === 'Replaced') ? html`<details>
       <summary>Replaced task parts</summary>
       ${[...project.tasks.values()].filter((task) => taskMembership(project, task) === 'Replaced')
-        .map((task) => html`<${TaskPanel} key=${task.key} task=${task} project=${project} submit=${null} commandBlock=${null} />`)}
+        .map((task) => html`<${TaskPanel} key=${task.key} task=${task} project=${project} history=${history} submit=${null} commandBlock=${null} />`)}
     </details>` : null}
   </section>`
 }

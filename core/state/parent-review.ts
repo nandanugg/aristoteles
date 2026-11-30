@@ -1,4 +1,6 @@
 import { Result } from 'effect'
+import { completionBefore, resolveResult, type History } from './history.ts'
+export { resolveResult } from './history.ts'
 import {
   EventNumber, FileContents, LineNumber, QuoteText, Rationale, finishedParts, parentOf, quoteIn, refuse, taskMembership,
   type BreakingOutcome, type CollectedResults, type CompletedResult, type ContractText, type Lines, type Of, type PartResult,
@@ -11,21 +13,6 @@ const currentResult = (task: Task): Of<typeof PartResult> | undefined =>
 const sameResult = (left: Of<typeof PartResult>, right: Of<typeof PartResult>): boolean =>
   left.task === right.task && left.doneIn === right.doneIn
 
-export const resolveResult = (project: Project, reference: Of<typeof PartResult>): CompletedResult | undefined => {
-  if (reference.doneIn > project.read) return undefined
-  const { completions } = project
-  let first = 0
-  let last = completions.length
-  while (first < last) {
-    const middle = first + Math.floor((last - first) / 2)
-    const { task, ...completion } = completions[middle]!
-    if (completion.doneIn < reference.doneIn) first = middle + 1
-    else if (completion.doneIn > reference.doneIn) last = middle
-    else return task === reference.task && completion.result.reportedIn < reference.doneIn ? completion : undefined
-  }
-  return undefined
-}
-
 export type CollectedReview = {
   readonly reference: Of<typeof PartResult>
   readonly completion: CompletedResult
@@ -33,14 +20,14 @@ export type CollectedReview = {
 }
 
 export const collectedReview = (
-  project: Project, collection: Of<typeof CollectedResults>,
+  project: Project, history: History, collection: Of<typeof CollectedResults>,
 ): Result.Result<readonly CollectedReview[], Refusal> => {
   const inputs: CollectedReview[] = []
   for (const reference of collection.results) {
-    const completion = reference.doneIn < collection.reportedIn ? resolveResult(project, reference) : undefined
+    const completion = reference.doneIn < collection.reportedIn ? resolveResult(project, history, reference) : undefined
     if (!completion)
       return Result.fail(refuse('InvalidEvidence', Rationale.make('A collected result does not resolve to its exact Done event.')))
-    const nested = completion.result._tag === 'CollectedResults' ? collectedReview(project, completion.result) : Result.succeed([])
+    const nested = completion.result._tag === 'CollectedResults' ? collectedReview(project, history, completion.result) : Result.succeed([])
     if (Result.isFailure(nested)) return nested
     inputs.push({ reference, completion, inputs: nested.success })
   }
@@ -67,11 +54,11 @@ export const findQuotedFile = <Source extends ReturnType<typeof reviewFiles>[num
 
 type FileSource = ReturnType<typeof reviewFiles>[number]
 
-const completionReview = (project: Project, reference: Of<typeof PartResult>): CollectedReview | undefined => {
-  const completion = resolveResult(project, reference)
+const completionReview = (project: Project, history: History, reference: Of<typeof PartResult>): CollectedReview | undefined => {
+  const completion = resolveResult(project, history, reference)
   if (!completion) return undefined
   if (completion.result._tag === 'Attempt') return { reference, completion, inputs: [] }
-  const nested = collectedReview(project, completion.result)
+  const nested = collectedReview(project, history, completion.result)
   return Result.isSuccess(nested) ? { reference, completion, inputs: nested.success } : undefined
 }
 
@@ -189,13 +176,13 @@ const place = (contribution: Contribution, lines: Of<typeof Lines>, cells: reado
 }
 
 export const currentCollectedFiles = (
-  project: Project, collection: Of<typeof CollectedResults>,
+  project: Project, history: History, collection: Of<typeof CollectedResults>,
 ): Result.Result<CurrentCollection, Refusal> => {
   const unplaceable = () => Result.fail(refuse('InvalidEvidence',
     Rationale.make('Place every changed line of a collected result in the parent’s real file.')))
   const untraceable = () => Result.fail(refuse('InvalidEvidence',
     Rationale.make('Trace each changed line to the part that wrote it.')))
-  const collected = collectedReview(project, collection)
+  const collected = collectedReview(project, history, collection)
   if (Result.isFailure(collected)) return Result.fail(collected.failure)
   const contributions = new Map<WholeFile['path'], Contribution[]>()
   const contribute = (contribution: Contribution) => {
@@ -209,7 +196,7 @@ export const currentCollectedFiles = (
         contribute({ reference: input.reference, file, writers: declaredWriters(file, input.reference) })
       continue
     }
-    const nested = currentCollectedFiles(project, input.completion.result)
+    const nested = currentCollectedFiles(project, history, input.completion.result)
     if (Result.isFailure(nested)) return Result.fail(nested.failure)
     for (const current of nested.success.values())
       contribute({ reference: input.reference, file: current.file, writers: current.writers })
@@ -374,7 +361,7 @@ const reassembledFile = (
 
 // The quoted fact still holds when its passage is still in the image its review read.
 const factsHold = (
-  project: Project, own: CollectedReview, repaired: readonly FileSource[],
+  project: Project, history: History, own: CollectedReview, repaired: readonly FileSource[],
 ): boolean => {
   const files = reviewFiles(own)
   for (const outcome of own.completion.outcomes) {
@@ -384,7 +371,7 @@ const factsHold = (
       const source = project.tasks.get(evidence.source.task)
       const reference = source?.phase._tag === 'Done' && source.changedIn > evidence.source.doneIn
         ? { task: source.key, doneIn: source.changedIn } : evidence.source
-      const review = completionReview(project, reference)
+      const review = completionReview(project, history, reference)
       const file = review && byPath(reviewFiles(review))?.get(evidence.file)?.file
       if (!file || quoteAt(file, evidence) !== 'Found') return false
       continue
@@ -395,13 +382,8 @@ const factsHold = (
   return true
 }
 
-const consumedBase = (project: Project, key: Task['key'], before: Of<typeof PartResult>['doneIn']) => {
-  for (let index = project.completions.length - 1; index >= 0; index--) {
-    const completion = project.completions[index]!
-    if (completion.task === key && completion.doneIn < before) return completion
-  }
-  return undefined
-}
+const consumedBase = (history: History, key: Task['key'], before: Of<typeof PartResult>['doneIn']) =>
+  completionBefore(history, key, before)
 
 export type ReuseDecision = 'Reuse' | 'ReviewAgain'
 
@@ -409,28 +391,28 @@ export type ReuseDecision = 'Reuse' | 'ReviewAgain'
 // reviewed change no longer applies to the repaired image or a fact its review checked
 // no longer holds. The return's own event names that repair.
 export const reuseReturn = (
-  project: Project, parent: Task, later: Task,
+  project: Project, history: History, parent: Task, later: Task,
 ): { readonly repaired: Task['key']; readonly doneIn: Of<typeof EventNumber> } | undefined => {
   if (parent.work._tag !== 'Parent' || later.phase._tag !== 'Done') return undefined
   const part = parent.work.partition.parts.find(({ task }) => task === later.key)
   if (part?.order._tag !== 'Serial' || part.order.needs !== 'Result') return undefined
-  const own = completionReview(project, { task: later.key, doneIn: later.changedIn })
+  const own = completionReview(project, history, { task: later.key, doneIn: later.changedIn })
   const ownFiles = own ? reviewFiles(own) : []
   for (const key of part.order.after) {
     const earlier = project.tasks.get(key)
     if (earlier?.phase._tag !== 'Done' || earlier.changedIn <= later.changedIn) continue
     const repairedReference = { repaired: key, doneIn: earlier.changedIn }
-    if (!own || !consumedBase(project, key, later.changedIn)) return repairedReference
-    const repaired = completionReview(project, { task: key, doneIn: earlier.changedIn })
+    if (!own || !consumedBase(history, key, later.changedIn)) return repairedReference
+    const repaired = completionReview(project, history, { task: key, doneIn: earlier.changedIn })
     if (!repaired) return repairedReference
     const repairedFiles = reviewFiles(repaired)
-    if (!changeApplies(ownFiles, repairedFiles) || !factsHold(project, own, repairedFiles)) return repairedReference
+    if (!changeApplies(ownFiles, repairedFiles) || !factsHold(project, history, own, repairedFiles)) return repairedReference
   }
   return undefined
 }
 
-export const reusable = (project: Project, parent: Task, later: Task): ReuseDecision =>
-  reuseReturn(project, parent, later) ? 'ReviewAgain' : 'Reuse'
+export const reusable = (project: Project, history: History, parent: Task, later: Task): ReuseDecision =>
+  reuseReturn(project, history, parent, later) ? 'ReviewAgain' : 'Reuse'
 
 export const collectParts = (
   project: Project, task: Task, read: Project['read'], closed: readonly Task['key'][] = [],
@@ -491,7 +473,7 @@ const citedOwner = (
 // cited parent part. A citation that cannot be traced refuses the whole return so the
 // parent stays put with the reason.
 export const routeBack = (
-  project: Project, parent: Task, collection: Of<typeof CollectedResults>, reason: Of<typeof ReturnReason>,
+  project: Project, history: History, parent: Task, collection: Of<typeof CollectedResults>, reason: Of<typeof ReturnReason>,
 ): Result.Result<readonly PartReturn[], Refusal> => {
   if (reason._tag !== 'Break' && reason._tag !== 'BrokenPromise') return Result.succeed([])
   const unroutable = () => Result.fail(refuse('InvalidEvidence',
@@ -504,9 +486,9 @@ export const routeBack = (
   })
   if (current.length !== collection.results.length ||
       current.some((reference, index) => !sameResult(reference, collection.results[index]!))) return unroutable()
-  const collected = collectedReview(project, collection)
+  const collected = collectedReview(project, history, collection)
   if (Result.isFailure(collected)) return Result.fail(collected.failure)
-  const files = currentCollectedFiles(project, collection)
+  const files = currentCollectedFiles(project, history, collection)
   if (Result.isFailure(files)) return Result.fail(files.failure)
   const sources = collected.success.flatMap((input) => reviewFiles(input).map((material) => ({
     direct: input.reference, ...material,
@@ -538,7 +520,7 @@ export const routeBack = (
       : { _tag: 'BrokenPromise', promises: [scoped!.promises[0]!, ...scoped!.promises.slice(1)] }
     moves.push({ key, reason: scopedReason })
     if (child.phase.result._tag === 'CollectedResults') {
-      const nested = routeBack(project, child, child.phase.result, scopedReason)
+      const nested = routeBack(project, history, child, child.phase.result, scopedReason)
       if (Result.isFailure(nested)) return nested
       moves.push(...nested.success)
     }
@@ -547,13 +529,13 @@ export const routeBack = (
 }
 
 export const returnedParts = (
-  project: Project, event: StoredEvent,
+  project: Project, history: History, event: StoredEvent,
 ): Result.Result<readonly PartReturn[], Refusal> => {
   if (event.line === 'Task' && event.from === 'Reviewing' && event.move === 'back') {
     const task = project.tasks.get(event.key)
     if (task?.phase._tag === 'Split' && task.phase.feedback._tag === 'Review') {
       const { result, breaks } = task.phase.feedback
-      return routeBack(project, task, result, { _tag: 'Break', breaks })
+      return routeBack(project, history, task, result, { _tag: 'Break', breaks })
     }
   }
   if (event.line === 'Task' && event.from === 'Raised' && event.move === 'applyFix') {
@@ -568,7 +550,7 @@ export const returnedParts = (
       const [evidence, ...rest] = feedback.evidence
       if (!evidence) return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite the broken promise in the parent’s result.')))
       const citations = [evidence, ...rest]
-      return routeBack(project, task, {
+      return routeBack(project, history, task, {
         _tag: 'CollectedResults', ...collection.success, reportedIn: EventNumber.make(Number(project.read)),
       }, {
         _tag: 'BrokenPromise',

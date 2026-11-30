@@ -3,6 +3,7 @@ import {
   DirectionVersion, EventNumber, Rationale, parentOf, pendingContract, pendingFix, taskCommandRules, taskDepth, taskDropRequest, taskMembership,
   type Of, type Project, type ProposalKey, type StoredEvent, type Task, type TaskKey,
 } from '../schema/project.ts'
+import type { History } from './history.ts'
 import { collectParts, reuseReturn } from './parent-review.ts'
 import { reopenedParent } from './task.ts'
 import { affectedDone, latestApplicable, staleCollection, supersededRecheck } from './guidance-changes.ts'
@@ -18,7 +19,7 @@ export type MoveInput = Moves[keyof Moves]
 // serial part whose predecessor repaired is returned instead while its reviewed change or its
 // checked facts no longer hold. A later parent part collects its own parts on the fresh Split.
 const collectionOf = (
-  project: Project, parent: Of<typeof Task>, closed: readonly Of<typeof TaskKey>[] = [],
+  project: Project, history: History, parent: Of<typeof Task>, closed: readonly Of<typeof TaskKey>[] = [],
 ): readonly MoveInput[] => {
   const collection = collectParts(project, parent, project.read, closed)
   if (Result.isFailure(collection)) return []
@@ -27,14 +28,14 @@ const collectionOf = (
     for (const { task: key } of parent.work.partition.parts) {
       const part = project.tasks.get(key)
       if (!part) continue
-      const repair = reuseReturn(project, parent, part)
+      const repair = reuseReturn(project, history, parent, part)
       if (!repair) continue
       returns.push({ line: 'Task', key, from: 'Done', move: 'back', input: {
         _tag: 'Reuse', repaired: repair.repaired, doneIn: repair.doneIn,
       } })
       if (part.work._tag === 'Parent') {
         const reopened = reopenedParent(part)
-        if (reopened) returns.push(...collectionOf(project, reopened))
+        if (reopened) returns.push(...collectionOf(project, history, reopened))
       }
     }
     if (returns.length) return returns
@@ -48,10 +49,10 @@ const collectionOf = (
 }
 
 const parentCollection = (
-  project: Project, key: Of<typeof TaskKey>, closed: readonly Of<typeof TaskKey>[] = [],
+  project: Project, history: History, key: Of<typeof TaskKey>, closed: readonly Of<typeof TaskKey>[] = [],
 ): readonly MoveInput[] => {
   const parent = parentOf(project, key)
-  return parent ? collectionOf(project, parent, closed) : []
+  return parent ? collectionOf(project, history, parent, closed) : []
 }
 
 // A question lives only on a current task, so the append that drops a task, or replaces a
@@ -86,7 +87,7 @@ const replacedQuestionDrops = (project: Project, task: Task): readonly MoveInput
 
 // A confirmed close removes the task from its parent's current parts. Collect each parent once the
 // closes leave every current part Done or Dropped. A parent that is itself closing is not collected.
-const withClosedParents = (project: Project, moves: readonly MoveInput[]): readonly MoveInput[] => {
+const withClosedParents = (project: Project, history: History, moves: readonly MoveInput[]): readonly MoveInput[] => {
   const closed: Of<typeof TaskKey>[] = []
   for (const move of moves) {
     if (move.line !== 'Task' || move.move !== 'close') continue
@@ -99,7 +100,7 @@ const withClosedParents = (project: Project, moves: readonly MoveInput[]): reado
   for (const key of closed) {
     const parent = parentOf(project, key)
     if (!parent || ending.has(parent.key) || collected.has(parent.key)) continue
-    const collection = collectionOf(project, parent, closed)
+    const collection = collectionOf(project, history, parent, closed)
     if (!collection.length) continue
     collected.add(parent.key)
     moves_.push(...collection)
@@ -164,7 +165,7 @@ const recheckFollowing = (
 }
 
 // Calculate required companions from the state just after the initiating event.
-export const requiredFollowing = (event: StoredEvent, project: Project): readonly MoveInput[] | undefined => {
+export const requiredFollowing = (event: StoredEvent, project: Project, history: History): readonly MoveInput[] | undefined => {
   if (event.line === 'Session') {
     const input = { session: event.key }
     if ((event.from !== 'Live' && event.from !== 'Paused') || event.input.observed !== 'Ended') return undefined
@@ -188,7 +189,7 @@ export const requiredFollowing = (event: StoredEvent, project: Project): readonl
       if (phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' && phase.assignment.actor.key === event.key)
         moves.push({ line: 'Proposal', key, from: 'Reviewing', move: 'release', input: { _tag: 'SessionEnded', ...input } })
     }
-    return withClosedParents(project, [...moves, ...questionDrops(project, closing)])
+    return withClosedParents(project, history, [...moves, ...questionDrops(project, closing)])
   }
   if (event.line === 'Task' && event.move === 'stopped') {
     const task = project.tasks.get(event.key)
@@ -196,12 +197,12 @@ export const requiredFollowing = (event: StoredEvent, project: Project): readonl
     const pending = task && taskDropRequest(task)
     const drops = pending ? questionDrops(project, new Map([[event.key, pending.why]])) : []
     if (phase?._tag === 'Working')
-      return withClosedParents(project, [
+      return withClosedParents(project, history, [
         { line: 'Task', key: event.key, from: 'Working', move: 'close', input: { session: phase.attempt.actor.key } },
         ...drops,
       ])
     if (phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned')
-      return withClosedParents(project, [
+      return withClosedParents(project, history, [
         { line: 'Task', key: event.key, from: 'Reviewing', move: 'close', input: { session: phase.assignment.actor.key } },
         ...drops,
       ])
@@ -219,7 +220,7 @@ export const requiredFollowing = (event: StoredEvent, project: Project): readonl
           input: proposal.subject._tag === 'Contract'
             ? { _tag: 'Contract', parent: proposal.subject.parent } : { _tag: 'Fix', task: event.key },
         })
-      moves.push(...parentCollection(project, event.key))
+      moves.push(...parentCollection(project, history, event.key))
       return moves.length ? moves : undefined
     }
     if (event.move === 'open' || event.move === 'split' || event.move === 'joinParts' || event.move === 'redistribute') {
@@ -227,7 +228,7 @@ export const requiredFollowing = (event: StoredEvent, project: Project): readonl
       const opens = task.work.partition.parts.filter(({ task: part }) => !project.tasks.has(part)).map(({ task: part }) => ({
         line: 'Task', key: part, from: null, move: 'open', input: { _tag: 'Part' },
       })) as readonly MoveInput[]
-      return [...replacedQuestionDrops(project, task), ...(opens.length ? opens : collectionOf(project, task))]
+      return [...replacedQuestionDrops(project, task), ...(opens.length ? opens : collectionOf(project, history, task))]
     }
   }
   // A contract review's hold is its acceptance. A raised parent applies the
