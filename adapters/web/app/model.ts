@@ -11,6 +11,8 @@ import {
 } from '../../../core/schema/project.ts'
 import { acceptedDirections, questionsFor } from '../../../core/derived/project/next-step.ts'
 import { staffingPlanOf } from '../../../core/derived/project/staffing.ts'
+import { estimateWords } from '../../../core/derived/project/usage.ts'
+export { estimateWords }
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { hostReviewQueue, hostTaskGroups, reviewCohort } from '../../../core/state/host-review.ts'
 import { ownerProposals } from '../../../core/derived/project/review.ts'
@@ -38,13 +40,6 @@ export const staffingRows = (project: Project): readonly StaffingRow[] => rolesO
     estimate: staff === undefined ? undefined : subscriptionOf(project, staff)?.estimate,
   }
 })
-
-// A number is an estimate or "No estimate": the domain holds the sum and its reason, the page
-// never invents one.
-export const estimateWords = (estimate: Subscription['estimate'] | undefined): string =>
-  estimate?._tag === 'Estimated'
-    ? `${Math.round(estimate.share * 1000) / 10}% of the window · ${estimate.why}`
-    : 'No estimate'
 
 export const capacityWords = (row: Pick<StaffingRow, 'capacity'>): readonly string[] =>
   row.capacity === null ? [] : [

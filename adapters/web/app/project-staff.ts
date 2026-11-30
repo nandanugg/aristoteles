@@ -3,6 +3,7 @@ import { hostReviewQueue, taskWaitWords } from './model.ts'
 import { roleOf, type Project, type StaffSession } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { staffingRows, capacityWords, estimateWords, subscriptionsOf } from './model.ts'
+import { WaitReasonChip } from './project-reasons.ts'
 
 const sessionWords = (session: StaffSession) => {
   switch (session._tag) {
@@ -59,7 +60,7 @@ export function StaffView({ project, openTerminal }: ScreenProps) {
       <h2 class="col-title">Why work waits</h2>
       <ul class="waits">${[...project.tasks.values()].flatMap((task) => {
         const words = taskWaitWords(project, task)
-        return words.length ? [html`<li key=${task.key}><strong>${task.name}</strong> · ${words.join(' · ')}</li>`] : []
+        return words.length ? [html`<li key=${task.key}><strong>${task.name}</strong> · <${WaitReasonChip} project=${project} task=${task} /></li>`] : []
       })}</ul>
     </section>
   </div>`
