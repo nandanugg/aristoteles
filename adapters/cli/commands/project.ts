@@ -71,8 +71,10 @@ export const projectReportCommand = (
   if (Schema.is(taskLine.Sent.moves.raise.submission.input)(report))
     return yield* submitChecked(journal, { read, line: 'Task', key, move: 'tooBig', input: report })
   const committed = yield* reportWork(journal, key, read, report)
-  // A failure to run or append command evidence leaves the accepted report available for recovery.
-  if (commands && 'files' in report) yield* Effect.result(runTaskCommands(journal, key, commands))
+  // A result opens its pinned commands whether or not it reports any file. A failure to run
+  // or append command evidence leaves the accepted report available for recovery.
+  if (commands && Schema.is(taskLine.Working.moves.next.submission.input)(report))
+    yield* Effect.result(runTaskCommands(journal, key, commands))
   return committed
 })
 
