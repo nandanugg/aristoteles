@@ -44,9 +44,24 @@ const direction = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
   stages: ['Work directly', 'Hand off the work'].map((name) => ({ ...promptDirection.stages[0], name, role: host.key })),
 })
-const part = (task: typeof TaskKey.Type, dependsOn: readonly typeof TaskKey.Type[] = []) => ({
+type TestPartOrder =
+  | { readonly _tag: 'Independent' }
+  | { readonly _tag: 'Serial'; readonly after: readonly typeof TaskKey.Type[]; readonly needs: 'Result' | 'Finished' }
+const part = (
+  task: typeof TaskKey.Type, dependsOn: readonly typeof TaskKey.Type[] = [],
+) => ({
   task, name: task, goal: 'Complete the part.',
-  role: host.key, dependency: { _tag: 'Serial', dependsOn }, why: 'This part fits one attempt.',
+  role: host.key, order: (dependsOn.length
+    ? { _tag: 'Serial', after: dependsOn, needs: 'Result' }
+    : { _tag: 'Independent' }) as TestPartOrder, why: 'This part fits one attempt.',
+})
+// `openPair` orders the second part behind the direct part: it needs the result
+// when a dependency is named, and only its finished state otherwise.
+const orderedPart = (task: typeof TaskKey.Type, dependsOn: readonly typeof TaskKey.Type[]) => ({
+  ...part(task, dependsOn),
+  order: (dependsOn.length
+    ? { _tag: 'Serial', after: dependsOn, needs: 'Result' }
+    : { _tag: 'Serial', after: [direct], needs: 'Finished' }) as TestPartOrder,
 })
 const split = (...parts: ReturnType<typeof part>[]) => ({
   why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.', parts,
@@ -80,7 +95,7 @@ const openPair = (
 ) => Effect.gen(function* () {
   const { key, ...draft } = draftFor(project)
   const root = yield* ownerInput(journal, { ...taskLine(key), read: project.read, move: 'open', input: {
-    ...draft, _tag: 'Partition', partition: split(part(direct), part(second, resultDependencies)),
+    ...draft, _tag: 'Partition', partition: split(part(direct), orderedPart(second, resultDependencies ?? [])),
   } })
   return root.state
 })

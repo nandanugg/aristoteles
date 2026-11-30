@@ -89,7 +89,7 @@ const partition = (parts: readonly Of<typeof TaskKey>[], project: Project, paren
   const { key: ignored, ...draft } = draftFor(project, parent, host, maker)
   const part = (task: Of<typeof TaskKey>) => ({
     task, name: task, goal: 'Complete the part.',
-    role: host.key, dependency: { _tag: 'Parallel', dependsOn: [] } as const, why: 'This part fits one attempt.',
+    role: host.key, order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
   })
   return {
     ...draft, _tag: 'Partition' as const,
@@ -212,7 +212,7 @@ test('a released review returns at its original queue entry', () =>
 
 const fifoPart = (task: Of<typeof TaskKey>) => ({
   task, name: task, goal: 'Complete the part.',
-  role: host.key, dependency: { _tag: 'Serial' as const, dependsOn: [] }, why: 'This part fits one attempt.',
+  role: host.key, order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
 })
 const contractLine = (key: string) => ({ line: 'Proposal', key: ProposalKey.make(key) } as const)
 const contractValue = (text: string) => ({

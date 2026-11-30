@@ -32,7 +32,7 @@ export function ProposalCard({ proposal, project, read, submit }: {
     ${value._tag === 'Contract'
       ? html`<p>${proposal.subject._tag === 'Contract' ? 'Promises for ' + proposal.subject.parent : 'Promises between dependent parts'}</p>
         <ul aria-label="Contract promises">${value.promises.map((promise) => html`<li>${promise}</li>`)}</ul>
-        ${value.basis._tag === 'Present' ? html`<p aria-label="Contract dependency basis">Dependency basis · ${JSON.stringify(value.basis)}</p>` : null}`
+        ${value.basis._tag === 'Present' ? html`<p aria-label="Contract partition basis">Partition basis · ${JSON.stringify(value.basis)}</p>` : null}`
       : value._tag === 'Staffing' ? html`<${StaffingView} plan=${value} project=${project} />` :
       value._tag === 'Direction' ? html`<p>${value.summary}</p><p>${value.text}</p>
         ${value.source._tag === 'Company' ? html`<p>${value.source.repository} · ${value.source.commit}</p>` : null}

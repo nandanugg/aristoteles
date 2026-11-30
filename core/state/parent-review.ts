@@ -344,11 +344,11 @@ export type ReuseDecision = 'Reuse' | 'ReviewAgain'
 export const reusable = (project: Project, parent: Task, later: Task): ReuseDecision => {
   if (parent.work._tag !== 'Parent' || later.phase._tag !== 'Done') return 'Reuse'
   const part = parent.work.partition.parts.find(({ task }) => task === later.key)
-  if (part?.dependency._tag !== 'Serial') return 'Reuse'
+  if (part?.order._tag !== 'Serial' || part.order.needs !== 'Result') return 'Reuse'
   const own = completionReview(project, { task: later.key, doneIn: later.changedIn })
   if (!own) return 'ReviewAgain'
   const ownFiles = reviewFiles(own)
-  for (const key of part.dependency.dependsOn) {
+  for (const key of part.order.after) {
     const earlier = project.tasks.get(key)
     if (earlier?.phase._tag !== 'Done' || earlier.changedIn <= later.changedIn) continue
     if (!consumedBase(project, key, later.changedIn)) return 'ReviewAgain'

@@ -67,9 +67,11 @@ export const validatePartition = (
       return invalid('Give each part a distinct task key.')
     const role = roleOf(project, part.role)
     if (!role || role.responsibility.acceptedIn > read) return stale()
-    const dependencies = part.dependency.dependsOn
-    if (new Set(dependencies).size !== dependencies.length || dependencies.some((key) => !earlier.has(key)))
-      return invalid('Result dependencies must name earlier distinct parts.')
+    if (part.order._tag === 'Serial') {
+      const { after } = part.order
+      if (new Set(after).size !== after.length || after.some((key) => !earlier.has(key)))
+        return invalid('Serial order must name earlier distinct parts.')
+    }
     earlier.add(part.task)
     const recorded = project.tasks.get(part.task)
     if (!recorded) continue

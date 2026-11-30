@@ -21,7 +21,7 @@ const contractFor = (project: Project, task: Task, read: Of<typeof ReadPosition>
   const parent = parentOf(project, task.key)
   if (parent?.work._tag !== 'Parent') return { _tag: 'None' }
   const part = parent.work.partition.parts.find(({ task: key }) => key === task.key)
-  if (part?.dependency._tag !== 'Parallel' || part.dependency.dependsOn.length === 0) return { _tag: 'None' }
+  if (part?.order._tag !== 'Parallel') return { _tag: 'None' }
   const contract = applicableContract(project, parent, read)
   return contract
     ? { _tag: 'Present', version: { number: contract.number, value: contract.value, acceptedIn: contract.acceptedIn } }

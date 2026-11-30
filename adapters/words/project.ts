@@ -65,11 +65,11 @@ export const projectTaskWords = (project: Project, task: Task, blocked: Refusal[
     ...(contract ? [
       `Contract (version ${contract.number}) for ${parent?.key}:`,
       ...contract.value.promises.map((promise) => '- ' + promise),
-      ...(contract.value.basis._tag === 'Present' ? [`Dependency basis: ${JSON.stringify(contract.value.basis)}`] : []),
+      ...(contract.value.basis._tag === 'Present' ? [`Partition basis: ${JSON.stringify(contract.value.basis)}`] : []),
     ] : []),
     ...(task.work._tag === 'Parent' ? [task.work.partition.why, task.work.partition.reviewFit,
       ...task.work.partition.parts.map((part) =>
-        `${part.name} (${part.task}) · ${roleOf(project, part.role)?.name ?? part.role} · ${part.dependency._tag}${part.dependency.dependsOn.length ? ' · needs results from ' + part.dependency.dependsOn.join(', ') : ''} · ${part.why}`),
+        `${part.name} (${part.task}) · ${roleOf(project, part.role)?.name ?? part.role} · ${part.order._tag}${part.order._tag === 'Serial' ? ' · after ' + part.order.after.join(', ') + ' (' + part.order.needs + ')' : ''} · ${part.why}`),
     ] : []),
     ...(collected ? Result.isSuccess(collected) ? collectedWords(collected.success) : [collected.failure.why] : []),
     ...(current && Result.isSuccess(current) ? currentWords(current.success) : []),
