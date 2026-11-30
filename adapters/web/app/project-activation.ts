@@ -1,69 +1,225 @@
+// The activation card: the phase and step the engine is in, the onboarding proposals that gate
+// activation, the checked Project next/start/end submissions, and the approved files. The server
+// owns the rollback and the resume; the page only shows those states.
 import { html } from 'htm/preact'
 import { useEffect, useState } from 'preact/hooks'
-import { Result } from 'effect'
+import { Result, Schema } from 'effect'
 import {
-  Rationale, approvedProposals, boundHostSession,
-  type ApprovedFiles, type Of, type Project, type Refusal, type Submission,
+  ApprovedFiles, Rationale, Refusal, Submission, approvedProposals, hostSession, projectLine, refuse, roleOf,
+  type ApprovedFile, type Of, type Project, type ProjectPhase, type Proposal, type ProposalValue,
+  type Version,
 } from '../../../core/schema/project.ts'
-import type { ProposalReply } from './project-api.ts'
+import { ICONS, icon } from './icons.ts'
+import { Inline } from './markdown.ts'
+
+// The card's own transport is a fallback for the gear, which does not receive the page's
+// continuation. It posts the same checked Submission to the same endpoint; the shell's catch-up
+// folds the committed events and rerenders with the new project.
+export type ActivationReply = Result.Result<Project | null, Refusal>
+const encodeSubmission = Schema.encodeSync(Submission)
+const projectUrl = (path: string) => new URL('/api/project/' + path, location.origin)
+const unavailable = () => refuse('Unavailable', Rationale.make('Could not reach the project server.'))
+
+const postProject = async (submission: Submission): Promise<ActivationReply> => {
+  try {
+    const response = await fetch(projectUrl('submissions'), {
+      method: 'POST', body: JSON.stringify(encodeSubmission(submission)),
+      headers: { 'content-type': 'application/json' },
+    })
+    const body: unknown = await response.json()
+    if (response.ok) return Result.succeed(null)
+    const refusal = Schema.decodeUnknownResult(Refusal, { onExcessProperty: 'error' })(body)
+    return Result.isSuccess(refusal) ? Result.fail(refusal.success)
+      : Result.fail(refuse('Unavailable', Rationale.make('Could not read the project’s committed response.')))
+  } catch {
+    return Result.fail(unavailable())
+  }
+}
+
+const readActivationFiles = async (): Promise<Of<typeof ApprovedFiles>> => {
+  const response = await fetch(projectUrl('activation-files'))
+  return Schema.decodeUnknownSync(ApprovedFiles, { onExcessProperty: 'error' })(await response.json())
+}
+
+// The line's own moves, so a card cannot offer a Project submission the table does not carry.
+const NEXT = projectLine.Onboarding.moves.next.submission
+const START = projectLine.Active.moves.start.submission
+const END = projectLine.Active.moves.end.submission
+
+export const activationStep = (phase: ProjectPhase): string => {
+  switch (phase._tag) {
+    case 'Onboarding': return 'Accept the onboarding proposals, then review the activation files.'
+    case 'Activating': return 'The host marks the approved files and acknowledges activation.'
+    case 'RollingBack': return 'The server restores the approved files and returns the project to onboarding.'
+    case 'Active': return phase.work._tag === 'NotStarted'
+      ? 'Setup is active; work has not started.' : 'Work is open.'
+    case 'Ended': return 'The project ended.'
+  }
+}
+
+const phaseWords = (phase: ProjectPhase): string =>
+  phase._tag === 'Active' ? `Active · work ${phase.work._tag}` : phase._tag
+
+const stepWords = (project: Project): string =>
+  project.phase._tag === 'Onboarding' && approvedProposals(project)
+    ? 'Review the activation files, then approve them.'
+    : activationStep(project.phase)
+
+const valueTitle = (project: Project, value: ProposalValue): string =>
+  value._tag === 'Direction' ? value.name
+    : value._tag === 'Staffing' ? 'Staffing arrangement'
+      : value._tag === 'Contract' ? 'Contract'
+        : `${roleOf(project, value.role)?.name ?? value.role} responsibility`
+
+const proposalTitle = (project: Project, proposal: Proposal): string =>
+  valueTitle(project, proposal.value)
+
+const count = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`
+
+const valueDetail = (value: ProposalValue) => {
+  switch (value._tag) {
+    case 'Direction':
+    case 'Responsibility':
+      return html`<${Inline} text=${value.summary} />`
+    case 'Staffing':
+      return `${count(value.staff.size, 'staff', 'staff')} · ${count(value.subscriptions.size, 'subscription')}`
+    case 'Contract':
+      return value.promises.join(' · ')
+  }
+}
+
+// What still stands between onboarding and activation. approvedProposals is the engine's own
+// gate: a direction, the staffing arrangement and every other open proposal accepted.
+const gateWords = (project: Project): readonly string[] => {
+  const pending = [...project.proposals.values()]
+    .filter(({ phase }) => phase._tag !== 'Accepted' && phase._tag !== 'Removed')
+  const hasDirection = [...project.proposals.values()].some(({ phase, value }) =>
+    value._tag === 'Direction' && phase._tag !== 'Removed')
+  return [
+    ...(project.staffing._tag === 'StaffingAccepted' ? [] : ['the staffing arrangement']),
+    ...(hasDirection ? [] : ['a direction']),
+    ...pending.map((proposal) => `${proposalTitle(project, proposal)} (${proposal.phase._tag})`),
+  ]
+}
+
+const approvedVersions = (project: Project, phase: ProjectPhase): readonly Version<ProposalValue>[] =>
+  phase._tag === 'Onboarding' ? approvedProposals(project) ?? []
+    : phase._tag === 'Ended' ? [] : phase.proposals
+
+const filesOf = (phase: ProjectPhase, reviewed: Of<typeof ApprovedFiles> | null): readonly ApprovedFile[] | null =>
+  phase._tag === 'Onboarding' ? reviewed
+    : phase._tag === 'Ended' ? null : phase.files
+
+const hostReadyForStart = (project: Project): boolean => {
+  if (project.phase._tag !== 'Active' || project.phase.work._tag !== 'NotStarted') return false
+  const host = hostSession(project)
+  return host?._tag === 'Live' ||
+    (host?._tag === 'Ended' && host.startedIn > project.phase.approvedIn)
+}
+
+const hostWords = (project: Project): string => {
+  const host = hostSession(project)
+  switch (host?._tag) {
+    case 'Live': return 'The host is live.'
+    case 'Paused': return 'The host is paused.'
+    case 'Starting': return 'The host is starting.'
+    case 'Ended': return 'The host session ended.'
+    default: return 'No host session yet.'
+  }
+}
+
+const allSessionsEnded = (project: Project): boolean =>
+  [...project.sessions.values()].every((session) => session._tag === 'Ended')
 
 export function ActivationPanel({ project, submit, markerFiles }: {
   readonly project: Project
-  readonly submit: (submission: Submission) => Promise<ProposalReply>
-  readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
+  readonly submit?: (submission: Submission) => Promise<ActivationReply>
+  readonly markerFiles?: () => Promise<Of<typeof ApprovedFiles>>
 }): ReturnType<typeof html> {
-  const [files, setFiles] = useState<Of<typeof ApprovedFiles> | null>(null)
+  const [reviewed, setReviewed] = useState<Of<typeof ApprovedFiles> | null>(null)
   const [failure, setFailure] = useState<Refusal['why'] | null>(null)
   const [busy, setBusy] = useState(false)
   const { phase: activation, read } = project
-  const binding = boundHostSession(project)
-  useEffect(() => setFiles(null), [activation._tag])
+  useEffect(() => {
+    setReviewed(null)
+    setFailure(null)
+  }, [activation._tag])
   const send = async (submission: Extract<Submission, { line: 'Project' }>) => {
     setBusy(true)
+    setFailure(null)
     try {
-      const response = await submit(submission)
+      const response = await (submit ?? postProject)(submission)
       setFailure(Result.isFailure(response) ? response.failure.why : null)
     } finally { setBusy(false) }
   }
-  const proposals = approvedProposals(project)
   const reviewFiles = async () => {
     setBusy(true)
     try {
-      // markerFiles decodes with the shared ApprovedFiles schema; keep this checked value
-      // intact so the owner sees exactly the paths and hashes that will be committed.
-      setFiles(await markerFiles())
+      // The shared ApprovedFiles schema decodes the inventory; the owner sees exactly the paths,
+      // hashes and prior marks that the Project next submission will carry.
+      setReviewed(await (markerFiles ?? readActivationFiles)())
       setFailure(null)
     } catch {
       setFailure(Rationale.make('Could not read valid activation files. Refresh and try again.'))
     } finally { setBusy(false) }
   }
-  return html`<section aria-label="Activation" class="review-stage">
-    <h2>Activation</h2>
-    ${activation._tag === 'Ended' ? html`<p>Project ended.</p>`
-      : activation._tag === 'Onboarding' && proposals
-        ? html`<p>Review the approved setup files before activation.</p>
-          ${files ? html`<div class="activation-files">
-            <ul>${files.map(({ path, hash, before }) => html`<li key=${path}>
-              <code>${path}</code><span class="muted">${before} · ${hash}</span></li>`)}</ul>
-            <button class="btn" disabled=${busy} onClick=${reviewFiles}>Refresh files</button>
-            <button class="btn primary" disabled=${busy} onClick=${() =>
-              void send({ read, line: 'Project', move: 'next', input: { files } })}>Approve and activate</button>
-          </div>` : html`<button class="btn" disabled=${busy} onClick=${reviewFiles}>Review activation files</button>`}
-        `
-        : activation._tag === 'Onboarding' ? html`<p>Accept the staffing and direction proposals before activation.</p>`
-        : activation._tag === 'Activating' ? html`<p>Setup files are approved. Waiting for the host to acknowledge activation.</p>
-          <ul>${activation.files.map(({ path }) => html`<li key=${path}><code>${path}</code></li>`)}</ul>`
-        : activation._tag === 'RollingBack' ? html`<p>Activation was refused. The host is restoring the approved files.</p>
-          <p role="alert">${activation.why}</p>`
-        : activation.work._tag === 'NotStarted' && binding ? html`<p>Setup is active. A live host session is ready.</p>
-          <button class="btn primary" disabled=${busy} onClick=${() =>
-            void send({ read, line: 'Project', move: 'start', input: {} })}>Start work</button>
-          <button class="btn danger" disabled=${busy} onClick=${() =>
-            void send({ read, line: 'Project', move: 'end', input: {} })}>End project</button>`
-        : activation.work._tag === 'NotStarted' ? html`<p>Setup is active. Waiting for a live host session before work can start.</p>`
-        : html`<p>Work is open.</p>
-          <button class="btn danger" disabled=${busy} onClick=${() =>
-            void send({ read, line: 'Project', move: 'end', input: {} })}>End project</button>`}
+  const files = filesOf(activation, reviewed)
+  const versions = approvedVersions(project, activation)
+  const gate = activation._tag === 'Onboarding' ? gateWords(project) : []
+  const canReview = activation._tag === 'Onboarding' && approvedProposals(project) !== null
+  return html`<section aria-label="Activation" class="activation">
+    <header class="activation-head">
+      <h2>${icon(ICONS.power, 18)} Activation</h2>
+      <span class="chip">${activation._tag}</span>
+    </header>
+    <p class="activation-step"><span>Phase · ${phaseWords(activation)}</span>
+      <span>Step · ${stepWords(project)}</span></p>
+    ${activation._tag === 'Onboarding' && !canReview ? html`<div class="activation-gate">
+      <p>Accept the onboarding proposals before activation.</p>
+      ${gate.length ? html`<ul>${gate.map((words) => html`<li key=${words}>${words}</li>`)}</ul>` : null}
+    </div>` : null}
+    ${versions.length ? html`<div class="activation-proposals" aria-label="Accepted proposals">
+      <h3 class="section-title">Accepted proposals</h3>
+      <ul>${versions.map((version) => html`<li key=${version.number + ':' + version.acceptedIn}>
+        <strong>${valueTitle(project, version.value)}</strong>
+        <span class="muted">v${version.number} · accepted in ${version.acceptedIn}</span>
+        <div>${valueDetail(version.value)}</div>
+      </li>`)}</ul>
+    </div>` : null}
+    ${files ? html`<div class="activation-files" aria-label="Approved files">
+      <h3 class="section-title">Approved files</h3>
+      <ul>${files.map((file) => html`<li key=${file.path}>
+        <code>${file.path}</code>
+        <span class="chip">${file.before}</span>
+        <span class="activation-hash">${file.hash}</span>
+      </li>`)}</ul>
+    </div>` : null}
+    ${activation._tag === 'Onboarding' && canReview ? html`<div class="activation-actions">
+      ${reviewed ? html`<button class="btn" disabled=${busy} onClick=${reviewFiles}>Review again</button>
+        <button class="btn primary" disabled=${busy} onClick=${() =>
+          void send({ read, line: 'Project', move: NEXT.move, input: { files: reviewed } })}>Approve and activate</button>`
+        : html`<button class="btn primary" disabled=${busy} onClick=${reviewFiles}>Review activation files</button>`}
+    </div>` : null}
+    ${activation._tag === 'Activating' ? html`<p>Setup files are approved. Waiting for the host to acknowledge
+      activation. The server resumes this step and marks the files; no page action is needed.</p>` : null}
+    ${activation._tag === 'RollingBack' ? html`<div>
+      <p>Activation was refused. The server is restoring the approved files and returns the project to
+        onboarding.</p>
+      <p role="alert">${activation.why}</p>
+    </div>` : null}
+    ${activation._tag === 'Active' ? html`<div class="activation-actions">
+      <p>${hostWords(project)}</p>
+      ${activation.work._tag === 'NotStarted' && hostReadyForStart(project)
+        ? html`<button class="btn primary" disabled=${busy} onClick=${() =>
+          void send({ read, line: 'Project', move: START.move, input: {} })}>Start work</button>`
+        : activation.work._tag === 'NotStarted'
+          ? html`<p class="muted">Waiting for a live host session before work can start.</p>` : null}
+      <button class="btn" disabled=${busy || !allSessionsEnded(project)} onClick=${() =>
+        void send({ read, line: 'Project', move: END.move, input: {} })}>End project</button>
+      ${allSessionsEnded(project) ? null
+        : html`<p class="muted">End every staff session before ending the project.</p>`}
+    </div>` : null}
+    ${activation._tag === 'Ended' ? html`<p>Project ended in event ${activation.endedIn}.</p>` : null}
     ${failure ? html`<p role="alert">${failure}</p>` : null}
   </section>`
 }
