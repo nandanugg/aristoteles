@@ -246,10 +246,35 @@ export const requiredFollowing = (event: StoredEvent, project: Project, history:
     const proposal = project.proposals.get(event.key)
     if (proposal?.phase._tag !== 'Accepted' || proposal.phase.version.value._tag !== 'Contract' ||
         proposal.subject._tag !== 'Contract') return undefined
-    const task = project.tasks.get(proposal.subject.parent)
-    return task?.phase._tag === 'Raised'
-      ? [{ line: 'Task', key: proposal.subject.parent, from: 'Raised', move: 'applyFix', input: { proposal: event.key } }]
-      : []
+    if (proposal.subject._tag !== 'Contract') return []
+    const parentKey = proposal.subject.parent
+    const parent = project.tasks.get(parentKey)
+    if (parent?.phase._tag === 'Raised')
+      return [{ line: 'Task', key: parentKey, from: 'Raised', move: 'applyFix', input: { proposal: event.key } }]
+    const after = proposal.phase.version
+    if (after.value._tag !== 'Contract') return []
+    // An accepted replacement rechecks every current Done part pinned to the replaced version.
+    const before = [...project.proposals.values()].flatMap((candidate) => {
+      if (candidate.subject._tag !== 'Contract' || candidate.subject.parent !== parentKey) return []
+      if (candidate.phase._tag !== 'Accepted' || candidate.phase.version.value._tag !== 'Contract') return []
+      return candidate.phase.version.acceptedIn < event.number
+        ? [{ acceptedIn: candidate.phase.version.acceptedIn, promises: candidate.phase.version.value.promises }]
+        : []
+    }).sort((left, right) => left.acceptedIn - right.acceptedIn).at(-1)
+    if (!before) return []
+    const replaced = before.promises
+    const replacement = after.value.promises
+    const changed = replacement.some((text) => !replaced.includes(text)) ||
+      replaced.some((text) => !replacement.includes(text))
+    if (!changed) return []
+    return [...project.tasks.values()].flatMap((part) => {
+      if (part.phase._tag !== 'Done' || part.phase.result._tag !== 'Attempt') return []
+      if (part.phase.result.attempt.contract._tag !== 'Present') return []
+      if (part.phase.result.attempt.contract.version.acceptedIn !== before.acceptedIn) return []
+      if (parentOf(project, part.key)?.key !== parentKey) return []
+      return [{ line: 'Task' as const, key: part.key, from: 'Done' as const, move: 'back' as const,
+        input: { _tag: 'Recheck' as const } }]
+    })
   }
   if (event.line === 'Proposal' && event.from === 'WaitingForOwner' && event.move === 'accept') {
     const proposal = project.proposals.get(event.key)

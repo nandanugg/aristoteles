@@ -103,13 +103,13 @@ const openSerial = (journal: Journal, after: readonly typeof TaskKey.Type[]) => 
 
 // The first part lands, the later part lands on the first result, then a review returns the first.
 const prepare = (journal: Journal, splitState: Project) => Effect.gen(function* () {
-  const doneFirst = yield* finish(journal, splitState, first, file('A1\nFACT\nC1', 1), quote(1, 'A1'))
+  const doneFirst = yield* finish(journal, splitState, first, file('A1\nFACT\nC1', 3), quote(3, 'C1'))
   const firstReference = { task: first, doneIn: doneFirst.event.number }
   const doneLater = yield* finish(journal, doneFirst.state, second, file('B1\nFACT\nC1', 1), quote(2, 'FACT'))
   const laterReference = { task: second, doneIn: doneLater.event.number }
   const reviewer = yield* assigned(journal, doneLater.state, taskKey)
   const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(
-    reviewer, { ...quote(1, 'A1'), source: firstReference }, 'Breaks'))
+    reviewer, { ...quote(3, 'C1'), source: firstReference }, 'Breaks'))
   return { state: returned.state, following: returned.following, firstReference, laterReference }
 })
 

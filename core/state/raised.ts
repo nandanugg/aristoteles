@@ -46,9 +46,15 @@ export const applyRaisedMove = (
       const [evidence, ...rest] = raised.evidence
       if (!isParentTask(task) || retained._tag !== 'Retained' || retained.result._tag !== 'CollectedResults' ||
           retained.feedback._tag !== 'BrokenPromise' || !evidence) return wrong()
+      const cited = retained.outcomes.flatMap((outcome) =>
+        outcome._tag === 'Breaks' && 'criterion' in outcome && outcome.criterion._tag === 'Contract'
+          ? [{ text: outcome.criterion.text, evidence: outcome.evidence }] : [])
       return enterParent({
         _tag: 'Split',
-        feedback: { _tag: 'BrokenPromise', text: retained.feedback.text, evidence: [evidence, ...rest] },
+        feedback: { _tag: 'BrokenPromise', text: retained.feedback.text, evidence: [evidence, ...rest],
+          promises: cited.length
+            ? [cited[0]!, ...cited.slice(1)]
+            : [{ text: retained.feedback.text, evidence }] },
       }, { retryCount: RetryCount.make(task.retryCount + 1) })
     }
     if (version.value._tag === 'Direction') {
@@ -59,14 +65,17 @@ export const applyRaisedMove = (
         return enterParent({ _tag: 'ReadyToReview', result: retained.result, basis: { _tag: 'None' } },
           { direction, retryCount: RetryCount.make(0) })
       }
-      return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' } }, {
+      return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' },
+        previous: retained._tag === 'Retained' && retained.result._tag === 'Attempt'
+          ? { _tag: 'Present', result: retained.result } : { _tag: 'None' } }, {
         direction, retryCount: RetryCount.make(0),
       })
     }
     if (isParentTask(task)) return wrong()
     if (version.value._tag !== 'Staffing' || read !== version.acceptedIn + 1 || staffedIn(project) !== version.acceptedIn ||
         retained._tag !== 'Retained') return wrong()
-    return enterLeaf({ _tag: 'Sent', feedback: retained.feedback }, { retryCount: RetryCount.make(0) })
+    return enterLeaf({ _tag: 'Sent', feedback: retained.feedback, previous: retained.result._tag === 'Attempt'
+          ? { _tag: 'Present', result: retained.result } : { _tag: 'None' } }, { retryCount: RetryCount.make(0) })
   }
   const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined
   if (!session || session.staff.key !== pipelineStaff(project)?.key) return wrongActor()
@@ -74,7 +83,8 @@ export const applyRaisedMove = (
   if (move === 'tryAgain') {
     if (isParentTask(task) || fix._tag !== 'Assessed' || fix.assessment.missed === 'Guidance' ||
         task.automaticRetry !== 'Available' || retained._tag !== 'Retained' || pending) return wrong()
-    return enterLeaf({ _tag: 'Sent', feedback: retained.feedback }, { automaticRetry: 'Used', retryCount: RetryCount.make(0) })
+    return enterLeaf({ _tag: 'Sent', feedback: retained.feedback, previous: retained.result._tag === 'Attempt'
+          ? { _tag: 'Present', result: retained.result } : { _tag: 'None' } }, { automaticRetry: 'Used', retryCount: RetryCount.make(0) })
   }
   if (assessmentEligibility(raised) !== 'Allowed') return wrong()
   const { missed } = event.input

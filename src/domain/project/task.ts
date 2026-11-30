@@ -61,11 +61,17 @@ export const CollectedResults = Schema.TaggedStruct('CollectedResults', {
   reportedIn: EventNumber, results: Schema.NonEmptyArray(PartResult), feedback: ReviewFeedback,
 })
 const AttemptResult = Schema.TaggedStruct('Attempt', { summary: ResultSummary, files: WholeFiles, reportedIn: EventNumber, attempt: Attempt })
+export const PreviousResult = Schema.Union([
+  Schema.TaggedStruct('None', {}),
+  Schema.TaggedStruct('Present', { result: AttemptResult }),
+])
+export type PreviousResult = Of<typeof PreviousResult>
 const SplitFeedback = Schema.Union([
   Schema.TaggedStruct('None', {}),
   Schema.TaggedStruct('Review', { result: CollectedResults, breaks: Schema.NonEmptyArray(BreakingOutcome) }),
   Schema.TaggedStruct('BrokenPromise', {
     text: ContractText, evidence: Schema.NonEmptyArray(TaskEvidence),
+    promises: Schema.NonEmptyArray(Schema.Struct({ text: ContractText, evidence: TaskEvidence })),
   }),
 ])
 const Acceptance = Schema.Union([
@@ -124,7 +130,7 @@ const resultPhases = <const S extends Schema.Constraint, const R extends Schema.
 const leaf = {
   work: Schema.TaggedStruct('Leaf', {}),
   phase: Schema.Union([
-    Schema.TaggedStruct('Sent', { feedback: ReviewFeedback }),
+    Schema.TaggedStruct('Sent', { feedback: ReviewFeedback, previous: PreviousResult }),
     Schema.TaggedStruct('Working', { attempt: Attempt, drop: DropStatus }),
     ...resultPhases(AttemptResult, reviewing({ result: AttemptResult, outcomes: CommandOutcomes, basis: ReviewBasis })),
   ]),
@@ -222,8 +228,12 @@ export const taskReviewCriteria = (project: Project, task: Task) => {
     : depth === 1 ? [{ _tag: task.direction.value._tag, name: task.direction.value.name, text: task.direction.value.text }, ...rules]
       : [...taskStandards(task).filter((standard, index, all) =>
         all.findIndex((candidate) => Schema.toEquivalence(Standard)(candidate, standard)) === index), ...rules]
+  const basis = task.phase._tag === 'ReadyToReview' || task.phase._tag === 'Reviewing' ? task.phase.basis : undefined
+  const rechecked = basis?._tag === 'Recheck'
+    ? basis.changed.filter((criterion) => criterion._tag === 'Contract')
+    : []
   return task.work._tag === 'Parent'
-    ? [...base, ...contractCriteria(pinnedContracts(project, task))] : base
+    ? [...base, ...contractCriteria(pinnedContracts(project, task)), ...rechecked] : [...base, ...rechecked]
 }
 
 export const taskPromptCriteria = (project: Project, task: Task) =>

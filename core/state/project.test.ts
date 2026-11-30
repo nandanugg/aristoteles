@@ -18,7 +18,7 @@ test('stored rows round-trip and the codec enforces line, move and read position
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const empty = yield* projectSnapshot(journal)
-    expect(yield* Effect.promise(() => empty.json())).toEqual({ project: null, history: [] })
+    expect(yield* Effect.promise(() => empty.json())).toEqual({ project: null, events: [] })
     const { event } = yield* create(journal)
     const row = encode(event)
     expect(decode(JSON.parse(JSON.stringify(row)))).toEqual(event)

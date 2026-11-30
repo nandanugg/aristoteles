@@ -15,8 +15,8 @@ const hosted = (project: Project, task: Task) => staffOf(project, task.reviewer)
 const waiting = (task: Task): boolean =>
   task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Waiting'
 
-// A role whose staff has its own subagents takes the review itself; only a hosted one waits.
-const queued = (project: Project, task: Task): boolean => hosted(project, task) && entryOf(task) !== undefined
+const assigned = (task: Task): boolean =>
+  task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Assigned'
 
 // The guidance node above the task's own review tier: a root reviews its direction under the
 // fixed principles, a parent its standards under its direction, a leaf its rules under its
@@ -29,36 +29,58 @@ const guidanceParent = (project: Project, task: Task): string => {
   return direction + ' standard ' + taskStandards(task).map(({ name }) => name).join(' ')
 }
 
+const groupMembers = (project: Project, task: Task): readonly Task[] => {
+  const parent = guidanceParent(project, task)
+  return [...project.tasks.values()]
+    .filter((other) => hosted(project, other) && entryOf(other) !== undefined &&
+      guidanceParent(project, other) === parent)
+    .sort((left, right) => entryOf(left)! - entryOf(right)!)
+}
+
 const proposalEntry = (proposal: Proposal): Of<typeof EventNumber> | undefined =>
   proposal.phase._tag === 'Reviewing' && proposal.phase.assignment._tag === 'Waiting'
     ? proposal.phase.assignment.queuedIn : undefined
 
-export type TaskGroup = Readonly<{ position: Of<typeof EventNumber>; members: readonly Task[] }>
+export type TaskGroup = Readonly<{
+  position: Of<typeof EventNumber>
+  head: Task
+  members: readonly Task[]
+}>
 
-// Waiting reviews grouped under their guidance parent, groups in queue order. A group keeps
-// the oldest entry among its reviews still in Reviewing, so the member it is serving holds
-// the group's place and the rest of it queues there.
+// Dispatchable groups: no member is under review. A group keeps the oldest waiting member's
+// entry; its head opens every member in one fresh review.
 export const hostTaskGroups = (project: Project): readonly TaskGroup[] => {
-  const groups = new Map<string, Task[]>()
+  const byParent = new Map<string, Task[]>()
   for (const task of project.tasks.values()) {
-    if (!queued(project, task)) continue
+    if (!hosted(project, task) || entryOf(task) === undefined) continue
     const parent = guidanceParent(project, task)
-    groups.set(parent, [...(groups.get(parent) ?? []), task])
+    byParent.set(parent, [...(byParent.get(parent) ?? []), task])
   }
-  return [...groups.values()]
+  return [...byParent.values()]
+    .filter((members) => !members.some(assigned))
     .map((members) => {
       const ordered = [...members].sort((left, right) => entryOf(left)! - entryOf(right)!)
-      return { position: entryOf(ordered[0]!)!, members: ordered.filter(waiting) }
+      return { position: entryOf(ordered[0]!)!, head: ordered[0]!, members: ordered }
     })
-    .filter(({ members }) => members.length > 0)
+    .filter(({ members }) => members.every(waiting))
     .sort((left, right) => left.position - right.position)
 }
+
+// The group token is its oldest member's entry, including an assigned head, so every assign
+// in one dispatch shares it.
+export const hostGroupPosition = (project: Project, task: Task): Of<typeof EventNumber> | undefined => {
+  const [oldest] = groupMembers(project, task)
+  return oldest ? entryOf(oldest) : undefined
+}
+
+export const hostGroupRunning = (project: Project, task: Task): 'Running' | 'Idle' =>
+  groupMembers(project, task).some(assigned) ? 'Running' : 'Idle'
 
 export const hostTaskQueue = (project: Project): readonly Task[] =>
   hostTaskGroups(project).flatMap(({ members }) => members)
 
-// Task reviews and proposal reviews share one FIFO. A proposal waits on its own entry;
-// a task group keeps one place for all its members.
+// Task reviews and proposal reviews share one FIFO. A task group keeps one place for all its
+// members, and its head is the unit that opens them.
 export type HostReviewEntry =
   | { readonly _tag: 'Task'; readonly task: Task }
   | { readonly _tag: 'Proposal'; readonly proposal: Proposal }
@@ -69,8 +91,8 @@ export const hostReviewQueue = (project: Project): readonly HostReviewEntry[] =>
     return queuedIn === undefined ? [] : [{ queuedIn, proposal }]
   })
   const units: ReadonlyArray<{ readonly position: Of<typeof EventNumber>; readonly entries: readonly HostReviewEntry[] }> = [
-    ...hostTaskGroups(project).map(({ position, members }) => ({
-      position, entries: members.map((task) => ({ _tag: 'Task' as const, task })),
+    ...hostTaskGroups(project).map(({ position, head }) => ({
+      position, entries: [{ _tag: 'Task' as const, task: head }],
     })),
     ...proposals.map(({ queuedIn, proposal }) => ({
       position: queuedIn, entries: [{ _tag: 'Proposal' as const, proposal }],

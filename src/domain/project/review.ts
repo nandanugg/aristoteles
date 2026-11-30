@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 import { DirectionVersion, Rule, Standard } from './direction.ts'
 import { Evidence, Quote, TaskEvidence, outcomeOf } from './evidence.ts'
-import { ContractText, EventNumber, FileContents, Name, Rationale, StoredActor, type Of } from './values.ts'
+import { ContractText, EventNumber, FileContents, Name, Rationale, StoredActor, TaskKey, type Of } from './values.ts'
 
 const prompt = ({ rule }: { readonly rule: Of<typeof Rule> }) => rule.verification._tag === 'Prompt'
 export const PromptOutcome = outcomeOf({ rule: Rule, evidence: Quote }).check(Schema.makeFilter(prompt))
@@ -33,6 +33,15 @@ export const TaskReviewFacts = Schema.Struct({
   findings: Schema.Array(Schema.Struct({ ...Finding.fields, evidence: TaskEvidence })),
 })
 export type TaskReviewFacts = Of<typeof TaskReviewFacts>
+export const ReviewMember = Schema.Struct({ task: TaskKey, facts: TaskReviewFacts })
+export type ReviewMember = Of<typeof ReviewMember>
+export const ReviewGroup = Schema.NonEmptyArray(ReviewMember).check(Schema.makeFilter(
+  (members) => new Set(members.map(({ task }) => task)).size === members.length,
+))
+export type ReviewGroup = Of<typeof ReviewGroup>
+// One submission carries one fact set per reviewed task; a single review is a group of one.
+export const ReviewSubmission = Schema.Struct({ members: ReviewGroup })
+export type ReviewSubmission = Of<typeof ReviewSubmission>
 export const reviewOutcome = (facts: ReviewFacts): 'Holds' | 'Breaks' =>
   facts.findings.length === 0 && facts.outcomes.every((outcome) => outcome._tag === 'Holds') ? 'Holds' : 'Breaks'
 

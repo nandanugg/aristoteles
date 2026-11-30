@@ -1,7 +1,7 @@
 import { Result } from 'effect'
 import type { History } from './history.ts'
 import {
-  collectedReview, currentCollectedFiles, findCurrentQuote, findQuotedFile, quoteAt, routeBack, reviewFiles,
+  collectedReview, currentCollectedFiles, findCurrentQuote, findQuotedFile, quoteAt, routeBack, reviewFiles, type CollectedReview,
 } from './parent-review.ts'
 import {
   Rationale, acceptedContract, brokenPromise, promptOutcomes, outcomeCriterion, refuse, taskPromptCriteria,
@@ -64,9 +64,13 @@ export const reviewTask = (
     if (result._tag === 'Attempt') return quotedFile(evidence)
     return current ? findCurrentQuote(current.success, sources, evidence)?.file.file : quotedFile(evidence)
   }
+  const recordedIn = (review: CollectedReview, evidence: Of<typeof TaskEvidence>): boolean =>
+    review.completion.outcomes.some((outcome) => JSON.stringify(outcome.evidence) === JSON.stringify(evidence)) ||
+    review.inputs.some((nested) => recordedIn(nested, evidence))
   const supported = (evidence: Of<typeof TaskEvidence>, currentClaim: boolean) => evidence._tag === 'Quote'
     ? !!(currentClaim ? heldFile(evidence) : quotedFile(evidence))
-    : phase.outcomes.some((outcome) => JSON.stringify(outcome.evidence) === JSON.stringify(evidence))
+    : phase.outcomes.some((outcome) => JSON.stringify(outcome.evidence) === JSON.stringify(evidence)) ||
+      (result._tag === 'CollectedResults' && collected.success.some((input) => recordedIn(input, evidence)))
   if (facts.outcomes.some((outcome) => !supported(outcome.evidence, outcome._tag === 'Holds')) ||
       facts.findings.some(({ evidence }) => !supported(evidence, false))) {
     return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite a passage in the result or its captured command output.')))
@@ -126,7 +130,7 @@ export const reviewTask = (
   // one holds the work in progress until the reset. An ended or absent executor starts
   // a fresh attempt from Sent, which joins the work queue for the task's role.
   const session = project.sessions.get(result.attempt.actor.key)
-  if (session?._tag !== 'Live' && session?._tag !== 'Paused') return Result.succeed({ _tag: 'Sent', feedback: attempt.feedback })
+  if (session?._tag !== 'Live' && session?._tag !== 'Paused') return Result.succeed({ _tag: 'Sent', feedback: attempt.feedback, previous: { _tag: 'Present', result } })
   return Result.succeed({ _tag: 'Working', drop: { _tag: 'None' }, attempt })
 }
 

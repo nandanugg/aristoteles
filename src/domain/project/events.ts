@@ -4,7 +4,7 @@ import { Partition } from './task-tree.ts'
 import { Assessment } from './fix.ts'
 import { ProposalSubject, ProposalValue } from './proposal.ts'
 import { versionOf } from './version.ts'
-import { ReviewFacts, TaskReviewFacts } from './review.ts'
+import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol } from './lines.ts'
 import { Attempt, CommandOutcomes, RaiseReason, TaskOutcome, WorkResult, type TaskPhase } from './task.ts'
 import { Evidence, PartResult } from './evidence.ts'
@@ -145,7 +145,8 @@ export const taskLine = line({
     drop: { to: ['Reviewing', 'Dropped'], input: why, owes: 'Sender' },
     stopped: { to: ['Reviewing'], input: Schema.Struct({ queuedIn: EventNumber }) },
     close: { to: ['Dropped'], input: session, owes: 'Engine' },
-    next: { to: ['Done'], input: taskReviewReport, submission: { move: 'review', input: Schema.Struct({ facts: TaskReviewFacts }) } },
+    next: { to: ['Done'], input: taskReviewReport,
+      submission: { move: 'review', input: ReviewSubmission } },
     back: { to: ['Working', 'Split', 'Sent', 'ReadyToReview'], input: reviewReturn },
     raise: { to: ['Raised'], input: reviewRaise },
   } },

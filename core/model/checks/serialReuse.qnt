@@ -12,7 +12,7 @@ module serialReuseCase {
   type ReturnReason = { repaired: Part, doneIn: Position }
   type Reason = | DoesNotApply
   type Decision = Reuse | ReviewAgain(Reason)
-  type PartPhase = Working | Done(Position)
+  type PartPhase = Sent | Done(Position)
   type Parent = Split | Reused(List[Reference]) | Returned(ReturnReason)
 
   const checkApplies: bool
@@ -34,9 +34,9 @@ module serialReuseCase {
       parent: Split, edge: edge, repair: None } }
   // A parent review returns the earlier part; it repairs at a new Done position.
   action back = all { state.parent == Split, state.parts.get(First) == Done(FirstDone),
-    state' = { ...state, parts: state.parts.set(First, Working) } }
+    state' = { ...state, parts: state.parts.set(First, Sent) } }
   action repair = { nondet repair = Set(Unrelated, SameLine).oneOf()
-    all { state.parts.get(First) == Working,
+    all { state.parts.get(First) == Sent,
       state' = { ...state, parts: state.parts.set(First, Done(FirstRepaired)), repair: repair } } }
   // Ordinary serial collection: no repair, so both reviewed results are current.
   action collect = all { state.parent == Split, state.parts.get(First) == Done(FirstDone),

@@ -7,12 +7,12 @@ import { create, host, open, ownerInput, pipeline, session, staff, staffInput, s
 import { activateTasks, draftFor, promptDirection, send } from '../../../../src/store/task.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
 import { Authority, recordObserved, submit } from '../../../actions/project.ts'
-import { observeSession } from '../../../actions/staff-session.ts'
+import { observeSession, startChild } from '../../../actions/staff-session.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { assignTaskReview } from '../../../actions/task-review.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  ContractText, Direction, EventNumber, ProposalKey, ReadPosition, Staff, StaffSessionKey, TaskKey, staffedIn, taskReviewCriteria,
+  ContractText, Direction, EventNumber, ProposalKey, ReadPosition, Staff, StaffSessionKey, TaskKey, staffedIn, subagentCapacity, taskReviewCriteria,
   type LiveSession, type Project, type Task, type Of,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -76,15 +76,6 @@ const facts = (project: Project, key: Of<typeof TaskKey>, file = key + '.txt') =
   }
 }
 
-const reviewed = (journal: Journal, project: Project, key: Of<typeof TaskKey>, live: LiveSession, file?: string) =>
-  Effect.gen(function* () {
-    const phase = project.tasks.get(key)?.phase
-    if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing assigned review')
-    const actor = { _tag: 'Review', session: live, ...line(key), queuedIn: phase.assignment.queuedIn } as const
-    return (yield* submit(journal, { read: project.read, ...line(key), move: 'review', input: { facts: facts(project, key, file) } })
-      .pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))).state
-  })
-
 const partition = (parts: readonly Of<typeof TaskKey>[], project: Project, parent: Of<typeof TaskKey>) => {
   const { key: ignored, ...draft } = draftFor(project, parent, host, maker)
   const part = (task: Of<typeof TaskKey>) => ({
@@ -116,8 +107,11 @@ test('a ready review cannot jump an earlier ready review', () =>
     const { journal, project, live } = yield* ready(path)
     const first = TaskKey.make('task:first')
     const second = TaskKey.make('task:second')
+    const parent = TaskKey.make('task:second-parent')
     let state = (yield* openRoot(journal, project, first)).state
-    state = (yield* openRoot(journal, state, second)).state
+    // The child reviews under its direction, so it is a different group from the root.
+    state = (yield* ownerInput(journal, { read: state.read, ...line(parent), move: 'open',
+      input: partition([second], state, parent) })).state
     state = yield* queued(journal, state, first, live)
     state = yield* queued(journal, state, second, live)
     expect(yield* queueOf(journal, state)).toEqual([first, second])
@@ -142,36 +136,88 @@ test('a ready review cannot jump an earlier ready review', () =>
   })))),
 )
 
-test('waiting reviews under the same guidance parent queue together', () =>
+const openGroup = (journal: Journal, base: Project) => Effect.gen(function* () {
+  const sa = TaskKey.make('task:group-parent')
+  const ra1 = TaskKey.make('task:group-ra1')
+  const ra2 = TaskKey.make('task:group-ra2')
+  const rb = TaskKey.make('task:group-rb')
+  let state = (yield* ownerInput(journal, { read: base.read, ...line(sa), move: 'open',
+    input: partition([ra1, ra2], base, sa) })).state
+  return { sa, ra1, ra2, rb, state }
+})
+
+const groupReview = (
+  journal: Journal, project: Project, key: Of<typeof TaskKey>, live: LiveSession,
+  members: readonly { task: Of<typeof TaskKey>; facts: unknown }[],
+) => Effect.gen(function* () {
+  const phase = project.tasks.get(key)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing group assignment')
+  const actor = { _tag: 'Review', session: live, ...line(key), queuedIn: phase.assignment.queuedIn } as const
+  return (yield* submit(journal, {
+    read: project.read, ...line(key), move: 'review', input: { members },
+  }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))).state
+})
+
+test('one fresh review serves a waiting group and every member gets its own facts', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project: base, live } = yield* ready(path)
-    const sa = TaskKey.make('task:group-parent')
-    const ra1 = TaskKey.make('task:group-ra1')
-    const ra2 = TaskKey.make('task:group-ra2')
-    const rb = TaskKey.make('task:group-rb')
-    let state = (yield* ownerInput(journal, { read: base.read, ...line(sa), move: 'open',
-      input: partition([ra1, ra2], base, sa) })).state
-    state = yield* queued(journal, state, ra1, live)
+    const { ra1, ra2, rb, state: opened } = yield* openGroup(journal, base)
+    let state = yield* queued(journal, opened, ra1, live)
     state = (yield* openRoot(journal, state, rb)).state
     state = yield* queued(journal, state, rb, live)
     state = yield* queued(journal, state, ra2, live)
-    // The parts share their standard, so the second one takes the group's oldest entry
-    // and queues ahead of the unrelated review that arrived between them.
+    // The group takes its oldest member's entry, ahead of the unrelated review that
+    // arrived between its two members.
     expect(hostTaskGroups(state).map(({ members }) => members.map(({ key }) => key)))
       .toEqual([[ra1, ra2], [rb]])
-    expect(yield* queueOf(journal, state)).toEqual([ra1, ra2, rb])
+    expect(hostTaskGroups(state)[0]?.head.key).toBe(ra1)
     expect(nextHostReview(state)?.key).toBe(ra1)
-    state = (yield* assignTaskReview(journal, state, ra1, live)).state
-    // The group keeps its place while it is being reviewed, so its second member is next.
-    expect(yield* queueOf(journal, state)).toEqual([ra2, rb])
-    const refused = yield* Effect.result(assignTaskReview(journal, state, rb, live))
-    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
-    state = (yield* assignTaskReview(journal, state, ra2, live)).state
-    // Both parts review at once, so the host has no slot left for the unrelated review.
-    const busy = yield* Effect.result(assignTaskReview(journal, state, rb, live))
-    expect(busy).toMatchObject({ _tag: 'Failure', failure: { code: 'NoCapacity' } })
-    state = yield* reviewed(journal, state, ra1, live)
+
+    // One child opens the whole group: one append, both assignments, one group token.
+    const dispatched = yield* startChild(journal, state, ra1, live, 'Review')
+    state = dispatched.state
+    const assignment = state.tasks.get(ra1)?.phase
+    if (assignment?._tag !== 'Reviewing' || assignment.assignment._tag !== 'Assigned') throw new Error('Missing group head')
+    const token = assignment.assignment.queuedIn
+    expect([dispatched.event, ...dispatched.following].map((event) =>
+      event.line === 'Task' ? [event.key, event.move] : false))
+      .toEqual([[ra1, 'assign'], [ra2, 'assign']])
+    for (const key of [ra1, ra2]) {
+      const phase = state.tasks.get(key)?.phase
+      if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing group member')
+      expect(phase.assignment.queuedIn).toBe(token)
+    }
+    // The group occupies one host slot; the unrelated review takes the other.
+    expect(Number(subagentCapacity(state, live.staff).usedSubagents)).toBe(1)
     state = (yield* assignTaskReview(journal, state, rb, live)).state
+    expect(state.tasks.get(rb)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
+
+    // One submission carries one fact set per member; each task decides its own move.
+    state = yield* groupReview(journal, state, ra1, live, [
+      { task: ra1, facts: facts(state, ra1) }, { task: ra2, facts: facts(state, ra2) },
+    ])
+    expect(state.tasks.get(ra1)?.phase._tag).toBe('Done')
+    expect(state.tasks.get(ra2)?.phase._tag).toBe('Done')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+  })))),
+)
+
+test('a group review lands a break only on its own member', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    const { ra1, ra2, state: opened } = yield* openGroup(journal, base)
+    let state = yield* queued(journal, opened, ra1, live)
+    state = yield* queued(journal, state, ra2, live)
+    state = (yield* startChild(journal, state, ra1, live, 'Review')).state
+    const broken = { ...facts(state, ra2), outcomes: facts(state, ra2).outcomes.map((outcome) => ({
+      ...outcome, _tag: 'Breaks' as const,
+    })) }
+    state = yield* groupReview(journal, state, ra1, live, [
+      { task: ra1, facts: facts(state, ra1) }, { task: ra2, facts: broken },
+    ])
+    expect(state.tasks.get(ra1)?.phase._tag).toBe('Done')
+    expect(state.tasks.get(ra2)?.phase).toMatchObject({ _tag: 'Working', attempt: { feedback: { _tag: 'Review' } } })
+    expect(state.tasks.get(ra1)?.phase._tag).toBe('Done')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )
@@ -181,8 +227,10 @@ test('a released review returns at its original queue entry', () =>
     const { journal, project, live } = yield* ready(path)
     const first = TaskKey.make('task:first')
     const second = TaskKey.make('task:second')
+    const parent = TaskKey.make('task:second-parent')
     let state = (yield* openRoot(journal, project, first)).state
-    state = (yield* openRoot(journal, state, second)).state
+    state = (yield* ownerInput(journal, { read: state.read, ...line(parent), move: 'open',
+      input: partition([second], state, parent) })).state
     state = yield* queued(journal, state, first, live)
     state = yield* queued(journal, state, second, live)
     const entry = state.tasks.get(first)?.phase
@@ -339,13 +387,25 @@ const castOf = (project: Project, keys: ReadonlyMap<number, Of<typeof TaskKey>>)
 test('the host FIFO traces replay the derived queue and its dispatch guard', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project: base, live } = yield* ready(path)
-    // Order and slot release: three and two unrelated root reviews.
-    const roots = [1, 2, 3].map((index) => TaskKey.make('task:trace-' + index))
+    // Order and slot release: three reviews in three distinct guidance groups, so FIFO
+    // applies between them as the model claims. A root reviews the principle, a direct
+    // part its direction and a nested part its standard.
+    const rootTask = TaskKey.make('task:trace-root')
+    const orderParent = TaskKey.make('task:trace-order-parent')
+    const directPart = TaskKey.make('task:trace-direct')
+    const nestedParent = TaskKey.make('task:trace-nested')
+    const nestedPart = TaskKey.make('task:trace-nested-part')
     let state = base
-    for (const key of roots) state = (yield* openRoot(journal, state, key)).state
-    for (const key of roots) state = yield* queued(journal, state, key, live)
-    const orderCast = castOf(state, new Map([[1, roots[0]!], [2, roots[1]!], [3, roots[2]!]]))
-    const releaseCast = castOf(state, new Map([[1, roots[0]!], [2, roots[1]!]]))
+    state = (yield* ownerInput(journal, { read: state.read, ...line(orderParent), move: 'open',
+      input: partition([directPart, nestedParent], state, orderParent) })).state
+    state = (yield* staffInput(journal, { read: state.read, ...line(nestedParent), move: 'split',
+      input: { why: 'Split the stage by meaning.', reviewFit: 'Each part fits one review.',
+        parts: [{ task: nestedPart, name: nestedPart, goal: 'Complete the part.', role: host.key,
+          order: { _tag: 'Independent' }, why: 'This part fits one attempt.' }] } })).state
+    state = (yield* openRoot(journal, state, rootTask)).state
+    for (const key of [rootTask, directPart, nestedPart]) state = yield* queued(journal, state, key, live)
+    const orderCast = castOf(state, new Map([[1, rootTask], [2, directPart], [3, nestedPart]]))
+    const releaseCast = castOf(state, new Map([[1, rootTask], [2, directPart]]))
     // Grouping: two parts of one parent around an unrelated root review.
     const parent = TaskKey.make('task:trace-parent')
     const part1 = TaskKey.make('task:trace-ra1')
@@ -423,8 +483,7 @@ test('the scheduler and the replay derive the same host FIFO on the same journal
     state = (yield* openRoot(journal, state, rb)).state
     state = yield* queued(journal, state, rb, live)
     state = yield* queued(journal, state, ra2, live)
-    state = (yield* assignTaskReview(journal, state, ra1, live)).state
-    state = (yield* assignTaskReview(journal, state, ra2, live)).state
+    state = (yield* startChild(journal, state, ra1, live, 'Review')).state
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
     // The replay folds the journal from its start; the live state is what the scheduler
     // dispatched. Both read the same waiting entries, so both name the same FIFO.
@@ -435,10 +494,12 @@ test('the scheduler and the replay derive the same host FIFO on the same journal
     const assigned: Of<typeof TaskKey>[] = []
     for (const [index, event] of events.entries()) {
       if (event.line !== 'Task' || event.from !== 'Reviewing' || event.move !== 'assign') continue
-      expect(nextHostReview(Result.getOrThrow(fold(events.slice(0, index)))!)?.key).toBe(event.key)
+      // The group's head takes the queue; the rest of its members follow in the same append.
+      if (event.key !== ra2)
+        expect(nextHostReview(Result.getOrThrow(fold(events.slice(0, index)))!)?.key).toBe(event.key)
       assigned.push(event.key)
     }
-    // The group's second member took its place ahead of the unrelated review.
+    // One grouped dispatch places both members ahead of the unrelated review.
     expect(assigned).toEqual([ra1, ra2])
   })))),
 )

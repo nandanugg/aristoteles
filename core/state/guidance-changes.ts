@@ -1,6 +1,6 @@
 import {
-  DirectionVersion, criterionMultiset, criterionOfOutcome, directionInLineage, guidanceDiff, latestDirection, outcomesFor,
-  ProposalKey, parentOf, taskDepth, taskMembership, taskReviewCriteria,
+  DirectionVersion, Name, acceptedContract, criterionMultiset, criterionOfOutcome, directionInLineage, guidanceDiff,
+  latestDirection, outcomesFor, ProposalKey, parentOf, taskDepth, taskMembership, taskReviewCriteria,
   type CompletedResult, type Of, type Project, type RecheckBasis, type Task,
 } from '../schema/project.ts'
 
@@ -29,11 +29,39 @@ const planFrom = (
   }
 }
 
+// A Done part pinned to an older accepted contract rechecks the promises that changed. Its own
+// direction stays the same; the changed promises join the review criteria for that part.
+const contractPlan = (project: Project, task: Task, artifact: CompletedResult): RecheckPlan | undefined => {
+  const parent = parentOf(project, task.key)
+  if (!parent || parent.work._tag !== 'Parent' || artifact.result._tag !== 'Attempt') return undefined
+  const pinned = artifact.result.attempt.contract
+  if (pinned._tag !== 'Present') return undefined
+  const accepted = acceptedContract(project, parent.key)
+  if (!accepted || accepted.acceptedIn === pinned.version.acceptedIn) return undefined
+  const before = pinned.version.value.promises
+  const after = accepted.value.promises
+  const changed = [
+    ...after.filter((text) => !before.includes(text)).map((text, index) =>
+      ({ _tag: 'Contract' as const, name: Name.make('Contract promise ' + (index + 1)), text })),
+    ...before.filter((text) => !after.includes(text)).map((text, index) =>
+      ({ _tag: 'Contract' as const, name: Name.make('Replaced promise ' + (index + 1)), text })),
+  ]
+  if (!changed.length) return undefined
+  return {
+    direction: task.direction,
+    basis: {
+      _tag: 'Recheck', result: artifact, direction: task.direction,
+      changed, removed: [], unaffected: [...artifact.outcomes],
+    },
+  }
+}
+
 // The basis a Done artifact needs when its pinned guidance now reaches a newer accepted version.
 export const recheckPlan = (project: Project, task: Task, artifact: CompletedResult): RecheckPlan | undefined => {
   const latest = latestDirection(project, task.direction)
-  if (latest.acceptedIn === task.direction.acceptedIn) return undefined
-  return planFrom(project, task, artifact, task.direction, latest)
+  if (latest.acceptedIn !== task.direction.acceptedIn)
+    return planFrom(project, task, artifact, task.direction, latest)
+  return contractPlan(project, task, artifact)
 }
 
 // A newer acceptance replaces an open recheck's basis. Outcomes the new basis drops do not

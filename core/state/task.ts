@@ -2,7 +2,7 @@ import { Result, Schema } from 'effect'
 import { checkSender, validatePartition } from './task-tree.ts'
 import { applyRaisedMove } from './raised.ts'
 import { completionBefore, type History } from './history.ts'
-import { nextHostReview } from './host-review.ts'
+import { hostGroupPosition, hostGroupRunning, nextHostReview } from './host-review.ts'
 import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
@@ -163,8 +163,10 @@ export const applyTaskMove = (
       // old session's attempt directly. Pickup starts the next attempt under the current
       // staff serving that role and checks capacity like any other start.
       const leave = (feedback: Of<typeof ReviewFeedback>) => {
+        if (before.result._tag !== 'Attempt') return wrongMove()
         const fields = { ...(parent ? { direction: parent.direction } : {}) }
-        return enterLeaf({ _tag: 'Sent', feedback }, fields)
+        return enterLeaf({ _tag: 'Sent', feedback,
+          previous: { _tag: 'Present', result: before.result } }, fields)
       }
       if (event.input._tag === 'Reuse') {
         const part = parent?.work._tag === 'Parent'
@@ -186,7 +188,8 @@ export const applyTaskMove = (
           return enterParent({
             _tag: 'Split',
             feedback: { _tag: 'BrokenPromise', text: promise.text,
-              evidence: [event.input.promises[0]!.evidence, ...event.input.promises.slice(1).map(({ evidence }) => evidence)] },
+              evidence: [event.input.promises[0]!.evidence, ...event.input.promises.slice(1).map(({ evidence }) => evidence)],
+              promises: event.input.promises },
           }, { direction: parent.direction })
         return leave(feedback)
       }
@@ -212,7 +215,7 @@ export const applyTaskMove = (
         const sender = checkSender(project, task, actor, read)
         if (Result.isFailure(sender)) return Result.fail(sender.failure)
         if (before._tag !== 'Raised' || (before.reason !== 'TooBig' && before.reason !== 'WrongTask')) return wrongMove()
-        return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' } }, { goal: event.input.goal })
+        return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' }, previous: { _tag: 'None' } }, { goal: event.input.goal })
       }
       return applyRaisedMove(project, task, event, enterLeaf, enterParent)
     }
@@ -253,7 +256,7 @@ export const applyTaskMove = (
         const ended = project.sessions.get(event.input.session)
         if (attempt.actor.key !== event.input.session || ended?._tag !== 'Ended') return wrongMove()
         if (ended.changedIn > read) return stale()
-        return enterLeaf({ _tag: 'Sent', feedback: attempt.feedback })
+        return enterLeaf({ _tag: 'Sent', feedback: attempt.feedback, previous: { _tag: 'None' } })
       }
       if (actor._tag !== 'Session') return wrongActor()
       if (session?.key !== attempt.actor.key) return retired()
@@ -344,11 +347,14 @@ export const applyTaskMove = (
         if (!session || actor._tag !== 'Session' || read < session.startedIn) return retired()
         const reviewer = taskReviewStaff(project, task)
         if (!reviewer || reviewer.key !== session.staff.key) return wrongActor()
-        if (subagentCapacity(project, reviewer).freeSubagents === 0) return noChild()
-        if (staffOf(project, task.reviewer)?.subagents === 0 &&
-            nextHostReview(project)?.key !== task.key)
+        const hostedReview = staffOf(project, task.reviewer)?.subagents === 0
+        const running = hostedReview && hostGroupRunning(project, task) === 'Running'
+        if (!running && subagentCapacity(project, reviewer).freeSubagents === 0) return noChild()
+        const token = hostedReview ? hostGroupPosition(project, task) : before.assignment.queuedIn
+        if (token === undefined) return wrongMove()
+        if (hostedReview && !running && nextHostReview(project)?.key !== task.key)
           return Result.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
-        return assign({ _tag: 'Assigned', actor, queuedIn: before.assignment.queuedIn })
+        return assign({ _tag: 'Assigned', actor, queuedIn: token })
       }
       const { assignment } = before
       const submittedReason = 'reason' in event.input ? event.input.reason : undefined

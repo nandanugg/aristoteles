@@ -10,7 +10,7 @@ module directReturn {
   type Phase = Reviewing | Split | Working | Done(Position) | Sent
   type Move = WholeBack | SegmentBack(Evidence) | PieceBack(Evidence)
   type Delivery = Complete | AfterWhole | AfterSegment
-  type Refusal = StaleSegment | StalePiece | Ambiguous | MissingSegment | MissingPiece | PausedExecutor
+  type Refusal = StaleSegment | StalePiece | Ambiguous | MissingSegment | MissingPiece
 
   pure val segment = { task: Segment, doneIn: SegmentDone }
   pure val sibling = { task: OtherSegment, doneIn: OtherSegmentDone }
@@ -39,13 +39,13 @@ module directReturn {
   pure def fresh(tasks: Task -> Phase, ref: Ref): bool = tasks.get(ref.task) == Done(ref.doneIn)
 
   // These are distinct Task events. The caller validates the evidence and batch before append.
-  // A live executor resumes its own attempt; an ended one starts fresh from Sent.
-  pure def applyBack(tasks: Task -> Phase, move: Move, session: Session): Task -> Phase = match move {
+  // Every Done return joins the queue as Sent for the task's role; pickup starts the attempt.
+  pure def applyBack(tasks: Task -> Phase, move: Move): Task -> Phase = match move {
     | WholeBack => if (tasks.get(Whole) == Reviewing) tasks.set(Whole, Split) else tasks
     | SegmentBack(evidence) =>
       if (fresh(tasks, evidence.through)) tasks.set(evidence.through.task, Split) else tasks
     | PieceBack(evidence) =>
       if (tasks.get(evidence.through.task) == Split)
-        tasks.set(evidence.source.task, if (session == Live) Working else Sent) else tasks
+        tasks.set(evidence.source.task, Sent) else tasks
   }
 }

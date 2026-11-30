@@ -366,7 +366,7 @@ test('a broken promise raises ContractWrong and the accepted replacement returns
     const parent = accepted.state.tasks.get(parentKey)!
     expect(parent.phase).toMatchObject({ _tag: 'Split', feedback: { _tag: 'BrokenPromise', text: broken } })
     expect(accepted.state.tasks.get(secondPart)?.phase).toMatchObject({
-      _tag: 'Working', attempt: { feedback: { _tag: 'BrokenPromise', text: broken } },
+      _tag: 'Sent', feedback: { _tag: 'BrokenPromise', text: broken },
     })
     expect(accepted.state.tasks.get(firstPart)?.phase._tag).toBe('Done')
     expect(Number(acceptedContract(accepted.state, parentKey)?.number)).toBe(2)

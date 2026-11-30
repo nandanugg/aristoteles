@@ -5,9 +5,9 @@ import { staffSessionOperations } from '../../../../adapters/live/staff-session.
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { create, host, open, pipeline, role, session, staff, staffInput, subscription, startFixtureSession, startSession, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, host, open, ownerInput, pipeline, role, session, staff, staffInput, subscription, startFixtureSession, startSession, withJournal } from '../../../../src/store/project.probe.ts'
 import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
-import { activateTasks, promptDirection, reportReview, resultInput, reviewAs, send } from '../../../../src/store/task.probe.ts'
+import { activateTasks, draftFor, promptDirection, reportReview, resultInput, reviewAs, send } from '../../../../src/store/task.probe.ts'
 import { observeSession } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
@@ -52,6 +52,16 @@ for (const kind of kinds) test('task review slots — ' + kind, () => withJourna
       key: ownKey, staff: ownStaff.key, pane: session.pane, staffedIn: staffedIn(live.state),
     })).state
     let hostSession: LiveSession = firstHost
+    // The second review is a direct part, so it forms its own guidance group apart from the
+    // root review; the model's two host slots then map to two independent dispatches.
+    const orderParent = TaskKey.make('task:slot-parent')
+    const { key: ignored, ...parentDraft } = draftFor(state, orderParent, host, workRole)
+    state = (yield* ownerInput(journal, { read: state.read, line: 'Task', key: orderParent, move: 'open', input: {
+      ...parentDraft, _tag: 'Partition',
+      partition: { why: 'Separate the work by meaning.', reviewFit: 'One review fits the part.',
+        parts: [{ task: lines[1]!.key, name: 'Slot part', goal: 'Complete the part.', role: host.key,
+          order: { _tag: 'Independent' }, why: 'This part fits one attempt.' }] },
+    } })).state
     const opened = new Map<number, ReturnType<typeof reviewAs>>()
     const operations = staffSessionOperations(dirname(path), journal, {
       reconcile: () => Effect.void,
@@ -64,9 +74,12 @@ for (const kind of kinds) test('task review slots — ' + kind, () => withJourna
       }),
     })
     for (const [i, line] of lines.slice(0, 3).entries()) {
-      const sent = yield* send(journal, state.read, line.key, host, i === 2 ? pipeline : workRole)
-      const working = yield* staffInput(journal, { read: sent.state.read, ...line, move: 'next', input: {} }, hostSession)
-      const result = yield* staffInput(journal, { ...resultInput(working.state.read), ...line }, hostSession)
+      if (i !== 1) {
+        const sent = yield* send(journal, state.read, line.key, host, i === 2 ? pipeline : workRole)
+        state = sent.state
+      }
+      const working = (yield* staffInput(journal, { read: state.read, ...line, move: 'next', input: {} }, hostSession)).state
+      const result = yield* staffInput(journal, { ...resultInput(working.read), ...line }, hostSession)
       state = (yield* recordTaskCommands(journal, line.key, result.state.read, [])).state
     }
     const busy = lines[3]!

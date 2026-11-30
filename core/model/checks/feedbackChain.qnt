@@ -2,9 +2,9 @@ module feedbackChainCase {
   import directReturn.* from "../direct-return"
   const checkLeaf: bool
   var state: { session: Session, tasks: Task -> Phase, batch: List[Move], refused: Set[Refusal] }
-  pure def piecePhase(executor: Session): Phase = if (executor == Live) Working else Sent
+  pure def piecePhase(executor: Session): Phase = Sent
   pure def repaired(executor: Session): Task -> Phase =
-    opening.set(Whole, Split).set(Segment, Split).set(Piece, piecePhase(executor))
+    opening.set(Whole, Split).set(Segment, Split).set(Piece, Sent)
   action init = {
     nondet session = Set(Live, Paused, Ended).oneOf()
     state' = { session: session, tasks: opening, batch: [], refused: Set() }
@@ -26,16 +26,15 @@ module feedbackChainCase {
       state' = if (candidates.size() > 1) { ...state, refused: state.refused.union(Set(Ambiguous)) }
         else if (candidates.size() != 1 or not(fresh(state.tasks, evidence.through)) or not(fresh(state.tasks, evidence.source)))
           { ...state, refused: state.refused.union(Set(if (basis == priorSegment) StaleSegment else StalePiece)) }
-        else if (state.session == Paused) { ...state, refused: state.refused.union(Set(PausedExecutor)) }
         else if (delivery == AfterWhole) { ...state, refused: state.refused.union(Set(MissingSegment)) }
         else if (checkLeaf and delivery == AfterSegment) { ...state, refused: state.refused.union(Set(MissingPiece)) }
         else { ...state, batch: supplied,
-          tasks: supplied.foldl(state.tasks, (tasks, move) => applyBack(tasks, move, state.session)) } }
+          tasks: supplied.foldl(state.tasks, (tasks, move) => applyBack(tasks, move)) } }
   }
   action step = any { back, state' = state }
   pure val entire = [WholeBack, SegmentBack(correct), PieceBack(correct)]
   val Safety = if (state.batch == []) state.tasks == opening
-    else state.session != Paused and state.batch == entire and state.tasks == repaired(state.session)
+    else state.batch == entire and state.tasks == repaired(state.session)
   val Success = state.batch == entire
   val Fault = state.batch == [] and Set(Ambiguous, StaleSegment, StalePiece, MissingSegment, MissingPiece).subseteq(state.refused)
 }

@@ -72,7 +72,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
       : Result.succeed(undefined)
     return Result.map(checked, () => ({ ...project, tasks: new Map(project.tasks).set(key, task) }))
   }
-  const sent = { work: { _tag: 'Leaf' }, phase: { _tag: 'Sent', feedback: { _tag: 'None' } } } as const
+  const sent = { work: { _tag: 'Leaf' }, phase: { _tag: 'Sent', feedback: { _tag: 'None' }, previous: { _tag: 'None' } } } as const
   if (event.input._tag === 'Part') {
     if (actor._tag !== 'Human') return wrongActor()
     const parent = parentOf(project, key)

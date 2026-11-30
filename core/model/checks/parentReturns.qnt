@@ -13,7 +13,7 @@ module parentReturnsCase {
   type Citation = Current | Ambiguous | Stale
   type Delivery = Complete | Short | Reversed
   type Refusal = AmbiguousSource | StaleSource | Incomplete | WrongOrder
-  type Phase = Reviewing | Split | Done | Working(List[Quote])
+  type Phase = Reviewing | Split | Done | Sent(List[Quote])
   type Move = ParentBack | PartBack({ task: Task, quotes: List[Quote] })
   var state: { tasks: Task -> Phase, batch: List[Move], refused: Set[Refusal] }
 
@@ -30,7 +30,7 @@ module parentReturnsCase {
   }
   pure def move(tasks: Task -> Phase, event: Move): Task -> Phase = match event {
     | ParentBack => tasks.set(Parent, Split)
-    | PartBack(part) => tasks.set(part.task, Working(part.quotes))
+    | PartBack(part) => tasks.set(part.task, Sent(part.quotes))
   }
   action init = { state' = { tasks: opening, batch: [], refused: Set() } }
   action back = {
@@ -59,7 +59,7 @@ module parentReturnsCase {
     PartBack({ task: Second, quotes: [SecondQuote] })]
   val Safety = if (state.batch == []) state.tasks == opening
     else state.batch == expected and state.tasks ==
-      opening.set(Parent, Split).set(First, Working([FirstQuote, AlsoFirst])).set(Second, Working([SecondQuote]))
+      opening.set(Parent, Split).set(First, Sent([FirstQuote, AlsoFirst])).set(Second, Sent([SecondQuote]))
   val Success = state.batch == expected
   val Fault = state.batch == [] and Set(AmbiguousSource, StaleSource, Incomplete, WrongOrder).subseteq(state.refused)
 }

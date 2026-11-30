@@ -8,6 +8,7 @@ import { hostRole,
   type EventNumber, type LiveSession, type StaffSession, type Of, type Pane, type Project, type Refusal,
   type StaffSessionKey, type Staff, type StaffKey, type TaskKey,
 } from '../../core/schema/project.ts'
+import { hostTaskGroups } from '../../core/state/host-review.ts'
 import { projectLock } from '../../core/services/project.ts'
 import type { Committed, Journal } from '../../core/services/project.ts'
 
@@ -105,8 +106,14 @@ export const staffSessionOperations = (
       const open = (child: Parameters<Sessions['child']>[2]) =>
         changed(Effect.andThen(provider.child(session, taskKey, child), startChild(journal, project, taskKey, session, work)))
       if (work === 'Review') {
-        const queuedIn = yield* checkTaskReview(project, taskKey, session)
-        return yield* open({ _tag: 'Review', queuedIn })
+        // A role with its own subagents takes the review itself; only a hosted review queues.
+        if (!task || staffOf(project, task.reviewer)?.subagents !== 0) {
+          const queuedIn = yield* checkTaskReview(project, taskKey, session)
+          return yield* open({ _tag: 'Review', queuedIn })
+        }
+        const group = hostTaskGroups(project).find(({ members }) => members.some(({ key }) => key === taskKey))
+        if (!group || group.head.key !== taskKey) return yield* wrongMove()
+        return yield* open({ _tag: 'Review', queuedIn: group.position })
       }
       if (task?.phase._tag !== 'Sent') return yield* wrongMove()
       const staff = staffOf(project, taskRole(task))

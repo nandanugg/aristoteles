@@ -100,17 +100,22 @@ const occupiedProviderSlots = (project: Project, subscription: Subscription) => 
 )
 
 export const subagentCapacity = (project: Project, staff: Staff) => {
-  const used = [...project.tasks.values()].filter(({ phase }) => {
+  const used = new Set<string>()
+  for (const { phase } of project.tasks.values()) {
     if (phase._tag === 'Working') {
       const { attempt } = phase
-      return attempt.where === 'Subagent' && project.sessions.get(attempt.actor.key)?.staff.key === staff.key
+      if (attempt.where === 'Subagent' && project.sessions.get(attempt.actor.key)?.staff.key === staff.key)
+        used.add('attempt:' + attempt.actor.key + '@' + attempt.number)
+      continue
     }
-    return phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' && project.sessions.get(phase.assignment.actor.key)?.staff.key === staff.key
-  }).length
+    if (phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
+        project.sessions.get(phase.assignment.actor.key)?.staff.key === staff.key)
+      used.add('review:' + phase.assignment.actor.key + '@' + phase.assignment.queuedIn)
+  }
   const proposals = [...project.proposals.values()].filter(({ phase }) =>
-    phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' && project.sessions.get(phase.assignment.actor.key)?.staff.key === staff.key,
-  ).length
-  const occupied = used + proposals
+    phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
+    project.sessions.get(phase.assignment.actor.key)?.staff.key === staff.key).length
+  const occupied = used.size + proposals
   return { usedSubagents: SubagentCount.make(occupied), freeSubagents: SubagentCount.make(Math.max(0, staff.subagents - occupied)) }
 }
 

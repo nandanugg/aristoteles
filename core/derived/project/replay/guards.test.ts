@@ -119,7 +119,52 @@ test('a depth-3 parent collects under an Everywhere command rule and enters Revi
     expect(parentDone.state.tasks.get(t3)?.phase._tag).toBe('Done')
   })))))
 
-test('a parent guidance fix reaches ReadyToReview and a breaking review returns the cited leaf Working', () =>
+test('a parent break may cite a part’s captured command output', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const t2 = TaskKey.make('task:t2-command')
+    const t3 = TaskKey.make('task:t3-command')
+    const chain = yield* openChain(journal, direction, [t2, t3])
+    // The deepest part has only a command rule, so its evidence is the captured output.
+    const working = (yield* staffInput(journal, { ...line(t3), read: chain.state.read, move: 'next', input: {} })).state
+    const reported = (yield* report(journal, working, t3, [])).state
+    const rule = taskCommandRules(reported, reported.tasks.get(t3)!)[0]!
+    const outcome = Schema.decodeUnknownSync(CommandOutcome)({ _tag: 'Holds', rule,
+      evidence: { _tag: 'CommandOutput', command: rule.verification, exit: 0, stdout: 'ok', stderr: '' },
+    })
+    const queued = (yield* recordTaskCommands(journal, t3, reported.read, [outcome])).state
+    const leafReviewer = yield* startChild(journal, queued, t3, session, 'Review')
+    const leafDone = (yield* review(journal, leafReviewer.state, t3, { outcomes: [], findings: [] })).state
+    expect(leafDone.tasks.get(t3)?.phase._tag).toBe('Done')
+    // The segment parent checks its own standard with the same captured output.
+    const parent = leafDone.tasks.get(t2)!
+    const parentReviewer = yield* startChild(journal, leafDone, t2, session, 'Review')
+    const parentDone = (yield* review(journal, parentReviewer.state, t2, {
+      outcomes: taskPromptCriteria(parentReviewer.state, parent).map((criterion) => ({
+        _tag: 'Holds' as const, criterion, evidence: outcome.evidence,
+      })),
+      findings: [],
+    })).state
+    expect(parentDone.tasks.get(t2)?.phase._tag).toBe('Done')
+    // The root break cites that part's command output; the evidence routes to the part.
+    const root = parentDone.tasks.get(chain.root)!
+    const directionValue = root.direction.value
+    const rootReviewer = yield* startChild(journal, parentDone, chain.root, session, 'Review')
+    const returned = yield* review(journal, rootReviewer.state, chain.root, {
+      outcomes: [{ _tag: 'Breaks', criterion: { _tag: 'Direction', name: directionValue.name, text: directionValue.text },
+        evidence: outcome.evidence }],
+      findings: [],
+    })
+    expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move])).toEqual([
+      [t2, 'Done', 'back'], [t3, 'Done', 'back'],
+    ])
+    expect(returned.state.tasks.get(chain.root)?.phase._tag).toBe('Split')
+    expect(returned.state.tasks.get(t2)?.phase._tag).toBe('Split')
+    expect(returned.state.tasks.get(t3)?.phase).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'Review' } })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(returned.state)
+  })))))
+
+test('a parent guidance fix reaches ReadyToReview and a breaking review returns the cited leaf to Sent', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const piece = TaskKey.make('task:piece')
@@ -186,13 +231,11 @@ test('a parent guidance fix reaches ReadyToReview and a breaking review returns 
     })
     expect(returned.state.tasks.get(chain.root)?.phase._tag).toBe('Split')
     const resumed = returned.state.tasks.get(piece)
-    expect(resumed?.phase).toMatchObject({ _tag: 'Working', drop: { _tag: 'None' },
-      attempt: { number: 1, feedback: { _tag: 'Review' } },
-    })
+    expect(resumed?.phase).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'Review' } })
     expect(resumed?.direction).toEqual(fixed)
-    expect(Number(resumed?.retryCount)).toBe(1)
-    if (resumed?.phase._tag !== 'Working') throw new Error('Expected the cited leaf to resume')
-    expect(resumed.phase.attempt.feedback).toMatchObject({ _tag: 'Review',
+    expect(Number(resumed?.retryCount)).toBe(0)
+    if (resumed?.phase._tag !== 'Sent') throw new Error('Expected the cited leaf to join the queue')
+    expect(resumed.phase.feedback).toMatchObject({ _tag: 'Review',
       breaks: [{ _tag: 'Breaks', criterion: { _tag: 'Direction', name: criterion.name, text: criterion.text } }],
     })
     const replay = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))

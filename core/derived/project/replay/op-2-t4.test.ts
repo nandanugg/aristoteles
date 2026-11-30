@@ -147,7 +147,7 @@ test('finding 9: an unsourced nested citation returns the direct part and then i
     ])
     expect(returned.state.tasks.get(taskKey)?.phase._tag).toBe('Split')
     expect(returned.state.tasks.get(second)?.phase._tag).toBe('Split')
-    expect(returned.state.tasks.get(piece)?.phase._tag).toBe('Working')
+    expect(returned.state.tasks.get(piece)?.phase._tag).toBe('Sent')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(returned.state)
   })))))
 
@@ -167,7 +167,7 @@ test('finding 10: a sourced superseded quote returns the current line owner', ()
     expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
       .toEqual([[second, 'Done', 'back']])
     expect(returned.state.tasks.get(first)?.phase._tag).toBe('Done')
-    expect(returned.state.tasks.get(second)?.phase._tag).toBe('Working')
+    expect(returned.state.tasks.get(second)?.phase._tag).toBe('Sent')
     expect(returned.state.tasks.get(taskKey)?.phase._tag).toBe('Split')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(returned.state)
   })))))
@@ -206,17 +206,3 @@ test('B12: a prompt outcome accepts captured command output', () =>
     expect(done.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done.state)
   })))))
-
-// Blocked: SplitFeedback.BrokenPromise keeps one text for every citation. The request
-// file plan/rebuild/rounds/op-2-request-t4.md carries the schema hunk that lets each
-// citation keep its own promise text.
-test.todo('finding 5: each broken promise keeps its own text on the part’s Done.back', () => {
-  expect(true).toBe(true)
-})
-
-// Blocked: a parent review’s supported() only checks the parent’s own command outcomes,
-// so a break citing a part’s captured command output is refused before routeBack. The
-// request file carries the minimal task-review hunk.
-test.todo('B12: a parent break may cite a part’s captured command output', () => {
-  expect(true).toBe(true)
-})

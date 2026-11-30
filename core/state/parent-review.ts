@@ -586,17 +586,13 @@ export const returnedParts = (
       if (!parts) return Result.fail(refuse('WrongMove', Rationale.make('Wait for all current direct parts to finish.')))
       const collection = collectParts(project, task, project.read)
       if (Result.isFailure(collection)) return Result.fail(collection.failure)
-      const [evidence, ...rest] = feedback.evidence
+      const [evidence] = feedback.promises.map(({ evidence: cited }) => cited)
       if (!evidence) return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite the broken promise in the parent’s result.')))
-      const citations = [evidence, ...rest]
       return routeBack(project, history, task, {
         _tag: 'CollectedResults', ...collection.success, reportedIn: EventNumber.make(Number(project.read)),
       }, {
         _tag: 'BrokenPromise',
-        promises: [
-          { text: feedback.text, evidence: citations[0]! },
-          ...citations.slice(1).map((item) => ({ text: feedback.text, evidence: item })),
-        ],
+        promises: feedback.promises,
       })
     }
   }

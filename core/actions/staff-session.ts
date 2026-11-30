@@ -1,12 +1,13 @@
 import { Effect, Result } from 'effect'
 import {
-  Rationale, ReadPosition, refuse, liveSession, staffedIn, type LiveSession, type Of, type Pane, type Project, type Refusal, type Staff,
+  Rationale, ReadPosition, refuse, liveSession, staffedIn, staffOf, type LiveSession, type Of, type Pane, type Project, type Refusal, type Staff,
   type StaffSessionKey, type EventNumber, type TaskKey,
 } from '../schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { foldWithHistory } from '../state/project.ts'
-import { assignTaskReview } from './task-review.ts'
+import { hostTaskGroups } from '../state/host-review.ts'
+import { assignTaskReview, assignTaskReviewGroup } from './task-review.ts'
 import { recordObserved } from './project.ts'
 
 export const readProjectWithHistory = (journal: Journal): Effect.Effect<{ readonly project: Project; readonly history: History }, Refusal> =>
@@ -74,6 +75,13 @@ export const startChild = (
 ): Effect.Effect<Committed, Refusal> => {
   const actor = { _tag: 'Session', key: session.key } as const
   const input = { staffedIn: staffedIn(project) }
-  return work === 'Review' ? assignTaskReview(journal, project, key, session)
-    : recordObserved(journal, actor, project.read, { line: 'Task', key, from: 'Sent', move: 'next', input: { ...input, where: 'Subagent' } })
+  if (work === 'Work')
+    return recordObserved(journal, actor, project.read, { line: 'Task', key, from: 'Sent', move: 'next', input: { ...input, where: 'Subagent' } })
+  const task = project.tasks.get(key)
+  // A role with its own subagents takes the review itself; only a hosted review queues.
+  if (!task || staffOf(project, task.reviewer)?.subagents !== 0) return assignTaskReview(journal, project, key, session)
+  const group = hostTaskGroups(project).find(({ members }) => members.some(({ key: member }) => member === key))
+  return group && group.head.key === key
+    ? assignTaskReviewGroup(journal, project, group.members.map(({ key: member }) => member), session)
+    : Effect.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
 }

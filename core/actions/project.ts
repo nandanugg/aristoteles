@@ -8,7 +8,7 @@ import type { History } from '../state/history.ts'
 import { returnedParts } from '../state/parent-review.ts'
 import { requiredFollowing, companionKind, type MoveInput } from '../state/required-following.ts'
 import { reviewTask } from '../state/task-review.ts'
-import { applyEvent, fold, foldWithHistory, readPosition, withCompletion } from '../state/project.ts'
+import { applyEvent, continueFolded, foldWithHistory, readPosition, withCompletion } from '../state/project.ts'
 
 export type AuthenticatedActor =
   | { readonly _tag: 'Human'; readonly actor: Extract<StoredActor, { _tag: 'Human' }> }
@@ -28,6 +28,8 @@ export const CommitSubmission = Context.Reference<(
 ) => Effect.Effect<Committed, Refusal>>('project/CommitSubmission', { defaultValue: () => (_request, _actor, commit) => commit })
 
 type BuildMove = (state: Projection, events: readonly StoredEvent[], history: History) => Result.Result<MoveInput, Refusal>
+type BuildMoves = (state: Projection, events: readonly StoredEvent[], history: History) =>
+  Result.Result<readonly MoveInput[], Refusal>
 
 // These moves share an append transaction. Each one is folded on its own line.
 const followingMoves = (event: StoredEvent, project: Project, before: Projection, history: History): readonly MoveInput[] => {
@@ -74,7 +76,8 @@ export const commitProjectMove = (
   journal: Journal, actor: StoredActor, read: Of<typeof ReadPosition>, build: BuildMove,
 ): Effect.Effect<Committed, Refusal> => Effect.gen(function* () {
   const at = yield* DateTime.now
-  const edit: Write = (events, number) => Result.flatMap(foldWithHistory(events), ({ state, history }) => {
+  const edit: Write = (events, number) => Result.flatMap(foldWithHistory(events), (journal) => {
+    const { state, history } = journal
     if (read > readPosition(state)) return Result.fail(refuse('Stale', Rationale.make('That read is ahead of the journal.')))
     return Result.flatMap(build(state, events, history), (move) => {
       const entry: StoredEvent = { ...move, number, actor, read, at }
@@ -123,11 +126,66 @@ export const commitProjectMove = (
         })
         if (Result.isFailure(returned)) return Result.fail(returned.failure)
         if (!following.length && companionKind(entry) === 'Independent') return Result.succeed({ event: entry, following, state: primary })
-        const folded = fold([entry, ...following], state, nextHistory)
+        const folded = continueFolded([entry, ...following], journal)
         if (Result.isFailure(folded)) return Result.fail(folded.failure)
-        return folded.success ? Result.succeed({ event: entry, following, state: folded.success })
+        const next = folded.success.state
+        return next ? Result.succeed({ event: entry, following, state: next })
           : Result.fail(refuse('WrongMove', Rationale.make('Apply these moves to an open project.')))
       })
+    })
+  })
+  return yield* journal.transact(edit)
+})
+
+// A batch form of commitProjectMove: one transaction opens a review group, applies each
+// member's planned move at its own number, appends each move's companions, and folds the
+// whole batch once at the end.
+export const commitProjectMoves = (
+  journal: Journal, actor: StoredActor, read: Of<typeof ReadPosition>, build: BuildMoves,
+): Effect.Effect<Committed, Refusal> => Effect.gen(function* () {
+  const at = yield* DateTime.now
+  const edit: Write = (events, number) => Result.flatMap(foldWithHistory(events), (journalFold) => {
+    const { state, history } = journalFold
+    if (read > readPosition(state)) return Result.fail(refuse('Stale', Rationale.make('That read is ahead of the journal.')))
+    return Result.flatMap(build(state, events, history), (moves) => {
+      if (!moves.length) return Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the current phase.')))
+      let simulated: Project = state!
+      let nextHistory = history
+      const written: StoredEvent[] = []
+      const append = (move: MoveInput, before: Project, companion = false): Result.Result<undefined, Refusal> => {
+        const eventNumber = EventNumber.make(Math.min(number + written.length, Number.MAX_SAFE_INTEGER))
+        const entry: StoredEvent = { ...move, number: eventNumber,
+          actor: companion ? { _tag: 'Human' } : actor,
+          read: companion ? ReadPosition.make(eventNumber - 1) : read, at }
+        if (!Schema.is(StoredEvent)(entry))
+          return Result.fail(refuse('WrongMove', Rationale.make('The stored input must match the move on its line.')))
+        written.push(entry)
+        const applied = applyEvent(simulated, entry, nextHistory)
+        if (Result.isFailure(applied)) return Result.fail(applied.failure)
+        simulated = applied.success
+        nextHistory = withCompletion(nextHistory, simulated, entry)
+        const returning = returnedParts(simulated, nextHistory, entry)
+        if (Result.isFailure(returning)) return Result.fail(returning.failure)
+        const following: readonly MoveInput[] = returning.success.length
+          ? returning.success.map(({ key, reason }) => ({ line: 'Task', key, from: 'Done', move: 'back', input: reason }))
+          : companion ? [] : followingMoves(entry, simulated, before, nextHistory)
+        for (const follow of following) {
+          const grown = append(follow, simulated, true)
+          if (Result.isFailure(grown)) return Result.fail(grown.failure)
+        }
+        return Result.succeed(undefined)
+      }
+      for (const move of moves) {
+        const before = simulated
+        const appended = append(move, before)
+        if (Result.isFailure(appended)) return Result.fail(appended.failure)
+      }
+      const folded = continueFolded(written, journalFold)
+      if (Result.isFailure(folded)) return Result.fail(folded.failure)
+      const next = folded.success.state
+      return next
+        ? Result.succeed({ event: written[0]!, following: written.slice(1), state: next })
+        : Result.fail(refuse('WrongMove', Rationale.make('Apply these moves to an open project.')))
     })
   })
   return yield* journal.transact(edit)
@@ -158,7 +216,7 @@ const maySubmit = (actor: AuthenticatedActor, party: Party | undefined) => {
 const moveFor = (
   project: Projection, request: Submission, authenticated: AuthenticatedActor,
   limit: Of<typeof RetryLimitValue>, history: History,
-): Result.Result<MoveInput, Refusal> => {
+): Result.Result<MoveInput | readonly MoveInput[], Refusal> => {
   const moved = (input: MoveInput) => Result.succeed(input)
   if (request.line === 'Project') {
     if (request.move === 'open') return moved({ ...request, from: null })
@@ -210,24 +268,36 @@ const moveFor = (
       return Result.fail(retired())
     }
     if (request.move === 'review') {
-      if (!task || task.phase._tag !== 'Reviewing' || authenticated._tag !== 'Review' ||
-          authenticated.line !== line || authenticated.key !== key ||
-          task.phase.assignment._tag !== 'Assigned' || task.phase.assignment.actor.key !== current.key ||
-          task.phase.assignment.queuedIn !== authenticated.queuedIn) return Result.fail(retired())
-      const pending = taskDropRequest(task)
+      const group = request.input.members
+      const head = project.tasks.get(request.key)
+      const phase = head?.phase
+      if (!head || !group.some(({ task }) => task === request.key) ||
+          authenticated._tag !== 'Review' || authenticated.line !== 'Task' ||
+          phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned' ||
+          phase.assignment.actor.key !== current.key ||
+          phase.assignment.queuedIn !== authenticated.queuedIn) return Result.fail(retired())
+      const pending = taskDropRequest(head)
       if (pending) return Result.fail(refuse('WrongMove', taskDropNotice(pending)))
-      const { facts } = request.input
-      const report = { queuedIn: authenticated.queuedIn, facts, limit }
-      const from = 'Reviewing' as const
-      return Result.flatMap(reviewTask(project, task, task.phase, facts, limit, history), (phase) => {
-        switch (phase._tag) {
-          case 'Raised': return moved({ line, key, from, move: 'raise', input: { _tag: 'Review', ...report, reason: phase.reason } })
-          case 'Sent':
-          case 'Split':
-          case 'Working': return moved({ line, key, from, move: 'back', input: { _tag: 'Review', ...report } })
-          case 'Done': return moved({ line, key, from, move: 'next', input: report })
+      const moves: MoveInput[] = []
+      for (const member of group) {
+        const task = project.tasks.get(member.task)
+        const reviewing = task?.phase
+        if (!task || reviewing?._tag !== 'Reviewing' || reviewing.assignment._tag !== 'Assigned' ||
+            reviewing.assignment.actor.key !== current.key ||
+            reviewing.assignment.queuedIn !== authenticated.queuedIn) return Result.fail(retired())
+        const report = { queuedIn: authenticated.queuedIn, facts: member.facts, limit }
+        const reviewed = reviewTask(project, task, reviewing, member.facts, limit, history)
+        if (Result.isFailure(reviewed)) return Result.fail(reviewed.failure)
+        switch (reviewed.success._tag) {
+          case 'Raised': moves.push({ line: 'Task', key: member.task, from: 'Reviewing', move: 'raise',
+            input: { _tag: 'Review', ...report, reason: reviewed.success.reason } }); break
+          case 'Done': moves.push({ line: 'Task', key: member.task, from: 'Reviewing', move: 'next',
+            input: report }); break
+          default: moves.push({ line: 'Task', key: member.task, from: 'Reviewing', move: 'back',
+            input: { _tag: 'Review', ...report } })
         }
-      })
+      }
+      return Result.succeed(moves)
     }
     if (task?.phase._tag === 'Working' && task.phase.attempt.actor.key !== current.key) return Result.fail(retired())
     if (request.move === 'raise')
@@ -265,9 +335,20 @@ const moveFor = (
     }
   }
 }
+// The submission input carries `members`; a single review's facts are a group of one.
+const normalizeReview = (input: unknown): unknown => {
+  if (typeof input !== 'object' || input === null) return input
+  const record = input as Record<string, unknown>
+  if (record.line !== 'Task' || record.move !== 'review') return input
+  const value = record.input
+  if (typeof value !== 'object' || value === null || 'members' in value) return input
+  if (!('facts' in value)) return input
+  return { ...record, input: { members: [{ task: record.key, facts: value.facts }] } }
+}
+
 export const submit = (journal: Journal, input: unknown): Effect.Effect<Committed, Refusal, Authority> =>
   Effect.flatMap(
-    Effect.mapError(readSubmission(input), () =>
+    Effect.mapError(readSubmission(normalizeReview(input)), () =>
       refuse('InvalidInput', Rationale.make('The submission does not match the checked input.'))),
     (request) => submitChecked(journal, request),
   )
@@ -286,8 +367,9 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
     const limit = yield* RetryLimit
     const actor: StoredActor = authenticated._tag === 'Human' ? authenticated.actor
       : { _tag: 'Session', key: authenticated.session.key }
-    const commit = commitProjectMove(journal, actor, request.read, (project, _events, history) =>
-      moveFor(project, request, authenticated, limit, history))
+    const commit = commitProjectMoves(journal, actor, request.read, (project, _events, history) =>
+      Result.map(moveFor(project, request, authenticated, limit, history), (move) =>
+        Array.isArray(move) ? move : [move]))
     return yield* (yield* CommitSubmission)(request, actor, commit)
   })
 

@@ -133,13 +133,13 @@ const openHandoff = (journal: Journal, after: readonly typeof TaskKey.Type[]) =>
 
 // The first part lands, the later part lands on the first result, then a review returns the first.
 const prepare = (journal: Journal, splitState: Project, live = session) => Effect.gen(function* () {
-  const doneFirst = yield* finish(journal, splitState, first, file('A1\nFACT\nC1', 1), quote(1, 'A1'))
+  const doneFirst = yield* finish(journal, splitState, first, file('A1\nFACT\nC1', 3), quote(3, 'C1'))
   const firstReference = { task: first, doneIn: doneFirst.event.number }
   const doneLater = yield* finish(journal, doneFirst.state, second, file('B1\nFACT\nC1', 1), quote(2, 'FACT'), live)
   const laterReference = { task: second, doneIn: doneLater.event.number }
   const reviewer = yield* assigned(journal, doneLater.state, taskKey)
   const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(
-    reviewer, { ...quote(1, 'A1'), source: firstReference }, 'Breaks'))
+    reviewer, { ...quote(3, 'C1'), source: firstReference }, 'Breaks'))
   return { state: returned.state, following: returned.following, firstReference, laterReference }
 })
 
@@ -228,7 +228,7 @@ for (const repair of ['SameLine', 'ChangedFact'] as const) test('a repair that r
     expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('ReviewAgain')
     expect(repeated.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Split' })
     expect(laterPhase(repeated.state, second)).toMatchObject({
-      _tag: 'Working', attempt: { number: 1, feedback: { _tag: 'None' } }, drop: { _tag: 'None' },
+      _tag: 'Sent', feedback: { _tag: 'None' },
     })
     expect(repeated.state.tasks.get(second)!.retryCount).toBe(retries)
     expect(repeated.state.tasks.get(second)!.direction).toEqual(pinned)
@@ -297,10 +297,10 @@ test('a later parent part returns to Split and collects its own parts again', ()
     const branch = yield* staffInput(journal, { ...taskLine(second), read: opened.state.read, move: 'split',
       input: split(part(piece, [], maker.key), part(otherPiece, [], maker.key)) })
     let state = branch.state
-    const doneFirst = yield* finish(journal, state, first, file('A1\nFACT\nC1', 1), quote(1, 'A1'))
+    const doneFirst = yield* finish(journal, state, first, file('A1\nFACT\nC1', 3), quote(3, 'C1'))
     const firstReference = { task: first, doneIn: doneFirst.event.number }
     state = doneFirst.state
-    const donePiece = yield* finish(journal, state, piece, file('P\nFACT\nC', 1), quote(2, 'FACT'), opened.worker)
+    const donePiece = yield* finish(journal, state, piece, file('P\nFACT\nC1', 1), quote(2, 'FACT'), opened.worker)
     const pieceReference = { task: piece, doneIn: donePiece.event.number }
     state = donePiece.state
     const doneOther = yield* finish(journal, state, otherPiece, file('O\nFACT', 1, 'other.txt'), quote(2, 'FACT', 'other.txt'), opened.worker)
@@ -314,7 +314,7 @@ test('a later parent part returns to Split and collects its own parts again', ()
     expect(laterPhase(state, second)?._tag).toBe('Done')
     const rootReviewer = yield* assigned(journal, state, taskKey)
     const returned = yield* reviewed(journal, rootReviewer, taskKey, rootFacts(
-      rootReviewer, { ...quote(1, 'A1'), source: firstReference }, 'Breaks'))
+      rootReviewer, { ...quote(3, 'C1'), source: firstReference }, 'Breaks'))
     state = returned.state
     expect(laterPhase(state, second)).toMatchObject({ _tag: 'Done', result: { _tag: 'CollectedResults' } })
 
@@ -351,7 +351,7 @@ test('a report with only empty file contents is refused before a review', () =>
     expect(yield* journal.eventsAfter(working.state.read)).toEqual([])
   })))))
 
-test('a paused part receives a break and resumes the same attempt after the reset', () =>
+test('a Done return waits in the queue after a break and resumes on pickup', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* openHandoff(journal, [first])
@@ -365,7 +365,7 @@ test('a paused part receives a break and resumes the same attempt after the rese
     expect(returned.following).toMatchObject([{ ...taskLine(second), from: 'Done', move: 'back',
       input: { _tag: 'Break' } }])
     expect(laterPhase(returned.state, second)).toMatchObject({
-      _tag: 'Working', attempt: { number: 1, actor: { key: workerKey }, feedback: { _tag: 'Review' } },
+      _tag: 'Sent', feedback: { _tag: 'Review' },
     })
     // The break's own event carries the scoped citations.
     const returnedEvent = returned.following[0]
@@ -373,12 +373,14 @@ test('a paused part receives a break and resumes the same attempt after the rese
         !('_tag' in returnedEvent.input) || returnedEvent.input._tag !== 'Break')
       throw new Error('Expected the part’s own break event')
     expect(returnedEvent.input.breaks[0]).toMatchObject({ evidence: { source: secondReference } })
-    // The reset resumes the held attempt on the same session; it is not a fresh attempt.
+    // The reset makes the session live again; the returned part is still in the queue and a
+    // pickup starts its fresh attempt from the previous result and the feedback.
     const reset = (yield* observeSession(journal, returned.state, workerKey, 'Live')).state
-    expect(laterPhase(reset, second)).toMatchObject({ _tag: 'Working', attempt: { number: 1, actor: { key: workerKey } } })
-    const continued = yield* finish(journal, reset, second, file('B2\nFACT\nC1', 1), quote(1, 'B2'), opened.worker)
+    const picked = (yield* begin(journal, reset, second, opened.worker)).state
+    expect(laterPhase(picked, second)).toMatchObject({ _tag: 'Working', attempt: { number: 2, actor: { key: workerKey } } })
+    const continued = yield* finish(journal, picked, second, file('B2\nFACT\nC1', 1), quote(1, 'B2'), opened.worker)
     expect(laterPhase(continued.state, second)).toMatchObject({ _tag: 'Done' })
-    expect(continued.state.tasks.get(second)!.lastAttempt).toMatchObject({ _tag: 'Attempted', number: 1 })
+    expect(continued.state.tasks.get(second)!.lastAttempt).toMatchObject({ _tag: 'Attempted', number: 2 })
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(continued.state)
   })))))
 
@@ -491,7 +493,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
       const modeled = step.state
       if (step.action === 'back') {
         expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Split' })
-        expect(laterPhase(state, first)).toMatchObject({ _tag: 'Working' })
+        expect(laterPhase(state, first)).toMatchObject({ _tag: 'Sent' })
         continue
       }
       if (step.action === 'repair') {
@@ -516,7 +518,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
         if (kind === 'mutant') {
           // The mutant reuses a later result whose checked basis changed; the journal returns it.
           expect(returned).toBe(false)
-          expect(phase).toMatchObject({ _tag: 'Working', attempt: { feedback: { _tag: 'None' } } })
+          expect(phase).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'None' } })
           expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Split' })
           blocked = true
           break
@@ -528,7 +530,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
           if (event?.line !== 'Task' || event.from !== 'Done' || event.move !== 'back' || event.input._tag !== 'Reuse')
             throw new Error('Expected the part’s own reuse return')
           expect(event.input).toEqual({ _tag: 'Reuse', repaired: first, doneIn: firstRepaired })
-          expect(phase).toMatchObject({ _tag: 'Working', attempt: { feedback: { _tag: 'None' } } })
+          expect(phase).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'None' } })
           expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Split' })
         } else {
           const references = (parent.value as readonly unknown[]).map((value) =>

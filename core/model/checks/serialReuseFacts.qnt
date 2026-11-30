@@ -15,7 +15,7 @@ module serialReuseFactsCase {
   type ReturnReason = { repaired: Part, doneIn: Position }
   type Reason = | FactChanged
   type Decision = Reuse | ReviewAgain(Reason)
-  type PartPhase = Working | Done(Position)
+  type PartPhase = Sent | Done(Position)
   type Parent = Split | Reused(List[Reference]) | Returned(ReturnReason)
 
   const checkFacts: bool
@@ -40,9 +40,9 @@ module serialReuseFactsCase {
     state' = { parts: Map(First -> Done(FirstDone), Second -> Done(SecondDone)),
       parent: Split, edge: edge, repair: None } }
   action back = all { state.parent == Split, state.parts.get(First) == Done(FirstDone),
-    state' = { ...state, parts: state.parts.set(First, Working) } }
+    state' = { ...state, parts: state.parts.set(First, Sent) } }
   action repair = { nondet repair = Set(Unrelated, ChangedFact).oneOf()
-    all { state.parts.get(First) == Working,
+    all { state.parts.get(First) == Sent,
       state' = { ...state, parts: state.parts.set(First, Done(FirstRepaired)), repair: repair } } }
   action collect = all { state.parent == Split, state.parts.get(First) == Done(FirstDone),
     state.parts.get(Second) == Done(SecondDone), state' = { ...state, parent: Reused([first, second]) } }
