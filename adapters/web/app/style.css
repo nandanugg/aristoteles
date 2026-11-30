@@ -1249,3 +1249,42 @@ blockquote.breaking { border-left-color: var(--reject); background: var(--reject
 .modal.wide { width: min(980px, calc(100vw - 32px)); }
 .modal.term { width: min(1100px, calc(100vw - 32px)); height: min(760px, calc(100vh - 48px)); display: flex; flex-direction: column; }
 .sidebar-note { padding: 8px; font-size: 12px; }
+
+/* Brief 4c W3: the staff screen's role tasks, session list and derived review groups. */
+.staff-side > section { display: flex; flex-direction: column; gap: 8px; }
+.staff-side .card { cursor: default; }
+.role-card .kv .v { white-space: normal; overflow-wrap: anywhere; }
+.staff-label {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+  color: var(--faint); margin-top: 4px;
+}
+.staff-tasks, .staff-queue, .staff-groups, .staff-sessions, .staff-group-members {
+  list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px;
+}
+.staff-tasks li, .staff-queue li { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; }
+.staff-task-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600;
+}
+.staff-tasks .chip { margin-left: auto; flex: none; }
+.staff-queue-position, .staff-group-position {
+  font: 12px var(--mono); color: var(--muted); flex: none;
+}
+.staff-queue .for, .staff-tasks .for { margin-left: auto; flex: none; }
+.staff-sessions li {
+  display: flex; align-items: center; gap: 8px; font-size: 13px;
+  border-top: 1px solid var(--line); padding-top: 6px;
+}
+.staff-sessions li:first-child { border-top: 0; padding-top: 0; }
+.staff-session-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.staff-sessions .status { flex: none; }
+.staff-sessions .btn.small { margin-left: auto; }
+.staff-group {
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 4px; background: var(--surface-2);
+}
+.staff-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.staff-group-members { padding-left: 16px; list-style: decimal; font-size: 13px; }
+.staff-group-members li { overflow-wrap: anywhere; }
+.chip.state-running { background: var(--accept-tint); color: var(--accept); }
+.chip.state-waiting { background: var(--amber-tint); color: var(--amber); }
+.staff-subscription { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
