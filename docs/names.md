@@ -54,5 +54,5 @@ accepted versions carry the same checked staffing map shapes by value.
 | Field | `staff`, `staffedIn`, `staffing`, `stages`, `standards`, `startedIn`, `state`, `stderr`, `stdout` |
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `task`, `tasks`, `text`, `to`, `usageWindow` |
 | Field | `value`, `verification`, `version`, `where`, `why`, `work` |
-| Field | `completions`, `criterion`, `doneIn`, `drop`, `results`, `reviewQueue` |
+| Field | `completions`, `criterion`, `doneIn`, `drop`, `results` |
 | Field | `removed`, `unaffected` |

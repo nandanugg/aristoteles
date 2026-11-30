@@ -7,7 +7,6 @@ import type { Committed, Journal, Write } from '../services/project.ts'
 import { returnedParts } from '../state/parent-review.ts'
 import { requiredFollowing, companionKind, type MoveInput } from '../state/required-following.ts'
 import { reviewTask } from '../state/task-review.ts'
-import { hostQueuePositions } from '../state/host-review.ts'
 import { applyEvent, fold, readPosition } from '../state/project.ts'
 
 export type AuthenticatedActor =
@@ -76,13 +75,12 @@ export const commitProjectMove = (
   const at = yield* DateTime.now
   const edit: Write = (events, number) => Result.flatMap(fold(events), (state) => {
     if (read > readPosition(state)) return Result.fail(refuse('Stale', Rationale.make('That read is ahead of the journal.')))
-    const queue = hostQueuePositions(events)
     return Result.flatMap(build(state, events), (move) => {
       const entry: StoredEvent = { ...move, number, actor, read, at }
       if (!Schema.is(StoredEvent)(entry)) {
         return Result.fail(refuse('WrongMove', Rationale.make('The stored input must match the move on its line.')))
       }
-      return Result.flatMap(applyEvent(state, entry, queue), (primary) => {
+      return Result.flatMap(applyEvent(state, entry), (primary) => {
         const returning = returnedParts(primary, entry)
         if (Result.isFailure(returning)) return Result.fail(returning.failure)
         const moves: readonly MoveInput[] = returning.success.length
@@ -105,13 +103,11 @@ export const commitProjectMove = (
         const companionReturns = (): Result.Result<readonly MoveInput[], Refusal> => {
           if (!following.some(({ line, move }) => line === 'Task' && move === 'applyFix')) return Result.succeed([])
           let simulated = primary
-          const seen: StoredEvent[] = []
           const returns: MoveInput[] = []
           for (const item of following) {
-            const applied = applyEvent(simulated, item, hostQueuePositions([entry, ...seen], queue))
+            const applied = applyEvent(simulated, item)
             if (Result.isFailure(applied)) return Result.fail(applied.failure)
             simulated = applied.success
-            seen.push(item)
             const returning = returnedParts(simulated, item)
             if (Result.isFailure(returning)) return Result.fail(returning.failure)
             for (const part of returning.success)
@@ -125,7 +121,7 @@ export const commitProjectMove = (
         })
         if (Result.isFailure(returned)) return Result.fail(returned.failure)
         if (!following.length && companionKind(entry) === 'Independent') return Result.succeed({ event: entry, following, state: primary })
-        const folded = fold([entry, ...following], state, hostQueuePositions([entry, ...following], queue))
+        const folded = fold([entry, ...following], state)
         if (Result.isFailure(folded)) return Result.fail(folded.failure)
         return folded.success ? Result.succeed({ event: entry, following, state: folded.success })
           : Result.fail(refuse('WrongMove', Rationale.make('Apply these moves to an open project.')))

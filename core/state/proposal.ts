@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import { fixKind, staffForFix } from './raised.ts'
-import { hostQueuePositionsOf, nextHostEntry, type HostQueuePositions } from './host-review.ts'
+import { nextHostEntry } from './host-review.ts'
 import { hostRole,
   ContractValue, Direction, ProposalValue, ProposalSubject, Rationale, Standard, acceptedContract, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, staffOf, subagentCapacity, taskDepth, taskStandards,
   validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, roleOf, activeWork, latestSession, pendingFix, pipelineStaff, taskRules, type Of, type Task, type Project, type Proposal, type ProposalEvent, type Refusal, type Version, proposalText, versionOf,
@@ -184,7 +184,7 @@ const validFix = (
 }
 
 export const applyProposalMove = (
-  project: Project, event: ProposalEvent, positions: HostQueuePositions = hostQueuePositionsOf(project),
+  project: Project, event: ProposalEvent,
 ): Result.Result<Project, Refusal> => {
   const { key, actor, read, number } = event
   const stage = project.proposals.get(key)
@@ -338,7 +338,7 @@ export const applyProposalMove = (
       if (phase.assignment._tag !== 'Waiting') return wrongMove()
       if (!subagentCapacity(project, reviewer).freeSubagents)
         return Result.fail(refuse('NoCapacity', Rationale.make('The onboarding host has no free subagent slot.')))
-      const head = nextHostEntry(project, positions)
+      const head = nextHostEntry(project)
       if (head?._tag !== 'Proposal' || head.proposal.key !== key)
         return Result.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
       return move({ _tag: 'Reviewing', assignment: { _tag: 'Assigned', actor, queuedIn: phase.assignment.queuedIn } })

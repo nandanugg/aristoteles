@@ -1,7 +1,7 @@
 import { Result, Schema } from 'effect'
 import { checkSender, validatePartition } from './task-tree.ts'
 import { applyRaisedMove } from './raised.ts'
-import { hostQueuePositionsOf, nextHostReview, type HostQueuePositions } from './host-review.ts'
+import { nextHostReview } from './host-review.ts'
 import { collectParts, resolveResult, reusable, type PartReturn } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
@@ -40,7 +40,6 @@ export const reopenedParent = (task: Of<typeof Task>): Of<typeof Task> | undefin
 
 export const applyTaskMove = (
   project: Project, task: Task, event: Exclude<TaskEvent, { from: null }>, returned?: PartReturn,
-  positions: HostQueuePositions = hostQueuePositionsOf(project),
 ): Result.Result<Task, Refusal> => {
   const { actor, move, number, read } = event
   if (!activeWork(project) || taskMembership(project, task) !== 'Current') return wrongMove()
@@ -351,7 +350,7 @@ export const applyTaskMove = (
         if (!reviewer || reviewer.key !== session.staff.key) return wrongActor()
         if (subagentCapacity(project, reviewer).freeSubagents === 0) return noChild()
         if (staffOf(project, task.reviewer)?.subagents === 0 &&
-            nextHostReview(project, positions)?.key !== task.key)
+            nextHostReview(project)?.key !== task.key)
           return Result.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
         return assign({ _tag: 'Assigned', actor, queuedIn: before.assignment.queuedIn })
       }
