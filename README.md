@@ -24,19 +24,26 @@ Use aristoteles in this folder.
    flock are necessary), and either put <the aristoteles folder>/bin on the PATH or link the CLI:
    mkdir -p ~/.local/bin && ln -s ~/.aristoteles/code/bin/work.js ~/.local/bin/work
    When `work` is still not on the PATH, use `bun <the aristoteles folder>/bin/work.js` in its place.
-2. Before any work, export a fresh journal path for this project and keep every pane on it:
-   export ARISTOTELES_DB="$PWD/.work/journal.db"
+2. Before any work, choose the project's journal and keep the AI shell and the owner pane on the exact
+   same absolute path. `$PWD/.work/journal.db` inside the project is the recommended path:
+   cd <the project directory>
+   export ARISTOTELES_DB="<the project directory>/.work/journal.db"
    `.work/assess` and `.work/drafts` are not isolated by ARISTOTELES_DB. Use a fresh copy of the
    project, or clean those folders, when you trial a project that already has them.
 3. Run `work skill install` in this folder. It links the /aristoteles, /assess, /work and
    /role-fitness skills in `.claude/skills` and `.agents/skills`, out of git. A project-owned
    skill file is kept and reported, not overwritten.
 4. Read <the aristoteles folder>/skills/aristoteles/SKILL.md and do what it says: you are the host.
-5. Your shell is not the owner's terminal. When the opening file is ready, ask the owner to run
-   these in their own tmux pane:
+5. Your shell is not the owner's terminal. Fill every REPLACE value in project.yaml first:
+   `work onboard check --file=project.yaml` fails while one remains. Then ask the owner to run this
+   block in their own tmux pane, with the same absolute project and journal paths:
+   cd <the project directory>
+   export ARISTOTELES_DB="<the project directory>/.work/journal.db"
    work onboard open --file=project.yaml
    work session launch <staff-key>
-   Do not run them from your AI shell, and do not wrap them in `script`. On a headless host,
+   Run `work start --detach` with that same cd and ARISTOTELES_DB: you may run it with the same
+   environment, or the owner may run it in that pane. Do not run the open, the launch, or the
+   activation commands from your AI shell, and do not wrap them in `script`. On a headless host,
    ask the owner to attach to a tmux pane and run them there.
 ```
 
@@ -64,11 +71,13 @@ shim runs the CLI next to it), or link the CLI:
 below run from the project directory.
 
 ```sh
-export ARISTOTELES_DB="$PWD/.work/journal.db"
+cd <the project directory>
+export ARISTOTELES_DB="<the project directory>/.work/journal.db"
 work skill install
 work onboard check --file=project.yaml
-# In the owner's interactive terminal:
+# In the owner's interactive terminal, with the same cd and export:
 work onboard open --file=project.yaml
+# The AI shell may run this with the same cd and export, or the owner may run it in that pane:
 work start --detach
 ```
 
@@ -76,7 +85,11 @@ work start --detach
 and the Bun version. `work doctor` checks Bun 1.4.3 or later, Git, tmux, `flock`,
 the code root, and the journal format. `work stop` stops the detached page for
 this project. `work onboard check` reads the opening file and reports the first
-failing field; it does not write the journal.
+failing field; it does not write the journal. It also fails while any `REPLACE`
+value remains, naming the fields to fill. The AI shell and the owner’s pane must
+use the exact same absolute `ARISTOTELES_DB`; `$PWD/.work/journal.db` inside the
+project is the recommended path. Then launch the staff with
+`work session launch <staff-key>` from the owner’s pane.
 
 The [assessment instructions](skills/assess/SKILL.md) show the required opening
 file and the proposal shapes. Use the owner’s interactive terminal for project

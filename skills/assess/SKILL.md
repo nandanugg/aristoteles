@@ -11,7 +11,7 @@ Prepare drafts against the built-in proposal review direction printed by `work o
 
 ## Open and draft
 
-The owner opens the project with `work onboard open --file=project.yaml` and starts the page with `work start --detach`. Run `work onboard check --file=project.yaml` before asking the owner to open; it reads the whole opening file without writing the journal. The opening file has `owner`, `roles` (exactly one Host and one Pipeline, and any Work roles), `staff` (the initial staff assigned to the host), and `subscription`. Use the checked records. This complete example needs only the owner name and the CLI values replaced:
+The owner opens the project with `work onboard open --file=project.yaml` and starts the page with `work start --detach`. Run `work onboard check --file=project.yaml` before asking the owner to open; it reads the whole opening file without writing the journal, and it fails while any `REPLACE` value remains, naming the fields. The owner’s pane must use the same absolute project directory and `ARISTOTELES_DB` as the shell that runs `work start`. The opening file has `owner`, `roles` (exactly one Host and one Pipeline, and any Work roles), `staff` (the initial staff assigned to the host), and `subscription`. Use the checked records. This complete example needs only the owner name and the CLI values replaced:
 
 ```yaml
 # owner.name must equal this project’s Git user name (`git config user.name`).

@@ -5,7 +5,7 @@ import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '..
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, EventNumber, LaunchNonce, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, StaffSessionKey, StaffKey, TaskKey, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission,
+  Assessment, EventNumber, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, StaffSessionKey, StaffKey, TaskKey, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission,
 } from '../../core/schema/project.ts'
 import { dbPath, openProjectJournal, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import {
@@ -109,6 +109,30 @@ const decodeOpening = (input: unknown) => {
   return decoded._tag === 'Success' ? Effect.succeed(decoded.success)
     : Effect.fail(refuse('InvalidInput', Rationale.make(openingIssue(input, decoded.failure.message))))
 }
+type Placeholder = { readonly path: Of<typeof Name>; readonly value: Of<typeof Name> }
+const isPlaceholder = (value: string) => /^REPLACE(?:[-_].*)?$/iu.test(value) || value.includes('REPLACE-')
+const placeholdersIn = (input: unknown): ReadonlyArray<Placeholder> => {
+  const found: Array<Placeholder> = []
+  const walk = (value: unknown, path: string): void => {
+    if (typeof value === 'string') {
+      if (isPlaceholder(value)) found.push({ path: Name.make(path), value: Name.make(value) })
+      return
+    }
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => walk(item, `${path}[${index}]`))
+      return
+    }
+    if (value !== null && typeof value === 'object')
+      for (const [key, item] of Object.entries(value)) walk(item, path ? `${path}.${key}` : key)
+  }
+  walk(input, '')
+  return found
+}
+const placeholderIssue = (file: string, found: ReadonlyArray<Placeholder>) => {
+  const shown = found.slice(0, 5).map(({ path, value }) => `${path} is ${value}`)
+  const more = found.length > shown.length ? `; ${found.length - shown.length} more` : ''
+  return `${shown.join('; ')}${more}; replace the REPLACE values in ${file} before opening.`
+}
 const requireTools = (names: ReadonlyArray<HostTool>) => {
   const missing = missingTools(names)
   return missing.length ? Effect.fail(refuse('Unavailable', Rationale.make(missingToolsLine(missing))))
@@ -168,6 +192,8 @@ const projectCommand = (argv: readonly string[], io: Parameters<typeof runProjec
     const path = resolve(io.cwd, name)
     const input = yield* yaml(yield* load(path), name)
     const configuration = yield* decodeOpening(input)
+    const placeholders = placeholdersIn(input)
+    if (placeholders.length) return yield* Effect.fail(refuse('InvalidInput', Rationale.make(placeholderIssue(name, placeholders))))
     return { name, input, configuration }
   })
   const ownerMismatch = (expected: string, actual: string) => refuse('WrongActor', Rationale.make(

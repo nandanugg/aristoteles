@@ -104,6 +104,38 @@ test('onboard check reads a valid opening file without a journal, and names the 
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+test('onboard check refuses unfilled REPLACE values and names them', () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  try {
+    const placeholder = opening('REPLACE-launch-template --model {model} --session-id {session} {prompt}')
+    placeholder.staff.model = 'REPLACE-model'
+    placeholder.subscription = { ...opening('sleep 1').subscription,
+      provider: 'REPLACE-provider', account: 'REPLACE-account', plan: 'REPLACE-plan' }
+    put(dir, 'placeholder.yaml', placeholder)
+    const check = run(['onboard', 'check', '--file=placeholder.yaml'], { dir })
+    expect(check.code).toBe(1)
+    for (const [path, value] of [
+      ['staff.model', 'REPLACE-model'],
+      ['staff.launch', 'REPLACE-launch-template --model {model} --session-id {session} {prompt}'],
+      ['subscription.provider', 'REPLACE-provider'],
+      ['subscription.account', 'REPLACE-account'],
+      ['subscription.plan', 'REPLACE-plan'],
+    ]) expect(check.err).toContain(`${path} is ${value}`)
+    expect(check.err).toContain('replace the REPLACE values in placeholder.yaml before opening')
+
+    const open = run(['onboard', 'open', '--file=placeholder.yaml'], { dir, tty: true, env: { ARISTOTELES_DB: db } })
+    expect(open.code).toBe(1)
+    expect(open.out + open.err).toContain('staff.model is REPLACE-model')
+    expect(existsSync(db)).toBe(false)
+
+    const prose = opening('sleep 1')
+    prose.roles[0].responsibility.value.duties = ['Replace the value when the brief changes.']
+    put(dir, 'prose.yaml', prose)
+    expect(run(['onboard', 'check', '--file=prose.yaml'], { dir }).code).toBe(0)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
 test('the owner gate names no TTY, a staff token, and an owner-name mismatch', () => {
   const dir = project()
   const db = join(dir, 'journal.db')
