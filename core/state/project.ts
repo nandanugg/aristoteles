@@ -284,13 +284,22 @@ const sameStoredEvent = Schema.toEquivalence(StoredEvent)
 
 export type Folded = Readonly<{ state: Projection; history: History }>
 
-// One pass over the journal keeps its Done results as history. A batch fold from an
-// existing projection needs the history of the journal before it.
-export const foldWithHistory = (
-  events: readonly StoredEvent[], before: Projection = null, prior: History = noHistory,
+// The fold is the only producer of the history it resolves against. A reopened page
+// extends the result of its own journal fold, so no caller can hand a suffix a map of
+// Done results that the fold did not derive from the events it has seen.
+const foldedFrom = new WeakMap<Folded, History>()
+
+const sealed = (state: Projection, history: History): Folded => {
+  const folded = { state, history: new Map(history) }
+  foldedFrom.set(folded, history)
+  return folded
+}
+
+const foldJournal = (
+  events: readonly StoredEvent[], before: Projection, prior: History,
 ): Result.Result<Folded, Refusal> => {
   let state = before
-  let history = before === null ? noHistory : prior
+  let history = prior
   let index = 0
   const record = (event: StoredEvent) => {
     if (!state) return
@@ -337,13 +346,29 @@ export const foldWithHistory = (
     if (Result.isFailure(returning)) return Result.fail(returning.failure)
     index += 1
   }
-  return Result.succeed({ state, history })
+  return Result.succeed(sealed(state, history))
+}
+
+// One pass over the journal keeps its Done results as history.
+export const foldWithHistory = (
+  events: readonly StoredEvent[], before: Projection = null,
+): Result.Result<Folded, Refusal> => foldJournal(events, before, noHistory)
+
+// Extend a fold with later journal events. Only a fold's own result carries the Done
+// history the suffix resolves against; a supplied history map is refused.
+export const continueFolded = (
+  events: readonly StoredEvent[], before: Folded,
+): Result.Result<Folded, Refusal> => {
+  const history = foldedFrom.get(before)
+  return history === undefined
+    ? Result.fail(refuse('InvalidInput', Rationale.make('Continue the fold from the journal result it built.')))
+    : foldJournal(events, before.state, history)
 }
 
 export const fold = (
-  events: readonly StoredEvent[], before: Projection = null, history: History = noHistory,
+  events: readonly StoredEvent[], before: Projection = null,
 ): Result.Result<Projection, Refusal> =>
-  Result.map(foldWithHistory(events, before, history), ({ state }) => state)
+  Result.map(foldWithHistory(events, before), ({ state }) => state)
 
 // History comes from the same journal the fold reads, so a replay or reload can keep
 // every past Done result after the task has moved on.
