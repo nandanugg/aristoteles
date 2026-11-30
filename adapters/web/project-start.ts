@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { dbPath, digest, projectLock, withProjectEnv } from '../../core/services/project.ts'
@@ -17,7 +17,7 @@ const launchFile = Schema.Struct({ pid: ServerPid, port: ServerPort })
 const openFirst = 'Open the project first with `work onboard open --file=project.yaml`.'
 
 const recordOf = (dir: string, env: Readonly<Record<string, string | undefined>>) => {
-  const database = resolve(dir, dbPath(env))
+  const database = dbPath(dir, env)
   return { database, record: join(dirname(database), 'project-ui', digest(dir + '\0' + database) + '.json') }
 }
 const readRecord = (record: string) => {
@@ -43,7 +43,7 @@ export const startProjectCommand = async (
     process.stderr.write('Start the Project page from the owner’s terminal.\n')
     return 1
   }
-  const missing = missingTools(['flock', 'tmux'])
+  const missing = missingTools(['tmux'])
   if (missing.length) {
     process.stderr.write('Unavailable · ' + missingToolsLine(missing) + '\n')
     return 1

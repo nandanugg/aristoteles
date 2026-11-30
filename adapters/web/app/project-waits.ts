@@ -21,6 +21,7 @@ const subjectWords = (project: ScreenProps['project'], wait: OwnerWait): readonl
     if (value._tag === 'Direction') return [`Direction · ${value.name}`, value.summary]
     if (value._tag === 'Staffing') return ['Staffing arrangement', `${value.staff.size} staff · ${value.subscriptions.size} subscriptions`]
     if (value._tag === 'Contract') return ['Contract', ...value.promises]
+    if (value._tag === 'Role') return [value.name, value.summary]
     return [roleOf(project, value.role)?.name ?? 'Role', value.summary]
   }
   if (wait.subject._tag === 'Act') return [wait.subject.act.words, `target · ${wait.subject.act.target._tag}`]

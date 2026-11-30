@@ -295,7 +295,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: CliIo) => Effe
     if (subject || !known(['file'])) return yield* Effect.fail(invalid())
     if (!ownerShell()) return yield* Effect.fail(ownerProblem())
     // An existing store must already be this format before any opening file is decoded or written.
-    if (existsSync(resolve(io.cwd, dbPath(env)))) yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Read')
+    if (existsSync(dbPath(io.cwd, env))) yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Read')
     const { input, configuration } = yield* openingFile()
     const user = yield* ownerName()
     if (configuration.owner.name !== user) return yield* Effect.fail(ownerMismatch(configuration.owner.name, user))

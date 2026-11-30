@@ -25,7 +25,7 @@ const atLeast = (version: string, minimum: string): boolean => {
   return true
 }
 const journal = (dir: string, env: Readonly<Record<string, string | undefined>>) => {
-  const path = resolve(dir, dbPath(env))
+  const path = dbPath(dir, env)
   if (!existsSync(path) || statSync(path).size === 0) return { ok: true, text: `${path} (not opened yet)` }
   try {
     const db = new Database(path, { readonly: true })
