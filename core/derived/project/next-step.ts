@@ -5,6 +5,7 @@ import {
 } from '../../schema/project.ts'
 import { lastSessionAct } from './session-read.ts'
 import { mayAssignTaskReview } from './review.ts'
+import { questionRetirement } from '../../state/required-following.ts'
 
 export type Selection =
   | { readonly _tag: 'Awaiting' }
@@ -35,8 +36,9 @@ export const questionsFor = (project: Project, authority: LiveSession | Of<typeo
     ...due({ _tag: 'Project' }, project.questions.values()),
     ...[...project.proposals.values()].flatMap((proposal) => due({ _tag: 'Proposal', key: proposal.key },
       [...proposal.questions.values()].filter((question) => currentQuestion(proposal, question)))),
-    // Only a current task owes its open question; a replaced or dropped task drops it.
-    ...[...project.tasks.values()].filter((task) => taskMembership(project, task) === 'Current')
+    // Only a task open to questions owes one; a replaced or dropped task, and every task under
+    // one, retires its question.
+    ...[...project.tasks.values()].filter((task) => questionRetirement(project, task) === undefined)
       .flatMap((task) => due({ _tag: 'Task', key: task.key }, task.questions.values())),
   ].sort((a, b) => a.question.changedIn - b.question.changedIn)
 }

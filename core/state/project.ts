@@ -1,4 +1,4 @@
-import { companionKind, requiredFollowing } from './required-following.ts'
+import { companionKind, questionRetirement, requiredFollowing } from './required-following.ts'
 import { noHistory, type History } from './history.ts'
 import { returnedParts } from './parent-review.ts'
 import { acceptedDirection, childDraft, validatePartition } from './task-tree.ts'
@@ -198,12 +198,12 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
     case 'Task': {
       const task = project.tasks.get(owner.key)
       if (!task) return wrongMove()
+      const retirement = questionRetirement(project, task)
       if (event.from === null) {
-        if (taskMembership(project, task) !== 'Current') return wrongMove()
+        if (retirement) return wrongMove()
         if (task.changedIn > read) return stale()
       }
-      const gone = task.phase._tag === 'Dropped' || taskMembership(project, task) === 'Replaced'
-      return Result.map(move(task.questions, gone), (questions) => ({
+      return Result.map(move(task.questions, retirement !== undefined), (questions) => ({
         ...project, tasks: new Map(project.tasks).set(owner.key, { ...task, questions }),
       }))
     }
