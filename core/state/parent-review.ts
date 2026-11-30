@@ -2,7 +2,7 @@ import { Result } from 'effect'
 import { completionBefore, resolveResult, type History } from './history.ts'
 export { resolveResult } from './history.ts'
 import {
-  EventNumber, FileContents, LineNumber, QuoteText, Rationale, finishedParts, parentOf, quoteIn, refuse, taskMembership,
+  EventNumber, FileContents, LineNumber, QuoteText, Rationale, finishedParts, parentOf, quoteIn, refuse, sameObservation, taskMembership,
   type BreakingOutcome, type CollectedResults, type CompletedResult, type ContractText, type Lines, type Of, type PartResult,
   type Project, type Refusal, type ReturnReason, type StoredEvent, type Task, type TaskEvidence, type TaskQuote, type WholeFile,
 } from '../schema/project.ts'
@@ -499,17 +499,56 @@ const directPartFor = (
   project: Project, sources: readonly { readonly direct: Of<typeof PartResult> }[], owner: Of<typeof PartResult>,
 ): Of<typeof PartResult> | undefined => sources.map(({ direct }) => direct).find((direct) => withinPart(project, owner, direct))
 
-const carriesOutcome = (review: CollectedReview, evidence: Of<typeof TaskQuote> | Of<typeof TaskEvidence>): boolean =>
-  review.completion.outcomes.some((outcome) => JSON.stringify(outcome.evidence) === JSON.stringify(evidence)) ||
-  review.inputs.some((nested) => carriesOutcome(nested, evidence))
+export const carriesObservation = (
+  review: CollectedReview, evidence: Of<typeof TaskQuote> | Of<typeof TaskEvidence>,
+): 'Carried' | 'Absent' =>
+  review.completion.outcomes.some((outcome) => sameObservation(outcome.evidence, evidence) === 'Same') ||
+  review.inputs.some((nested) => carriesObservation(nested, evidence) === 'Carried')
+    ? 'Carried' : 'Absent'
 
-// Command output names the part that recorded it. It is not a file quote, so line
-// ownership does not apply.
+// A part's own command rule grounds a fresh observation: the reviewer ran the rule
+// now, so its output may differ from the output the part recorded.
+const carriesCommandRule = (review: CollectedReview, evidence: Of<typeof TaskEvidence>): boolean =>
+  evidence._tag === 'CommandOutput' && (review.completion.outcomes.some((outcome) =>
+    'rule' in outcome && outcome.rule.verification._tag === 'Command' &&
+    outcome.rule.verification.text === evidence.command.text) ||
+    review.inputs.some((nested) => carriesCommandRule(nested, evidence)))
+
+const exactReview = (reviews: readonly CollectedReview[], reference: Of<typeof PartResult>): CollectedReview | undefined => {
+  for (const review of reviews) {
+    if (sameResult(review.reference, reference)) return review
+    const nested = exactReview(review.inputs, reference)
+    if (nested) return nested
+  }
+  return undefined
+}
+
+const containsReview = (review: CollectedReview, reference: Of<typeof PartResult>): boolean =>
+  sameResult(review.reference, reference) || review.inputs.some((nested) => containsReview(nested, reference))
+
+// A source names the exact result; routing still returns its direct part.
+const directReview = (reviews: readonly CollectedReview[], reference: Of<typeof PartResult>): CollectedReview | undefined =>
+  reviews.find((review) => containsReview(review, reference))
+
+export const namedObservation = (
+  reviews: readonly CollectedReview[], evidence: Of<typeof TaskEvidence>,
+): CollectedReview | undefined => {
+  if (evidence._tag !== 'CommandOutput' || !('source' in evidence)) return undefined
+  const review = exactReview(reviews, evidence.source)
+  return review && (carriesObservation(review, evidence) === 'Carried' || carriesCommandRule(review, evidence))
+    ? review : undefined
+}
+
+// Command output names the part it observed, so identical outputs from two parts are
+// told apart by that name. Without a name only one exact match can prove a break. It is
+// not a file quote, so line ownership does not apply.
 const recordedBy = (
   reviews: readonly CollectedReview[], evidence: Of<typeof TaskEvidence>,
 ): Of<typeof PartResult> | undefined => {
   if (evidence._tag !== 'CommandOutput') return undefined
-  const matches = reviews.filter((review) => carriesOutcome(review, evidence))
+  if ('source' in evidence)
+    return namedObservation(reviews, evidence) ? directReview(reviews, evidence.source)?.reference : undefined
+  const matches = reviews.filter((review) => carriesObservation(review, evidence) === 'Carried')
   return matches.length === 1 ? matches[0]!.reference : undefined
 }
 
