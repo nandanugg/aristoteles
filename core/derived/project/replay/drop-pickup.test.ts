@@ -9,7 +9,7 @@ import { open, ownerInput, session, staffInput, withJournal } from '../../../../
 import { resultInput, send, taskKey, taskLine, toWorking } from '../../../../src/store/task.probe.ts'
 import { Authority } from '../../../actions/project.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
-import { Projection, ReadPosition, TaskKey, QuestionKey, taskDropRequest, type Project } from '../../../schema/project.ts'
+import { Projection, ReadPosition, StoredEvents, TaskKey, QuestionKey, taskDropRequest, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { readTrace } from './driver.ts'
@@ -128,7 +128,11 @@ test('confirmed session end closes a pending drop and restarts other work in the
     expect(ended.state.tasks.get(other)?.phase._tag).toBe('Sent')
     expect(Result.isFailure(fold([ended.event, ended.following[0]!], paused))).toBe(true)
     expect(Result.getOrThrow(fold([ended.event, ...ended.following], paused))).toEqual(ended.state)
-    const page = Result.getOrThrow(openPageProject(Schema.encodeSync(Projection)(paused), () => {}))
+    const events = (yield* journal.eventsAfter(ReadPosition.make(0))).filter((event) => event.number <= paused.read)
+    const page = Result.getOrThrow(openPageProject(
+      Schema.encodeSync(Schema.Struct({ project: Projection, events: StoredEvents }))({ project: paused, events }),
+      () => {},
+    ))
     const payload = yield* projectEvents(journal, paused.read)
     expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => payload.json())))).toEqual(ended.state)
     expect(yield* readOpenProject(journal)).toEqual(ended.state)

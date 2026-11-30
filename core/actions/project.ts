@@ -260,10 +260,14 @@ const moveFor = (
     const task = project.tasks.get(key)
     if (request.move === 'stopped') {
       if (!task) return Result.fail(retired())
+      const phase = task.phase
       if (request.input._tag === 'Work' && authenticated._tag === 'Staff')
         return moved({ ...request, from: 'Working', input: { attempt: request.input.attempt } })
       if (request.input._tag === 'Review' && authenticated._tag === 'Review' &&
-          authenticated.line === line && authenticated.key === key && authenticated.queuedIn === request.input.queuedIn)
+          authenticated.line === line && authenticated.queuedIn === request.input.queuedIn &&
+          phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
+          phase.assignment.actor.key === authenticated.session.key &&
+          phase.assignment.queuedIn === authenticated.queuedIn)
         return moved({ ...request, from: 'Reviewing', input: { queuedIn: request.input.queuedIn } })
       return Result.fail(retired())
     }
@@ -281,6 +285,8 @@ const moveFor = (
       const moves: MoveInput[] = []
       for (const member of group) {
         const task = project.tasks.get(member.task)
+        const stopping = task && taskDropRequest(task)
+        if (stopping) return Result.fail(refuse('WrongMove', taskDropNotice(stopping)))
         const reviewing = task?.phase
         if (!task || reviewing?._tag !== 'Reviewing' || reviewing.assignment._tag !== 'Assigned' ||
             reviewing.assignment.actor.key !== current.key ||

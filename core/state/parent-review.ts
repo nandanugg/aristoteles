@@ -416,11 +416,13 @@ export const reuseReturn = (
   if (part?.order._tag !== 'Serial' || part.order.needs !== 'Result') return undefined
   const own = completionReview(project, history, { task: later.key, doneIn: later.changedIn })
   const ownFiles = own ? reviewFiles(own) : []
+  // A command receipt is a moment, never a reusable fact.
+  const commands = own?.completion.outcomes.some(({ evidence }) => evidence._tag === 'CommandOutput') ?? false
   for (const key of part.order.after) {
     const earlier = project.tasks.get(key)
     if (earlier?.phase._tag !== 'Done' || earlier.changedIn <= later.changedIn) continue
     const repairedReference = { repaired: key, doneIn: earlier.changedIn }
-    if (!own || !consumedBase(history, key, later.changedIn)) return repairedReference
+    if (!own || commands || !consumedBase(history, key, later.changedIn)) return repairedReference
     const repaired = completionReview(project, history, { task: key, doneIn: earlier.changedIn })
     if (!repaired) return repairedReference
     const repairedFiles = reviewFiles(repaired)

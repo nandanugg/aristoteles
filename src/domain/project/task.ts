@@ -1,6 +1,6 @@
 import { hostRole } from './roles.ts'
 import { Schema } from 'effect'
-import { ContractValue } from './contract.ts'
+import { acceptedContract, ContractValue } from './contract.ts'
 import { DirectionVersion, Fact, Rule, Standard } from './direction.ts'
 import { CommandOutput, TaskEvidence, Lines, PartResult, outcomeOf } from './evidence.ts'
 import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
@@ -216,13 +216,16 @@ export const pinnedContracts = (project: Project, task: Task): readonly PinnedCo
   return found
 }
 
-// A promise is one explicit review fact at the parent’s tier.
-const contractCriteria = (contracts: readonly PinnedContract[]) => contracts.flatMap(({ contract }) =>
-  contract.value.promises.map((promise, index) => ({
+// A promise is one explicit review fact at the parent’s tier. The criteria come from the
+// accepted contract (the current guidance), never from a part's historical execution pin.
+const contractCriteria = (project: Project, task: Task) => {
+  const accepted = acceptedContract(project, task.key)
+  return accepted ? accepted.value.promises.map((promise, index) => ({
     _tag: 'Contract' as const,
-    name: Name.make('Contract ' + contract.number + ' promise ' + (index + 1)),
+    name: Name.make('Contract ' + accepted.number + ' promise ' + (index + 1)),
     text: promise,
-  })))
+  })) : []
+}
 
 export const taskReviewCriteria = (project: Project, task: Task) => {
   const depth = taskDepth(project, task)
@@ -236,7 +239,7 @@ export const taskReviewCriteria = (project: Project, task: Task) => {
     ? basis.changed.filter((criterion) => criterion._tag === 'Contract')
     : []
   return task.work._tag === 'Parent'
-    ? [...base, ...contractCriteria(pinnedContracts(project, task)), ...rechecked] : [...base, ...rechecked]
+    ? [...base, ...contractCriteria(project, task)] : [...base, ...rechecked]
 }
 
 export const taskPromptCriteria = (project: Project, task: Task) =>

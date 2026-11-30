@@ -127,7 +127,11 @@ const replayWitness = (setup: Setup, kind: 'success' | 'fault' | 'mutant') =>
     const trace = readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
     const journal = yield* open(path)
     const { before, committed: { event, following, state } } = yield* setup(journal)
-    const page = Result.getOrThrow(openPageProject(Schema.encodeSync(Projection)(before), () => {}))
+    const events = (yield* journal.eventsAfter(ReadPosition.make(0))).filter((event) => event.number <= before.read)
+    const page = Result.getOrThrow(openPageProject(
+      Schema.encodeSync(Schema.Struct({ project: Projection, events: StoredEvents }))({ project: before, events }),
+      () => {},
+    ))
     const observed = new Set()
     for (const step of trace.states.slice(1)) {
       if (!step.action) continue

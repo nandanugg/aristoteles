@@ -6,7 +6,7 @@ import {
 import type { History } from './history.ts'
 import { collectParts, reuseReturn } from './parent-review.ts'
 import { reopenedParent } from './task.ts'
-import { affectedDone, latestApplicable, staleCollection, supersededRecheck } from './guidance-changes.ts'
+import { affectedDone, artifactOf, latestApplicable, recheckPlan, staleCollection, supersededRecheck } from './guidance-changes.ts'
 
 type Moves = {
   [Event in StoredEvent as `${Event['line']}:${Event['from']}:${Event['move']}`]:
@@ -253,25 +253,13 @@ export const requiredFollowing = (event: StoredEvent, project: Project, history:
       return [{ line: 'Task', key: parentKey, from: 'Raised', move: 'applyFix', input: { proposal: event.key } }]
     const after = proposal.phase.version
     if (after.value._tag !== 'Contract') return []
-    // An accepted replacement rechecks every current Done part pinned to the replaced version.
-    const before = [...project.proposals.values()].flatMap((candidate) => {
-      if (candidate.subject._tag !== 'Contract' || candidate.subject.parent !== parentKey) return []
-      if (candidate.phase._tag !== 'Accepted' || candidate.phase.version.value._tag !== 'Contract') return []
-      return candidate.phase.version.acceptedIn < event.number
-        ? [{ acceptedIn: candidate.phase.version.acceptedIn, promises: candidate.phase.version.value.promises }]
-        : []
-    }).sort((left, right) => left.acceptedIn - right.acceptedIn).at(-1)
-    if (!before) return []
-    const replaced = before.promises
-    const replacement = after.value.promises
-    const changed = replacement.some((text) => !replaced.includes(text)) ||
-      replaced.some((text) => !replacement.includes(text))
-    if (!changed) return []
+    // An accepted replacement rechecks every current Done part whose outcomes do not yet name
+    // the current contract’s promises. The plan carries the exact to-check list.
     return [...project.tasks.values()].flatMap((part) => {
       if (part.phase._tag !== 'Done' || part.phase.result._tag !== 'Attempt') return []
-      if (part.phase.result.attempt.contract._tag !== 'Present') return []
-      if (part.phase.result.attempt.contract.version.acceptedIn !== before.acceptedIn) return []
       if (parentOf(project, part.key)?.key !== parentKey) return []
+      const artifact = artifactOf(part)
+      if (!artifact || !recheckPlan(project, part, artifact)) return []
       return [{ line: 'Task' as const, key: part.key, from: 'Done' as const, move: 'back' as const,
         input: { _tag: 'Recheck' as const } }]
     })

@@ -605,3 +605,88 @@ test('the scheduler and the replay derive the same host FIFO on the same journal
     expect(assigned).toEqual([ra1, ra2])
   })))),
 )
+
+// B19: once grouped, members stay grouped. A released group returns at the group's place
+// (its oldest member's original entry), not each member's own earlier place.
+test('a released group returns to the queue at the group’s place', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    const { ra1, ra2, rb, state: opened } = yield* openGroup(journal, base)
+    let state = yield* queued(journal, opened, ra1, live)
+    state = (yield* openRoot(journal, state, rb)).state
+    state = yield* queued(journal, state, rb, live)
+    state = yield* queued(journal, state, ra2, live)
+    const groupPlace = state.tasks.get(ra1)?.phase
+    if (groupPlace?._tag !== 'Reviewing' || groupPlace.assignment._tag !== 'Waiting')
+      throw new Error('Missing group head entry')
+    const unrelated = state.tasks.get(rb)?.phase
+    if (unrelated?._tag !== 'Reviewing' || unrelated.assignment._tag !== 'Waiting')
+      throw new Error('Missing unrelated entry')
+    const dispatched = yield* startChild(journal, state, ra1, live, 'Review')
+    const released = yield* observeSession(journal, dispatched.state, live.key, 'Ended')
+    const group = hostTaskGroups(released.state)
+    expect(group.map(({ members }) => members.map(({ key }) => key))).toEqual([[ra1, ra2], [rb]])
+    expect(group[0]?.position).toBe(groupPlace.assignment.queuedIn)
+    for (const key of [ra1, ra2])
+      expect(released.state.tasks.get(key)?.phase).toMatchObject({
+        _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: groupPlace.assignment.queuedIn },
+      })
+    // The later member keeps no earlier place of its own; it returns with the group.
+    expect(released.state.tasks.get(ra2)?.phase).not.toMatchObject({
+      assignment: { queuedIn: unrelated.assignment.queuedIn },
+    })
+    expect(nextHostReview(released.state)?.key).toBe(ra1)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(released.state)
+  })))))
+
+// A requested stop on a non-head member is acknowledged with the group credential; a
+// group report that still names the stopping member gets the drop notice.
+test('a non-head group member stops under the group credential', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    const a = TaskKey.make('task:stop-a')
+    const b = TaskKey.make('task:stop-b')
+    const childA = TaskKey.make('task:stop-child-a')
+    const childB = TaskKey.make('task:stop-child-b')
+    const pa = yield* ownerInput(journal, { ...line(a), read: base.read, move: 'open', input: partition([childA], base, a) })
+    const pb = yield* ownerInput(journal, { ...line(b), read: pa.state.read, move: 'open', input: partition([childB], pa.state, b) })
+    let state = yield* queued(journal, pb.state, childA, live)
+    state = yield* queued(journal, state, childB, live)
+    state = (yield* startChild(journal, state, childA, live, 'Review')).state
+    state = yield* groupReview(journal, state, childA, live, [
+      { task: childA, facts: facts(state, childA) }, { task: childB, facts: facts(state, childB) },
+    ])
+    // Both parent reviews form one group; the head's credential serves both.
+    state = (yield* startChild(journal, state, a, live, 'Review')).state
+    const head = state.tasks.get(a)?.phase
+    if (head?._tag !== 'Reviewing' || head.assignment._tag !== 'Assigned') throw new Error('Missing group head')
+    expect(state.tasks.get(b)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
+    const token = head.assignment.queuedIn
+    const actor = { _tag: 'Review' as const, session: live, ...line(a), queuedIn: token }
+    const submitHttp = (input: unknown) => projectSubmission(journal, new Request('http://localhost/project/submissions', {
+      method: 'POST', body: JSON.stringify(input),
+    })).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))
+    const asked = yield* ownerInput(journal, { ...line(b), read: state.read, move: 'drop', input: { why: 'B is no longer needed.' } })
+    expect(asked.state.tasks.get(b)?.phase).toMatchObject({
+      _tag: 'Reviewing', assignment: { _tag: 'Assigned', drop: { _tag: 'Requested' } },
+    })
+    // A report that still names the stopping member is refused with the drop notice.
+    const refused = yield* submitHttp({ ...line(a), read: asked.state.read, move: 'review',
+      input: { members: [{ task: a, facts: facts(asked.state, a, childA + '.txt') }, { task: b, facts: facts(asked.state, b, childB + '.txt') }] } })
+    expect(refused.status).toBe(409)
+    expect(JSON.stringify(yield* Effect.promise(() => refused.json()))).toContain('Stop this assignment')
+    // The group credential acknowledges the non-head stop through the shipped HTTP route.
+    const stopped = yield* submitHttp({ ...line(b), read: asked.state.read, move: 'stopped',
+      input: { _tag: 'Review', queuedIn: token } })
+    expect(stopped.status).toBe(200)
+    const afterStop = yield* readOpenProject(journal)
+    expect(afterStop.tasks.get(b)?.phase).toMatchObject({ _tag: 'Dropped', why: 'B is no longer needed.' })
+    // Reporting the remaining member completes it.
+    const rest = yield* submitHttp({ ...line(a), read: afterStop.read, move: 'review',
+      input: { members: [{ task: a, facts: facts(afterStop, a, childA + '.txt') }] } })
+    expect(rest.status).toBe(200)
+    const done = yield* readOpenProject(journal)
+    expect(done.tasks.get(a)?.phase._tag).toBe('Done')
+    expect(done.tasks.get(b)?.phase._tag).toBe('Dropped')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done)
+  })))))

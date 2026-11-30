@@ -14,60 +14,37 @@ export const artifactOf = (task: Task): CompletedResult | undefined =>
     ? { task: task.key, result: task.phase.result, outcomes: task.phase.outcomes, accepted: task.phase.accepted, doneIn: task.changedIn }
     : undefined
 
-const planFrom = (
-  project: Project, task: Task, artifact: CompletedResult, before: DirectionValue, after: DirectionValue,
-): RecheckPlan | undefined => {
-  const diff = guidanceDiff(project, task, before, after)
-  if (diff.changed.length === 0 && diff.removed.length === 0) return undefined
-  return {
-    direction: after,
-    basis: {
-      _tag: 'Recheck', result: artifact, direction: after,
-      changed: [...diff.changed], removed: [...diff.removed],
-      unaffected: [...outcomesFor(artifact.outcomes, diff.unaffected)],
-    },
-  }
-}
-
-// A Done part pinned to an older accepted contract rechecks the promises that changed. Its own
-// direction stays the same. Only promises the current version carries are review criteria; a
-// withdrawn promise is removed, so a completed recheck validates the current contract alone.
-const contractPlan = (project: Project, task: Task, artifact: CompletedResult): RecheckPlan | undefined => {
+// The criteria the current guidance and contract ask for. A parent carries its accepted
+// contract’s promises; a part under a contract parent carries that same current contract,
+// never the contract it executed under.
+const applicableCriteria = (project: Project, task: Task, direction: DirectionValue) => {
+  const criteria = taskReviewCriteria(project, { ...task, direction })
+  if (task.work._tag === 'Parent') return criteria
   const parent = parentOf(project, task.key)
-  if (!parent || parent.work._tag !== 'Parent' || artifact.result._tag !== 'Attempt') return undefined
-  const pinned = artifact.result.attempt.contract
-  if (pinned._tag !== 'Present') return undefined
-  const accepted = acceptedContract(project, parent.key)
-  if (!accepted || accepted.acceptedIn === pinned.version.acceptedIn) return undefined
-  const before = pinned.version.value.promises
-  const after = accepted.value.promises
-  const matched = new Set<number>()
-  const changed = after.flatMap((text, index) => {
-    const at = before.findIndex((candidate, position) => !matched.has(position) && candidate === text)
-    if (at >= 0) {
-      matched.add(at)
-      return []
-    }
-    return [{ _tag: 'Contract' as const, name: Name.make('Contract ' + accepted.number + ' promise ' + (index + 1)), text }]
-  })
-  const removed = before.flatMap((text, index) => matched.has(index) ? [] :
-    [{ _tag: 'Contract' as const, name: Name.make('Contract ' + pinned.version.number + ' promise ' + (index + 1)), text }])
-  if (!changed.length && !removed.length) return undefined
-  return {
-    direction: task.direction,
-    basis: {
-      _tag: 'Recheck', result: artifact, direction: task.direction,
-      changed, removed, unaffected: [...artifact.outcomes],
-    },
-  }
+  const accepted = parent ? acceptedContract(project, parent.key) : undefined
+  return accepted ? [...criteria, ...accepted.value.promises.map((promise, index) => ({
+    _tag: 'Contract' as const,
+    name: Name.make('Contract ' + accepted.number + ' promise ' + (index + 1)),
+    text: promise,
+  }))] : criteria
 }
 
-// The basis a Done artifact needs when its pinned guidance now reaches a newer accepted version.
+// One mechanism for every recheck kind: compare the current criteria with the criteria the
+// Done outcomes name. The three lists are computed once, here; the reviewer only checks the
+// changed and new ones. Nothing is compared by position, so duplicates count by multiplicity.
 export const recheckPlan = (project: Project, task: Task, artifact: CompletedResult): RecheckPlan | undefined => {
   const latest = latestDirection(project, task.direction)
-  if (latest.acceptedIn !== task.direction.acceptedIn)
-    return planFrom(project, task, artifact, task.direction, latest)
-  return contractPlan(project, task, artifact)
+  const current = applicableCriteria(project, task, latest)
+  const diff = criterionMultiset(artifact.outcomes.map(criterionOfOutcome), current)
+  if (diff.changed.length === 0 && diff.removed.length === 0) return undefined
+  return {
+    direction: latest,
+    basis: {
+      _tag: 'Recheck', result: artifact, direction: latest,
+      changed: [...diff.changed], removed: [...diff.removed],
+      unaffected: [...outcomesFor(artifact.outcomes, current)],
+    },
+  }
 }
 
 // A newer acceptance replaces an open recheck's basis. Outcomes the new basis drops do not
@@ -75,7 +52,7 @@ export const recheckPlan = (project: Project, task: Task, artifact: CompletedRes
 export const supersedePlan = (project: Project, task: Task, old: RecheckBasis): RecheckPlan | undefined => {
   const latest = latestDirection(project, task.direction)
   if (latest.acceptedIn === task.direction.acceptedIn) return undefined
-  const current = taskReviewCriteria(project, { ...task, direction: latest })
+  const current = applicableCriteria(project, task, latest)
   const original = old.result.outcomes.map(criterionOfOutcome)
   const diff = criterionMultiset(original, current)
   return {

@@ -205,7 +205,9 @@ test('B11: accepting a changed contract rechecks every part pinned to the old ve
     const criteria = rechecked.basis.changed.filter((criterion) => criterion._tag === 'Contract')
     expect(criteria.map((criterion) => criterion._tag === 'Contract' ? criterion.text : ''))
       .toEqual([...promises('v2')])
-    expect(rechecked.basis.removed.map((criterion) => criterion.text)).toEqual([...promises('v1')])
+    // The part's Done outcomes never named V1's promises, so nothing is dropped; every
+    // current promise is new to its proof.
+    expect(rechecked.basis.removed).toEqual([])
     expect(project.tasks.get(TaskKey.make('task:recheck-second'))?.phase).toMatchObject({ _tag: 'Sent' })
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(project)
   })))))

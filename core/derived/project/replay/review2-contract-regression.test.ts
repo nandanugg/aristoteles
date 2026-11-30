@@ -9,7 +9,7 @@ import { activateTasks, draftFor } from '../../../../src/store/task.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import {
-  ContractText, Direction, ProposalKey, ReadPosition, RoleKey, TaskKey, acceptedContract, taskReviewCriteria,
+  ContractText, Direction, Name, ProposalKey, ReadPosition, RoleKey, TaskKey, acceptedContract, taskReviewCriteria,
   type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -113,9 +113,11 @@ test('a contract recheck asks only for the current contract’s promises and com
     const rechecked = state.tasks.get(first)?.phase
     if (rechecked?._tag !== 'ReadyToReview' || rechecked.basis._tag !== 'Recheck')
       throw new Error('Expected the pinned part to recheck')
-    // The new version's promises are the criteria; the withdrawn ones are historical evidence.
+    // The current version's promises are the only ones to check. The part's Done outcomes
+    // never named the withdrawn version, so nothing is dropped; the new ones are all new.
     expect(rechecked.basis.changed.map((criterion) => criterion.text)).toEqual([...promises('v2')])
-    expect(rechecked.basis.removed.map((criterion) => criterion.text)).toEqual([...promises('v1')])
+    expect(rechecked.basis.removed).toEqual([])
+    expect(rechecked.basis.unaffected).toEqual([])
 
     const ready = yield* recordTaskCommands(journal, first, state.read, [])
     const assigned = yield* startChild(journal, ready.state, first, session, 'Review')
@@ -126,8 +128,12 @@ test('a contract recheck asks only for the current contract’s promises and com
     const review = (facts: unknown) => submit(journal, { ...line, read: assigned.state.read, move: 'review', input: { facts } })
       .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))
 
-    // A withdrawn promise is no longer a review fact, and the current promises alone complete.
-    const withdrawn = facts(rechecked.basis.removed, quote)
+    // A promise the current contract no longer carries is not a review fact, and the current
+    // promises alone complete the recheck.
+    const withdrawnCriteria = promises('v1').map((text, index) => ({
+      _tag: 'Contract' as const, name: Name.make('Contract 1 promise ' + (index + 1)), text,
+    }))
+    const withdrawn = facts(withdrawnCriteria, quote)
     expect(yield* Effect.result(review({ outcomes: withdrawn, findings: [] })))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     const current = facts(criteria.filter(({ _tag }) => _tag === 'Contract'), quote)
@@ -138,10 +144,11 @@ test('a contract recheck asks only for the current contract’s promises and com
       throw new Error('Expected the recheck to complete on the current contract')
     expect(phase.outcomes.flatMap((outcome) => 'criterion' in outcome && outcome.criterion._tag === 'Contract'
       ? [outcome.criterion.text] : [])).toEqual([...promises('v2')])
-    // The attempt keeps the contract it worked under; the completed review does not rewrite it.
+    // The attempt keeps the contract it worked under; the completion stores no reviewed pin.
     expect(phase.result.attempt.contract).toMatchObject({
       _tag: 'Present', version: { acceptedIn: old.acceptedIn },
     })
+    expect(phase).not.toHaveProperty('reviewed')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done.state)
   })))))
 
@@ -152,6 +159,83 @@ const facts = (criteria: readonly { readonly _tag: string }[], quote: {
   _tag: 'Holds' as const, criterion, evidence: quote,
 }))
 
-// Blocked on the reviewed-pin basis (op-2b-request-g6.md): a completed recheck must record the
-// new pin as the task’s reviewed basis so the parent and collection check the current contract.
-test.todo('a completed contract recheck records the current pin as the parent’s reviewed basis')
+// B18: a completed recheck stores no reviewed pin. The Done outcomes are the proof, and the
+// parent’s criteria are the current accepted contract, not a part’s historical attempt pin.
+const quoteFor = (file: string) => ({
+  _tag: 'Quote' as const, file, text: '7', lines: { first: 1, last: 1 },
+})
+const completeRecheck = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string) =>
+  Effect.gen(function* () {
+    const ready = yield* recordTaskCommands(journal, key, project.read, [])
+    const assigned = yield* startChild(journal, ready.state, key, session, 'Review')
+    const line = { line: 'Task', key } as const
+    return (yield* submit(journal, {
+      ...line, read: assigned.state.read, move: 'review',
+      input: { facts: {
+        outcomes: facts(taskReviewCriteria(assigned.state, assigned.state.tasks.get(key)!), quoteFor(file)), findings: [],
+      } },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))).state
+  })
+
+test('a completed contract recheck leaves the parent’s criteria on the current contract', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    let state = yield* projectFor(journal)
+    const first = TaskKey.make('task:pin-first')
+    const second = TaskKey.make('task:pin-second')
+    state = yield* openParent(journal, state, parentKey, plan(part('pin-first'), part('pin-second')))
+    state = yield* acceptContract(journal, state, parentKey, ProposalKey.make('proposal:pin-v1'), 'v1')
+    const old = acceptedContract(state, parentKey)!
+    state = yield* finishPart(journal, state, first, 'pin-first.txt')
+    state = yield* acceptContract(journal, state, parentKey, ProposalKey.make('proposal:pin-v2'), 'v2')
+    const recheck = state.tasks.get(first)?.phase
+    if (recheck?._tag !== 'ReadyToReview' || recheck.basis._tag !== 'Recheck')
+      throw new Error('Expected the pinned part to recheck')
+    state = yield* completeRecheck(journal, state, first, 'pin-first.txt')
+    const completed = state.tasks.get(first)?.phase
+    if (completed?._tag !== 'Done' || completed.result._tag !== 'Attempt')
+      throw new Error('Expected the recheck Done')
+    const v2 = acceptedContract(state, parentKey)!
+    // The attempt keeps the V1 contract it worked under; no reviewed pin is stored.
+    expect(completed.result.attempt.contract).toMatchObject({ _tag: 'Present', version: { acceptedIn: old.acceptedIn } })
+    expect(completed).not.toHaveProperty('reviewed')
+    expect(completed.outcomes.flatMap((outcome) => 'criterion' in outcome && outcome.criterion._tag === 'Contract'
+      ? [outcome.criterion.text] : [])).toEqual([...promises('v2')])
+    expect(v2.acceptedIn).toBeGreaterThan(old.acceptedIn)
+
+    state = yield* finishPart(journal, state, second, 'pin-second.txt')
+    const parent = state.tasks.get(parentKey)!
+    expect(parent.phase._tag).toBe('Reviewing')
+    // The parent’s criteria come from the accepted contract, not the parts’ attempt pins.
+    const parentCriteria = taskReviewCriteria(state, parent)
+    expect(parentCriteria.filter(({ _tag }) => _tag === 'Contract').map(({ text }) => text)).toEqual([...promises('v2')])
+    expect(parentCriteria.some(({ _tag, text }) => _tag === 'Contract' && text.startsWith('v1:'))).toBe(false)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+  })))))
+
+test('another accepted contract rechecks the completed part from its Done outcomes', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    let state = yield* projectFor(journal)
+    const first = TaskKey.make('task:v3-first')
+    const second = TaskKey.make('task:v3-second')
+    state = yield* openParent(journal, state, parentKey, plan(part('v3-first'), part('v3-second')))
+    state = yield* acceptContract(journal, state, parentKey, ProposalKey.make('proposal:v3-v1'), 'v1')
+    state = yield* finishPart(journal, state, first, 'v3-first.txt')
+    state = yield* acceptContract(journal, state, parentKey, ProposalKey.make('proposal:v3-v2'), 'v2')
+    state = yield* completeRecheck(journal, state, first, 'v3-first.txt')
+    // The part is Done under its V2 review while its sibling still waits and the parent stays Split.
+    expect(state.tasks.get(parentKey)?.phase._tag).toBe('Split')
+    expect(state.tasks.get(second)?.phase._tag).toBe('Sent')
+
+    state = yield* acceptContract(journal, state, parentKey, ProposalKey.make('proposal:v3-v3'), 'v3')
+    const phase = state.tasks.get(first)?.phase
+    if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck')
+      throw new Error('Expected the reviewed part to recheck')
+    expect(phase.basis.changed.map(({ text }) => text)).toEqual([...promises('v3')])
+    expect(phase.basis.removed.map(({ text }) => text)).toEqual([...promises('v2')])
+    expect(phase.basis).not.toHaveProperty('contract')
+    // The unreviewed sibling never carried V2, so no V3 recheck reaches it.
+    expect(state.tasks.get(second)?.phase._tag).toBe('Sent')
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+  })))))

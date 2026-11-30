@@ -689,6 +689,18 @@ test('guidance checks are registered with their witness fixtures', () => {
   }
 })
 
+const dispatchedList = (modeled: Readonly<Record<string, unknown>>, phase: Task['phase'] | undefined, kind: string) => {
+  if (phase?._tag !== 'ReadyToReview' && phase?._tag !== 'Reviewing') return
+  if (phase.basis._tag !== 'Recheck') return
+  const basis = modeled.basis as { readonly value?: { readonly toCheck?: readonly unknown[] } } | undefined
+  // The engine’s dispatched to-check list is exactly the model’s changed/new list. The
+  // mutant trace records the wrong model list; the real engine still dispatches the right one.
+  if (kind !== 'mutant')
+    expect(phase.basis.changed).toHaveLength(basis?.value?.toCheck?.length ?? -1)
+  // An unchanged criterion is never checked again.
+  expect(phase.basis.changed.some((criterion) => criterion.text === promptDirection.standards[0]!.text)).toBe(false)
+}
+
 for (const kind of kinds) test('guidance changes witness — ' + kind, () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
@@ -705,6 +717,7 @@ for (const kind of kinds) test('guidance changes witness — ' + kind, () => wit
         case 'startReview': {
           state = yield* assigned(journal, state, taskKey, live)
           expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
+          dispatchedList(modeled, state.tasks.get(taskKey)?.phase, kind)
           break
         }
         case 'report': {
@@ -733,6 +746,7 @@ for (const kind of kinds) test('guidance changes witness — ' + kind, () => wit
           expect(state.tasks.get(taskKey)?.phase).toMatchObject({
             _tag: 'ReadyToReview', basis: { _tag: 'Recheck', direction: { value: v3 } },
           })
+          dispatchedList(modeled, state.tasks.get(taskKey)?.phase, kind)
           break
         }
         default: throw new Error('Unexpected witness action: ' + step.action)
@@ -747,8 +761,17 @@ for (const kind of kinds) test('guidance changes witness — ' + kind, () => wit
       // The real guard refuses the delayed report; the mutant model would have closed Done.
       expect(staleRefused).toBe(true)
       expect(finished).toBe(false)
+    }
+    if (kind === 'fault') {
       expect(state.tasks.get(taskKey)?.phase).toMatchObject({
         _tag: 'Reviewing', basis: { _tag: 'Recheck', direction: { value: v2 } },
+      })
+    }
+    // The list mutant is caught after the explicit replacement: the dispatched V3 check list
+    // would include the unchanged criterion again.
+    if (kind === 'mutant') {
+      expect(state.tasks.get(taskKey)?.phase).toMatchObject({
+        _tag: 'ReadyToReview', basis: { _tag: 'Recheck', direction: { value: v3 } },
       })
     }
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(state)
