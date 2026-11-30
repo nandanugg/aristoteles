@@ -141,8 +141,9 @@ test('a superseded serial quote cannot close the parent after an earlier repair'
       _tag: 'Reviewing', result: { _tag: 'CollectedResults', results: collection.results },
     })
     // A return is not accepted when the predicate reuses the later result.
-    expect(applyEvent(repeated.state, { ...taskLine(second), from: 'Done', move: 'back', input: { _tag: 'None' },
-      actor: { _tag: 'Human' }, number: EventNumber.make(repeated.state.read + 1), read: repeated.state.read,
+    expect(applyEvent(repeated.state, { ...taskLine(second), from: 'Done', move: 'back', input: {
+      _tag: 'Reuse', repaired: first, doneIn: repeated.event.number,
+    },      actor: { _tag: 'Human' }, number: EventNumber.make(repeated.state.read + 1), read: repeated.state.read,
       at: repeated.event.at })).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
 
     // The reused result's old line 3 is no longer the current whole. Its historical quote

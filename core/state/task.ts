@@ -2,12 +2,12 @@ import { Result, Schema } from 'effect'
 import { checkSender, validatePartition } from './task-tree.ts'
 import { applyRaisedMove } from './raised.ts'
 import { nextHostReview } from './host-review.ts'
-import { collectParts, resolveResult, reusable, type PartReturn } from './parent-review.ts'
+import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
   Attempt, AttemptNumber, ContractPin, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, edge, liveSession, parentOf, refuse, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, taskPromptCriteria, activeWork, staffedIn, taskRole, taskReviewStaff,
-  type LeafTask, type Of, type ParentTask, type Project, type Refusal, type Task, type TaskEvent, type TaskState,
+  type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
 const wrongMove = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the current task phase.')))
@@ -39,7 +39,7 @@ export const reopenedParent = (task: Of<typeof Task>): Of<typeof Task> | undefin
     : undefined
 
 export const applyTaskMove = (
-  project: Project, task: Task, event: Exclude<TaskEvent, { from: null }>, returned?: PartReturn,
+  project: Project, task: Task, event: Exclude<TaskEvent, { from: null }>,
 ): Result.Result<Task, Refusal> => {
   const { actor, move, number, read } = event
   if (!activeWork(project) || taskMembership(project, task) !== 'Current') return wrongMove()
@@ -157,57 +157,59 @@ export const applyTaskMove = (
         return enterLeaf({ _tag: 'ReadyToReview', result: artifact.result, basis: plan.basis }, fields)
       }
       const parent = parentOf(project, task.key)
-      if (returned?.feedback._tag === 'BrokenPromise') {
-        if (!parent) return wrongMove()
-        if (before.result._tag === 'CollectedResults') {
-          const [evidence, ...rest] = returned.evidence
-          if (!evidence) return wrongMove()
-          return enterParent({
-            _tag: 'Split',
-            feedback: { _tag: 'BrokenPromise', text: returned.feedback.text, evidence: [evidence, ...rest] },
-          }, { direction: parent.direction })
-        }
-        const { attempt } = before.result
+      const leave = (
+        feedback: Of<typeof ReviewFeedback>, result: Extract<Extract<TaskState['phase'], { _tag: 'Done' }>['result'], { _tag: 'Attempt' }>,
+      ) => {
+        const fields = { ...(parent ? { direction: parent.direction } : {}) }
+        const { attempt } = result
         const session = project.sessions.get(attempt.actor.key)
-        if (session?._tag === 'Paused') return wrongMove()
-        const feedback = { _tag: 'BrokenPromise', text: returned.feedback.text } as const
-        if (session?._tag === 'Live')
-          return enterLeaf({ _tag: 'Working', attempt: pinnedAttempt(project, task, { ...attempt, feedback }, read), drop: { _tag: 'None' } },
-            { direction: parent.direction })
-        return enterLeaf({ _tag: 'Sent', feedback }, { direction: parent.direction })
-      }
-      const breaks = returned?.feedback._tag === 'Review' ? returned.feedback.breaks : undefined
-      // The engine returns a later serial part whose reviewed basis the earlier repair replaced.
-      if (!breaks) {
-        if (!parent || reusable(project, parent, task) !== 'ReviewAgain') return wrongMove()
-        const fields = { direction: parent.direction }
-        if (before.result._tag === 'CollectedResults')
-          return enterParent({ _tag: 'Split', feedback: { _tag: 'None' } }, fields)
-        const { attempt } = before.result
-        const session = project.sessions.get(attempt.actor.key)
-        // A prerequisite recheck is not a Staff miss: it keeps the retry budget and a paused
-        // assignment's work. An ended session starts from Sent.
+        // The executor rule: a live or paused session keeps the attempt; an ended one starts fresh.
         if (session?._tag !== 'Live' && session?._tag !== 'Paused')
-          return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' } }, fields)
+          return enterLeaf({ _tag: 'Sent', feedback }, fields)
         return enterLeaf({
-          _tag: 'Working', attempt: pinnedAttempt(project, task, { ...attempt, feedback: { _tag: 'None' } }, read),
-          drop: { _tag: 'None' },
+          _tag: 'Working', attempt: pinnedAttempt(project, task, { ...attempt, feedback }, read), drop: { _tag: 'None' },
         }, fields)
       }
-      const [first, ...rest] = breaks
+      if (event.input._tag === 'Reuse') {
+        const part = parent?.work._tag === 'Parent'
+          ? parent.work.partition.parts.find(({ task: key }) => key === task.key) : undefined
+        if (!parent || part?.order._tag !== 'Serial' ||
+            !part.order.after.includes(event.input.repaired)) return wrongMove()
+        const repaired = project.tasks.get(event.input.repaired)
+        if (repaired?.phase._tag !== 'Done' || repaired.changedIn !== event.input.doneIn) return stale()
+        if (parent.work._tag === 'Parent' && reusable(project, parent, task) !== 'ReviewAgain') return wrongMove()
+        return before.result._tag === 'CollectedResults'
+          ? enterParent({ _tag: 'Split', feedback: { _tag: 'None' } }, { direction: parent.direction })
+          : leave({ _tag: 'None' }, before.result)
+      }
+      if (event.input._tag === 'BrokenPromise') {
+        const [promise] = event.input.promises
+        if (!parent || !promise) return wrongMove()
+        const feedback = { _tag: 'BrokenPromise', text: promise.text } as const
+        if (before.result._tag === 'CollectedResults')
+          return enterParent({
+            _tag: 'Split',
+            feedback: { _tag: 'BrokenPromise', text: promise.text,
+              evidence: [event.input.promises[0]!.evidence, ...event.input.promises.slice(1).map(({ evidence }) => evidence)] },
+          }, { direction: parent.direction })
+        return leave(feedback, before.result)
+      }
       const fields = {
         retryCount: RetryCount.make(task.retryCount + 1),
         ...(parent ? { direction: parent.direction } : {}),
       }
       if (before.result._tag === 'CollectedResults')
-        return enterParent({ _tag: 'Split', feedback: { _tag: 'Review', result: before.result, breaks: [first, ...rest] } }, fields)
+        return enterParent({
+          _tag: 'Split',
+          feedback: { _tag: 'Review', result: before.result,
+            breaks: [event.input.breaks[0]!, ...event.input.breaks.slice(1)] },
+        }, fields)
       const { attempt } = before.result
       const session = project.sessions.get(attempt.actor.key)
-      if (session?._tag === 'Paused') return wrongMove()
       const history = attempt.feedback._tag === 'Review' ? attempt.feedback.breaks : []
-      const resumed = { _tag: 'Review', breaks: [first, ...rest, ...history] } as const
-      // A live executor keeps the same attempt and receives the routed breaks.
-      if (session?._tag === 'Live')
+      const resumed = { _tag: 'Review', breaks: [event.input.breaks[0]!, ...event.input.breaks.slice(1), ...history] } as const
+      // A live or paused executor keeps the same attempt and receives the routed breaks.
+      if (session?._tag === 'Live' || session?._tag === 'Paused')
         return enterLeaf({ _tag: 'Working', attempt: pinnedAttempt(project, task, { ...attempt, feedback: resumed }, read), drop: { _tag: 'None' } }, fields)
       return enterLeaf({ _tag: 'Sent', feedback: resumed }, fields)
     }

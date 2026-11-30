@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  collectedReview, currentCollectedFiles, findCurrentQuote, findQuotedFile, quoteAt, routeParentBreaks, reviewFiles,
+  collectedReview, currentCollectedFiles, findCurrentQuote, findQuotedFile, quoteAt, routeBack, reviewFiles,
 } from './parent-review.ts'
 import {
   Rationale, acceptedContract, brokenPromise, promptOutcomes, outcomeCriterion, refuse, taskPromptCriteria,
@@ -116,16 +116,14 @@ export const reviewTask = (
   if (task.retryCount >= limit) return raise('Tries', [first.evidence, ...rest.map(({ evidence }) => evidence)])
   if (result._tag === 'CollectedResults') {
     const breaks = [first, ...rest] as const
-    return Result.map(routeParentBreaks(project, task, result, breaks), () =>
+    return Result.map(routeBack(project, task, result, { _tag: 'Break', breaks }), () =>
       ({ _tag: 'Split', feedback: { _tag: 'Review', result, breaks } }))
   }
   const attempt = { ...result.attempt, feedback: { _tag: 'Review', breaks: [first, ...rest, ...history] } as const }
-  // A recheck resumes a live attempt, or uses the ordinary fresh-attempt path after its session ended.
+  // A recheck resumes a live or paused attempt; an ended one uses the ordinary fresh attempt.
   if (recheck) {
     const session = project.sessions.get(result.attempt.actor.key)
-    if (session?._tag === 'Paused')
-      return Result.fail(refuse('WrongMove', Rationale.make('Wait for the paused task session to resume or end.')))
-    if (session?._tag !== 'Live') return Result.succeed({ _tag: 'Sent', feedback: attempt.feedback })
+    if (session?._tag !== 'Live' && session?._tag !== 'Paused') return Result.succeed({ _tag: 'Sent', feedback: attempt.feedback })
   }
   return Result.succeed({ _tag: 'Working', drop: { _tag: 'None' }, attempt })
 }

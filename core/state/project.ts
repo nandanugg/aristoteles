@@ -1,5 +1,5 @@
 import { companionKind, requiredFollowing } from './required-following.ts'
-import { returnedParts, type PartReturn } from './parent-review.ts'
+import { returnedParts } from './parent-review.ts'
 import { acceptedDirection, childDraft, validatePartition } from './task-tree.ts'
 import { lineChange } from './line-change.ts'
 import { applyTaskMove } from './task.ts'
@@ -218,7 +218,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
 }
 
 const applyStoredEvent = (
-  state: Projection, event: StoredEvent, returned?: PartReturn,
+  state: Projection, event: StoredEvent,
 ): Result.Result<Project, Refusal> => {
   if (!Schema.is(StoredEvent)(event) || event.number !== readPosition(state) + 1) {
     return Result.fail(refuse('InvalidInput', Rationale.make('Apply stored events once and in journal order.')))
@@ -240,7 +240,7 @@ const applyStoredEvent = (
     if (event.from === null) return openTask(state, event)
     const task = state.tasks.get(event.key)
     if (!task) return wrongMove()
-    return Result.map(applyTaskMove(state, task, event, returned), (changed) => {
+    return Result.map(applyTaskMove(state, task, event), (changed) => {
       const tasks = new Map(state.tasks)
       tasks.set(changed.key, changed)
       return { ...state, tasks }
@@ -277,8 +277,9 @@ export const fold = (
     for (const partReturn of returning.success) {
       const following = events[++index]
       if (following?.line !== 'Task' || following.key !== partReturn.key ||
-          following.from !== 'Done' || following.move !== 'back') return wrongMove()
-      const returned = applyStoredEvent(state, following, partReturn)
+          following.from !== 'Done' || following.move !== 'back' ||
+          JSON.stringify(following.input) !== JSON.stringify(partReturn.reason)) return wrongMove()
+      const returned = applyStoredEvent(state, following)
       if (Result.isFailure(returned)) return Result.fail(returned.failure)
       state = returned.success
     }

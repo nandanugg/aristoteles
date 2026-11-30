@@ -16,6 +16,7 @@ unevenReview	corruption,out of order	120	600
 collectResults	corruption,out of order	120	600
 feedbackChain	corruption,out of order,partial execution	120	600
 parentReturns	corruption,out of order,partial execution	120	600
+parentReturnsExecutor	crash,timing	120	600
 requiredFollowing	partial execution,corruption	120	600
 parentFinish	corruption,out of order	120	600
 dropPickup	concurrency,duplicate,corruption	120	600
@@ -23,5 +24,6 @@ hostFifoOrder	out of order	120	600
 hostFifoGrouping	out of order,timing	120	600
 hostFifoSlotRelease	timing	120	600
 serialReuse	dependency failure,out of order	120	600
+serialReuseFacts	dependency failure,out of order	120	600
 contractAdmission	dependency failure,concurrency,config changes	120	600
 guidanceChanges	config changes,out of order,concurrency	120	600
