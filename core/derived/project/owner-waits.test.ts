@@ -1,12 +1,19 @@
 import { expect, test } from 'bun:test'
 import { Effect } from 'effect'
-import { Authority, submit } from '../../actions/project.ts'
-import { ownerWaits } from './owner-waits.ts'
+import { Authority, RetryLimit, submit } from '../../actions/project.ts'
+import { ownerWaits, taskProblemWords } from './owner-waits.ts'
 import { availableSteps, nextStep } from './next-step.ts'
-import { boundHostSession, Markdown, Rationale, RelayedActKey, type Project } from '../../schema/project.ts'
-import { create, open, session, withJournal } from '../../../src/store/project.probe.ts'
+import {
+  boundHostSession, Markdown, Rationale, RelayedActKey, RetryLimit as Limit, type Project,
+} from '../../schema/project.ts'
+import { startChild } from '../../actions/staff-session.ts'
+import { create, open, session, staff, staffInput, subscription, withJournal } from '../../../src/store/project.probe.ts'
 import { startWork } from '../../../src/store/project-activation.probe.ts'
-import { activateTasks, promptDirection } from '../../../src/store/task.probe.ts'
+import { acceptStaffing } from '../../../src/store/proposal.probe.ts'
+import {
+  acceptDirection, activateTasks, commandOutcomes, promptDirection, reportReview, resultInput, reviewAs, taskKey,
+  toWorking,
+} from '../../../src/store/task.probe.ts'
 
 test('owner waits list uses the engine due steps, including an asked relay', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -31,3 +38,44 @@ test('owner waits list uses the engine due steps, including an asked relay', () 
       _tag: 'Available', subject: { _tag: steps[0]?.subject._tag }, for: steps[0]?.for,
     })
   })))))
+
+test('owner waits list carries the activation row once every proposal is accepted', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const staffed = yield* acceptStaffing(journal, opened.state, {
+      staff: new Map([[staff.key, staff]]),
+      subscriptions: new Map([[subscription.key, subscription]]),
+    })
+    const ready = yield* acceptDirection(journal, staffed, promptDirection)
+    expect(ready.phase._tag).toBe('Onboarding')
+    const waits = ownerWaits(ready as Project, ready.owner)
+    expect(waits).toHaveLength(1)
+    expect(waits[0]).toMatchObject({ kind: 'activation', subject: { _tag: 'Project' } })
+    expect(waits[0]?.changedIn).toBe(ready.changedIn)
+  })))))
+
+for (const [missed, kind] of [['Guidance', 'guidance'], ['Staff', 'system']] as const)
+  test('a raised task is a ' + kind + ' problem when the pipeline says ' + missed, () =>
+    withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const journal = yield* open(path)
+      const working = yield* toWorking(journal, promptDirection)
+      const reported = yield* staffInput(journal, { ...resultInput(working.state.read), read: working.state.read })
+      const entered = yield* commandOutcomes(journal, reported.state.read)
+      const assigned = yield* startChild(journal, entered.state, taskKey, session, 'Review')
+      const raised = yield* reportReview(journal, assigned.state, 'Breaks', { line: 'Task', key: taskKey },
+        reviewAs(assigned.state)).pipe(Effect.provideService(RetryLimit, Limit.make(0)))
+      const assessed = yield* staffInput(journal, {
+        read: raised.state.read, line: 'Task', key: taskKey, move: 'assess',
+        input: { missed, why: Rationale.make('The pipeline judged the raise.') },
+      })
+      const waits = ownerWaits(assessed.state, assessed.state.owner)
+      const task = waits.find(({ subject }) => subject._tag === 'Task')
+      expect(task?.kind).toBe(kind)
+      const problem = task?.subject._tag === 'Task' ? task.subject.task : undefined
+      expect(problem ? taskProblemWords(problem) : []).toEqual(problem?.phase._tag === 'Raised'
+        ? ['the tries ran out',
+          'assessed · ' + (missed === 'Staff' ? 'the staff missed it' : 'the guidance missed it') +
+            ' · The pipeline judged the raise.']
+        : [])
+    })))))
