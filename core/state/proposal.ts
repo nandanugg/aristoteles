@@ -2,8 +2,8 @@ import { Result, Schema } from 'effect'
 import { fixKind, staffForFix } from './raised.ts'
 import { nextHostEntry } from './host-review.ts'
 import { hostRole,
-  ContractValue, Direction, ProposalValue, ProposalSubject, Rationale, Standard, acceptedContract, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, staffOf, subagentCapacity, taskDepth, taskStandards,
-  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, roleOf, activeWork, latestSession, pendingFix, pipelineStaff, taskRules, type Of, type Task, type Project, type Proposal, type ProposalEvent, type Refusal, type Version, proposalText, versionOf,
+  ContractValue, Direction, ProposalKey, ProposalValue, ProposalSubject, Rationale, Standard, acceptedContract, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, staffOf, subagentCapacity, taskDepth, taskStandards,
+  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, roleOf, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, taskRules, type Of, type Task, type Project, type Proposal, type ProposalEvent, type Refusal, type Version, proposalText, versionOf,
 } from '../schema/project.ts'
 
 const wrongMove = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not apply to the proposal’s phase.')))
@@ -20,6 +20,13 @@ const effectiveVersion = (project: Project, value: ProposalValue): Version<Propo
 }
 
 const sameVersion = Schema.toEquivalence(versionOf(ProposalValue))
+
+// A Role proposal names its own role key. Refuse a collision at open/submit, not only at
+// the owner's final acceptance, so a reviewed proposal cannot wait on an impossible key.
+const roleCollision = (project: Project, key: Of<typeof ProposalKey>, value: ProposalValue) =>
+  value._tag === 'Role' && project.roles.has(roleKeyFor(key))
+    ? Rationale.make('Choose a proposal key whose role key is not already in the project.')
+    : undefined
 const latestDirectionVersion = (project: Project, previous: Version<ProposalValue>) => {
   const current = [...project.proposals.values()].some(({ phase, basis }) =>
     phase._tag === 'Accepted' && phase.version.value._tag === 'Direction' &&
@@ -232,6 +239,8 @@ export const applyProposalMove = (
           current?.acceptedIn !== previous.acceptedIn) return stale()
     } else if (previous && (event.input.value._tag !== 'Direction' || previous.value._tag !== 'Direction' ||
         previous.acceptedIn > read || !latestDirectionVersion(project, previous))) return stale()
+    const collision = roleCollision(project, key, event.input.value)
+    if (collision) return Result.fail(refuse('InvalidInput', collision))
     return Result.flatMap(validateValue(project, event.input.value, event.move), (value) =>
       Result.flatMap(pinContract(project, subject ?? { _tag: 'Onboarding' }, value), (pinned) => {
         const version = previous ?? (subject ? contractVersion(project, subject) : undefined) ??
@@ -316,6 +325,8 @@ export const applyProposalMove = (
           value: checked, basis: { _tag: 'Version', version },
         }))
     }
+    const collision = roleCollision(project, key, value)
+    if (collision) return Result.fail(refuse('InvalidInput', collision))
     return Result.flatMap(validateValue(project, value, event.move), (checked) =>
       move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } }, { value: checked }))
   }

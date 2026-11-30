@@ -47,6 +47,14 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     expect(added).toMatchObject({ _tag: 'Work', name: 'Writer', key: roleKey })
     expect(String(added?.responsibility.value.summary)).toBe('Write results')
 
+    // A role key that already exists is refused at open, not only at the owner's acceptance.
+    const collision = yield* Effect.result(cliProposal(journal, accepted.state, {
+      line: 'Proposal', key: ProposalKey.make('proposal:host'), move: 'open',
+      input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: newRole },
+    }))
+    expect(collision).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+    expect(accepted.state.proposals.has(ProposalKey.make('proposal:host'))).toBe(false)
+
     // The new role has no staff: sending a task to it is refused.
     const writer = accepted.state.roles.get(roleKey)!
     const before = yield* Effect.result(send(journal, accepted.state.read, TaskKey.make('task:writer-before'), writer))
