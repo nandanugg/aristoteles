@@ -1249,3 +1249,27 @@ blockquote.breaking { border-left-color: var(--reject); background: var(--reject
 .modal.wide { width: min(980px, calc(100vw - 32px)); }
 .modal.term { width: min(1100px, calc(100vw - 32px)); height: min(760px, calc(100vh - 48px)); display: flex; flex-direction: column; }
 .sidebar-note { padding: 8px; font-size: 12px; }
+
+/* W8 screen: the reason a task or staff row waits. The tag is the derived WaitReason, never
+   stored; the colors only separate admission (blue) from session/slot (amber) and replaced. */
+.reason-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 9px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .01em;
+  overflow-wrap: anywhere;
+}
+.reason-Predecessor,
+.reason-Contract,
+.reason-ReviewQueue { border-color: var(--blue-line); background: var(--blue-tint); color: var(--blue); }
+.reason-Capacity,
+.reason-Paused,
+.reason-Unsettled { border-color: var(--amber-line); background: var(--amber-tint); color: var(--amber); }
+.reason-Replaced,
+.reason-NoSession { border-color: var(--line-strong); background: var(--surface-2); color: var(--muted); }
