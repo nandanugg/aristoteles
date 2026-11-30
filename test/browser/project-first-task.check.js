@@ -9,7 +9,7 @@ export const openProjectPage = async (url) => {
     return {
       page,
       close: () => browser.close(),
-      read: (number) => page.waitForFunction((after) => Number(document.querySelector('main')?.dataset.read) >= after, number),
+      read: (number) => page.waitForFunction((after) => Number(document.querySelector('[data-read]')?.dataset.read) >= after, number),
       phase: (name, role, phase) => page.getByRole('article', { name, exact: true })
         .getByText(role + ' · ' + phase, { exact: true }).waitFor(),
       accept: async (proposal) => {
