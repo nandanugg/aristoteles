@@ -1,11 +1,11 @@
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runTaskCommands } from '../../core/effects/project-commands.ts'
-import { Direction } from '../../core/schema/project.ts'
+import { Direction, ReadPosition } from '../../core/schema/project.ts'
 import { digest } from '../../core/services/project.ts'
 import { open, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { promptDirection, taskKey, toWorking } from '../../src/store/task.probe.ts'
@@ -13,6 +13,8 @@ import { runProjectCli } from '../cli/project.ts'
 import { bootstrapSocket } from '../live/bootstrap.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import { startProjectServer } from './project-server.ts'
+
+const work = resolve(import.meta.dir, '../../bin/work.js')
 
 // The prompt rule judges the result, the command rule observes the target. A recheck reruns
 // the command; the prose rule is the reviewer's.
@@ -150,4 +152,129 @@ test('the served page poll resumes the capture its reporter left behind', () => 
       _tag: 'Reviewing', outcomes: [{ evidence: { _tag: 'CommandOutput', exit: 0, stdout: '3' } }],
     })
   } finally { server.stop() }
+}))
+
+// Brief 3 d finding 5/B20: contention crosses the transports. Work is submitted through the
+// served HTTP route, its command holds at the provider boundary in the page's own run, and
+// the installed `work wait` runs with the staff's live credential while the page keeps
+// polling. One invocation produces one capture; the second scheduler refuses instead of
+// queueing behind the held command.
+type Phase = { _tag: string; outcomes?: readonly { evidence?: { stdout?: string } }[] }
+const servedPhase = async (server: Awaited<ReturnType<typeof startProjectServer>>): Promise<Phase | undefined> => {
+  const snapshot: { project: { tasks: readonly { key: string; phase: Phase }[] } } =
+    await (await fetch(new URL('api/project/snapshot', server.url))).json()
+  return snapshot.project.tasks.find((entry) => entry.key === taskKey)?.phase
+}
+const waitForPhase = async (server: Awaited<ReturnType<typeof startProjectServer>>, tag: string) => {
+  for (let index = 0; index < 300; index++) {
+    const phase = await servedPhase(server)
+    if (phase?._tag === tag) return phase
+    await Bun.sleep(20)
+  }
+  throw new Error('The task did not reach ' + tag)
+}
+const fixturesUnderGit = (dir: string) => {
+  expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
+  expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
+}
+const reportFile = (dir: string) =>
+  writeFileSync(join(dir, 'report.yaml'),
+    "attempt: 1\nsummary: Result\nfiles:\n  - path: artifact\n    image:\n      _tag: Present\n      contents: '7'\n    changed:\n      - first: 1\n        last: 1\n")
+
+test('the served page and the installed work wait never run one command twice', () => withJournal(async (path) => {
+  const dir = dirname(path)
+  fixturesUnderGit(dir)
+  writeFileSync(join(dir, 'artifact'), '7')
+  const { read, directory } = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, withCommand(
+      "printf 'run\\n' >> runs; while [ ! -f release ]; do sleep 0.02; done; printf 3"))
+    return { read: working.state.read, directory: journal.directory.href }
+  })))
+  const token = 'run.' + session.key.slice('session:'.length) + '.' + '5'.repeat(64)
+  const runKey = runRecord(dir, path, token, directory)
+  const mux = (...args: string[]) => Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
+  expect(mux('new-session', '-d', '-s', 'boot-' + runKey, 'sleep 60').exitCode).toBe(0)
+  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  try {
+    const response = await fetch(new URL('api/project/submissions', server.url), {
+      method: 'POST',
+      headers: { origin: server.url.origin, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({ read, line: 'Task', key: taskKey, move: 'next', input: { attempt: 1, summary: 'Observed VM.' } }),
+    })
+    expect(response.status).toBe(200)
+    const runs = join(dir, 'runs')
+    for (let index = 0; index < 300 && !existsSync(runs); index++) await Bun.sleep(20)
+    expect(existsSync(runs)).toBe(true)
+    const starter = Bun.spawn([process.execPath, work, 'wait', token, '--noguide'], {
+      cwd: dir, env: { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: path }, stdout: 'pipe', stderr: 'pipe',
+    })
+    // A guard that let the second runner through would leave this call waiting on the held
+    // command, so the wait itself is bounded: contention must refuse, never queue behind it.
+    const racing = Promise.all([starter.exited, new Response(starter.stdout).text(), new Response(starter.stderr).text()])
+    const finished = await Promise.race([racing, Bun.sleep(10_000).then(() => null)])
+    if (finished === null) starter.kill('SIGKILL')
+    expect(finished).not.toBeNull()
+    const [exit, stdout, stderr] = finished!
+    expect({ exit, output: stdout + stderr }).toMatchObject({ exit: 0 })
+    expect(stdout + stderr).toContain('work wait')
+    expect(readFileSync(runs, 'utf8')).toBe('run\n')
+    expect((await servedPhase(server))?._tag).toBe('ReadyToReview')
+    writeFileSync(join(dir, 'release'), '')
+    expect(await waitForPhase(server, 'Reviewing')).toMatchObject({
+      outcomes: [{ _tag: 'Holds', evidence: { _tag: 'CommandOutput', exit: 0, stdout: '3' } }],
+    })
+    expect(readFileSync(runs, 'utf8')).toBe('run\n')
+    const events = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(
+      Effect.flatMap((journal) => journal.eventsAfter(ReadPosition.make(0))))))
+    expect(events.filter((event) => event.line === 'Task' && event.from === 'ReadyToReview')).toHaveLength(1)
+  } finally { server.stop(); mux('kill-server') }
+}))
+
+// Brief 3 d finding 5/B20: the child process that reported through the installed CLI dies
+// while it holds the command. Process death releases the kernel guard; the page's next poll
+// runs the issued receipt again and appends one capture.
+test('a killed CLI runner releases its command guard and the page runs the capture once', () => withJournal(async (path) => {
+  const dir = dirname(path)
+  fixturesUnderGit(dir)
+  writeFileSync(join(dir, 'artifact'), '7')
+  const { read, directory } = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal, withCommand(
+      "printf 'run\\n' >> runs; while [ -f hold ]; do sleep 0.02; done; printf 3"))
+    return { read: working.state.read, directory: journal.directory.href }
+  })))
+  writeFileSync(join(dir, 'hold'), '')
+  reportFile(dir)
+  const token = 'run.' + session.key.slice('session:'.length) + '.' + '6'.repeat(64)
+  const runKey = runRecord(dir, path, token, directory)
+  const mux = (...args: string[]) => Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
+  expect(mux('new-session', '-d', '-s', 'boot-' + runKey, 'sleep 60').exitCode).toBe(0)
+  const runs = join(dir, 'runs')
+  const runner = Bun.spawn([process.execPath, work, 'report', token, taskKey, '--on=' + read,
+    '--file=report.yaml', '--noguide'], {
+    cwd: dir, env: { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: path }, stdout: 'pipe', stderr: 'pipe',
+  })
+  try {
+    for (let index = 0; index < 400 && !existsSync(runs); index++) await Bun.sleep(20)
+    expect(existsSync(runs)).toBe(true)
+    runner.kill('SIGKILL')
+    await runner.exited
+    expect(readFileSync(runs, 'utf8')).toBe('run\n')
+    rmSync(join(dir, 'hold'))
+    const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+    try {
+      expect(await waitForPhase(server, 'Reviewing')).toMatchObject({
+        outcomes: [{ _tag: 'Holds', evidence: { _tag: 'CommandOutput', exit: 0, stdout: '3' } }],
+      })
+      expect(readFileSync(runs, 'utf8')).toBe('run\nrun\n')
+      const events = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(
+        Effect.flatMap((journal) => journal.eventsAfter(ReadPosition.make(0))))))
+      expect(events.filter((event) => event.line === 'Task' && event.from === 'ReadyToReview')).toHaveLength(1)
+    } finally { server.stop() }
+  } finally {
+    runner.kill('SIGKILL')
+    await runner.exited
+    mux('kill-server')
+  }
 }))
