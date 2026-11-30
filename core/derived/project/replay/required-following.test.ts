@@ -112,7 +112,7 @@ const confirmedClose = (journal: Journal) => Effect.gen(function* () {
   })).state
   const requested = (yield* staffInput(journal, {
     ...line(part('right').task), read: working.read, move: 'drop',
-    input: { why: 'The remaining part has no work.' },
+    input: { why: 'The remaining part has no work.', found: { _tag: 'NotStarted' } },
   })).state
   const committed = yield* staffInput(journal, {
     ...line(part('right').task), read: requested.read, move: 'stopped', input: { _tag: 'Work', attempt: 1 },

@@ -73,8 +73,13 @@ export const send = (journal: Journal, read: Of<typeof ReadPosition>, key = task
   }))
 })
 export const begin = (journal: Journal, read: Of<typeof ReadPosition>) => staffInput(journal, { read, ...taskLine, move: 'next', input: {} })
-export const resultInput = (read: Of<typeof ReadPosition>, artifact = 7, attempt = 1): Submission =>
-  Schema.decodeUnknownSync(Submission, { onExcessProperty: 'error' })({ read, ...taskLine, move: 'next', input: { attempt, summary: 'Result', files: [{ path: 'artifact', image: { _tag: 'Present', contents: String(artifact) }, changed: [{ first: 1, last: 1 }] }] } })
+export const resultInput = (
+  read: Of<typeof ReadPosition>, artifact = 7, attempt = 1, found?: 'Finished' | 'NotStarted' | 'Partly',
+): Submission =>
+  Schema.decodeUnknownSync(Submission, { onExcessProperty: 'error' })({ read, ...taskLine, move: 'next', input: {
+    attempt, summary: 'Result', ...(found === undefined ? {} : { found: { _tag: found } }),
+    files: [{ path: 'artifact', image: { _tag: 'Present', contents: String(artifact) }, changed: [{ first: 1, last: 1 }] }],
+  } })
 export const commandOutcomes = (journal: Journal, read: Of<typeof ReadPosition>) => recordTaskCommands(journal, taskLine.key, read, [])
 
 export const toWorking = (journal: Journal, value?: Direction) => Effect.gen(function* () {

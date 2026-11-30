@@ -54,7 +54,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop pause wit
         case '': break
         case 'request':
           current = (yield* ownerInput(journal, { line: 'Task', key: taskKeyOf(current), read: current.read,
-            move: 'drop', input: { why: 'The intended work has changed.' } })).state
+            move: 'drop', input: { why: 'The intended work has changed.', found: { _tag: 'NotStarted' } } })).state
           break
         case 'availability':
           if (expected.session !== 'Paused' && expected.session !== 'Live' && expected.session !== 'Ended')

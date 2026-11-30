@@ -609,7 +609,7 @@ test('a Sent recheck starts its next attempt under the later accepted direction'
     expect(working.tasks.get(taskKey)).toMatchObject({ phase: { _tag: 'Working' }, direction: { value: v3 } })
     const workingPhase = working.tasks.get(taskKey)?.phase
     if (workingPhase?._tag !== 'Working') throw new Error('Expected the new attempt')
-    const reported = (yield* staffInput(journal, resultInput(working.read, 7, workingPhase.attempt.number), live)).state
+    const reported = (yield* staffInput(journal, resultInput(working.read, 7, workingPhase.attempt.number, 'Finished'), live)).state
     expect(reported.tasks.get(taskKey)).toMatchObject({ phase: { _tag: 'ReadyToReview', basis: { _tag: 'None' } }, direction: { value: v3 } })
     const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
     const reviewer = yield* assigned(journal, ready, taskKey, live)

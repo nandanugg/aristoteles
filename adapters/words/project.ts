@@ -2,7 +2,7 @@ import { Result, Schema } from 'effect'
 import { noHistory, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
-import { AttemptNumber, DirectionVersion, Introduction, LineNumber, Markdown, acceptedContract, observationWaits, parentOf, pendingFix, roleOf, staffByKey, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ContractText, type PreviousResult, type TaskEvidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, Introduction, LineNumber, Markdown, acceptedContract, attemptToObserve, observationWaits, parentOf, pendingFix, roleOf, staffByKey, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ContractText, type PreviousResult, type TaskEvidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task } from '../../core/schema/project.ts'
 
 // Every next attempt opens by observing what the earlier attempt left. The three
 // outcomes keep a partly applied change from being redone as fresh work.
@@ -76,12 +76,20 @@ export const projectTaskWords = (
   const unsettled = unsettledAttempt(task)
   const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && task.lastAttempt._tag === 'Attempted'
     ? task.lastAttempt.number : undefined
+  const duty = attemptToObserve(project, task)
+  const inherited = nextAttempt === undefined && phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing' &&
+    phase._tag !== 'Done' && phase._tag !== 'Dropped' && phase._tag !== 'Raised' &&
+    parent?.phase._tag === 'Split' && parent.lastAttempt._tag === 'Attempted' &&
+    Number(parent.lastAttempt.number) === Number(duty) ? duty : undefined
+  const ownNotice = phase._tag === 'Working' && duty !== undefined && inherited === undefined ? duty : undefined
   const waits = observationWaits(project, task)
   return TaskBriefText.make([
     ...(nextAttempt === undefined ? [] : [
       ...observationWords(nextAttempt),
       ...(unsettled === undefined ? [] : [`Attempt ${unsettled} has no reported result; it stays unsettled.`]),
     ]),
+    ...(inherited === undefined ? [] : observationWords(inherited, parent ? ` of ${parent.key}` : '')),
+    ...(ownNotice === undefined ? [] : observationWords(ownNotice)),
     ...waits.flatMap((key) => {
       const prior = project.tasks.get(key)
       const attempt = prior && unsettledAttempt(prior)
@@ -119,6 +127,7 @@ export const projectTaskWords = (
     ...(collected ? Result.isSuccess(collected) ? collectedWords(collected.success) : [collected.failure.why] : []),
     ...(current && Result.isSuccess(current) ? currentWords(current.success) : []),
     ...(phase._tag === 'Working' ? [`Attempt ${phase.attempt.number}`] : []),
+    ...(result?._tag === 'Attempt' && result.found._tag !== 'None' ? [`Found: ${result.found._tag}`] : []),
     ...((phase._tag === 'Working' || phase._tag === 'Sent') ? previousWords(phase.previous) : []),
     ...((phase._tag === 'Working' || phase._tag === 'Sent') ? (() => {
       const feedback = phase._tag === 'Working' ? phase.attempt.feedback : phase.feedback
@@ -132,7 +141,8 @@ export const projectTaskWords = (
     })() : []),
     ...(phase._tag === 'Split' && phase.feedback._tag === 'BrokenPromise' ? brokenPromiseWords(phase.feedback.promises) : []),
     ...(phase._tag === 'Raised' ? [
-      `Reason: ${phase.reason}`, ...(phase.origin._tag === 'Brief' ? [phase.origin.why] : phase.evidence.map(taskEvidenceWords)),
+      `Reason: ${phase.reason}`,
+      ...(phase.origin._tag === 'Brief' ? [phase.origin.why] : phase.evidence.map(taskEvidenceWords)),
       ...(retained?._tag === 'Attempt' ? [`Finished result: ${retained.summary}`] : []),
       ...(phase.fix._tag !== 'Unassessed' ? [
         `Assessment: ${phase.fix.assessment.missed} · ${phase.fix.assessment.why}`,
@@ -150,7 +160,8 @@ export const projectTaskWords = (
       ...recheck.unaffected.map((outcome) =>
         `Unaffected outcome: ${outcomeCriterion(outcome).name} · ${outcome._tag}`),
     ] : []),
-    ...(phase._tag === 'Dropped' ? [`Dropped: ${phase.why}`] : []),
+    ...(phase._tag === 'Dropped' ? [`Dropped: ${phase.why}`,
+      ...(phase.found._tag === 'None' ? [] : [`Found: ${phase.found._tag}`])] : []),
     ...(phase._tag === 'ReadyToReview' ? [blocked ?? 'Waiting for the committed command outcomes.'] : []),
     ...(phase._tag === 'Reviewing' || phase._tag === 'Done' ? phase.outcomes.map((outcome) =>
       `${outcomeCriterion(outcome).name}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`) : []),

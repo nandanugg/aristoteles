@@ -7,7 +7,7 @@ import type { History } from '../../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection, type CurrentFile } from '../../../core/state/parent-review.ts'
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { ReviewEvidence } from './project-evidence.ts'
-import { Rationale, LineNumber, acceptedContract, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type ContractText, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, acceptedContract, attemptToDrop, attemptToObserve, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type Found, type ContractText, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 
 function FileResult({ file }: { readonly file: WholeFile }) {
   const { image } = file
@@ -89,6 +89,38 @@ function CurrentImages({ files }: { readonly files: CurrentCollection }) {
   </section>`
 }
 
+// Dropping a started task reports what its attempt left, so the drop input carries
+// the same finding a later result would.
+function DropInput({ requiresFound, onSubmit }: {
+  readonly requiresFound: boolean
+  readonly onSubmit: (why: string, found?: Of<typeof Found>) => Promise<void>
+}) {
+  const [why, setWhy] = useState('')
+  const [found, setFound] = useState<Of<typeof Found>['_tag'] | ''>('')
+  const [saving, setSaving] = useState(false)
+  const ready = why.trim().length > 0 && (!requiresFound || found !== '')
+  return html`<form class="review-input" onSubmit=${async (event: Event) => {
+    event.preventDefault()
+    if (!ready || saving) return
+    setSaving(true)
+    try {
+      await onSubmit(why.trim(), found === '' ? undefined : { _tag: found } as Of<typeof Found>)
+    } finally { setSaving(false) }
+  }}>
+    ${requiresFound ? html`<label class="field">What did this attempt find?
+      <select value=${found} onChange=${(e: Event) => setFound((e.currentTarget as HTMLSelectElement).value as Of<typeof Found>['_tag'] | '')}>
+        <option value="">Choose a finding</option>
+        <option value="Finished">Finished</option>
+        <option value="NotStarted">NotStarted</option>
+        <option value="Partly">Partly</option>
+      </select></label>` : null}
+    <label class="field">Why drop this task?
+      <textarea rows="2" aria-label="Why drop this task?" value=${why}
+        onInput=${(e: Event) => setWhy((e.currentTarget as HTMLTextAreaElement).value)} /></label>
+    <button class="btn primary" disabled=${saving || !ready}>Drop task</button>
+  </form>`
+}
+
 type TaskPanelProps = {
   readonly task: Task
   readonly project: Project
@@ -100,9 +132,12 @@ type TaskPanelProps = {
 export function TaskPanel({ task, project, history, commandBlock, submit }: TaskPanelProps) {
   const { phase } = task
   const [failure, setFailure] = useState<Refusal | null>(null)
-  const choose = async (move: 'takeAsIs' | 'drop', why: string) => {
+  const choose = async (move: 'takeAsIs' | 'drop', why: string, found?: Of<typeof Found>) => {
     if (!submit) return
-    const result = await submit({ line: 'Task', key: task.key, read: project.read, move, input: { why: Rationale.make(why) } })
+    const line = { line: 'Task' as const, key: task.key, read: project.read }
+    const result = move === 'takeAsIs'
+      ? await submit({ ...line, move, input: { why: Rationale.make(why) } })
+      : await submit({ ...line, move, input: { why: Rationale.make(why), found: found ?? { _tag: 'None' } } })
     setFailure(Result.isFailure(result) ? result.failure : null)
   }
   const [blocked, setBlocked] = useState<Refusal['why'] | null>(null)
@@ -143,12 +178,25 @@ export function TaskPanel({ task, project, history, commandBlock, submit }: Task
   const unsettled = unsettledAttempt(task)
   const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && task.lastAttempt._tag === 'Attempted'
     ? task.lastAttempt.number : undefined
+  const duty = attemptToObserve(project, task)
+  const inherited = nextAttempt === undefined && (phase._tag === 'Sent' || phase._tag === 'Split' || phase._tag === 'Working') &&
+    parent?.phase._tag === 'Split' && parent.lastAttempt._tag === 'Attempted' &&
+    Number(parent.lastAttempt.number) === Number(duty) ? duty : undefined
+  const ownNotice = phase._tag === 'Working' && duty !== undefined && inherited === undefined ? duty : undefined
   const waits = observationWaits(project, task)
   return html`<article aria-label=${task.name} id=${task.key}>
     ${nextAttempt === undefined ? null : html`<section aria-label="Next attempt">
       <p>Observe what attempt ${nextAttempt} left and report it.</p>
       <p>Already done: that is the result; do not redo it. Not done: do it. Partly done: report what stands first, then finish it.</p>
       ${unsettled === undefined ? null : html`<p>Attempt ${unsettled} has no reported result; it stays unsettled.</p>`}
+    </section>`}
+    ${inherited === undefined ? null : html`<section aria-label="Inherited attempt">
+      <p>Observe what attempt ${inherited}${parent ? ' of ' + parent.key : ''} left and report it.</p>
+      <p>Already done: that is the result; do not redo it. Not done: do it. Partly done: report what stands first, then finish it.</p>
+    </section>`}
+    ${ownNotice === undefined ? null : html`<section aria-label="Observation due">
+      <p>Observe what attempt ${ownNotice} left and report it.</p>
+      <p>Already done: that is the result; do not redo it. Not done: do it. Partly done: report what stands first, then finish it.</p>
     </section>`}
     ${waits.flatMap((key) => {
       const prior = project.tasks.get(key)
@@ -208,6 +256,7 @@ export function TaskPanel({ task, project, history, commandBlock, submit }: Task
       : html`<p role="status">${collected.failure.why}</p>`)}
     ${currentFiles ? html`<${CurrentImages} files=${currentFiles} />` : null}
     ${result?._tag === 'Attempt' ? html`<p>${result.summary}</p>
+      ${result.found._tag === 'None' ? null : html`<p>Found: ${result.found._tag}</p>`}
       ${result.files.map((file) => html`<${FileResult} key=${file.path} file=${file} />`)}` : null}
     ${phase._tag === 'ReadyToReview' ? html`<p role="status">${blocked ?? 'Waiting for committed command outcomes.'}</p>` : null}
     ${outcomes?.map((outcome, index) => html`<details key=${index}>
@@ -237,11 +286,13 @@ export function TaskPanel({ task, project, history, commandBlock, submit }: Task
     </section>` : null}
     ${pending ? html`<p role="status">Drop requested · ${pending.why}</p>` : null}
     ${submit && !parentOf(project, task.key) && drop !== 'Unavailable' ? html`
-      <${ReviewInput} label="Why drop this task?" action=${drop === 'Request' ? 'Request drop' : 'Drop task'} onSubmit=${(why: string) => choose('drop', why)} />
+      <${DropInput} requiresFound=${attemptToDrop(project, task) !== undefined}
+        onSubmit=${(why: string, found?: Of<typeof Found>) => choose('drop', why, found)} />
     ` : null}
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
     ${phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? html`<p>Taken as is · ${phase.accepted.why}</p>` : null}
-    ${phase._tag === 'Dropped' ? html`<p>${phase.why}</p>` : null}
+    ${phase._tag === 'Dropped' ? html`<p>${phase.why}</p>
+      ${phase.found._tag === 'None' ? null : html`<p>Found: ${phase.found._tag}</p>`}` : null}
   </article>`
 }
 

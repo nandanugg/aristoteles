@@ -814,7 +814,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
 )
 
 const dropInput = (project: Project, key: typeof TaskKey.Type) => ({
-  ...taskLine(key), read: project.read, move: 'drop', input: { why: 'The sender has withdrawn this work.' },
+  ...taskLine(key), read: project.read, move: 'drop',
+  input: { why: 'The sender has withdrawn this work.', found: { _tag: 'NotStarted' as const } },
 })
 const beginPart = (journal: Journal, project: Project, key: typeof TaskKey.Type, live = session) =>
   staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {} }, live)
