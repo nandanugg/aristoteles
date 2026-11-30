@@ -13,6 +13,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Rationale } from '../../core/schema/project.ts'
 import {
   codexFallbackNames,
   contentOf,
@@ -67,7 +68,7 @@ describe('the launch opening is the marker', () => {
 describe('inventoryOf', () => {
   test('instruction files at any depth and Claude rules; not .git, packages or .work', () => {
     const { dir } = project()
-    expect(inventoryOf(dir).files).toEqual([
+    expect(inventoryOf(dir).files.map(String)).toEqual([
       '.claude/rules/api.md',
       'AGENTS.md',
       'CLAUDE.local.md',
@@ -83,10 +84,10 @@ describe('inventoryOf', () => {
     writeFileSync(join(dir, 'CLAUDE.md'), 'see @docs/style.md and mail a@b.c\n')
     writeFileSync(join(dir, 'TEAM.md'), 'team\n')
     const inv = inventoryOf(dir, ['TEAM.md'])
-    expect(inv.files).toContain('TEAM.md')
-    expect(inv.files).not.toContain('.claude/rules/shared.md')
-    expect(inv.reported).toContain('.claude/rules/shared.md (a link: loaded, not edited)')
-    expect(inv.reported).toContain('docs/style.md (imported by CLAUDE.md)')
+    expect(inv.files.map(String)).toContain('TEAM.md')
+    expect(inv.files.map(String)).not.toContain('.claude/rules/shared.md')
+    expect(inv.reported.map(String)).toContain('.claude/rules/shared.md (a link: loaded, not edited)')
+    expect(inv.reported.map(String)).toContain('docs/style.md (imported by CLAUDE.md)')
     expect(inv.reported.some((r) => r.startsWith('b.c'))).toBe(false)
   })
   test('Codex fallback names come from its config', () => {
@@ -135,11 +136,11 @@ describe('the line and the content', () => {
     expect(unmarked(rule)).toBeNull()
   })
   test('approved, marked over it, or other; a pre-marked revision is marked as it is', () => {
-    const e = { path: 'a', hash: hashOf('a\n'), premarked: false }
+    const e = { path: 'a', hash: hashOf('a\n'), before: 'Unmarked' } as Entry
     expect(contentOf('a\n', e)).toBe('Approved')
     expect(contentOf(marked('a\n'), e)).toBe('Marked')
     expect(contentOf('b\n', e)).toBe('Other')
-    const pre = { path: 'a', hash: hashOf(marked('a\n')), premarked: true }
+    const pre = { path: 'a', hash: hashOf(marked('a\n')), before: 'Marked' } as Entry
     expect(contentOf(marked('a\n'), pre)).toBe('Marked')
     expect(contentOf('a\n', pre)).toBe('Other')
   })
@@ -203,7 +204,7 @@ describe('markFile and restoreFile', () => {
     const { dir, kept } = project()
     writeFileSync(join(dir, 'AGENTS.md'), marked('# Agents\n'))
     const e = entry(dir, 'AGENTS.md')
-    expect(e.premarked).toBe(true)
+    expect(e.before === 'Marked').toBe(true)
     expect(markFile(dir, kept, e)._tag).toBe('Done')
     expect(restoreFile(dir, kept, e)._tag).toBe('Done')
     expect(text(dir, 'AGENTS.md')).toBe(marked('# Agents\n'))
@@ -239,9 +240,9 @@ describe('paths', () => {
     writeFileSync(join(other, 'api', 'CLAUDE.md'), 'nested\n')
     rmSync(join(dir, 'pkg'), { recursive: true })
     symlinkSync(other, join(dir, 'pkg'))
-    expect(markFile(dir, kept, e)).toEqual({ _tag: 'Unsafe', why: 'pkg is a link' })
+    expect(markFile(dir, kept, e)).toEqual({ _tag: 'Unsafe', why: Rationale.make('pkg is a link') })
     expect(readFileSync(join(other, 'api', 'CLAUDE.md'), 'utf8')).toBe('nested\n')
-    expect(preflight(dir, [e], { files: [], reported: [], incomplete: [] })).toEqual([
+    expect(preflight(dir, [e], { files: [], reported: [], incomplete: [] }).map(String)).toEqual([
       'pkg/api/CLAUDE.md: pkg is a link',
     ])
   })
@@ -254,7 +255,7 @@ describe('paths', () => {
       ['pkg//CLAUDE.md', h],
       ['CLAUDE.md', 'abc'],
     ] as const) {
-      expect(markFile(dir, kept, { path, hash, premarked: false })._tag).toBe('Unsafe')
+      expect(markFile(dir, kept, { path, hash, before: 'Unmarked' } as Entry)._tag).toBe('Unsafe')
     }
   })
 })
@@ -291,7 +292,7 @@ describe('publication races', () => {
     const e = entry(dir, 'AGENTS.md')
     rmSync(join(dir, 'AGENTS.md'))
     mkdirSync(join(dir, 'AGENTS.md'))
-    expect(markFile(dir, kept, e)).toEqual({ _tag: 'Unsafe', why: 'AGENTS.md is not a regular file' })
+    expect(markFile(dir, kept, e)).toEqual({ _tag: 'Unsafe', why: Rationale.make('AGENTS.md is not a regular file') })
     rmSync(join(dir, 'AGENTS.md'), { recursive: true })
     Bun.spawnSync(['mkfifo', join(dir, 'AGENTS.md')])
     expect(markFile(dir, kept, e)._tag).toBe('Unsafe')
@@ -321,8 +322,8 @@ describe('publication races', () => {
     mkdirSync(join(inner, '.claude'), { recursive: true })
     symlinkSync(join(dir, '.claude', 'rules'), join(inner, '.claude', 'rules'))
     const inv = inventoryOf(inner)
-    expect(inv.reported).toContain(`${join('.claude', 'rules')} (a link: loaded, not edited)`)
-    expect(inv.reported).toContain(`${join(parent, '.claude', 'CLAUDE.md')} (above the project)`)
+    expect(inv.reported.map(String)).toContain(`${join('.claude', 'rules')} (a link: loaded, not edited)`)
+    expect(inv.reported.map(String)).toContain(`${join(parent, '.claude', 'CLAUDE.md')} (above the project)`)
   })
 })
 
@@ -385,7 +386,7 @@ describe('original storage recovery', () => {
     rmSync(join(dir, '.work'), { recursive: true })
     symlinkSync(out, join(dir, '.work'))
     const e = entry(dir, 'CLAUDE.md')
-    expect(markFile(dir, kept, e)).toEqual({ _tag: 'Unsafe', why: '.work is not a plain folder' })
+    expect(markFile(dir, kept, e)).toEqual({ _tag: 'Unsafe', why: Rationale.make('.work is not a plain folder') })
     expect(readdirSync(out)).toEqual([])
     expect(restoreFile(dir, kept, e)._tag).toBe('Done')
     expect(markFile(dir, '../elsewhere', e)._tag).toBe('Unsafe')
@@ -421,8 +422,8 @@ describe('preflight', () => {
     const m = entries(dir)
     writeFileSync(join(dir, 'CLAUDE.md'), 'changed\n')
     writeFileSync(join(dir, 'pkg', 'AGENTS.md'), 'new\n')
-    const gone = [...m, { path: 'docs/CLAUDE.md', hash: hashOf('x'), premarked: false }]
-    expect(preflight(dir, gone)).toEqual([
+    const gone = [...m, { path: 'docs/CLAUDE.md', hash: hashOf('x'), before: 'Unmarked' } as Entry]
+    expect(preflight(dir, gone).map(String)).toEqual([
       'CLAUDE.md: changed since it was approved',
       'docs/CLAUDE.md: missing since it was approved',
       'pkg/AGENTS.md: new since the approval',

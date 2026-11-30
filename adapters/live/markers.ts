@@ -96,12 +96,16 @@ export const unmarked = (text: string): string | null => {
 
 // An approved revision: its path (relative, inside the dir), the hash of its bytes, and whether
 // it already carried the line when it was approved (then it is never stripped).
-export type Entry = { readonly path: string; readonly hash: string; readonly premarked: boolean }
+const FileHash = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)).pipe(Schema.brand('FileHash'))
+export const Entry = Schema.Struct({
+  path: FilePath, hash: FileHash, before: Schema.Literals(['Marked', 'Unmarked']),
+})
+export type Entry = Of<typeof Entry>
 export type Content = 'Approved' | 'Marked' | 'Other'
 export const contentOf = (text: string, entry: Entry): Content => {
-  if (hashOf(text) === entry.hash) return entry.premarked ? 'Marked' : 'Approved'
+  if (hashOf(text) === entry.hash) return entry.before === 'Marked' ? 'Marked' : 'Approved'
   const bare = unmarked(text)
-  if (!entry.premarked && bare !== null && hashOf(bare) === entry.hash) return 'Marked'
+  if (entry.before !== 'Marked' && bare !== null && hashOf(bare) === entry.hash) return 'Marked'
   return 'Other'
 }
 
@@ -225,7 +229,7 @@ export const manifestOf = (
       const problem = pathProblem(dir, path)
       if (problem !== null) throw new Error(problem)
       const text = bytesOf(join(dir, path))
-      entries.push({ path, hash: hashOf(text), premarked: unmarked(text) !== null })
+      entries.push({ path: FilePath.make(path), hash: FileHash.make(hashOf(text)), before: unmarked(text) !== null ? 'Marked' : 'Unmarked' })
     } catch (e) {
       unread.push(Rationale.make(`${path}: ${(e as Error).message}`))
     }
@@ -234,13 +238,15 @@ export const manifestOf = (
 }
 
 // ---- the writes (each idempotent; each reads the file before it acts)
-export type Outcome =
-  | { readonly _tag: 'Written' }
-  | { readonly _tag: 'Done' }
-  | { readonly _tag: 'Changed' } // the person changed it: never written, back to the person
-  | { readonly _tag: 'Missing' }
-  | { readonly _tag: 'Unsafe'; readonly why: string }
-  | { readonly _tag: 'NoOriginal' } // a roll back with no kept original: not stripped by guess
+export const Outcome = Schema.Union([
+  Schema.TaggedStruct('Written', {}),
+  Schema.TaggedStruct('Done', {}),
+  Schema.TaggedStruct('Changed', {}), // the person changed it: never written, back to the person
+  Schema.TaggedStruct('Missing', {}),
+  Schema.TaggedStruct('Unsafe', { why: Rationale }),
+  Schema.TaggedStruct('NoOriginal', {}), // a roll back with no kept original: not stripped by guess
+])
+export type Outcome = Of<typeof Outcome>
 // Reads a file the path check passed (a regular file, so no FIFO blocks the read).
 const read = (path: string): string | null => (existsSync(path) ? bytesOf(path) : null)
 const writeNew = (path: string, text: string, flag: string, mode = 0o644): void => {
@@ -273,11 +279,11 @@ const publish = (
     writeNew(tmp, text, 'wx', mode)
     before()
     const problem = existsSync(path) ? pathProblem(dir, rel) : 'missing'
-    if (problem !== null) return problem === 'missing' ? { _tag: 'Changed' } : { _tag: 'Unsafe', why: problem }
+    if (problem !== null) return problem === 'missing' ? { _tag: 'Changed' } : { _tag: 'Unsafe', why: Rationale.make(problem) }
     if (folderKeys(dir, rel) !== folders) {
       return {
         _tag: 'Unsafe',
-        why: `a folder on the path was replaced (a temporary ${basename(tmp)} may remain in the moved folder)`,
+        why: Rationale.make(`a folder on the path was replaced (a temporary ${basename(tmp)} may remain in the moved folder)`),
       }
     }
     // a change of mode alone is the person's change too
@@ -286,7 +292,7 @@ const publish = (
     published = true
     return { _tag: 'Written' }
   } catch (e) {
-    return { _tag: 'Unsafe', why: (e as Error).message }
+    return { _tag: 'Unsafe', why: Rationale.make((e as Error).message) }
   } finally {
     if (!published) {
       try {
@@ -384,7 +390,7 @@ export const markFile = (
   before: () => void = () => {},
 ): Outcome => {
   const unsafe = safeEntry(dir, entry)
-  if (unsafe !== null) return { _tag: 'Unsafe', why: unsafe }
+  if (unsafe !== null) return { _tag: 'Unsafe', why: Rationale.make(unsafe) }
   const path = join(dir, entry.path)
   const text = read(path)
   if (text === null) return { _tag: 'Missing' }
@@ -392,7 +398,7 @@ export const markFile = (
   if (content === 'Marked') return { _tag: 'Done' }
   if (content === 'Other') return { _tag: 'Changed' }
   const keeping = keepOriginal(dir, kept, entry, text)
-  if (keeping !== null) return { _tag: 'Unsafe', why: keeping }
+  if (keeping !== null) return { _tag: 'Unsafe', why: Rationale.make(keeping) }
   return publish(dir, entry.path, text, marked(text), before)
 }
 
@@ -406,18 +412,18 @@ export const restoreFile = (
   before: () => void = () => {},
 ): Outcome => {
   const unsafe = safeEntry(dir, entry)
-  if (unsafe !== null) return { _tag: 'Unsafe', why: unsafe }
+  if (unsafe !== null) return { _tag: 'Unsafe', why: Rationale.make(unsafe) }
   const path = join(dir, entry.path)
   const text = read(path)
   if (text === null) return { _tag: 'Missing' }
   const content = contentOf(text, entry)
   if (content === 'Other') return { _tag: 'Changed' }
-  if (content === 'Approved' || entry.premarked) return { _tag: 'Done' }
+  if (content === 'Approved' || entry.before === 'Marked') return { _tag: 'Done' }
   const folder = keptFolder(dir, kept, false)
   if (folder === 'missing') return { _tag: 'NoOriginal' }
-  if (folder !== null) return { _tag: 'Unsafe', why: folder }
+  if (folder !== null) return { _tag: 'Unsafe', why: Rationale.make(folder) }
   const original = keptText(dir, kept, entry)
-  if (original.problem !== null) return { _tag: 'Unsafe', why: original.problem }
+  if (original.problem !== null) return { _tag: 'Unsafe', why: Rationale.make(original.problem) }
   if (original.text === null) return { _tag: 'NoOriginal' }
   return publish(dir, entry.path, text, original.text, before)
 }

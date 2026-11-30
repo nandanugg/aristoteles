@@ -61,7 +61,7 @@ export const liveProjectBootstrap = (dir: string, db: string | undefined, projec
   stop: (key) => protectedIO(() => stopBootstrap(dir, projectLaunch(key))),
 })
 
-const entry = (file: ApprovedFile) => ({ path: file.path, hash: file.hash, premarked: file.before === 'Marked' })
+const entry = (file: ApprovedFile) => ({ path: file.path, hash: file.hash, before: file.before })
 const inventory = (dir: string) => inventoryOf(dir, codexFallbackNames().names)
 const original = (dir: string, file: ApprovedFile) => readFileSync(join(dir, file.path)).toString('latin1')
 const unavailable = () => refuse('Unavailable', Rationale.make('Confirm the launch and its approved files before continuing.'))
@@ -73,8 +73,8 @@ export const projectActivationFiles = (dir: string): Effect.Effect<Of<typeof App
     const scanned = inventory(dir)
     const manifest = manifestOf(dir, scanned.files)
     if (scanned.incomplete.length || manifest.unread.length) throw new Error('Incomplete marker inventory')
-    return Schema.decodeUnknownSync(ApprovedFiles)(manifest.entries.map(({ path, hash, premarked }) => ({
-      path, hash, before: premarked ? 'Marked' : 'Unmarked',
+    return Schema.decodeUnknownSync(ApprovedFiles)(manifest.entries.map(({ path, hash, before }) => ({
+      path, hash, before,
     })))
   })
 

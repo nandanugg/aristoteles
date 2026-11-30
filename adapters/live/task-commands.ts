@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
 import type { TaskCommands } from '../../core/effects/project-commands.ts'
 import { CommandOutput, Rationale, refuse } from '../../core/schema/project.ts'
 import { readCommandCapture, reserveCommandCapture, saveCommandCapture } from '../../core/services/project.ts'
-import { safeEntry } from './markers.ts'
+import { Entry, safeEntry } from './markers.ts'
 
 const failure = () => refuse('Unavailable', Rationale.make('The command’s completion could not be confirmed.'))
 const readOutput = Schema.decodeUnknownSync(CommandOutput, { onExcessProperty: 'error' })
@@ -13,7 +13,7 @@ export const liveTaskCommands = (directory: string): TaskCommands => ({
   files: (files) => Effect.try({
     try: () => {
       for (const { path, image } of files) {
-        if (safeEntry(directory, { path, hash: '0'.repeat(64), premarked: false }) !== null)
+        if (safeEntry(directory, Schema.decodeUnknownSync(Entry)({ path, hash: '0'.repeat(64), before: 'Unmarked' })) !== null)
           throw new Error('Unsafe result path')
         let contents: string | null
         try { contents = readFileSync(join(directory, path), 'utf8') }

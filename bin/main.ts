@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { plainWorkCommand, runProjectCli, type CliIo } from '../adapters/cli/project.ts'
+import { plainWorkCommand, runProjectCli } from '../adapters/cli/project.ts'
 import { doctorCommand, versionCommand } from '../adapters/cli/doctor.ts'
 import { guideLines } from '../adapters/cli/guide.ts'
 
@@ -14,10 +14,10 @@ const dirOf = (start: string): string => {
 const run = async (argv: readonly string[], dir: string): Promise<0 | 1 | 3> => {
   const db = process.env.ARISTOTELES_DB
   const env = db === undefined ? process.env : { ...process.env, ARISTOTELES_DB: resolve(dir, db) }
-  const io: CliIo = {
+  const io = {
     cwd: dir, env,
-    out: (line) => process.stdout.write(line + '\n'),
-    err: (line) => process.stderr.write(line + '\n'),
+    out: (line: string) => process.stdout.write(line + '\n'),
+    err: (line: string) => process.stderr.write(line + '\n'),
     isTTY: Boolean(process.stdin.isTTY && process.stdout.isTTY),
     gitUser: () => Bun.spawnSync(['git', 'config', 'user.name'], { cwd: dir }).stdout.toString().trim(),
   }
