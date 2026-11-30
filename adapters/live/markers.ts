@@ -3,7 +3,7 @@
 // read before publishing detects intervening edits. Bytes use latin1 so the ASCII
 // marker can be added and removed without changing the original encoding.
 import { Schema } from 'effect'
-import { Rationale, type Of } from '../../core/schema/project.ts'
+import { FilePath, Markdown, Rationale, type Of } from '../../core/schema/project.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   chmodSync,
@@ -150,21 +150,21 @@ const folderKeys = (dir: string, p: string): string => {
 
 // ---- discovery
 export type Inventory = {
-  readonly files: ReadonlyArray<string> // in the project: approved, marked, restored
-  readonly reported: ReadonlyArray<string> // loaded too, never edited: links, ancestors, imports
-  readonly incomplete: ReadonlyArray<string> // folders the walk could not read
+  readonly files: ReadonlyArray<Of<typeof FilePath>> // in the project: approved, marked, restored
+  readonly reported: ReadonlyArray<Of<typeof Markdown>> // loaded too, never edited: links, ancestors, imports
+  readonly incomplete: ReadonlyArray<Of<typeof Rationale>> // folders the walk could not read
 }
 export const inventoryOf = (dir: string, names: ReadonlyArray<string> = []): Inventory => {
   const wanted = new Set([...INSTRUCTION_NAMES, ...names])
-  const files: Array<string> = []
-  const reported: Array<string> = []
-  const incomplete: Array<string> = []
+  const files: Array<Of<typeof FilePath>> = []
+  const reported: Array<Of<typeof Markdown>> = []
+  const incomplete: Array<Of<typeof Rationale>> = []
   const walk = (at: string): void => {
     let entries
     try {
       entries = readdirSync(at, { withFileTypes: true })
     } catch (e) {
-      incomplete.push(`${relative(dir, at) || '.'}: ${(e as Error).message}`)
+      incomplete.push(Rationale.make(`${relative(dir, at) || '.'}: ${(e as Error).message}`))
       return
     }
     for (const entry of entries) {
@@ -175,10 +175,10 @@ export const inventoryOf = (dir: string, names: ReadonlyArray<string> = []): Inv
       } else if (entry.isSymbolicLink()) {
         const inRules = `${sep}${rel}${sep}`.includes(RULES)
         if (wanted.has(entry.name) || inRules) {
-          reported.push(`${rel} (a link: loaded, not edited)`)
+          reported.push(Markdown.make(`${rel} (a link: loaded, not edited)`))
         }
       } else if (entry.isFile() && (wanted.has(entry.name) || isRule(rel))) {
-        files.push(rel)
+        files.push(FilePath.make(rel))
       }
     }
   }
@@ -188,7 +188,7 @@ export const inventoryOf = (dir: string, names: ReadonlyArray<string> = []): Inv
   const above = [...wanted, join('.claude', 'CLAUDE.md'), join('.claude', 'rules')]
   for (;;) {
     for (const name of above) {
-      if (existsSync(join(up, name))) reported.push(`${join(up, name)} (above the project)`)
+      if (existsSync(join(up, name))) reported.push(Markdown.make(`${join(up, name)} (above the project)`))
     }
     if (dirname(up) === up) break
     up = dirname(up)
@@ -202,11 +202,11 @@ export const inventoryOf = (dir: string, names: ReadonlyArray<string> = []): Inv
       if (problem !== null) throw new Error(problem)
       text = readFileSync(join(dir, rel), 'utf8')
     } catch (e) {
-      incomplete.push(`${rel}: ${(e as Error).message}`)
+      incomplete.push(Rationale.make(`${rel}: ${(e as Error).message}`))
       continue
     }
     for (const m of text.matchAll(/(?:^|\s)@([~./\w-]\S*)/g)) {
-      reported.push(`${m[1] ?? ''} (imported by ${rel})`)
+      reported.push(Markdown.make(`${m[1] ?? ''} (imported by ${rel})`))
     }
   }
   return { files: files.sort(), reported, incomplete }
@@ -217,9 +217,9 @@ export const inventoryOf = (dir: string, names: ReadonlyArray<string> = []): Inv
 export const manifestOf = (
   dir: string,
   files: ReadonlyArray<string>,
-): { readonly entries: ReadonlyArray<Entry>; readonly unread: ReadonlyArray<string> } => {
+): { readonly entries: ReadonlyArray<Entry>; readonly unread: ReadonlyArray<Of<typeof Rationale>> } => {
   const entries: Array<Entry> = []
-  const unread: Array<string> = []
+  const unread: Array<Of<typeof Rationale>> = []
   for (const path of files) {
     try {
       const problem = pathProblem(dir, path)
@@ -227,7 +227,7 @@ export const manifestOf = (
       const text = bytesOf(join(dir, path))
       entries.push({ path, hash: hashOf(text), premarked: unmarked(text) !== null })
     } catch (e) {
-      unread.push(`${path}: ${(e as Error).message}`)
+      unread.push(Rationale.make(`${path}: ${(e as Error).message}`))
     }
   }
   return { entries, unread }
@@ -428,21 +428,21 @@ export const preflight = (
   dir: string,
   manifest: ReadonlyArray<Entry>,
   inventory: Inventory = inventoryOf(dir),
-): ReadonlyArray<string> => {
-  const problems: Array<string> = []
+): ReadonlyArray<Of<typeof Rationale>> => {
+  const problems: Array<Of<typeof Rationale>> = []
   const known = new Set(manifest.map((e) => e.path))
   for (const entry of manifest) {
     const unsafe = safeEntry(dir, entry)
     const text = unsafe === null ? read(join(dir, entry.path)) : null
-    if (unsafe !== null) problems.push(`${entry.path}: ${unsafe}`)
-    else if (text === null) problems.push(`${entry.path}: missing since it was approved`)
+    if (unsafe !== null) problems.push(Rationale.make(`${entry.path}: ${unsafe}`))
+    else if (text === null) problems.push(Rationale.make(`${entry.path}: missing since it was approved`))
     else if (contentOf(text, entry) === 'Other') {
-      problems.push(`${entry.path}: changed since it was approved`)
+      problems.push(Rationale.make(`${entry.path}: changed since it was approved`))
     }
   }
   for (const path of inventory.files) {
-    if (!known.has(path)) problems.push(`${path}: new since the approval`)
+    if (!known.has(path)) problems.push(Rationale.make(`${path}: new since the approval`))
   }
-  for (const folder of inventory.incomplete) problems.push(`not read: ${folder}`)
+  for (const folder of inventory.incomplete) problems.push(Rationale.make(`not read: ${folder}`))
   return problems
 }
