@@ -11,8 +11,8 @@ export const Command = Schema.TaggedStruct('Command', { text: CommandText })
 export const CommandOutput = Schema.TaggedStruct('CommandOutput', {
   command: Command, exit: CommandExit, stdout: CommandTextOutput, stderr: CommandTextOutput,
 })
-// A parent's command observation names the part whose result it observed; a fresh
-// observation of that part need not equal the output the part recorded earlier.
+// A parent's command observation names the part's Done result whose review captured it.
+// The output must repeat that capture byte for byte; the command text alone proves nothing.
 const SourceCommand = Schema.Struct({ ...CommandOutput.fields, source: PartResult })
 export const Evidence = Schema.Union([Quote, CommandOutput])
 export const TaskEvidence = Schema.Union([SourceQuote, SourceCommand, Evidence])

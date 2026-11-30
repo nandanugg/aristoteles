@@ -1,18 +1,20 @@
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
+import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
+import { startProjectServer } from '../../../../adapters/web/project-server.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import { projectReportCommand } from '../../../../adapters/cli/commands/project.ts'
 import {
   Direction, DirectionVersion, ReadPosition, Staff, SubagentCount, TaskKey, taskPromptCriteria,
   type LiveSession, type Of, type Project, type StaffingPlan,
 } from '../../../schema/project.ts'
-import type { Journal } from '../../../services/project.ts'
+import { digest, type Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal } from '../../../../src/store/project.probe.ts'
@@ -214,7 +216,8 @@ test('a parent break cites a part’s recorded observation and returns that part
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(root.read)).toEqual([])
 
-    const returned = yield* reviewed(journal, root, opened.root, factsFor(root, opened.root, secondSeen, 'Breaks'))
+    const returned = yield* reviewed(journal, root, opened.root, factsFor(root, opened.root,
+      { ...secondSeen, source: { task: second, doneIn: state.tasks.get(second)!.changedIn } }, 'Breaks'))
     expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
       .toEqual([[second, 'Done', 'back']])
     expect(returned.state.tasks.get(first)?.phase._tag).toBe('Done')
@@ -223,7 +226,7 @@ test('a parent break cites a part’s recorded observation and returns that part
   })))), 30_000)
 
 // Finding 2/B12: identical outputs from two parts are told apart by the part the break names,
-// not by payload equality. The parent may also record its own fresh observation of that part.
+// not by payload equality. A name is required: equal bytes never choose a part on their own.
 test('a parent break names the part behind a shared command output', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
@@ -249,24 +252,100 @@ test('a parent break names the part behind a shared command output', () => withJ
     expect(returned.state.tasks.get(second)?.phase._tag).toBe('Done')
   })))), 30_000)
 
-test('a parent may record a fresh observation of the part it names', () => withJournal((path) =>
+// Finding 2/B12: a named source repeats the observation that part's own review captured.
+// The command text alone cannot substitute new bytes, and a sibling's output proves nothing.
+test('a parent break repeats the capture of the part it names', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* openParts(journal, markerDirection())
     let state = yield* workPart(journal, opened.state, first, '3')
-    state = yield* workPart(journal, state, second, '3')
-    const seen = recorded(state, first).evidence
+    state = yield* workPart(journal, state, second, '5')
+    const firstSeen = recorded(state, first).evidence
+    const secondSeen = recorded(state, second).evidence
     state = (yield* reviewed(journal, yield* assigned(journal, state, first), first,
-      factsFor(state, first, seen))).state
+      factsFor(state, first, firstSeen))).state
     state = (yield* reviewed(journal, yield* assigned(journal, state, second), second,
-      factsFor(state, second, seen))).state
+      factsFor(state, second, secondSeen))).state
     const root = yield* assigned(journal, state, opened.root)
-    // The parent re-observed the first part's command; its output need not equal the part's.
-    const fresh = { ...seen, stdout: '5', source: { task: first, doneIn: state.tasks.get(first)!.changedIn } }
-    const returned = yield* reviewed(journal, root, opened.root, factsFor(root, opened.root, fresh, 'Breaks'))
+    const source = { task: first, doneIn: state.tasks.get(first)!.changedIn }
+    // Fresh bytes from the same command are not a capture of the named part's review.
+    const fresh = { ...firstSeen, stdout: '9', source }
+    expect(yield* Effect.result(reviewed(journal, root, opened.root,
+      factsFor(root, opened.root, fresh, 'Breaks'))))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(root.read)).toEqual([])
+    // A sibling's captured bytes do not prove the named part either.
+    const borrowed = { ...secondSeen, source }
+    expect(yield* Effect.result(reviewed(journal, root, opened.root,
+      factsFor(root, opened.root, borrowed, 'Breaks'))))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(root.read)).toEqual([])
+    // The exact capture first's review read proves the break and returns that part.
+    const returned = yield* reviewed(journal, root, opened.root,
+      factsFor(root, opened.root, { ...firstSeen, source }, 'Breaks'))
     expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
       .toEqual([[first, 'Done', 'back']])
   })))), 30_000)
+
+// Finding 2 through the shipped HTTP review route with the review's own bearer: an unnamed
+// parent break, and a named one that repeats only the command text, are refused before
+// anything is appended. A real tmux-backed review credential, no injected authority.
+test('the shipped review route requires the exact named part capture', () => withJournal(async (path) => {
+  const dir = dirname(path)
+  const prepared = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* openParts(journal, markerDirection())
+    let state = yield* workPart(journal, opened.state, first, '3')
+    state = yield* workPart(journal, state, second, '5')
+    const firstSeen = recorded(state, first).evidence
+    const secondSeen = recorded(state, second).evidence
+    state = (yield* reviewed(journal, yield* assigned(journal, state, first), first,
+      factsFor(state, first, firstSeen))).state
+    state = (yield* reviewed(journal, yield* assigned(journal, state, second), second,
+      factsFor(state, second, secondSeen))).state
+    const root = yield* assigned(journal, state, opened.root)
+    const phase = root.tasks.get(opened.root)?.phase
+    if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Expected the root review')
+    const source = { task: first, doneIn: root.tasks.get(first)!.changedIn }
+    return {
+      directory: journal.directory.href, key: opened.root, read: root.read, queuedIn: phase.assignment.queuedIn,
+      unnamed: factsFor(root, opened.root, firstSeen, 'Breaks'),
+      forged: factsFor(root, opened.root, { ...firstSeen, stdout: '9', source }, 'Breaks'),
+      exact: factsFor(root, opened.root, { ...firstSeen, source }, 'Breaks'),
+    }
+  })))
+  const runKey = session.key.slice('session:'.length)
+  const token = 'run.' + runKey + '.' + '3'.repeat(64)
+  const area = join(dir, '.work', 'project-runs', digest(prepared.directory + '\0' + path))
+  mkdirSync(area, { recursive: true })
+  writeFileSync(join(area, runKey + '.json'), JSON.stringify({
+    _tag: 'Review', session: { _tag: 'Session', key: session.key }, verifier: digest(token),
+    queuedIn: prepared.queuedIn, line: { _tag: 'Task', key: prepared.key },
+  }))
+  const mux = (...args: string[]) => Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
+  expect(mux('new-session', '-d', '-s', 'boot-' + runKey, 'sleep 60').exitCode).toBe(0)
+  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  const post = (facts: unknown) => fetch(new URL('api/project/submissions', server.url), {
+    method: 'POST',
+    headers: { origin: server.url.origin, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({ read: prepared.read, line: 'Task', key: prepared.key, move: 'review', input: { facts } }),
+  })
+  try {
+    // Equal bytes never choose a part: the unnamed break is refused.
+    expect((await post(prepared.unnamed)).status).toBe(400)
+    // The same command text with bytes that part's review did not capture is refused too.
+    expect((await post(prepared.forged)).status).toBe(400)
+    let after = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
+    expect(after.read).toBe(prepared.read)
+    // The exact capture is accepted and returns the part.
+    expect((await post(prepared.exact)).status).toBe(200)
+    after = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
+    expect(after.tasks.get(first)?.phase._tag).not.toBe('Done')
+  } finally {
+    server.stop()
+    mux('kill-server')
+  }
+}), 30_000)
 
 // B15: observation evidence is a receipt of its moment. The verdict stays available with the
 // exact output it read; a later read cannot fabricate a fresh observation (drift of a live
@@ -450,7 +529,9 @@ test('a fileless later serial result is returned for review', () => withJournal(
     // A break names the recorded observation of the part it cites, so the fileless part A
     // is returned (a copied sibling observation would name B).
     const returned = yield* reviewed(journal, reviewer, opened.root,
-      factsFor(reviewer, opened.root, doneRecorded(b.state, first).evidence, 'Breaks'))
+      factsFor(reviewer, opened.root,
+        { ...doneRecorded(b.state, first).evidence, source: { task: first, doneIn: b.state.tasks.get(first)!.changedIn } },
+        'Breaks'))
     expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
       .toContainEqual([first, 'Done', 'back'])
     const repaired = yield* finishFileless(journal, returned.state, first)
@@ -476,7 +557,8 @@ test('a parent breaks a fileless part on that part’s recorded observation', ()
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(reviewing.read)).toEqual([])
     const returned = yield* reviewed(journal, reviewing, opened.root,
-      factsFor(reviewing, opened.root, firstSeen, 'Breaks'))
+      factsFor(reviewing, opened.root,
+        { ...firstSeen, source: { task: first, doneIn: state.tasks.get(first)!.changedIn } }, 'Breaks'))
     expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
       .toEqual([[first, 'Done', 'back']])
   })))), 30_000)
