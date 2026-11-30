@@ -8,44 +8,23 @@ same accepted versions.
 
 ## Start from your AI CLI
 
-Open the AI CLI you use (Claude Code, Codex, or another) in the project directory,
-in a tmux pane, and paste this prompt into it. That session is the host: it gets
-Aristoteles, installs its skills in the directory, onboards a new directory with
-you, starts the page, and starts or continues a project with you. The page is a
-project dashboard; it shows the project state, proposals, questions, activation
-and tasks, not a terminal. The host lives in its tmux pane, and you talk with it
-there.
+Open the AI CLI you use (Claude Code, Codex, or another) in the project directory and
+paste this prompt into it. That session is the host: it installs Aristoteles, runs every
+setup command itself, starts the page, and keeps the project moving. The page is the
+project dashboard. The owner accepts or sends back proposals, arranges staffing, and
+approves activation there; the host needs no owner terminal and no copy-paste blocks.
 
 ```text
 Use aristoteles in this folder.
-1. Find aristoteles. When `work` is on the PATH, run `work --version` and `work doctor`.
-   If not, run: git clone https://github.com/nandanugg/aristoteles.git ~/.aristoteles/code
-   Then run `bun install --frozen-lockfile` in that folder (Bun 1.4.3 or later; git, tmux and
-   flock are necessary), and either put <the aristoteles folder>/bin on the PATH or link the CLI:
-   mkdir -p ~/.local/bin && ln -s ~/.aristoteles/code/bin/work.js ~/.local/bin/work
-   When `work` is still not on the PATH, use `bun <the aristoteles folder>/bin/work.js` in its place.
-2. Before any work, choose the project's journal and keep the AI shell and the owner pane on the exact
-   same absolute path. `$PWD/.work/journal.db` inside the project is the recommended path:
-   cd <the project directory>
-   export ARISTOTELES_DB="<the project directory>/.work/journal.db"
-   `.work/assess` and `.work/drafts` are not isolated by ARISTOTELES_DB. Use a fresh copy of the
-   project, or clean those folders, when you trial a project that already has them.
-3. Run `work skill install` in this folder. It links the /aristoteles skill in
-   `.claude/skills` and `.agents/skills`, out of git. A project-owned
-   skill file is kept and reported, not overwritten.
-4. Read <the aristoteles folder>/skills/aristoteles/SKILL.md and do what it says: you are the host.
-5. Your shell is not the owner's terminal. Fill every REPLACE value in project.yaml first:
-   `work onboard check --file=project.yaml` fails while one remains. Then ask the owner to run this
-   block in their own tmux pane, with the same absolute project and journal paths:
-   cd <the project directory>
-   export ARISTOTELES_DB="<the project directory>/.work/journal.db"
-   work onboard open --file=project.yaml
-   work session launch <staff-key>
-   Run `work start --detach` with that same cd and ARISTOTELES_DB: you may run it with the same
-   environment, or the owner may run it in that pane. Do not run the open, the launch, or the
-   activation commands from your AI shell, and do not wrap them in `script`. On a headless host,
-   ask the owner to attach to a tmux pane and run them there.
+If `work` is not installed: git clone https://github.com/nandanugg/aristoteles.git
+~/.aristoteles/code and run ~/.aristoteles/code/install.sh
+Then run `work` and do what it prints. You are the host.
 ```
+
+With no command, `work` prints the next step for this folder: it links the /aristoteles
+skill when it is missing, starts the page before a project exists, shows the onboarding
+step, or says `work wait` on an active project. Every command prints its guide;
+`--noguide` silences it.
 
 `work skill install` links the /aristoteles skill in `.claude/skills` and
 `.agents/skills`, and lists the links in `.git/info/exclude`. When the project
@@ -64,36 +43,34 @@ install prompt is needed.
 
 ## Open a project
 
-Install Bun 1.4.3 or later, Git, tmux, and `flock`. In the Aristoteles checkout,
-run `bun install --frozen-lockfile`. Keep its `bin/` on your PATH (the `bin/work`
-shim runs the CLI next to it), or link the CLI:
-`ln -s <the aristoteles folder>/bin/work.js ~/.local/bin/work`. The commands
-below run from the project directory.
+Install Bun 1.4.3 or later, Git, and tmux. From the Aristoteles checkout run
+`./install.sh`; it installs dependencies, links `work`, and runs `work doctor`.
+The host may also keep `bin/` on your PATH. All commands run from the project
+directory.
 
 ```sh
 cd <the project directory>
-export ARISTOTELES_DB="<the project directory>/.work/journal.db"
-work skill install
-work onboard check --file=project.yaml
-# In the owner's interactive terminal, with the same cd and export:
-work onboard open --file=project.yaml
-# The AI shell may run this with the same cd and export, or the owner may run it in that pane:
-work start --detach
+work
 ```
 
-`work --version` prints the package version, the code root, the journal format,
-and the Bun version. `work doctor` checks Bun 1.4.3 or later, Git, tmux, `flock`,
-the code root, and the journal format. `work stop` stops the detached page for
-this project. `work onboard check` reads the opening file and reports the first
-failing field; it does not write the journal. It also fails while any `REPLACE`
-value remains, naming the fields to fill. The AI shell and the owner’s pane must
-use the exact same absolute `ARISTOTELES_DB`; `$PWD/.work/journal.db` inside the
-project is the recommended path. Then launch the staff with
-`work session launch <staff-key>` from the owner’s pane.
+Plain `work` prints the next step for this folder. Before a project exists it
+starts the page and tells the host to onboard there; during onboarding it prints
+the current step; on an active project it points to `work wait`. `work start`
+starts the page directly, and `work stop` stops it. The host runs every setup
+command itself; the owner's choices (proposals, staffing, activation) are made on
+the page, with no owner terminal and no copy-paste blocks.
+
+`work onboard check --file=project.yaml` is optional: it reads an opening file
+and reports the first failing field without writing the journal. `work start`
+also works from an empty project and opens the page on onboarding. `work
+--version` prints the package version, code root, journal format, and Bun
+version. `work doctor` checks Bun 1.4.3 or later, Git, tmux, the code root, and
+the journal format.
 
 The [drafting guide](guides/onboarding/draft.md) shows the required opening
-file and the proposal shapes; `work onboard open` prints it with its output. Use the owner’s interactive terminal for project
-opening. The `owner.name` in the file must match the project’s Git user name
+file and the proposal shapes; `work onboard open` prints it with its output. The
+host may open the project from its own shell; the owner accepts on the page. The
+`owner.name` in the file must match the project’s Git user name
 (`git config user.name`). A mismatch says which name the file has and which name
 the directory uses.
 
@@ -177,11 +154,11 @@ models:
 
 The /aristoteles skill from `work skill install` is enough without this file.
 
-Open the printed loopback URL to inspect the Project page. The journal lives at
-`~/.aristoteles/aristoteles.db` by default. Set `ARISTOTELES_DB` before opening
-the project to use a separate file, and keep the CLI, page, and local sessions on
-that same journal. `.work/assess` and `.work/drafts` are local project folders,
-not journal data: a fresh `ARISTOTELES_DB` does not isolate them.
+Open the printed loopback URL to inspect the Project page. The journal defaults
+to `<project>/.work/journal.db`; `ARISTOTELES_DB` is optional and may name
+another file. Keep the CLI, page, and local sessions on that same journal.
+`.work/assess` and `.work/drafts` are local project folders, not journal data: a
+fresh `ARISTOTELES_DB` does not isolate them.
 
 ## Onboard and send work
 
@@ -221,21 +198,25 @@ work act decline <act-key> --on=<read> --why=<reason>
 work act withdraw <act-key> --on=<read> --why=<reason>
 ```
 
-`work act relay` applies a reversible target at once as the owner’s act: an
-answer to an owner question, a fix send back, a raised brief correction, take as
-is, try again, or start work. It asks the owner first for `End`, `Drop`, and a
-A relayed `Drop` of a started attempt carries the same `found` observation as a direct
-drop: `Finished`, `NotStarted`, or `Partly`, each with its evidence. `Accept` for a fix
-proposal, and `End`, are recorded as asked; the owner accepts or declines on the page.
-`Split` is the host’s judged target. `Reviewing.sendBack`, `Session.next`, contracts, onboarding
-activation, and task review are not relay targets. A stale or infeasible ask is
-refused; the host can withdraw a moot ask.
+`work act relay` applies a direct target at once as the owner’s act: an answer to
+an owner question, a fix send back, a raised brief correction, take as is, try
+again, or start work. It asks the owner first for `End`, `Drop`, and an `Accept`:
+a task fix, staffing, a project-wide direction, a responsibility edit, or a new
+role. Every ask is recorded as asked; the owner accepts or declines on the page
+or with `work act accept`, `work act decline`, or `work act withdraw`. A relayed
+`Drop` of a started attempt carries the same `found` observation as a direct
+drop: `Finished`, `NotStarted`, or `Partly`, each with its evidence. `Split` is
+the host’s judged target: the host says whether it applies at once or waits for
+the owner’s yes. `Reviewing.sendBack`, `Session.next`, contracts, onboarding
+activation, and task review are not relay targets. An infeasible ask is refused
+at relay; a stale ask stays asked, its yes is refused, and the host may withdraw
+it.
 
 ## Verify
 
 Install the local Chromium test browser with `bunx playwright install chromium`.
-The process-level rehearsal also uses a local tmux server and the `script` utility
-to exercise owner terminals.
+The process-level rehearsal also uses a local tmux server; the owner's choices
+are made on the page, with no owner terminal.
 
 ```sh
 bun run typecheck

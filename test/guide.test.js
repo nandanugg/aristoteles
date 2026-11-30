@@ -46,12 +46,12 @@ test('the command table is not empty and every command prints a guide', () => {
   }
 })
 
-test('four commands are dispatched before the project CLI and still need their guide hook', () => {
+test('five commands are dispatched before the project CLI and still need their guide hook', () => {
   const blocks = source.split(/\n  \{ path: /u).slice(1)
   const main = blocks.filter((block) => block.includes("dispatch: 'main'"))
     .map((block) => /^\['([^']+)'/.exec(block)?.[1])
     .sort()
-  expect(main).toEqual(['doctor', 'start', 'stop', 'version'])
+  expect(main).toEqual(['doctor', 'hook', 'start', 'stop', 'version'])
 })
 
 test('every practice and onboarding guide ships with the CLI and is mapped by a command', () => {  expect(practiceFiles.length).toBe(12)
@@ -141,7 +141,7 @@ test('work <command> prints its guide with its output, and --noguide prints none
 test('bare help and --help print the help with its guide, not another command’s', () => {
   const dir = project()
   try {
-    for (const args of [[], ['--help'], ['help']]) {
+    for (const args of [['--help'], ['help']]) {
       const printed = run(args, dir)
       expect(printed.code, args.join(' ')).toBe(0)
       expect(printed.out, args.join(' ')).toContain('[guide cli/work]')

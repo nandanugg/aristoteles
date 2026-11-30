@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { dbPath, PROJECT_APPLICATION, PROJECT_FORMAT } from '../../core/services/project.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
-const REQUIRED = ['core', 'adapters', 'src', 'bin', 'skills/aristoteles/SKILL.md', 'guides/practices/task.md', 'package.json', 'tsconfig.json']
+const REQUIRED = ['core', 'adapters', 'src', 'bin', 'skills/aristoteles/SKILL.md', 'guides/practices/task.md', 'install.sh', 'package.json', 'tsconfig.json']
 
 const packageVersion = (): string => {
   try {
@@ -50,7 +50,7 @@ export const versionCommand = (): string => [
 export const doctorCommand = (dir: string, env: Readonly<Record<string, string | undefined>>): number => {
   const checks: Array<{ readonly name: string; readonly ok: boolean; readonly text: string }> = []
   checks.push({ name: 'bun', ok: atLeast(Bun.version, '1.4.3'), text: `${Bun.version} (needs 1.4.3 or later)` })
-  for (const tool of ['git', 'tmux', 'flock'] as const) {
+  for (const tool of ['git', 'tmux'] as const) {
     const found = Bun.which(tool)
     checks.push({ name: tool, ok: found !== null, text: found ?? 'not on PATH' })
   }

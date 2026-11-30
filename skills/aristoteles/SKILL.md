@@ -52,5 +52,5 @@ from your last act in this session, or repeats the introduction if you have not 
 whether the session ended, is live, is starting, or is paused. `work doctor` names a missing
 host tool.
 
-An AI shell is not a TTY. Run `work onboard check` and `work start --detach` from it, but ask
-the owner to run the open, the launch, and the activation commands in their own terminal.
+The host runs opening, page start, and staff launch from its own shell; no TTY is required.
+The owner's choices — proposals, staffing, and activation — stay on the page.

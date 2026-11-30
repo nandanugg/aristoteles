@@ -2,21 +2,19 @@
 
 ## The opening file
 
-The owner opens the project with `work onboard open --file=project.yaml` and starts the page
-with `work start --detach`. Run `work onboard check --file=project.yaml` before asking the
-owner to open; it reads the whole opening file without writing the journal, and it fails while
-any `REPLACE` value remains, naming the fields. The owner's pane must use the same absolute
-project directory and `ARISTOTELES_DB` as the shell that runs `work start`.
+The host opens the project with `work onboard open --file=project.yaml` and starts the page
+with `work start` (plain `work` does both when the folder has no project). Run
+`work onboard check --file=project.yaml` before asking the owner to open; it reads the whole
+opening file without writing the journal, and it fails while any `REPLACE` value remains,
+naming the fields.
 
-An AI shell is not a TTY: do not run the open, the launch, or the activation commands from
-it. Give the owner this block, with the same absolute project and journal paths that your
-shell uses:
+The host runs setup from its own shell; no TTY is required. The owner's choices — proposals,
+staffing, and activation — are made on the page, with no owner terminal and no copy-paste
+blocks. The journal defaults to `<project>/.work/journal.db`; `ARISTOTELES_DB` is optional.
 
 ```sh
 cd <the project directory>
-export ARISTOTELES_DB="<the project directory>/.work/journal.db"
-work onboard open --file=project.yaml
-work session launch <staff-key>
+work
 ```
 
 The owner's name must equal the project's Git user name (`git config user.name`). A mismatch
