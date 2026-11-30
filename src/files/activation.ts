@@ -7,6 +7,7 @@ import {
 import { join } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { FilePath, HostCredential, LaunchNonce, LaunchVerifier, Rationale, Refusal, refuse, type EventNumber, type Of, type StaffSessionKey } from '../domain/project/values.ts'
+import { waitForLock } from '../store/locks.ts'
 
 const partition = (directory: URL) => createHash('sha256').update(directory.href).digest('hex')
 const AREA = '.work/onboarding/activation'
@@ -70,22 +71,14 @@ const writePrivate = (area: string, name: string, text: string) => {
   }
 }
 
-// The child inherits the parent's open file description on fd 0. The kernel holds
-// its flock until the parent closes that descriptor, including on process death.
+// The project's private lock row, taken before the journal exists: a live owner holds it, and a
+// dead owner's row is released by the store's liveness check. The effect's finalizer releases it.
+const ACTIVATION = 'activation'
 export const activationLock = (dir: string) =>
   Effect.gen(function* () {
-    const fd = yield* Effect.acquireRelease(
-      activationIO(() => openSync(join(plainDirectory(dir, AREA.split('/'), true)!, 'lock'),
-        constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600)),
-      (fd) => Effect.sync(() => closeSync(fd)),
-    )
-    for (;;) {
-      const result = yield* activationIO(() =>
-        Bun.spawnSync(['flock', '-n', '-E', '75', '-x', '0'], { stdin: fd, stdout: 'ignore', stderr: 'ignore' }))
-      if (result.exitCode === 0) return
-      if (result.exitCode !== 75) return yield* Effect.fail(unsafe('could not acquire the activation lock'))
-      yield* Effect.sleep(25)
-    }
+    // The activation area is owner-only, whether or not a launch ever reaches it.
+    yield* activationIO(() => { plainDirectory(dir, AREA.split('/'), true) })
+    yield* Effect.mapError(waitForLock(dir, ACTIVATION), () => unsafe('could not acquire the activation lock'))
   })
 
 const projectSessionArea = (dir: string, project: URL, key: Of<typeof StaffSessionKey>, create: boolean) => {

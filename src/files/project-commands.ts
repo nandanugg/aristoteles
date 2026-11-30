@@ -1,12 +1,11 @@
 import { Database } from 'bun:sqlite'
 import { createHash } from 'node:crypto'
-import { closeSync, constants, lstatSync, mkdirSync, openSync } from 'node:fs'
-import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
 import { CommandOutcome } from '../domain/project/task.ts'
 import { Rationale, refuse, type Refusal } from '../domain/project/values.ts'
 import type { CommandCapture, CommandRecord } from '../services/project.ts'
+import { acquireLock, releaseLock } from '../store/locks.ts'
 
 const io = <A>(operation: () => A): Effect.Effect<A, Refusal> => Effect.try({
   try: operation,
@@ -52,41 +51,13 @@ export const readCommandCapture = (directory: string, receipt: CommandRecord): E
   } finally { db.close() }
 })
 
-// The execution guard belongs to the runner that starts the command. Its open file
-// description carries a kernel flock, so process death releases it; a second scheduler
-// never starts the same receipt while a live runner holds it. It is separate from the
+// The execution guard belongs to the runner that starts the command. It is one lock row in the
+// project's private lock store naming this process; a scheduled runner on the same host treats a
+// row whose process is gone as free, so process death releases the guard. It is separate from the
 // durable receipt: a receipt with no outcome and no live guard is a lost reply to run again.
-const GUARDS = '.work/command-runs'
-const guardArea = (directory: string): string => {
-  let path = resolve(directory)
-  for (const part of GUARDS.split('/')) {
-    path = join(path, part)
-    try {
-      if (!lstatSync(path).isDirectory()) throw new Error(`${path} is not a plain directory`)
-    } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
-      try {
-        mkdirSync(path, { mode: 0o700 })
-      } catch (created) {
-        // Another runner can create the area first; both then use the same lock file.
-        if (!(created instanceof Error && 'code' in created && created.code === 'EEXIST')) throw created
-      }
-      if (!lstatSync(path).isDirectory()) throw new Error(`${path} is not a plain directory`)
-    }
-  }
-  return path
-}
-const openGuard = (directory: string, identity: string): number | null => {
-  const fd = openSync(join(guardArea(directory), identity + '.lock'),
-    constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600)
-  const held = Bun.spawnSync(['flock', '-n', '-E', '75', '-x', '0'],
-    { stdin: fd, stdout: 'ignore', stderr: 'ignore' })
-  if (held.exitCode === 0) return fd
-  closeSync(fd)
-  if (held.exitCode === 75) return null
-  throw new Error('The command run guard could not be acquired')
-}
-const closeGuard = (fd: number) => { try { closeSync(fd) } catch { /* already closed */ } }
+const guardFailure = () => refuse('Unavailable', Rationale.make('The command run guard could not be acquired'))
+const guardName = (identity: string) => 'command:' + identity
+const releaseGuard = (directory: string, identity: string) => releaseLock(directory, guardName(identity))
 
 export type CommandReservation =
   | { readonly _tag: 'Reserved'; readonly release: Effect.Effect<void> }
@@ -94,10 +65,10 @@ export type CommandReservation =
 
 export const reserveCommandCapture = (directory: string, receipt: CommandRecord): Effect.Effect<CommandReservation, Refusal> => Effect.gen(function* () {
   const identity = identityOf(receipt)
-  // Take the live guard before touching the durable receipt. A held guard is another
+  // Acquire the live guard before touching the durable receipt. A held guard is another
   // runner's execution, not a lost reply, and is never reused.
-  const guard = yield* io(() => openGuard(directory, identity))
-  if (guard === null) return { _tag: 'Exists' } as const
+  const guard = yield* Effect.mapError(acquireLock(directory, guardName(identity)), guardFailure)
+  if (!guard) return { _tag: 'Exists' } as const
   const prepared = yield* Effect.result(io(() => {
     const db = store(receipt.database, true)
     try {
@@ -112,11 +83,11 @@ export const reserveCommandCapture = (directory: string, receipt: CommandRecord)
     } finally { db.close() }
   }))
   if (Result.isFailure(prepared)) {
-    closeGuard(guard)
+    yield* releaseGuard(directory, identity)
     return yield* Effect.fail(prepared.failure)
   }
   if (prepared.success !== null) {
-    closeGuard(guard)
+    yield* releaseGuard(directory, identity)
     return { _tag: 'Exists' } as const
   }
   return {
@@ -126,7 +97,7 @@ export const reserveCommandCapture = (directory: string, receipt: CommandRecord)
     // receipt with no outcome, which is exactly the lost-reply case to run again.
     release: Effect.ensuring(
       releaseCommandCapture(directory, receipt).pipe(Effect.catch(() => Effect.void)),
-      Effect.sync(() => closeGuard(guard)),
+      releaseGuard(directory, identity),
     ),
   }
 })
