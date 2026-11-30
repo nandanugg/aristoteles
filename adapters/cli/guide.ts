@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import {
-  Assessment, FileContents, Partition, TaskDraftWithPartition, TaskReviewFacts, projectLine, questionLine, taskLine,
+  Assessment, FileContents, Partition, RelayedActDraft, TaskDraftWithPartition, TaskReviewFacts, projectLine, questionLine, taskLine,
   type Of,
 } from '../../core/schema/project.ts'
 
@@ -143,6 +143,18 @@ const COMMANDS: readonly {
     input: [{ name: 'question', fields: questionFields }], guides: ['practices/live-work'], surface: 'work', dispatch: 'cli' },
   { path: ['answer'], usage: 'work answer [<token>] <question-address> --on=<read> --file=answer.yaml',
     summary: 'Answer a question in the form it expects.', input: [], guides: ['practices/live-work'], surface: 'work', dispatch: 'cli' },
+  { path: ['act', 'relay'], usage: 'work act relay <token> --on=<read> --file=act.yaml',
+    summary: 'Relay the owner’s words and exact target as an Act. The target’s bucket applies it at once or asks the owner; only a split carries the host’s risk judgement.',
+    input: [{ name: 'RelayedActDraft', fields: RelayedActDraft.fields }], guides: ['practices/live-work'], surface: 'work', dispatch: 'cli' },
+  { path: ['act', 'accept'], usage: 'work act accept <act> --on=<read>',
+    summary: 'The owner accepts an asked act; its target applies in the same append.',
+    input: [], guides: ['practices/live-work'], surface: 'work', dispatch: 'cli' },
+  { path: ['act', 'decline'], usage: 'work act decline <act> --on=<read> --why=<reason>',
+    summary: 'The owner declines an asked act with a reason; nothing applies.',
+    input: [], guides: ['practices/live-work'], surface: 'work', dispatch: 'cli' },
+  { path: ['act', 'withdraw'], usage: 'work act withdraw <act> --on=<read> --why=<reason>',
+    summary: 'The relaying host withdraws its own moot ask with a reason.',
+    input: [], guides: ['practices/live-work'], surface: 'work', dispatch: 'cli' },
   { path: ['skill', 'install'], usage: 'work skill install',
     summary: 'Link the aristoteles skill into .claude/skills and .agents/skills, out of git.',
     input: [], guides: [], surface: 'host', dispatch: 'cli' },

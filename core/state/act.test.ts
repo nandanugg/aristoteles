@@ -8,11 +8,12 @@ import { recordTaskCommands } from '../actions/task.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
   ActTarget, Direction, FoundField, Goal, Markdown, ModelName, Name, ProposalKey, QuestionKey, Rationale, ReadPosition, RetryLimit as RetryLimitValue,
-  RelayedActKey, ShortAnswer, StaffingPlan, TaskKey, boundHostSession, targetProblem, type Of, type Project, type ProposalValue,
+  ProposalValue, RelayedActKey, Risk, RoleKey, ShortAnswer, StaffingPlan, TaskKey, actLine, boundHostSession, targetProblem,
+  type Of, type Project,
 } from '../schema/project.ts'
 import type { Journal } from '../services/project.ts'
 import { fold } from './project.ts'
-import { create, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
+import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction, evidence } from '../../src/store/proposal.probe.ts'
 import {
   activateTasks, artifactQuote, promptDirection, reportReview, resultInput, send,
@@ -25,7 +26,7 @@ import { projectTaskWords, relayedActWords, sessionUpdateWords } from '../../ada
 import { projectEvents, projectSnapshot } from '../../adapters/web/project.ts'
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
 import { actCardWords } from '../../adapters/web/app/project-act.ts'
-import { nextStep } from '../derived/project/next-step.ts'
+import { acceptedDirections, nextStep } from '../derived/project/next-step.ts'
 import { sessionUpdates } from '../derived/project/session-read.ts'
 
 const actKey = (name: string) => RelayedActKey.make('act:' + name)
@@ -43,13 +44,22 @@ const binding = (project: Project) => {
 const hostIn = (journal: Journal, project: Project, input: unknown) => submit(journal, input).pipe(
   Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session: binding(project) } as const) }),
 )
+// The host states a risk only for the judged split target; every other target derives it.
 const relay = (
   journal: Journal, project: Project, key: Of<typeof RelayedActKey>, target: Of<typeof ActTarget>,
-  risk: { _tag: 'Direct' } | { _tag: 'Risky'; why: Of<typeof Rationale> } = { _tag: 'Direct' },
-  text = 'The owner said so.', read = project.read,
-) => hostIn(journal, project, { read, line: 'Act', key, move: 'relay', input: { words: words(text), risk, target } })
+  options: { readonly text?: string; readonly judged?: Of<typeof Risk>; readonly read?: Of<typeof ReadPosition> } = {},
+) => hostIn(journal, project, { read: options.read ?? project.read, line: 'Act', key, move: 'relay',
+  input: { words: words(options.text ?? 'The owner said so.'), target,
+    ...(options.judged === undefined ? {} : { risk: options.judged }) } })
 const risky = (text = 'This cannot be undone.') => ({ _tag: 'Risky', why: why(text) } as const)
+const askedWhy = 'This target waits for the owner’s yes.'
 const foundNow = Schema.decodeUnknownSync(FoundField)({ _tag: 'NotStarted', evidence: [artifactQuote] })
+const partitionFor = (name: string) => ({ why: why('One part per section.'), reviewFit: why('One review.'), parts: [
+  { task: TaskKey.make('task:' + name + '-a'), name: Name.make('Part A'), goal: Goal.make('Do part A.'),
+    role: session.staff.roles[0]!, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.') },
+  { task: TaskKey.make('task:' + name + '-b'), name: Name.make('Part B'), goal: Goal.make('Do part B.'),
+    role: session.staff.roles[0]!, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.') },
+] as const })
 const dropTarget = (found: Of<typeof FoundField> = { _tag: 'None' }) =>
   ({ _tag: 'Drop', task: taskKey, why: why('Stop.'), found } as const)
 const accept = (journal: Journal, read: Of<typeof ReadPosition>, key: Of<typeof RelayedActKey>) =>
@@ -84,7 +94,7 @@ test('a direct relay applies the owner’s target and links the act to it', () =
     const journal = yield* open(path)
     const state = yield* raiseAfterReview(journal, (yield* working(journal)).state)
     const target = { _tag: 'TakeAsIs', task: taskKey, why: why('The report is enough.') } as const
-    const committed = yield* relay(journal, state, actKey('take'), target, { _tag: 'Direct' }, 'Take it as is.')
+    const committed = yield* relay(journal, state, actKey('take'), target, { text: 'Take it as is.' })
     expect(committed.event).toMatchObject({ line: 'Act', key: actKey('take'), actor: { _tag: 'Session' }, from: null })
     expect(committed.following.map(({ line, move, actor }) => [line, move, actor._tag])).toEqual([['Task', 'takeAsIs', 'Human']])
     expect(committed.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Owner' } })
@@ -116,27 +126,18 @@ test('a relayed question answer addresses the owner’s question', () => withJou
       Bun.YAML.stringify({ key: questionKey, text: 'Which report?', expects: { _tag: 'ShortAnswer' }, owner: { _tag: 'Project' } }))
     const target = { _tag: 'Answer', owner: { _tag: 'Project' }, key: questionKey,
       answer: { _tag: 'ShortAnswer', text: ShortAnswer.make('The second one.') } } as const
-    const committed = yield* relay(journal, asked.state, actKey('answer'), target, { _tag: 'Direct' })
+    const committed = yield* relay(journal, asked.state, actKey('answer'), target)
     expect(committed.state.questions.get(questionKey)?.state).toMatchObject({ _tag: 'Answered', by: { _tag: 'Human' } })
     expect(committed.state.acts.get(actKey('answer'))?.phase).toMatchObject({ _tag: 'Applied' })
   }))),
 ))
 
-const waitingFix = (journal: Journal, state: Project, missed: 'Guidance' | 'Staff' = 'Guidance') => Effect.gen(function* () {
-  const assessed = (yield* assess(journal, state, missed)).state
-  const value: ProposalValue = missed === 'Guidance' ? Schema.decodeUnknownSync(Direction)({
-    ...promptDirection,
-    standards: promptDirection.standards.map((standard) => ({ ...standard,
-      rules: standard.rules.map((rule) => ({ ...rule, text: 'Use the clearest wording.' })) })),
-  }) : (() => {
-    const plan = state.staffing
-    if (plan._tag !== 'StaffingAccepted' || plan.version.value._tag !== 'Staffing')
-      throw new Error('Expected accepted staffing')
-    const staff = new Map([...plan.version.value.staff].map(([key, row]) => [key, { ...row, model: ModelName.make('stronger') }]))
-    return { _tag: 'Staffing', ...Schema.decodeUnknownSync(StaffingPlan)({ staff, subscriptions: plan.version.value.subscriptions }) }
-  })()
-  const submitted = yield* cliProposal(journal, assessed, { ...proposalLine, move: 'submit',
-    input: { subject: { _tag: 'Fix', task: taskKey }, value } }, byPipeline)
+// A checked fix value for the assessed task, reviewed to WaitingForOwner in the host session.
+const waitingProposal = (journal: Journal, state: Project, value: ProposalValue) => Effect.gen(function* () {
+  // The submission carries the encoded value: a staffing plan’s checked maps travel as arrays.
+  const wire = Schema.encodeSync(ProposalValue)(value)
+  const submitted = yield* cliProposal(journal, state, { ...proposalLine, move: 'submit',
+    input: { subject: { _tag: 'Fix', task: taskKey }, value: wire } }, byPipeline)
   const draft = submitted.state.proposals.get(proposalKey)
   const live = submitted.state.sessions.get(session.key)
   if (!draft || live?._tag !== 'Live') throw new Error('Missing fix proposal')
@@ -145,6 +146,55 @@ const waitingFix = (journal: Journal, state: Project, missed: 'Guidance' | 'Staf
     input: { facts: evidence('Holds', value._tag) } },
   { _tag: 'Review', session: live, ...proposalLine, queuedIn: draft.changedIn })
   return reviewed.state
+})
+
+const directionFix = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  standards: promptDirection.standards.map((standard) => ({ ...standard,
+    rules: standard.rules.map((rule) => ({ ...rule, text: 'Use the clearest wording.' })) })),
+})
+
+// The staffing the assessed task needs: a stronger model for the staff that served its role.
+// Encoding the plan turns its checked maps into arrays, so the fixture round-trips the record.
+const staffingFix = (state: Project): ProposalValue => {
+  const plan = state.staffing
+  if (plan._tag !== 'StaffingAccepted' || plan.version.value._tag !== 'Staffing')
+    throw new Error('Expected accepted staffing')
+  const staff = new Map([...plan.version.value.staff].map(([key, row]) => [key, { ...row, model: ModelName.make('stronger') }]))
+  const encoded = Schema.encodeSync(StaffingPlan)({ staff, subscriptions: plan.version.value.subscriptions })
+  return { _tag: 'Staffing', ...Schema.decodeUnknownSync(StaffingPlan)(encoded) }
+}
+
+const waitingFix = (journal: Journal, state: Project) => Effect.gen(function* () {
+  const assessed = (yield* assess(journal, state, 'Guidance')).state
+  return yield* waitingProposal(journal, assessed, directionFix)
+})
+
+// One staff miss earns the automatic retry; the second miss makes a staffing fix the case.
+const raiseAgain = (journal: Journal, state: Project) => Effect.gen(function* () {
+  const began = (yield* staffInput(journal, { read: state.read, line: 'Task', key: taskKey, move: 'next', input: {} })).state
+  return yield* raiseAfterReview(journal, began)
+})
+
+const waitingOnboarding = (
+  journal: Journal, state: Project, key: Of<typeof ProposalKey>, value: ProposalValue,
+) => Effect.gen(function* () {
+  const line = { line: 'Proposal', key } as const
+  const wire = Schema.encodeSync(ProposalValue)(value)
+  const opened = yield* cliProposal(journal, state, { ...line, move: 'open', input: {
+    subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: wire } })
+  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: wire } })
+  const proposal = submitted.state.proposals.get(key)
+  const live = submitted.state.sessions.get(session.key)
+  if (!proposal || live?._tag !== 'Live') throw new Error('Missing project proposal')
+  const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
+  return (yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
+    input: { facts: evidence('Holds', value._tag) } },
+  { _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn })).state
+})
+
+const folded = (journal: Journal, state: Project) => Effect.gen(function* () {
+  expect(fold(yield* journal.eventsAfter(ReadPosition.make(0)))).toEqual(Result.succeed(state))
 })
 
 test('a fix send back relays through the waiting owner phase', () => withJournal((path) =>
@@ -181,7 +231,7 @@ test('accepting a direction fix relays the target and its recheck companions', (
       input: { facts: evidence('Holds', 'Direction') } },
     { _tag: 'Review', session: live, ...proposalLine, queuedIn: draft.changedIn })
     expect(reviewed.state.proposals.get(proposalKey)?.phase._tag).toBe('WaitingForOwner')
-    const asked = yield* relay(journal, reviewed.state, actKey('accept'), { _tag: 'Accept', proposal: proposalKey }, risky('It changes guidance.'))
+    const asked = yield* relay(journal, reviewed.state, actKey('accept'), { _tag: 'Accept', proposal: proposalKey })
     expect(asked.state.proposals.get(proposalKey)?.phase._tag).toBe('WaitingForOwner')
     const accepted = yield* accept(journal, asked.state.read, actKey('accept'))
     expect(accepted.state.proposals.get(proposalKey)?.phase).toMatchObject({ _tag: 'Accepted' })
@@ -194,6 +244,172 @@ test('accepting a direction fix relays the target and its recheck companions', (
   }))),
 ))
 
+test('the relay derives its destination and risk from the target bucket', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const state = (yield* working(journal)).state
+    // One move name; the bucket decides Applied or Asked (B24).
+    expect(Object.keys(actLine.null.moves)).toEqual(['relay'])
+    const asked = yield* relay(journal, state, actKey('bucket-ask'), dropTarget(foundNow))
+    expect(asked.state.acts.get(actKey('bucket-ask'))).toMatchObject({
+      risk: { _tag: 'Risky', why: askedWhy }, phase: { _tag: 'Asked' } })
+    expect(asked.following).toEqual([])
+    const forgedAsk = yield* Effect.result(relay(journal, asked.state, actKey('bucket-forged-ask'),
+      dropTarget(foundNow), { judged: { _tag: 'Direct' } }))
+    expect(code(forgedAsk)).toBe('InvalidInput')
+    expect(yield* journal.eventsAfter(asked.state.read)).toEqual([])
+    const raised = yield* raiseAfterReview(journal, asked.state)
+    const forgedDirect = yield* Effect.result(relay(journal, raised, actKey('bucket-forged-direct'),
+      { _tag: 'TakeAsIs', task: taskKey, why: why('The report is enough.') }, { judged: risky() }))
+    expect(code(forgedDirect)).toBe('InvalidInput')
+    expect(yield* journal.eventsAfter(raised.read)).toEqual([])
+    const direct = yield* relay(journal, raised, actKey('bucket-direct'),
+      { _tag: 'TakeAsIs', task: taskKey, why: why('The report is enough.') })
+    expect(direct.state.acts.get(actKey('bucket-direct'))).toMatchObject({
+      risk: { _tag: 'Direct' }, phase: { _tag: 'Applied' } })
+    // The judged split target keeps the host’s own risk judgement.
+    const sent = yield* send(journal, direct.state.read, task2)
+    const tooBig = (yield* staffInput(journal, { read: sent.state.read, line: 'Task', key: task2, move: 'tooBig',
+      input: { reason: 'TooBig', why: why('Too broad.') } })).state
+    const unjudged = yield* Effect.result(relay(journal, tooBig, actKey('bucket-split-none'),
+      { _tag: 'Split', task: task2, partition: partitionFor('bucket') }))
+    expect(code(unjudged)).toBe('InvalidInput')
+    expect(yield* journal.eventsAfter(tooBig.read)).toEqual([])
+    const judged = yield* relay(journal, tooBig, actKey('bucket-split-direct'),
+      { _tag: 'Split', task: task2, partition: partitionFor('bucket') }, { judged: { _tag: 'Direct' } })
+    expect(judged.state.acts.get(actKey('bucket-split-direct'))).toMatchObject({
+      risk: { _tag: 'Direct' }, phase: { _tag: 'Applied' } })
+    expect(judged.state.tasks.get(task2)?.phase._tag).toBe('Split')
+  }))),
+))
+
+test('a relayed accept applies a project-wide direction on the owner’s yes', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const state = (yield* working(journal)).state
+    const key = ProposalKey.make('proposal:project-direction')
+    const value = Schema.decodeUnknownSync(Direction)({
+      ...promptDirection, name: 'Project guidance', text: 'Write for the whole project.' })
+    const waiting = yield* waitingOnboarding(journal, state, key, value)
+    expect(waiting.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
+    const asked = yield* relay(journal, waiting, actKey('project-direction'), { _tag: 'Accept', proposal: key })
+    expect(asked.state.acts.get(actKey('project-direction'))?.phase).toEqual({ _tag: 'Asked' })
+    expect(asked.state.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
+    const accepted = yield* accept(journal, asked.state.read, actKey('project-direction'))
+    expect(accepted.state.proposals.get(key)?.phase).toMatchObject({ _tag: 'Accepted', version: { number: 1 } })
+    // A direction proposal needs no Project.apply; its acceptance is the guidance itself.
+    expect(accepted.following.map(({ line, move }) => [line, move])).toEqual([['Proposal', 'accept']])
+    expect(acceptedDirections(accepted.state).map(({ value: versioned }) => String(versioned.name)))
+      .toContain('Project guidance')
+    yield* folded(journal, accepted.state)
+  }))),
+))
+
+test('a relayed accept applies a responsibility edit on the owner’s yes', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const state = (yield* working(journal)).state
+    const key = ProposalKey.make('proposal:host-responsibility')
+    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Responsibility', role: host.key,
+      summary: 'Guide the whole project', introduction: 'Read the project and its evidence.',
+      duties: ['Guide the work to its direction.'] })
+    const waiting = yield* waitingOnboarding(journal, state, key, value)
+    const asked = yield* relay(journal, waiting, actKey('responsibility'), { _tag: 'Accept', proposal: key })
+    expect(asked.state.acts.get(actKey('responsibility'))?.phase).toEqual({ _tag: 'Asked' })
+    expect(asked.state.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
+    const accepted = yield* accept(journal, asked.state.read, actKey('responsibility'))
+    expect(accepted.following.map(({ line, move }) => [line, move])).toEqual([
+      ['Proposal', 'accept'], ['Project', 'apply'],
+    ])
+    const role = accepted.state.roles.get(host.key)
+    expect(Number(role?.responsibility.number)).toBe(2)
+    expect(String(role?.responsibility.value.summary)).toBe('Guide the whole project')
+    yield* folded(journal, accepted.state)
+  }))),
+))
+
+test('a relayed accept adds a new work role on the owner’s yes', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const state = (yield* working(journal)).state
+    const key = ProposalKey.make('proposal:writer')
+    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', name: 'Writer', summary: 'Write results',
+      introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'] })
+    const waiting = yield* waitingOnboarding(journal, state, key, value)
+    const asked = yield* relay(journal, waiting, actKey('new-role'), { _tag: 'Accept', proposal: key })
+    expect(asked.state.acts.get(actKey('new-role'))?.phase).toEqual({ _tag: 'Asked' })
+    expect(asked.state.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
+    const accepted = yield* accept(journal, asked.state.read, actKey('new-role'))
+    expect(accepted.following.map(({ line, move }) => [line, move])).toEqual([
+      ['Proposal', 'accept'], ['Project', 'apply'],
+    ])
+    const added = accepted.state.roles.get(RoleKey.make('role:writer'))
+    expect(added).toMatchObject({ _tag: 'Work', name: 'Writer' })
+    expect(Number(added?.responsibility.number)).toBe(1)
+    yield* folded(journal, accepted.state)
+  }))),
+))
+
+test('the relayed acceptance of a staffing fix applies the plan and the task fix', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const firstRaise = yield* raiseAfterReview(journal, (yield* working(journal)).state)
+    const firstAssess = (yield* assess(journal, firstRaise, 'Staff')).state
+    // One staff miss earns the automatic retry; the second miss needs a stronger model.
+    const retried = (yield* relay(journal, firstAssess, actKey('retry'), { _tag: 'TryAgain', task: taskKey })).state
+    expect(retried.tasks.get(taskKey)).toMatchObject({ automaticRetry: 'Used', phase: { _tag: 'Sent' } })
+    const secondRaise = yield* raiseAgain(journal, retried)
+    const assessed = (yield* assess(journal, secondRaise, 'Staff')).state
+    const value = staffingFix(assessed)
+    const waiting = yield* waitingProposal(journal, assessed, value)
+    expect(waiting.proposals.get(proposalKey)?.phase._tag).toBe('WaitingForOwner')
+    const previous = assessed.staffing
+    if (previous._tag !== 'StaffingAccepted') throw new Error('Expected accepted staffing')
+    const asked = yield* relay(journal, waiting, actKey('staffing-accept'), { _tag: 'Accept', proposal: proposalKey })
+    expect(asked.state.acts.get(actKey('staffing-accept'))?.phase).toEqual({ _tag: 'Asked' })
+    expect(asked.state.proposals.get(proposalKey)?.phase._tag).toBe('WaitingForOwner')
+    expect(asked.state.tasks.get(taskKey)?.phase._tag).toBe('Raised')
+    // The previous-model session ends before the owner’s yes.
+    const host = binding(asked.state)
+    const ended = (yield* observeSession(journal, asked.state, host.key, 'Ended')).state
+    const accepted = yield* accept(journal, ended.read, actKey('staffing-accept'))
+    expect(accepted.following.map(({ line, move }) => [line, move])).toEqual([
+      ['Proposal', 'accept'], ['Project', 'apply'], ['Task', 'applyFix'],
+    ])
+    const staffing = accepted.state.staffing
+    if (staffing._tag !== 'StaffingAccepted' || staffing.version.value._tag !== 'Staffing')
+      throw new Error('Expected the applied staffing')
+    expect(Number(staffing.version.number)).toBe(Number(previous.version.number) + 1)
+    expect([...staffing.version.value.staff.values()].map((row) => String(row.model))).toContain('stronger')
+    expect(accepted.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Sent' })
+    expect(accepted.state.acts.get(actKey('staffing-accept'))?.phase).toMatchObject({ in: accepted.following[0]?.number })
+    yield* folded(journal, accepted.state)
+  }))),
+))
+
+test('a host withdrawal reads as the host’s withdrawal, not the owner’s decline', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const state = (yield* working(journal)).state
+    const host = binding(state)
+    const asked = yield* relay(journal, state, actKey('withdraw-words'), dropTarget(foundNow))
+    const withdrawn = yield* withdraw(journal, asked.state, actKey('withdraw-words'), 'The words became moot.')
+    const act = withdrawn.state.acts.get(actKey('withdraw-words'))!
+    expect(act.phase).toEqual({ _tag: 'Declined', why: why('The words became moot.'),
+      by: { _tag: 'Session', key: host.key } })
+    expect(relayedActWords(withdrawn.state, act)).toContain(
+      `Withdrawn by ${host.staff.name} (${host.key}): The words became moot.`)
+    expect(sessionUpdateWords(withdrawn.state, host, withdrawn.event)).toContain('Withdrawn by')
+    expect(projectTaskWords(withdrawn.state, withdrawn.state.tasks.get(taskKey)!)).toContain('Withdrawn by')
+    const second = yield* relay(journal, withdrawn.state, actKey('decline-words'), dropTarget(foundNow))
+    const declined = yield* decline(journal, second.state.read, actKey('decline-words'), 'Finish it first.')
+    const declinedAct = declined.state.acts.get(actKey('decline-words'))!
+    expect(declinedAct.phase).toEqual({ _tag: 'Declined', why: why('Finish it first.'), by: { _tag: 'Human' } })
+    expect(relayedActWords(declined.state, declinedAct)).toContain('Declined: Finish it first.')
+    expect(relayedActWords(declined.state, declinedAct)).not.toContain('Withdrawn by')
+  }))),
+))
+
 test('an out-of-order second act is refused and the first stands', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
@@ -201,7 +417,8 @@ test('an out-of-order second act is refused and the first stands', () => withJou
     const assessed = (yield* assess(journal, raised, 'Staff')).state
     const first = yield* relay(journal, assessed, actKey('again-one'), { _tag: 'TryAgain', task: taskKey })
     expect(first.state.tasks.get(taskKey)?.phase._tag).toBe('Sent')
-    const second = yield* Effect.result(relay(journal, first.state, actKey('again-two'), { _tag: 'TryAgain', task: taskKey }, { _tag: 'Direct' }, 'Again.', assessed.read))
+    const second = yield* Effect.result(relay(journal, first.state, actKey('again-two'), { _tag: 'TryAgain', task: taskKey },
+      { text: 'Again.', read: assessed.read }))
     expect(code(second)).toBe('Stale')
     expect(yield* journal.eventsAfter(first.state.read)).toEqual([])
   }))),
@@ -211,7 +428,7 @@ test('a drop yes records the ordinary request and a no leaves the task', () => w
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const state = (yield* working(journal)).state
-    const asked = yield* relay(journal, state, actKey('drop-yes'), dropTarget(foundNow), risky())
+    const asked = yield* relay(journal, state, actKey('drop-yes'), dropTarget(foundNow))
     const accepted = yield* accept(journal, asked.state.read, actKey('drop-yes'))
     expect(accepted.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Working', drop: { _tag: 'Requested' } })
     expect(accepted.state.acts.get(actKey('drop-yes'))?.phase).toMatchObject({ _tag: 'Applied' })
@@ -249,8 +466,7 @@ test('an ask to drop a Done task is refused at relay with the phase reason', () 
     const journal = yield* open(path)
     const done = yield* raiseAfterReview(journal, (yield* working(journal)).state, taskKey, 'Holds')
     expect(done.tasks.get(taskKey)?.phase._tag).toBe('Done')
-    const drop = yield* Effect.result(relay(journal, done, actKey('drop-done'),
-      dropTarget(), risky()))
+    const drop = yield* Effect.result(relay(journal, done, actKey('drop-done'), dropTarget()))
     expect(code(drop)).toBe('InvalidInput')
     expect(String(Result.isFailure(drop) ? drop.failure.why : undefined)).toContain('Done')
     expect(yield* journal.eventsAfter(done.read)).toEqual([])
@@ -265,7 +481,7 @@ test('an ask to split a Working task is refused at relay with the phase reason',
       { _tag: 'Split', task: taskKey, partition: { why: why('One part.'), reviewFit: why('One review.'), parts: [
         { task: TaskKey.make('task:split-a'), name: Name.make('Part A'), goal: Goal.make('Do part A.'),
           role: session.staff.roles[0]!, order: { _tag: 'Independent' }, why: why('Fits one attempt.') },
-      ] } }, risky('A split changes the tree.')))
+      ] } }, { judged: risky('A split changes the tree.') }))
     expect(code(refused)).toBe('InvalidInput')
     expect(String(Result.isFailure(refused) ? refused.failure.why : undefined)).toContain('Working')
     expect(yield* journal.eventsAfter(workingState.read)).toEqual([])
@@ -323,7 +539,8 @@ test('a judged split is asked and applies only on the owner’s yes', () => with
       { task: TaskKey.make('task:part-b'), name: Name.make('Part B'), goal: Goal.make('Do part B.'), role: session.staff.roles[0]!,
         order: { _tag: 'Independent' }, why: why('This fits one attempt.') },
     ] } as const
-    const asked = yield* relay(journal, raised, actKey('split'), { _tag: 'Split', task: taskKey, partition }, risky('A split changes the tree.'))
+    const asked = yield* relay(journal, raised, actKey('split'), { _tag: 'Split', task: taskKey, partition },
+      { judged: risky('A split changes the tree.') })
     expect(asked.state.tasks.get(taskKey)?.phase._tag).toBe('Raised')
     expect(asked.following).toEqual([])
     expect(asked.state.acts.get(actKey('split'))?.phase).toEqual({ _tag: 'Asked' })
@@ -339,7 +556,7 @@ test('end is asked, refuses the yes until every session ends, and accepts afterw
     const journal = yield* open(path)
     const created = yield* create(journal)
     const active = yield* activateTasks(journal, created.state)
-    const asked = yield* relay(journal, active, actKey('end'), { _tag: 'End' }, risky('Ending stops all work.'))
+    const asked = yield* relay(journal, active, actKey('end'), { _tag: 'End' })
     expect(asked.state.phase._tag).toBe('Active')
     const refused = yield* Effect.result(accept(journal, asked.state.read, actKey('end')))
     expect(code(refused)).toBe('WrongMove')
@@ -355,9 +572,9 @@ test('a decline records the owner’s reason and applies nothing', () => withJou
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const state = (yield* working(journal)).state
-    const asked = yield* relay(journal, state, actKey('drop'), dropTarget(foundNow), risky('Dropping loses the work.'))
+    const asked = yield* relay(journal, state, actKey('drop'), dropTarget(foundNow))
     const declined = yield* decline(journal, asked.state.read, actKey('drop'), 'Finish it first.')
-    expect(declined.state.acts.get(actKey('drop'))?.phase).toEqual({ _tag: 'Declined', why: why('Finish it first.') })
+    expect(declined.state.acts.get(actKey('drop'))?.phase).toEqual({ _tag: 'Declined', why: why('Finish it first.'), by: { _tag: 'Human' } })
     expect(declined.state.tasks.get(taskKey)?.phase._tag).toBe('Working')
     expect(declined.following).toEqual([])
   }))),
@@ -367,14 +584,14 @@ test('a stale ask stays Asked, refuses the yes, and the host may withdraw it', (
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const raised = yield* raiseAfterReview(journal, (yield* working(journal)).state)
-    const asked = yield* relay(journal, raised, actKey('stale'), dropTarget(foundNow), risky('Dropping loses the work.'))
+    const asked = yield* relay(journal, raised, actKey('stale'), dropTarget(foundNow))
     const changed = (yield* assess(journal, asked.state, 'Staff')).state
     const stale = yield* Effect.result(accept(journal, changed.read, actKey('stale')))
     expect(code(stale)).toBe('Stale')
     expect(changed.acts.get(actKey('stale'))?.phase).toEqual({ _tag: 'Asked' })
     expect(yield* journal.eventsAfter(changed.read)).toEqual([])
     const withdrawn = yield* withdraw(journal, changed, actKey('stale'))
-    expect(withdrawn.state.acts.get(actKey('stale'))?.phase).toMatchObject({ _tag: 'Declined' })
+    expect(withdrawn.state.acts.get(actKey('stale'))?.phase).toMatchObject({ _tag: 'Declined', by: { _tag: 'Session', key: binding(changed).key } })
   }))),
 ))
 
@@ -383,10 +600,10 @@ test('duplicate keys and a second ask for the same target are refused', () => wi
     const journal = yield* open(path)
     const state = (yield* working(journal)).state
     const target = dropTarget(foundNow)
-    const asked = yield* relay(journal, state, actKey('one'), target, risky())
-    const duplicate = yield* Effect.result(relay(journal, asked.state, actKey('one'), target, risky()))
+    const asked = yield* relay(journal, state, actKey('one'), target)
+    const duplicate = yield* Effect.result(relay(journal, asked.state, actKey('one'), target))
     expect(code(duplicate)).toBe('Stale')
-    const second = yield* Effect.result(relay(journal, asked.state, actKey('two'), target, risky()))
+    const second = yield* Effect.result(relay(journal, asked.state, actKey('two'), target))
     expect(code(second)).toBe('WrongMove')
     expect((second as { failure: { why: string } }).failure.why).toContain('act:one')
     expect(yield* journal.eventsAfter(asked.state.read)).toEqual([])
@@ -399,9 +616,9 @@ test('only the bound host relays and only the owner accepts or declines', () => 
     const state = (yield* working(journal)).state
     const target = dropTarget(foundNow)
     const byOwner = yield* Effect.result(ownerInput(journal, { read: state.read, line: 'Act', key: actKey('forged'),
-      move: 'relay', input: { words: words('I said so.'), risk: risky(), target } }))
+      move: 'relay', input: { words: words('I said so.'), target } }))
     expect(code(byOwner)).toBe('WrongActor')
-    const asked = yield* relay(journal, state, actKey('guarded'), target, risky())
+    const asked = yield* relay(journal, state, actKey('guarded'), target)
     const byStaff = yield* Effect.result(staffInput(journal, { read: asked.state.read, line: 'Act', key: actKey('guarded'),
       move: 'accept', input: {} }))
     expect(code(byStaff)).toBe('WrongActor')
@@ -451,11 +668,11 @@ test('the CLI relays a direct target and the owner accepts a risky one', () => w
     const asHost = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
       Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session: binding(active) } as const) }))
     const relayed = yield* projectActCommand(journal, 'relay', undefined, active.read,
-      Bun.YAML.stringify({ key: actKey('cli-start'), words: 'Start now.', risk: { _tag: 'Direct' }, target: { _tag: 'Start' } })).pipe(asHost)
+      Bun.YAML.stringify({ key: actKey('cli-start'), words: 'Start now.', target: { _tag: 'Start' } })).pipe(asHost)
     expect(relayed.state.phase).toMatchObject({ _tag: 'Active', work: { _tag: 'Started' } })
     const askedState = relayed.state
     const asked = yield* projectActCommand(journal, 'relay', undefined, askedState.read,
-      Bun.YAML.stringify({ key: actKey('cli-end'), words: 'End it.', risk: { _tag: 'Risky', why: 'This ends all work.' }, target: { _tag: 'End' } })).pipe(asHost)
+      Bun.YAML.stringify({ key: actKey('cli-end'), words: 'End it.', target: { _tag: 'End' } })).pipe(asHost)
     const ended = (yield* observeSession(journal, asked.state, binding(asked.state).key, 'Ended')).state
     const owner = Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' } } as const) })
     const accepted = yield* projectActCommand(journal, 'accept', actKey('cli-end'), ended.read).pipe(owner)
@@ -468,8 +685,7 @@ test('the shipped CLI accepts an asked act from the owner terminal', () => withJ
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const state = (yield* working(journal)).state
-    const asked = yield* relay(journal, state, actKey('cli-owner'),
-      dropTarget(foundNow), risky('It loses the work.'))
+    const asked = yield* relay(journal, state, actKey('cli-owner'), dropTarget(foundNow))
     const out: string[] = []
     const err: string[] = []
     const status = yield* Effect.promise(() => runProjectCli(['act', 'accept', actKey('cli-owner'), '--on=' + asked.state.read], {
@@ -490,15 +706,14 @@ test('the page card and session updates show the words, target and risk', () => 
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const state = (yield* working(journal)).state
-    const asked = yield* relay(journal, state, actKey('card'), dropTarget(foundNow),
-      risky('Dropping loses the work.'), 'Drop it, please.')
+    const asked = yield* relay(journal, state, actKey('card'), dropTarget(foundNow), { text: 'Drop it, please.' })
     const act = asked.state.acts.get(actKey('card'))!
-    expect(actCardWords(asked.state, act).map(String)).toEqual([
+    expect(actCardWords(asked.state, act).map(String).slice(0, 3)).toEqual([
       'Owner’s words: Drop it, please.',
       'Relayed by ' + binding(asked.state).staff.name + ' (' + binding(asked.state).key + ')',
       'Target: Drop task ' + taskKey,
-      'Risk: Dropping loses the work.',
     ])
+    expect(actCardWords(asked.state, act).map(String)).toContain('Risk: ' + askedWhy)
     expect(relayedActWords(asked.state, act)).toContain('Target: Drop task ' + taskKey)
     const updates = sessionUpdates(asked.state, binding(asked.state), yield* journal.eventsAfter(state.read), state.read)
     expect(updates.map((event) => [event.line, event.move])).toEqual([['Act', 'relay']])

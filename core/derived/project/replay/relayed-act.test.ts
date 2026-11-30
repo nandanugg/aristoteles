@@ -116,7 +116,7 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
           const key = actKey('rev-' + step)
           const target: Of<typeof ActTarget> = { _tag: 'TakeAsIs', task: fixture.raised, why: why('Enough.') }
           const committed = yield* Effect.result(hostIn(journal, current, { read: current.read, line: 'Act', key,
-            move: 'relay', input: { words: words('Take it as is.'), risk: { _tag: 'Direct' }, target } }))
+            move: 'relay', input: { words: words('Take it as is.'), target } }))
           expect(Result.isSuccess(committed)).toBe(true)
           current = Result.getOrThrow(committed).state
           lastKey = key
@@ -131,7 +131,7 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
           const key = actKey('wide-' + step)
           const target: Of<typeof ActTarget> = { _tag: 'Drop', task: fixture.raised, why: why('Stop it.'), found: foundNow }
           const committed = yield* Effect.result(hostIn(journal, current, { read: current.read, line: 'Act', key,
-            move: 'relay', input: { words: words('Drop it.'), risk: { _tag: 'Risky', why: why('It loses the work.') }, target } }))
+            move: 'relay', input: { words: words('Drop it.'), target } }))
           expect(Result.isSuccess(committed)).toBe(true)
           const state = Result.getOrThrow(committed)
           expect(state.state.acts.get(key)?.phase._tag).toBe('Asked')
@@ -213,7 +213,8 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
         case 'lateRelay': {
           if (!lastTarget) throw new Error('A late relay needs a target')
           const result = yield* Effect.result(hostIn(journal, current, { read: current.read, line: 'Act', key: actKey('late-' + step),
-            move: 'relay', input: { words: words('Again.'), risk: { _tag: 'Risky', why: why('It loses the work.') }, target: lastTarget } }))
+            move: 'relay', input: { words: words('Again.'), target: lastTarget,
+              ...(lastTarget._tag === 'Split' ? { risk: { _tag: 'Risky' as const, why: why('A split changes the tree.') } } : {}) } }))
           expect(refused(result)).toBe(true)
           flags.outOfOrder = true
           break
@@ -221,7 +222,8 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
         case 'duplicateRelay': {
           if (!everKey || !everTarget) throw new Error('A duplicate relay needs an act')
           const result = yield* Effect.result(hostIn(journal, current, { read: current.read, line: 'Act', key: everKey,
-            move: 'relay', input: { words: words('Again.'), risk: { _tag: 'Risky', why: why('It loses the work.') }, target: everTarget } }))
+            move: 'relay', input: { words: words('Again.'), target: everTarget,
+              ...(everTarget._tag === 'Split' ? { risk: { _tag: 'Risky' as const, why: why('A split changes the tree.') } } : {}) } }))
           expect(refused(result)).toBe(true)
           flags.duplicate = true
           break

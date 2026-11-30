@@ -195,19 +195,23 @@ export const actTargetWords = (target: Of<typeof ActTarget>): string => {
   }
 }
 
-export const relayedActWords = (project: Project, act: RelayedAct): string => {
-  const relayer = project.sessions.get(act.relayedBy)
-  const name = relayer ? (staffByKey(project, relayer.staff.key)?.name ?? relayer.staff.key) : act.relayedBy
-  return [
-    `Relayed act ${act.key} · ${act.phase._tag}`,
-    `Relayed by ${name} (${act.relayedBy})`,
-    `Words: ${act.words}`,
-    `Target: ${actTargetWords(act.target)}`,
-    `Risk: ${act.risk._tag === 'Risky' ? act.risk.why : 'direct'}`,
-    ...(act.phase._tag === 'Applied' ? [`Applied in event ${act.phase.in}`] : []),
-    ...(act.phase._tag === 'Declined' ? [`Declined: ${act.phase.why}`] : []),
-  ].join('\n')
+const sessionOwnerWords = (project: Project, key: RelayedAct['relayedBy']) => {
+  const session = project.sessions.get(key)
+  return session ? `${staffByKey(project, session.staff.key)?.name ?? session.staff.key} (${key})` : key
 }
+
+export const relayedActWords = (project: Project, act: RelayedAct): string => [
+  `Relayed act ${act.key} · ${act.phase._tag}`,
+  `Relayed by ${sessionOwnerWords(project, act.relayedBy)}`,
+  `Words: ${act.words}`,
+  `Target: ${actTargetWords(act.target)}`,
+  `Risk: ${act.risk._tag === 'Risky' ? act.risk.why : 'direct'}`,
+  ...(act.phase._tag === 'Applied' ? [`Applied in event ${act.phase.in}`] : []),
+  // F6: the same Declined state reads as the owner's refusal or the host's withdrawal.
+  ...(act.phase._tag === 'Declined' ? [act.phase.by._tag === 'Human'
+    ? `Declined: ${act.phase.why}`
+    : `Withdrawn by ${sessionOwnerWords(project, act.phase.by.key)}: ${act.phase.why}`] : []),
+].join('\n')
 
 const taskActs = (project: Project, task: Task) =>
   [...project.acts.values()].filter((act) => targetTask(act.target) === task.key).map((act) => relayedActWords(project, act))

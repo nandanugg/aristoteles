@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  boundHostSession, openAskFor, targetBucket, targetChangedIn, targetProblem, EventNumber, Rationale, refuse,
+  boundHostSession, openAskFor, relayedRisk, targetBucket, targetChangedIn, targetProblem, EventNumber, Rationale, refuse,
   type Of, type Project, type ActEvent, type Refusal, type RelayedAct,
 } from '../schema/project.ts'
 
@@ -19,12 +19,13 @@ const relaying = (
   if (actor._tag !== 'Session' || boundHostSession(project)?.key !== actor.key)
     return wrongActor('The relay must come from the project’s bound host session.')
   if (project.acts.has(key)) return stale('That act key is already recorded.')
-  const { words, risk, target } = input
-  const bucket = targetBucket(target)
-  if (bucket === 'Direct' && risk._tag !== 'Direct')
-    return invalid('That act is applied directly; it cannot be asked.')
-  if (bucket === 'Ask' && risk._tag !== 'Risky')
-    return invalid('That act needs the owner’s yes; it cannot be applied at once.')
+  const { words, target } = input
+  // B24: the bucket decides the destination and its risk. The host judges only a split.
+  const judged = input.risk
+  if (targetBucket(target) !== 'Judged' && judged !== undefined)
+    return invalid('Only the judged split target takes a risk judgement; every other target’s destination follows its bucket.')
+  const risk = relayedRisk(target, judged)
+  if (!risk) return invalid('Judge whether the split applies at once or waits for the owner’s yes.')
   const problem = targetProblem(project, target)
   if (problem) return invalid(problem)
   const changed = targetChangedIn(project, target)
@@ -59,11 +60,12 @@ export const applyActMove = (project: Project, event: ActEvent): Result.Result<P
   }
   if (event.move === 'decline') {
     if (actor._tag !== 'Human') return wrongActor('Only the owner may decline a relayed act.')
-    return Result.succeed(setPhase(project, act, { _tag: 'Declined', why: event.input.why }, number))
+    return Result.succeed(setPhase(project, act, { _tag: 'Declined', why: event.input.why, by: actor }, number))
   }
   if (actor._tag !== 'Session' || actor.key !== act.relayedBy)
     return wrongActor('Only the host session that relayed the act may withdraw it.')
-  return Result.succeed(setPhase(project, act, { _tag: 'Declined', why: event.input.why }, number))
+  // The record keeps Declined; `by` tells the owner’s refusal from the host’s withdrawal.
+  return Result.succeed(setPhase(project, act, { _tag: 'Declined', why: event.input.why, by: actor }, number))
 }
 
 const setPhase = (
