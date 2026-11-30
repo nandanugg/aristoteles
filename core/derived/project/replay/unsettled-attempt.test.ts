@@ -14,7 +14,7 @@ import { observeSession, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
   AttemptNumber, Direction, PartOrder, RetryLimit as Limit, StaffSessionKey, TaskKey, attemptToDrop, attemptToObserve,
-  observationWaits, staffedIn, taskAdmission, unsettledAttempt, type Of, type Project,
+  inheritedAttempt, observationWaits, staffedIn, taskAdmission, unsettledAttempt, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { readTrace, record } from './driver.ts'
@@ -60,10 +60,17 @@ const replace = (journal: Journal, project: Project) => Effect.gen(function* () 
   })
   return { state: committed.state, key }
 })
-// The witness walks a serial predecessor through crash, observation, the next wait and
-// a started drop. The drop carries what it found, and only then may the Finished
-// successor start. The mutant loses the duty at the pickup, so the next wait and the
-// drop would treat unknown work as fresh; the real derivation keeps the notice.
+const finding = (tag: 'Finished' | 'NotStarted' | 'Partly') => ({ _tag: tag, evidence: [artifactQuote] }) as const
+// A split part names its serial successor so the witness can start it after the drop.
+const branchPlan = (name: string) => {
+  const before = TaskKey.make('task:' + name)
+  return plan(part(name), part(name + '-after', { _tag: 'Serial', after: [before], needs: 'Finished' }))
+}
+// The witness walks a serial successor chain through a crash, the next wait and a
+// started drop at the second split depth. Every descendant keeps the ancestor's duty,
+// and the drop carries its finding with observation evidence; only then may the
+// Finished successor start. The mutant loses the duty below the first split, so the
+// grandchild would treat unknown work as fresh; the real derivation keeps the notice.
 for (const kind of ['success', 'fault', 'mutant'] as const) test('unsettled attempt witness — ' + kind, () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const check = 'unsettledAttempt'
@@ -71,91 +78,141 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('unsettled atte
     const final = record(trace.states.at(-1)!.state)
     const journal = yield* open(path)
     const first = TaskKey.make('task:first')
-    const second = TaskKey.make('task:second')
     let project = yield* projectFor(journal)
-    project = yield* openParent(journal, project, plan(
-      part('first'), part('second', { _tag: 'Serial', after: [first], needs: 'Finished' }),
-    ))
+    project = yield* openParent(journal, project, branchPlan('first'))
+    let current = first
     let actor = live(project)
     let brief = ''
     let disagreement = false
     let sawWait = false
     let dropped = false
+    let successor: Of<typeof TaskKey> | undefined
+    const task = () => project.tasks.get(current)!
+    const liveActor = () => Effect.gen(function* () {
+      if (project.sessions.get(actor.key)?._tag === 'Live') return
+      const replaced = yield* replace(journal, project)
+      project = replaced.state
+      actor = live(project, replaced.key)
+    })
+    const disagrees = (state: Readonly<Record<string, unknown>>) =>
+      state.lostDuty === true || state.unproven === true
     for (const step of trace.states.slice(1)) {
-      if (record(step.state).lostDuty === true) disagreement = true
+      if (disagrees(record(step.state))) disagreement = true
       switch (step.action) {
         case '': break
-        case 'begin':
-          brief = projectTaskWords(project, project.tasks.get(first)!)
-          project = (yield* pickup(journal, project, first, actor)).state
+        case 'pickup': {
+          yield* liveActor()
+          const choice = picked(step.picks.brief)
+          const duty = attemptToObserve(project, task())
+          const inherited = inheritedAttempt(project, task())
+          const owner = inherited !== undefined && Number(inherited.attempt) === Number(duty) &&
+            inherited.task.key !== task().key ? ` of ${inherited.task.key}` : ''
+          brief = projectTaskWords(project, task())
+          if (duty !== undefined) {
+            expect(brief).toContain(`Observe what attempt ${duty}${owner} left and report it.`)
+            expect(choice).toBe('Observe')
+            if (owner !== '') expect(brief).toContain(owner)
+          }
+          project = (yield* pickup(journal, project, current, actor)).state
+          if (duty !== undefined) expect(attemptToObserve(project, task())).toBe(duty)
           break
+        }
         case 'crash':
         case 'partial':
-          project = (yield* endAttempt(journal, project, first)).state
-          expect(project.tasks.get(first)?.phase._tag).toBe('Sent')
+          project = (yield* endAttempt(journal, project, current)).state
+          expect(task().phase._tag).toBe('Sent')
           break
-        case 'pickup': {
-          const choice = picked(step.picks.brief)
-          const duty = attemptToObserve(project, project.tasks.get(first)!)
-          brief = projectTaskWords(project, project.tasks.get(first)!)
-          if (duty !== undefined) {
-            expect(brief).toContain(`Observe what attempt ${duty} left and report it.`)
-            expect(choice).toBe('Observe')
-          }
-          if (project.sessions.get(actor.key)?._tag !== 'Live') {
-            const replaced = yield* replace(journal, project)
-            project = replaced.state
-            actor = live(project, replaced.key)
-          }
-          project = (yield* pickup(journal, project, first, actor)).state
-          if (duty !== undefined) expect(attemptToObserve(project, project.tasks.get(first)!)).toBe(duty)
+        case 'branch': {
+          yield* liveActor()
+          const name = String(current).slice('task:'.length)
+          project = (yield* staffInput(journal, { line: 'Task', key: current, read: project.read,
+            move: 'split', input: branchPlan(name + '-left') }, actor)).state
+          expect(task().phase._tag).toBe('Split')
+          current = TaskKey.make('task:' + name + '-left')
+          expect(task().phase._tag).toBe('Sent')
           break
         }
         case 'wait': {
-          const duty = attemptToObserve(project, project.tasks.get(first)!)
+          const duty = attemptToObserve(project, task())
+          const inherited = inheritedAttempt(project, task())
+          const owner = inherited !== undefined && Number(inherited.attempt) === Number(duty) &&
+            inherited.task.key !== task().key ? ` of ${inherited.task.key}` : ''
           expect(duty).not.toBeUndefined()
-          expect(projectTaskWords(project, project.tasks.get(first)!))
-            .toContain(`Observe what attempt ${duty} left and report it.`)
+          expect(projectTaskWords(project, task())).toContain(`Observe what attempt ${duty}${owner} left and report it.`)
           sawWait = true
           break
         }
-        case 'drop': {
+        case 'report': {
+          yield* liveActor()
           const found = picked(step.picks.found)
+          const evidence = picked(step.picks.evidence)
           if (found !== 'Finished' && found !== 'NotStarted' && found !== 'Partly')
             throw new Error('Unknown finding: ' + found)
-          const working = project.tasks.get(first)?.phase
-          if (working?._tag !== 'Working') throw new Error('Expected a working attempt')
-          expect(attemptToDrop(project, project.tasks.get(first)!)).toBe(working.attempt.number)
-          expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: first, read: project.read,
+          const working = task().phase
+          if (working._tag !== 'Working') throw new Error('Expected a working attempt')
+          if (evidence === true) {
+            project = (yield* staffInput(journal, { line: 'Task', key: current, read: project.read, move: 'next',
+              input: { attempt: working.attempt.number, summary: 'The attempt reported what it found.',
+                found: finding(found) } }, actor)).state
+            expect(task().phase).toMatchObject({ _tag: 'ReadyToReview', result: { found: { _tag: found } } })
+          } else {
+            expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: current, read: project.read,
+              move: 'next', input: { attempt: working.attempt.number, summary: 'The attempt reported no evidence.',
+                found: { _tag: found } } }, actor)))
+              .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+          }
+          break
+        }
+        case 'drop': {
+          yield* liveActor()
+          const found = picked(step.picks.found)
+          const evidence = picked(step.picks.evidence)
+          if (found !== 'Finished' && found !== 'NotStarted' && found !== 'Partly')
+            throw new Error('Unknown finding: ' + found)
+          const working = task().phase
+          if (working._tag !== 'Working') throw new Error('Expected a working attempt')
+          expect(attemptToDrop(project, task())).toBe(working.attempt.number)
+          expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: current, read: project.read,
             move: 'drop', input: { why: 'The part is no longer needed.' } }, actor)))
             .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
-          project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'drop',
-            input: { why: 'The part is no longer needed.', found: { _tag: found } } }, actor)).state
-          project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'stopped',
-            input: { _tag: 'Work', attempt: working.attempt.number } }, actor)).state
-          expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: found } })
-          dropped = true
+          if (evidence === true) {
+            project = (yield* staffInput(journal, { line: 'Task', key: current, read: project.read, move: 'drop',
+              input: { why: 'The part is no longer needed.', found: finding(found) } }, actor)).state
+            project = (yield* staffInput(journal, { line: 'Task', key: current, read: project.read, move: 'stopped',
+              input: { _tag: 'Work', attempt: working.attempt.number } }, actor)).state
+            expect(task().phase).toMatchObject({ _tag: 'Dropped', found: { _tag: found } })
+            expect(projectTaskWords(project, task())).toContain(`Found: ${found} · artifact:1–1 7`)
+            dropped = true
+            successor = TaskKey.make(String(current) + '-after')
+          } else {
+            expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: current, read: project.read,
+              move: 'drop', input: { why: 'The part is no longer needed.', found: { _tag: found } } }, actor)))
+              .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+          }
           break
         }
         case 'succeed': {
-          expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
-          project = (yield* pickup(journal, project, second, live(project, actor.key))).state
-          expect(project.tasks.get(second)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1 } })
+          if (successor === undefined) throw new Error('No dropped part to succeed')
+          expect(observationWaits(project, project.tasks.get(successor)!)).toEqual([])
+          project = (yield* pickup(journal, project, successor, live(project, actor.key))).state
+          expect(project.tasks.get(successor)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1 } })
           break
         }
         default: throw new Error('Unexpected witness action: ' + step.action)
       }
       if (disagreement) break
     }
+    if (disagrees(final)) disagreement = true
     const handed = final.handed
     if (!Array.isArray(handed)) throw new Error('Missing handout set')
     expect(handed).toContain('Observe')
     if (kind === 'mutant') {
-      expect(final.lostDuty).toBe(true)
+      expect(final.lostDuty === true || final.unproven === true).toBe(true)
       expect(disagreement).toBe(true)
       return
     }
     expect(final.crashed).toBe(true)
+    expect(final.depth).toBe(2)
     expect(disagreement).toBe(false)
     expect(sawWait).toBe(true)
     expect(dropped).toBe(true)
@@ -207,8 +264,15 @@ test('a result or raise after an unsettled attempt reports its finding', () =>
     expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: taskKey, read: pickedUp.read,
       move: 'raise', input: { attempt: 2, reason: 'TooBig', evidence: [artifactQuote] } }, actor)))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
-    const reported = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: pickedUp.read,
+    expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: taskKey, read: pickedUp.read,
+      move: 'raise', input: { attempt: 2, reason: 'TooBig', evidence: [artifactQuote], found: { _tag: 'Partly' } } },
+    actor))).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+    // A finding without the observation it is based on proves nothing.
+    expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: taskKey, read: pickedUp.read,
       move: 'next', input: { attempt: 2, summary: 'Observed the earlier attempt.', found: { _tag: 'Finished' } } },
+    actor))).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+    const reported = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: pickedUp.read,
+      move: 'next', input: { attempt: 2, summary: 'Observed the earlier attempt.', found: finding('Finished') } },
     actor)).state
     expect(reported.tasks.get(taskKey)?.phase)
       .toMatchObject({ _tag: 'ReadyToReview', result: { found: { _tag: 'Finished' } } })
@@ -223,9 +287,11 @@ test('a raise after an unsettled attempt accepts its finding', () =>
     const next = yield* replace(journal, ended.state)
     const pickedUp = (yield* pickup(journal, next.state, taskKey, live(next.state, next.key))).state
     const raised = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: pickedUp.read,
-      move: 'raise', input: { attempt: 2, reason: 'TooBig', evidence: [artifactQuote], found: { _tag: 'Partly' } } },
+      move: 'raise', input: { attempt: 2, reason: 'TooBig', evidence: [artifactQuote], found: finding('Partly') } },
     live(pickedUp, next.key))).state
-    expect(raised.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', reason: 'TooBig' })
+    expect(raised.tasks.get(taskKey)?.phase)
+      .toMatchObject({ _tag: 'Raised', reason: 'TooBig', found: { _tag: 'Partly', evidence: [artifactQuote] } })
+    expect(projectTaskWords(raised, raised.tasks.get(taskKey)!)).toContain('Found: Partly · artifact:1–1 7')
   })))),
 )
 
@@ -293,8 +359,11 @@ test('a re-split after a started attempt keeps the observation duty', () =>
     expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: child, read: picked.read, move: 'next',
       input: { attempt: 1, summary: 'The part observed the parent attempt.' } }, live(picked))))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
-    const reported = (yield* staffInput(journal, { line: 'Task', key: child, read: picked.read, move: 'next',
+    expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: child, read: picked.read, move: 'next',
       input: { attempt: 1, summary: 'The part observed the parent attempt.', found: { _tag: 'Partly' } } },
+    live(picked)))).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+    const reported = (yield* staffInput(journal, { line: 'Task', key: child, read: picked.read, move: 'next',
+      input: { attempt: 1, summary: 'The part observed the parent attempt.', found: finding('Partly') } },
     live(picked))).state
     expect(reported.tasks.get(child)?.phase).toMatchObject({ _tag: 'ReadyToReview', result: { found: { _tag: 'Partly' } } })
   })))),
@@ -317,8 +386,11 @@ test('a started drop requires its finding and settles the Finished successor', (
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(unsettledAttempt(project.tasks.get(first)!)).toBeUndefined()
     expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
+    expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'drop',
+      input: { why: 'The part is no longer needed.', found: { _tag: 'NotStarted' } } }, live(project))))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
     project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'drop',
-      input: { why: 'The part is no longer needed.', found: { _tag: 'NotStarted' } } }, live(project))).state
+      input: { why: 'The part is no longer needed.', found: finding('NotStarted') } }, live(project))).state
     project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'stopped',
       input: { _tag: 'Work', attempt: 1 } }, live(project))).state
     const dropped = project.tasks.get(first)
@@ -331,10 +403,10 @@ test('a started drop requires its finding and settles the Finished successor', (
   })))),
 )
 
-// B13/finding 6: local ownership and remote settlement are different. A drop that carries a
-// reported observation is settled, so a Serial Finished successor may start; a drop from work
-// without one stays unsettled (the test above).
-test('a drop after its observation is reported lets the Finished successor start', () =>
+// B20/finding 6: a started task in ReadyToReview still carries the finding in its drop.
+// A prior result can justify the drop, but it is not the submitted finding; the finding
+// and its observation settle the attempt, so a Serial Finished successor may start.
+test('a started drop from ReadyToReview carries its finding and settles', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const first = TaskKey.make('task:first')
@@ -347,13 +419,47 @@ test('a drop after its observation is reported lets the Finished successor start
     project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'next',
       input: { attempt: 1, summary: 'The part observed the target.' } }, live(project))).state
     expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'ReadyToReview' })
+    expect(attemptToDrop(project, project.tasks.get(first)!)).toBe(AttemptNumber.make(1))
+    expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'drop',
+      input: { why: 'The observation is enough.' } }, live(project))))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'drop',
-      input: { why: 'The observation is enough.' } }, live(project))).state
+      input: { why: 'The observation is enough.', found: finding('Finished') } }, live(project))).state
     const dropped = project.tasks.get(first)
-    expect(dropped?.phase).toMatchObject({ _tag: 'Dropped', observed: { _tag: 'Present' } })
+    expect(dropped?.phase).toMatchObject({ _tag: 'Dropped', observed: { _tag: 'Present' }, found: { _tag: 'Finished' } })
     expect(unsettledAttempt(dropped!)).toBeUndefined()
     expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
     const started = yield* pickup(journal, project, second, live(project))
     expect(started.state.tasks.get(second)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1 } })
+  })))),
+)
+
+// Finding 5: the duty rides down the whole split tree. A grandchild of the split
+// tree inherits the attempt, reports it with evidence, and is refused without it.
+test('the observation duty reaches a grandchild of the split tree', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal)).state
+    const raised = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: working.read, move: 'raise',
+      input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] } })).state
+    const first = (yield* ownerInput(journal, { line: 'Task', key: taskKey, read: raised.read, move: 'split',
+      input: plan(part('left'), part('right')) })).state
+    const left = TaskKey.make('task:left')
+    expect(projectTaskWords(first, first.tasks.get(left)!)).toContain(`Observe what attempt 1 of ${taskKey} left`)
+    const nested = (yield* staffInput(journal, { line: 'Task', key: left, read: first.read, move: 'split',
+      input: plan(part('deep-left'), part('deep-right')) }, live(first))).state
+    const deep = TaskKey.make('task:deep-left')
+    expect(inheritedAttempt(nested, nested.tasks.get(deep)!))
+      .toMatchObject({ attempt: AttemptNumber.make(1), task: { key: taskKey } })
+    expect(projectTaskWords(nested, nested.tasks.get(deep)!)).toContain(`Observe what attempt 1 of ${taskKey} left and report it.`)
+    const picked = (yield* pickup(journal, nested, deep, live(nested))).state
+    expect(attemptToObserve(picked, picked.tasks.get(deep)!)).toBe(AttemptNumber.make(1))
+    expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: deep, read: picked.read, move: 'next',
+      input: { attempt: 1, summary: 'Looks done.' } }, live(picked))))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    const reported = (yield* staffInput(journal, { line: 'Task', key: deep, read: picked.read, move: 'next',
+      input: { attempt: 1, summary: 'Looks done.', found: finding('Finished') } }, live(picked))).state
+    expect(reported.tasks.get(deep)?.phase)
+      .toMatchObject({ _tag: 'ReadyToReview', result: { found: { _tag: 'Finished' } } })
   })))),
 )
