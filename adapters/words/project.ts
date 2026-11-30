@@ -182,6 +182,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         const address = questionAddressText(event)
         if (event.from === null)
           return `Question ${address}\n${event.input.text}\n${questionAnswerWords(event.input.expects)}`
+        if (event.move === 'drop') return `Dropped question ${address}\n${event.input.why}`
         return `Answer to ${address}\n${JSON.stringify(event.input.answer, null, 2)}`
       }
       case 'Proposal': {

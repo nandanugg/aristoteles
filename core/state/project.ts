@@ -139,7 +139,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
   const { owner, key, number, read } = event
   const actor = actorFor(project, event.actor)
   if (!actor) return retired()
-  const move = (questions: Project['questions']) => {
+  const move = (questions: Project['questions'], gone: boolean) => {
     const existing = questions.get(key)
     const store = (question: Question) => Result.succeed(new Map(questions).set(key, question))
     if (event.from === null) {
@@ -156,6 +156,13 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
       }
     }
     if (!existing) return wrongMove()
+    if (event.move === 'drop') {
+      // The engine appends the drop with its task's replacement or drop; a live question stays open.
+      if (!gone) return wrongMove()
+      if (existing.changedIn > read) return stale()
+      if (edge(questionLine, existing.state._tag, 'drop', 'Dropped') !== 'Allowed') return wrongMove()
+      return store({ ...existing, state: { _tag: 'Dropped', why: event.input.why }, changedIn: number })
+    }
     if (!sameActor(existing.to, actor)) return wrongActor()
     if (existing.changedIn > read) return stale()
     if (edge(questionLine, existing.state._tag, event.move, 'Answered') !== 'Allowed') return wrongMove()
@@ -186,7 +193,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
   }
   switch (owner._tag) {
     case 'Project':
-      return Result.map(move(project.questions), (questions) => ({ ...project, questions }))
+      return Result.map(move(project.questions, false), (questions) => ({ ...project, questions }))
     case 'Task': {
       const task = project.tasks.get(owner.key)
       if (!task) return wrongMove()
@@ -194,7 +201,8 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
         if (taskMembership(project, task) !== 'Current') return wrongMove()
         if (task.changedIn > read) return stale()
       }
-      return Result.map(move(task.questions), (questions) => ({
+      const gone = task.phase._tag === 'Dropped' || taskMembership(project, task) === 'Replaced'
+      return Result.map(move(task.questions, gone), (questions) => ({
         ...project, tasks: new Map(project.tasks).set(owner.key, { ...task, questions }),
       }))
     }
@@ -210,7 +218,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
         const existing = proposal.questions.get(key)
         if (existing && !currentQuestion(proposal, existing)) return stale()
       }
-      return Result.map(move(proposal.questions), (questions) => ({
+      return Result.map(move(proposal.questions, false), (questions) => ({
         ...project, proposals: new Map(project.proposals).set(owner.key, { ...proposal, questions }),
       }))
     }

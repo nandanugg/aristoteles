@@ -8,12 +8,14 @@ import { projectEvents, projectSnapshot } from '../../../../adapters/web/project
 import { create, host, open, ownerInput, pipeline, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { direction } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { activateTasks, draftFor, send, taskKey } from '../../../../src/store/task.probe.ts'
-import { Authority } from '../../../actions/project.ts'
-import { Direction, ReadPosition, TaskKey, parentOf, taskMembership, type Project } from '../../../schema/project.ts'
+import { activateTasks, draftFor, resultInput, reviewAs, send, taskKey } from '../../../../src/store/task.probe.ts'
+import { Authority, submit } from '../../../actions/project.ts'
+import { startChild } from '../../../actions/staff-session.ts'
+import { recordTaskCommands } from '../../../actions/task.ts'
+import { Direction, QuestionKey, ReadPosition, TaskKey, parentOf, taskMembership, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold, readPosition } from '../../../state/project.ts'
-import { questionsFor } from '../next-step.ts'
+import { nextStep, questionsFor } from '../next-step.ts'
 import { taskChildren } from '../task-tree.ts'
 import { integer, readTrace } from './driver.ts'
 import { picked } from './itf.probe.ts'
@@ -184,29 +186,75 @@ test('join and redistribute preserve an unchanged child and reject a live replac
     expect(yield* journal.eventsAfter(project.read)).toEqual([])
   })))))
 
-test('an open question remains answerable when its part is replaced', () =>
+test('a replaced part drops its open question in the same append, and a new part asks again', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const project = yield* projectFor(journal)
     const first = part('first')
     const second = part('second')
     const split = yield* firstSplit(journal, project, plan(first, second))
-    const subject = { line: 'Question', owner: { _tag: 'Task', key: first.task }, key: 'question:scope' } as const
+    const subject = { line: 'Question', owner: { _tag: 'Task', key: first.task }, key: QuestionKey.make('question:scope') } as const
     const input = { to: { _tag: 'Human' }, text: 'Where does this scope belong?', expects: { _tag: 'ShortAnswer' } }
     const asked = yield* staffInput(journal, { ...subject, read: split.state.read, move: 'open', input })
     const revised = yield* ownerInput(journal, { ...rootLine, read: asked.state.read, move: 'split',
       input: plan(part('revised-first'), second),
     })
     const { state } = revised
-    expect(questionsFor(state, state.owner)).toMatchObject([{ owner: subject.owner, question: { key: subject.key } }])
-    expect(yield* Effect.result(staffInput(journal, {
-      ...subject, key: 'question:another', read: state.read, move: 'open', input,
-    }))).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
-    const answered = yield* ownerInput(journal, {
-      ...subject, read: state.read, move: 'answer', input: { answer: { _tag: 'ShortAnswer', text: 'Use the revised first part.' } },
+    // The replacement drops the question in its own append, before the new part opens.
+    expect(revised.following).toMatchObject([
+      { ...subject, from: 'Open', move: 'drop', number: revised.event.number + 1 },
+      { line: 'Task', key: 'task:revised-first', from: null, move: 'open', number: revised.event.number + 2 },
+    ])
+    expect(state.tasks.get(first.task)?.questions.get(subject.key)?.state).toMatchObject({
+      _tag: 'Dropped', why: 'The sender replaced the task that owns this question.',
     })
-    expect(questionsFor(answered.state, state.owner)).toEqual([])
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin)))).toEqual(answered.state)
+    // The page and work wait read questionsFor, so neither lists the dropped question.
+    expect(questionsFor(state, state.owner)).toEqual([])
+    expect(nextStep(state, state.owner, yield* journal.eventsAfter(origin))).toEqual({ _tag: 'Awaiting' })
+    expect(yield* Effect.result(ownerInput(journal, {
+      ...subject, read: state.read, move: 'answer', input: { answer: { _tag: 'ShortAnswer', text: 'Use the revised first part.' } },
+    }))).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    // The dropped question stays in the journal and in the replaced task's history.
+    const history = yield* journal.eventsAfter(origin)
+    expect(history.filter(({ line, move }) => line === 'Question' && move === 'drop')).toHaveLength(1)
+    expect(Result.getOrThrow(fold(history))).toEqual(state)
+    // The new part needs the answer, so the sender asks again on that part.
+    const again = yield* staffInput(journal, {
+      line: 'Question', owner: { _tag: 'Task', key: 'task:revised-first' }, key: 'question:again',
+      read: state.read, move: 'open', input,
+    })
+    expect(questionsFor(again.state, state.owner)).toMatchObject([{
+      owner: { _tag: 'Task', key: 'task:revised-first' }, question: { key: 'question:again' },
+    }])
+  })))))
+
+test('a dropped task drops its open question in the same append', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = yield* projectFor(journal)
+    const first = part('first')
+    const second = part('second')
+    const split = yield* firstSplit(journal, project, plan(first, second))
+    const subject = { line: 'Question', owner: { _tag: 'Task', key: second.task }, key: QuestionKey.make('question:second') } as const
+    const input = { to: { _tag: 'Human' }, text: 'What belongs to the second part?', expects: { _tag: 'ShortAnswer' } }
+    const asked = yield* staffInput(journal, { ...subject, read: split.state.read, move: 'open', input })
+    const why = 'The sender retires this part.'
+    const dropped = yield* staffInput(journal, {
+      line: 'Task', key: second.task, read: asked.state.read, move: 'drop', input: { why },
+    })
+    expect(dropped.state.tasks.get(second.task)?.phase).toMatchObject({ _tag: 'Dropped', why })
+    expect(dropped.following).toMatchObject([
+      { ...subject, from: 'Open', move: 'drop', number: dropped.event.number + 1, input: { why } },
+    ])
+    expect(dropped.state.tasks.get(second.task)?.questions.get(subject.key)?.state).toMatchObject({ _tag: 'Dropped', why })
+    expect(questionsFor(dropped.state, dropped.state.owner)).toEqual([])
+    expect(questionsFor(dropped.state, session)).toEqual([])
+    expect(yield* Effect.result(ownerInput(journal, {
+      ...subject, read: dropped.state.read, move: 'answer', input: { answer: { _tag: 'ShortAnswer', text: 'Too late.' } },
+    }))).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    const history = yield* journal.eventsAfter(origin)
+    expect(history.slice(-2).map(({ line, move }) => [line, move])).toEqual([['Task', 'drop'], ['Question', 'drop']])
+    expect(Result.getOrThrow(fold(history))).toEqual(dropped.state)
   })))))
 
 
