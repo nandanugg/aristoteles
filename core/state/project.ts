@@ -62,6 +62,8 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     const role = roleOf(project, draft.role)
     const reviewer = roleOf(project, draft.reviewer)
     if (!role || !reviewer) return wrongActor()
+    if (!staffOf(project, draft.role) || !staffOf(project, draft.reviewer))
+      return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
     if (role.responsibility.acceptedIn > read || reviewer.responsibility.acceptedIn > read) return stale()
     if (edge(taskLine, 'null', event.move, state.phase._tag) !== 'Allowed') return wrongMove()
     const task: Task = {

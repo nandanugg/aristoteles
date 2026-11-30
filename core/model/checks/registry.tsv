@@ -40,3 +40,4 @@ guidanceOutcomes	config changes,out of order	120	600
 unsettledAttempt	crash,partial execution	120	600
 commandRecovery	concurrency,crash,partial execution	120	600
 relayedAct	human intervention,duplicate,out of order	120	600
+roleAddition	config changes,human intervention	120	600

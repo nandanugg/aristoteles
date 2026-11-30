@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import { hostRole,
-  ProposalValue, Rationale, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleOf, staffOf, versionOf,
+  ProposalValue, Rationale, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleKeyFor, roleOf, staffOf, versionOf,
   type ProjectPhase, type ProjectEvent, type Project, type Refusal,
 } from '../schema/project.ts'
 
@@ -27,6 +27,15 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
       ...project, changedIn: number,
       staffing: { _tag: 'StaffingAccepted', version: { number: version, value, acceptedIn } },
     })
+    if (value._tag === 'Role') {
+      const key = roleKeyFor(event.input.proposal)
+      if (project.roles.has(key))
+        return Result.fail(refuse('InvalidInput', Rationale.make('Choose a proposal key whose role key is not already in the project.')))
+      const { name, summary, introduction, duties } = value
+      return Result.succeed({ ...project, changedIn: number, roles: new Map(project.roles).set(key, {
+        key, _tag: 'Work', name, responsibility: { number: version, value: { summary, introduction, duties }, acceptedIn },
+      }) })
+    }
     if (value._tag !== 'Responsibility') return wrong()
     const role = roleOf(project, value.role)
     if (!role) return wrong()

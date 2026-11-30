@@ -28,8 +28,8 @@ const send = (line = first) => ({ ...line, move: 'submit', input: { value: direc
 
 test('every built-in proposal rule quotes its shipped skill and requires both example outcomes', () => {
   const { rules } = proposalReviewDirection
-  expect([rules.Direction.length, rules.Responsibility.length, rules.Staffing.length, rules.Contract.length])
-    .toEqual([10, 3, 2, 3])
+  expect([rules.Direction.length, rules.Responsibility.length, rules.Role.length, rules.Staffing.length, rules.Contract.length])
+    .toEqual([10, 3, 3, 2, 3])
   expect(Schema.is(ProposalValue)(proposalReviewDirection)).toBe(false)
   for (const rule of Object.values(rules).flat()) {
     if (rule.verification._tag !== 'Prompt') throw new Error('Expected a built-in prompt rule')

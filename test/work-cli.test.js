@@ -98,6 +98,13 @@ test('onboard check reads a valid opening file without a journal, and names the 
     expect(roles.code).toBe(1)
     expect(roles.err).toContain('roles needs exactly one Host and one Pipeline')
 
+    const twoRoles = opening('sleep 1')
+    twoRoles.roles = twoRoles.roles.filter(({ _tag }) => _tag !== 'Work')
+    put(dir, 'two-roles.yaml', twoRoles)
+    const projectRoles = run(['onboard', 'check', '--file=two-roles.yaml'], { dir })
+    expect(projectRoles.code).toBe(0)
+    expect(projectRoles.out).toContain('OK · two-roles.yaml is a valid opening file for Owner.')
+
     const missing = run(['onboard', 'check', '--file=missing.yaml'], { dir })
     expect(missing.code).toBe(1)
     expect(missing.err).toContain('Cannot read')

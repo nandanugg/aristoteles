@@ -70,7 +70,7 @@ const followingMoves = (event: StoredEvent, project: Project, before: Projection
   const moves: MoveInput[] = []
   const from = project.phase._tag
   const value = proposal.phase.version.value
-  if (from !== 'Ended' && (value._tag === 'Staffing' || value._tag === 'Responsibility'))
+  if (from !== 'Ended' && (value._tag === 'Staffing' || value._tag === 'Responsibility' || value._tag === 'Role'))
     moves.push({ line: 'Project', move: 'apply', input: { proposal: event.key }, from })
   if (proposal.subject._tag === 'Fix')
     moves.push({ line: 'Task', key: proposal.subject.task, from: 'Raised', move: 'applyFix', input: { proposal: event.key } })

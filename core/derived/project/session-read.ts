@@ -32,6 +32,7 @@ export const sessionUpdates = (
           if (proposal?.phase._tag !== 'Accepted') return false
           const { value } = proposal.phase.version
           return value._tag === 'Responsibility' ? staff.roles.includes(value.role)
+            : value._tag === 'Role' ? pipeline || boundHost
             : value._tag === 'Staffing' && (value.staff.has(staff.key) || addressed(actorFor(project, proposal.proposer)))
         }
         if (event.from === 'Activating' && event.move === 'next') return event.input.session === session.key

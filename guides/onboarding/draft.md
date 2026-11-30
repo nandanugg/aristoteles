@@ -22,9 +22,11 @@ work session launch <staff-key>
 The owner's name must equal the project's Git user name (`git config user.name`). A mismatch
 says which name the file has and which name the directory uses.
 
-The opening file has `owner`, `roles` (exactly one Host and one Pipeline, and any Work roles),
-`staff` (the initial staff assigned to the host), and `subscription`. Use the checked records.
-This complete example needs only the owner name and the CLI values replaced:
+The opening file has `owner`, `roles` (exactly one Host and one Pipeline; a Work role may be
+listed too), `staff` (the initial staff assigned to the host), and `subscription`. Use the checked
+records. Opening needs only the Host and Pipeline roles; a Work role that the assessment shows is
+added later as a Role proposal. This complete example needs only the owner name and the CLI
+values replaced:
 
 ```yaml
 # owner.name must equal this project's Git user name (`git config user.name`).
@@ -50,16 +52,6 @@ roles:
         summary: Review raised work
         introduction: Read the raised result and its evidence.
         duties: [Record the cause of a raised finding.]
-  - _tag: Work
-    key: role:writer
-    name: Writer
-    responsibility:
-      number: 1
-      acceptedIn: 1
-      value:
-        summary: Write the result
-        introduction: Read the brief and the accepted direction.
-        duties: [Write the assigned result.]
 staff:
   _tag: Staff
   key: staff:host
@@ -80,8 +72,9 @@ subscription:
   estimate: { _tag: NoEstimate }
 ```
 
-Use the same role shape with `_tag: Pipeline` or `_tag: Work` for the other roles. The initial
-staff has `_tag: Staff`, `key`, `name`, its list of assigned `roles` as role keys such as
+Use the same role shape with `_tag: Pipeline`. A Work role may be listed the same way when it is
+already known at opening. The initial staff has `_tag: Staff`, `key`, `name`, its list of assigned
+`roles` as role keys such as
 `role:host`, `subagents`, `model`, `launch`, `why`, and `subscription`. The staff's
 `subscription` is a `{ key: subscription:example }` reference. The owner launches the staff
 session with `work session launch <staff-key>`.
@@ -103,6 +96,30 @@ models:
 
 The launched staff follows the pane prompt to run `work session ack <session-key>` before
 using its credential.
+
+## Adding a work role after the assessment
+
+The assessment shows the work the project needs. When that work does not fit the Host or
+Pipeline, propose a Work role as a Role value. The value carries the role's name and the same
+responsibility fields as a responsibility change:
+
+```yaml
+_tag: Role
+name: Writer
+summary: Write the result
+introduction: Read the brief and the accepted direction.
+duties: [Write the assigned result.]
+```
+
+A Role proposal is reviewed like every proposal, with the built-in rules R1–R3 from
+`work onboard rules` (a wide verb and object, no method, and the output it owns). The proposal
+key names the new role key: `proposal:writer` adds `role:writer`. Accepting it adds one entry to
+the roles map; it never changes or removes an existing role. A role is edited only by a
+Responsibility proposal and is never deleted.
+
+The new role is uncovered until a staffing proposal assigns it to staff. No task may be sent to
+an uncovered role, so propose the staffing change after the role is accepted. A role given in
+the opening file counts the same way and needs staffing before tasks use it.
 
 ## The page and activation
 

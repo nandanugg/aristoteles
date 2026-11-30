@@ -29,9 +29,27 @@ const prompt = (
   },
 })
 
+const responsibilityRules = [
+  prompt('R1 Wide', 'Does the role say what kind of work it does as a verb and its object, as widely as possible?',
+    'guides/practices/roles.md',
+    fromRoles(17, 'Say what the role does as a verb and its object, as widely as the work allows.'),
+    'Write documentation covers the documentation work across products.',
+    'Update the search FAQ on Tuesdays describes a single narrow assignment.'),
+  prompt('R2 No method', 'Is every “how” left out of the role and placed in directions?',
+    'guides/practices/roles.md',
+    fromRoles(18, 'Leave every how to the directions.'),
+    'The responsibility says Maintain the release notes. The direction describes the editor and template.',
+    'The role requires running a named script and editing a particular template.'),
+  prompt('R3 Owns its output', 'Does it name what the role produces and is answerable for?',
+    'guides/practices/roles.md',
+    fromRoles(19, 'Name the output the role owns and is answerable for.'),
+    'Publish release notes. Own the published notes and corrections.',
+    'Help with releases gives no output or accountability.'),
+]
+
 export const proposalReviewDirection = {
   name: Name.make('Proposal review'),
-  version: VersionNumber.make(2),
+  version: VersionNumber.make(3),
   rules: {
     Direction: [
       prompt('D1 Grounded', 'Does every standard and rule quote a source in the project that says it?',
@@ -85,23 +103,8 @@ export const proposalReviewDirection = {
         'The Direction says the notes help readers decide whether to upgrade. A Standard checks that the feature and migration sections agree. A Rule asks whether each migration entry names its rollback step.',
         'The draft puts agreement between the feature and migration sections in a Rule assigned to the author of one section.'),
     ],
-    Responsibility: [
-      prompt('R1 Wide', 'Does the role say what kind of work it does as a verb and its object, as widely as possible?',
-        'guides/practices/roles.md',
-        fromRoles(17, 'Say what the role does as a verb and its object, as widely as the work allows.'),
-        'Write documentation covers the documentation work across products.',
-        'Update the search FAQ on Tuesdays describes a single narrow assignment.'),
-      prompt('R2 No method', 'Is every “how” left out of the role and placed in directions?',
-        'guides/practices/roles.md',
-        fromRoles(18, 'Leave every how to the directions.'),
-        'The responsibility says Maintain the release notes. The direction describes the editor and template.',
-        'The role requires running a named script and editing a particular template.'),
-      prompt('R3 Owns its output', 'Does it name what the role produces and is answerable for?',
-        'guides/practices/roles.md',
-        fromRoles(19, 'Name the output the role owns and is answerable for.'),
-        'Publish release notes. Own the published notes and corrections.',
-        'Help with releases gives no output or accountability.'),
-    ],
+    Responsibility: responsibilityRules,
+    Role: responsibilityRules,
     Contract: [
       prompt('C1 Promises only', 'Does every line state what one part provides another, and nothing about how?',
         'guides/practices/contract.md',

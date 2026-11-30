@@ -20,3 +20,15 @@ Name the output the role owns and is answerable for.
 
 A sharper responsibility belongs to a responsibility proposal. A staffing change belongs to
 the staffing proposal. The person can decide between them after reviewing the evidence.
+
+## A role that is not there yet
+
+The assessment comes first. When its evidence shows work that no existing role owns, propose a
+new Work role. The proposal value is a Role: its name and the same summary, introduction, and
+duties a responsibility proposal carries. The proposal key names the new role key, so
+`proposal:writer` adds `role:writer`. R1–R3 review the value like a responsibility.
+
+Accepting the Role adds one role to the project. It never changes or removes another role; an
+accepted Responsibility proposal edits a role, and no proposal deletes one. The new role is
+uncovered until a staffing proposal assigns it to staff. No task may be sent to an uncovered
+role.

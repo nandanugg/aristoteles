@@ -28,7 +28,8 @@ export function ProposalCard({ proposal, project, read, submit }: {
   }
   return html`<article class="review-stage" id=${proposal.key}>
     <h3>${value._tag === 'Staffing' ? 'Staffing' : value._tag === 'Direction' ? value.name
-      : value._tag === 'Contract' ? 'Contract' : roleOf(project, value.role)?.name ?? value.role}</h3>
+      : value._tag === 'Contract' ? 'Contract' : value._tag === 'Role' ? value.name
+      : roleOf(project, value.role)?.name ?? value.role}</h3>
     ${value._tag === 'Contract'
       ? html`<p>${proposal.subject._tag === 'Contract' ? 'Promises for ' + proposal.subject.parent : 'Promises between dependent parts'}</p>
         <ul aria-label="Contract promises">${value.promises.map((promise) => html`<li>${promise}</li>`)}</ul>

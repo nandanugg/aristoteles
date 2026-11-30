@@ -5,13 +5,15 @@ import { Direction } from './direction.ts'
 import { ReviewFacts, reviewing } from './review.ts'
 import { Responsibility, StaffingPlan } from './staff.ts'
 import { versionOf } from './version.ts'
-import { EventNumber, FileContents, ProposalKey, RoleKey, QuestionKey, Rationale, recordsByKey, RetryCount, StoredActor, TaskKey, type Of } from './values.ts'
+import { EventNumber, FileContents, Name, ProposalKey, RoleKey, QuestionKey, Rationale, recordsByKey, RetryCount, StoredActor, TaskKey, type Of } from './values.ts'
 
 export const staffing = Schema.TaggedStruct('Staffing', StaffingPlan.fields)
+export const roleProposal = Schema.TaggedStruct('Role', { name: Name, ...Responsibility.fields })
 export const ProposalValue = Schema.Union([
   Direction,
   staffing,
   Schema.TaggedStruct('Responsibility', { ...Responsibility.fields, role: RoleKey }),
+  roleProposal,
   ContractValue,
 ])
 export type ProposalValue = Of<typeof ProposalValue>
@@ -19,6 +21,10 @@ export type ProposalValue = Of<typeof ProposalValue>
 const encodeProposalValue = Schema.encodeSync(ProposalValue)
 export const proposalText = (value: ProposalValue): Of<typeof FileContents> =>
   FileContents.make(JSON.stringify(encodeProposalValue(value), null, 2))
+
+// A Role proposal names its role: proposal:writer adds role:writer.
+export const roleKeyFor = (proposal: Of<typeof ProposalKey>): Of<typeof RoleKey> =>
+  RoleKey.make('role:' + proposal.slice('proposal:'.length))
 
 export const ProposalSubject = Schema.Union([
   Schema.TaggedStruct('Onboarding', {}),

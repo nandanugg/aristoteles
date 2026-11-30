@@ -37,6 +37,7 @@ const validateValue = (
     return role ? Result.succeed(value) : wrongMove()
   }
   if (value._tag === 'Contract') return Result.succeed(value)
+  if (value._tag === 'Role') return Result.succeed(value)
   if (value.stages.some(({ role }) => !roleOf(project, role))) return wrongActor()
   return Result.succeed(value)
 }

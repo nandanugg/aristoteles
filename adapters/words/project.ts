@@ -270,6 +270,8 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             const { value, number } = phase.version
             if (value._tag === 'Responsibility')
               return `Applied responsibility for ${roleOf(project, value.role)?.name ?? value.role} (version ${number})\n${value.summary}\n${value.introduction}\n${value.duties.map((duty) => '- ' + duty).join('\n')}`
+            if (value._tag === 'Role')
+              return `Added role ${value.name} (version ${number})\n${value.summary}\n${value.introduction}\n${value.duties.map((duty) => '- ' + duty).join('\n')}`
             if (value._tag === 'Staffing') {
               const staff = value.staff.get(session.staff.key)
               return [`Applied staffing (version ${number})`, ...(staff
