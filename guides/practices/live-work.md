@@ -37,7 +37,8 @@ next attempt: observe what the earlier attempt left, then report it.
 A result or raise after an earlier started attempt carries the finding and what was looked
 at: `found: Finished | NotStarted | Partly` with observation evidence. Even `NotStarted`
 names the file or command output that showed nothing happened. Dropping a started task
-carries the same finding in the drop input, including a task in ReadyToReview or Reviewing;
+carries the same finding in the drop input, including a task in ReadyToReview, Reviewing or
+Raised;
 the drop settles the attempt on it, so a `Serial` part with `needs: Finished` proceeds on
 that fact. A result, raise or started drop that reports no finding, or a finding with no
 observation evidence, is refused.

@@ -48,8 +48,12 @@ const raiseAfterReview = (journal: Journal, project: Project) => Effect.gen(func
 })
 const assess = (journal: Journal, read: Project['read'], missed: 'Staff' | 'Guidance' | 'MovingTarget') =>
   staffInput(journal, { ...taskLine, move: 'assess', read, input: { missed, why } })
+// A started Raised task states what its attempt left when it is dropped; takeAsIs does not.
 const taskMove = (journal: Journal, project: Project, move: 'takeAsIs' | 'drop', owner: boolean) => {
-  const input = { ...taskLine, move, read: project.read, input: { why } }
+  const input = move === 'drop'
+    ? { ...taskLine, move, read: project.read,
+        input: { why, found: { _tag: 'Partly' as const, evidence: [artifactQuote] } } }
+    : { ...taskLine, move, read: project.read, input: { why } }
   return owner ? ownerInput(journal, input) : staffInput(journal, input)
 }
 const reviewFix = (journal: Journal, project: Project) => Effect.gen(function* () {
