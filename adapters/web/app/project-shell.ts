@@ -117,7 +117,7 @@ export const AppShell = ({ project, history, submit, markerFiles }: {
     </main>
     ${terminal ? html`<${TerminalDialog} project=${project} sessionKey=${terminal}
       onClose=${() => setTerminal(null)} />` : null}
-    ${direction ? html`<${DirectionModal} project=${project} proposalKey=${direction.key} edit=${direction.edit}
+    ${direction ? html`<${DirectionModal} project=${project} proposalKey=${direction.key}
       submit=${submit} onClose=${() => setDirection(null)} />` : null}
     ${gear ? html`<${Gear} project=${project} onClose=${() => setGear(false)} />` : null}
   </div>`

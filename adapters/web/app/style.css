@@ -1334,7 +1334,7 @@ blockquote.breaking { border-left-color: var(--reject); background: var(--reject
 .direction-actions .review-input { flex: 1 1 320px; }
 .direction-actions .btn { align-self: flex-start; }
 .direction-review-note { flex-basis: 100%; margin: 0; }
-.direction-accepted, .direction-edit-note { margin: 16px 0 0; }
+.direction-accepted { margin: 16px 0 0; }
 .direction-card-meta { margin-top: auto; font-size: 12px; color: var(--faint); }
 @media (max-width: 720px) {
   .modal.wide:has(.direction-page) { width: calc(100vw - 16px); }

@@ -8,15 +8,14 @@ import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import { Result } from 'effect'
 import {
-  Rationale, proposalLine, roleOf,
+  Rationale, roleOf,
   type Direction, type Of, type Project, type Proposal, type ProposalKey, type RoleKey,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { Modal } from './modal.ts'
 import { Markdown } from './markdown.ts'
 import { ReviewInput } from './review-input.ts'
-import { icon, ICONS } from './icons.ts'
-import { directionCards } from './model.ts'
+import { directionCards, proposalActions } from './model.ts'
 // A direction proposal is either waiting for the owner or accepted. The accepted text is the
 // accepted version, which may be newer than the draft the proposal still carries.
 export const directionOf = (proposal: Proposal): Direction | undefined =>
@@ -141,10 +140,9 @@ export function DirectionBody({ direction, project }: {
   </article>`
 }
 
-export function DirectionModal({ project, proposalKey, edit, submit, onClose }: {
+export function DirectionModal({ project, proposalKey, submit, onClose }: {
   readonly project: ScreenProps['project']
   readonly proposalKey: Of<typeof ProposalKey>
-  readonly edit: boolean
   readonly submit: ScreenProps['submit']
   readonly onClose: () => void
 }) {
@@ -154,14 +152,13 @@ export function DirectionModal({ project, proposalKey, edit, submit, onClose }: 
   const [busy, setBusy] = useState(false)
   if (proposal === undefined || direction === undefined) return null
   const waiting = proposal.phase._tag === 'WaitingForOwner'
-  const line = proposalLine.WaitingForOwner.moves
-  const canAccept = waiting && line.accept.submission !== undefined
-  const canSendBack = waiting && line.sendBack.submission !== undefined
-  const accept = async () => {
+  const actions = proposalActions(proposal)
+  const may = (move: string) => actions.some((action) => action.move === move)
+  const choose = async (submission: Parameters<ScreenProps['submit']>[0]) => {
     if (busy) return
     setBusy(true)
     try {
-      const result = await submit({ read: project.read, line: 'Proposal', key: proposal.key, move: 'accept', input: {} })
+      const result = await submit(submission)
       if (Result.isFailure(result)) { setFailure(result.failure.why); return }
       onClose()
     } finally {
@@ -174,24 +171,19 @@ export function DirectionModal({ project, proposalKey, edit, submit, onClose }: 
       ${proposal.phase._tag === 'WaitingForOwner' && proposal.phase.facts.outcomes.length
         ? html`<p class="muted direction-review-note">${proposal.phase.facts.outcomes.every((outcome) => outcome._tag === 'Holds')
           ? 'The review holds for this direction.' : 'The review found a break in this direction.'}</p>` : null}
-      ${canAccept ? html`<button class="btn primary" disabled=${busy}
-        onClick=${() => void accept()}>Accept</button>` : null}
-      ${canSendBack ? html`<${ReviewInput} label="What should change?" action="Send back"
-        onSubmit=${async (why: string) => {
-          setBusy(true)
-          try {
-            const result = await submit({ read: project.read, line: 'Proposal', key: proposal.key, move: 'sendBack', input: { why: Rationale.make(why) } })
-            if (Result.isFailure(result)) { setFailure(result.failure.why); return }
-            onClose()
-          } finally {
-            setBusy(false)
-          }
-        }} />` : null}
+      ${may('accept') ? html`<button class="btn primary" disabled=${busy}
+        onClick=${() => void choose({ read: project.read, line: 'Proposal', key: proposal.key, move: 'accept', input: {} })}>Accept</button>` : null}
+      ${may('remove') && proposal.subject._tag === 'Onboarding' ? html`<button class="btn" disabled=${busy}
+        onClick=${() => void choose({ read: project.read, line: 'Proposal', key: proposal.key, move: 'remove', input: {} })}>Remove</button>` : null}
+      ${may('sendBack') ? html`<${ReviewInput} label="What should change?" action="Send back"
+        onSubmit=${(why: string) => choose({
+          read: project.read, line: 'Proposal', key: proposal.key, move: 'sendBack',
+          input: { why: Rationale.make(why) },
+        })} />` : null}
     </div>` : proposal.phase._tag === 'Accepted'
       ? html`<p class="muted direction-accepted">Accepted · version ${proposal.phase.version.number}</p>`
       : null}
     ${failure ? html`<p class="error" role="alert">${failure}</p>` : null}
-    ${edit ? html`<p class="muted direction-edit-note">${icon(ICONS.work)} A direction is guidance; edits arrive as proposals.</p>` : null}
   <//>`
 }
 
