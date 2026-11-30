@@ -35,3 +35,4 @@ guidanceChanges	config changes,out of order,concurrency	120	600
 guidanceReopen	config changes	120	600
 guidanceOutcomes	config changes,out of order	120	600
 unsettledAttempt	crash,partial execution	120	600
+commandRecovery	crash,partial execution	120	600

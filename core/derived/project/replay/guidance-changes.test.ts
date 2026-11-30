@@ -373,7 +373,7 @@ test('a changed command after a prompt rule runs in a fresh slot instead of refu
     })
   })))), 30_000)
 
-test('recovery finds the changed command at its fresh slot after an interrupted run', () => withJournal((path) =>
+test('recovery finds the changed command by its rule identity after an interrupted run', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
     writeFileSync(join(directory, 'artifact'), '7')
@@ -394,9 +394,9 @@ test('recovery finds the changed command at its fresh slot after an interrupted 
     if (!commandRule || commandRule.verification._tag !== 'Command') throw new Error('Expected the changed command rule')
     const receipt = {
       directory: journal.directory, database: journal.database, reportedIn,
-      slot: OptionIndex.make(1), rule: commandRule,
+      slot: OptionIndex.make(0), rule: commandRule,
     }
-    expect(yield* reserveCommandCapture(directory, receipt)).toBe('Reserved')
+    expect(yield* reserveCommandCapture(directory, receipt)).toMatchObject({ _tag: 'Reserved' })
     expect(yield* taskCommandBlock(journal, taskKey, liveTaskCommands(directory))).toContain('unconfirmed')
     const outcome = Schema.decodeUnknownSync(CommandOutcome)({
       _tag: 'Holds', rule: commandRule,
