@@ -2,57 +2,45 @@ import { html } from 'htm/preact'
 import {
   staffWaitReason, waitReason, type StaffWaitReason, type WaitReason,
 } from '../../../core/derived/project/waits.ts'
-import type { Project, Staff, Task } from '../../../core/schema/project.ts'
+import {
+  Name, Summary, type Of, type Project, type Staff, type Task,
+} from '../../../core/schema/project.ts'
 
 // Why a task row waits: the engine's own admission, queue, capacity, session and attempt
 // facts. W8 owns this card; every staff and board row shows it rather than inventing a reason.
-type Words = Readonly<{ readonly label: string; readonly title: string }>
+// The chip's words are the domain's refined word brands, not bare strings.
+type Words = Readonly<{ readonly label: Of<typeof Name>; readonly title: Of<typeof Summary> }>
+
+const words = (label: Of<typeof Name>, title: Of<typeof Summary>): Words => ({ label, title })
 
 const taskWords = (project: Project, reason: WaitReason): Words | null => {
   switch (reason._tag) {
     case 'Ready': return null
-    case 'Replaced': return {
-      label: 'Replaced',
-      title: 'A later partition replaced this task.',
-    }
+    case 'Replaced': return words(Name.make('Replaced'), Summary.make('A later partition replaced this task.'))
     case 'Predecessor': {
       const prior = reason.task === undefined ? undefined : project.tasks.get(reason.task)
-      return {
-        label: 'Predecessor',
-        title: prior === undefined
-          ? 'Wait for the preceding part to finish.'
-          : `Wait for ${prior.name} to finish and be observed.`,
-      }
+      return words(Name.make('Predecessor'), Summary.make(prior === undefined
+        ? 'Wait for the preceding part to finish.'
+        : `Wait for ${prior.name} to finish and be observed.`))
     }
-    case 'Contract': return {
-      label: 'Contract',
-      title: 'Wait for the parent’s accepted contract.',
-    }
-    case 'ReviewQueue': return {
-      label: `Review queue · ${reason.position}`,
-      title: 'Wait for the earlier ready review in the host queue.',
-    }
-    case 'Capacity': return {
-      label: 'Capacity',
-      title: 'The staff has no free subagent slot.',
-    }
-    case 'Paused': return {
-      label: 'Session paused',
-      title: 'The staff session is paused and holds its work.',
-    }
-    case 'Unsettled': return {
-      label: `Attempt ${reason.attempt} unsettled`,
-      title: `Observe what attempt ${reason.attempt} left before reporting.`,
-    }
+    case 'Contract': return words(Name.make('Contract'), Summary.make('Wait for the parent’s accepted contract.'))
+    case 'ReviewQueue': return words(Name.make(`Review queue · ${reason.position}`),
+      Summary.make('Wait for the earlier ready review in the host queue.'))
+    case 'Capacity': return words(Name.make('Capacity'), Summary.make('The staff has no free subagent slot.'))
+    case 'Paused': return words(Name.make('Session paused'),
+      Summary.make('The staff session is paused and holds its work.'))
+    case 'Unsettled': return words(Name.make(`Attempt ${reason.attempt} unsettled`),
+      Summary.make(`Observe what attempt ${reason.attempt} left before reporting.`))
   }
 }
 
 const staffWords = (reason: StaffWaitReason): Words | null => {
   switch (reason._tag) {
     case 'Ready': return null
-    case 'NoSession': return { label: 'No session', title: 'The staff has no live session.' }
-    case 'Paused': return { label: 'Session paused', title: 'The staff session is paused and holds its work.' }
-    case 'Capacity': return { label: 'Capacity', title: 'The staff has no free subagent slot.' }
+    case 'NoSession': return words(Name.make('No session'), Summary.make('The staff has no live session.'))
+    case 'Paused': return words(Name.make('Session paused'),
+      Summary.make('The staff session is paused and holds its work.'))
+    case 'Capacity': return words(Name.make('Capacity'), Summary.make('The staff has no free subagent slot.'))
   }
 }
 
@@ -61,10 +49,10 @@ export function WaitReasonChip({ project, task }: {
   readonly task: Task
 }) {
   const reason = waitReason(project, task)
-  const words = taskWords(project, reason)
-  if (words === null) return null
-  return html`<span class=${`chip reason-chip reason-${reason._tag}`} title=${words.title}>
-    ${words.label}
+  const shown = taskWords(project, reason)
+  if (shown === null) return null
+  return html`<span class=${`chip reason-chip reason-${reason._tag}`} title=${shown.title}>
+    ${shown.label}
   </span>`
 }
 
@@ -75,9 +63,9 @@ export function StaffWaitChip({ project, staff }: {
   readonly staff: Staff
 }) {
   const reason = staffWaitReason(project, staff)
-  const words = staffWords(reason)
-  if (words === null) return null
-  return html`<span class=${`chip reason-chip reason-${reason._tag}`} title=${words.title}>
-    ${words.label}
+  const shown = staffWords(reason)
+  if (shown === null) return null
+  return html`<span class=${`chip reason-chip reason-${reason._tag}`} title=${shown.title}>
+    ${shown.label}
   </span>`
 }
