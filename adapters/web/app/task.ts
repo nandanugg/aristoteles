@@ -7,7 +7,7 @@ import type { History } from '../../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection, type CurrentFile } from '../../../core/state/parent-review.ts'
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { ReviewEvidence } from './project-evidence.ts'
-import { Rationale, LineNumber, acceptedContract, attemptToDrop, attemptToObserve, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type Found, type ContractText, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, FilePath, LineNumber, QuoteText, acceptedContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type Found, type ContractText, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 
 function FileResult({ file }: { readonly file: WholeFile }) {
   const { image } = file
@@ -90,7 +90,8 @@ function CurrentImages({ files }: { readonly files: CurrentCollection }) {
 }
 
 // Dropping a started task reports what its attempt left, so the drop input carries
-// the same finding a later result would.
+// the same finding a later result would, with the observation that proves it: the
+// file and line the sender looked at, and what they saw there.
 function DropInput({ requiresFound, action, onSubmit }: {
   readonly requiresFound: boolean
   readonly action: 'Drop task' | 'Request drop'
@@ -98,14 +99,25 @@ function DropInput({ requiresFound, action, onSubmit }: {
 }) {
   const [why, setWhy] = useState('')
   const [found, setFound] = useState<Of<typeof Found>['_tag'] | ''>('')
+  const [file, setFile] = useState('')
+  const [first, setFirst] = useState('1')
+  const [last, setLast] = useState('1')
+  const [text, setText] = useState('')
   const [saving, setSaving] = useState(false)
-  const ready = why.trim().length > 0 && (!requiresFound || found !== '')
+  const seen = file.trim().length > 0 && text.trim().length > 0 &&
+    /^\d+$/u.test(first) && /^\d+$/u.test(last) && Number(first) >= 1 && Number(last) >= Number(first)
+  const ready = why.trim().length > 0 && (!requiresFound || (found !== '' && seen))
+  const withEvidence = () => ({ _tag: found as Of<typeof Found>['_tag'], evidence: [{
+    _tag: 'Quote' as const, file: FilePath.make(file.trim()),
+    lines: { first: LineNumber.make(Number(first)), last: LineNumber.make(Number(last)) },
+    text: QuoteText.make(text.trim()),
+  }] }) as Of<typeof Found>
   return html`<form class="review-input" onSubmit=${async (event: Event) => {
     event.preventDefault()
     if (!ready || saving) return
     setSaving(true)
     try {
-      await onSubmit(why.trim(), found === '' ? undefined : { _tag: found } as Of<typeof Found>)
+      await onSubmit(why.trim(), requiresFound ? withEvidence() : undefined)
     } finally { setSaving(false) }
   }}>
     ${requiresFound ? html`<label class="field">What did this attempt find?
@@ -114,7 +126,19 @@ function DropInput({ requiresFound, action, onSubmit }: {
         <option value="Finished">Finished</option>
         <option value="NotStarted">NotStarted</option>
         <option value="Partly">Partly</option>
-      </select></label>` : null}
+      </select></label>
+      <label class="field">File you looked at
+        <input aria-label="File you looked at" value=${file}
+          onInput=${(e: Event) => setFile((e.currentTarget as HTMLInputElement).value)} /></label>
+      <label class="field">First line
+        <input aria-label="First line" value=${first}
+          onInput=${(e: Event) => setFirst((e.currentTarget as HTMLInputElement).value)} /></label>
+      <label class="field">Last line
+        <input aria-label="Last line" value=${last}
+          onInput=${(e: Event) => setLast((e.currentTarget as HTMLInputElement).value)} /></label>
+      <label class="field">What it showed
+        <textarea rows="2" aria-label="What it showed" value=${text}
+          onInput=${(e: Event) => setText((e.currentTarget as HTMLTextAreaElement).value)} /></label>` : null}
     <label class="field">Why drop this task?
       <textarea rows="2" aria-label="Why drop this task?" value=${why}
         onInput=${(e: Event) => setWhy((e.currentTarget as HTMLTextAreaElement).value)} /></label>
@@ -169,9 +193,10 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
   const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && task.lastAttempt._tag === 'Attempted'
     ? task.lastAttempt.number : undefined
   const duty = attemptToObserve(project, task)
+  const from = inheritedAttempt(project, task)
+  // The nearest started ancestor may sit above the direct parent; name that task.
   const inherited = nextAttempt === undefined && (phase._tag === 'Sent' || phase._tag === 'Split' || phase._tag === 'Working') &&
-    parent?.phase._tag === 'Split' && parent.lastAttempt._tag === 'Attempted' &&
-    Number(parent.lastAttempt.number) === Number(duty) ? duty : undefined
+    from !== undefined && Number(from.attempt) === Number(duty) ? from : undefined
   const ownNotice = phase._tag === 'Working' && duty !== undefined && inherited === undefined ? duty : undefined
   const waits = observationWaits(project, task)
   return html`<article aria-label=${task.name} id=${task.key}>
@@ -181,7 +206,7 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
       ${unsettled === undefined ? null : html`<p>Attempt ${unsettled} has no reported result; it stays unsettled.</p>`}
     </section>`}
     ${inherited === undefined ? null : html`<section aria-label="Inherited attempt">
-      <p>Observe what attempt ${inherited}${parent ? ' of ' + parent.key : ''} left and report it.</p>
+      <p>Observe what attempt ${inherited.attempt} of ${inherited.task.key} left and report it.</p>
       <p>Already done: that is the result; do not redo it. Not done: do it. Partly done: report what stands first, then finish it.</p>
     </section>`}
     ${ownNotice === undefined ? null : html`<section aria-label="Observation due">
@@ -246,7 +271,8 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
       : html`<p role="status">${collected.failure.why}</p>`)}
     ${currentFiles ? html`<${CurrentImages} files=${currentFiles} />` : null}
     ${result?._tag === 'Attempt' ? html`<p>${result.summary}</p>
-      ${result.found._tag === 'None' ? null : html`<p>Found: ${result.found._tag}</p>`}
+      ${result.found._tag === 'None' ? null : html`<p>Found: ${result.found._tag}</p>
+        ${result.found.evidence.map((evidence, index) => html`<${ReviewEvidence} key=${index} evidence=${evidence} />`)}`}
       ${result.files.map((file) => html`<${FileResult} key=${file.path} file=${file} />`)}` : null}
     ${phase._tag === 'ReadyToReview' ? html`<p role="status">Waiting for committed command outcomes.</p>` : null}
     ${outcomes?.map((outcome, index) => html`<details key=${index}>
@@ -262,6 +288,8 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
       ? html`<${BrokenPromisesView} promises=${phase.feedback.promises} current=${currentFor} />` : null}
     ${raised ? html`<section aria-label="Raised task">
       <p>${raised.reason}${raised.origin._tag === 'Brief' ? ' · ' + raised.origin.why : ''}</p>
+      ${raised.found._tag === 'None' ? null : html`<p>Found: ${raised.found._tag}</p>
+        ${raised.found.evidence.map((evidence, index) => html`<${ReviewEvidence} key=${index} evidence=${evidence} />`)}`}
       ${raised.evidence.map((evidence) => html`<${ReviewEvidence} evidence=${evidence} />`)}
       ${raised.fix._tag === 'Unassessed' ? null : html`
         <p>${raised.fix.assessment.missed} · ${raised.fix.assessment.why}</p>
@@ -283,7 +311,8 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
     ${phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? html`<p>Taken as is · ${phase.accepted.why}</p>` : null}
     ${phase._tag === 'Dropped' ? html`<p>${phase.why}</p>
-      ${phase.found._tag === 'None' ? null : html`<p>Found: ${phase.found._tag}</p>`}` : null}
+      ${phase.found._tag === 'None' ? null : html`<p>Found: ${phase.found._tag}</p>
+        ${phase.found.evidence.map((evidence, index) => html`<${ReviewEvidence} key=${index} evidence=${evidence} />`)}`}` : null}
   </article>`
 }
 

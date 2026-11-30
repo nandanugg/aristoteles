@@ -5,7 +5,7 @@ import { DirectionVersion, Fact, Rule, Standard } from './direction.ts'
 import { CommandOutput, TaskEvidence, Lines, PartResult, outcomeOf } from './evidence.ts'
 import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
 import { versionOf, type Version } from './version.ts'
-import { Partition, parentOf, taskDepth } from './task-tree.ts'
+import { Partition, TASK_DEPTH_CAP, parentOf, taskDepth } from './task-tree.ts'
 import { Fix } from './fix.ts'
 import { Question } from './question.ts'
 import type { Project } from './records.ts'
@@ -31,13 +31,16 @@ export const WholeFile = Schema.Struct({
 const WholeFiles = Schema.Array(WholeFile).check(
   Schema.makeFilter((files) => new Set(files.map(({ path }) => path)).size === files.length),
 )
-// What a later attempt found of an earlier unsettled attempt. The result or raise
-// that reports it carries the finding, so the next wait and the review can tell
-// completed work from fresh work. The finding is a fact with the act's own evidence.
+// What a later attempt found of an earlier unsettled attempt. The result, raise or
+// drop that reports it carries the finding, so the next wait and the review can tell
+// completed work from fresh work. Every finding carries what the attempt looked at:
+// even NotStarted names the file or command observation that showed nothing happened.
+// A finding with no observation evidence proves nothing and is refused.
+const FoundEvidence = Schema.NonEmptyArray(TaskEvidence)
 export const Found = Schema.Union([
-  Schema.TaggedStruct('Finished', {}),
-  Schema.TaggedStruct('NotStarted', {}),
-  Schema.TaggedStruct('Partly', {}),
+  Schema.TaggedStruct('Finished', { evidence: FoundEvidence }),
+  Schema.TaggedStruct('NotStarted', { evidence: FoundEvidence }),
+  Schema.TaggedStruct('Partly', { evidence: FoundEvidence }),
 ])
 export type Found = Of<typeof Found>
 // The finding is always present in the record; a result or drop without one reads None.
@@ -138,7 +141,7 @@ const resultPhases = <const S extends Schema.Constraint, const R extends Schema.
   review,
   Schema.TaggedStruct('Done', { result, ...completion }),
   Schema.TaggedStruct('Raised', {
-    reason: RaiseReason, evidence: Schema.Array(TaskEvidence), fix: Fix,
+    reason: RaiseReason, evidence: Schema.Array(TaskEvidence), fix: Fix, found: FoundField,
     retained: Schema.Union([
       Schema.TaggedStruct('NoResult', {}),
       Schema.TaggedStruct('Retained', { result, outcomes: Schema.Array(TaskOutcome), feedback: ReviewFeedback }),
@@ -220,42 +223,47 @@ export const unsettledAttempt = (task: Task): Of<typeof AttemptNumber> | undefin
   return undefined
 }
 
-// A direct part of a splitting parent inherits the parent's started attempt. The part
-// must report what it found of that attempt for its slice before its work is fresh.
-const inheritedAttempt = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
-  const parent = parentOf(project, task.key)
-  if (parent?.work._tag !== 'Parent' || parent.phase._tag !== 'Split' ||
-      parent.lastAttempt._tag !== 'Attempted') return undefined
-  return parent.work.partition.parts.some(({ task: key }) => key === task.key)
-    ? parent.lastAttempt.number : undefined
+// A descendant of any split that kept a started attempt inherits that attempt's duty
+// for its slice, at any depth inside the split tree. The nearest such ancestor names
+// the attempt to report.
+export type InheritedAttempt = Readonly<{ task: Task; attempt: Of<typeof AttemptNumber> }>
+export const inheritedAttempt = (project: Project, task: Task): InheritedAttempt | undefined => {
+  let node = parentOf(project, task.key)
+  for (let level = 0; node && level <= TASK_DEPTH_CAP; level += 1) {
+    if (node.phase._tag === 'Split' && node.lastAttempt._tag === 'Attempted')
+      return { task: node, attempt: node.lastAttempt.number }
+    node = parentOf(project, node.key)
+  }
+  return undefined
 }
 
 // The earlier attempt a result or raise must account for. A working attempt reports on
 // the attempt it replaced; a settled earlier result needs no finding.
 export const attemptToObserve = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
-  if (task.lastAttempt._tag !== 'Attempted') return inheritedAttempt(project, task)
+  const inherited = inheritedAttempt(project, task)?.attempt
+  if (task.lastAttempt._tag !== 'Attempted') return inherited
   const attempt = task.lastAttempt.number
   const phase = task.phase
   if (phase._tag === 'Working') {
     const prior = Number(attempt) - 1
     return prior >= 1 && !settled(phase.previous, AttemptNumber.make(prior))
-      ? AttemptNumber.make(prior) : inheritedAttempt(project, task)
+      ? AttemptNumber.make(prior) : inherited
   }
   if (phase._tag === 'Sent')
-    return settled(phase.previous, attempt) ? inheritedAttempt(project, task) : attempt
+    return settled(phase.previous, attempt) ? inherited : attempt
   if (phase._tag === 'Raised')
     return phase.retained._tag === 'Retained' && phase.retained.result._tag === 'Attempt' &&
       Number(phase.retained.result.attempt.number) === Number(attempt) ? undefined : attempt
   if (phase._tag === 'Split') return attempt
-  return inheritedAttempt(project, task)
+  return inherited
 }
 
-// The started attempt a drop must account for. A working attempt is started even when
-// no earlier attempt was left behind; its drop states what it found before it settles.
+// The started attempt a drop must account for. A working, ready or reviewing task began
+// even when an earlier result settles it; its drop states what it found before it settles.
 export const attemptToDrop = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
-  if (task.phase._tag === 'ReadyToReview' || task.phase._tag === 'Reviewing' || task.phase._tag === 'Dropped')
-    return undefined
-  if (task.phase._tag === 'Working' && task.lastAttempt._tag === 'Attempted')
+  if (task.phase._tag === 'Dropped') return undefined
+  if ((task.phase._tag === 'Working' || task.phase._tag === 'ReadyToReview' ||
+      task.phase._tag === 'Reviewing') && task.lastAttempt._tag === 'Attempted')
     return task.lastAttempt.number
   return attemptToObserve(project, task)
 }

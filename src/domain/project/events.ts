@@ -43,7 +43,8 @@ const staffing = Schema.Struct({ staffedIn: EventNumber })
 const session = Schema.Struct({ session: StaffSessionKey })
 const acceptedProposal = Schema.Struct({ proposal: ProposalKey })
 const why = Schema.Struct({ why: Rationale })
-// Dropping a started task reports what its attempt left; that finding settles it.
+// Dropping a started task reports what its attempt left with the observation evidence
+// that proves it; that finding settles it.
 const taskDrop = Schema.Struct({ why: Rationale, found: FoundField })
 const files = Schema.Struct({ files: ApprovedFiles })
 const previousVersion = Schema.Union([
@@ -65,6 +66,8 @@ const reviewRelease = Schema.Union([
 ])
 const reviewFacts = Schema.Struct({ facts: ReviewFacts })
 const proposalReviewReport = Schema.Struct({ ...reviewFacts.fields, queuedIn: EventNumber })
+// A raise after an unsettled attempt carries the finding and its observation evidence
+// beside the ordinary evidence for the problem.
 const workProblem = Schema.Struct({
   attempt: AttemptNumber, reason: Schema.Literals(['TooBig', 'WrongTask', 'Interference']), evidence: Schema.NonEmptyArray(Evidence),
   found: FoundField,

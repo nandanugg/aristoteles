@@ -80,7 +80,7 @@ export const applyTaskMove = (
     return task.work._tag === 'Parent' ? enterParent(phase) : enterLeaf(phase)
   }
   const missingFound = (attempt: Of<typeof AttemptNumber>) => Result.fail(refuse('InvalidEvidence',
-    Rationale.make('Report what attempt ' + attempt + ' found: Finished, NotStarted or Partly.')))
+    Rationale.make('Report what attempt ' + attempt + ' found and what you looked at: Finished, NotStarted or Partly with observation evidence.')))
   if (event.move === 'drop' && event.from !== 'Raised') {
     const sender = checkSender(project, task, actor, read)
     if (Result.isFailure(sender)) return Result.fail(sender.failure)
@@ -256,7 +256,7 @@ export const applyTaskMove = (
       if (!staff || staff.key !== session.staff.key) return wrongActor()
       if (event.move === 'raise') return enterLeaf({
         _tag: 'Raised', reason: 'TooBig', origin: { _tag: 'Brief', why: event.input.why },
-        evidence: [], retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
+        evidence: [], found: { _tag: 'None' }, retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
       })
       const { where, staffedIn: basis } = event.input
       if (basis !== staffedIn(project) || read < basis) return stale()
@@ -302,7 +302,8 @@ export const applyTaskMove = (
       // the result (or raise) rather than on a separate observation move.
       const toObserve = attemptToObserve(project, task)
       if (toObserve !== undefined && event.input.found._tag === 'None') return missingFound(toObserve)
-      if (event.move === 'raise') return enterLeaf({ _tag: 'Raised', reason: event.input.reason, evidence: event.input.evidence, origin: { _tag: 'Work' },
+      if (event.move === 'raise') return enterLeaf({ _tag: 'Raised', reason: event.input.reason, evidence: event.input.evidence,
+        origin: { _tag: 'Work' }, found: event.input.found,
         retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
       })
       const latest = latestApplicable(project, task)
