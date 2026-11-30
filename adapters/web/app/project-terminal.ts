@@ -1,4 +1,5 @@
 import { html } from 'htm/preact'
+import { Name } from '../../../core/schema/project.ts'
 import { Modal } from './modal.ts'
 import type { ScreenProps } from './project-shell.ts'
 
@@ -26,7 +27,7 @@ export function TerminalDialog({ project, sessionKey, onClose }: {
   readonly onClose: () => void
 }) {
   const session = project.sessions.get(sessionKey)
-  return html`<${Modal} title=${'Terminal · ' + (session?.staff.name ?? sessionKey)} kind="term" onClose=${onClose}>
+  return html`<${Modal} title=${Name.make('Terminal · ' + (session?.staff.name ?? sessionKey))} kind="term" onClose=${onClose}>
     <div class="term"><p>Reading the pane…</p></div>
   <//>`
 }

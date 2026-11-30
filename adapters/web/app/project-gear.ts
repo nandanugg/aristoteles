@@ -1,4 +1,5 @@
 import { html } from 'htm/preact'
+import { Name } from '../../../core/schema/project.ts'
 import { Modal } from './modal.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { subscriptionsOf } from './model.ts'
@@ -9,7 +10,7 @@ export function Gear({ project, onClose }: {
   readonly project: ScreenProps['project']
   readonly onClose: () => void
 }) {
-  return html`<${Modal} title="Settings" kind="wide" onClose=${onClose}>
+  return html`<${Modal} title=${Name.make('Settings')} kind="wide" onClose=${onClose}>
     <div class="gear-body">
       <section aria-label="Project">
         <h3 class="section-title">Project</h3>
