@@ -97,7 +97,9 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
       }
       if (!url.pathname.startsWith('/api/project/')) return new Response(null, { status: 404 })
       const write = request.method === 'POST' && url.pathname === '/api/project/submissions'
-      if (write ? request.headers.get('origin') !== serving.url.origin : request.method !== 'GET') return invalid()
+      // A terminal key is a POST too; its own handler refuses any origin but this page.
+      const typing = request.method === 'POST' && url.pathname === '/api/project/terminal'
+      if (write ? request.headers.get('origin') !== serving.url.origin : request.method !== 'GET' && !typing) return invalid()
       const task = Effect.gen(function* () {
         const journal = yield* openProjectJournal(key, write ? 'Write' : 'Read')
         const token = bearer(request)
