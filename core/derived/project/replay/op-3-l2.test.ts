@@ -222,6 +222,52 @@ test('a parent break cites a part’s recorded observation and returns that part
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(returned.state)
   })))), 30_000)
 
+// Finding 2/B12: identical outputs from two parts are told apart by the part the break names,
+// not by payload equality. The parent may also record its own fresh observation of that part.
+test('a parent break names the part behind a shared command output', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* openParts(journal, markerDirection())
+    let state = yield* workPart(journal, opened.state, first, '3')
+    state = yield* workPart(journal, state, second, '3')
+    const seen = recorded(state, first).evidence
+    expect(seen).toEqual(recorded(state, second).evidence)
+    state = (yield* reviewed(journal, yield* assigned(journal, state, first), first,
+      factsFor(state, first, seen))).state
+    state = (yield* reviewed(journal, yield* assigned(journal, state, second), second,
+      factsFor(state, second, seen))).state
+    const root = yield* assigned(journal, state, opened.root)
+    // Neither payload nor sibling order can choose: an unnamed shared output is refused.
+    const bare = yield* Effect.result(reviewed(journal, root, opened.root, factsFor(root, opened.root, seen, 'Breaks')))
+    expect(bare).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(yield* journal.eventsAfter(root.read)).toEqual([])
+    // The named part decides, and the submission carries its exact Done reference.
+    const named = { ...seen, source: { task: first, doneIn: state.tasks.get(first)!.changedIn } }
+    const returned = yield* reviewed(journal, root, opened.root, factsFor(root, opened.root, named, 'Breaks'))
+    expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
+      .toEqual([[first, 'Done', 'back']])
+    expect(returned.state.tasks.get(second)?.phase._tag).toBe('Done')
+  })))), 30_000)
+
+test('a parent may record a fresh observation of the part it names', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* openParts(journal, markerDirection())
+    let state = yield* workPart(journal, opened.state, first, '3')
+    state = yield* workPart(journal, state, second, '3')
+    const seen = recorded(state, first).evidence
+    state = (yield* reviewed(journal, yield* assigned(journal, state, first), first,
+      factsFor(state, first, seen))).state
+    state = (yield* reviewed(journal, yield* assigned(journal, state, second), second,
+      factsFor(state, second, seen))).state
+    const root = yield* assigned(journal, state, opened.root)
+    // The parent re-observed the first part's command; its output need not equal the part's.
+    const fresh = { ...seen, stdout: '5', source: { task: first, doneIn: state.tasks.get(first)!.changedIn } }
+    const returned = yield* reviewed(journal, root, opened.root, factsFor(root, opened.root, fresh, 'Breaks'))
+    expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
+      .toEqual([[first, 'Done', 'back']])
+  })))), 30_000)
+
 // B15: observation evidence is a receipt of its moment. The verdict stays available with the
 // exact output it read; a later read cannot fabricate a fresh observation (drift of a live
 // target after the observation is the app's, B12).

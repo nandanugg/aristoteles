@@ -1,10 +1,12 @@
 import { Result } from 'effect'
 import type { History } from './history.ts'
 import {
-  collectedReview, currentCollectedFiles, findCurrentQuote, findQuotedFile, quoteAt, routeBack, reviewFiles, type CollectedReview,
+  carriesObservation, collectedReview, currentCollectedFiles, findCurrentQuote, findQuotedFile, namedObservation, quoteAt,
+  routeBack, reviewFiles,
 } from './parent-review.ts'
 import {
-  Rationale, acceptedContract, brokenPromise, criterionContent, criterionOfOutcome, promptOutcomes, outcomeCriterion, refuse, taskPromptCriteria,
+  Rationale, acceptedContract, brokenPromise, criterionContent, criterionOfOutcome, promptOutcomes, outcomeCriterion, refuse,
+  sameObservation, taskPromptCriteria,
   type BreakingOutcome, type TaskEvidence, type Of, type TaskQuote, type WholeFile, type Refusal, type RetryLimit, type RaiseReason, type Project, type Task, type TaskPhase, type TaskReviewFacts, type ReviewFeedback,
 } from '../schema/project.ts'
 import { latestApplicable, supersedePlan } from './guidance-changes.ts'
@@ -76,13 +78,15 @@ export const reviewTask = (
     if (result._tag === 'Attempt') return quotedFile(evidence)
     return current ? findCurrentQuote(current.success, sources, evidence)?.file.file : quotedFile(evidence)
   }
-  const recordedIn = (review: CollectedReview, evidence: Of<typeof TaskEvidence>): boolean =>
-    review.completion.outcomes.some((outcome) => JSON.stringify(outcome.evidence) === JSON.stringify(evidence)) ||
-    review.inputs.some((nested) => recordedIn(nested, evidence))
   const supported = (evidence: Of<typeof TaskEvidence>, currentClaim: boolean) => evidence._tag === 'Quote'
     ? !!(currentClaim ? heldFile(evidence) : quotedFile(evidence))
-    : phase.outcomes.some((outcome) => JSON.stringify(outcome.evidence) === JSON.stringify(evidence)) ||
-      (result._tag === 'CollectedResults' && collected.success.some((input) => recordedIn(input, evidence)))
+    : evidence._tag === 'CommandOutput' && 'source' in evidence
+      // A parent's break names the part it observed. The submission carries that exact
+      // result, so identical outputs from two parts stay apart.
+      ? result._tag === 'CollectedResults' && namedObservation(collected.success, evidence) !== undefined
+      : phase.outcomes.some((outcome) => sameObservation(outcome.evidence, evidence) === 'Same') ||
+        (result._tag === 'CollectedResults' &&
+          collected.success.some((input) => carriesObservation(input, evidence) === 'Carried'))
   if (facts.outcomes.some((outcome) => !supported(outcome.evidence, outcome._tag === 'Holds')) ||
       facts.findings.some(({ evidence }) => !supported(evidence, false))) {
     return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite a passage in the result or its captured command output.')))
