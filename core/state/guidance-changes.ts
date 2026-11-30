@@ -1,7 +1,7 @@
 import {
-  DirectionVersion, Name, acceptedContract, criterionContent, criterionMultiset, criterionOfOutcome, directionInLineage, guidanceDiff,
+  Direction, DirectionVersion, Name, acceptedContract, criterionContent, criterionMultiset, criterionOfOutcome, directionInLineage, guidanceDiff,
   latestDirection, outcomesFor, ProposalKey, parentOf, taskCriteria, taskDepth, taskMembership,
-  type CompletedResult, type Of, type Project, type RecheckBasis, type ReviewCriterion, type Task, type TaskOutcome,
+  type AcceptedContract, type CompletedResult, type Of, type Project, type RecheckBasis, type ReviewCriterion, type Task, type TaskOutcome,
 } from '../schema/project.ts'
 
 type DirectionValue = Of<typeof DirectionVersion>
@@ -14,6 +14,26 @@ export type RecheckPlan = Readonly<{ direction: DirectionValue; basis: RecheckBa
 const reusedOutcomes = (outcomes: readonly TaskOutcome[]): readonly TaskOutcome[] =>
   outcomes.filter(({ evidence }) => evidence._tag !== 'CommandOutput')
 
+// The one comparison every recheck kind makes: the outcomes this review can carry prove the
+// criteria they name; every other current criterion is checked again, including an unchanged
+// one whose former outcome was a receipt that cannot be carried. The rest are gone. A command
+// rule the guidance did not change is re-observed by the capture, so it is not put on the
+// reviewer's list.
+const isPromptCriterion = (criterion: ReviewCriterion): boolean =>
+  criterion._tag !== 'Rule' || criterion.verification._tag !== 'Command'
+const checkList = (outcomes: readonly TaskOutcome[], current: readonly ReviewCriterion[]) => {
+  const kept = reusedOutcomes(outcomesFor(outcomes, current))
+  const actual = criterionMultiset(outcomes.map(criterionOfOutcome), current)
+  const required = criterionMultiset(kept.map(criterionOfOutcome), current).changed
+  return {
+    kept,
+    changed: required.filter((criterion) => isPromptCriterion(criterion) ||
+      actual.changed.some((item) =>
+        JSON.stringify(criterionContent(item)) === JSON.stringify(criterionContent(criterion)))),
+    removed: actual.removed,
+  }
+}
+
 export const artifactOf = (task: Task): CompletedResult | undefined =>
   task.phase._tag === 'Done'
     ? { task: task.key, result: task.phase.result, outcomes: task.phase.outcomes, accepted: task.phase.accepted, doneIn: task.changedIn }
@@ -21,13 +41,15 @@ export const artifactOf = (task: Task): CompletedResult | undefined =>
 
 // The criteria the current guidance and contract ask for. A parent carries its accepted
 // contract’s promises; a part under a contract parent carries that same current contract,
-// never the contract it executed under.
-const applicableCriteria = (project: Project, task: Task, direction: DirectionValue) => {
+// never the contract it executed under. An acceptance still in review passes its own value.
+const applicableCriteria = (
+  project: Project, task: Task, direction: DirectionValue, contract?: Pick<AcceptedContract, 'number' | 'value'>,
+) => {
   // The open basis's own to-check list is the thing being replaced, never an input.
   const criteria = taskCriteria(project, { ...task, direction })
   if (task.work._tag === 'Parent') return criteria
   const parent = parentOf(project, task.key)
-  const accepted = parent ? acceptedContract(project, parent.key) : undefined
+  const accepted = contract ?? (parent ? acceptedContract(project, parent.key) : undefined)
   return accepted ? [...criteria, ...accepted.value.promises.map((promise, index) => ({
     _tag: 'Contract' as const,
     name: Name.make('Contract ' + accepted.number + ' promise ' + (index + 1)),
@@ -36,19 +58,20 @@ const applicableCriteria = (project: Project, task: Task, direction: DirectionVa
 }
 
 // One mechanism for every recheck kind: compare the current criteria with the criteria the
-// Done outcomes name. The three lists are computed once, here; the reviewer only checks the
-// changed and new ones. Nothing is compared by position, so duplicates count by multiplicity.
+// Done outcomes can carry. The three lists are computed once, here; the reviewer only checks
+// the changed and new ones. Nothing is compared by position, so duplicates count by
+// multiplicity.
 export const recheckPlan = (project: Project, task: Task, artifact: CompletedResult): RecheckPlan | undefined => {
   const latest = latestDirection(project, task.direction)
   const current = applicableCriteria(project, task, latest)
-  const diff = criterionMultiset(artifact.outcomes.map(criterionOfOutcome), current)
+  const diff = checkList(artifact.outcomes, current)
   if (diff.changed.length === 0 && diff.removed.length === 0) return undefined
   return {
     direction: latest,
     basis: {
       _tag: 'Recheck', result: artifact, direction: latest,
       changed: [...diff.changed], removed: [...diff.removed],
-      unaffected: [...reusedOutcomes(outcomesFor(artifact.outcomes, current))],
+      unaffected: [...diff.kept],
     },
   }
 }
@@ -58,15 +81,24 @@ const sameCriteria = (left: readonly unknown[], right: readonly unknown[]) =>
   left.map((criterion) => JSON.stringify(criterionContent(criterion as ReviewCriterion))).sort().join('\u0000') ===
     right.map((criterion) => JSON.stringify(criterionContent(criterion as ReviewCriterion))).sort().join('\u0000')
 
+// What an acceptance changes: a reviewed direction value, an accepted contract, or neither.
+export type Acceptance = Readonly<{
+  direction?: Of<typeof Direction>
+  contract?: Pick<AcceptedContract, 'number' | 'value'>
+}>
+
 // A newer acceptance replaces an open recheck's basis. Outcomes the new basis drops do not
 // carry over, and an acceptance that changes nothing applicable leaves the old basis alone.
-export const supersedePlan = (project: Project, task: Task, old: RecheckBasis): RecheckPlan | undefined => {
-  const latest = latestDirection(project, task.direction)
+export const supersedePlan = (
+  project: Project, task: Task, old: RecheckBasis, accepted?: Acceptance,
+): RecheckPlan | undefined => {
+  const latest = accepted?.direction
+    ? { ...latestDirection(project, task.direction), value: accepted.direction }
+    : latestDirection(project, task.direction)
   // The criteria come from the accepted guidance and contract only, so a contract-only
   // acceptance supersedes too, and an acceptance that changes nothing applicable does not.
-  const current = applicableCriteria(project, task, latest)
-  const original = old.result.outcomes.map(criterionOfOutcome)
-  const diff = criterionMultiset(original, current)
+  const current = applicableCriteria(project, task, latest, accepted?.contract)
+  const diff = checkList(old.result.outcomes, current)
   // The open basis already names this exact comparison: no newer acceptance changed it.
   if (sameCriteria(diff.changed, old.changed) && sameCriteria(diff.removed, old.removed)) return undefined
   return {
@@ -74,7 +106,7 @@ export const supersedePlan = (project: Project, task: Task, old: RecheckBasis): 
     basis: {
       ...old, direction: latest,
       changed: [...diff.changed], removed: [...diff.removed],
-      unaffected: [...reusedOutcomes(outcomesFor(old.result.outcomes, current))],
+      unaffected: [...diff.kept],
     },
   }
 }
