@@ -403,11 +403,37 @@ const factsHold = (
 const consumedBase = (history: History, key: Task['key'], before: Of<typeof PartResult>['doneIn']) =>
   completionBefore(history, key, before)
 
+// The later result is exactly the consumed result's image outside the later part's own
+// changed lines. Only that image proves the basis it read was the one the repair replaced;
+// empty artifacts and unproven images prove nothing and are reviewed again.
+const consumedExactly = (own: readonly FileSource[], base: readonly FileSource[]): boolean => {
+  const ownImages = byPath(own)
+  const baseImages = byPath(base)
+  if (!ownImages || !baseImages) return false
+  let compared = 0
+  for (const [path, { file }] of ownImages) {
+    const baseFile = baseImages.get(path)?.file
+    if (!baseFile) continue
+    compared++
+    const ownText = textLines(fileText(file))
+    const baseText = textLines(fileText(baseFile))
+    const declared = new Set<number>()
+    for (const lines of file.changed)
+      for (let line = Number(lines.first); line <= Number(lines.last); line++) declared.add(line)
+    for (let index = 1; index <= Math.max(ownText.length, baseText.length); index++) {
+      if (declared.has(index)) continue
+      if (ownText[index - 1] !== baseText[index - 1]) return false
+    }
+  }
+  return compared > 0
+}
+
 export type ReuseDecision = 'Reuse' | 'ReviewAgain'
 
 // A later serial part is returned for a fresh review after an earlier repair when its
-// reviewed change no longer applies to the repaired image or a fact its review checked
-// no longer holds. The return's own event names that repair.
+// reviewed change no longer applies to the repaired image, a fact its review checked no
+// longer holds, or the image it read is not the exact consumed basis. The return's own
+// event names that repair.
 export const reuseReturn = (
   project: Project, history: History, parent: Task, later: Task,
 ): { readonly repaired: Task['key']; readonly doneIn: Of<typeof EventNumber> } | undefined => {
@@ -422,10 +448,15 @@ export const reuseReturn = (
     const earlier = project.tasks.get(key)
     if (earlier?.phase._tag !== 'Done' || earlier.changedIn <= later.changedIn) continue
     const repairedReference = { repaired: key, doneIn: earlier.changedIn }
-    if (!own || commands || !consumedBase(history, key, later.changedIn)) return repairedReference
+    const consumed = consumedBase(history, key, later.changedIn)
+    if (!own || commands || !ownFiles.length || !consumed) return repairedReference
+    const consumedReview = completionReview(project, history, { task: key, doneIn: consumed.doneIn })
+    const consumedFiles = consumedReview ? reviewFiles(consumedReview) : []
     const repaired = completionReview(project, history, { task: key, doneIn: earlier.changedIn })
     if (!repaired) return repairedReference
     const repairedFiles = reviewFiles(repaired)
+    if (!consumedFiles.length || !repairedFiles.length) return repairedReference
+    if (!consumedExactly(ownFiles, consumedFiles)) return repairedReference
     if (!changeApplies(ownFiles, repairedFiles) || !factsHold(project, history, own, repairedFiles)) return repairedReference
   }
   return undefined
