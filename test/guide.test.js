@@ -1,0 +1,112 @@
+import { expect, test } from 'bun:test'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { guideLines } from '../adapters/cli/guide.ts'
+
+const bin = resolve(import.meta.dir, '../bin/work.js')
+const ROOT = resolve(import.meta.dir, '..')
+const run = (args, dir) => {
+  const result = Bun.spawnSync([process.execPath, bin, ...args], { cwd: dir, env: { ...process.env, WORK_DIR: dir } })
+  return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() }
+}
+const project = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'work-guide-'))
+  expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
+  expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
+  return dir
+}
+
+// The command table of adapters/cli/guide.ts, so a command added there is covered here.
+const source = readFileSync(join(ROOT, 'adapters/cli/guide.ts'), 'utf8')
+const specs = [...source.matchAll(/\{ path: \[([^\]]+)\]/gu)]
+  .map((match) => [...match[1].matchAll(/'([^']+)'/gu)].map((part) => part[1]))
+const argvOf = (path) => path[0] === 'version' ? ['version'] : path
+const textOf = (argv) => guideLines(argvOf(argv)).join('\n')
+const practiceFiles = [...source.matchAll(/'((?:onboarding|practices)\/[a-z-]+)': '([^']+\.md)'/gu)]
+  .map((match) => ({ guide: match[1], file: match[2] }))
+
+test('the command table is not empty and every command prints a guide', () => {
+  expect(specs.length).toBeGreaterThan(30)
+  for (const path of specs) {
+    const text = textOf(path)
+    expect(text.length, path.join(' ')).toBeGreaterThan(0)
+    expect(text, path.join(' ')).toContain('[guide cli/')
+    expect(text, path.join(' ')).toContain('Guide for work')
+  }
+})
+
+test('four commands are dispatched before the project CLI and still need their guide hook', () => {
+  const blocks = source.split(/\n  \{ path: /u).slice(1)
+  const main = blocks.filter((block) => block.includes("dispatch: 'main'"))
+    .map((block) => /^\['([^']+)'/.exec(block)?.[1])
+    .sort()
+  expect(main).toEqual(['doctor', 'start', 'stop', 'version'])
+})
+
+test('every practice and onboarding guide ships with the CLI and is mapped by a command', () => {  expect(practiceFiles.length).toBe(12)
+  const printed = specs.map((path) => textOf(path)).join('\n')
+  for (const { guide, file } of practiceFiles) {
+    expect(existsSync(join(ROOT, 'guides', file)), guide).toBe(true)
+    expect(printed, guide).toContain(`[guide ${guide}]`)
+  }
+})
+
+test('the commands map to the practice files the round names', () => {
+  for (const command of ['split', 'join-parts', 'redistribute']) expect(textOf([command])).toContain('[guide practices/split]')
+  expect(textOf(['review'])).toContain('[guide practices/review]')
+  expect(textOf(['report'])).toContain('[guide practices/task]')
+  expect(textOf(['report'])).toContain('[guide practices/live-work]')
+  expect(textOf(['assess'])).toContain('[guide practices/raised]')
+  expect(textOf(['try-again'])).toContain('[guide practices/raised]')
+  expect(textOf(['take-as-is'])).toContain('[guide practices/raised]')
+  expect(textOf(['drop'])).toContain('[guide practices/raised]')
+  expect(textOf(['onboard', 'open'])).toContain('[guide onboarding/draft]')
+  expect(textOf(['onboard', 'check'])).toContain('[guide onboarding/draft]')
+  expect(textOf(['onboard', 'status'])).toContain('[guide onboarding/assess]')
+  expect(textOf(['onboard', 'status'])).toContain('[guide onboarding/handoff]')
+  expect(textOf(['session', 'launch'])).toContain('[guide onboarding/draft]')
+})
+
+test('the CLI reference is generated from the command definitions and inputs', () => {
+  const reference = textOf(['report'])
+  expect(reference).toContain('work report <token> <task> --on=<read> --file=report.yaml')
+  expect(reference).toContain('input: WorkResult { attempt, summary, files }')
+  expect(textOf(['split'])).toContain('input: Partition { why, reviewFit, parts }')
+  expect(textOf(['send'])).toContain('input: TaskDraftWithPartition { name, goal, role, reviewer, direction, facts, partition }')
+  expect(textOf(['onboard', 'open'])).toContain('input: opening { owner, roles, staff, subscription }')
+})
+
+test('work <command> prints its guide with its output, and --noguide prints none', () => {
+  const dir = project()
+  try {
+    const opening = {
+      owner: { _tag: 'Human', name: 'Owner' },
+      roles: [
+        { _tag: 'Host', key: 'role:host', name: 'Host', responsibility: { number: 1, acceptedIn: 1,
+          value: { summary: 'Send work', introduction: 'Read the project.', duties: ['Send a task.'] } } },
+        { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline', responsibility: { number: 1, acceptedIn: 1,
+          value: { summary: 'Review raised work', introduction: 'Read the evidence.', duties: ['Record the cause.'] } } },
+      ],
+      staff: { _tag: 'Staff', key: 'staff:host', name: 'Host staff', roles: ['role:host'], subagents: 2,
+        model: 'test-model', launch: 'sleep 1', why: 'The host runs the project.', subscription: { key: 'subscription:local' } },
+      subscription: { key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed', usageWindow: 300,
+        sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } },
+    }
+    writeFileSync(join(dir, 'project.yaml'), Bun.YAML.stringify(opening))
+    for (const [args, guide] of [
+      [['help'], 'cli/work'],
+      [['onboard', 'rules'], 'practices/review'],
+      [['onboard', 'check', '--file=project.yaml'], 'onboarding/draft'],
+      [['skill', 'install'], 'cli/host'],
+    ]) {
+      const withGuide = run(args, dir)
+      expect(withGuide.code, args.join(' ')).toBe(0)
+      expect(withGuide.out, args.join(' ')).toContain(`[guide ${guide}]`)
+      const silent = run([...args, '--noguide'], dir)
+      expect(silent.code, args.join(' ')).toBe(0)
+      expect(silent.out, args.join(' ')).not.toContain('[guide')
+      expect(silent.out).not.toContain('Guide for')
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

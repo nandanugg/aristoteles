@@ -1,0 +1,28 @@
+# Contracts between dependent parts
+
+Dependent parts may start together only under the current accepted promises between them. The
+staff serving the parent's role writes a `Contract` proposal whose subject names the parent
+task and whose `promises` is a nonempty list of single-line promises.
+
+Each promise states what one part provides another, never how.
+Write each promise so the parent's review can check it.
+Cover every dependency between the parallel parts.
+
+```yaml
+line: Proposal
+key: proposal:contract-one
+move: submit
+input:
+  subject: { _tag: Contract, parent: task:parent }
+  value: { _tag: Contract, promises: ["The catalog part supplies the schema to the report part."] }
+```
+
+A contract is accepted by a fresh review with no owner gate. A broken promise is a
+parent-review finding whose text is exactly one promise. It raises the parent with
+`ContractWrong`, which you fix with a new `Contract` proposal through the same path. A
+partition change needs a new contract: the earlier accepted version no longer admits
+dependent starts.
+
+Wait prints `work onboard submit` when a dependent part waits for its promises. Submit the
+contract as an ordinary proposal. A dependent parallel part starts only under the latest
+accepted contract for its parent. Independent parts start together without one.

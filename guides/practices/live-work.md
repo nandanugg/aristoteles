@@ -1,0 +1,76 @@
+# Live work
+
+## One journal, one read basis
+
+Run `work` from the project directory. Keep the CLI, the page, and every local session on the
+same fresh journal; set `ARISTOTELES_DB` before opening the project when you need an isolated
+run. `.work/assess` and `.work/drafts` are project folders, not journal data.
+
+`work wait <token>` shows the journal changes since your read position, then your next step.
+Use your private credential and the latest printed read position. Without `--on`, wait derives
+the starting point from your last act in this session, or repeats the introduction if you have
+not acted yet. Every wait prints `Continue with work wait <token> --on=<read>`: use that exact
+value. If an act is stale, run wait again before retrying. A refusal for a retired session or
+review calls for a new assignment, not a retry.
+
+`work status` prints the project and its read basis. `work session observe <session>` reports
+whether the session ended, is still live, is starting, or is paused. `work doctor` names a
+missing host tool.
+
+## Job handles
+
+A command or process may outlive the session that started it. The app records a handle for it
+(a job id, a worktree, a captured run) and shows that handle to the next attempt. The handle
+is optional input: it helps you find what the previous attempt left, and it never decides
+whether work is finished or unsettled.
+
+## Reconciling unsettled work
+
+An attempt is UNSETTLED when it began — the journal has its start — and no result follows it.
+The journal decides this, never a marker an agent sets. Settling it is the first duty of the
+next attempt: observe what the earlier attempt left, then report it.
+
+- Already done: that observation is the result. Do not redo the work; report what stands.
+- Not done: there is nothing to keep; do the work.
+- Partly done: report what stands first, then finish the rest.
+
+The same rule covers a restart after a crash, a `try-again`, a re-split or a correction (the
+brief says the work may be partly done), and a drop: a started task's `Dropped` stays
+unsettled until someone observes and reports it, and a `Serial` part with `needs: Finished`
+waits for that report. After a confirmed crash without a checkpoint, wait for a fresh session
+and begin the next numbered attempt. The next attempt's brief and `work wait` step open with
+"observe what attempt N left and report it" and the three outcomes above.
+
+## Observation-only review commands
+
+A review command observes; it never changes the target. The app guarantees the boundary (for
+example read-only credentials for reviewers); the runner does not try to detect a change. If a
+command would write to the reviewed target, it is not a review command: leave it out, and
+report what it would change as a finding. Commands whose output the review cites are
+re-observed every time; an observation is a receipt of its moment and is never reused
+(guides/practices/review.md).
+
+## Questions
+
+The addressed recipient answers with the form and read basis printed by wait. Staff use
+`work answer <token> <question-address> --on=<read> --file=answer.yaml`. The full address is
+`project/<question-key>`, `<proposal-key>/<question-key>`, or `<task-key>/<question-key>`. The
+owner may answer from the page.
+
+Use the advertised `_tag`: `ShortAnswer` takes one line in `text`, `Markdown` takes Markdown in
+`text`, `OneChoice` takes a zero-based index in `picked`, `ManyChoices` takes one or more
+zero-based indices in `picked`, and `Matrix` takes one zero-based column index per row in
+`cells`.
+
+When asking, provide Markdown `text` and an `expects` record such as `{ _tag: ShortAnswer }`.
+For a choice supply `options`; for a matrix supply `rows` and `columns`. Set `owner` in the
+question YAML to the Project, Proposal, or Task line; for a task use
+`owner: { _tag: Task, key: task:example }`.
+
+## Stopping on a drop request
+
+A sender can drop unclaimed work immediately. When a drop request appears for your current
+attempt or parent review, stop that assignment and run
+`work stopped "$ARISTOTELES_TOKEN" <task-key> --on=<read>` from the read that showed the
+request. The task remains active until the stop is confirmed. A paused session keeps the
+assignment until it resumes or its process is confirmed stopped.
