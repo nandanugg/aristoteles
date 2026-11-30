@@ -45,15 +45,16 @@ part that starts beside its sibling needs an accepted contract
 The brief names the criteria the review applies; the direction supplies them:
 
 - every applicable Command rule runs in ReadyToReview and its exact output is the evidence;
-- every prompt criterion the brief prints gets one outcome, with a quote or command output as
-  its evidence (guides/practices/review.md);
+- every criterion the brief prints gets one outcome, with a quote from a reported image or the
+  recorded command output as its evidence (guides/practices/review.md);
 - the summary says what changed and why.
 
 A report is `attempt`, `summary`, the `files` images you touched, and the review's command
-observations. Omit `files` (or leave it empty) when the pinned Command rules prove the result:
-ReadyToReview runs them and their exact output is the evidence. Report an image for every file
-you touched; the file check applies only to images that were reported, and a prompt criterion
-quotes one, so report the file it is checked in.
+observations. Omit `files` (or leave it empty) when no file image is part of the result:
+ReadyToReview runs the pinned Command rules and their exact output is the evidence. Report an
+image for every file you touched; the file check applies only to images that were reported. A
+prompt criterion is judged from a quoted image when you report that file, and from the
+review's recorded command output when its command proves it.
 
 ## Begin and report
 

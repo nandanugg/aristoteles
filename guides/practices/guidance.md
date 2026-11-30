@@ -63,12 +63,13 @@ An accepted Direction version can change guidance that a Done task was reviewed 
 engine reopens only Done tasks whose own tier gained, lost, or rewrote a review criterion. An
 identical acceptance or an edit at another tier leaves Done work alone.
 
-A reopened task keeps its immutable Done artifact and the direction outcome whose criterion
-did not change. Run only the changed command rules; the command capture reuses an unchanged
-rule at its old receipt. Read the brief for the recheck basis, the changed and removed
-criteria, and the kept outcomes. When the fresh review asks, submit outcomes only for the
-changed prompt criteria. A first break on that basis returns the work to its role without
-counting the pre-recheck retry history. An ended attempt uses the ordinary fresh-attempt path.
+A reopened task keeps its immutable Done artifact and the outcomes whose criteria did not
+change. Every Command rule runs again: an observation is a receipt of its moment, so the engine
+never reuses an earlier command receipt. Read the brief for the recheck basis, the changed and
+removed criteria, and the kept outcomes; it lists every criterion the fresh review will demand,
+including a prompt whose former outcome was a command observation. Answer exactly the criteria
+the brief lists. A first break on that basis returns the work to its role without counting the
+pre-recheck retry history. An ended attempt uses the ordinary fresh-attempt path.
 
 If a newer accepted version arrives while the recheck is open, the old basis is invalid. A
 delayed report on it is refused. A live review child must stop first; after its session ends
@@ -82,6 +83,7 @@ under: a promise whose text is new or reworded is changed, and a promise the cur
 no longer asks for is removed. A promise carried unchanged into a newer contract is unchanged;
 its contract number and ordinal are display only, so its earlier outcome is kept and not
 checked again. Criteria compare by meaning, not by position, so a duplicate criterion counts
-by multiplicity. A removed criterion is listed under removed and is not answered again; submit
-outcomes only for the changed and new criteria. A task's earlier execution contract stays in
-the brief as history, never as a criterion the current review checks.
+by multiplicity. A removed criterion is listed under removed and is not answered again. The
+brief lists every criterion the current review demands, and that list — not your own diff — is
+what you answer. A task's earlier execution contract stays in the brief as history, never as a
+criterion the current review checks.

@@ -6,15 +6,16 @@ A submitted proposal or a reported result goes to a fresh child of the staff tha
 reviewer's role. Run the command printed by `work wait` for your fresh child.
 
 Quote exact passages in the reviewed file images. A task report gives one outcome for each
-pinned prompt criterion printed by wait, with the complete pinned criterion in the outcome. A
-Rule outcome keeps the complete pinned `rule`; a Standard or Direction outcome carries the
+criterion printed by wait, with the complete pinned criterion in the outcome. A Rule outcome
+keeps the complete pinned `rule`; a Standard, Direction, or Contract outcome carries the
 complete pinned `criterion` instead. The journal already has the command outcomes. An
 outcome's evidence is a Quote or a CommandOutput; a Quote names the file and lines, and a
 CommandOutput must be the exact recorded command evidence.
 
-A result with no changed files is reviewed on the review's command observations. A prompt
-criterion quotes a reported file image, so it needs that file in the result; a task with only
-Command rules stays reviewable because its captured output is the evidence.
+A result needs no files. A prompt criterion is judged from a quoted file image when the result
+reports one, and from the review's recorded command output when the criterion's command proves
+it; either way the evidence comes from this review's own observation, so report no file you do
+not need.
 
 A finding carries `{ text, evidence }` and names a problem the criteria do not cover.
 
@@ -43,8 +44,8 @@ the guide to reread, and the feedback on a break repeats that guide.
 
 A review command only observes; it never changes the target. Read-only credentials are the
 app's guarantee, and the runner does not try to detect a change
-(guides/practices/live-work.md). Commands whose output the review cites are re-observed every
-time; an observation is a receipt of its moment and is never reused.
+(guides/practices/live-work.md). Every Command criterion is re-observed for each review and
+recheck; an observation is a receipt of its moment and is never reused.
 
 ## Grouped and reused reviews
 
@@ -59,6 +60,6 @@ keeps the group's review for the rest; stopping the head ends the group's assign
 remaining members return to the queue together at the group's place for a fresh review.
 
 A Done outcome is reused on a recheck, a serial reuse, or a parent review only when the file
-image it quotes is unchanged (the same hash). A command observation is never reused: re-run
-the command and cite the new output. A reused quote that no longer resolves to the same image
-is re-observed, not passed on empty artifacts.
+image it quotes is unchanged (the same hash). A command observation is never reused: every
+Command criterion runs again for the new review and its new output is the evidence. A reused
+quote that no longer resolves to the same image is re-observed, not passed on empty artifacts.

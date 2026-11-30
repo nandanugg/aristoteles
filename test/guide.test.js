@@ -89,6 +89,21 @@ test('the CLI reference is generated from the command definitions and inputs', (
   expect(textOf(['review'])).toContain('input: members [ { task, facts } ]')
 })
 
+test('the shipped practice guides state the current evidence rule', () => {
+  const review = textOf(['review'])
+  const report = textOf(['report'])
+  const guidance = textOf(['onboard', 'submit'])
+  expect(review).toContain('A result needs no files.')
+  expect(review).not.toContain('needs that file in the result')
+  expect(review).not.toContain('quotes a reported file image')
+  expect(report).toContain('Omit `files` (or leave it empty) when no file image is part of the result')
+  expect(report).toContain('Every Command criterion is re-observed for each')
+  expect(report).not.toContain('so report the file it is checked in')
+  expect(guidance).toContain('Every Command rule runs again')
+  expect(guidance).not.toContain('Run only the changed command rules')
+  expect(guidance).not.toContain('reuses an unchanged')
+})
+
 test('work <command> prints its guide with its output, and --noguide prints none', () => {
   const dir = project()
   try {
