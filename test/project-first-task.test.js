@@ -467,7 +467,9 @@ exec sleep 90
     const beforeRestart = (await state()).read
     process.kill(webPid)
     await until(() => !existsSync(webRecord), 'server shutdown')
-    await browser.page.getByText('Project connection unavailable. Reconnecting…', { exact: true }).waitFor()
+    // The installed projection stays on the page; only an empty page names the connection.
+    await browser.page.getByText('Project connection unavailable. Reconnecting…', { exact: true }).waitFor({ state: 'hidden' })
+    await browser.read(beforeRestart)
     env.WORK_PORT = url.port
     await ok(['start', '--detach'])
     webPid = JSON.parse(readFileSync(webRecord, 'utf8')).pid
