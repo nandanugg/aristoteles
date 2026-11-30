@@ -48,6 +48,19 @@ function renderOnboarding({ project, history, submit, markerFiles }: {
 
 export { renderOnboarding as OnboardingView }
 
+// The page before a project is open: the host prepares the opening on this page (B22). W1
+// replaces this placeholder with owner, Host and Pipeline, the staffing arrangement and the
+// opening submission.
+export function OpeningView({ submit: _submit }: {
+  readonly submit: (submission: Submission) => Promise<ProposalReply>
+}): ReturnType<typeof html> {
+  return html`<section class="empty first" aria-label="Opening">
+    <h2>No project is open</h2>
+    <p>The host opens aristoteles here. Set up the owner, the Host and Pipeline roles, and the
+      staffing arrangement on this page.</p>
+  </section>`
+}
+
 export function ActivationPanel({ project, submit, markerFiles }: {
   readonly project: Project
   readonly submit: (submission: Submission) => Promise<ProposalReply>

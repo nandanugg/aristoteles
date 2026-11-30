@@ -4,29 +4,31 @@ import { ApprovedFiles, type Projection, type Submission } from '../../../core/s
 import type { History } from '../../../core/state/history.ts'
 import { readPosition } from '../../../core/state/project.ts'
 import { postProjectSubmission } from './project-api.ts'
-import { OnboardingView } from './project-onboarding.ts'
+import { OpeningView } from './project-onboarding.ts'
+import { AppShell } from './project-shell.ts'
 import { openPageProject, receiveProjectPayload, replaceProjectSnapshot, type PageProject } from './project-state.ts'
 
 const url = (path: string) => new URL('/api/project/' + path, location.origin)
-const root = document.querySelector('main')!
-const status = document.querySelector('[role="status"]')!
+const root = document.querySelector('#app') ?? document.querySelector('main')!
+const status = document.querySelector('[role="status"]')
+const say = (text: string) => { if (status) status.textContent = text }
 const snapshot = url('snapshot')
 const response = await fetch(snapshot)
 if (!response.ok) {
-  status.textContent = 'The project journal could not be opened.'
+  say('The project journal could not be opened.')
 } else {
   const initial: unknown = await response.json()
   let page: PageProject
   const submit = (input: Submission) => postProjectSubmission(url('submissions'), snapshot, page, input)
+  const markerFiles = async () => Schema.decodeUnknownSync(ApprovedFiles, { onExcessProperty: 'error' })(
+    await (await fetch(url('activation-files'))).json(),
+  )
   const draw = (project: Projection, history: History) => {
     root.setAttribute('data-read', String(project?.read ?? 0))
-    status.textContent = project ? '' : 'Open the project with work onboard open.'
-    render(project ? h(OnboardingView, {
-      project, history, submit,
-      markerFiles: async () => Schema.decodeUnknownSync(ApprovedFiles, { onExcessProperty: 'error' })(
-        await (await fetch(url('activation-files'))).json(),
-      ),
-    }) : null, root)
+    say('')
+    render(project
+      ? h(AppShell, { project, history, submit, markerFiles })
+      : h(OpeningView, { submit }), root)
   }
   page = Result.getOrThrow(openPageProject(initial, (state) => draw(state, page.history())))
   draw(page.current(), page.history())
@@ -39,9 +41,9 @@ if (!response.ok) {
         const fresh = await fetch(snapshot)
         if (!fresh.ok || Result.isFailure(replaceProjectSnapshot(page, await fresh.json()))) throw new Error('Project unavailable')
       }
-      status.textContent = ''
+      say('')
     } catch {
-      status.textContent = 'Project connection unavailable. Reconnecting…'
+      say('Project connection unavailable. Reconnecting…')
     }
     setTimeout(catchUp, 50)
   }

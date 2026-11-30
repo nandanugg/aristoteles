@@ -1,0 +1,124 @@
+import { html } from 'htm/preact'
+import { useEffect, useState } from 'preact/hooks'
+import type { History as ProjectHistory } from '../../../core/state/history.ts'
+import type { ApprovedFiles, Of, Project, ProposalKey, StaffSessionKey, Submission } from '../../../core/schema/project.ts'
+import { ownerWaits } from '../../../core/derived/project/waits.ts'
+import type { ProposalReply } from './project-api.ts'
+import { OnboardingView } from './project-onboarding.ts'
+import { BoardView } from './project-board.ts'
+import { StaffView } from './project-staff.ts'
+import { DirectionsView, DirectionModal } from './project-directions.ts'
+import { TerminalView, TerminalDialog } from './project-terminal.ts'
+import { Gear } from './project-gear.ts'
+import { WaitsView } from './project-waits.ts'
+import { useTheme, useSound, useChime } from './theme.ts'
+import { ICONS, icon } from './icons.ts'
+
+export type Screen = 'onboarding' | 'board' | 'staff' | 'directions' | 'waits' | 'terminal'
+
+export interface ScreenProps {
+  readonly project: Project
+  readonly history: ProjectHistory
+  readonly submit: (submission: Submission) => Promise<ProposalReply>
+  readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
+  readonly openTerminal: (key: Of<typeof StaffSessionKey>) => void
+  readonly openDirection: (key: Of<typeof ProposalKey>, edit: boolean) => void
+  readonly go: (screen: Screen) => void
+}
+
+const SCREENS: ReadonlyArray<{ readonly id: Screen; readonly label: string; readonly mark: ReturnType<typeof icon> }> = [
+  { id: 'onboarding', label: 'Onboarding', mark: icon(ICONS.folder, 15) },
+  { id: 'board', label: 'Board', mark: icon(ICONS.work, 15) },
+  { id: 'staff', label: 'Staff', mark: icon(ICONS.bot, 15) },
+  { id: 'directions', label: 'Directions', mark: icon(ICONS.review, 15) },
+  { id: 'waits', label: 'Waits for you', mark: icon(ICONS.decide, 15) },
+  { id: 'terminal', label: 'Terminal', mark: icon(ICONS.play, 15) },
+]
+
+const screenOf = (): Screen => {
+  const hash = location.hash.replace(/^#/u, '')
+  return SCREENS.find(({ id }) => id === hash)?.id ?? 'onboarding'
+}
+
+const Count = ({ n }: { readonly n: number }) =>
+  n > 0 ? html`<span class="badge" aria-label=${`${n} waiting`}>${n > 9 ? '9+' : n}</span>` : null
+
+export const AppShell = ({ project, history, submit, markerFiles }: {
+  readonly project: Project
+  readonly history: ProjectHistory
+  readonly submit: (submission: Submission) => Promise<ProposalReply>
+  readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
+}) => {
+  const [screen, setScreen] = useState<Screen>(screenOf())
+  const [terminal, setTerminal] = useState<Of<typeof StaffSessionKey> | null>(null)
+  const [direction, setDirection] = useState<{ readonly key: Of<typeof ProposalKey>; readonly edit: boolean } | null>(null)
+  const [gear, setGear] = useState(false)
+  const [sidebar, setSidebar] = useState(location.hash === '#staff')
+  const [theme, flipTheme] = useTheme()
+  const [sound, flipSound] = useSound()
+  const waits = ownerWaits(project, project.owner)
+  useChime(waits.length, sound)
+  useEffect(() => {
+    const onHash = () => setScreen(screenOf())
+    addEventListener('hashchange', onHash)
+    return () => removeEventListener('hashchange', onHash)
+  }, [])
+  const go = (next: Screen) => {
+    if (location.hash !== '#' + next) window.history.pushState(null, '', '#' + next)
+    setScreen(next)
+  }
+  const props: ScreenProps = {
+    project, history, submit, markerFiles,
+    openTerminal: setTerminal,
+    openDirection: (key, edit) => setDirection({ key, edit }),
+    go,
+  }
+  const body = screen === 'board' ? html`<${BoardView} ...${props} />`
+    : screen === 'staff' ? html`<${StaffView} ...${props} />`
+      : screen === 'directions' ? html`<${DirectionsView} ...${props} />`
+        : screen === 'waits' ? html`<${WaitsView} ...${props} />`
+          : screen === 'terminal' ? html`<${TerminalView} ...${props} />`
+            : html`<${OnboardingView} ...${props} />`
+  const title = screen === 'waits' ? 'Waits for you' : screen === 'onboarding' ? 'Set up the project'
+    : screen === 'board' ? `${project.owner.name} / board` : screen === 'staff' ? 'Staff'
+      : screen === 'directions' ? 'Directions' : 'Terminals'
+  return html`<div class="layout">
+    <nav class=${sidebar ? 'sidebar' : 'sidebar folded'} aria-label="Project">
+      <div class="sidebar-head">
+        <button class="icon-button fold" aria-expanded=${sidebar}
+          aria-label=${sidebar ? 'Hide the sidebar' : 'Show the sidebar'}
+          onClick=${() => setSidebar(!sidebar)}>${icon(ICONS.panel, 18)}</button>
+        <div class="crumb">${icon(ICONS.folder)}<strong>${project.owner.name}</strong></div>
+      </div>
+      <div class="sidebar-list">
+        <ul class="picker" aria-label="Screens">
+          ${SCREENS.map(({ id, label, mark }) => html`<li key=${id}>
+            <button class="project" aria-current=${screen === id ? 'page' : undefined}
+              onClick=${() => go(id)}>
+              <span class="role-mark">${mark}</span>
+              <span class="title">${label}</span>
+              ${id === 'waits' ? html`<${Count} n=${waits.length} />` : null}
+            </button>
+          </li>`)}
+        </ul>
+        <p class="muted sidebar-note">${project.phase._tag}</p>
+      </div>
+      <div class="sidebar-foot">
+        <button class="icon-button" aria-label="Settings" onClick=${() => setGear(true)}>${icon(ICONS.gear, 18)}</button>
+        <button class="icon-button" aria-label=${theme === 'dark' ? 'Use the light theme' : 'Use the dark theme'}
+          onClick=${flipTheme}>${icon(theme === 'dark' ? ICONS.play : ICONS.check, 18)}</button>
+        <button class="icon-button" aria-label=${sound ? 'Turn the sound off' : 'Turn the sound on'}
+          onClick=${flipSound}>${icon(ICONS.decide, 18)}</button>
+      </div>
+    </nav>
+    <main class="canvas">
+      <header class="dash-head"><h1>${title}</h1></header>
+      ${body}
+    </main>
+    ${terminal ? html`<${TerminalDialog} project=${project} sessionKey=${terminal}
+      onClose=${() => setTerminal(null)} />` : null}
+    ${direction ? html`<${DirectionModal} project=${project} proposalKey=${direction.key} edit=${direction.edit}
+      submit=${submit} onClose=${() => setDirection(null)} />` : null}
+    ${gear ? html`<${Gear} project=${project} onClose=${() => setGear(false)} />` : null}
+  </div>`
+}
