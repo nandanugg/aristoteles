@@ -1,0 +1,157 @@
+import { expect, test } from 'bun:test'
+import { Effect, Result, Schema } from 'effect'
+import { recordTaskCommands } from '../../../actions/task.ts'
+import { startChild } from '../../../actions/staff-session.ts'
+import { Authority, submit } from '../../../actions/project.ts'
+import { reviewAs } from '../../../../src/store/task.probe.ts'
+import { cliProposal, direction, evidence } from '../../../../src/store/proposal.probe.ts'
+import { activateTasks, draftFor } from '../../../../src/store/task.probe.ts'
+import { startWork } from '../../../../src/store/project-activation.probe.ts'
+import { assignProposalReview } from '../../../actions/proposal.ts'
+import {
+  ContractText, Direction, ProposalKey, ReadPosition, RoleKey, TaskKey, acceptedContract, taskReviewCriteria,
+  type Of, type Project,
+} from '../../../schema/project.ts'
+import type { Journal } from '../../../services/project.ts'
+import { fold } from '../../../state/project.ts'
+import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
+
+// The Codex Brief-2 contract-recheck probe, inverted: the test asserts the fixed behaviour.
+const parentKey = TaskKey.make('task:sample')
+const stages = ['Plan the change', 'Make the change', 'Check the result'] as const
+
+type Part = {
+  readonly task: Of<typeof TaskKey>
+  readonly name: string
+  readonly goal: string
+  readonly role: Of<typeof RoleKey>
+  readonly order: { readonly _tag: 'Parallel' }
+  readonly why: string
+}
+const part = (key: string): Part => ({
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.', role: host.key,
+  order: { _tag: 'Parallel' },
+  why: 'This part runs beside its sibling under the parent’s contract.',
+})
+const plan = (...parts: readonly Part[]) => ({
+  why: 'Run the independent parts together.', reviewFit: 'The handoff fits one review.', parts,
+})
+const projectFor = (journal: Journal) => Effect.gen(function* () {
+  const selected = Schema.decodeUnknownSync(Direction)({
+    ...direction, standards: [], stages: stages.map((name) => ({ ...direction.stages[0], name })),
+  })
+  const opened = yield* create(journal)
+  const active = yield* activateTasks(journal, opened.state, selected)
+  return (yield* startWork(journal, active)).state
+})
+const openParent = (journal: Journal, project: Project, key: Of<typeof TaskKey>, partition: ReturnType<typeof plan>) => Effect.gen(function* () {
+  const { key: draftKey, ...draft } = draftFor(project, key)
+  return (yield* ownerInput(journal, {
+    line: 'Task', key: draftKey, read: project.read, move: 'open',
+    input: { _tag: 'Partition', ...draft, partition },
+  })).state
+})
+const promises = (version: string) => [
+  ContractText.make(`${version}: the earlier part supplies its result to the later part before integration.`),
+  ContractText.make(`${version}: the later part reports the integrated change to the parent review.`),
+]
+const acceptContract = (
+  journal: Journal, project: Project, parent: Of<typeof TaskKey>, proposal: Of<typeof ProposalKey>, version: string,
+) => Effect.gen(function* () {
+  const line = { line: 'Proposal', key: proposal } as const
+  const value = { _tag: 'Contract', promises: promises(version), basis: { _tag: 'None' } }
+  const subject = { _tag: 'Contract', parent } as const
+  const drafted = yield* cliProposal(journal, project, {
+    ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
+  }, { _tag: 'Staff', session })
+  const submitted = yield* cliProposal(journal, drafted.state, {
+    ...line, move: 'submit', input: { value },
+  }, { _tag: 'Staff', session })
+  const proposalRecord = submitted.state.proposals.get(proposal)
+  if (!proposalRecord) throw new Error('Missing contract proposal')
+  const assigned = yield* assignProposalReview(journal, proposalRecord, session, submitted.state.read)
+  const phase = assigned.state.proposals.get(proposal)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
+  return (yield* cliProposal(journal, assigned.state, {
+    ...line, move: 'review', input: { facts: evidence('Holds', 'Contract') },
+  }, { _tag: 'Review', session, ...line, queuedIn: phase.assignment.queuedIn })).state
+})
+const beginPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) =>
+  staffInput(journal, { line: 'Task', key, move: 'next', read: project.read, input: {} })
+const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string) =>
+  Effect.gen(function* () {
+    const working = project.tasks.get(key)?.phase._tag === 'Sent'
+      ? (yield* beginPart(journal, project, key)).state : project
+    const reported = yield* staffInput(journal, {
+      line: 'Task', key, read: working.read, move: 'next',
+      input: {
+        attempt: 1, summary: 'Checked result',
+        files: [{ path: file, image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }],
+      },
+    })
+    const ready = yield* recordTaskCommands(journal, key, reported.state.read, [])
+    const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
+    const line = { line: 'Task', key } as const
+    return (yield* submit(journal, {
+      ...line, read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+    }).pipe(Effect.provideService(Authority, {
+      actor: Effect.succeed(reviewAs(reviewer.state, line)),
+    }))).state
+  })
+
+test('a contract recheck asks only for the current contract’s promises and completes on them', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    let state = yield* projectFor(journal)
+    state = yield* openParent(journal, state, parentKey, plan(part('recheck-first'), part('recheck-second')))
+    state = yield* acceptContract(journal, state, parentKey, ProposalKey.make('proposal:contract-v1'), 'v1')
+    const old = acceptedContract(state, parentKey)!
+    const first = TaskKey.make('task:recheck-first')
+    state = yield* finishPart(journal, state, first, 'first.txt')
+    state = yield* acceptContract(journal, state, parentKey, ProposalKey.make('proposal:contract-v2'), 'v2')
+
+    const rechecked = state.tasks.get(first)?.phase
+    if (rechecked?._tag !== 'ReadyToReview' || rechecked.basis._tag !== 'Recheck')
+      throw new Error('Expected the pinned part to recheck')
+    // The new version's promises are the criteria; the withdrawn ones are historical evidence.
+    expect(rechecked.basis.changed.map((criterion) => criterion.text)).toEqual([...promises('v2')])
+    expect(rechecked.basis.removed.map((criterion) => criterion.text)).toEqual([...promises('v1')])
+
+    const ready = yield* recordTaskCommands(journal, first, state.read, [])
+    const assigned = yield* startChild(journal, ready.state, first, session, 'Review')
+    const criteria = taskReviewCriteria(assigned.state, assigned.state.tasks.get(first)!)
+    expect(criteria.filter(({ _tag }) => _tag === 'Contract').map(({ text }) => text)).toEqual([...promises('v2')])
+    const line = { line: 'Task', key: first } as const
+    const quote = { _tag: 'Quote', file: 'first.txt', text: '7', lines: { first: 1, last: 1 } } as const
+    const review = (facts: unknown) => submit(journal, { ...line, read: assigned.state.read, move: 'review', input: { facts } })
+      .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))
+
+    // A withdrawn promise is no longer a review fact, and the current promises alone complete.
+    const withdrawn = facts(rechecked.basis.removed, quote)
+    expect(yield* Effect.result(review({ outcomes: withdrawn, findings: [] })))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    const current = facts(criteria.filter(({ _tag }) => _tag === 'Contract'), quote)
+    const done = yield* review({ outcomes: current, findings: [] })
+    const phase = done.state.tasks.get(first)?.phase
+    expect(phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Reviewed' } })
+    if (phase?._tag !== 'Done' || phase.result._tag !== 'Attempt')
+      throw new Error('Expected the recheck to complete on the current contract')
+    expect(phase.outcomes.flatMap((outcome) => 'criterion' in outcome && outcome.criterion._tag === 'Contract'
+      ? [outcome.criterion.text] : [])).toEqual([...promises('v2')])
+    // The attempt keeps the contract it worked under; the completed review does not rewrite it.
+    expect(phase.result.attempt.contract).toMatchObject({
+      _tag: 'Present', version: { acceptedIn: old.acceptedIn },
+    })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done.state)
+  })))))
+
+const facts = (criteria: readonly { readonly _tag: string }[], quote: {
+  readonly _tag: 'Quote'; readonly file: string; readonly text: string;
+  readonly lines: { readonly first: number; readonly last: number }
+}) => criteria.filter(({ _tag }) => _tag === 'Contract').map((criterion) => ({
+  _tag: 'Holds' as const, criterion, evidence: quote,
+}))
+
+// Blocked on the reviewed-pin basis (op-2b-request-g6.md): a completed recheck must record the
+// new pin as the task’s reviewed basis so the parent and collection check the current contract.
+test.todo('a completed contract recheck records the current pin as the parent’s reviewed basis')

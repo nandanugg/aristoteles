@@ -30,7 +30,8 @@ const planFrom = (
 }
 
 // A Done part pinned to an older accepted contract rechecks the promises that changed. Its own
-// direction stays the same; the changed promises join the review criteria for that part.
+// direction stays the same. Only promises the current version carries are review criteria; a
+// withdrawn promise is removed, so a completed recheck validates the current contract alone.
 const contractPlan = (project: Project, task: Task, artifact: CompletedResult): RecheckPlan | undefined => {
   const parent = parentOf(project, task.key)
   if (!parent || parent.work._tag !== 'Parent' || artifact.result._tag !== 'Attempt') return undefined
@@ -40,18 +41,23 @@ const contractPlan = (project: Project, task: Task, artifact: CompletedResult): 
   if (!accepted || accepted.acceptedIn === pinned.version.acceptedIn) return undefined
   const before = pinned.version.value.promises
   const after = accepted.value.promises
-  const changed = [
-    ...after.filter((text) => !before.includes(text)).map((text, index) =>
-      ({ _tag: 'Contract' as const, name: Name.make('Contract promise ' + (index + 1)), text })),
-    ...before.filter((text) => !after.includes(text)).map((text, index) =>
-      ({ _tag: 'Contract' as const, name: Name.make('Replaced promise ' + (index + 1)), text })),
-  ]
-  if (!changed.length) return undefined
+  const matched = new Set<number>()
+  const changed = after.flatMap((text, index) => {
+    const at = before.findIndex((candidate, position) => !matched.has(position) && candidate === text)
+    if (at >= 0) {
+      matched.add(at)
+      return []
+    }
+    return [{ _tag: 'Contract' as const, name: Name.make('Contract ' + accepted.number + ' promise ' + (index + 1)), text }]
+  })
+  const removed = before.flatMap((text, index) => matched.has(index) ? [] :
+    [{ _tag: 'Contract' as const, name: Name.make('Contract ' + pinned.version.number + ' promise ' + (index + 1)), text }])
+  if (!changed.length && !removed.length) return undefined
   return {
     direction: task.direction,
     basis: {
       _tag: 'Recheck', result: artifact, direction: task.direction,
-      changed, removed: [], unaffected: [...artifact.outcomes],
+      changed, removed, unaffected: [...artifact.outcomes],
     },
   }
 }
