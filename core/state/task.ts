@@ -184,7 +184,7 @@ export const applyTaskMove = (
       if (event.input._tag === 'BrokenPromise') {
         const [promise] = event.input.promises
         if (!parent || !promise) return wrongMove()
-        const feedback = { _tag: 'BrokenPromise', text: promise.text } as const
+        const feedback = { _tag: 'BrokenPromise', text: promise.text, promises: event.input.promises } as const
         if (before.result._tag === 'CollectedResults')
           return enterParent({
             _tag: 'Split',
@@ -244,7 +244,7 @@ export const applyTaskMove = (
       return enterLeaf({ _tag: 'Working', attempt: {
         number: next, actor, where, feedback: before.feedback,
         contract: contractFor(project, task, read),
-      }, drop: { _tag: 'None' } }, {
+      }, previous: before.previous, drop: { _tag: 'None' } }, {
         lastAttempt: { _tag: 'Attempted', number: next },
         ...(latest ? { direction: latest } : {}),
       })
@@ -257,7 +257,7 @@ export const applyTaskMove = (
         const ended = project.sessions.get(event.input.session)
         if (attempt.actor.key !== event.input.session || ended?._tag !== 'Ended') return wrongMove()
         if (ended.changedIn > read) return stale()
-        return enterLeaf({ _tag: 'Sent', feedback: attempt.feedback, previous: { _tag: 'None' } })
+        return enterLeaf({ _tag: 'Sent', feedback: attempt.feedback, previous: before.previous })
       }
       if (actor._tag !== 'Session') return wrongActor()
       if (session?.key !== attempt.actor.key) return retired()

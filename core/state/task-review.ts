@@ -94,10 +94,15 @@ export const reviewTask = (
     result._tag === 'Attempt' ? raised(result, reason, evidence, feedback) : raised(result, reason, evidence, feedback))
   const contractBreaks = facts.outcomes.filter((outcome) =>
     outcome._tag === 'Breaks' && 'criterion' in outcome && outcome.criterion._tag === 'Contract')
+  const brokenPromises = contractBreaks.flatMap((outcome) =>
+    'criterion' in outcome && outcome.criterion._tag === 'Contract'
+      ? [{ text: outcome.criterion.text, evidence: outcome.evidence }] : [])
+  const [firstPromise, ...otherPromises] = brokenPromises
   const [promiseBreak] = contractBreaks
-  if (promiseBreak && 'criterion' in promiseBreak && promiseBreak.criterion._tag === 'Contract')
+  if (promiseBreak && 'criterion' in promiseBreak && promiseBreak.criterion._tag === 'Contract' && firstPromise)
     return raise('ContractWrong', contractBreaks.map(({ evidence }) => evidence),
-      { _tag: 'BrokenPromise', text: promiseBreak.criterion.text })
+      { _tag: 'BrokenPromise', text: promiseBreak.criterion.text,
+        promises: [firstPromise, ...otherPromises] })
   const [finding, ...otherFindings] = facts.findings
   if (finding) {
     const contract = acceptedContract(project, task.key)
@@ -105,9 +110,9 @@ export const reviewTask = (
       const text = brokenPromise(contract, item.text)
       return text === undefined ? [] : [{ text, evidence: item.evidence }]
     })
-    const [broken] = promised
+    const [broken, ...otherPromised] = promised
     if (broken) return raise('ContractWrong', [broken.evidence, ...otherFindings.map(({ evidence }) => evidence)],
-      { _tag: 'BrokenPromise', text: broken.text })
+      { _tag: 'BrokenPromise', text: broken.text, promises: [broken, ...otherPromised] })
     return raise('NoRule', [finding.evidence, ...otherFindings.map(({ evidence }) => evidence)])
   }
   if (!first) {
@@ -131,7 +136,7 @@ export const reviewTask = (
   // a fresh attempt from Sent, which joins the work queue for the task's role.
   const session = project.sessions.get(result.attempt.actor.key)
   if (session?._tag !== 'Live' && session?._tag !== 'Paused') return Result.succeed({ _tag: 'Sent', feedback: attempt.feedback, previous: { _tag: 'Present', result } })
-  return Result.succeed({ _tag: 'Working', drop: { _tag: 'None' }, attempt })
+  return Result.succeed({ _tag: 'Working', previous: { _tag: 'None' }, drop: { _tag: 'None' }, attempt })
 }
 
 export const reviewMove = (phase: ReviewedPhase) =>

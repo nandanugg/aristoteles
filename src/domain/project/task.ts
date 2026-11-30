@@ -47,7 +47,10 @@ export type BreakingOutcome = Of<typeof BreakingOutcome>
 export const ReviewFeedback = Schema.Union([
   Schema.TaggedStruct('None', {}),
   Schema.TaggedStruct('Review', { breaks: Schema.NonEmptyArray(BreakingOutcome) }),
-  Schema.TaggedStruct('BrokenPromise', { text: ContractText }),
+  Schema.TaggedStruct('BrokenPromise', {
+    text: ContractText,
+    promises: Schema.NonEmptyArray(Schema.Struct({ text: ContractText, evidence: TaskEvidence })),
+  }),
 ])
 export const ContractPin = Schema.Union([
   Schema.TaggedStruct('None', {}),
@@ -131,7 +134,7 @@ const leaf = {
   work: Schema.TaggedStruct('Leaf', {}),
   phase: Schema.Union([
     Schema.TaggedStruct('Sent', { feedback: ReviewFeedback, previous: PreviousResult }),
-    Schema.TaggedStruct('Working', { attempt: Attempt, drop: DropStatus }),
+    Schema.TaggedStruct('Working', { attempt: Attempt, previous: PreviousResult, drop: DropStatus }),
     ...resultPhases(AttemptResult, reviewing({ result: AttemptResult, outcomes: CommandOutcomes, basis: ReviewBasis })),
   ]),
 }

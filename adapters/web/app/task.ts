@@ -7,7 +7,7 @@ import type { History } from '../../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection, type CurrentFile } from '../../../core/state/parent-review.ts'
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { ReviewEvidence } from './project-evidence.ts'
-import { Rationale, LineNumber, acceptedContract, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type TaskKey, type Of, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, acceptedContract, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, type ContractText, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 
 function FileResult({ file }: { readonly file: WholeFile }) {
   const { image } = file
@@ -22,6 +22,30 @@ function FileResult({ file }: { readonly file: WholeFile }) {
         ? html`<mark>${line}${'\n'}</mark>` : line + '\n'
     })}</code></pre>
   </details>`
+}
+
+// A returned task shows the result the return cites, so a replacement staff reads
+// the prior work from the brief instead of the old writer’s session.
+export function PreviousResultView({ previous }: { readonly previous: Of<typeof PreviousResult> }) {
+  if (previous._tag !== 'Present') return null
+  return html`<section aria-label="Previous result">
+    <h4>Previous result</h4>
+    <p>${previous.result.summary}</p>
+    ${previous.result.files.map((file) => html`<${FileResult} key=${file.path} file=${file} />`)}
+  </section>`
+}
+
+// Every broken promise of a return is shown with its own evidence, not only the first.
+export function BrokenPromisesView({ promises, current }: {
+  readonly promises: readonly { readonly text: Of<typeof ContractText>; readonly evidence: Of<typeof TaskEvidence> }[]
+  readonly current: (evidence: Of<typeof TaskEvidence>) => CurrentFile | undefined
+}) {
+  return html`<section aria-label="Review feedback">
+    <h4>Broken promises</h4>
+    ${promises.map((promise, index) => html`<div key=${index}>
+      <p>${promise.text}</p><${ReviewEvidence} evidence=${promise.evidence} current=${current(promise.evidence)} />
+    </div>`)}
+  </section>`
 }
 
 const evidenceCurrent = (current: CurrentCollection | undefined, evidence: Of<typeof TaskEvidence>) =>
@@ -108,6 +132,7 @@ export function TaskPanel({ task, project, history, commandBlock, submit }: Task
   const currentFor = (evidence: Of<typeof TaskEvidence>): CurrentFile | undefined =>
     evidenceCurrent(currentFiles, evidence)
   const feedback = phase._tag === 'Working' ? phase.attempt.feedback : phase._tag === 'Sent' ? phase.feedback : null
+  const previous = phase._tag === 'Working' || phase._tag === 'Sent' ? phase.previous : null
   const outcomes = phase._tag === 'Reviewing' || phase._tag === 'Done' ? phase.outcomes : retained?.outcomes
   const recheck = (phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing') && phase.basis._tag === 'Recheck'
     ? phase.basis : null
@@ -153,6 +178,7 @@ export function TaskPanel({ task, project, history, commandBlock, submit }: Task
       </li>`)}</ol>
     </section>` : null}
     ${phase._tag === 'Working' ? html`<p>Attempt ${phase.attempt.number}</p>` : null}
+    ${previous ? html`<${PreviousResultView} previous=${previous} />` : null}
     ${collected && (Result.isSuccess(collected) ? html`<${CollectedInputs} inputs=${collected.success} current=${currentFiles} />`
       : html`<p role="status">${collected.failure.why}</p>`)}
     ${currentFiles ? html`<${CurrentImages} files=${currentFiles} />` : null}
@@ -166,11 +192,10 @@ export function TaskPanel({ task, project, history, commandBlock, submit }: Task
     ${feedback?._tag === 'Review' ? html`<section aria-label="Review feedback">
       <h4>Review feedback</h4>
       ${feedback.breaks.map((outcome, index) => html`<div key=${index}><p>${outcomeCriterion(outcome).name}</p><${ReviewEvidence} evidence=${outcome.evidence} current=${currentFor(outcome.evidence)} /></div>`)}
-    </section>` : feedback?._tag === 'BrokenPromise' ? html`<section aria-label="Review feedback">
-      <h4>Broken promise</h4><p>${feedback.text}</p>
-    </section>` : null}
+    </section>` : feedback?._tag === 'BrokenPromise'
+      ? html`<${BrokenPromisesView} promises=${feedback.promises} current=${currentFor} />` : null}
     ${phase._tag === 'Split' && phase.feedback._tag === 'BrokenPromise'
-      ? html`<section aria-label="Review feedback"><h4>Broken promise</h4><p>${phase.feedback.text}</p></section>` : null}
+      ? html`<${BrokenPromisesView} promises=${phase.feedback.promises} current=${currentFor} />` : null}
     ${raised ? html`<section aria-label="Raised task">
       <p>${raised.reason}${raised.origin._tag === 'Brief' ? ' · ' + raised.origin.why : ''}</p>
       ${raised.evidence.map((evidence) => html`<${ReviewEvidence} evidence=${evidence} />`)}
