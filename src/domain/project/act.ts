@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import type { Project } from './records.ts'
 import { Answer, QuestionOwner } from './question.ts'
 import { Partition } from './task-tree.ts'
@@ -52,8 +52,11 @@ export type RelayedAct = Of<typeof RelayedAct>
 
 const empty = Schema.Record(Schema.String, Schema.Never)
 // The host supplies a risk judgement only for the judged split target; the direct and ask
-// buckets derive their own risk and destination (B24).
-const relayed = Schema.Struct({ words: Markdown, target: ActTarget, risk: Schema.optional(Risk) })
+// buckets derive their own risk and destination (B24). The draft may omit the judgement,
+// while the checked act always carries the field so readers see one shape.
+const judgedRisk = Schema.UndefinedOr(Risk).pipe(
+  Schema.withDecodingDefaultType(Effect.succeed(undefined)))
+const relayed = Schema.Struct({ words: Markdown, target: ActTarget, risk: judgedRisk })
 export const RelayedActDraft = Schema.Struct({ key: RelayedActKey, ...relayed.fields })
 export type RelayedActDraft = Of<typeof RelayedActDraft>
 const why = Schema.Struct({ why: Rationale })
