@@ -4,29 +4,27 @@ import {
   staffingRows, subscriptionsOf, taskRoleName, type StaffingRow,
 } from './model.ts'
 import {
-  taskRole, type Project, type Role, type StaffSession, type Task,
+  staffOf, taskRole, type Project, type Role, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { WaitReasonChip } from './project-reasons.ts'
 
-const STAFF_CSS = `.staff-stage > aside { display: grid; gap: 1rem; min-width: 0; }
-.staff-stage .staff-queue, .staff-stage .staff-groups, .staff-stage .staff-sessions { display: grid; gap: .55rem; margin: 0; padding: 0; list-style: none; }
-.staff-stage .staff-queue li { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; align-items: center; gap: .55rem; padding: .45rem 0; border-bottom: 1px solid var(--line); }
-.staff-stage .staff-task-name { min-width: 0; overflow-wrap: anywhere; }
-.staff-stage .staff-queue-position, .staff-stage .staff-group-position { color: var(--muted); font-size: .76rem; }
-.staff-stage .staff-queue .for, .staff-stage .for { color: var(--muted); font-size: .76rem; }
-.staff-stage .staff-sessions li { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: .55rem; padding: .5rem 0; border-top: 1px solid var(--line); }
-.staff-stage .staff-group { padding: .65rem; border: 1px solid var(--line); border-radius: .6rem; }
-.staff-stage .staff-group-head { display: flex; justify-content: space-between; gap: .5rem; }
-.staff-stage .staff-group-members { margin: .5rem 0 0; padding-left: 1.2rem; font-size: .85rem; }
-@media (max-width: 760px) { .staff-stage .staff-sessions li { grid-template-columns: minmax(0,1fr) auto; } .staff-stage .staff-sessions .btn { grid-column: 1 / -1; } }`
+// One map from a session's domain tag to the old status colours, and one "the session holds a
+// pane" predicate, shared by the staff screen, the role directory and the terminal view.
+export const sessionStatusClass = (session: StaffSession): string =>
+  session._tag === 'Live' ? 'run'
+    : session._tag === 'Paused' ? 'waits'
+      : session._tag === 'Starting' ? 'starting' : 'closed'
 
-const paneAddress = (session: StaffSession) =>
-  session._tag === 'Live' || session._tag === 'Paused' ? session.pane.address : undefined
+export const hasPane = (session: StaffSession): session is Extract<StaffSession, { _tag: 'Live' | 'Paused' }> =>
+  session._tag === 'Live' || session._tag === 'Paused'
+
+export const paneAddress = (session: StaffSession): string | undefined =>
+  hasPane(session) ? session.pane.address : undefined
 
 function SessionStatus({ session }: { readonly session: StaffSession }) {
   const pane = paneAddress(session)
-  return html`<span class=${`status ${session._tag === 'Live' ? 'run' : session._tag === 'Paused' ? 'waits' : session._tag === 'Starting' ? 'starting' : 'closed'}`}>
+  return html`<span class=${`status ${sessionStatusClass(session)}`}>
     ${session._tag}${pane === undefined ? '' : ` · pane ${pane}`}</span>`
 }
 
@@ -38,7 +36,7 @@ function SessionList({ project, openTerminal }: { readonly project: Project; rea
     return html`<li key=${session.key}>
       <div><strong>${session.staff.name}</strong><span class="muted"> · ${session.staff.roles.map((key) => project.roles.get(key)?.name ?? key).join(', ')}</span></div>
       <${SessionStatus} session=${session} />
-      ${pane === undefined ? null : html`<button class="btn" onClick=${() => openTerminal(session.key)}>Open pane</button>`}
+      ${pane === undefined ? null : html`<button class="btn small" onClick=${() => openTerminal(session.key)}>Open the terminal</button>`}
     </li>`
   })}</ul>`
 }
@@ -61,7 +59,7 @@ function RoleTasks({ project, role }: { readonly project: Project; readonly role
 
 // One role, once: its staff and that staff's model, launch and assigned roles, the subscription's
 // estimate (or No estimate), its capacity, its current session and pane, and its tasks.
-function RoleCard({ project, row, openTerminal }: {
+function StaffRoleCard({ project, row, openTerminal }: {
   readonly project: Project
   readonly row: StaffingRow
   readonly openTerminal: ScreenProps['openTerminal']
@@ -121,13 +119,20 @@ function ReviewQueue({ project }: { readonly project: Project }) {
   </ol>`
 }
 
+// hostTaskGroups owns the waiting half; it keeps only tasks whose reviewer staff has no
+// subagents (core/state/host-review's `hosted`). The running half uses that same predicate and
+// takes its membership only from reviewCohort; each cohort is listed once, by its head.
+const hosted = (project: Project, task: Task): boolean =>
+  staffOf(project, task.reviewer)?.subagents === 0
+
 function ReviewGroupCards({ project }: { readonly project: Project }) {
   const waiting = hostTaskGroups(project)
   const running = [...project.tasks.values()].flatMap((task) => {
-    const phase = task.phase
+    if (!hosted(project, task)) return []
+    const { phase } = task
     if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return []
     const members = reviewCohort(project, task.key)
-    if (!members.length || members[0]?.key !== task.key) return []
+    if (members.length === 0 || members[0]?.key !== task.key) return []
     const actor = project.sessions.get(phase.assignment.actor.key)?.staff.name ?? phase.assignment.actor.key
     return [html`<li class="staff-group" data-state="Running"
       key=${actor + '@' + phase.assignment.queuedIn}>
@@ -162,9 +167,8 @@ export function StaffView({ project, openTerminal }: ScreenProps) {
   const rows = staffingRows(project)
   const subscriptions = subscriptionsOf(project)
   return html`<div class="staff-stage">
-    <style>${STAFF_CSS}</style>
     <section class="staff-grid" aria-label="Roles">
-      ${rows.map((row) => html`<${RoleCard} key=${row.role.key} project=${project} row=${row}
+      ${rows.map((row) => html`<${StaffRoleCard} key=${row.role.key} project=${project} row=${row}
         openTerminal=${openTerminal} />`)}
     </section>
     <aside class="staff-side">
@@ -194,5 +198,3 @@ export function StaffView({ project, openTerminal }: ScreenProps) {
     </aside>
   </div>`
 }
-
-export const staffRowCount = (project: Project) => staffingRows(project).length

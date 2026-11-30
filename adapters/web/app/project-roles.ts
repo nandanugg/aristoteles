@@ -4,6 +4,7 @@ import { Result, Schema } from 'effect'
 import { ProposalKey, ProposalValue, rolesOf, Rationale, refuse, type Project, type Refusal as ProjectRefusal, type Role, type Submission } from '../../../core/schema/project.ts'
 import type { ProposalReply } from './project-api.ts'
 import { staffingRows } from './model.ts'
+import { sessionStatusClass } from './project-staff.ts'
 
 const ROLE_CSS = `.role-directory { display: grid; gap: 1rem; }
 .role-directory-heading { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
@@ -66,7 +67,7 @@ export function RoleCard({ project, submit }: {
           <p class="role-introduction">${value.introduction}</p>
           <div class="role-assignment"><span class="k">Staff</span><strong>${assignedStaff?.name ?? 'Unstaffed'}</strong>
             ${assignedStaff ? html`<span>${assignedStaff.model}</span>` : null}
-            ${session ? html`<span class=${`status ${session._tag === 'Live' ? 'run' : session._tag === 'Paused' ? 'waits' : session._tag === 'Starting' ? 'starting' : 'closed'}`}>${session._tag}</span>` : null}
+            ${session ? html`<span class=${`status ${sessionStatusClass(session)}`}>${session._tag}</span>` : null}
           </div>
           <h3>Responsibilities</h3><p>${value.summary}</p><ul>${value.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>
         <form onSubmit=${async (event: SubmitEvent) => {
