@@ -120,6 +120,15 @@ for (const kind of ['success', 'fault', 'mutant'] as const)
             state = yield* assigned(journal, state, taskKey)
             break
           }
+          case 'refuseStale': {
+            // A stale acceptance fails validation before any stop; the journal keeps the
+            // assigned review and its child. The live transport regression
+            // (op-3c-acceptance) drives the actual refused HTTP acceptance.
+            expect(state.tasks.get(taskKey)?.phase).toMatchObject({
+              _tag: 'Reviewing', assignment: { _tag: 'Assigned', queuedIn },
+            })
+            break
+          }
           case 'acceptV3': {
             state = yield* accept(journal, state, v3)
             // The real guard supersedes even where the mutant model keeps the old basis.
