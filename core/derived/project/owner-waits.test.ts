@@ -42,6 +42,29 @@ test('owner waits list uses the engine due steps, including an asked relay', () 
     })
   })))))
 
+test('every open owner question waits, and the next step is the oldest', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state, promptDirection))).state
+    const ask = (read: typeof active.read, key: string, text: string) => staffInput(journal, {
+      read, line: 'Question', owner: { _tag: 'Project' },
+      key: QuestionKey.make(key), move: 'open',
+      input: { to: { _tag: 'Human' }, text: Markdown.make(text), expects: { _tag: 'ShortAnswer' } },
+    })
+    const first = yield* ask(active.read, 'question:first', 'First question?')
+    const second = yield* ask(first.state.read, 'question:second', 'Second question?')
+    const project = second.state as Project
+    const questions = ownerWaits(project, project.owner)
+      .flatMap(({ subject }) => subject._tag === 'Question' ? [subject.question.key] : [])
+    expect(questions).toEqual([QuestionKey.make('question:first'), QuestionKey.make('question:second')])
+    expect(nextStep(project, project.owner, [])).toMatchObject({
+      _tag: 'Available',
+      subject: { _tag: 'Question', question: { key: QuestionKey.make('question:first') } },
+      for: 'Answer',
+    })
+  })))))
+
 test('owner waits list carries the activation row once every proposal is accepted', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)

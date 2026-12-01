@@ -19,10 +19,11 @@ const taskWords = (project: Project, reason: WaitReason): Words | null => {
     case 'Ready': return null
     case 'Replaced': return words(Name.make('Replaced'), Summary.make('A later partition replaced this task.'))
     case 'Predecessor': {
-      const prior = reason.task === null ? undefined : project.tasks.get(reason.task)
-      return words(Name.make('Predecessor'), Summary.make(prior === undefined
-        ? 'Wait for the preceding part to finish.'
-        : `Wait for ${prior.name} to finish and be observed.`))
+      const prior = project.tasks.get(reason.task)
+      // The chip carries the blocking part's own key, so the row names what it waits on.
+      return words(Name.make(`Predecessor · ${reason.task}`), Summary.make(prior === undefined
+        ? `Wait for ${reason.task} to finish and be observed.`
+        : `Wait for ${prior.name} (${reason.task}) to finish and be observed.`))
     }
     case 'Contract': return words(Name.make('Contract'), Summary.make('Wait for the parent’s accepted contract.'))
     case 'ReviewQueue': return words(Name.make('Review queue'),
@@ -30,6 +31,8 @@ const taskWords = (project: Project, reason: WaitReason): Words | null => {
     case 'Capacity': return words(Name.make('Capacity'), Summary.make('The staff has no free subagent slot.'))
     case 'Paused': return words(Name.make('Session paused'),
       Summary.make('The staff session is paused and holds its work.'))
+    case 'NoSession': return words(Name.make('No live session'),
+      Summary.make('The engine refuses with RetiredSession: use the current live task session.'))
     case 'Unsettled': return words(Name.make(`Attempt ${reason.attempt} unsettled`),
       Summary.make(`Observe what attempt ${reason.attempt} left before reporting.`))
   }
