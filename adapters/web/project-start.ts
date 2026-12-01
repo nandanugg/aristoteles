@@ -42,8 +42,8 @@ export const startProjectCommand = async (
     process.stderr.write('Use `work start [--detach]`.\n')
     return 1
   }
-  // Starting the page takes the project lock, which needs flock. The page itself serves
-  // without tmux; a project that launches staff reports the missing tool when it tries.
+  // Starting the page takes the project lock. The page itself serves without tmux; a
+  // project that launches staff reports the missing tool when it tries.
   const missing = missingTools([])
   if (missing.length) {
     process.stderr.write('Unavailable · ' + missingToolsLine(missing) + '\n')

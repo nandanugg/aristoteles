@@ -4,7 +4,7 @@
 
 The host opens the project with `work onboard open --file=project.yaml` and starts the page
 with `work start` (plain `work` does both when the folder has no project). Run
-`work onboard check --file=project.yaml` before asking the owner to open; it reads the whole
+`work onboard check --file=project.yaml` before opening; it reads the whole
 opening file without writing the journal, and it fails while any `REPLACE` value remains,
 naming the fields.
 
@@ -74,7 +74,7 @@ Use the same role shape with `_tag: Pipeline`. A Work role may be listed the sam
 already known at opening. The initial staff has `_tag: Staff`, `key`, `name`, its list of assigned
 `roles` as role keys such as
 `role:host`, `subagents`, `model`, `launch`, `why`, and `subscription`. The staff's
-`subscription` is a `{ key: subscription:example }` reference. The owner launches the staff
+`subscription` is a `{ key: subscription:example }` reference. The host launches the staff
 session with `work session launch <staff-key>`.
 
 The `launch` template is CLI-specific and runs with `sh -c` in a new tmux pane. `{session}` is
@@ -134,8 +134,8 @@ private credential and the introduction. Keep the credential private. The owner 
 with **Start work** once the host session is Live. If the original host session was replaced,
 follow the new pane and its credential.
 
-The owner can run `work activation resume`, `relaunch`, or `rollback` from their terminal when
-activation needs recovery.
+The owner approves activation on the page. `work activation resume`, `relaunch`, or `rollback`
+is the owner-terminal recovery path when activation needs it.
 
 ## Drafting proposals
 
