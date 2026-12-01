@@ -66,19 +66,26 @@ export const stopHookCommand = (dir: string, run: string | undefined): 0 | 1 => 
   return 0
 }
 
+const shellWord = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
+
 // A launched Claude Code pane reports the moment its agent stops at the prompt. The Stop hook
 // writes the run carried by ARISTOTELES_SESSION into <WORK_DIR>/.work/hooks/stopped/: the page
 // folds that file into the session's own observations (Paused), so it is evidence beside the
 // journal, not a project record.
+//
+// The write is the hardened `work hook stopped` command, not a second shell writer: that command
+// refuses a symlinked or non-directory marker path and a marker that is not a plain file, and it
+// creates the marker with O_NOFOLLOW. The automatic writer therefore cannot follow a hostile
+// checkout's `.work/hooks/stopped` link out of the project, and a repeated Stop leaves the marker
+// as it was. The hook stays quiet and exits 0, so a refused write never interrupts the agent.
 const stoppedCommand = [
   's="${ARISTOTELES_SESSION:-$ARISTOTELES_BOOTSTRAP_SESSION}"',
   'k="${s#session:}"',
   `case "$k" in *[!0-9a-f]*|'') exit 0;; esac`,
   '[ "${#k}" -eq 32 ] || exit 0',
   '[ -n "$WORK_DIR" ] || exit 0',
-  'd="$WORK_DIR/.work/hooks/stopped"',
-  'mkdir -p "$d"',
-  `printf '%s\\n' "$s" > "$d/$k"`,
+  `${shellWord(process.execPath)} ${shellWord(join(import.meta.dir, '..', '..', 'bin', 'work.js'))} hook stopped "$k" --noguide >/dev/null 2>&1`,
+  'exit 0',
 ].join('; ')
 
 export const stopHookSettings = (): string =>
@@ -87,8 +94,6 @@ export const stopHookSettings = (): string =>
       Stop: [{ hooks: [{ type: 'command', command: stoppedCommand }] }],
     },
   })
-
-const shellWord = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
 
 // Only a Claude Code launch takes the flag; a launch for another CLI, or one that already
 // carries its own settings, is left exactly as the owner wrote it. The flag goes before the

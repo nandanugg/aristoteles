@@ -70,6 +70,9 @@ export const watchStopped = (
     const activity = windowActivity(pane.socket, pane.pane)
     let stopped = 0
     try { stopped = statSync(file).mtimeMs } catch { continue }
+    // #{window_activity} is whole epoch seconds, so an output in the same second as the marker
+    // does not clear it: the strict comparison trades a one-second delay for never mistaking the
+    // stop's own second for a resumed turn. A later output clears the marker on that tick.
     if (activity !== undefined && activity > stopped) {
       remove(file)
       continue
