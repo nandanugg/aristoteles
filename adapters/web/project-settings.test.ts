@@ -1,13 +1,19 @@
 import { expect, test } from 'bun:test'
-import { Effect, Result } from 'effect'
+import { Effect, Result, Schema } from 'effect'
 import { Authority } from '../../core/actions/project.ts'
+import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
-import { ProposalKey, settingsOf, type Submission } from '../../core/schema/project.ts'
-import { create, open, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
-import { settingsValue } from '../../src/store/proposal.probe.ts'
+import { approvedProposals } from '../../core/schema/project.ts'
+import {
+  ProposalKey, Refusal, settingsOf, type Submission,
+} from '../../core/schema/project.ts'
+import type { Journal } from '../../core/services/project.ts'
+import { create, open, session, staff, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
+import { acceptStaffing, cliProposal, evidence, settingsValue } from '../../src/store/proposal.probe.ts'
+import { acceptDirection, promptDirection } from '../../src/store/task.probe.ts'
 import { ownerAuthority } from '../../src/store/question.probe.ts'
 import { projectSubmission } from './project.ts'
-import { settingsProposal } from './app/project-gear.ts'
+import { settingsDraft, settingsProposal, settingsSubmit } from './app/project-gear.ts'
 
 const form = (retryLimit: string, hostWait: string) => {
   const fields = new FormData()
@@ -16,6 +22,18 @@ const form = (retryLimit: string, hostWait: string) => {
   return fields
 }
 
+// The page's own submission: the checked HTTP handler under the owner's authority.
+const postProject = (journal: Journal, input: Submission) => Effect.gen(function* () {
+  const response = yield* projectSubmission(journal, new Request('http://localhost/project/submissions', {
+    method: 'POST', body: JSON.stringify(input),
+  })).pipe(Effect.provideService(Authority, { actor: Effect.succeed(ownerAuthority) }))
+  const body = yield* Effect.promise(() => response.json())
+  if (response.ok) return Result.succeed(yield* readOpenProject(journal))
+  return Result.fail(Schema.decodeUnknownSync(Refusal)(body))
+})
+const pageSubmit = (journal: Journal) => (input: Submission) =>
+  Effect.runPromise(postProject(journal, input))
+
 test('the gear decodes the two settings inputs as a checked Settings value', () => {
   expect(Result.getOrThrow(settingsProposal(form('2', '5')))).toEqual(settingsValue(2, 5))
   expect(Result.isFailure(settingsProposal(form('', '5')))).toBe(true)
@@ -23,27 +41,88 @@ test('the gear decodes the two settings inputs as a checked Settings value', () 
   expect(Result.isFailure(settingsProposal(form('many', '5')))).toBe(true)
 })
 
-test('the page opens, submits and accepts a settings proposal through the checked handler', () => withJournal((path) =>
+test('the page opens and submits a settings proposal; nothing changes before the owner accepts it', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
     const live = yield* startFixtureSession(journal, opened.state)
-    const post = (input: Submission) => projectSubmission(journal, new Request('http://localhost/project/submissions', {
-      method: 'POST', body: JSON.stringify(input),
-    })).pipe(Effect.provideService(Authority, { actor: Effect.succeed(ownerAuthority) }))
+    const post = (input: Submission) => postProject(journal, input)
     const key = ProposalKey.make('proposal:settings')
     const value = settingsValue(2, 5)
     const openInput = { _tag: 'Onboarding' as const }
     const draft = yield* post({ read: live.state.read, line: 'Proposal', key, move: 'open',
       input: { subject: openInput, previous: { _tag: 'None' }, value } })
-    expect(draft.status).toBe(200)
-    const drafted = yield* readOpenProject(journal)
-    const submitted = yield* post({ read: drafted.read, line: 'Proposal', key, move: 'submit', input: { value } })
-    expect(submitted.status).toBe(200)
+    expect(Result.isSuccess(draft)).toBe(true)
+    if (Result.isFailure(draft)) return
+    const submitted = yield* post({ read: draft.success.read, line: 'Proposal', key, move: 'submit', input: { value } })
+    expect(Result.isSuccess(submitted)).toBe(true)
     const reviewed = yield* readOpenProject(journal)
+    expect(reviewed.proposals.get(key)?.phase._tag).toBe('Reviewing')
     expect(reviewed.proposals.get(key)?.value).toMatchObject({ _tag: 'Settings', retryLimit: 2, hostWait: 5 })
     // A submitted proposal still changes nothing until the owner accepts it.
     expect(reviewed.settings._tag).toBe('None')
     expect(Number(settingsOf(reviewed).retryLimit)).toBe(1)
+  }))),
+))
+
+// The host sends a Settings draft back. The page must edit that draft rather than open a second
+// Settings line: an open draft blocks onboarding activation, and the gear's form is the page's
+// way to change its value. Editing it to a different value, reviewing and accepting it clears
+// the block without a duplicate proposal.
+test('the gear edits a settings draft the host sent back and activation is no longer blocked', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const staffed = yield* acceptStaffing(journal, opened.state, {
+      staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]),
+    })
+    const directed = yield* acceptDirection(journal, staffed, promptDirection)
+    const live = yield* startFixtureSession(journal, directed)
+    const key = ProposalKey.make('proposal:settings-draft')
+    const line = { line: 'Proposal', key } as const
+    const value = settingsValue(2, 5)
+    const drafted = yield* cliProposal(journal, live.state, { ...line, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
+    } })
+    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })
+    const proposal = submitted.state.proposals.get(key)
+    if (!proposal) return yield* Effect.die('missing settings proposal')
+    const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
+    // The host's review breaks, so the line returns to the owner as a draft with findings.
+    yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
+      input: { facts: evidence('Breaks', 'Settings') } },
+      { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
+    const blocked = yield* readOpenProject(journal)
+    const draft = settingsDraft(blocked)
+    expect(draft?.key).toBe(key)
+    expect(draft?.proposer._tag).toBe('Human')
+    expect(draft?.value).toMatchObject({ _tag: 'Settings', retryLimit: 2, hostWait: 5 })
+    // The open draft blocks activation until its line is accepted.
+    expect(approvedProposals(blocked)).toBeNull()
+    // The gear's form edits the draft to a different value, not a second proposal.
+    const failure = yield* Effect.promise(() => settingsSubmit(blocked, form('3', '5'), pageSubmit(journal)))
+    expect(failure).toBeNull()
+    const sent = yield* readOpenProject(journal)
+    const settingsLines = [...sent.proposals.values()].filter(({ value }) => value._tag === 'Settings')
+    expect(settingsLines.map(({ key }) => String(key))).toEqual([String(key)])
+    expect(sent.proposals.get(key)?.phase._tag).toBe('Reviewing')
+    expect(sent.proposals.get(key)?.value).toMatchObject({ _tag: 'Settings', retryLimit: 3, hostWait: 5 })
+    expect(Number(settingsOf(sent).retryLimit)).toBe(1)
+    // The host passes the edited draft; the owner accepts it on the page and the line applies.
+    const edited = sent.proposals.get(key)
+    if (edited?.phase._tag !== 'Reviewing') return yield* Effect.die('the edited draft must be reviewing')
+    const reassigned = yield* assignProposalReview(journal, edited, session, sent.read)
+    yield* cliProposal(journal, reassigned.state, { ...line, move: 'review',
+      input: { facts: evidence('Holds', 'Settings') } },
+      { _tag: 'Review', session, ...line, queuedIn: edited.changedIn })
+    const waiting = yield* readOpenProject(journal)
+    expect(waiting.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
+    const accepted = yield* postProject(journal, { read: waiting.read, ...line, move: 'accept', input: {} })
+    expect(Result.isSuccess(accepted)).toBe(true)
+    const done = yield* readOpenProject(journal)
+    expect(done.settings._tag).toBe('Version')
+    expect(settingsOf(done)).toMatchObject({ retryLimit: 3, hostWait: 5 })
+    // Every proposal is accepted, so onboarding activation is no longer blocked.
+    expect(approvedProposals(done)).not.toBeNull()
   }))),
 ))

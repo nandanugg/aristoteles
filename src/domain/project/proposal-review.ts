@@ -127,7 +127,7 @@ export const proposalReviewDirection = {
     Settings: [
       prompt('G1 Retry limit fits the work', 'Does the retry limit match the rework this project’s work needs, with the evidence for it stated?',
         'guides/practices/settings.md',
-        fromSettings(24, 'Change the retry limit when reviews show a task reworked beyond what its work needs'),
+        fromSettings(26, 'Change the retry limit when reviews show a task reworked beyond what its work needs'),
         'The draft sets one retry and cites the repeated rework of the last three reviews.',
         'The draft doubles the retry limit and gives no review that showed the need.'),
       prompt('G2 The wait is honest', 'Does the host wait leave time for a real pane answer without hiding a pane that never answers?',

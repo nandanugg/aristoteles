@@ -6,7 +6,8 @@ import { useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 import {
   Name, ProposalKey, ProposalValue, Rationale, refuse, roleOf, settingsOf, subscriptionOf,
-  type EventNumber, type Of, type Project, type Refusal as ProjectRefusal, type StaffSession,
+  type EventNumber, type Of, type Project, type Proposal as ProjectProposal,
+  type Refusal as ProjectRefusal, type StaffSession,
 } from '../../../core/schema/project.ts'
 import { ActivationPanel } from './project-activation.ts'
 import {
@@ -138,6 +139,45 @@ const pendingSettings = (project: Project) =>
   [...project.proposals.values()].filter(({ value, phase }) =>
     value._tag === 'Settings' && phase._tag !== 'Accepted' && phase._tag !== 'Removed')
 
+// A Drafting Settings proposal is the line the gear edits. It submits new values into that line
+// (the engine's Drafting.submit carries them) instead of opening a second proposal; only the
+// proposer may send it again, so a staff's draft is named and left with its proposer.
+export const settingsDraft = (project: Project) =>
+  pendingSettings(project).find(({ phase, subject }) =>
+    phase._tag === 'Drafting' && subject._tag === 'Onboarding')
+
+// The gear's one submission: edit the draft when one exists, otherwise open and submit a new
+// Settings proposal. A value equal to the current settings is refused by the engine.
+export const settingsSubmit = async (
+  project: Project, fields: FormData, submit: ScreenProps['submit'],
+): Promise<ProjectRefusal | null> => {
+  const value = settingsProposal(fields)
+  if (Result.isFailure(value))
+    return refuse('InvalidInput', Rationale.make('Use a retry limit and a host wait of zero or more.'))
+  const draft = settingsDraft(project)
+  if (draft) {
+    const sent = await submit({ read: project.read, line: 'Proposal', key: draft.key,
+      move: 'submit', input: { value: value.success } })
+    return Result.isFailure(sent) ? sent.failure : null
+  }
+  const key = ProposalKey.make('proposal:' + crypto.randomUUID())
+  const opened = await submit({ read: project.read, line: 'Proposal', key,
+    move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: value.success } })
+  if (Result.isFailure(opened)) return opened.failure
+  const sent = await submit({ read: opened.success.read, line: 'Proposal', key,
+    move: 'submit', input: { value: value.success } })
+  return Result.isFailure(sent) ? sent.failure : null
+}
+
+const pendingWords = (phase: ProjectProposal['phase']): string => {
+  switch (phase._tag) {
+    case 'Drafting': return 'A settings change is a draft. The form edits it.'
+    case 'Reviewing': return 'A settings change is with the host for review.'
+    case 'WaitingForOwner': return 'A settings change waits for your acceptance.'
+    default: return ''
+  }
+}
+
 function Settings({ project, submit }: {
   readonly project: Project
   readonly submit: ScreenProps['submit']
@@ -145,6 +185,10 @@ function Settings({ project, submit }: {
   const current = settingsOf(project)
   const accepted = settingsVersion(project)
   const pending = pendingSettings(project)
+  const draft = settingsDraft(project)
+  // Editing the draft starts from the draft's own value, not from the accepted one.
+  const shown = draft?.value._tag === 'Settings' ? draft.value : current
+  const mine = draft?.proposer._tag === 'Human'
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   const [busy, setBusy] = useState(false)
   return html`<section class="gear-section" aria-label="Project settings">
@@ -154,36 +198,30 @@ function Settings({ project, submit }: {
       : 'Built-in defaults'}</span></div>
     <div class="kv"><span class="k">Retry limit</span><span class="v">${current.retryLimit}</span></div>
     <div class="kv"><span class="k">Host wait</span><span class="v">${current.hostWait} minutes</span></div>
-    <p class="muted">A setting changes only by an accepted proposal. Work that is already running
-      keeps the value it started under.</p>
+    <p class="muted">A setting changes only by an accepted proposal. An attempt keeps the retry
+      limit it began under.</p>
+    ${draft ? html`<p class="muted" role="status">${mine
+      ? 'The form edits the draft; sending it returns it to the host for review.'
+      : 'A settings draft waits for its proposer to send it again; the owner cannot change it.'}</p>` : null}
     <form onSubmit=${async (event: SubmitEvent) => {
       event.preventDefault()
       const form = event.currentTarget
-      if (!(form instanceof HTMLFormElement) || busy) return
-      const proposal = settingsProposal(new FormData(form))
-      if (Result.isFailure(proposal)) {
-        setFailure(refuse('InvalidInput', Rationale.make('Use a retry limit and a host wait of zero or more.')))
-        return
-      }
-      const key = ProposalKey.make('proposal:' + crypto.randomUUID())
+      if (!(form instanceof HTMLFormElement) || busy || (draft !== undefined && !mine)) return
       setBusy(true)
       try {
-        const opened = await submit({ read: project.read, line: 'Proposal', key,
-          move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: proposal.success } })
-        if (Result.isFailure(opened)) { setFailure(opened.failure); return }
-        const sent = await submit({ read: opened.success.read, line: 'Proposal', key,
-          move: 'submit', input: { value: proposal.success } })
-        setFailure(Result.isFailure(sent) ? sent.failure : null)
+        setFailure(await settingsSubmit(project, new FormData(form), submit))
       } finally { setBusy(false) }
     }}>
       <label class="field">Retry limit<input name="retryLimit" type="number" min="0" step="1"
-        value=${current.retryLimit} required /></label>
+        value=${shown.retryLimit} required /></label>
       <label class="field">Host wait in minutes<input name="hostWait" type="number" min="0" step="any"
-        value=${current.hostWait} required /></label>
-      <button class="btn primary" disabled=${busy}>Send for review</button>
+        value=${shown.hostWait} required /></label>
+      <button class="btn primary" disabled=${busy || (draft !== undefined && !mine)}>${draft
+        ? 'Send the draft for review' : 'Send for review'}</button>
     </form>
-    ${pending.length ? html`<p class="muted" role="status">${pending.map(({ phase }) =>
-      phase._tag === 'Drafting' ? 'A settings change is a draft.' : 'A settings change is with the host.').join(' ')}</p>` : null}
+    ${pending.some(({ phase }) => phase._tag !== 'Drafting')
+      ? html`<p class="muted" role="status">${pending.filter(({ phase }) => phase._tag !== 'Drafting')
+        .map(({ phase }) => pendingWords(phase)).join(' ')}</p>` : null}
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
   </section>`
 }

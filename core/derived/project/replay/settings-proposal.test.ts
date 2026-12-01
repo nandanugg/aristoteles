@@ -1,14 +1,18 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
-import { Effect, Result } from 'effect'
+import { Effect, Result, Schema } from 'effect'
 import { startChild } from '../../../actions/staff-session.ts'
+import { commitProjectMove } from '../../../actions/project.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
-import { ProposalKey, TaskKey, settingsOf, type Of, type Project } from '../../../schema/project.ts'
+import {
+  ProposalKey, StoredEvent, TaskKey, reviewRetryLimit, settingsOf, type Of, type Project,
+} from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
+import { applyEvent } from '../../../state/project.ts'
 import { create, open, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
-  activateTasks, promptDirection, reportReview, resultInput, send,
+  activateTasks, artifactQuote, directionOutcome, promptDirection, reportReview, resultInput, send,
 } from '../../../../src/store/task.probe.ts'
 import { cliProposal, proposeSettings, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { readTrace } from './driver.ts'
@@ -30,15 +34,51 @@ const phaseOf = (state: Project, key: Of<typeof TaskKey>) => state.tasks.get(key
 const begin = (journal: Journal, state: Project, key: Of<typeof TaskKey>) =>
   staffInput(journal, { read: state.read, line: 'Task', key, move: 'next', input: {} })
 
+const taskFacts = (state: Project, key: Of<typeof TaskKey>) => {
+  const task = state.tasks.get(key)
+  if (!task) throw new Error('Missing task ' + key)
+  return {
+    outcomes: [directionOutcome(task.direction.value),
+      { _tag: 'Breaks' as const, rule: promptDirection.standards[0]!.rules[0]!, evidence: artifactQuote }],
+    findings: [],
+  }
+}
+
+// A stored review carries the limit it used. A review that claims another value instead of the
+// attempt's pin is the model's pin rewrite: the fold refuses it with Stale rather than moving the
+// running attempt. The value claimed here is the project's current one when it differs from the
+// pin, so the attempt is exactly "review reads current instead of the pin".
+const pinRewrite = (state: Project, key: Of<typeof TaskKey>) => {
+  const phase = phaseOf(state, key)
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
+    throw new Error('The attempt is not waiting for its review')
+  const pinned = Number(reviewRetryLimit(phase))
+  const current = Number(settingsOf(state).retryLimit)
+  const claimed = current === pinned ? pinned + 1 : current
+  const event = Schema.decodeUnknownSync(StoredEvent)({
+    line: 'Task', key, from: 'Reviewing', move: 'raise',
+    actor: { _tag: 'Session', key: session.key },
+    number: state.read + 1, read: state.read, at: new Date().toISOString(),
+    input: { _tag: 'Review', facts: taskFacts(state, key), queuedIn: phase.assignment.queuedIn,
+      limit: claimed, reason: 'Tries' },
+  })
+  return { pinned, claimed, applied: applyEvent(state, event) }
+}
+
 const report = (journal: Journal, state: Project, key: Of<typeof TaskKey>) => Effect.gen(function* () {
   const phase = phaseOf(state, key)
-  if (phase?._tag !== 'Working') return { state, reported: false }
+  if (phase?._tag !== 'Working') return { state, reported: false, rewriteRefused: false }
   const line = { line: 'Task', key } as const
   const result = yield* staffInput(journal, { ...resultInput(state.read, 7, phase.attempt.number), ...line })
   const queued = yield* recordTaskCommands(journal, key, result.state.read, [])
   const assigned = yield* startChild(journal, queued.state, key, session, 'Review')
+  // The attempt's pin is not the project's current value: a review that claims current is
+  // refused, and the real review still uses the pin.
+  const rewrite = pinRewrite(assigned.state, key)
+  expect(rewrite.claimed).not.toBe(rewrite.pinned)
+  expect(Result.isFailure(rewrite.applied) && rewrite.applied.failure.code).toBe('Stale')
   const reviewed = yield* reportReview(journal, assigned.state, 'Breaks', line)
-  return { state: reviewed.state, reported: true }
+  return { state: reviewed.state, reported: true, rewriteRefused: true }
 })
 
 for (const kind of kinds) test('settings proposal witness — ' + kind, () => withJournal((path) =>
@@ -57,6 +97,7 @@ for (const kind of kinds) test('settings proposal witness — ' + kind, () => wi
     let secondPin: number | undefined
     let firstRaised = false
     let secondReturned = false
+    let rewritesRefused = 0
     for (const step of trace.states.slice(1)) {
       if (!step.action) continue
       switch (step.action) {
@@ -109,6 +150,7 @@ for (const kind of kinds) test('settings proposal witness — ' + kind, () => wi
         case 'reportFirst': {
           const reported = yield* report(journal, state, firstKey)
           state = reported.state
+          if (reported.rewriteRefused) rewritesRefused += 1
           if (!reported.reported) break
           if (firstPin === 0) {
             const phase = phaseOf(state, firstKey)
@@ -120,12 +162,18 @@ for (const kind of kinds) test('settings proposal witness — ' + kind, () => wi
         case 'reportSecond': {
           const reported = yield* report(journal, state, secondKey)
           state = reported.state
+          if (reported.rewriteRefused) rewritesRefused += 1
           if (!reported.reported) break
           const phase = phaseOf(state, secondKey)
           if (secondPin === 2 && phase?._tag === 'Working') {
             expect(Number(state.tasks.get(secondKey)?.retryCount)).toBe(1)
             secondReturned = true
           }
+          break
+        }
+        case 'rewritePinned': {
+          // The running attempt is not yet at its review, so the rewrite's real seam (the stored
+          // review's claimed limit) is attempted by report() when the task reaches Reviewing.
           break
         }
         case 'changeHidden': {
@@ -138,8 +186,14 @@ for (const kind of kinds) test('settings proposal witness — ' + kind, () => wi
             hiddenOpened = true
           }
           const line = { line: 'Proposal', key: hiddenKey } as const
-          const refused = yield* Effect.result(cliProposal(journal, state, { ...line, move: 'accept', input: {} }))
-          expect(Result.isFailure(refused) && refused.failure.code).toBe('WrongMove')
+          // An unsubmitted draft cannot be accepted...
+          const acceptedDraft = yield* Effect.result(cliProposal(journal, state, { ...line, move: 'accept', input: {} }))
+          expect(Result.isFailure(acceptedDraft) && acceptedDraft.failure.code).toBe('WrongMove')
+          // ...and a proposal that is not accepted cannot be applied to the project directly.
+          const applied = yield* Effect.result(commitProjectMove(journal, { _tag: 'Human' }, state.read, () =>
+            Result.succeed({ line: 'Project' as const, from: 'Active' as const, move: 'apply' as const,
+              input: { proposal: hiddenKey } })))
+          expect(Result.isFailure(applied) && applied.failure.code).toBe('Stale')
           refusedHidden = true
           break
         }
@@ -147,8 +201,9 @@ for (const kind of kinds) test('settings proposal witness — ' + kind, () => wi
       }
     }
     if (kind === 'success') {
-      expect({ firstPin, secondPin, firstRaised, secondReturned, acceptedTwo, refusedHidden })
-        .toEqual({ firstPin: 0, secondPin: 2, firstRaised: true, secondReturned: true, acceptedTwo: true, refusedHidden: true })
+      expect({ firstPin, secondPin, firstRaised, secondReturned, acceptedTwo, refusedHidden, rewritesRefused })
+        .toEqual({ firstPin: 0, secondPin: 2, firstRaised: true, secondReturned: true, acceptedTwo: true,
+          refusedHidden: true, rewritesRefused: 2 })
       expect(Number(settingsOf(state).retryLimit)).toBe(2)
     }
     if (kind === 'fault') {
@@ -156,10 +211,13 @@ for (const kind of kinds) test('settings proposal witness — ' + kind, () => wi
       expect(firstRaised).toBe(true)
       expect(acceptedTwo).toBe(true)
       expect(refusedHidden).toBe(true)
+      expect(rewritesRefused).toBe(1)
     }
     if (kind === 'mutant') {
-      // The hidden change and the rewritten pin are the mutant's; the real guards refuse both.
+      // The hidden change, the direct project apply and the rewritten pin are the mutant's; the
+      // real guards refuse all three, and no settings version is written.
       expect(refusedHidden).toBe(true)
+      expect(rewritesRefused).toBe(1)
       expect(state.settings._tag).toBe('None')
       expect(firstRaised).toBe(false)
     }

@@ -15,9 +15,11 @@ by a staffing proposal (guides/practices/staffing.md).
 
 ## Running work keeps its values
 
-An accepted settings version is the project's current one. An attempt or session that started
-earlier keeps the value it started under; only work that starts after the acceptance reads the
-new version.
+An accepted settings version is the project's current one. The retry limit is pinned when an
+attempt begins (and when a parent collects its parts), so a later acceptance never moves it under
+work that is already running; only work that begins after the acceptance pins the new limit. The
+host wait is not stored on a session: `work session launch` reads the accepted value once when its
+wait begins, so a later acceptance does not move a wait already under way.
 
 ## When to change them
 
