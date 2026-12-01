@@ -9,7 +9,7 @@ import {
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
 import { ActivationPanel } from './project-activation.ts'
 import {
-  capacityWords, directionCards, estimateWords, planOf, staffingRows, subscriptionsInUse,
+  capacityWords, estimateWords, planOf, staffingRows, subscriptionsInUse,
   type StaffSessionRow, type StaffingRow,
 } from './model.ts'
 import { Inline, Markdown } from './markdown.ts'

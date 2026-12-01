@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
 import { CommandOutcome } from '../domain/project/task.ts'
-import { Rationale, refuse, type Refusal } from '../domain/project/values.ts'
+import { Name, Rationale, refuse, type Of, type Refusal } from '../domain/project/values.ts'
 import type { CommandCapture, CommandRecord } from '../services/project.ts'
 import { acquireLock, releaseLock } from '../store/locks.ts'
 
@@ -61,7 +61,7 @@ const guardName = (identity: string) => 'command:' + identity
 const releaseGuard = (directory: string, identity: string) => releaseLock(directory, guardName(identity))
 
 export type CommandReservation =
-  | { readonly _tag: 'Reserved'; readonly release: Effect.Effect<void>; readonly guard: string }
+  | { readonly _tag: 'Reserved'; readonly release: Effect.Effect<void>; readonly guard: Of<typeof Name> }
   | { readonly _tag: 'Exists' }
 
 export const reserveCommandCapture = (directory: string, receipt: CommandRecord): Effect.Effect<CommandReservation, Refusal> => Effect.gen(function* () {
@@ -93,7 +93,7 @@ export const reserveCommandCapture = (directory: string, receipt: CommandRecord)
   }
   return {
     _tag: 'Reserved',
-    guard: guardName(identity),
+    guard: Name.make(guardName(identity)),
     // Drop an unstarted receipt (the basis was replaced) but keep a captured one; either
     // way the live guard is released for the next scheduler. A failed discard leaves a
     // receipt with no outcome, which is exactly the lost-reply case to run again. The guard

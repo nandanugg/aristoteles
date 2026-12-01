@@ -41,8 +41,8 @@ test('does not mark a line when the paired examples agree', () => {
 })
 
 test('keeps the lines of either side of a paired example', () => {
-  expect(exampleLines('suite one: pass\nsuite two: pass\nsuite three: pass'))
+  expect(exampleLines('suite one: pass\nsuite two: pass\nsuite three: pass').map(String))
     .toEqual(['suite one: pass', 'suite two: pass', 'suite three: pass'])
-  expect(exampleLines('one\n\ntwo')).toEqual(['one', '', 'two'])
-  expect(exampleLines('one\n')).toEqual(['one'])
+  expect(exampleLines('one\n\ntwo').map(String)).toEqual(['one', '', 'two'])
+  expect(exampleLines('one\n').map(String)).toEqual(['one'])
 })

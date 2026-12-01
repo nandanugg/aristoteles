@@ -79,7 +79,7 @@ const newKey = () => randomBytes(16).toString('hex')
 type ReviewStop = Readonly<{
   readonly intent: StoppedReview
   readonly child: { readonly _tag: 'Task' } | { readonly _tag: 'Proposal'; readonly key: Of<typeof ProposalKey> }
-  readonly restore: boolean
+  readonly restore: 'Restore' | 'Keep'
 }>
 
 // The exact side effects the previewed moves have on assigned reviews. The plan is the same
@@ -100,7 +100,7 @@ const plannedStops = (project: Project, planned: readonly StoredEvent[]): readon
       const { queuedIn, actor } = phase.assignment
       add({
         intent: { queuedIn, session: actor.key, line: { _tag: 'Task', key: move.key } },
-        child: { _tag: 'Task' }, restore: true,
+        child: { _tag: 'Task' }, restore: 'Restore',
       })
       continue
     }
@@ -115,7 +115,7 @@ const plannedStops = (project: Project, planned: readonly StoredEvent[]): readon
           queuedIn, session: actor.key,
           line: { _tag: 'Task', key: move.input._tag === 'Contract' ? move.input.parent : move.input.task },
         },
-        child: { _tag: 'Proposal', key: move.key }, restore: false,
+        child: { _tag: 'Proposal', key: move.key }, restore: 'Keep',
       })
     }
   }
@@ -386,7 +386,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
       // A removal with no child record to stop needs no intent: nothing holds the review. A
       // release keeps its intent either way, as the superseded assignment stays in the queue.
       const stops = yield* perform(() => plannedStops(project, planned)
-        .filter((stop) => stop.restore || stopRuns(stop).length > 0))
+        .filter((stop) => stop.restore === 'Restore' || stopRuns(stop).length > 0))
       if (!stops.length) return yield* commit
       // The intent is durable before any process stops. An interruption between the stop and
       // the append leaves the engine the assignment to recover on its next start.
@@ -407,7 +407,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
       const restore = Effect.gen(function* () {
         const after = yield* readOpenProject(journal)
         for (const stop of stopped) {
-          if (!stop.restore) continue
+          if (stop.restore === 'Keep') continue
           yield* Effect.catch(relaunch(after, stop.intent), () => Effect.void)
         }
         for (const { stop, key } of intents)

@@ -8,6 +8,7 @@ import { Fragment } from 'preact'
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import { Result } from 'effect'
+import { FileContents } from '../../../core/schema/project.ts'
 import {
   Rationale, Name, roleOf,
   type Direction, type Of, type Project, type Proposal, type ProposalKey, type RoleKey,
@@ -81,7 +82,8 @@ const normalizeLines = (text: string) => text.replace(/\r\n/g, '\n').replace(/\n
 
 // A sample keeps its own line structure on either side of the pair: the page marks one failing
 // line, it never joins the sample's lines into one run of text.
-export const exampleLines = (text: string): readonly string[] => normalizeLines(text).split('\n')
+export const exampleLines = (text: string): readonly Of<typeof FileContents>[] =>
+  normalizeLines(text).split('\n').map((line) => FileContents.make(line))
 
 // The index of the first failing line that differs from its paired passing sample, or -1 when
 // the pair is the same (or one side is missing). A whitespace-only inserted line is spacing, not
