@@ -31,6 +31,9 @@ const ROLE_CSS = `.role-directory { display: grid; gap: 1rem; }
 
 const decodeProposal = Schema.decodeUnknownResult(ProposalValue, { onExcessProperty: 'error' })
 
+// Every role once, its accepted responsibility, and a form that sends a changed responsibility
+// as a Proposal: open (Anyone), then submit (the Proposer). The host reviews it; the page never
+// edits the role record directly.
 export const responsibilityProposal = (role: Role['key'], fields: FormData) => decodeProposal({
   _tag: 'Responsibility', role,
   summary: fields.get('summary'),
@@ -44,6 +47,8 @@ export function RoleCard({ project, submit }: {
 }): ReturnType<typeof html> {
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   const [busy, setBusy] = useState(false)
+  const pending = (key: string) => [...project.proposals.values()].filter(({ value, phase }) =>
+    value._tag === 'Responsibility' && value.role === key && (phase._tag === 'Reviewing' || phase._tag === 'WaitingForOwner'))
   const rows = staffingRows(project)
   return html`<section class="role-directory" aria-label="Project roles">
     <style>${ROLE_CSS}</style>
@@ -96,6 +101,7 @@ export function RoleCard({ project, submit }: {
           <label class="field">Duties<textarea name="duties" required>${value.duties.join('\n')}</textarea></label>
           <button class="btn primary" disabled=${busy}>Send for review</button>
         </form></div>
+      ${pending(role.key).length ? html`<p class="muted" role="status">${pending(role.key).map(({ phase }) => phase._tag === 'Reviewing' ? 'A responsibility change is with the host.' : 'A responsibility change waits for you.').join(' ')}</p>` : null}
       </details>`
     })}
     </div>
