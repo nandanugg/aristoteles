@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { ProjectPhase } from './activation.ts'
-import { Proposal, StaffingAccepted, staffing } from './proposal.ts'
+import { Proposal, ProjectSettings, StaffingAccepted, staffing } from './proposal.ts'
 import { Human, Roles, StaffSession } from './staff.ts'
 import {
   EventNumber, recordsByKey,
@@ -15,7 +15,8 @@ export const Project = Schema.Struct({
   owner: Human,
   roles: Roles,
   openedIn: EventNumber,
-  staffing: Schema.Union([staffing, StaffingAccepted]), proposals: recordsByKey(Proposal, ProposalKey),
+  staffing: Schema.Union([staffing, StaffingAccepted]), settings: ProjectSettings,
+  proposals: recordsByKey(Proposal, ProposalKey),
   sessions: recordsByKey(StaffSession, StaffSessionKey), tasks: recordsByKey(Task, TaskKey),
   questions: recordsByKey(Question, QuestionKey), acts: recordsByKey(RelayedAct, RelayedActKey), phase: ProjectPhase,
   changedIn: EventNumber, read: ReadPosition,

@@ -3,18 +3,18 @@ import { Database } from 'bun:sqlite'
 import { dirname } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { observeSession, readOpenProject, startChild } from '../actions/staff-session.ts'
-import { Authority, RetryLimit, submit } from '../actions/project.ts'
+import { Authority, submit } from '../actions/project.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
-  ActTarget, Direction, FoundField, Goal, Markdown, ModelName, Name, ProposalKey, QuestionKey, Rationale, ReadPosition, RetryLimit as RetryLimitValue,
+  ActTarget, Direction, FoundField, Goal, Markdown, ModelName, Name, ProposalKey, QuestionKey, Rationale, ReadPosition,
   ProposalValue, RelayedActKey, Risk, RoleKey, ShortAnswer, StaffingPlan, TaskKey, actLine, boundHostSession, targetProblem,
   type Of, type Project,
 } from '../schema/project.ts'
 import type { Journal } from '../services/project.ts'
 import { fold } from './project.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
-import { cliProposal, direction, evidence } from '../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, settingsValue } from '../../src/store/proposal.probe.ts'
 import {
   activateTasks, artifactQuote, promptDirection, reportReview, resultInput, send,
   taskKey, taskLine, toWorking,
@@ -80,15 +80,13 @@ const raiseAfterReview = (journal: Journal, project: Project, key: Of<typeof Tas
     const reported = yield* staffInput(journal, { ...resultInput(project.read, 7, task.phase.attempt.number), ...line })
     const queued = yield* recordTaskCommands(journal, key, reported.state.read, [])
     const assigned = yield* startChild(journal, queued.state, key, session, 'Review')
-    return (yield* reportReview(journal, assigned.state, holds, line).pipe(
-      Effect.provideService(RetryLimit, RetryLimitValue.make(0)),
-    )).state
+    return (yield* reportReview(journal, assigned.state, holds, line)).state
   })
 const assess = (journal: Journal, project: Project, missed: 'Staff' | 'Guidance' | 'MovingTarget', key = taskKey) =>
   staffInput(journal, { ...taskLine, key, move: 'assess', read: project.read, input: { missed, why: why('The cause.') } })
 
 // A project with task:sample Working and the bound host live.
-const working = (journal: Journal) => toWorking(journal, promptDirection)
+const working = (journal: Journal) => toWorking(journal, promptDirection, settingsValue(0))
 
 test('a direct relay applies the owner’s target and links the act to it', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {

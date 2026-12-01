@@ -24,6 +24,7 @@ export const proposalTitle = (project: Project, value: ProposalValue): string =>
   if (value._tag === 'Contract') return 'Contract'
   if (value._tag === 'Responsibility') return roleOf(project, value.role)?.name ?? value.role
   if (value._tag === 'Role') return value.name
+  if (value._tag === 'Settings') return 'Project settings'
   return nameIn(value) ?? 'Proposal'
 }
 
@@ -98,10 +99,13 @@ export function ProposalCard({ proposal, project, read, submit, openDirection }:
         <ul aria-label="Contract promises">${value.promises.map((promise) => html`<li>${promise}</li>`)}</ul>
         ${value.basis._tag === 'Present' ? html`<p aria-label="Contract partition basis">Partition basis · ${JSON.stringify(value.basis)}</p>` : null}`
       : value._tag === 'Staffing' ? html`<${StaffingView} plan=${value} project=${project} />`
-        : value._tag === 'Direction' ? html`<p>${value.summary}</p>
-          ${openDirection ? html`<button class="btn" type="button"
-            onClick=${() => openDirection(proposal.key)}>Read direction</button>` : null}`
-          : html`<p>${value.summary}</p><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}
+        : value._tag === 'Settings' ? html`<ul aria-label="Settings values">
+          <li>Retry limit · ${value.retryLimit}</li>
+          <li>Host wait · ${value.hostWait} minutes</li></ul>`
+          : value._tag === 'Direction' ? html`<p>${value.summary}</p>
+            ${openDirection ? html`<button class="btn" type="button"
+              onClick=${() => openDirection(proposal.key)}>Read direction</button>` : null}`
+            : html`<p>${value.summary}</p><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}
     ${phase._tag === 'WaitingForOwner' ? html`
       <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
         ${may('accept') ? html`<button class="btn primary" disabled=${busy}

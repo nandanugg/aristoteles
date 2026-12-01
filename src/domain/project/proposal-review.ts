@@ -10,6 +10,7 @@ const guidance = FilePath.make('guides/practices/guidance.md')
 const roles = FilePath.make('guides/practices/roles.md')
 const contract = FilePath.make('guides/practices/contract.md')
 const staffing = FilePath.make('guides/practices/staffing.md')
+const settings = FilePath.make('guides/practices/settings.md')
 const source = (file: typeof FilePath.Type, line: typeof LineNumber.Type, text: typeof QuoteText.Type) =>
   ({ _tag: 'Quote', file, lines: { first: line, last: line }, text } as const)
 const fromAssess = (line: number, text: string) => source(assess, LineNumber.make(line), QuoteText.make(text))
@@ -17,6 +18,7 @@ const fromGuidance = (line: number, text: string) => source(guidance, LineNumber
 const fromRoles = (line: number, text: string) => source(roles, LineNumber.make(line), QuoteText.make(text))
 const fromContract = (line: number, text: string) => source(contract, LineNumber.make(line), QuoteText.make(text))
 const fromStaffing = (line: number, text: string) => source(staffing, LineNumber.make(line), QuoteText.make(text))
+const fromSettings = (line: number, text: string) => source(settings, LineNumber.make(line), QuoteText.make(text))
 const checkedRule = Schema.decodeUnknownSync(Rule)
 const prompt = (
   name: string, question: string, guide: string, quote: ReturnType<typeof source>, holds: string, breaks: string,
@@ -49,7 +51,7 @@ const responsibilityRules = [
 
 export const proposalReviewDirection = {
   name: Name.make('Proposal review'),
-  version: VersionNumber.make(3),
+  version: VersionNumber.make(4),
   rules: {
     Direction: [
       prompt('D1 Grounded', 'Does every standard and rule quote a source in the project that says it?',
@@ -121,6 +123,18 @@ export const proposalReviewDirection = {
         fromContract(9, 'Cover every dependency between the parallel parts.'),
         'One promise covers the schema and another covers the load function the report part calls.',
         'The promises cover the schema but omit the load function that the report part also needs.'),
+    ],
+    Settings: [
+      prompt('G1 Retry limit fits the work', 'Does the retry limit match the rework this project’s work needs, with the evidence for it stated?',
+        'guides/practices/settings.md',
+        fromSettings(24, 'Change the retry limit when reviews show a task reworked beyond what its work needs'),
+        'The draft sets one retry and cites the repeated rework of the last three reviews.',
+        'The draft doubles the retry limit and gives no review that showed the need.'),
+      prompt('G2 The wait is honest', 'Does the host wait leave time for a real pane answer without hiding a pane that never answers?',
+        'guides/practices/settings.md',
+        fromSettings(9, '`hostWait` is how many minutes the host waits for a launched pane\'s words before it'),
+        'The draft sets ten minutes and keeps the launch wait reporting a pane that does not answer.',
+        'The draft sets a day and the host stops reading the pane’s launch result.'),
     ],
     Staffing: [
       prompt('S1 Judgment fit', 'Does each staff’s model match the judgment its roles need, with the reason stated?',

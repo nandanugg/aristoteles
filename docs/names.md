@@ -36,7 +36,7 @@ accepted versions carry the same checked staffing map shapes by value.
 | Tag | `Parallel`, `Parent`, `Part`, `Partition`, `Partly`, `Passage`, `Paused`, `Pipeline`, `Present`, `Project`, `ProjectEnded`, `Prompt` |
 | Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `RejectedByHuman`, `Removed`, `Result` |
 | Tag | `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `RollingBack` |
-| Tag | `Role`, `Rule`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `ShortAnswer`, `Split`, `Staff`, `Staffing` |
+| Tag | `Role`, `Rule`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `Settings`, `ShortAnswer`, `Split`, `Staff`, `Staffing` |
 | Tag | `StaffingAccepted`, `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Subagent`, `System`, `Task`, `TooBig` |
 | Tag | `Tries`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
 | Tag | `Work`, `Working`, `WrongActor`, `WrongMove`, `WrongTask` |
@@ -45,13 +45,13 @@ accepted versions carry the same checked staffing map shapes by value.
 | Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `by`, `cells`, `changed` |
 | Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `contract`, `direction`, `duties` |
 | Field | `endedIn`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `facts`, `feedback`, `file`, `files` |
-| Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `goal`, `hash`, `holds`, `image`, `in`, `input` |
+| Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `goal`, `hash`, `holds`, `hostWait`, `image`, `in`, `input` |
 | Field | `introduction`, `key`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `limit`, `line`, `lines`, `max` |
 | Field | `members`, `missed`, `model`, `move`, `name`, `needs`, `number`, `observed`, `openedIn`, `options`, `order`, `origin` |
 | Field | `outcomes`, `owner`, `pane`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `promises` |
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `read` |
-| Field | `reason`, `relayedBy`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
-| Field | `risk`, `role`, `roles`, `rows`, `rule`, `rules`, `scope`, `session`, `sessions`, `share`, `source` |
+| Field | `reason`, `relayedBy`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
+| Field | `risk`, `role`, `roles`, `rows`, `rule`, `rules`, `scope`, `session`, `sessions`, `settings`, `share`, `source` |
 | Field | `staff`, `staffedIn`, `staffing`, `stages`, `standards`, `startedIn`, `state`, `stderr`, `stdout` |
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `target`, `task`, `tasks`, `text`, `to`, `usageWindow` |
 | Field | `value`, `verification`, `version`, `where`, `why`, `words`, `work` |

@@ -2,7 +2,7 @@ import { Result } from 'effect'
 import { completionBefore, resolveResult, type History } from './history.ts'
 export { resolveResult } from './history.ts'
 import {
-  EventNumber, FileContents, LineNumber, QuoteText, Rationale, finishedParts, parentOf, quoteIn, refuse, sameObservation, taskMembership,
+  EventNumber, FileContents, LineNumber, QuoteText, Rationale, finishedParts, parentOf, quoteIn, refuse, sameObservation, settingsOf, taskMembership,
   type BreakingOutcome, type CollectedResults, type CompletedResult, type ContractText, type Lines, type Of, type PartResult,
   type Project, type Refusal, type ReturnReason, type StoredEvent, type Task, type TaskEvidence, type TaskQuote, type WholeFile,
 } from '../schema/project.ts'
@@ -484,6 +484,8 @@ export const collectParts = (
     results: [first, ...rest],
     feedback: task.phase.feedback._tag === 'Review'
       ? { _tag: 'Review', breaks: task.phase.feedback.breaks } : { _tag: 'None' },
+    // The parent's review round starts with this collection; it keeps this value.
+    retryLimit: settingsOf(project).retryLimit,
   })
 }
 

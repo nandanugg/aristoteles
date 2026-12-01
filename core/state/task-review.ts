@@ -6,8 +6,8 @@ import {
 } from './parent-review.ts'
 import {
   Rationale, acceptedContract, brokenPromise, criterionContent, criterionOfOutcome, promptOutcomes, outcomeCriterion, refuse,
-  sameObservation, taskPromptCriteria,
-  type BreakingOutcome, type TaskEvidence, type Of, type TaskQuote, type WholeFile, type Refusal, type RetryLimit, type RaiseReason, type Project, type Task, type TaskPhase, type TaskReviewFacts, type ReviewFeedback,
+  reviewRetryLimit, sameObservation, taskPromptCriteria,
+  type BreakingOutcome, type TaskEvidence, type Of, type TaskQuote, type WholeFile, type Refusal, type RaiseReason, type Project, type Task, type TaskPhase, type TaskReviewFacts, type ReviewFeedback,
 } from '../schema/project.ts'
 import { latestApplicable, supersedePlan } from './guidance-changes.ts'
 
@@ -25,9 +25,11 @@ type ReviewedPhase = Extract<TaskPhase, { _tag: 'Done' | 'Raised' | 'Working' | 
 
 export const reviewTask = (
   project: Project, task: Task, phase: Extract<TaskPhase, { _tag: 'Reviewing' }>, facts: TaskReviewFacts,
-  limit: Of<typeof RetryLimit>, history: History,
+  history: History,
 ): Result.Result<ReviewedPhase, Refusal> => {
   const { result } = phase
+  // The review uses the retry limit the work started under, never the project's current one.
+  const limit = reviewRetryLimit(phase)
   const recheck = phase.basis._tag === 'Recheck' ? phase.basis : undefined
   // A newer accepted version invalidates the old basis; late facts are never merged.
   if (latestApplicable(project, task))

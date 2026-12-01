@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test'
 import { Effect } from 'effect'
-import { Authority, RetryLimit, submit } from '../../actions/project.ts'
+import { Authority, submit } from '../../actions/project.ts'
 import { ownerWaits, taskProblemWords } from './owner-waits.ts'
 import { availableSteps, nextStep } from './next-step.ts'
 import {
-  boundHostSession, Markdown, Rationale, RelayedActKey, RetryLimit as Limit, staffedIn, StaffSessionKey,
+  boundHostSession, Markdown, Rationale, RelayedActKey, staffedIn, StaffSessionKey,
   QuestionKey, type Project,
 } from '../../schema/project.ts'
 import { startChild } from '../../actions/staff-session.ts'
@@ -13,7 +13,7 @@ import {
 } from '../../../src/store/project.probe.ts'
 import { cliQuestion, staffAuthorityOf } from '../../../src/store/question.probe.ts'
 import { startWork } from '../../../src/store/project-activation.probe.ts'
-import { acceptStaffing } from '../../../src/store/proposal.probe.ts'
+import { acceptStaffing, settingsValue } from '../../../src/store/proposal.probe.ts'
 import {
   acceptDirection, activateTasks, commandOutcomes, promptDirection, reportReview, resultInput, reviewAs, taskKey,
   toWorking,
@@ -91,12 +91,12 @@ for (const [missed, kind] of [['Guidance', 'guidance'], ['Staff', 'system']] as 
   test('a raised task is a ' + kind + ' problem when the pipeline says ' + missed, () =>
     withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       const journal = yield* open(path)
-      const working = yield* toWorking(journal, promptDirection)
+      const working = yield* toWorking(journal, promptDirection, settingsValue(0))
       const reported = yield* staffInput(journal, { ...resultInput(working.state.read), read: working.state.read })
       const entered = yield* commandOutcomes(journal, reported.state.read)
       const assigned = yield* startChild(journal, entered.state, taskKey, session, 'Review')
       const raised = yield* reportReview(journal, assigned.state, 'Breaks', { line: 'Task', key: taskKey },
-        reviewAs(assigned.state)).pipe(Effect.provideService(RetryLimit, Limit.make(0)))
+        reviewAs(assigned.state))
       const assessed = yield* staffInput(journal, {
         read: raised.state.read, line: 'Task', key: taskKey, move: 'assess',
         input: { missed, why: Rationale.make('The pipeline judged the raise.') },

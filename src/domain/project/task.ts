@@ -12,7 +12,7 @@ import type { Project } from './records.ts'
 import { Responsibility, staffOf } from './staff.ts'
 import {
   AttemptNumber, ContractText, EventNumber, FileContents, FilePath, Goal, Name,
-  QuestionKey, Rationale, ResultSummary, RetryCount, RoleKey, StoredActor, TaskKey, recordsByKey, type Of,
+  QuestionKey, Rationale, ResultSummary, RetryCount, RetryLimit, RoleKey, StoredActor, TaskKey, recordsByKey, type Of,
 } from './values.ts'
 
 export const WholeFile = Schema.Struct({
@@ -75,12 +75,14 @@ export const ContractPin = Schema.Union([
   Schema.TaggedStruct('None', {}),
   Schema.TaggedStruct('Present', { version: versionOf(ContractValue) }),
 ])
+// The retry limit this work started under. It is pinned when the attempt begins (or when a
+// parent collects its parts), so an accepted settings change never moves it under running work.
 export const Attempt = Schema.Struct({
   number: AttemptNumber, actor: StoredActor.members[1], where: Schema.Literals(['Session', 'Subagent']), feedback: ReviewFeedback,
-  contract: ContractPin,
+  contract: ContractPin, retryLimit: RetryLimit,
 })
 export const CollectedResults = Schema.TaggedStruct('CollectedResults', {
-  reportedIn: EventNumber, results: Schema.NonEmptyArray(PartResult), feedback: ReviewFeedback,
+  reportedIn: EventNumber, results: Schema.NonEmptyArray(PartResult), feedback: ReviewFeedback, retryLimit: RetryLimit,
 })
 const AttemptResult = Schema.TaggedStruct('Attempt', {
   summary: ResultSummary, files: WholeFiles, reportedIn: EventNumber, attempt: Attempt,
@@ -202,6 +204,11 @@ export const taskDropNotice = ({ why }: Of<typeof DropRequest>) =>
 export type LeafTask = Of<typeof LeafTask>
 export type ParentTask = Of<typeof ParentTask>
 export type TaskState = Pick<LeafTask, 'work' | 'phase'> | Pick<ParentTask, 'work' | 'phase'>
+
+// The retry limit a review of this result must use: the value pinned when the work began.
+export const reviewRetryLimit = (
+  phase: Extract<TaskPhase, { _tag: 'ReadyToReview' | 'Reviewing' }>,
+): Of<typeof RetryLimit> => phase.result._tag === 'Attempt' ? phase.result.attempt.retryLimit : phase.result.retryLimit
 export const isParentTask = (task: Task): task is ParentTask => task.work._tag === 'Parent'
 export type WholeFile = Of<typeof WholeFile>
 

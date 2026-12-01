@@ -6,7 +6,7 @@ import { sessionRead, sessionUpdates } from '../../core/derived/project/session-
 import { nextStep, type Selection } from '../../core/derived/project/next-step.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, EventNumber, Found, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskBriefText, TaskKey, TaskReviewFacts, approvedProposals, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
+  Assessment, EventNumber, Found, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskBriefText, TaskKey, TaskReviewFacts, approvedProposals, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { dbPath, openProjectJournal, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -370,16 +370,18 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       const staff = yield* decode(StaffKey, subject)
       const key = newStaffSession()
       const result = yield* runs.sessions.launch(staff, key, staffedIn(project))
+      // The wait for the launched pane's words keeps the host wait the wait began under.
+      const deadline = Date.now() + Number(settingsOf(project).hostWait) * 60_000
       let phase: string | undefined
-      for (let i = 0; i < 12; i++) {
-        yield* Effect.promise(() => Bun.sleep(100))
+      for (;;) {
         const view = yield* readProject(journal)
         phase = view.sessions.get(key)?._tag
-        if (phase === 'Live') break
+        if (phase === 'Live' || Date.now() >= deadline) break
         if (observeBootstrap(io.cwd, key.slice(8)) === 'ended') {
           return ['Staff session ' + key, words(result.event),
             `The session was created, but its pane exited. Check the staff launch template ${staffByKey(project, staff)?.launch ?? '(unknown)'}.`]
         }
+        yield* Effect.promise(() => Bun.sleep(100))
       }
       return ['Staff session ' + key, words(result.event),
         phase === 'Live' ? 'The session is live.' : 'The session is starting in its pane.']

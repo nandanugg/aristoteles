@@ -6,11 +6,11 @@ import { startProjectServer } from '../../../../adapters/web/project-server.ts'
 import { bootstrapSocket, observeBootstrap } from '../../../../adapters/live/bootstrap.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, open, session, staff, staffInput, subscription, withJournal } from '../../../../src/store/project.probe.ts'
-import { acceptStaffing, cliProposal } from '../../../../src/store/proposal.probe.ts'
+import { acceptSettings, acceptStaffing, cliProposal, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
-import { Authority, RetryLimit, submit } from '../../../actions/project.ts'
+import { Authority, submit } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
-import { Direction, GuidanceText, ProposalKey, Rationale, RelayedActKey, RetryLimit as Limit, Staff, boundHostSession } from '../../../schema/project.ts'
+import { Direction, GuidanceText, ProposalKey, Rationale, RelayedActKey, Staff, boundHostSession } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { digest } from '../../../services/project.ts'
 import {
@@ -47,7 +47,8 @@ const shellProject = (journal: Journal) => Effect.gen(function* () {
 const working = (journal: Journal) => Effect.gen(function* () {
   const project = yield* shellProject(journal)
   const sent = yield* send(journal, project.read)
-  return (yield* begin(journal, sent.state.read)).state
+  const configured = yield* acceptSettings(journal, sent.state, settingsValue(0))
+  return (yield* begin(journal, configured.read)).state
 })
 // A started task raised by a Breaks review, assessed, and given a fix proposal whose review
 // child is assigned but has not reported yet.
@@ -58,9 +59,7 @@ const pendingFixReview = (journal: Journal) => Effect.gen(function* () {
   const reported = yield* staffInput(journal, resultInput(project.read, 7, task.phase.attempt.number))
   const { state: queued } = yield* commandOutcomes(journal, reported.state.read)
   const { state: assigned } = yield* startChild(journal, queued, taskKey, session, 'Review')
-  const raised = (yield* reportReview(journal, assigned, 'Breaks').pipe(
-    Effect.provideService(RetryLimit, Limit.make(0)),
-  )).state
+  const raised = (yield* reportReview(journal, assigned, 'Breaks')).state
   const assessed = (yield* staffInput(journal, {
     ...taskLine, move: 'assess', read: raised.read, input: { missed: 'Guidance', why },
   })).state

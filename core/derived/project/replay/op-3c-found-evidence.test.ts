@@ -5,15 +5,15 @@ import { Effect } from 'effect'
 import { runProjectCli } from '../../../../adapters/cli/project.ts'
 import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
 import { startProjectServer } from '../../../../adapters/web/project-server.ts'
-import { RetryLimit } from '../../../actions/project.ts'
 import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  AttemptNumber, RetryLimit as Limit, StaffSessionKey, TaskKey, staffedIn, unsettledAttempt,
+  AttemptNumber, StaffSessionKey, TaskKey, staffedIn, unsettledAttempt,
 } from '../../../schema/project.ts'
 import { digest } from '../../../services/project.ts'
 import { host, open, ownerInput, session, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
 import { promptDirection, reportReview, resultInput, taskKey, toWorking } from '../../../../src/store/task.probe.ts'
+import { settingsValue } from '../../../../src/store/proposal.probe.ts'
 
 const replacementKey = StaffSessionKey.make('session:' + '2'.repeat(32))
 const replacementToken = 'run.' + '2'.repeat(32) + '.' + '5'.repeat(64)
@@ -308,12 +308,11 @@ test('the served page refuses a started Raised drop with no finding', () => with
   const dir = dirname(path)
   const read = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const working = yield* toWorking(journal, promptDirection)
+    const working = yield* toWorking(journal, promptDirection, settingsValue(0))
     const reported = yield* staffInput(journal, resultInput(working.state.read))
     const ready = yield* recordTaskCommands(journal, taskKey, reported.state.read, [])
     const assignment = yield* startChild(journal, ready.state, taskKey, session, 'Review')
-    const raised = yield* reportReview(journal, assignment.state, 'Breaks').pipe(
-      Effect.provideService(RetryLimit, Limit.make(0)))
+    const raised = yield* reportReview(journal, assignment.state, 'Breaks')
     expect(raised.state.tasks.get(taskKey)?.phase).toMatchObject({
       _tag: 'Raised', retained: { _tag: 'Retained', result: { _tag: 'Attempt' } },
     })

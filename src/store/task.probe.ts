@@ -10,7 +10,7 @@ import { hostRole, staffedIn,
 import type { Journal } from '../../core/services/project.ts'
 import { startWork } from './project-activation.probe.ts'
 import { startSession, create, host, ownerInput, pipeline, session, staff, staffInput, subscription, startFixtureSession } from './project.probe.ts'
-import { acceptStaffing, cliProposal, direction, evidence } from './proposal.probe.ts'
+import { acceptSettings, acceptStaffing, cliProposal, direction, evidence } from './proposal.probe.ts'
 
 export const taskKey = TaskKey.make('task:sample')
 export const taskLine = { line: 'Task', key: taskKey } as const
@@ -83,12 +83,16 @@ export const resultInput = (
   } })
 export const commandOutcomes = (journal: Journal, read: Of<typeof ReadPosition>) => recordTaskCommands(journal, taskLine.key, read, [])
 
-export const toWorking = (journal: Journal, value?: Direction) => Effect.gen(function* () {
+export const toWorking = (
+  journal: Journal, value?: Direction, settings?: Parameters<typeof acceptSettings>[2],
+) => Effect.gen(function* () {
   const opened = yield* create(journal)
   const active = yield* activateTasks(journal, opened.state, value)
-  const { state } = yield* startWork(journal, active)
-  const live = yield* startFixtureSession(journal, state)
-  const sent = yield* send(journal, live.state.read)
+  const started = yield* startWork(journal, active)
+  const live = yield* startFixtureSession(journal, started.state)
+  // An accepted settings version before the first attempt is the value that attempt pins.
+  const configured = settings ? yield* acceptSettings(journal, live.state, settings) : live.state
+  const sent = yield* send(journal, configured.read)
   return yield* begin(journal, sent.state.read)
 })
 

@@ -2,14 +2,15 @@ import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { startChild } from '../../../actions/staff-session.ts'
-import { Authority, RetryLimit, submit } from '../../../actions/project.ts'
+import { Authority, submit } from '../../../actions/project.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  ActTarget, FoundField, Goal, Markdown, Name, Rationale, ReadPosition, RelayedActKey, RetryLimit as Limit, Risk, TaskKey,
+  ActTarget, FoundField, Goal, Markdown, Name, Rationale, ReadPosition, RelayedActKey, Risk, TaskKey,
   boundHostSession, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
+import { acceptSettings, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
   activateTasks, artifactQuote, promptDirection, reportReview, send,
@@ -61,9 +62,7 @@ const fresh = (journal: Journal, project: Project, cycle: number) => Effect.gen(
   } })
   const queued = yield* recordTaskCommands(journal, raised, reported.state.read, [])
   const assigned = yield* startChild(journal, queued.state, raised, session, 'Review')
-  const returned = yield* reportReview(journal, assigned.state, 'Breaks', { line: 'Task', key: raised }).pipe(
-    Effect.provideService(RetryLimit, Limit.make(0)),
-  )
+  const returned = yield* reportReview(journal, assigned.state, 'Breaks', { line: 'Task', key: raised })
   const other = yield* send(journal, returned.state.read, judged)
   const judgedRaised = yield* staffInput(journal, { read: other.state.read, line: 'Task', key: judged, move: 'tooBig',
     input: { reason: 'TooBig', why: why('This is too broad.') } })
@@ -88,7 +87,8 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state, promptDirection))).state
+    const started = (yield* startWork(journal, yield* activateTasks(journal, opened.state, promptDirection))).state
+    const active = yield* acceptSettings(journal, started, settingsValue(0))
     let fixture: Fixture = yield* fresh(journal, active, 0)
     let current = fixture.state
     let lastKey: Of<typeof RelayedActKey> | undefined

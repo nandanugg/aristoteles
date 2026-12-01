@@ -1,6 +1,6 @@
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, ReadPosition, Rationale, hostSession, RetryLimit as RetryLimitValue, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest,
+  EventNumber, ReadPosition, Rationale, hostSession, reviewRetryLimit, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest,
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
@@ -70,7 +70,8 @@ const followingMoves = (event: StoredEvent, project: Project, before: Projection
   const moves: MoveInput[] = []
   const from = project.phase._tag
   const value = proposal.phase.version.value
-  if (from !== 'Ended' && (value._tag === 'Staffing' || value._tag === 'Responsibility' || value._tag === 'Role'))
+  if (from !== 'Ended' && (value._tag === 'Staffing' || value._tag === 'Responsibility' || value._tag === 'Role' ||
+      value._tag === 'Settings'))
     moves.push({ line: 'Project', move: 'apply', input: { proposal: event.key }, from })
   if (proposal.subject._tag === 'Fix')
     moves.push({ line: 'Task', key: proposal.subject.task, from: 'Raised', move: 'applyFix', input: { proposal: event.key } })
@@ -242,9 +243,6 @@ export const previewProjectMoves = (
 })
 
 const wrongActor = () => refuse('WrongActor', Rationale.make('Use the input for your authenticated actor.'))
-export const RetryLimit = Context.Reference<Of<typeof RetryLimitValue>>('project/RetryLimit', {
-  defaultValue: () => RetryLimitValue.make(1),
-})
 const retired = () => refuse('RetiredSession', Rationale.make('Use the current live session. Run work wait to see what is due.'))
 const readSubmission = Schema.decodeUnknownEffect(Submission, { onExcessProperty: 'error' })
 
@@ -265,7 +263,7 @@ const maySubmit = (actor: AuthenticatedActor, party: Party | undefined) => {
 
 const moveFor = (
   project: Projection, request: Submission, authenticated: AuthenticatedActor,
-  limit: Of<typeof RetryLimitValue>, history: History,
+  history: History,
 ): Result.Result<MoveInput | readonly MoveInput[], Refusal> => {
   const moved = (input: MoveInput) => Result.succeed(input)
   if (request.line === 'Project') {
@@ -355,8 +353,9 @@ const moveFor = (
         if (reviewing?._tag !== 'Reviewing' || reviewing.assignment._tag !== 'Assigned' ||
             reviewing.assignment.actor.key !== current.key ||
             reviewing.assignment.queuedIn !== authenticated.queuedIn) return Result.fail(retired())
-        const report = { queuedIn: authenticated.queuedIn, facts, limit }
-        const reviewed = reviewTask(project, task, reviewing, facts, limit, history)
+        // The report states the limit the work pinned when it began; the fold checks it again.
+        const report = { queuedIn: authenticated.queuedIn, facts, limit: reviewRetryLimit(reviewing) }
+        const reviewed = reviewTask(project, task, reviewing, facts, history)
         if (Result.isFailure(reviewed)) return Result.fail(reviewed.failure)
         switch (reviewed.success._tag) {
           case 'Raised': moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'raise',
@@ -434,7 +433,6 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
     const authenticated: AuthenticatedActor = authority._tag === 'Host' && party !== 'Host'
       ? { _tag: 'Staff', session: authority.session } : authority
     if (!maySubmit(authenticated, party)) return yield* Effect.fail(wrongActor())
-    const limit = yield* RetryLimit
     const actor: StoredActor = authenticated._tag === 'Human' ? authenticated.actor
       : { _tag: 'Session', key: authenticated.session.key }
     // A reviewer's stop names the group head the credential is bound to: only that stop
@@ -442,7 +440,7 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
     const head = authenticated._tag === 'Review' && request.line === 'Task' && request.move === 'stopped' &&
       authenticated.key === request.key ? request.key : undefined
     const build = (_project: Projection, _events: readonly StoredEvent[], history: History) =>
-      Result.map(moveFor(_project, request, authenticated, limit, history), (move) =>
+      Result.map(moveFor(_project, request, authenticated, history), (move) =>
         Array.isArray(move) ? move : [move])
     const commit = commitProjectMoves(journal, actor, request.read, build, head)
     const preview = previewProjectMoves(journal, actor, request.read, build, head)

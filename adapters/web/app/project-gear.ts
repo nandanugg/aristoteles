@@ -1,10 +1,12 @@
 // The gear: the old page's three tabs (Settings, Directions, Agents) over the project the journal
-// folded. There is no settings file: the facts are read from the domain, staffing/roles/directions
-// change through proposals, and theme and sound are this browser's preferences.
+// folded. There is no settings file: the facts are read from the domain, settings/staffing/roles/
+// directions change through proposals, and theme and sound are this browser's preferences.
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
+import { Result, Schema } from 'effect'
 import {
-  Name, roleOf, subscriptionOf, type EventNumber, type Of, type Project, type StaffSession,
+  Name, ProposalKey, ProposalValue, Rationale, refuse, roleOf, settingsOf, subscriptionOf,
+  type EventNumber, type Of, type Project, type Refusal as ProjectRefusal, type StaffSession,
 } from '../../../core/schema/project.ts'
 import { ActivationPanel } from './project-activation.ts'
 import {
@@ -111,9 +113,79 @@ function SettingsTab({ project, submit, markerFiles, theme, flipTheme, sound, fl
     <section class="gear-section">
       <${ActivationPanel} project=${project} submit=${submit} markerFiles=${markerFiles} />
     </section>
+    <${Settings} project=${project} submit=${submit} />
     <${Roles} project=${project} />
     <${Subscriptions} project=${project} />
   </div>`
+}
+
+const decodeProposal = Schema.decodeUnknownResult(ProposalValue, { onExcessProperty: 'error' })
+const countIn = (fields: FormData, name: string) => {
+  const text = String(fields.get(name) ?? '').trim()
+  return text === '' ? Number.NaN : Number(text)
+}
+
+// A settings change is one checked Settings proposal: open (Anyone), then submit (the
+// Proposer). The host reviews it and the owner accepts the exact version on the page.
+export const settingsProposal = (fields: FormData) => decodeProposal({
+  _tag: 'Settings', retryLimit: countIn(fields, 'retryLimit'), hostWait: countIn(fields, 'hostWait'),
+})
+
+const settingsVersion = (project: Project) =>
+  project.settings._tag === 'Version' ? project.settings.version : undefined
+
+const pendingSettings = (project: Project) =>
+  [...project.proposals.values()].filter(({ value, phase }) =>
+    value._tag === 'Settings' && phase._tag !== 'Accepted' && phase._tag !== 'Removed')
+
+function Settings({ project, submit }: {
+  readonly project: Project
+  readonly submit: ScreenProps['submit']
+}) {
+  const current = settingsOf(project)
+  const accepted = settingsVersion(project)
+  const pending = pendingSettings(project)
+  const [failure, setFailure] = useState<ProjectRefusal | null>(null)
+  const [busy, setBusy] = useState(false)
+  return html`<section class="gear-section" aria-label="Project settings">
+    <h3 class="section-title">${icon(ICONS.check, 14)} Project settings</h3>
+    <div class="kv"><span class="k">Version</span><span class="v">${accepted
+      ? `v${accepted.number} · accepted in ${accepted.acceptedIn}`
+      : 'Built-in defaults'}</span></div>
+    <div class="kv"><span class="k">Retry limit</span><span class="v">${current.retryLimit}</span></div>
+    <div class="kv"><span class="k">Host wait</span><span class="v">${current.hostWait} minutes</span></div>
+    <p class="muted">A setting changes only by an accepted proposal. Work that is already running
+      keeps the value it started under.</p>
+    <form onSubmit=${async (event: SubmitEvent) => {
+      event.preventDefault()
+      const form = event.currentTarget
+      if (!(form instanceof HTMLFormElement) || busy) return
+      const proposal = settingsProposal(new FormData(form))
+      if (Result.isFailure(proposal)) {
+        setFailure(refuse('InvalidInput', Rationale.make('Use a retry limit and a host wait of zero or more.')))
+        return
+      }
+      const key = ProposalKey.make('proposal:' + crypto.randomUUID())
+      setBusy(true)
+      try {
+        const opened = await submit({ read: project.read, line: 'Proposal', key,
+          move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: proposal.success } })
+        if (Result.isFailure(opened)) { setFailure(opened.failure); return }
+        const sent = await submit({ read: opened.success.read, line: 'Proposal', key,
+          move: 'submit', input: { value: proposal.success } })
+        setFailure(Result.isFailure(sent) ? sent.failure : null)
+      } finally { setBusy(false) }
+    }}>
+      <label class="field">Retry limit<input name="retryLimit" type="number" min="0" step="1"
+        value=${current.retryLimit} required /></label>
+      <label class="field">Host wait in minutes<input name="hostWait" type="number" min="0" step="any"
+        value=${current.hostWait} required /></label>
+      <button class="btn primary" disabled=${busy}>Send for review</button>
+    </form>
+    ${pending.length ? html`<p class="muted" role="status">${pending.map(({ phase }) =>
+      phase._tag === 'Drafting' ? 'A settings change is a draft.' : 'A settings change is with the host.').join(' ')}</p>` : null}
+    ${failure ? html`<p role="alert">${failure.why}</p>` : null}
+  </section>`
 }
 
 const proposalAt = (project: Project, acceptedIn: Of<typeof EventNumber>) =>
@@ -189,14 +261,16 @@ export function Gear({ project, submit, markerFiles, theme, flipTheme, sound, fl
   const [tab, setTab] = useState<Tab>('settings')
   return html`<${Modal} title=${Name.make('Settings')} kind=${Name.make('gear wide')} onClose=${onClose}
     headingAside=${html`<span class="heading-mark" aria-hidden="true">${icon(ICONS.gear, 18)}</span>`}>
-    <p class="modal-note">The project's own facts, read from the journal. There is no settings file: a
-      staff's launch command and subscription are on the Agents tab, and staffing, roles and directions
-      change through proposals. Theme and sound are this browser's preferences.</p>
+    <p class="modal-note">The project's own facts, read from the journal. There is no settings file:
+      the retry limit and host wait change through a reviewed settings proposal, a staff's launch
+      command and subscription are on the Agents tab, and staffing, roles and directions change
+      through proposals. Theme and sound are this browser's preferences.</p>
     <div class="gear-facts" aria-label="Project facts">
       <div class="kv"><span class="k">Owner</span><span class="v">${project.owner.name}</span></div>
       <div class="kv"><span class="k">Phase</span><span class="v">${phaseWords(project.phase)}</span></div>
       <div class="kv"><span class="k">Read</span><span class="v">${project.read}</span></div>
       <div class="kv"><span class="k">Staffing</span><span class="v">${project.staffing._tag}</span></div>
+      <div class="kv"><span class="k">Settings</span><span class="v">${settingsVersion(project)?.number ?? 'defaults'}</span></div>
     </div>
     <div class="tabs" role="tablist" aria-label="Settings sections">
       ${TABS.map(({ id, label, mark }) => html`<button class="tab" role="tab" key=${id}

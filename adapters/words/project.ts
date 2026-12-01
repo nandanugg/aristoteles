@@ -281,6 +281,8 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
               return [`Applied staffing (version ${number})`, ...(staff
                 ? [`${staff.name} · ${staff.roles.join(', ')} · ${staff.model}`, staff.why] : [])].join('\n')
             }
+            if (value._tag === 'Settings')
+              return `Applied settings (version ${number})\nretry limit ${value.retryLimit} · host wait ${value.hostWait} minutes`
           }
         }
         if (event.from === 'Activating' && event.move === 'next') return 'Project is active.'
