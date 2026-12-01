@@ -26,7 +26,7 @@ import {
   projectSendCommand, projectActCommand, waitOnProject, waitOnTaskReview,
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
-import { projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords } from '../words/project.ts'
+import { projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords } from '../words/project.ts'
 
 // Raw argv stays at the CLI boundary. Each command checks its flags before decoding input.
 const parseArgs = (argv: readonly string[]) => {
@@ -460,8 +460,13 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     const updates = sessionUpdates(view, session, events, after).map((event) => sessionUpdateWords(view, session, event))
     const follow = continuation(view.read)
     if (step._tag === 'Introduction') return [...updates, projectIntroductionWords(step.subject, session, step.read)]
-    if (step._tag !== 'Available') return [...updates, by._tag === 'Host'
-      ? 'The bound host can send a task. Read ' + view.read + '.' : 'Nothing is due.', follow]
+    if (step._tag !== 'Available') {
+      // Nothing due for this session still names every task it owes or serves and why, so a
+      // held task is never silent; the page shows the same reasons per row.
+      const waiting = staffWaitingWords(view, staffByKey(view, by.session.staff.key) ?? by.session.staff)
+      return [...updates, by._tag === 'Host'
+        ? 'The bound host can send a task. Read ' + view.read + '.' : 'Nothing is due.', ...waiting, follow]
+    }
     const { subject: target, read: basis } = step
     if (target._tag === 'Question') return [...updates, ...projectQuestionWords(target, basis), follow]
     if (target._tag === 'Act') return [...updates, relayedActWords(view, target.act), follow]

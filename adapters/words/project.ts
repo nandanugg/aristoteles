@@ -2,7 +2,8 @@ import { Result, Schema } from 'effect'
 import { noHistory, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
-import { AttemptNumber, DirectionVersion, Introduction, LineNumber, Markdown, acceptedContract, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ActTarget, type ContractText, type PreviousResult, type RelayedAct, type TaskEvidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task } from '../../core/schema/project.ts'
+import { sessionWaits, staffWaitReason, taskDuty, waitReason, type StaffWaitReason, type WaitReason } from '../../core/derived/project/waits.ts'
+import { AttemptNumber, DirectionVersion, Introduction, LineNumber, Markdown, Name, Summary, acceptedContract, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskReviewStaff, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ActTarget, type ContractText, type PreviousResult, type RelayedAct, type TaskEvidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey } from '../../core/schema/project.ts'
 
 // Every next attempt opens by observing what the earlier attempt left. The three
 // outcomes keep a partly applied change from being redone as fresh work.
@@ -379,4 +380,107 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
     }
   })()
   return Markdown.make(`${prefix} · ${words}`)
+}
+
+// ---- waits
+// Why a task or a staff row waits, in one short label and one sentence that names who ends the
+// wait: the party the task's own line owes and the subject that holds it. The page chip and
+// `work wait` print the same words, so no wait is silent (B30).
+export type WaitWords = Readonly<{
+  readonly label: Of<typeof Name>
+  readonly title: Of<typeof Summary>
+}>
+const waitWords = (label: string, title: string): WaitWords =>
+  ({ label: Name.make(label), title: Summary.make(title) })
+
+const partyWords = (party: Party): string => {
+  switch (party) {
+    case 'Assignee': return 'Its assignee'
+    case 'Reviewer': return 'Its reviewer'
+    case 'Sender': return 'Its sender'
+    case 'Pipeline': return 'The pipeline'
+    case 'Owner': return 'The owner'
+    case 'Recipient': return 'Its recipient'
+    case 'Proposer': return 'Its proposer'
+    case 'Host': return 'The host'
+    case 'Engine': return 'The engine'
+    case 'Anyone': return 'Anyone'
+    case 'None': return 'Nobody'
+  }
+}
+
+const staffName = (project: Project, key: Of<typeof StaffKey>): string =>
+  staffByKey(project, key)?.name ?? key
+
+const reasonWords = (project: Project, task: Task, reason: WaitReason): WaitWords | null => {
+  switch (reason._tag) {
+    case 'Ready': return null
+    case 'Replaced': return waitWords('Replaced', 'A later partition replaced this task; no one owes a move.')
+    case 'Predecessor': {
+      const prior = project.tasks.get(reason.task)
+      return waitWords('Predecessor', prior === undefined
+        ? `Wait for ${reason.task}, which is not read yet.`
+        : `Wait for ${prior.name} (${reason.task}). ${partyWords(taskDuty(prior))} ends it.`)
+    }
+    case 'Contract': {
+      const parent = project.tasks.get(reason.parent)
+      const writer = parent === undefined ? undefined : staffOf(project, taskRole(parent))
+      return waitWords('Contract', parent === undefined
+        ? `Wait for the contract of ${reason.parent}.`
+        : `Wait for the contract of ${parent.name} (${reason.parent}). ` +
+          (writer === undefined ? 'No staff serves its role.' : `${writer.name} writes it.`))
+    }
+    case 'ReviewQueue': {
+      const ahead = reason.ahead
+      if (ahead._tag === 'Proposal')
+        return waitWords('Review queue', `Wait behind proposal ${ahead.proposal} in the host review queue. Its reviewer opens it first.`)
+      const head = project.tasks.get(ahead.task)
+      return waitWords('Review queue', head === undefined
+        ? `Wait behind ${ahead.task} in the host review queue.`
+        : `Wait behind ${head.name} (${ahead.task}) in the host review queue. ${taskReviewStaff(project, head)?.name ?? 'Its reviewer'} opens it first.`)
+    }
+    case 'Capacity': return waitWords('Capacity',
+      `${staffName(project, reason.staff)} has no free subagent slot. Its running attempts and reviews end it.`)
+    case 'Paused': return waitWords('Session paused',
+      `The session of ${staffName(project, reason.staff)} is paused. A resume or an end moves it.`)
+    case 'Unsettled': return waitWords(`Attempt ${reason.attempt} unsettled`,
+      `Attempt ${reason.attempt} of ${task.name} (${reason.task}) has no reported result. ` +
+      'Its next assignee observes and reports it.')
+  }
+}
+
+// The page's task chip: the condition, and who ends it.
+export const waitReasonWords = (project: Project, task: Task): WaitWords | null =>
+  reasonWords(project, task, waitReason(project, task))
+
+const staffReasonWords = (reason: StaffWaitReason): string => {
+  switch (reason._tag) {
+    case 'Ready': return ''
+    case 'NoSession': return 'No live session takes its work. Launch the session.'
+    case 'Paused': return 'Its session is paused and holds its work. A resume or an end moves it.'
+    case 'Capacity': return 'Its subagent slots are full. Its running attempts and reviews end them.'
+  }
+}
+
+// The page's staff chip: the row's own condition, and who ends it.
+export const staffWaitWords = (project: Project, staff: Staff): WaitWords | null => {
+  const reason = staffWaitReason(project, staff)
+  switch (reason._tag) {
+    case 'Ready': return null
+    case 'NoSession': return waitWords('No session', staffReasonWords(reason))
+    case 'Paused': return waitWords('Session paused', staffReasonWords(reason))
+    case 'Capacity': return waitWords('Capacity', staffReasonWords(reason))
+  }
+}
+
+// The rows `work wait` prints when nothing is due for the session: every waiting task it owes
+// or serves, then its own session condition. The page shows the same reasons per row.
+export const staffWaitingWords = (project: Project, staff: Staff): readonly Of<typeof Markdown>[] => {
+  const rows = sessionWaits(project, staff).flatMap(({ task, reason }) => {
+    const words = reasonWords(project, task, reason)
+    return words === null ? [] : [`Waiting · ${task.name} (${task.key}) · ${words.label} · ${words.title}`]
+  })
+  const own = staffWaitReason(project, staff)
+  return [...rows, ...(own._tag === 'Ready' ? [] : [`This session · ${own._tag} · ${staffReasonWords(own)}`])]
+    .map((line) => Markdown.make(line))
 }

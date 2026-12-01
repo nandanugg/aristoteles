@@ -41,6 +41,23 @@ test('each stored event belongs to one edge and every declared move has a codec'
   }
 })
 
+// B30: no dead ends. A phase that owes a party has at least one move out of it, a phase with
+// no move is terminal and owes nobody, and every move names the party that takes it.
+test('every waiting state names its owner and offers a move', () => {
+  const lines = [projectLine, taskLine, sessionLine, proposalLine, questionLine, actLine] as const
+  for (const table of lines) {
+    for (const [, state] of Object.entries(table)) {
+      const moves = Object.entries<{ readonly to: readonly string[]; readonly owes?: string }>(state.moves)
+      if (state.owes !== 'None') expect(moves.length).toBeGreaterThan(0)
+      if (moves.length === 0) expect(state.owes).toBe('None')
+      for (const [, edge] of moves) {
+        const owes = edge.owes ?? state.owes
+        expect(owes).not.toBe('None')
+      }
+    }
+  }
+})
+
 test('line guard refuses a cross-line write and a next that never advances', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)

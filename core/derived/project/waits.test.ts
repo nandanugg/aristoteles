@@ -10,6 +10,7 @@ import { maker } from '../../../src/store/staff-session.probe.ts'
 import { observeSession, startChild } from '../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../actions/task.ts'
 import { AttemptNumber, Direction, Staff, TaskKey, type LiveSession, type Of, type Project } from '../../schema/project.ts'
+import { staffWaitWords, staffWaitingWords, waitReasonWords } from '../../../adapters/words/project.ts'
 import type { Journal } from '../../services/project.ts'
 import { staffWaitReason, waitReason } from './waits.ts'
 
@@ -85,8 +86,8 @@ test('admission names the predecessor, the contract, and the replaced part', () 
       ]),
     })).state
     expect(waitReason(project, project.tasks.get(first)!)).toEqual({ _tag: 'Ready' })
-    expect(waitReason(project, project.tasks.get(second)!)).toEqual({ _tag: 'Predecessor', task: null })
-    expect(waitReason(project, project.tasks.get(parallel)!)).toEqual({ _tag: 'Contract' })
+    expect(waitReason(project, project.tasks.get(second)!)).toEqual({ _tag: 'Predecessor', task: first })
+    expect(waitReason(project, project.tasks.get(parallel)!)).toEqual({ _tag: 'Contract', parent })
     const replacement = TaskKey.make('task:replacement')
     const replaced = (yield* ownerInput(journal, {
       ...line(parent), read: project.read, move: 'redistribute',
@@ -116,7 +117,7 @@ test('the host queue holds a waiting member at its own entry, and the head is re
         secondPhase?._tag !== 'Reviewing' || secondPhase.assignment._tag !== 'Waiting')
       throw new Error('Missing waiting reviews')
     expect(waitReason(state, state.tasks.get(first)!)).toEqual({ _tag: 'Ready' })
-    expect(waitReason(state, state.tasks.get(second)!)).toEqual({ _tag: 'ReviewQueue' })
+    expect(waitReason(state, state.tasks.get(second)!)).toEqual({ _tag: 'ReviewQueue', ahead: { _tag: 'Task', task: first } })
   })))),
 )
 
@@ -137,7 +138,7 @@ test('a later guidance group queues behind an earlier ready review', () => withJ
     if (childPhase?._tag !== 'Reviewing' || childPhase.assignment._tag !== 'Waiting')
       throw new Error('Missing child review')
     expect(waitReason(state, state.tasks.get(root)!)).toEqual({ _tag: 'Ready' })
-    expect(waitReason(state, state.tasks.get(child)!)).toEqual({ _tag: 'ReviewQueue' })
+    expect(waitReason(state, state.tasks.get(child)!)).toEqual({ _tag: 'ReviewQueue', ahead: { _tag: 'Task', task: root } })
   })))),
 )
 
@@ -152,7 +153,7 @@ test('a full staff holds a sent start at capacity while its working attempts run
     state = (yield* startChild(journal, state, first, live, 'Work')).state
     state = (yield* startChild(journal, state, second, live, 'Work')).state
     expect(waitReason(state, state.tasks.get(first)!)).toEqual({ _tag: 'Ready' })
-    expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Capacity' })
+    expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Capacity', staff: hostStaff.key })
     expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Capacity' })
   })))),
 )
@@ -168,11 +169,11 @@ test('a paused staff is the reason before a full subagent slot', () => withJourn
     state = (yield* startChild(journal, state, first, live, 'Work')).state
     state = (yield* startChild(journal, state, second, live, 'Work')).state
     // The host's two slots are held; the third start waits for a slot while the session is Live.
-    expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Capacity' })
+    expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Capacity', staff: hostStaff.key })
     // The engine's first condition is the live session: a paused staff holds the start even
     // though its slots are still full.
     state = (yield* observeSession(journal, state, live.key, 'Paused')).state
-    expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Paused' })
+    expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Paused', staff: hostStaff.key })
     expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Paused' })
   })))),
 )
@@ -186,7 +187,7 @@ test('a paused session holds working work, and a staff without one says so', () 
     expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Ready' })
     expect(staffWaitReason(state, queueStaff)).toEqual({ _tag: 'NoSession' })
     state = (yield* observeSession(journal, state, live.key, 'Paused')).state
-    expect(waitReason(state, state.tasks.get(key)!)).toEqual({ _tag: 'Paused' })
+    expect(waitReason(state, state.tasks.get(key)!)).toEqual({ _tag: 'Paused', staff: hostStaff.key })
     expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Paused' })
   })))),
 )
@@ -202,6 +203,51 @@ test('a restarted task keeps its started attempt unsettled until it is reported'
     // Ending the session restarts its work: the started attempt is now waiting for a report.
     const ended = (yield* observeSession(journal, state, session.key, 'Ended')).state
     expect(ended.tasks.get(key)?.phase._tag).toBe('Sent')
-    expect(waitReason(ended, ended.tasks.get(key)!)).toEqual({ _tag: 'Unsettled', attempt: AttemptNumber.make(1) })
+    expect(waitReason(ended, ended.tasks.get(key)!)).toEqual({ _tag: 'Unsettled', task: key, attempt: AttemptNumber.make(1) })
+  })))),
+)
+
+// B30: the page and `work wait` share these words, so a held task always says who ends the
+// wait and why; only a staff that is not moving waits without a task move, and it is shown.
+test('every wait names who ends it and why, and a stuck staff is always shown', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    const first = TaskKey.make('task:first')
+    const second = TaskKey.make('task:second')
+    const held = TaskKey.make('task:held')
+    const later = TaskKey.make('task:later')
+    const parent = TaskKey.make('task:parent')
+    let state = (yield* ownerInput(journal, {
+      ...line(parent), read: base.read, move: 'open',
+      input: partition(base, parent, [
+        part(first, { _tag: 'Independent' }),
+        part(second, { _tag: 'Independent' }),
+        part(held, { _tag: 'Independent' }),
+        part(later, { _tag: 'Serial', after: [first], needs: 'Result' }),
+      ]),
+    })).state
+    // The serial part names the part that still holds it, and who ends that wait.
+    const predecessor = waitReasonWords(state, state.tasks.get(later)!)!
+    expect(String(predecessor.label)).toBe('Predecessor')
+    expect(predecessor.title).toContain(first)
+    expect(predecessor.title).toContain('Its assignee ends it.')
+    // A full staff says which staff and what frees the slot.
+    state = (yield* startChild(journal, state, first, live, 'Work')).state
+    state = (yield* startChild(journal, state, held, live, 'Work')).state
+    const capacity = waitReasonWords(state, state.tasks.get(second)!)!
+    expect(String(capacity.label)).toBe('Capacity')
+    expect(capacity.title).toContain(hostStaff.name)
+    expect(capacity.title).toContain('no free subagent slot')
+    const waiting = staffWaitingWords(state, hostStaff)
+    expect(waiting.some((line) => line.includes(second) && line.includes('Capacity'))).toBe(true)
+    // A paused staff is the only allowed stuck: its row says so, with who moves it.
+    state = (yield* observeSession(journal, state, live.key, 'Paused')).state
+    const paused = waitReasonWords(state, state.tasks.get(second)!)!
+    expect(String(paused.label)).toBe('Session paused')
+    expect(paused.title).toContain(hostStaff.name)
+    expect(paused.title).toContain('A resume or an end moves it.')
+    expect(String(staffWaitWords(state, hostStaff)?.label)).toBe('Session paused')
+    expect(staffWaitingWords(state, hostStaff).some((line) =>
+      line.includes('This session') && line.includes('A resume or an end moves it.'))).toBe(true)
   })))),
 )

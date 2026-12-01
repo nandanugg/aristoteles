@@ -390,6 +390,28 @@ exec sleep 90
       parts: [treePart('task:prepare', 'Prepare'),
         treePart('task:write-check', 'Write and check', { _tag: 'Serial', after: ['task:prepare'], needs: 'Finished' })],
     } })
+    // B30: a partition that closes a loop is refused when it is proposed, directly or
+    // around two or three parts; nothing is opened.
+    const looped = (parts) => ({
+      key: 'task:tree',
+      name: 'Stage partition', goal: 'Work through the direction in order.', role: pipeline.key,
+      reviewer: pipeline.key, direction: accepted, facts: [],
+      partition: { why: 'Separate the work.', reviewFit: 'Review the handoff in one pass.', parts },
+    })
+    const serial = (key, title, after) => treePart(key, title, { _tag: 'Serial', after, needs: 'Result' })
+    for (const parts of [
+      [treePart('task:tree', 'Prepare')],
+      [serial('task:prepare', 'Prepare', ['task:prepare'])],
+      [serial('task:prepare', 'Prepare', ['task:write']), serial('task:write', 'Write', ['task:prepare'])],
+      [serial('task:prepare', 'Prepare', ['task:check']), serial('task:write', 'Write', ['task:prepare']),
+        serial('task:check', 'Check', ['task:write'])],
+    ]) {
+      put('loop.yaml', looped(parts))
+      const refused = await call(['send', await basis(), '--file=loop.yaml'], undefined)
+      expect(refused.code).toBe(1)
+      expect(refused.err).toContain('depend on itself or around a loop')
+    }
+    expect((await state()).tasks.some(({ key }) => key === 'task:tree')).toBe(false)
     const beforeOpen = await basis()
     await apply(['send', beforeOpen, '--file=split.yaml'], undefined, 'split before sending')
     const hostUpdate = await ok(['wait', beforeOpen], { token: hostToken })
