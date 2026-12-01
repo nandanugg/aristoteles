@@ -70,3 +70,5 @@ table above only.
 | Grouped review | `ReviewGroup` = a non-empty `ReviewMember` list, one entry per task; `ReviewMember` = `{ task, facts }` |
 | Returned result | `Sent.previous` = `PreviousResult` = `None | Present { result }` |
 | Token count | `TokenCount` = a non-negative integer count of measured tokens |
+| Session usage | `Usage` = `NotReported | Reported { tokens }` |
+| Live session | `LiveSession` = the `Live` session record with its pane |

@@ -3,6 +3,7 @@ import { DateTime, Effect, Result, Schema } from 'effect'
 import { recordSessionUsage, observeSession, readOpenProject } from '../../actions/staff-session.ts'
 import {
   Staff, staffedIn, StoredEvent, Subscription, Timestamp, TokenCount, ReadPosition, Rationale, refuse,
+  StaffSessionKey, liveSession,
   type EventNumber, type Of, type Project, type Subscription as SubscriptionValue,
 } from '../../schema/project.ts'
 import { applyEvent } from '../../state/project.ts'
@@ -11,6 +12,7 @@ import {
   host, open, owner, ownerInput, pipeline, session, staff, startSession, withJournal,
 } from '../../../src/store/project.probe.ts'
 import { projectUsageWords } from '../../../adapters/cli/commands/project.ts'
+import { sessionUpdateWords } from '../../../adapters/words/project.ts'
 import { staffingRows } from './staff-rows.ts'
 import { estimateWords, usageEstimate, usageOf } from './usage.ts'
 
@@ -39,11 +41,12 @@ const withLiveSession = (journal: Journal, project: Project, staffedIn: Of<typeo
 // The engine's own action stamps DateTime.now; the derivation reads the event.
 const appendAt = (
   journal: Journal, project: Project,
-  move: { readonly from: 'Live' | 'Paused'; readonly input: unknown },
+  move: { readonly from: 'Starting' | 'Live' | 'Paused'; readonly input: unknown },
   at: Of<typeof Timestamp>,
+  key: Of<typeof StaffSessionKey> = session.key,
 ) => journal.transact((_events, number) => {
   const entry = {
-    line: 'Session' as const, key: session.key, move: 'next' as const, ...move,
+    line: 'Session' as const, key, move: 'next' as const, ...move,
     number, actor: { _tag: 'Human' as const }, read: project.read, at,
   }
   if (!Schema.is(StoredEvent)(entry))
@@ -53,10 +56,26 @@ const appendAt = (
 
 const endAt = (
   journal: Journal, project: Project, at: Of<typeof Timestamp>, tokens: number,
+  key: Of<typeof StaffSessionKey> = session.key,
 ) => appendAt(journal, project, {
   from: 'Live',
   input: { observed: { _tag: 'Ended', usage: { _tag: 'Reported', tokens: TokenCount.make(tokens) } } },
-}, at)
+}, at, key)
+
+// A second session starts at a chosen instant: the checked action stamps the wall clock,
+// so a test that needs a later read event opens the session through the fold directly.
+const startAt = (
+  journal: Journal, project: Project, key: Of<typeof StaffSessionKey>, at: Of<typeof Timestamp>,
+) => journal.transact((_events, number) => {
+  const entry = {
+    line: 'Session' as const, key, move: 'open' as const, from: null,
+    number, actor: { _tag: 'Human' as const }, read: project.read, at,
+    input: { staff: Schema.encodeSync(Staff)(staff), staffedIn: staffedIn(project) },
+  }
+  if (!Schema.is(StoredEvent)(entry))
+    return Result.fail(refuse('InvalidInput', Rationale.make('The test event is invalid.')))
+  return Result.map(applyEvent(project, entry), (state) => ({ event: entry, following: [], state }))
+})
 
 describe('the staffing view’s usage derivation', () => {
   test('a recorded usage estimate is the fallback when no session reported tokens', () => withJournal((path) =>
@@ -71,6 +90,27 @@ describe('the staffing view’s usage derivation', () => {
       const events = yield* journal.eventsAfter(ReadPosition.make(0))
       expect(usageEstimate(view, plan, events)).toEqual(plan.estimate)
       expect(String(estimateWords(usageEstimate(view, plan, events))))
+        .toBe('37.5% of the usage window · Observed against the named workload.')
+    })))))
+
+  test('an ended session without a report keeps the plan’s own estimate', () => withJournal((path) =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const plan = subscription(
+        { _tag: 'Limited', max: 2 },
+        { _tag: 'Estimated', share: 0.375, why: 'Observed against the named workload.' },
+      )
+      const { journal, project, staffedIn: basis } = yield* opened(path, plan)
+      yield* withLiveSession(journal, project, basis)
+      yield* observeSession(journal, yield* readOpenProject(journal), session.key, 'Ended')
+      const view = yield* readOpenProject(journal)
+      expect(view.sessions.get(session.key)).toMatchObject({
+        _tag: 'Ended', usage: { _tag: 'NotReported' },
+      })
+      const [row] = usageOf(view, yield* journal.eventsAfter(ReadPosition.make(0)))
+      expect(row?.models).toEqual([])
+      expect(row?.tokens).toBe(TokenCount.make(0))
+      expect(row?.estimate).toEqual(plan.estimate)
+      expect(String(estimateWords(row?.estimate)))
         .toBe('37.5% of the usage window · Observed against the named workload.')
     })))))
 
@@ -128,6 +168,39 @@ describe('the staffing view’s usage derivation', () => {
       expect(words).toContain(`  Estimate ${estimateWords(estimate!)}`)
     })))))
 
+  test('a reported span entirely before the window measures 0%, never the plan estimate', () => withJournal((path) =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const plan = subscription(
+        { _tag: 'Limited', max: 2 },
+        { _tag: 'Estimated', share: 0.375, why: 'The plan author’s own guess.' },
+      )
+      const { journal, project, staffedIn: basis } = yield* opened(path, plan)
+      yield* withLiveSession(journal, project, basis)
+      const events = yield* journal.eventsAfter(ReadPosition.make(0))
+      const live = events.findLast((event) => event.line === 'Session' && event.key === session.key &&
+        event.from === 'Starting' && event.move === 'next')
+      expect(live).toBeDefined()
+      const start = live!.at.epochMilliseconds
+      const ended = yield* endAt(journal, yield* readOpenProject(journal),
+        DateTime.makeUnsafe(start + 10 * 60_000), 777)
+      // A later session start moves the read event 1000 minutes on: the 10-minute report now
+      // lies entirely before the subscription's 300-minute window.
+      yield* startAt(journal, ended.state, StaffSessionKey.make('session:' + '2'.repeat(32)),
+        DateTime.makeUnsafe(start + 1000 * 60_000))
+      const view = yield* readOpenProject(journal)
+      const [row] = usageOf(view, yield* journal.eventsAfter(ReadPosition.make(0)))
+      // The real tokens still show; only the measured share may speak for the window.
+      expect(row?.models).toEqual([{ model: staff.model, tokens: TokenCount.make(777) }])
+      expect(row?.tokens).toBe(TokenCount.make(777))
+      expect(row?.estimate).toMatchObject({ _tag: 'Estimated', share: 0 })
+      expect(row?.estimate).not.toEqual(plan.estimate)
+      expect(String(estimateWords(row?.estimate))).toContain('0% of the usage window')
+      expect(String(estimateWords(row?.estimate))).not.toContain('plan author')
+      // An empty-events default has no window evidence either, but the report still blocks
+      // the plan's guess instead of reviving it through the missing read event.
+      expect(usageOf(view)[0]?.estimate).toMatchObject({ _tag: 'Estimated', share: 0 })
+    })))))
+
   test('the window share is measured from the observation events', () => withJournal((path) =>
     Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       const plan = subscription({ _tag: 'Limited', max: 2 }, { _tag: 'NoEstimate' })
@@ -171,5 +244,83 @@ describe('the staffing view’s usage derivation', () => {
       expect(row?.estimate).toMatchObject({ _tag: 'Estimated', share: 0.1 })
       expect(String(estimateWords(row?.estimate)))
         .toBe('10% of the usage window · 1 session reported 777 tokens over 30 of its 300-minute window')
+    })))))
+
+  test('a zero-length measured span is 0%, not a fallback', () => withJournal((path) =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const plan = subscription(
+        { _tag: 'Limited', max: 2 },
+        { _tag: 'Estimated', share: 0.5, why: 'The plan author’s own guess.' },
+      )
+      const { journal, project, staffedIn: basis } = yield* opened(path, plan)
+      yield* withLiveSession(journal, project, basis)
+      const events = yield* journal.eventsAfter(ReadPosition.make(0))
+      const live = events.findLast((event) => event.line === 'Session' && event.key === session.key &&
+        event.from === 'Starting' && event.move === 'next')
+      expect(live).toBeDefined()
+      // A report is measured usage even when its running span never advances the clock.
+      const ended = yield* endAt(journal, yield* readOpenProject(journal), live!.at, 1200)
+      const [row] = usageOf(ended.state, yield* journal.eventsAfter(ReadPosition.make(0)))
+      expect(row?.estimate).toMatchObject({ _tag: 'Estimated', share: 0 })
+      expect(String(estimateWords(row?.estimate)))
+        .toBe('0% of the usage window · 1 session reported 1200 tokens over 0 of its 300-minute window')
+    })))))
+
+  test('concurrent reported spans count each window minute once', () => withJournal((path) =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const plan = subscription({ _tag: 'Limited', max: 2 }, { _tag: 'NoEstimate' })
+      const { journal, project, staffedIn: basis } = yield* opened(path, plan)
+      yield* withLiveSession(journal, project, basis)
+      const events = yield* journal.eventsAfter(ReadPosition.make(0))
+      const live = events.findLast((event) => event.line === 'Session' && event.key === session.key &&
+        event.from === 'Starting' && event.move === 'next')
+      expect(live).toBeDefined()
+      const start = live!.at.epochMilliseconds
+      const at = (minutes: number) => DateTime.makeUnsafe(start + minutes * 60_000)
+      // The first session runs 0–20; the second opens at 10 and runs to 30. The spans
+      // overlap for ten minutes, so the merged measured length is 30, not 40.
+      const firstEnded = yield* endAt(journal, yield* readOpenProject(journal), at(20), 900)
+      const other = StaffSessionKey.make('session:' + '2'.repeat(32))
+      const secondOpened = yield* startAt(journal, firstEnded.state, other, at(10))
+      const secondLive = yield* appendAt(journal, secondOpened.state,
+        { from: 'Starting', input: { pane: session.pane } }, at(10), other)
+      const secondEnded = yield* endAt(journal, secondLive.state, at(30), 777, other)
+      const [row] = usageOf(secondEnded.state, yield* journal.eventsAfter(ReadPosition.make(0)))
+      expect(row?.models).toEqual([{ model: staff.model, tokens: TokenCount.make(1677) }])
+      expect(row?.tokens).toBe(TokenCount.make(1677))
+      expect(row?.estimate).toMatchObject({ _tag: 'Estimated', share: 0.1 })
+      expect(String(estimateWords(row?.estimate)))
+        .toBe('10% of the usage window · 2 sessions reported 1677 tokens over 30 of its 300-minute window')
+    })))))
+
+  test('session observation words name the phase and the reported total', () => withJournal((path) =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const plan = subscription({ _tag: 'Limited', max: 2 }, { _tag: 'NoEstimate' })
+      const { journal, project, staffedIn: basis } = yield* opened(path, plan)
+      yield* withLiveSession(journal, project, basis)
+      const live = liveSession(yield* readOpenProject(journal), session.key)
+      expect(live).toBeDefined()
+      if (!live) return
+      const events = yield* journal.eventsAfter(ReadPosition.make(0))
+      const starting = events.findLast((event) => event.line === 'Session' && event.key === session.key &&
+        event.from === 'Starting' && event.move === 'next')
+      expect(starting).toBeDefined()
+      const at = (minutes: number) => DateTime.makeUnsafe(starting!.at.epochMilliseconds + minutes * 60_000)
+      const paused = yield* appendAt(journal, yield* readOpenProject(journal), {
+        from: 'Live',
+        input: { observed: { _tag: 'Paused', usage: { _tag: 'Reported', tokens: TokenCount.make(300) } } },
+      }, at(10))
+      const resumed = yield* appendAt(journal, paused.state, {
+        from: 'Paused', input: { observed: { _tag: 'Live' } },
+      }, at(20))
+      const ended = yield* endAt(journal, resumed.state, at(30), 777)
+      const words = [paused, resumed, ended].map(({ event }) =>
+        String(sessionUpdateWords(ended.state, live, event)))
+      expect(words).toEqual([
+        `Event ${paused.event.number} · Session ${session.key} · Paused · 300 tokens.`,
+        `Event ${resumed.event.number} · Session ${session.key} · Live.`,
+        `Event ${ended.event.number} · Session ${session.key} · Ended · 777 tokens.`,
+      ])
+      expect(words.join('\n')).not.toContain('[object Object]')
     })))))
 })

@@ -125,9 +125,12 @@ const usageOfSubscription = (
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([model, tokens]): ModelUsage => ({ model, tokens: TokenCount.make(tokens) }))
   const tokens = TokenCount.make(modelRows.reduce((sum, row) => sum + row.tokens, 0))
-  const intervals = windowIntervals(project, subscription, events)
-  if (intervals.length === 0)
+  // The plan's own estimate is the fallback only when nothing reported for this
+  // subscription. A report is measured usage even when its running span falls outside the
+  // window: the share is then 0 and the plan's guess must not stand beside real tokens.
+  if (reported.length === 0)
     return { subscription, models: modelRows, tokens, estimate: subscription.estimate }
+  const intervals = windowIntervals(project, subscription, events)
   const minutes = intervals.reduce((sum, { from, to }) => sum + (to - from), 0) / 60_000
   const window = inWindow(project, subscription, events)
   const reportedTokens = window.reduce((sum, { tokens: total }) => sum + total, 0)
@@ -150,9 +153,9 @@ export const usageOf = (project: Project, events: readonly StoredEvent[] = []): 
   [...staffingPlanOf(project).subscriptions.values()].map((subscription) =>
     usageOfSubscription(project, subscription, events))
 
-// The estimate the staff screen, the gear and the CLI show for one subscription. Recorded
-// usage inside the window is a measured share; otherwise the subscription's own recorded
-// estimate is the fallback, and NoEstimate says No estimate.
+// The estimate the staff screen, the gear and the CLI show for one subscription. A reported
+// session is a measured share of the window; the subscription's own recorded estimate is
+// the fallback only when nothing is reported, and NoEstimate says No estimate.
 export const usageEstimate = (
   project: Project, subscription: Subscription, events: readonly StoredEvent[] = [],
 ): Subscription['estimate'] =>

@@ -286,7 +286,13 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         if (event.from === 'Activating' && event.move === 'next') return 'Project is active.'
         return 'Project work started.'
       }
-      case 'Session': return `Session ${event.key} · ${event.from === 'Paused' || event.from === 'Live' ? event.input.observed : 'Live'}.`
+      case 'Session': {
+        const observed = event.from === 'Paused' || event.from === 'Live' ? event.input.observed : undefined
+        const phase = observed?._tag ?? 'Live'
+        const usage = observed && observed._tag !== 'Live' && observed.usage._tag === 'Reported'
+          ? ` · ${observed.usage.tokens} tokens` : ''
+        return `Session ${event.key} · ${phase}${usage}.`
+      }
       case 'Act': {
         const act = project.acts.get(event.key)
         return act ? relayedActWords(project, act) : `Relayed act ${event.key}.`
