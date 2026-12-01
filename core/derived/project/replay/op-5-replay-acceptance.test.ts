@@ -14,6 +14,7 @@ import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '..
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
+import { assignTaskReview } from '../../../actions/task-review.ts'
 import {
   ContractText, Direction, GuidanceText, ProposalKey, Rationale, RetryLimit as Limit, Staff, TaskKey, taskPromptCriteria,
   type Of, type Project,
@@ -373,4 +374,79 @@ test('durableLaunch gives an assigned proposal review exactly one child on the n
     expect(runRecords(directory, journal, path).filter(({ record }) =>
       record._tag === 'Review' && record.queuedIn === queuedIn)).toHaveLength(1)
     expect(yield* journal.eventsAfter((yield* readOpenProject(journal)).read)).toEqual([])
+  })))), 60_000)
+
+// R3 row 9 / durableLaunch, contract proposal: the contract's parent is the review subject,
+// so an assigned contract review whose child never launched is released and reopened by one
+// poll, exactly once.
+test('durableLaunch gives an assigned contract proposal review exactly one child on the next poll', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(path)
+    const journal = yield* open(path)
+    let state = yield* shellProjectFor(journal)
+    state = yield* openParent(journal, state)
+    const contractKey = ProposalKey.make('proposal:contract')
+    state = yield* pendingContract(journal, state, contractKey)
+    const assigned = state.proposals.get(contractKey)?.phase
+    if (assigned?._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned')
+      throw new Error('Expected the committed contract review')
+    const queuedIn = assigned.assignment.queuedIn
+    const before = state.read
+    // The assignment committed but its child never launched.
+    expect(runRecords(directory, journal, path)).toEqual([])
+    yield* projectRuns(directory, path, journal).review
+    const live = runRecords(directory, journal, path).filter(({ key, record }) =>
+      record._tag === 'Review' && record.line._tag === 'Proposal' && record.line.key === contractKey &&
+      record.queuedIn === queuedIn && observeBootstrap(directory, key) === 'live')
+    expect(live).toHaveLength(1)
+    const appended = (yield* journal.eventsAfter(before)).map((event) => [event.line, event.move])
+    expect(appended).toEqual([['Proposal', 'release'], ['Proposal', 'assign']])
+    // A second poll finds the live child and appends nothing.
+    yield* projectRuns(directory, path, journal).review
+    expect(runRecords(directory, journal, path).filter(({ record }) =>
+      record._tag === 'Review' && record.line._tag === 'Proposal' &&
+      record.line.key === contractKey && record.queuedIn === queuedIn)).toHaveLength(1)
+    expect(yield* journal.eventsAfter((yield* readOpenProject(journal)).read)).toEqual([])
+  })))), 60_000)
+
+// R3 row 9 / durableLaunch, task review: an assignment whose child never launched is given
+// exactly one child by the next poll, so `work wait` never strands an Assigned review.
+test('durableLaunch gives an assigned task review exactly one child on the next poll', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(path)
+    const journal = yield* open(path)
+    let state = yield* shellProjectFor(journal)
+    state = (yield* send(journal, state.read)).state
+    state = (yield* staffInput(journal, { read: state.read, line: 'Task', key: parentKey, move: 'next', input: {} })).state
+    state = (yield* staffInput(journal, { read: state.read, line: 'Task', key: parentKey, move: 'next', input: {
+      attempt: 1, summary: 'Checked result',
+      files: [{ path: 'first.txt', image: { _tag: 'Present' as const, contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+    } })).state
+    state = (yield* recordTaskCommands(journal, parentKey, state.read, [])).state
+    const waiting = state.tasks.get(parentKey)?.phase
+    if (waiting?._tag !== 'Reviewing' || waiting.assignment._tag !== 'Waiting')
+      throw new Error('Expected a waiting review')
+    // The assignment commits; the provider child it should have launched never starts.
+    const assigned = (yield* assignTaskReview(journal, state, parentKey, session)).state
+    const phase = assigned.tasks.get(parentKey)?.phase
+    if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
+      throw new Error('Expected the committed task review')
+    const queuedIn = phase.assignment.queuedIn
+    const before = assigned.read
+    expect(runRecords(directory, journal, path)).toEqual([])
+    yield* projectRuns(directory, path, journal).review
+    const live = runRecords(directory, journal, path).filter(({ key, record }) =>
+      record._tag === 'Review' && record.line._tag === 'Task' && record.line.key === parentKey &&
+      record.queuedIn === queuedIn && observeBootstrap(directory, key) === 'live')
+    expect(live).toHaveLength(1)
+    // The assignment is kept whole: no release, no new basis, no event appended.
+    const reopened = yield* readOpenProject(journal)
+    expect(reopened.read).toBe(before)
+    expect(reopened.tasks.get(parentKey)?.phase).toEqual(phase)
+    // A second poll finds the live child and opens no second one.
+    yield* projectRuns(directory, path, journal).review
+    expect(runRecords(directory, journal, path).filter(({ record }) =>
+      record._tag === 'Review' && record.line._tag === 'Task' &&
+      record.line.key === parentKey && record.queuedIn === queuedIn)).toHaveLength(1)
+    expect(yield* journal.eventsAfter(before)).toEqual([])
   })))), 60_000)
