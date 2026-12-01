@@ -119,7 +119,7 @@ const applySessionMove = (project: Project, event: SessionEvent): Result.Result<
     if (previous._tag !== 'Starting') return wrongMove()
     const { key, staff, startedIn } = previous
     if (event.move === 'cancel') {
-      sessions.set(key, { _tag: 'Ended', key, staff, startedIn, changedIn: number })
+      sessions.set(key, { _tag: 'Ended', key, staff, startedIn, changedIn: number, usage: { _tag: 'NotReported' } })
       return Result.succeed({ ...project, sessions })
     }
     const activation = project.phase
@@ -131,12 +131,17 @@ const applySessionMove = (project: Project, event: SessionEvent): Result.Result<
         startedIn < activation.work.startedIn) return wrongMove()
     return Result.succeed({ ...project, sessions })
   }
-  const { observed } = event.input
-  if (edge(sessionLine, previous._tag, event.move, observed) !== 'Allowed' ||
+  const observation = event.input.observed
+  if (edge(sessionLine, previous._tag, event.move, observation._tag) !== 'Allowed' ||
       (previous._tag !== 'Live' && previous._tag !== 'Paused')) return wrongMove()
   const { staff, startedIn } = previous
-  sessions.set(key, observed === 'Ended' ? { _tag: 'Ended', key, staff, startedIn, changedIn: number }
-    : { ...previous, _tag: observed, changedIn: number })
+  const pane = previous.pane
+  if (observation._tag === 'Live')
+    sessions.set(key, { _tag: 'Live', key, staff, startedIn, changedIn: number, pane })
+  else if (observation._tag === 'Paused')
+    sessions.set(key, { _tag: 'Paused', key, staff, startedIn, changedIn: number, pane, usage: observation.usage })
+  else
+    sessions.set(key, { _tag: 'Ended', key, staff, startedIn, changedIn: number, usage: observation.usage })
   return Result.succeed({ ...project, sessions })
 }
 

@@ -18,7 +18,7 @@ const nameOf = (event: { line: string, from: string | null, move: string, input:
   if (event.line === 'Task' && event.move === 'next' && event.from === 'Working') return 'Report'
   if (event.line === 'Task' && event.move === 'stopped') return 'Stop'
   if (event.line === 'Task' && event.move === 'close') return 'Close'
-  if (event.line === 'Session' && (event.input as { observed?: string }).observed === 'Ended') return 'Stop'
+  if (event.line === 'Session' && (event.input as { observed?: { _tag?: string } }).observed?._tag === 'Ended') return 'Stop'
   return undefined
 }
 

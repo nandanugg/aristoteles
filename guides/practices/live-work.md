@@ -14,8 +14,9 @@ value. If an act is stale, run wait again before retrying. A refusal for a retir
 review calls for a new assignment, not a retry.
 
 `work status` prints the project and its read basis. `work session observe <session>` reports
-whether the session ended, is still live, is starting, or is paused. `work doctor` names a
-missing host tool.
+whether the session ended, is still live, is starting, or is paused. `work usage --model` prints
+the recorded per-model usage and its estimate; `work usage --model --tokens=<total>` records the
+measured total and ends the current session. `work doctor` names a missing host tool.
 
 ## Job handles
 

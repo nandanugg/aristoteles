@@ -107,7 +107,7 @@ test('the staff screen offers one terminal control for each session with a pane'
     const open = [...project.sessions.values()].filter((item) => paneAddress(item) !== undefined)
     expect(open.length).toBeGreaterThan(0)
     const controls = terminalControls(StaffView({
-      project, history: noHistory,
+      project, history: noHistory, events: [],
       submit: async () => Result.fail(refuse('Unavailable', Rationale.make('The staff test never submits.'))),
       markerFiles: async () => { throw new Error('The staff test never reads activation files.') },
       openTerminal: () => {}, openDirection: () => {}, go: () => {},

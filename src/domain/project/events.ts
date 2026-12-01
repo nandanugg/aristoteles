@@ -11,7 +11,7 @@ import { Evidence, PartResult } from './evidence.ts'
 import { DirectionVersion, Fact } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
 import { actLine } from './act.ts'
-import { Human, Pane, Roles, Staff, Subscription } from './staff.ts'
+import { Human, Pane, Roles, Staff, Subscription, Usage } from './staff.ts'
 import {
   AttemptNumber, ContractText, EventNumber, Goal, Name, ProposalKey, QuestionKey, Markdown, Rationale,
   RelayedActKey, RetryLimit, RoleKey, StaffSessionKey, TaskKey, type Of,
@@ -38,6 +38,20 @@ const correction = Schema.Struct({ goal: Goal, why: Rationale })
 const empty = Schema.Record(Schema.String, Schema.Never)
 const staffing = Schema.Struct({ staffedIn: EventNumber })
 const session = Schema.Struct({ session: StaffSessionKey })
+// The observation names the phase the session is observed in. A Paused or Ended observation
+// carries the provider's measured usage; a Live observation (a resume) has none.
+const observation = Schema.Struct({
+  observed: Schema.Union([
+    Schema.TaggedStruct('Paused', { usage: Usage }),
+    Schema.TaggedStruct('Ended', { usage: Usage }),
+  ]),
+})
+const resumption = Schema.Struct({
+  observed: Schema.Union([
+    Schema.TaggedStruct('Live', {}),
+    Schema.TaggedStruct('Ended', { usage: Usage }),
+  ]),
+})
 const acceptedProposal = Schema.Struct({ proposal: ProposalKey })
 const why = Schema.Struct({ why: Rationale })
 // Dropping a started task reports what its attempt left with the observation evidence
@@ -183,10 +197,10 @@ export const sessionLine = line({
     cancel: { to: ['Ended'], input: empty },
   } },
   Live: { from: Schema.Literal('Live'), owes: 'Engine', moves: {
-    next: { to: ['Paused', 'Ended'], input: Schema.Struct({ observed: Schema.Literals(['Paused', 'Ended']) }) },
+    next: { to: ['Paused', 'Ended'], input: observation },
   } },
   Paused: { from: Schema.Literal('Paused'), owes: 'Engine', moves: {
-    next: { to: ['Live', 'Ended'], input: Schema.Struct({ observed: Schema.Literals(['Live', 'Ended']) }) },
+    next: { to: ['Live', 'Ended'], input: resumption },
   } },
   Ended: { from: Schema.Literal('Ended'), owes: 'None', moves: {} },
 })

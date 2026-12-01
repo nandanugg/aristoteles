@@ -50,7 +50,9 @@ changes since your read position and then your next step, with the exact command
 from your last act in this session, or repeats the introduction if you have not acted yet.
 
 `work status` prints the project and its read basis. `work session observe <session>` reports
-whether the session ended, is live, is starting, or is paused. `work doctor` names a missing
+whether the session ended, is live, is starting, or is paused. `work usage --model` prints the
+recorded per-model usage and its estimate; `work usage --model --tokens=<total>` records the
+measured total and ends the current session. `work doctor` names a missing
 host tool.
 
 The host runs opening, page start, and staff launch from its own shell; no TTY is required.

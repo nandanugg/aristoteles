@@ -1,6 +1,6 @@
 import { html } from 'htm/preact'
 import { staffingRows, subscriptionsOf, type StaffingRow } from '../../../core/derived/project/staff-rows.ts'
-import { estimateWords } from '../../../core/derived/project/usage.ts'
+import { estimateWords, usageEstimate } from '../../../core/derived/project/usage.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
 import { capacityWords, paneAddress, rowRoleWords, sessionStatusClass, taskRoleName } from './model.ts'
 import {
@@ -157,8 +157,8 @@ export function ReviewGroupCards({ project }: { readonly project: Project }) {
 
 // Every project role once, its staff and subscription estimate, its session, the host's review
 // queue and task groups, every session the journal holds, and the plan's subscriptions.
-export function StaffView({ project, openTerminal }: ScreenProps) {
-  const rows = staffingRows(project)
+export function StaffView({ project, events, openTerminal }: ScreenProps) {
+  const rows = staffingRows(project, events)
   const subscriptions = subscriptionsOf(project)
   return html`<div class="staff-stage">
     <section class="staff-grid" aria-label="Roles">
@@ -184,7 +184,7 @@ export function StaffView({ project, openTerminal }: ScreenProps) {
         <article class="card"><div class="card-body">
           ${subscriptions.length ? subscriptions.map((subscription) => html`<p class="staff-subscription"
             key=${subscription.key}><strong>${subscription.provider} ${subscription.plan}</strong>
-            <span class="muted"> · ${subscription.account} · ${estimateWords(subscription.estimate)}</span>
+            <span class="muted"> · ${subscription.account} · ${estimateWords(usageEstimate(project, subscription, events))}</span>
           </p>`) : html`<p class="muted">No subscription yet.</p>`}
         </div></article>
       </section>

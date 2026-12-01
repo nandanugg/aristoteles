@@ -1,7 +1,7 @@
 import { Effect, Result } from 'effect'
 import {
-  Rationale, ReadPosition, refuse, liveSession, staffedIn, staffOf, type LiveSession, type Of, type Pane, type Project, type Refusal, type Staff,
-  type StaffSessionKey, type EventNumber, type TaskKey,
+  Rationale, ReadPosition, refuse, liveSession, staffedIn, staffOf, TokenCount, type LiveSession, type Of, type Pane, type Project, type Refusal, type Staff,
+  type StaffSessionKey, type EventNumber, type TaskKey, type Usage,
 } from '../schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
 import type { History } from '../state/history.ts'
@@ -58,17 +58,34 @@ export const cancelSession = (
   line: 'Session', key, from: 'Starting', move: 'cancel', input: {},
 })
 
+// An observation of a session's phase. A Paused or Ended observation carries the provider's
+// measured usage, or NotReported when this observation has no report. A resume names only Live.
 export const observeSession = (
   journal: Journal, project: Project, key: Of<typeof StaffSessionKey>, observed: 'Live' | 'Paused' | 'Ended',
+  usage: Usage = { _tag: 'NotReported' },
 ): Effect.Effect<Committed, Refusal> => {
   const session = project.sessions.get(key)
   const actor = { _tag: 'Human' } as const
-  if (session?._tag === 'Live' && observed !== 'Live')
-    return recordObserved(journal, actor, project.read, { line: 'Session', key, from: 'Live', move: 'next', input: { observed } })
-  if (session?._tag === 'Paused' && observed !== 'Paused')
-    return recordObserved(journal, actor, project.read, { line: 'Session', key, from: 'Paused', move: 'next', input: { observed } })
+  if (session?._tag === 'Live' && observed === 'Paused')
+    return recordObserved(journal, actor, project.read, { line: 'Session', key, from: 'Live', move: 'next',
+      input: { observed: { _tag: 'Paused', usage } } })
+  if (session?._tag === 'Live' && observed === 'Ended')
+    return recordObserved(journal, actor, project.read, { line: 'Session', key, from: 'Live', move: 'next',
+      input: { observed: { _tag: 'Ended', usage } } })
+  if (session?._tag === 'Paused' && observed === 'Ended')
+    return recordObserved(journal, actor, project.read, { line: 'Session', key, from: 'Paused', move: 'next',
+      input: { observed: { _tag: 'Ended', usage } } })
+  if (session?._tag === 'Paused' && observed === 'Live')
+    return recordObserved(journal, actor, project.read, { line: 'Session', key, from: 'Paused', move: 'next',
+      input: { observed: { _tag: 'Live' } } })
   return Effect.fail(refuse('WrongMove', Rationale.make('The observation does not change this session.')))
 }
+
+// Record the measured total on the current session's Ended observation. The caller has
+// already stopped the provider and confirmed it; the session action owns the recorded usage.
+export const recordSessionUsage = (
+  journal: Journal, project: Project, key: Of<typeof StaffSessionKey>, tokens: Of<typeof TokenCount>,
+): Effect.Effect<Committed, Refusal> => observeSession(journal, project, key, 'Ended', { _tag: 'Reported', tokens })
 
 export const startChild = (
   journal: Journal, project: Project, key: Of<typeof TaskKey>, session: LiveSession, work: 'Work' | 'Review',

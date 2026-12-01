@@ -6,7 +6,7 @@ import { sessionRead, sessionUpdates } from '../../core/derived/project/session-
 import { nextStep, type Selection } from '../../core/derived/project/next-step.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, EventNumber, Found, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskBriefText, TaskKey, TaskReviewFacts, approvedProposals, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
+  Assessment, EventNumber, Found, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskBriefText, TaskKey, TaskReviewFacts, TokenCount, approvedProposals, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StaffSession, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { dbPath, openProjectJournal, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -23,7 +23,7 @@ import { guideLines } from './guide.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import {
   projectBriefCommand, projectOnboard, projectQuestionCommand, projectReportCommand, 
-  projectSendCommand, projectActCommand, waitOnProject, waitOnTaskReview,
+  projectSendCommand, projectActCommand, projectUsageWords, waitOnProject, waitOnTaskReview,
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
 import { projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords } from '../words/project.ts'
@@ -65,6 +65,7 @@ const help = [
   'work status',
   'work session launch <staff> | observe <session> | end <session>',
   'work session ack <session> | collect <session>',
+  'work usage --model [--tokens=<total>]',
   'work wait <token> [--on=<last-read>]',
   'work send [<token>] --on=<read> --file=task.yaml',
   'work brief <token> <task>',
@@ -231,6 +232,14 @@ const sessionPhaseWords = (phase: string | undefined): string =>
         : phase === 'Paused' ? 'The session is paused.'
           : 'The session is unknown.'
 
+// The session a usage report belongs to: the latest live or paused session, since a starting
+// session has no observation to carry the report and an ended session cannot take one.
+const currentSession = (project: Project): Extract<StaffSession, { _tag: 'Live' | 'Paused' }> | undefined =>
+  [...project.sessions.values()]
+    .filter((session): session is Extract<StaffSession, { _tag: 'Live' | 'Paused' }> =>
+      session._tag === 'Live' || session._tag === 'Paused')
+    .sort((left, right) => Number(right.startedIn) - Number(left.startedIn))[0]
+
 // The command a parsed call runs: a credential or token is not a command word, and bare help,
 // `--help`, and `help` all print the help. The guide selector reads this same parse, so a value
 // flag such as `--on 12` never hides the command.
@@ -339,7 +348,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     return [...commitWords(result), ...(yield* startingWords(journal, result.state, subject))]
   }
 
-  const allowed = ['onboard', 'status', 'project', 'activation', 'session', 'wait', 'send', 'brief', 'report', 'review', 'stopped', 'question', 'answer', 'assess', 'try-again', 'take-as-is', 'drop', 'split', 'join-parts', 'redistribute', 'send-back', 'act']
+  const allowed = ['onboard', 'status', 'project', 'activation', 'session', 'usage', 'wait', 'send', 'brief', 'report', 'review', 'stopped', 'question', 'answer', 'assess', 'try-again', 'take-as-is', 'drop', 'split', 'join-parts', 'redistribute', 'send-back', 'act']
   if (!allowed.includes(command)) return yield* Effect.fail(invalid())
   const journal = yield* openProjectJournal(directory, 'Write')
   const runs = projectRuns(io.cwd, env.ARISTOTELES_DB, journal)
@@ -362,6 +371,33 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     const proposal = project.proposals.get(key)
     if (!proposal) return yield* Effect.fail(invalid())
     return ['Read ' + project.read, JSON.stringify(Schema.encodeSync(Proposal)(proposal), null, 2)]
+  }
+  if (command === 'usage' && !act && !subject) {
+    const flags = parsed.flags
+    const modelled = flags.some(([key]) => key === 'model')
+    const proper = flags.every(([key, value]) =>
+      (key === 'model' && value === true) || (key === 'tokens' && typeof value === 'string')) &&
+      new Set(flags.map(([key]) => key)).size === flags.length
+    if (!modelled || !proper) return yield* Effect.fail(invalid())
+    const measured = parsed.one('tokens')
+    if (measured === undefined) {
+      yield* actor
+      return [...projectUsageWords(project, yield* journal.eventsAfter(ReadPosition.make(0)))]
+    }
+    // Recording is an owner act: the session observation is Human-authored, and a report
+    // must never borrow the host's or a staff token's authority.
+    yield* requireOwner
+    if (!/^\d+$/u.test(measured)) return yield* Effect.fail(invalid())
+    const tokens = yield* decode(TokenCount, Number(measured))
+    const session = currentSession(project)
+    if (!session) return yield* Effect.fail(refuse('WrongMove', Rationale.make(
+      'No live or paused staff session to record usage for.')))
+    const committed = yield* runs.sessions.recordUsage(session.key, tokens)
+    if (!committed) return yield* Effect.fail(refuse('WrongMove', Rationale.make(
+      'The current session cannot record usage.')))
+    const view = yield* readProject(journal)
+    return [`Recorded ${tokens} tokens on ${session.key}.`, ...commitWords(committed),
+      ...projectUsageWords(view, yield* journal.eventsAfter(ReadPosition.make(0)))]
   }
   if (command === 'session' && known([])) {
     yield* requireOwner

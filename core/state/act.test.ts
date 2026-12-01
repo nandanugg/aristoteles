@@ -465,7 +465,7 @@ test('the session line still refuses a host’s ended observation', () => withJo
     const journal = yield* open(path)
     const state = (yield* working(journal)).state
     const refused = yield* Effect.result(hostIn(journal, state, { read: state.read, line: 'Session',
-      key: binding(state).key, move: 'next', input: { observed: 'Ended' } }))
+      key: binding(state).key, move: 'next', input: { observed: { _tag: 'Ended', usage: { _tag: 'NotReported' } } } }))
     expect(['InvalidInput', 'WrongActor']).toContain(code(refused))
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
   }))),

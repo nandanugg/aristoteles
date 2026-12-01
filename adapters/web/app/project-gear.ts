@@ -4,8 +4,9 @@
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import {
-  Name, roleOf, subscriptionOf, type EventNumber, type Of, type Project, type StaffSession,
+  Name, roleOf, subscriptionOf, type EventNumber, type Of, type Project, type StaffSession, type StoredEvent,
 } from '../../../core/schema/project.ts'
+import { usageEstimate } from '../../../core/derived/project/usage.ts'
 import { ActivationPanel } from './project-activation.ts'
 import {
   capacityWords, directionCards, estimateWords, planOf, staffingRows, subscriptionsInUse,
@@ -80,7 +81,7 @@ function Roles({ project }: { readonly project: Project }) {
   </section>`
 }
 
-function Subscriptions({ project }: { readonly project: Project }) {
+function Subscriptions({ project, events }: { readonly project: Project; readonly events: readonly StoredEvent[] }) {
   const plan = planOf(project)
   const inUse = new Set(subscriptionsInUse(project).map(({ key }) => key))
   return html`<section class="gear-section" aria-label="Subscriptions">
@@ -92,13 +93,14 @@ function Subscriptions({ project }: { readonly project: Project }) {
       <div class="kv"><span class="k">Window</span><span class="v">${subscription.usageWindow} minutes</span></div>
       <div class="kv"><span class="k">Sessions</span><span class="v">${subscription.sessions._tag === 'Limited'
         ? `${subscription.sessions.max} at a time` : 'Unlimited'}</span></div>
-      <div class="kv"><span class="k">Estimate</span><span class="v">${estimateWords(subscription.estimate)}</span></div>
+      <div class="kv"><span class="k">Estimate</span><span class="v">${estimateWords(usageEstimate(project, subscription, events))}</span></div>
     </li>`)}</ul>
   </section>`
 }
 
-function SettingsTab({ project, submit, markerFiles, theme, flipTheme, sound, flipSound }: {
+function SettingsTab({ project, events, submit, markerFiles, theme, flipTheme, sound, flipSound }: {
   readonly project: Project
+  readonly events: readonly StoredEvent[]
   readonly submit: ScreenProps['submit']
   readonly markerFiles: ScreenProps['markerFiles']
   readonly theme: Theme
@@ -112,7 +114,7 @@ function SettingsTab({ project, submit, markerFiles, theme, flipTheme, sound, fl
       <${ActivationPanel} project=${project} submit=${submit} markerFiles=${markerFiles} />
     </section>
     <${Roles} project=${project} />
-    <${Subscriptions} project=${project} />
+    <${Subscriptions} project=${project} events=${events} />
   </div>`
 }
 
@@ -144,10 +146,10 @@ function Directions({ project, openDirection }: {
   </section>`
 }
 
-function Agents({ project }: { readonly project: Project }) {
+function Agents({ project, events }: { readonly project: Project; readonly events: readonly StoredEvent[] }) {
   return html`<section class="gear-section" aria-label="Agents">
     <h3 class="section-title">${icon(ICONS.bot, 14)} Agents</h3>
-    <ul class="gear-list">${staffingRows(project).map((row) => row._tag === 'Unstaffed'
+    <ul class="gear-list">${staffingRows(project, events).map((row) => row._tag === 'Unstaffed'
       ? html`<li class="gear-item" key=${row.role.key}>
         <div class="gear-item-head"><strong>${row.role.name}</strong><span class="chip">${row.role._tag}</span></div>
         <p class="muted">No staff serves this role yet.</p>
@@ -175,8 +177,9 @@ function AgentItem({ project, row }: { readonly project: Project; readonly row: 
   </li>`
 }
 
-export function Gear({ project, submit, markerFiles, theme, flipTheme, sound, flipSound, openDirection, onClose }: {
+export function Gear({ project, events, submit, markerFiles, theme, flipTheme, sound, flipSound, openDirection, onClose }: {
   readonly project: ScreenProps['project']
+  readonly events: readonly StoredEvent[]
   readonly submit: ScreenProps['submit']
   readonly markerFiles: ScreenProps['markerFiles']
   readonly theme: Theme
@@ -203,10 +206,10 @@ export function Gear({ project, submit, markerFiles, theme, flipTheme, sound, fl
         aria-selected=${tab === id} onClick=${() => setTab(id)}>${mark}${label}</button>`)}
     </div>
     <div class="gear-body">
-      ${tab === 'settings' ? html`<${SettingsTab} project=${project} submit=${submit}
+      ${tab === 'settings' ? html`<${SettingsTab} project=${project} events=${events} submit=${submit}
         markerFiles=${markerFiles} theme=${theme} flipTheme=${flipTheme} sound=${sound} flipSound=${flipSound} />`
         : tab === 'directions' ? html`<${Directions} project=${project} openDirection=${openDirection} />`
-          : html`<${Agents} project=${project} />`}
+          : html`<${Agents} project=${project} events=${events} />`}
     </div>
   <//>`
 }

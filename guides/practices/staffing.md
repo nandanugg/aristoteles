@@ -6,6 +6,16 @@ unit of work and its review as the evidence (guides/practices/roles.md).
 Compare the judgment the work needs with the staff's model, sessions, and subagents.
 Back a usage estimate with named evidence, or write No estimate.
 
+## Recorded usage
+
+`work usage --model` prints each subscription's window and the recorded total for each model
+under it, with the estimate or `No estimate`. A session's Paused or Ended observation carries
+the provider's measured total, or `NotReported` when it has no report; a model's total is the
+sum of its sessions' reports. The estimate is the measured share of the subscription's usage
+window from the sessions that reported a total; the subscription's own estimate is the
+fallback when no real usage exists. `work usage --model --tokens=<total>` records the measured
+total on the current session's Ended observation, which ends that session.
+
 ## The staffing value
 
 A staffing value uses `_tag: Staffing`, the single subscriptions list, and all staff

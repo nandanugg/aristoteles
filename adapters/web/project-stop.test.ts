@@ -90,7 +90,7 @@ test('the Claude stop hook file is the session Paused observation', () => withJo
     const appended = await appendedAfter(path, before.read)
     expect(appended).toHaveLength(1)
     expect(appended[0]).toMatchObject({
-      line: 'Session', key: session.key, from: 'Live', move: 'next', input: { observed: 'Paused' },
+      line: 'Session', key: session.key, from: 'Live', move: 'next', input: { observed: { _tag: 'Paused', usage: { _tag: 'NotReported' } } },
     })
   } finally {
     server.stop()
@@ -122,10 +122,10 @@ test('window output after the stop hook releases the session to Live', () => wit
     const appended = await appendedAfter(path, before.read)
     expect(appended).toHaveLength(2)
     expect(appended[0]).toMatchObject({
-      line: 'Session', key: session.key, from: 'Live', move: 'next', input: { observed: 'Paused' },
+      line: 'Session', key: session.key, from: 'Live', move: 'next', input: { observed: { _tag: 'Paused', usage: { _tag: 'NotReported' } } },
     })
     expect(appended[1]).toMatchObject({
-      line: 'Session', key: session.key, from: 'Paused', move: 'next', input: { observed: 'Live' },
+      line: 'Session', key: session.key, from: 'Paused', move: 'next', input: { observed: { _tag: 'Live' } },
     })
   } finally {
     server.stop()
@@ -259,7 +259,7 @@ test('an ended session removes its stop marker without a Paused observation', ()
     const appended = await appendedAfter(path, before.read)
     const sessionEvents = appended.filter((event) => event.line === 'Session' && event.key === session.key)
     expect(sessionEvents).toHaveLength(1)
-    expect(sessionEvents[0]).toMatchObject({ from: 'Live', move: 'next', input: { observed: 'Ended' } })
+    expect(sessionEvents[0]).toMatchObject({ from: 'Live', move: 'next', input: { observed: { _tag: 'Ended' } } })
     expect(JSON.stringify(sessionEvents)).not.toContain('Paused')
   } finally {
     server.stop()
