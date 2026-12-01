@@ -8,8 +8,7 @@ import { readProject, readProjectWithHistory } from '../../core/actions/staff-se
 import {
   Assessment, EventNumber, Found, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskBriefText, TaskKey, TaskReviewFacts, approvedProposals, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
 } from '../../core/schema/project.ts'
-import { dbPath, openProjectJournal, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
-import { projectJournalMissing } from '../../src/store/project.ts'
+import { dbPath, openProjectJournal, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
 import type { History } from '../../core/state/history.ts'
 import {

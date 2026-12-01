@@ -1,5 +1,5 @@
 export type { Committed, Write, Journal, CommandRecord, CommandCapture } from '../../src/services/project.ts'
-export { openEmptyProjectJournal, openProjectJournal } from '../../src/store/project.ts'
+export { openEmptyProjectJournal, openProjectJournal, projectJournalMissing } from '../../src/store/project.ts'
 export {
   projectOriginals, readProjectSessionFile, removeProjectSession, retireProjectSessionSecret, writeProjectSessionFile,
 } from '../../src/files/activation.ts'
