@@ -1,10 +1,12 @@
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Effect } from 'effect'
 import { ReadPosition } from '../../core/schema/project.ts'
 import { readPosition } from '../../core/state/project.ts'
+import { openEmptyProjectJournal, projectJournalMissing } from './project.ts'
 import { create, host, open, owner, ownerInput, pipeline, staff, staffInput, subscription, withJournal } from './project.probe.ts'
 import { promptDirection, resultInput, toWorking } from './task.probe.ts'
 import { PROJECT_APPLICATION, PROJECT_EVENTS, PROJECT_FORMAT } from './schema.ts'
@@ -76,6 +78,25 @@ test('an old-format configured journal is left untouched and a fresh default ope
     expect(db.query('SELECT count(*) AS rows FROM project_event').get()).toEqual({ rows: 0 })
   })
 }))
+
+test('the default old journal is a refusal, not a missing project', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'project-default-'))
+  try {
+    const env = { HOME: join(dir, 'home') }
+    expect(projectJournalMissing(dir, env)).toBe(true)
+    const path = join(dir, '.work', 'journal.db')
+    mkdirSync(join(dir, '.work'))
+    query(path, (db) => db.exec(
+      `${PROJECT_EVENTS} PRAGMA application_id = ${PROJECT_APPLICATION}; PRAGMA user_version = ${PROJECT_FORMAT - 1}`,
+    ))
+    const before = readFileSync(path)
+    expect(projectJournalMissing(dir, env)).toBe(false)
+    const outcome = await Effect.runPromise(Effect.scoped(Effect.result(openEmptyProjectJournal(dir, env))))
+    expect(outcome).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+    if (outcome._tag === 'Failure') expect(outcome.failure.why).toContain(`${path} is an old format journal`)
+    expect(readFileSync(path)).toEqual(before)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
 
 test('write allocation is per project even with interleaved commits in one file', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {

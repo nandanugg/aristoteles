@@ -9,6 +9,7 @@ import {
   Assessment, EventNumber, Found, LaunchNonce, Name, ProjectCredential, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskBriefText, TaskKey, TaskReviewFacts, approvedProposals, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, staffByKey, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { dbPath, openProjectJournal, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
+import { projectJournalMissing } from '../../src/store/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
 import type { History } from '../../core/state/history.ts'
 import {
@@ -668,11 +669,21 @@ export const plainWorkCommand = async (
     return { project, events }
   }).pipe(withProjectEnv(io.env)))))
   if (loaded._tag === 'Failure') {
+    // A current journal with no project row is the opening state; so is a missing journal. Any
+    // other refusal (an old file at the default path, a newer journal, a foreign file) names
+    // itself instead of sending the person to onboarding over a store that cannot open.
+    const { code, why } = loaded.failure
+    if (code !== 'WrongMove' && !projectJournalMissing(io.cwd, io.env)) {
+      io.err(`${code} · ${why}`)
+      return 1
+    }
     io.out('This folder has no project yet. The page opens on onboarding.')
-    const code = await startPage(io.cwd, io.env)
-    io.out('Onboard on the page: the owner from `git config user.name`, Host and Pipeline, the initial staff, and the subscription.')
-    guide(['onboard', 'open'])
-    return code
+    const started = await startPage(io.cwd, io.env)
+    if (started === 0) {
+      io.out('Onboard on the page: the owner from `git config user.name`, Host and Pipeline, the initial staff, and the subscription.')
+      guide(['onboard', 'open'])
+    }
+    return started
   }
   const { project, events } = loaded.success
   if (project.phase._tag === 'Ended') {

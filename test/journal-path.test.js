@@ -107,7 +107,7 @@ test('an old-format configured journal is reported, left untouched, and the defa
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('an old journal at the default path is refused, never migrated', async () => {
+test('an old journal at the default path is refused by name, never migrated', async () => {
   const dir = folder()
   try {
     const path = join(dir, '.work', 'journal.db')
@@ -115,9 +115,47 @@ test('an old journal at the default path is refused, never migrated', async () =
     const before = readFileSync(path)
     const outcome = await Effect.runPromise(Effect.scoped(Effect.result(openEmptyProjectJournal(dir, { HOME: join(dir, 'home') }))))
     expect(outcome).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+    if (outcome._tag === 'Failure') {
+      expect(outcome.failure.why).toContain(`${path} is an old format journal`)
+      expect(outcome.failure.why).toContain('left unchanged')
+    }
     expect(readFileSync(path)).toEqual(before)
+    expect(existsSync(join(dir, '.work', 'lock-owners'))).toBe(false)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+// The review's regression: a previous-format journal at the new default path must reach the
+// person through every entry point, not as a generic format refusal or "no project".
+test('status, start and plain work name the old default journal and leave it alone', () => {
+  const dir = folder()
+  try {
+    Bun.spawnSync(['git', '-C', dir, 'init', '-q'])
+    Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner'])
+    const path = join(dir, '.work', 'journal.db')
+    oldJournal(path)
+    const before = readFileSync(path)
+    const bin = join(root, 'bin', 'work.js')
+    const cli = (args) => {
+      const env = { ...process.env, WORK_DIR: dir, HOME: join(dir, 'home'), WORK_NO_OPEN: '1', WORK_PORT: '0' }
+      delete env.ARISTOTELES_DB
+      delete env.ARISTOTELES_TOKEN
+      delete env.ARISTOTELES_SESSION
+      const result = Bun.spawnSync([process.execPath, bin, ...args], { cwd: dir, env, stdin: 'ignore' })
+      return { code: result.exitCode, out: result.stdout.toString() + result.stderr.toString() }
+    }
+    for (const args of [['status'], ['start', '--detach'], []]) {
+      const ran = cli(args)
+      expect({ args, code: ran.code }).toEqual({ args, code: 1 })
+      expect(ran.out).toContain(`${path} (old format, ignored)`)
+      expect(ran.out).toContain('old format journal')
+      expect(readFileSync(path)).toEqual(before)
+    }
+    // No fresh store, lock store, page record or page was created beside the old journal.
+    expect(existsSync(join(dir, '.work', 'locks.db'))).toBe(false)
+    expect(existsSync(join(dir, '.work', 'lock-owners'))).toBe(false)
+    expect(existsSync(join(dir, '.work', 'project-ui'))).toBe(false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+}, 30_000)
 
 test('the legacy home store is reported as ignored when the default journal is in use', () => {
   const dir = folder()
