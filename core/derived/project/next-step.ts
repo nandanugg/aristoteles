@@ -66,7 +66,6 @@ export const availableSteps = (
 ): readonly AvailableStep[] => {
   if (project.phase._tag === 'Ended') return []
   const current = authority._tag === 'Live' ? currentSession(project, authority) : undefined
-  const [question] = questionsFor(project, authority)
   const stopped = pendingStop(project, current)
   const owes = (task: Task): boolean => {
     if (!current || !activeWork(project)) return false
@@ -82,7 +81,10 @@ export const availableSteps = (
   }
   const due: AvailableStep[] = []
   if (stopped) due.push({ _tag: 'Available', subject: { _tag: 'Task', task: stopped }, for: 'Stop', read: project.read })
-  if (question) due.push({ _tag: 'Available', subject: { _tag: 'Question', ...question }, for: 'Answer', read: project.read })
+  // Every question the authority owes is due; nextStep takes the list's head, so the oldest
+  // question still comes first and the rest wait their turn behind it.
+  for (const question of questionsFor(project, authority))
+    due.push({ _tag: 'Available', subject: { _tag: 'Question', ...question }, for: 'Answer', read: project.read })
   const pipeline = current && activeWork(project) && pipelineStaff(project)?.key === current.staff.key
   const actor = authority._tag === 'Human' ? { _tag: 'Human' } as const : current && actorFor(project, { _tag: 'Session', key: current.key })
   for (const task of project.tasks.values()) {
