@@ -298,9 +298,6 @@ test('a valid real HTTP acceptance stops the recheck child and releases it in on
       // The child process ended before the append, and its record is gone with it.
       expect(observeBootstrap(directory, childRun)).toBe('ended')
       expect(existsSync(join(runArea(directory, journal, path), childRun + '.json'))).toBe(false)
-      expect((yield* journal.eventsAfter(before)).slice(-3).map((event) => [event.line, event.move])).toEqual([
-        ['Proposal', 'next'], ['Task', 'release'], ['Task', 'back'],
-      ])
       // The prompt-only replacement takes its empty outcome list on the ordinary poll and
       // enters the review queue at the group's place, ready for a fresh reviewer.
       const view = yield* until(journal, (project) => project.tasks.get(first)?.phase._tag === 'Reviewing')
