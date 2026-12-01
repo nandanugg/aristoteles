@@ -2,7 +2,7 @@ import { Result } from 'effect'
 import { completionBefore, resolveResult, type History } from './history.ts'
 export { resolveResult } from './history.ts'
 import {
-  EventNumber, FileContents, LineNumber, QuoteText, Rationale, finishedParts, parentOf, quoteIn, refuse, taskMembership,
+  EventNumber, FileContents, LineNumber, QuoteText, Rationale, finishedParts, parentOf, quoteIn, refuse, sameObservation, taskMembership,
   type BreakingOutcome, type CollectedResults, type CompletedResult, type ContractText, type Lines, type Of, type PartResult,
   type Project, type Refusal, type ReturnReason, type StoredEvent, type Task, type TaskEvidence, type TaskQuote, type WholeFile,
 } from '../schema/project.ts'
@@ -525,18 +525,34 @@ export const namedPart = (
   return exactReview(reviews, evidence.source) ? directReview(reviews, evidence.source)?.reference : undefined
 }
 
+// A part's own review captured this exact observation. A parent's whole-only capture is bound
+// to the parts that observed the same bytes at their own review; another sibling's Done
+// reference never obtains a return from genuine output (C7).
+const capturedBy = (review: CollectedReview, evidence: Of<typeof TaskEvidence>): boolean =>
+  review.completion.outcomes.some((outcome) =>
+    !('source' in outcome.evidence) && sameObservation(outcome.evidence, evidence) === 'Same')
+
+// The part a routed command break returns: the named exact result and the observation it
+// captured. A name that resolves to a sibling which never saw these bytes routes nowhere.
+export const boundPart = (
+  reviews: readonly CollectedReview[], evidence: Of<typeof TaskEvidence>,
+): Of<typeof PartResult> | undefined => {
+  if (evidence._tag !== 'CommandOutput' || !('source' in evidence)) return undefined
+  const review = exactReview(reviews, evidence.source)
+  return review && capturedBy(review, evidence) ? directReview(reviews, evidence.source)?.reference : undefined
+}
+
 // One matcher for every feedback that cites evidence. A file quote first follows the
 // current whole: its exact text resolves to the source that wrote it, while a replaced
 // (superseded) passage follows the current line's owner. A citation that is ambiguous,
-// or that no current part owns, refuses instead of guessing. A command output names the
-// part it returns; the review's own capture proves its bytes. Line ownership is not
-// consulted for a command.
+// or that no current part owns, refuses instead of guessing. A command output is bound to
+// the part whose own review captured those bytes; line ownership is not consulted.
 const citedOwner = (
   project: Project, files: CurrentCollection, reviews: readonly CollectedReview[],
   sources: readonly { readonly direct: Of<typeof PartResult>; readonly source: Of<typeof PartResult>; readonly file: WholeFile }[],
   evidence: Of<typeof TaskEvidence>,
 ): Of<typeof PartResult> | undefined => {
-  if (evidence._tag === 'CommandOutput') return namedPart(reviews, evidence)
+  if (evidence._tag === 'CommandOutput') return boundPart(reviews, evidence)
   if (evidence._tag !== 'Quote') return undefined
   const file = files.get(evidence.file)
   if (!file) return undefined

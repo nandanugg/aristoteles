@@ -305,7 +305,8 @@ test('a named part break of the parent’s own capture still routes', () => with
     const dir = dirname(path)
     const journal = yield* open(path)
     let state = yield* partsDone(journal)
-    writeFileSync(join(dir, 'marker'), '7')
+    // The parent re-observes the same marker its parts observed: the fresh capture repeats the
+    // part's own review bytes, so naming that part is the exact part the observation covers.
     const seen = yield* observeParent(journal, dir, path, state)
     state = seen.state
     const own = recorded(state, parent).evidence
@@ -326,6 +327,87 @@ test('a named part break of the parent’s own capture still routes', () => with
         const after = yield* readOpenProject(journal)
         expect(after.tasks.get(parent)?.phase).toMatchObject({ _tag: 'Split' })
         expect(after.tasks.get(first)?.phase).toMatchObject({ _tag: 'Sent' })
+      } finally { server.stop() }
+    } finally { kill() }
+  })))), 180_000)
+
+// Review 9 finding 1 / brief 5 C7: the parent's own capture is genuine, but the name is a
+// separate claim. A sibling that never observed those bytes cannot be returned by relabelling
+// the same output with its exact Done reference.
+test('a parent capture relabelled with a sibling’s Done reference returns no part', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const dir = dirname(path)
+    const journal = yield* open(path)
+    let state = yield* partsDone(journal)
+    // The parts observed the marker while it held; the parent observes a value no part saw.
+    writeFileSync(join(dir, 'marker'), '7')
+    const seen = yield* observeParent(journal, dir, path, state)
+    state = seen.state
+    const own = recorded(state, parent).evidence
+    expect(own).toMatchObject({ _tag: 'CommandOutput', exit: 0, stdout: '7' })
+    const kill = seen.kill
+    try {
+      const reviewKey = '4'.repeat(32)
+      writeRun(dir, journal, path, reviewKey, reviewRun(reviewKey, seen.queuedIn, parent))
+      boot(dir, reviewKey)
+      const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+      const before = state.read
+      try {
+        const facts = factsFor(state, parent, {
+          ...own, source: { task: second, doneIn: state.tasks.get(second)!.changedIn },
+        }, 'Breaks')
+        const said = yield* Effect.promise(() => post(server, token(reviewKey), {
+          read: before, ...line(parent), move: 'review', input: { facts },
+        }))
+        expect(said.status).toBe(400)
+        expect(yield* Effect.promise(() => said.json())).toMatchObject({ code: 'InvalidEvidence', why: expect.stringContaining('direct part') })
+        expect(yield* journal.eventsAfter(before)).toEqual([])
+        const still = yield* readOpenProject(journal)
+        expect(still.tasks.get(first)?.phase._tag).toBe('Done')
+        expect(still.tasks.get(second)?.phase._tag).toBe('Done')
+        expect(still.tasks.get(parent)?.phase).toMatchObject({ _tag: 'Reviewing' })
+        // The same bytes are this review's own capture: as a claim with no name they hold.
+        const holds = yield* Effect.promise(() => post(server, token(reviewKey), {
+          read: before, ...line(parent), move: 'review', input: { facts: factsFor(state, parent, own) },
+        }))
+        expect(holds.status).toBe(200)
+        expect((yield* readOpenProject(journal)).tasks.get(parent)?.phase?._tag).toBe('Done')
+      } finally { server.stop() }
+    } finally { kill() }
+  })))), 180_000)
+
+// Review 9 finding 1: the engine's own failing capture is still this review's observation. A
+// named part that did not fail cannot be returned by attaching its Done reference; the parent
+// raises as its own breach (C1) and the sibling stays Done.
+test('a parent’s failing own capture raises instead of returning a named part', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const dir = dirname(path)
+    const journal = yield* open(path)
+    let state = yield* partsDone(journal)
+    writeFileSync(join(dir, 'marker'), 'bad')
+    const seen = yield* observeParent(journal, dir, path, state)
+    state = seen.state
+    const own = recorded(state, parent).evidence
+    expect(own).toMatchObject({ _tag: 'CommandOutput', exit: 1, stdout: 'bad' })
+    const kill = seen.kill
+    try {
+      const reviewKey = '3'.repeat(32)
+      writeRun(dir, journal, path, reviewKey, reviewRun(reviewKey, seen.queuedIn, parent))
+      boot(dir, reviewKey)
+      const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+      const before = state.read
+      try {
+        const facts = factsFor(state, parent, {
+          ...own, source: { task: first, doneIn: state.tasks.get(first)!.changedIn },
+        }, 'Breaks')
+        const said = yield* Effect.promise(() => post(server, token(reviewKey), {
+          read: before, ...line(parent), move: 'review', input: { facts },
+        }))
+        expect(said.status).toBe(200)
+        const after = yield* readOpenProject(journal)
+        expect(after.tasks.get(parent)?.phase).toMatchObject({ _tag: 'Raised', reason: 'NoRule' })
+        expect(after.tasks.get(first)?.phase._tag).toBe('Done')
+        expect(after.tasks.get(second)?.phase._tag).toBe('Done')
       } finally { server.stop() }
     } finally { kill() }
   })))), 180_000)

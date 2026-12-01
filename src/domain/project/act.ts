@@ -52,12 +52,18 @@ export type RelayedAct = Of<typeof RelayedAct>
 
 const empty = Schema.Record(Schema.String, Schema.Never)
 // The host supplies a risk judgement only for the judged split target; the direct and ask
-// buckets derive their own risk and destination (B24). The draft may omit the judgement,
-// while the checked act always carries the field so readers see one shape.
+// buckets derive their own risk and destination (B24). The shared checked shape carries the
+// dependency on the target: a direct or ask target must omit the judgement and only the
+// judged split must state one, so an impossible pair cannot be decoded at all. The draft
+// spreads the same fields, so it repeats the check on its own struct.
 const judgedRisk = Schema.UndefinedOr(Risk).pipe(
   Schema.withDecodingDefaultType(Effect.succeed(undefined)))
-const relayed = Schema.Struct({ words: Markdown, target: ActTarget, risk: judgedRisk })
-export const RelayedActDraft = Schema.Struct({ key: RelayedActKey, ...relayed.fields })
+const sameBucketRisk = (target: ActTarget, risk: Risk | undefined) =>
+  targetBucket(target) === 'Judged' ? risk !== undefined : risk === undefined
+const judgedPair = () => Schema.makeFilter(({ target, risk }: { target: ActTarget; risk?: Risk }) =>
+  sameBucketRisk(target, risk))
+const relayed = Schema.Struct({ words: Markdown, target: ActTarget, risk: judgedRisk }).check(judgedPair())
+export const RelayedActDraft = Schema.Struct({ key: RelayedActKey, ...relayed.fields }).check(judgedPair())
 export type RelayedActDraft = Of<typeof RelayedActDraft>
 const why = Schema.Struct({ why: Rationale })
 
