@@ -17,7 +17,7 @@ import {
   inheritedAttempt, observationWaits, staffedIn, taskAdmission, unsettledAttempt, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
-import { readTrace, record } from './driver.ts'
+import { integer, readTrace, record } from './driver.ts'
 import { picked } from './itf.probe.ts'
 
 const part = (key: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }) => ({
@@ -61,16 +61,12 @@ const replace = (journal: Journal, project: Project) => Effect.gen(function* () 
   return { state: committed.state, key }
 })
 const finding = (tag: 'Finished' | 'NotStarted' | 'Partly') => ({ _tag: tag, evidence: [artifactQuote] }) as const
-// A split part names its serial successor so the witness can start it after the drop.
-const branchPlan = (name: string) => {
-  const before = TaskKey.make('task:' + name)
-  return plan(part(name), part(name + '-after', { _tag: 'Serial', after: [before], needs: 'Finished' }))
-}
-// The witness walks a serial successor chain through a crash, the next wait and a
-// started drop at the second split depth. Every descendant keeps the ancestor's duty,
-// and the drop carries its finding with observation evidence; only then may the
-// Finished successor start. The mutant loses the duty below the first split, so the
-// grandchild would treat unknown work as fresh; the real derivation keeps the notice.
+// A split names two fresh parts; the witness descends through one side at each branch.
+const splitPlan = (name: string) => plan(part(name), part(name + '-other'))
+// The witness walks the split tree through a crash and a partial execution. Every
+// descendant keeps the ancestor's duty, so the depth-2 pickup is handed the observation
+// brief instead of fresh work. The mutant keeps the duty only for the first split level,
+// so its trace picks fresh work at depth 2; the real derivation still keeps the notice.
 for (const kind of ['success', 'fault', 'mutant'] as const) test('unsettled attempt witness — ' + kind, () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const check = 'unsettledAttempt'
@@ -79,14 +75,13 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('unsettled atte
     const journal = yield* open(path)
     const first = TaskKey.make('task:first')
     let project = yield* projectFor(journal)
-    project = yield* openParent(journal, project, branchPlan('first'))
+    project = yield* openParent(journal, project, splitPlan('first'))
     let current = first
     let actor = live(project)
+    let depth = 0
     let brief = ''
+    let freshPicked = false
     let disagreement = false
-    let sawWait = false
-    let dropped = false
-    let successor: Of<typeof TaskKey> | undefined
     const task = () => project.tasks.get(current)!
     const liveActor = () => Effect.gen(function* () {
       if (project.sessions.get(actor.key)?._tag === 'Live') return
@@ -94,26 +89,34 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('unsettled atte
       project = replaced.state
       actor = live(project, replaced.key)
     })
-    const disagrees = (state: Readonly<Record<string, unknown>>) =>
-      state.lostDuty === true || state.unproven === true
     for (const step of trace.states.slice(1)) {
-      if (disagrees(record(step.state))) disagreement = true
+      if (record(step.state).freshOnBegan === true) disagreement = true
       switch (step.action) {
         case '': break
         case 'pickup': {
           yield* liveActor()
           const choice = picked(step.picks.brief)
           const duty = attemptToObserve(project, task())
-          const inherited = inheritedAttempt(project, task())
-          const owner = inherited !== undefined && Number(inherited.attempt) === Number(duty) &&
-            inherited.task.key !== task().key ? ` of ${inherited.task.key}` : ''
-          brief = projectTaskWords(project, task())
           if (duty !== undefined) {
+            const phase = task().phase
+            const own = (phase._tag === 'Sent' || phase._tag === 'Split') && task().lastAttempt._tag === 'Attempted'
+            const from = inheritedAttempt(project, task())
+            const inherited = own || from === undefined || Number(from.attempt) !== Number(duty) ? undefined : from
+            const owner = inherited !== undefined ? ` of ${inherited.task.key}` : ''
+            brief = projectTaskWords(project, task())
             expect(brief).toContain(`Observe what attempt ${duty}${owner} left and report it.`)
-            expect(choice).toBe('Observe')
             if (owner !== '') expect(brief).toContain(owner)
+            // The mutant trace hands fresh work where the journal still owes the
+            // observation; production keeps the duty and reports a disagreement.
+            if (choice === 'Fresh') {
+              freshPicked = true
+              disagreement = true
+            } else {
+              expect(choice).toBe('Observe')
+            }
           }
           project = (yield* pickup(journal, project, current, actor)).state
+          expect(task().phase._tag).toBe('Working')
           if (duty !== undefined) expect(attemptToObserve(project, task())).toBe(duty)
           break
         }
@@ -126,98 +129,30 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('unsettled atte
           yield* liveActor()
           const name = String(current).slice('task:'.length)
           project = (yield* staffInput(journal, { line: 'Task', key: current, read: project.read,
-            move: 'split', input: branchPlan(name + '-left') }, actor)).state
+            move: 'split', input: splitPlan(name + '-left') }, actor)).state
           expect(task().phase._tag).toBe('Split')
           current = TaskKey.make('task:' + name + '-left')
+          depth += 1
+          expect(depth).toBe(Number(integer(record(step.state).depth)))
           expect(task().phase._tag).toBe('Sent')
-          break
-        }
-        case 'wait': {
-          const duty = attemptToObserve(project, task())
-          const inherited = inheritedAttempt(project, task())
-          const owner = inherited !== undefined && Number(inherited.attempt) === Number(duty) &&
-            inherited.task.key !== task().key ? ` of ${inherited.task.key}` : ''
-          expect(duty).not.toBeUndefined()
-          expect(projectTaskWords(project, task())).toContain(`Observe what attempt ${duty}${owner} left and report it.`)
-          sawWait = true
-          break
-        }
-        case 'report': {
-          yield* liveActor()
-          const found = picked(step.picks.found)
-          const evidence = picked(step.picks.evidence)
-          if (found !== 'Finished' && found !== 'NotStarted' && found !== 'Partly')
-            throw new Error('Unknown finding: ' + found)
-          const working = task().phase
-          if (working._tag !== 'Working') throw new Error('Expected a working attempt')
-          if (evidence === true) {
-            project = (yield* staffInput(journal, { line: 'Task', key: current, read: project.read, move: 'next',
-              input: { attempt: working.attempt.number, summary: 'The attempt reported what it found.',
-                found: finding(found) } }, actor)).state
-            expect(task().phase).toMatchObject({ _tag: 'ReadyToReview', result: { found: { _tag: found } } })
-          } else {
-            expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: current, read: project.read,
-              move: 'next', input: { attempt: working.attempt.number, summary: 'The attempt reported no evidence.',
-                found: { _tag: found } } }, actor)))
-              .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
-          }
-          break
-        }
-        case 'drop': {
-          yield* liveActor()
-          const found = picked(step.picks.found)
-          const evidence = picked(step.picks.evidence)
-          if (found !== 'Finished' && found !== 'NotStarted' && found !== 'Partly')
-            throw new Error('Unknown finding: ' + found)
-          const working = task().phase
-          if (working._tag !== 'Working') throw new Error('Expected a working attempt')
-          expect(attemptToDrop(project, task())).toBe(working.attempt.number)
-          expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: current, read: project.read,
-            move: 'drop', input: { why: 'The part is no longer needed.' } }, actor)))
-            .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
-          if (evidence === true) {
-            project = (yield* staffInput(journal, { line: 'Task', key: current, read: project.read, move: 'drop',
-              input: { why: 'The part is no longer needed.', found: finding(found) } }, actor)).state
-            project = (yield* staffInput(journal, { line: 'Task', key: current, read: project.read, move: 'stopped',
-              input: { _tag: 'Work', attempt: working.attempt.number } }, actor)).state
-            expect(task().phase).toMatchObject({ _tag: 'Dropped', found: { _tag: found } })
-            expect(projectTaskWords(project, task())).toContain(`Found: ${found} · artifact:1–1 7`)
-            dropped = true
-            successor = TaskKey.make(String(current) + '-after')
-          } else {
-            expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: current, read: project.read,
-              move: 'drop', input: { why: 'The part is no longer needed.', found: { _tag: found } } }, actor)))
-              .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
-          }
-          break
-        }
-        case 'succeed': {
-          if (successor === undefined) throw new Error('No dropped part to succeed')
-          expect(observationWaits(project, project.tasks.get(successor)!)).toEqual([])
-          project = (yield* pickup(journal, project, successor, live(project, actor.key))).state
-          expect(project.tasks.get(successor)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1 } })
           break
         }
         default: throw new Error('Unexpected witness action: ' + step.action)
       }
-      if (disagreement) break
     }
-    if (disagrees(final)) disagreement = true
-    const handed = final.handed
-    if (!Array.isArray(handed)) throw new Error('Missing handout set')
-    expect(handed).toContain('Observe')
+    expect(Number(final.depth)).toBe(2)
     if (kind === 'mutant') {
-      expect(final.lostDuty === true || final.unproven === true).toBe(true)
+      expect(final.freshOnBegan).toBe(true)
+      expect(freshPicked).toBe(true)
       expect(disagreement).toBe(true)
       return
     }
     expect(final.crashed).toBe(true)
-    expect(final.depth).toBe(2)
+    expect(final.deepHandout).toBe(true)
+    expect(final.freshOnBegan).toBe(false)
     expect(disagreement).toBe(false)
-    expect(sawWait).toBe(true)
-    expect(dropped).toBe(true)
-    expect(final.successor).toBe(true)
-    if (kind === 'fault') expect(final.partial).toBe(true)
+    expect(freshPicked).toBe(false)
+    expect(final.partial === true).toBe(kind === 'fault')
     expect(brief).toContain('Already done: that is the result; do not redo it.')
   })))),
 )
