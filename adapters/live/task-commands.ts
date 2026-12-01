@@ -5,7 +5,7 @@ import { Effect, Schema } from 'effect'
 import type { TaskCommands } from '../../core/effects/project-commands.ts'
 import { CommandOutput, Rationale, refuse } from '../../core/schema/project.ts'
 import { readCommandCapture, reserveCommandCapture, saveCommandCapture } from '../../core/services/project.ts'
-import { attachObservation } from '../../src/store/locks.ts'
+import { attachObservation } from '../../core/services/project.ts'
 import { Entry, safeEntry } from './markers.ts'
 
 const failure = () => refuse('Unavailable', Rationale.make('The command’s completion could not be confirmed.'))

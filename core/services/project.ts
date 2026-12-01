@@ -13,6 +13,7 @@ import { LaunchVerifier, Rationale, refuse } from '../schema/project.ts'
 
 export { PROJECT_APPLICATION, PROJECT_FORMAT } from '../../src/store/schema.ts'
 export { dbPath } from '../../src/store/path.ts'
+export { attachObservation } from '../../src/store/locks.ts'
 
 export const withProjectEnv = (vars: Readonly<Record<string, string | undefined>>) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideService(effect, Env, { vars })
