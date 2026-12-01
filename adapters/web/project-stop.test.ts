@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync,
+  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -263,6 +263,106 @@ test('an ended session removes its stop marker without a Paused observation', ()
     expect(JSON.stringify(sessionEvents)).not.toContain('Paused')
   } finally {
     server.stop()
+    tmux(dir, 'kill-server')
+  }
+}))
+
+// W9-7: the reader applies the writer's directory rule. A file where the marker directory
+// belongs is not a crash, and the ordinary observation still ends a dead pane.
+test('a file at the stopped path does not stop the watcher', () => withJournal(async (path) => {
+  const dir = dirname(path)
+  await seedWork(path)
+  ownerUnderGit(dir)
+  const run = session.key.slice('session:'.length)
+  expect(tmux(dir, 'new-session', '-d', '-s', 'boot-' + run, 'sleep 60').exitCode).toBe(0)
+  const hooks = join(dir, '.work', 'hooks')
+  mkdirSync(hooks, { recursive: true })
+  const file = join(hooks, 'stopped')
+  writeFileSync(file, 'not a directory\n')
+  try {
+    const paused = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const journal = yield* open(path)
+      return yield* watchStopped(dir, path, journal, yield* readOpenProject(journal))
+    })))
+    expect(paused.size).toBe(0)
+    const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+    try {
+      expect(await waitForSession(server, session.key, 'Live')).toBe(true)
+      expect(tmux(dir, 'kill-session', '-t', 'boot-' + run).exitCode).toBe(0)
+      expect(await waitForSession(server, session.key, 'Ended')).toBe(true)
+      expect(readFileSync(file, 'utf8')).toBe('not a directory\n')
+    } finally {
+      server.stop()
+    }
+  } finally {
+    tmux(dir, 'kill-server')
+  }
+}))
+
+// W9-8: a symlinked stopped directory is not followed. An outside marker can neither pause the
+// session nor be deleted through the link when the session ends.
+test('a symlinked stopped directory is neither read nor deleted through', () => withJournal(async (path) => {
+  const dir = dirname(path)
+  await seedWork(path)
+  ownerUnderGit(dir)
+  const run = session.key.slice('session:'.length)
+  expect(tmux(dir, 'new-session', '-d', '-s', 'boot-' + run, 'sleep 60').exitCode).toBe(0)
+  const outside = mkdtempSync(join(tmpdir(), 'stop-outside-'))
+  const outsideMarker = join(outside, run)
+  writeFileSync(outsideMarker, '')
+  const hooks = join(dir, '.work', 'hooks')
+  mkdirSync(hooks, { recursive: true })
+  symlinkSync(outside, join(hooks, 'stopped'))
+  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  try {
+    expect(await waitForSession(server, session.key, 'Live')).toBe(true)
+    await Bun.sleep(600)
+    expect(await sessionState(server, session.key)).toBe('Live')
+    expect(existsSync(outsideMarker)).toBe(true)
+
+    expect(tmux(dir, 'kill-session', '-t', 'boot-' + run).exitCode).toBe(0)
+    expect(await waitForSession(server, session.key, 'Ended')).toBe(true)
+    await Bun.sleep(600)
+    expect(existsSync(outsideMarker)).toBe(true)
+  } finally {
+    server.stop()
+    tmux(dir, 'kill-server')
+    rmSync(outside, { recursive: true, force: true })
+  }
+}))
+
+// W9-9: a directory or symlink named like a run is not the writer's marker; the reader ignores
+// it and leaves it in place.
+test('directory and symlink markers are not folded to Paused', () => withJournal(async (path) => {
+  const dir = dirname(path)
+  await seedWork(path)
+  const run = session.key.slice('session:'.length)
+  expect(tmux(dir, 'new-session', '-d', '-s', 'boot-' + run, 'sleep 60').exitCode).toBe(0)
+  const area = stoppedDirectory(dir)
+  mkdirSync(area, { recursive: true })
+  const read = () => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const paused = yield* watchStopped(dir, path, journal, yield* readOpenProject(journal))
+    const project = yield* readOpenProject(journal)
+    return { paused, project }
+  })))
+  try {
+    mkdirSync(join(area, run))
+    const directory = await read()
+    expect(directory.paused.size).toBe(0)
+    expect(directory.project.sessions.get(session.key)?._tag).toBe('Live')
+    expect(lstatSync(join(area, run)).isDirectory()).toBe(true)
+
+    rmSync(join(area, run), { recursive: true, force: true })
+    const target = join(dir, 'outside-target')
+    writeFileSync(target, 'keep')
+    symlinkSync(target, join(area, run))
+    const linked = await read()
+    expect(linked.paused.size).toBe(0)
+    expect(linked.project.sessions.get(session.key)?._tag).toBe('Live')
+    expect(readFileSync(target, 'utf8')).toBe('keep')
+    expect(lstatSync(join(area, run)).isSymbolicLink()).toBe(true)
+  } finally {
     tmux(dir, 'kill-server')
   }
 }))

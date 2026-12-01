@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { lstatSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { Effect } from 'effect'
 import { observeSession } from '../../core/actions/staff-session.ts'
@@ -6,6 +6,7 @@ import { StaffSessionKey, type Of, type Project } from '../../core/schema/projec
 import type { Journal } from '../../core/services/project.ts'
 import { bootstrapPane } from '../live/bootstrap.ts'
 import { readProjectRun } from '../live/project-runs.ts'
+import { isPlainMarker, stoppedArea } from '../live/stop-hook.ts'
 
 const RUN = /^[a-f0-9]{32}$/u
 
@@ -51,12 +52,20 @@ export const watchStopped = (
   dir: string, db: string | undefined, journal: Journal, project: Project,
 ): Effect.Effect<ReadonlySet<Of<typeof StaffSessionKey>>> => Effect.gen(function* () {
   const paused = new Set<Of<typeof StaffSessionKey>>()
-  const directory = stoppedDirectory(dir)
-  if (!existsSync(directory)) return paused
-  for (const name of readdirSync(directory)) {
+  // The page applies the writer's rule: a symlinked or non-directory stopped path is not read,
+  // so an outside marker can neither pause a session nor be deleted through the link.
+  const directory = stoppedArea(dir)
+  if (directory === null) return paused
+  let names: readonly string[]
+  try { names = readdirSync(directory) } catch { return paused }
+  for (const name of names) {
     const run = RUN.exec(name)?.[0]
     if (run === undefined) continue
     const file = join(directory, name)
+    // A directory, FIFO or symlink named like a run is not evidence the writer produced; it is
+    // ignored, not read and not removed.
+    const marker = (() => { try { return lstatSync(file) } catch { return undefined } })()
+    if (marker === undefined || !isPlainMarker(marker)) continue
     const key = sessionOf(project, run, () => readProjectRun(dir, db, journal, run))
     const session = key === undefined ? undefined : project.sessions.get(key)
     if (key === undefined || session === undefined || session._tag === 'Ended') {
@@ -68,8 +77,7 @@ export const watchStopped = (
     // The pane the agent resumed in is the session's own, not a fresh child's quiet one.
     if (!pane) continue
     const activity = windowActivity(pane.socket, pane.pane)
-    let stopped = 0
-    try { stopped = statSync(file).mtimeMs } catch { continue }
+    const stopped = marker.mtimeMs
     // #{window_activity} is whole epoch seconds, so an output in the same second as the marker
     // does not clear it: the strict comparison trades a one-second delay for never mistaking the
     // stop's own second for a resumed turn. A later output clears the marker on that tick.

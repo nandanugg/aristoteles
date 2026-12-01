@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
-import { Effect, Exit, Schema } from 'effect'
+import { Cause, Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
-import { ProjectCredential, ReadPosition, Refusal, Rationale, Name, Human, refuse, type Of } from '../../core/schema/project.ts'
+import { ProjectCredential, ReadPosition, Refusal, Rationale, Name, Human, StaffSessionKey, refuse, type Of } from '../../core/schema/project.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
 import { projectLock, withProjectEnv } from '../../core/services/project.ts'
 import { openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
@@ -177,9 +177,14 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
     const project = yield* readOpenProject(journal)
     const operations = projectRuns(dir, db, journal)
     yield* Effect.result(runReadyTaskCommands(journal, commands))
-    const stopped = yield* watchStopped(dir, db, journal, project)
+    // One bad marker path must not skip the ordinary observations or the review pass: a failed
+    // stop read is logged and the tick goes on without a paused set. `Exit` also isolates a
+    // thrown error, which `Effect.result` would let escape as a defect.
+    const stopped = yield* Effect.exit(watchStopped(dir, db, journal, project))
+    if (Exit.isFailure(stopped)) console.error('The stop watcher failed:', Cause.pretty(stopped.cause))
+    const paused = Exit.isSuccess(stopped) ? stopped.value : new Set<Of<typeof StaffSessionKey>>()
     for (const session of project.sessions.values()) {
-      if (session._tag !== 'Ended' && !stopped.has(session.key)) yield* Effect.result(operations.sessions.observe(session.key))
+      if (session._tag !== 'Ended' && !paused.has(session.key)) yield* Effect.result(operations.sessions.observe(session.key))
     }
     yield* Effect.result(operations.review)
   })
