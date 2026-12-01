@@ -2,7 +2,7 @@
 // facts the engine itself checks, in the engine's own order. Nothing here is stored.
 import { Schema } from 'effect'
 import {
-  AttemptNumber, EventNumber, TaskKey, latestSession, observationWaits, staffOf, subagentCapacity, taskAdmission, taskReviewStaff, taskRole,
+  AttemptNumber, TaskKey, latestSession, observationWaits, staffOf, subagentCapacity, taskAdmission, taskReviewStaff, taskRole,
   unsettledAttempt, type Of, type Project, type Staff, type Task,
 } from '../../schema/project.ts'
 import { hostReviewQueue } from '../../state/host-review.ts'
@@ -14,7 +14,9 @@ export const WaitReason = Schema.Union([
   Schema.TaggedStruct('Replaced', {}),
   Schema.TaggedStruct('Predecessor', { task: Schema.NullOr(TaskKey) }),
   Schema.TaggedStruct('Contract', {}),
-  Schema.TaggedStruct('ReviewQueue', { position: EventNumber }),
+  // The queue condition names what holds the task, not the queue entry's event number; the
+  // staff screen's queue list is where a rank is shown.
+  Schema.TaggedStruct('ReviewQueue', {}),
   Schema.TaggedStruct('Capacity', {}),
   Schema.TaggedStruct('Paused', {}),
   Schema.TaggedStruct('Unsettled', { attempt: AttemptNumber }),
@@ -45,14 +47,13 @@ const nextStaff = (project: Project, task: Task): Staff | undefined => {
 // The host's review queue is one FIFO of task groups and proposals. A waiting hosted task is
 // dispatchable only at the head; every other waiting member of a hosted group keeps its own
 // entry while its group (or an earlier entry) runs. A task reviewed by its own staff does not
-// use the host queue.
-const hostQueuePosition = (project: Project, task: Task): Of<typeof EventNumber> | undefined => {
+// use the host queue. The reason names the condition; the queue's own list shows the rank.
+const waitingInHostQueue = (project: Project, task: Task): boolean => {
   const phase = task.phase
-  if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting') return undefined
-  if (staffOf(project, task.reviewer)?.subagents !== 0) return undefined
+  if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting') return false
+  if (staffOf(project, task.reviewer)?.subagents !== 0) return false
   const head = hostReviewQueue(project)[0]
-  if (head?._tag === 'Task' && head.task.key === task.key) return undefined
-  return phase.assignment.queuedIn
+  return !(head?._tag === 'Task' && head.task.key === task.key)
 }
 
 // Only a start from Sent and a waiting review consume a subagent slot. A Working attempt
@@ -71,15 +72,17 @@ export const waitReason = (project: Project, task: Task): WaitReason => {
   const [predecessor] = observationWaits(project, task)
   if (predecessor !== undefined) return { _tag: 'Predecessor', task: predecessor }
 
-  const position = hostQueuePosition(project, task)
-  if (position !== undefined) return { _tag: 'ReviewQueue', position }
+  const queue = waitingInHostQueue(project, task)
+  if (queue) return { _tag: 'ReviewQueue' }
 
+  // The engine's own order: a paused session cannot take the move at all, because the move
+  // needs a live session; the subagent slot is checked after that.
   const staff = nextStaff(project, task)
-  if (staff && awaitingSubagent(task) && subagentCapacity(project, staff).freeSubagents === 0)
-    return { _tag: 'Capacity' }
-
   const session = staff && latestSession(project, staff)
   if (session?._tag === 'Paused') return { _tag: 'Paused' }
+
+  if (staff && awaitingSubagent(task) && subagentCapacity(project, staff).freeSubagents === 0)
+    return { _tag: 'Capacity' }
 
   const attempt = unsettledAttempt(task)
   if (attempt !== undefined) return { _tag: 'Unsettled', attempt }

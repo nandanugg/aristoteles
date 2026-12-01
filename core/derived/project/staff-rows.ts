@@ -34,7 +34,7 @@ export const staffingRows = (project: Project): readonly StaffingRow[] => rolesO
   if (!subscription || !available) return { _tag: 'Unstaffed', role }
   const latest = latestSession(project, staff)
   return {
-    _tag: 'Staffed', role, staff, capacity: available, estimate: usageEstimate(project, subscription),
+    _tag: 'Staffed', role, staff, capacity: available, estimate: usageEstimate(subscription),
     session: latest ? { _tag: 'Session', session: latest } : { _tag: 'NoSession' },
   }
 })

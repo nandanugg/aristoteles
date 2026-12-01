@@ -47,6 +47,17 @@ const actionsFrom = (
 export const proposalActions = (proposal: Proposal): readonly ProposalAction[] =>
   actionsFrom(proposalLine[proposal.phase._tag])
 
+// The owner's moves a waiting proposal offers. While the host's accept ask for this proposal
+// is open, that relay is the one accept control: the card and the direction modal hide their
+// own accept and remove so the same decision is not offered twice. A declined ask brings both
+// back.
+export const proposalMoves = (project: Project, proposal: Proposal): readonly ProposalAction[] => {
+  const actions = proposalActions(proposal)
+  const asked = proposal.phase._tag === 'WaitingForOwner' && [...project.acts.values()].some((act) =>
+    act.phase._tag === 'Asked' && act.target._tag === 'Accept' && act.target.proposal === proposal.key)
+  return asked ? actions.filter(({ move }) => move !== 'accept' && move !== 'remove') : actions
+}
+
 const waiting = (task: Task) => task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Waiting'
 
 export const mayAssignTaskReview = (

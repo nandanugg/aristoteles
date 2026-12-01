@@ -106,11 +106,13 @@ export const AppShell = ({ project, history, submit, markerFiles }: {
       <div class="sidebar-foot">
         <button class="icon-button" aria-label="Settings" onClick=${() => setGear(true)}>${icon(ICONS.gear, 18)}</button>
         <button class="icon-button preference theme" type="button"
-          aria-label="Dark theme" aria-pressed=${theme === 'dark'}
+          aria-label=${theme === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'}
+          aria-pressed=${theme === 'dark'}
           title=${theme === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'}
           onClick=${flipTheme}>${themeMark(theme)}</button>
         <button class="icon-button preference sound" type="button"
-          aria-label="Sound when something new waits" aria-pressed=${sound === 'on'}
+          aria-label=${sound === 'on' ? 'Turn the sound off' : 'Turn the sound on'}
+          aria-pressed=${sound === 'on'}
           title=${sound === 'on' ? 'Turn the sound off' : 'Turn the sound on'}
           onClick=${flipSound}>${soundMark(sound)}</button>
       </div>
@@ -124,6 +126,8 @@ export const AppShell = ({ project, history, submit, markerFiles }: {
     ${direction ? html`<${DirectionModal} project=${project} proposalKey=${direction.key}
       submit=${submit} onClose=${() => setDirection(null)} />` : null}
     ${gear ? html`<${Gear} project=${project} submit=${submit} markerFiles=${markerFiles}
-      theme=${theme} flipTheme=${flipTheme} sound=${sound} flipSound=${flipSound} onClose=${() => setGear(false)} />` : null}
+      theme=${theme} flipTheme=${flipTheme} sound=${sound} flipSound=${flipSound}
+      openDirection=${(key: Parameters<ScreenProps['openDirection']>[0]) => { setGear(false); setDirection({ key }) }}
+      onClose=${() => setGear(false)} />` : null}
   </div>`
 }

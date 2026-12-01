@@ -116,9 +116,7 @@ test('the host queue holds a waiting member at its own entry, and the head is re
         secondPhase?._tag !== 'Reviewing' || secondPhase.assignment._tag !== 'Waiting')
       throw new Error('Missing waiting reviews')
     expect(waitReason(state, state.tasks.get(first)!)).toEqual({ _tag: 'Ready' })
-    expect(waitReason(state, state.tasks.get(second)!)).toEqual({
-      _tag: 'ReviewQueue', position: secondPhase.assignment.queuedIn,
-    })
+    expect(waitReason(state, state.tasks.get(second)!)).toEqual({ _tag: 'ReviewQueue' })
   })))),
 )
 
@@ -139,9 +137,7 @@ test('a later guidance group queues behind an earlier ready review', () => withJ
     if (childPhase?._tag !== 'Reviewing' || childPhase.assignment._tag !== 'Waiting')
       throw new Error('Missing child review')
     expect(waitReason(state, state.tasks.get(root)!)).toEqual({ _tag: 'Ready' })
-    expect(waitReason(state, state.tasks.get(child)!)).toEqual({
-      _tag: 'ReviewQueue', position: childPhase.assignment.queuedIn,
-    })
+    expect(waitReason(state, state.tasks.get(child)!)).toEqual({ _tag: 'ReviewQueue' })
   })))),
 )
 
@@ -158,6 +154,26 @@ test('a full staff holds a sent start at capacity while its working attempts run
     expect(waitReason(state, state.tasks.get(first)!)).toEqual({ _tag: 'Ready' })
     expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Capacity' })
     expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Capacity' })
+  })))),
+)
+
+test('a paused staff is the reason before a full subagent slot', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    const first = TaskKey.make('task:first')
+    const second = TaskKey.make('task:second')
+    const third = TaskKey.make('task:third')
+    let state = base
+    for (const key of [first, second, third]) state = (yield* openRoot(journal, state, key)).state
+    state = (yield* startChild(journal, state, first, live, 'Work')).state
+    state = (yield* startChild(journal, state, second, live, 'Work')).state
+    // The host's two slots are held; the third start waits for a slot while the session is Live.
+    expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Capacity' })
+    // The engine's first condition is the live session: a paused staff holds the start even
+    // though its slots are still full.
+    state = (yield* observeSession(journal, state, live.key, 'Paused')).state
+    expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Paused' })
+    expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Paused' })
   })))),
 )
 

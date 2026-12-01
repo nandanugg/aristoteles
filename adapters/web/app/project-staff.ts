@@ -114,8 +114,16 @@ function ReviewQueue({ project }: { readonly project: Project }) {
 // hostTaskGroups owns the waiting half; it keeps only tasks whose reviewer staff has no
 // subagents (core/state/host-review's `hosted`). The running half is the same derivation over
 // assigned reviews, each cohort listed once by its head.
-function ReviewGroupCards({ project }: { readonly project: Project }) {
+// A waiting group's place in the host's review queue: the same #n the Review queue list
+// prints. The assignment's queuedIn is an event number, not a place, so it stays only in the
+// React key. A running group has already left the queue and has no place.
+const queuePlaces = (project: Project): ReadonlyMap<string, number> =>
+  new Map(hostReviewQueue(project).flatMap((entry, index) =>
+    entry._tag === 'Task' ? [[entry.task.key, index + 1] as const] : []))
+
+export function ReviewGroupCards({ project }: { readonly project: Project }) {
   const waiting = hostTaskGroups(project)
+  const places = queuePlaces(project)
   const running = hostRunningGroups(project).map((group) => {
     const phase = group.head.phase
     if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return null
@@ -123,7 +131,6 @@ function ReviewGroupCards({ project }: { readonly project: Project }) {
     return html`<li class="staff-group" data-state="Running"
       key=${actor + '@' + group.position}>
       <div class="staff-group-head">
-        <span class="staff-group-position">position ${group.position}</span>
         <span class="chip state-running">Running</span>
       </div>
       <p class="for" title=${actor}>${actor}</p>
@@ -134,15 +141,18 @@ function ReviewGroupCards({ project }: { readonly project: Project }) {
   })
   if (!waiting.length && !running.length) return html`<p class="muted">No task group yet.</p>`
   return html`<ul class="staff-groups" aria-label="Task groups">
-    ${waiting.map((group) => html`<li class="staff-group" data-state="Waiting" key=${'waiting@' + group.position}>
-      <div class="staff-group-head">
-        <span class="staff-group-position">position ${group.position}</span>
-        <span class="chip state-waiting">Waiting</span>
-      </div>
-      <ol class="staff-group-members">
-        ${group.members.map((task) => html`<li key=${task.key} title=${task.goal}>${task.name}</li>`)}
-      </ol>
-    </li>`)}
+    ${waiting.map((group) => {
+      const place = places.get(group.head.key)
+      return html`<li class="staff-group" data-state="Waiting" key=${'waiting@' + group.position}>
+        <div class="staff-group-head">
+          ${place === undefined ? null : html`<span class="staff-group-position">#${place}</span>`}
+          <span class="chip state-waiting">Waiting</span>
+        </div>
+        <ol class="staff-group-members">
+          ${group.members.map((task) => html`<li key=${task.key} title=${task.goal}>${task.name}</li>`)}
+        </ol>
+      </li>`
+    })}
     ${running}
   </ul>`
 }

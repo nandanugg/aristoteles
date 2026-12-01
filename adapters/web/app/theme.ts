@@ -16,10 +16,25 @@ export const themeOf = (saved: string | null, systemDark: boolean): Theme =>
 // The sound is off unless this browser saved it on.
 export const soundOf = (saved: string | null): Sound => saved === 'on' ? 'on' : 'off'
 
-// Ring only when the owner's list is longer than the previous reading. The first reading is
-// the silent baseline; a shorter or equal list is not news.
-export const chimeFor = (seen: number | null, count: number, on: Sound): boolean =>
-  on === 'on' && seen !== null && count > seen
+// Stable identities come from the wait's domain subject, its address, kind and owed move.
+// The identity list is only an in-memory comparison baseline; owner waits remain derived.
+export const waitIdentity = (wait: OwnerWait): string => {
+  const subject = wait.subject
+  const address = subject._tag === 'Project' ? [subject._tag]
+    : subject._tag === 'Task' ? [subject._tag, subject.task.key]
+      : subject._tag === 'Proposal' ? [subject._tag, subject.proposal.key]
+        : subject._tag === 'Act' ? [subject._tag, subject.act.key]
+          : [subject._tag, subject.owner._tag, subject.owner._tag === 'Project' ? null : subject.owner.key, subject.question.key]
+  return JSON.stringify([wait.kind, address, wait.for])
+}
+
+// Ring when any wait identity is new. A same-size replacement is still news; the first read
+// establishes a silent baseline and a removed wait is not news.
+export const chimeFor = (seen: readonly string[] | null, current: readonly string[], on: Sound): boolean => {
+  if (on !== 'on' || seen === null) return false
+  const prior = new Set(seen)
+  return current.some((identity) => !prior.has(identity))
+}
 
 const stored = (key: string): string | null => {
   try { return localStorage.getItem(key) } catch { return null }
@@ -62,7 +77,7 @@ export const useSound = (): readonly [Sound, () => void] => {
     keep(SOUND_KEY, next)
     // Browsers require audio to be unlocked by a user gesture. Resume here, while this
     // preference button's click is still the gesture.
-    if (next) unlockAudio()
+    if (next === 'on') unlockAudio()
     setOn(next)
   }
   return [on, flip] as const
@@ -111,15 +126,16 @@ const play = (): void => {
 }
 
 export const useChime = (waits: readonly OwnerWait[], on: Sound): void => {
-  const count = waits.length
-  const seen = useRef<number | null>(null)
+  const identities = waits.map(waitIdentity)
+  const signature = JSON.stringify(identities)
+  const seen = useRef<readonly string[] | null>(null)
   const hear = useRef(on)
   hear.current = on
   useEffect(() => {
-    const ring = chimeFor(seen.current, count, hear.current)
-    seen.current = count
+    const ring = chimeFor(seen.current, identities, hear.current)
+    seen.current = identities
     if (ring) play()
-  }, [count])
+  }, [signature])
 }
 
 // The two settings' marks: the current theme's sun or moon, and the speaker on or crossed out.

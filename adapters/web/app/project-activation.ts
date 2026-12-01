@@ -5,7 +5,8 @@ import { html } from 'htm/preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Result } from 'effect'
 import {
-  ApprovedFiles, Rationale, Refusal, Submission, approvedProposals, hostSession, projectLine, roleOf,
+  ApprovedFiles, Markdown, Rationale, Refusal, Submission, approvedProposals, boundHostSession, hostRole, hostSession,
+  projectLine, roleOf, staffOf,
   type ApprovedFile, type Of, type Project, type ProjectPhase, type Proposal, type ProposalValue,
   type Version,
 } from '../../../core/schema/project.ts'
@@ -50,15 +51,21 @@ const proposalTitle = (project: Project, proposal: Proposal): string =>
 
 const count = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`
 
-const valueDetail = (value: ProposalValue) => {
+// What an accepted value shows under its title: a direction's summary, a responsibility's or
+// role's summary and duties, the staffing counts, or a contract's promises. A role carries the
+// same fields as a responsibility and names itself in the title.
+export const valueDetail = (value: ProposalValue) => {
   switch (value._tag) {
     case 'Direction':
-    case 'Responsibility':
       return html`<${Inline} text=${value.summary} />`
+    case 'Role':
+    case 'Responsibility':
+      return html`<${Inline} text=${value.summary} />
+        <ul>${value.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>`
     case 'Staffing':
-      return `${count(value.staff.size, 'staff', 'staff')} · ${count(value.subscriptions.size, 'subscription')}`
+      return Markdown.make(`${count(value.staff.size, 'staff', 'staff')} · ${count(value.subscriptions.size, 'subscription')}`)
     case 'Contract':
-      return value.promises.join(' · ')
+      return Markdown.make(value.promises.join(' · '))
   }
 }
 
@@ -84,11 +91,16 @@ const filesOf = (phase: ProjectPhase, reviewed: Of<typeof ApprovedFiles> | null)
   phase._tag === 'Onboarding' ? reviewed
     : phase._tag === 'Ended' ? null : phase.files
 
+// The engine's own two legal start bases (core/state/project-activation.ts): a bound live host
+// session, or a host session that ended after the activation was approved. The page shows Start
+// only where the engine would accept it.
 const hostReadyForStart = (project: Project): boolean => {
-  if (project.phase._tag !== 'Active' || project.phase.work._tag !== 'NotStarted') return false
-  const host = hostSession(project)
-  return host?._tag === 'Live' ||
-    (host?._tag === 'Ended' && host.startedIn > project.phase.approvedIn)
+  const phase = project.phase
+  if (phase._tag !== 'Active' || phase.work._tag !== 'NotStarted') return false
+  if (boundHostSession(project)) return true
+  const host = staffOf(project, hostRole(project).key)
+  return [...project.sessions.values()].some((session) =>
+    session.staff.key === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn)
 }
 
 const hostWords = (project: Project): string => {

@@ -1,10 +1,25 @@
 import { expect, test } from 'bun:test'
-import { Effect } from 'effect'
-import { startChild } from '../../core/actions/staff-session.ts'
+import { Effect, Schema } from 'effect'
+import { toChildArray, type VNode } from 'preact'
+import { observeSession, startChild } from '../../core/actions/staff-session.ts'
+import { recordTaskCommands } from '../../core/actions/task.ts'
 import { staffingRows } from '../../core/derived/project/staff-rows.ts'
 import { hostRunningGroups, hostTaskGroups } from '../../core/state/host-review.ts'
-import { create, open, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
-import { commandOutcomes, promptDirection, resultInput, taskKey, toWorking } from '../../src/store/task.probe.ts'
+import { ReviewGroupCards } from './app/project-staff.ts'
+import { StaffWaitChip } from './app/project-reasons.ts'
+import {
+  create, host, open, pipeline, session, staff, staffInput, subscription, withJournal,
+} from '../../src/store/project.probe.ts'
+import { maker } from '../../src/store/staff-session.probe.ts'
+import { acceptStaffing } from '../../src/store/proposal.probe.ts'
+import { startWork } from '../../src/store/project-activation.probe.ts'
+import {
+  activateTasks, commandOutcomes, promptDirection, resultInput, send, taskKey, toWorking,
+} from '../../src/store/task.probe.ts'
+import type { Journal } from '../../core/services/project.ts'
+import {
+  Direction, Staff, TaskKey, type LiveSession, type Of, type Project,
+} from '../../core/schema/project.ts'
 
 test('staff screen derives one row for each project role, including roles sharing staff', () =>
   withJournal(async (path) => {
@@ -37,3 +52,78 @@ test('a review assigned to staff with its own subagents is not a host group', ()
     expect(hostRunningGroups(project)).toEqual([])
     expect(hostTaskGroups(project)).toEqual([])
   }))
+
+// A host with two slots and a maker role whose reviewer has none, so its review is hosted.
+const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
+const pipelineStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
+const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
+const line = (key: Of<typeof TaskKey>) => ({ line: 'Task', key } as const)
+const staged = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  stages: [1, 2, 3, 4].map((index) => ({ ...promptDirection.stages[0], name: 'Stage ' + index, role: host.key })),
+})
+
+const ready = (path: string) => Effect.gen(function* () {
+  const journal = yield* open(path)
+  const created = yield* create(journal, [maker], hostStaff)
+  const staffed = yield* acceptStaffing(journal, created.state, {
+    staff: new Map([[hostStaff.key, hostStaff], [pipelineStaff.key, pipelineStaff], [queueStaff.key, queueStaff]]),
+    subscriptions: new Map([[subscription.key, subscription]]),
+  })
+  const active = yield* activateTasks(journal, staffed, staged)
+  const started = yield* startWork(journal, active)
+  const live = started.state.sessions.get(session.key)
+  if (live?._tag !== 'Live') throw new Error('Missing bound host session')
+  return { journal, project: started.state, live }
+})
+
+// Send a root task, start it, report it and record the owner's command outcomes, leaving it
+// waiting for its hosted review.
+const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, live: LiveSession) =>
+  Effect.gen(function* () {
+    let state = (yield* send(journal, project.read, key, host, maker)).state
+    state = (yield* staffInput(journal, { read: state.read, ...line(key), move: 'next', input: {} }, live)).state
+    state = (yield* staffInput(journal, { read: state.read, ...line(key), move: 'next', input: {
+      attempt: 1, summary: 'Result',
+      files: [{ path: key + '.txt', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+    } }, live)).state
+    return (yield* recordTaskCommands(journal, key, state.read, [])).state
+  })
+
+// The position spans the Task groups card renders, as text.
+const places = (project: Project): readonly string[] => {
+  const card = ReviewGroupCards({ project }) as VNode
+  return (toChildArray(card.props.children) as Array<VNode | string>)
+    .filter((item): item is VNode => typeof item !== 'string')
+    .map((item) => {
+      const head = toChildArray(item.props.children)[0] as VNode
+      const place = toChildArray(head.props.children)[0] as VNode
+      return toChildArray(place.props.children).join('')
+    })
+}
+
+test('a waiting task group prints its queue rank, never the assignment event number', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project, live } = yield* ready(path)
+    const key = TaskKey.make('task:queue')
+    const state = yield* queued(journal, project, key, live)
+    const [group] = hostTaskGroups(state)
+    // The group's own position is the waiting member's queuedIn, an event number.
+    expect(group?.position).toBeGreaterThan(1)
+    expect(places(state)).toEqual(['#1'])
+  })))))
+
+// The words the staff chip renders, or an empty string when it shows nothing.
+const chipText = (node: ReturnType<typeof StaffWaitChip>): string =>
+  node === null ? '' : (toChildArray(node.props.children).join(''))
+
+test('a staff card names no session or a paused session, and nothing when ready', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project } = yield* ready(path)
+    // Ready: the host is live and has free slots, so the card adds no reason chip.
+    expect(chipText(StaffWaitChip({ project, staff: hostStaff }))).toBe('')
+    // The maker reviewer has no session at all.
+    expect(chipText(StaffWaitChip({ project, staff: queueStaff }))).toBe('No session')
+    const paused = (yield* observeSession(journal, project, session.key, 'Paused')).state
+    expect(chipText(StaffWaitChip({ project: paused, staff: hostStaff }))).toBe('Session paused')
+  })))))

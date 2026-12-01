@@ -85,13 +85,21 @@ export type OwnerWait = Readonly<{
   readonly changedIn: Of<typeof EventNumber>
 }>
 
+// Activation becomes due when the last gating proposal was accepted, not when the project line
+// last changed: the row keeps the engine's oldest-first order against an older question or act.
+const activationDueIn = (
+  proposals: NonNullable<ReturnType<typeof approvedProposals>>,
+): Of<typeof EventNumber> =>
+  proposals.reduce((latest, { acceptedIn }) => acceptedIn > latest ? acceptedIn : latest, proposals[0]!.acceptedIn)
+
 export const ownerWaits = (
   project: Project, authority: LiveSession | Of<typeof Human>,
 ): readonly OwnerWait[] => {
   // Activation is the one project move the due-step list does not carry: it is owed only after
   // every proposal is accepted, and it is read from the phase itself.
-  const activation: readonly OwnerWait[] = project.phase._tag === 'Onboarding' && approvedProposals(project)
-    ? [{ kind: 'activation', subject: { _tag: 'Project' }, for: 'Choose', changedIn: project.changedIn }] : []
+  const approved = project.phase._tag === 'Onboarding' ? approvedProposals(project) : null
+  const activation: readonly OwnerWait[] = approved
+    ? [{ kind: 'activation', subject: { _tag: 'Project' }, for: 'Choose', changedIn: activationDueIn(approved) }] : []
   const steps = availableSteps(project, authority).map((step) => ({
     kind: kindOf(step), subject: step.subject, for: step.for, changedIn: changedInOf(step),
   }))
