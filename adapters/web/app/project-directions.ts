@@ -79,13 +79,20 @@ const lineDiff = (before: string, after: string): ReadonlyArray<string> => {
 
 const normalizeLines = (text: string) => text.replace(/\r\n/g, '\n').replace(/\n$/, '')
 
+// A sample keeps its own line structure on either side of the pair: the page marks one failing
+// line, it never joins the sample's lines into one run of text.
+export const exampleLines = (text: string): readonly string[] => normalizeLines(text).split('\n')
+
 // The index of the first failing line that differs from its paired passing sample, or -1 when
-// the pair is the same (or one side is missing).
+// the pair is the same (or one side is missing). A whitespace-only inserted line is spacing, not
+// the change the rule broke on, so it gets no mark.
 export const breakingLineIndex = (passing: string, failing: string): number => {
   let line = 0
   for (const entry of lineDiff(normalizeLines(passing), normalizeLines(failing))) {
-    if (entry.startsWith('+')) return line
-    if (!entry.startsWith('-')) line++
+    if (entry.startsWith('+')) {
+      if (entry.slice(1).trim() !== '') return line
+      line++
+    } else if (!entry.startsWith('-')) line++
   }
   return -1
 }
@@ -112,13 +119,15 @@ function KnownBreaks({ breaks }: { readonly breaks: Direction['standards'][numbe
     <span class="fit-tag breaks">Known break</span>
     ${breaks.map((quote, index) => html`<blockquote class="breaking" key=${`${placeOf(quote)}:${index}`}>
       <code class="where">${placeOf(quote)}</code>
-      <span>${quote.text}</span>
+      <span class="example-lines">${exampleLines(quote.text).map((text, line) =>
+        html`<span class="example-line" key=${line}>${text || ' '}</span>`)}</span>
     </blockquote>`)}
   </div>`
 }
 
 // One example's own words. A quote shows where it was taken from; a made-up one is the host's
-// illustration and has no place. A failing example may mark the line that broke.
+// illustration and has no place. Both sides keep their lines; a failing example may mark the
+// line that broke.
 function ExampleText({ example, fit, breakingLine }: {
   readonly example: Direction['standards'][number]['rules'][number]['examples']['holds'][number]
   readonly fit: 'holds' | 'breaking'
@@ -126,11 +135,9 @@ function ExampleText({ example, fit, breakingLine }: {
 }) {
   return html`<blockquote class=${fit}>
     ${example._tag === 'Quote' ? html`<code class="where">${placeOf(example)}</code>` : null}
-    ${breakingLine === undefined
-      ? html`<span>${example.text}</span>`
-      : html`<span class="example-lines">${normalizeLines(example.text).split('\n').map((text, index) =>
-        html`<span class="example-line" key=${index}>${index === breakingLine
-          ? html`<mark class="break-line">${text || ' '}</mark>` : text || ' '}</span>`)}</span>`}
+    <span class="example-lines">${exampleLines(example.text).map((text, index) =>
+      html`<span class="example-line" key=${index}>${index === breakingLine
+        ? html`<mark class="break-line">${text || ' '}</mark>` : text || ' '}</span>`)}</span>
   </blockquote>`
 }
 

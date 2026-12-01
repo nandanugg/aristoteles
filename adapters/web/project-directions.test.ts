@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { Schema } from 'effect'
 import { Rule } from '../../core/schema/project.ts'
-import { breakingLineIndex, outputCount } from './app/project-directions.ts'
+import { breakingLineIndex, exampleLines, outputCount } from './app/project-directions.ts'
 
 const rule = () => Schema.decodeUnknownSync(Rule)({
   _tag: 'Rule', name: 'Readable result', text: 'Use clear wording.',
@@ -30,6 +30,19 @@ test('marks the first failing line that differs from its passing pair', () => {
   expect(breakingLineIndex('one\ntwo\nthree', 'one\ntwo changed\nthree')).toBe(1)
 })
 
+test('does not mark a blank line inserted into the failing sample', () => {
+  expect(breakingLineIndex('a\nb', '\na\nB')).toBe(2)
+  expect(breakingLineIndex('a\nb', 'a\n\nb')).toBe(-1)
+  expect(breakingLineIndex('a\nb', 'a\nb\n\n')).toBe(-1)
+})
+
 test('does not mark a line when the paired examples agree', () => {
   expect(breakingLineIndex('same', 'same')).toBe(-1)
+})
+
+test('keeps the lines of either side of a paired example', () => {
+  expect(exampleLines('suite one: pass\nsuite two: pass\nsuite three: pass'))
+    .toEqual(['suite one: pass', 'suite two: pass', 'suite three: pass'])
+  expect(exampleLines('one\n\ntwo')).toEqual(['one', '', 'two'])
+  expect(exampleLines('one\n')).toEqual(['one'])
 })
