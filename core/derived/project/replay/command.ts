@@ -19,7 +19,6 @@ export interface CommandRecoveryPort {
   readonly capture: (rule: number) => Promise<void>
   // Runs the command, drops its uncaptured reply and releases the guard.
   readonly loseReply: (rule: number) => Promise<void>
-  readonly restore: () => Promise<void>
   readonly startReview: () => Promise<void>
   readonly observe: () => Promise<Snapshot>
 }
@@ -72,7 +71,6 @@ export const replayCommandRecovery = async (trace: Trace, kind: Kind, port: Comm
       }
       case 'capture': await port.capture(integer(picked(step.picks.rule))); break
       case 'loseReply': await port.loseReply(integer(picked(step.picks.rule))); break
-      case 'restore': await port.restore(); break
       case 'startReview': await port.startReview(); break
       default: throw new Error('Unknown command recovery action: ' + step.action)
     }

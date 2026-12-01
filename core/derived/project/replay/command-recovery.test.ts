@@ -43,16 +43,29 @@ const mixedDirection = (commandText: string): Direction => Schema.decodeUnknownS
     ],
   })),
 })
+// The same slot the run path derives: equal rules are told apart by occurrence, so two
+// distinct command rules both take slot 0 and the rule itself completes the identity.
+const occurrences = (rules: ReturnType<typeof taskCommandRules>) => {
+  const seen = new Map<string, number>()
+  return rules.map((rule) => {
+    if (rule.verification._tag !== 'Command') return 0
+    const text = JSON.stringify(rule)
+    const occurrence = seen.get(text) ?? 0
+    seen.set(text, occurrence + 1)
+    return occurrence
+  })
+}
 const receiptsFor = (journal: Journal, project: Project) => {
   const task = project.tasks.get(taskKey)
   if (!task) throw new Error('Expected the task')
   const phase = task.phase
   if (phase._tag !== 'ReadyToReview') throw new Error('Expected a result awaiting review')
-  const rules = taskCommandRules(project, task).filter(({ verification }) => verification._tag === 'Command')
-  return rules.map((rule, index): CommandRecord => ({
+  const rules = taskCommandRules(project, task)
+  const slots = occurrences(rules)
+  return rules.flatMap((rule, index): CommandRecord[] => rule.verification._tag !== 'Command' ? [] : [{
     directory: journal.directory, database: journal.database,
-    reportedIn: phase.result.reportedIn, slot: OptionIndex.make(index), rule,
-  }))
+    reportedIn: phase.result.reportedIn, slot: OptionIndex.make(slots[index]!), rule,
+  }])
 }
 
 test('command recovery is registered with its witness fixtures', () => {
@@ -102,7 +115,6 @@ for (const kind of kinds) test('command recovery witness — ' + kind, () => wit
         await Effect.runPromise(release)
         held.delete(rule)
       },
-      restore: async () => {},
       startReview: async () => { await Effect.runPromise(runTaskCommands(journal, taskKey, commands)) },
       observe: async () => {
         const project = await Effect.runPromise(readOpenProject(journal))
