@@ -52,6 +52,130 @@ const stateWords = (state: TerminalState): string => {
   }
 }
 
+// A checked Write carries at most 8192 characters. A paste can be longer, so it goes in chunks;
+// counting UTF-8 bytes keeps each chunk under that cap as well, and iterating code points never
+// splits a multi-byte character across two writes.
+const WRITE_LIMIT = 8192
+const utf8Length = (point: number) =>
+  point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4
+export const terminalChunks = (text: string): readonly Of<typeof TerminalInput>[] => {
+  const chunks: Array<Of<typeof TerminalInput>> = []
+  let chunk = ''
+  let size = 0
+  for (const char of text) {
+    const length = utf8Length(char.codePointAt(0)!)
+    if (size + length > WRITE_LIMIT) {
+      chunks.push(TerminalInput.make(chunk))
+      chunk = ''
+      size = 0
+    }
+    chunk += char
+    size += length
+  }
+  if (chunk !== '') chunks.push(TerminalInput.make(chunk))
+  return chunks
+}
+
+// xterm wraps a paste in its bracketed-paste marks when the program asked for them. The pane
+// receives the pasted text itself; the marks are xterm's protocol, not the person's input.
+const PASTE_START = '\x1b[200~'
+const PASTE_END = '\x1b[201~'
+
+export type InputToken =
+  | { readonly _tag: 'Write'; readonly session: Of<typeof StaffSessionKey>; readonly text: Of<typeof TerminalInput> }
+  | { readonly _tag: 'Key'; readonly session: Of<typeof StaffSessionKey>; readonly key: TerminalKey }
+
+// The person's bytes become the same checked messages the server reads: a run of printable text
+// as Writes (chunked) and a named key for each control sequence the terminal knows.
+export const inputTokens = (session: Of<typeof StaffSessionKey>, data: string): readonly InputToken[] => {
+  const tokens: InputToken[] = []
+  let text = ''
+  const flush = () => {
+    for (const chunk of terminalChunks(text)) {
+      tokens.push({ _tag: 'Write', session, text: chunk })
+    }
+    text = ''
+  }
+  const keys: ReadonlyArray<readonly [string, TerminalKey]> = [
+    ['\x1b[5~', 'PageUp'], ['\x1b[6~', 'PageDown'], ['\x1b[3~', 'Delete'],
+    ['\x1b[H', 'Home'], ['\x1b[F', 'End'], ['\x1b[A', 'Up'], ['\x1b[B', 'Down'],
+    ['\x1b[C', 'Right'], ['\x1b[D', 'Left'],
+  ]
+  const pasted = data.split(PASTE_START).join('').split(PASTE_END).join('')
+  for (let index = 0; index < pasted.length;) {
+    const sequence = keys.find(([bytes]) => pasted.startsWith(bytes, index))
+    if (sequence) {
+      flush()
+      tokens.push({ _tag: 'Key', session, key: sequence[1] })
+      index += sequence[0].length
+      continue
+    }
+    const char = pasted[index]!
+    const key: TerminalKey | undefined = char === '\r' || char === '\n' ? 'Enter'
+      : char === '\x1b' ? 'Escape' : char === '\x03' ? 'CtrlC' : char === '\x04' ? 'CtrlD'
+        : char === '\t' ? 'Tab' : char === '\x7f' || char === '\b' ? 'Backspace' : undefined
+    if (key) {
+      flush()
+      tokens.push({ _tag: 'Key', session, key })
+      index++
+      continue
+    }
+    const point = pasted.codePointAt(index)!
+    const charLength = point > 0xffff ? 2 : 1
+    if (point >= 0x20 && point !== 0x7f) text += pasted.slice(index, index + charLength)
+    index += charLength
+  }
+  flush()
+  return tokens
+}
+
+// The pane's history grows at its end. tmux drops its oldest rows once its own limit is full,
+// so the tail of the old history is still a prefix of the new history; the rows after that
+// overlap are the ones that scrolled off. A capped history whose head has moved can also be
+// read from the rows the screen shifted by. The page writes only these rows.
+const prefixLength = (before: readonly string[], after: readonly string[]): number => {
+  let index = 0
+  while (index < before.length && index < after.length && before[index] === after[index]) index++
+  return index
+}
+const rowShift = (before: readonly string[], after: readonly string[]): number => {
+  if (before.length === 0 || before.length !== after.length) return 0
+  if (before.every((row, index) => row === after[index])) return 0
+  for (let shift = 1; shift < before.length; shift++) {
+    let same = true
+    for (let row = shift; row < before.length; row++) {
+      if (before[row] !== after[row - shift]) { same = false; break }
+    }
+    if (same) return shift
+  }
+  return 0
+}
+export const newHistoryText = (
+  beforeHistory: readonly string[], afterHistory: readonly string[],
+  beforeScreen: readonly string[], afterScreen: readonly string[],
+): Of<typeof TerminalScreen> => {
+  let count = 0
+  if (beforeHistory.length <= afterHistory.length && prefixLength(beforeHistory, afterHistory) === beforeHistory.length) {
+    count = afterHistory.length - beforeHistory.length
+  } else {
+    const first = afterHistory[0]
+    if (first !== undefined) {
+      for (let drop = beforeHistory.indexOf(first); drop >= 0; drop = beforeHistory.indexOf(first, drop + 1)) {
+        const kept = beforeHistory.length - drop
+        if (kept > afterHistory.length) continue
+        let same = true
+        for (let row = 0; row < kept; row++) {
+          if (beforeHistory[drop + row] !== afterHistory[row]) { same = false; break }
+        }
+        if (same) { count = afterHistory.length - kept; break }
+      }
+    }
+    if (count === 0) count = rowShift(beforeScreen, afterScreen)
+  }
+  const kept = Math.min(count, afterHistory.length)
+  return TerminalScreen.make(kept === 0 ? '' : afterHistory.slice(afterHistory.length - kept).join('\n') + '\n')
+}
+
 // xterm.js answers the queries in the output (the device attributes, the cursor place); tmux
 // answers them for the program already, so these answers are not the person's input.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the escape bytes are the point
@@ -105,8 +229,9 @@ function openTerminal(
     fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace',
     fontSize: FONT,
     cursorBlink: true,
-    // The pane's own history, as the old terminal kept it: Page Up after the program has scrolled
-    // stays in xterm, and a redraw of the visible screen does not throw the scrollback away.
+    // The pane's own history, as the old terminal kept it: scrolling back after the program
+    // has scrolled stays in xterm, and a redraw of the visible screen does not throw the
+    // scrollback away.
     scrollback: 5000,
     convertEol: true,
     theme: { background: '#0b0d12', foreground: '#e5e7eb' },
@@ -132,7 +257,10 @@ function openTerminal(
   const watch = new ResizeObserver(refit)
   watch.observe(el)
   let closed = false
-  let drawn = ''
+  let first = true
+  let seenHistory: readonly string[] = []
+  let seenScreen: readonly string[] = []
+  let seenCursor = ''
   // The keys the person typed that the pane has not answered yet: the same count the old
   // terminal read from the socket's pending buffer.
   let waiting = 0
@@ -140,16 +268,39 @@ function openTerminal(
     waiting = Math.max(0, waiting + delta)
     if (!closed) setWaiting(waiting)
   }
+  const rowsOf = (text: string): readonly string[] => {
+    const body = text.endsWith('\n') ? text.slice(0, -1) : text
+    return body === '' ? [] : body.split('\n')
+  }
   const draw = (screen: Extract<TerminalMessage, { readonly _tag: 'Capture' }>) => {
-    const size = `${screen.cols}x${screen.rows}`
-    if (screen.screen === drawn && size === `${term.cols}x${term.rows}`) return
-    drawn = screen.screen
-    if (term.cols !== screen.cols || term.rows !== screen.rows) term.resize(screen.cols, screen.rows)
-    refit()
+    const history = rowsOf(screen.history)
+    const rows = rowsOf(screen.screen)
+    const cursor = `${screen.cursor.row};${screen.cursor.col}`
+    const resized = term.cols !== screen.cols || term.rows !== screen.rows
+    if (resized) term.resize(screen.cols, screen.rows)
+    if (first || resized) refit()
+    const changed = resized || cursor !== seenCursor || rows.length !== seenScreen.length ||
+      rows.some((row, index) => row !== seenScreen[index])
+    // A fresh terminal takes the pane's whole history; later draws only take the rows that
+    // scrolled off. A resize reflows those rows, so it redraws the screen without adding them.
+    const fresh = first ? screen.history
+      : resized ? TerminalScreen.make('')
+      : newHistoryText(seenHistory, history, seenScreen, rows)
+    if (!first && !changed && fresh === '') {
+      seenHistory = history
+      return
+    }
     // capture-pane ends every row with a newline; the last one would scroll a full pane once.
     const text = screen.screen.endsWith('\n') ? screen.screen.slice(0, -1) : screen.screen
-    term.write(TerminalScreen.make('\x1b[0m\x1b[?25l\x1b[H\x1b[2J' + text +
+    // The new history rows sit immediately above the screen. Writing them first, then the
+    // screen, scrolls them (and only them) into xterm's own scrollback before the screen is
+    // cleared and drawn in place. The clear keeps the scrollback.
+    term.write(TerminalScreen.make('\x1b[0m\x1b[?25l\x1b[H\x1b[2J' + fresh + text +
       `\x1b[0m\x1b[${screen.cursor.row + 1};${screen.cursor.col + 1}H\x1b[?25h`))
+    seenHistory = history
+    seenScreen = rows
+    seenCursor = cursor
+    first = false
   }
   const read = async () => {
     try {
@@ -189,63 +340,55 @@ function openTerminal(
   // Typed keys go one at a time, in the order the person typed them.
   let typing: Promise<unknown> = Promise.resolve()
   const post = async (message: Extract<TerminalMessage, { readonly _tag: 'Write' | 'Key' | 'Resize' }>) => {
-      try {
-        const response = await fetch(endpoint(), {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(Schema.encodeSync(TerminalTransport)(message)),
-        })
-        const reply = await decodedReply(response)
-        if (!response.ok || !reply || reply._tag === 'Refusal') {
-          const why = reply?._tag === 'Refusal' ? reply.why : Rationale.make('The key did not reach the pane.')
-          setState({ _tag: 'Error', why })
-        }
-      } catch {
-        setState({ _tag: 'Error', why: Rationale.make('Could not reach the project server.') })
+    try {
+      const response = await fetch(endpoint(), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(Schema.encodeSync(TerminalTransport)(message)),
+      })
+      const reply = await decodedReply(response)
+      if (!response.ok || !reply || reply._tag === 'Refusal') {
+        const why = reply?._tag === 'Refusal' ? reply.why : Rationale.make('The key did not reach the pane.')
+        if (!closed) setState({ _tag: 'Error', why })
       }
+    } catch {
+      if (!closed) setState({ _tag: 'Error', why: Rationale.make('Could not reach the project server.') })
+    }
+  }
+  // A message that fails must not stop the chain: the next key still runs after the failure
+  // has been reported, instead of waiting forever on a rejected promise.
+  const queue = (job: () => Promise<void>) => {
+    typing = typing.then(job).catch((error: unknown) => {
+      if (!closed) setState({
+        _tag: 'Error', why: Rationale.make(error instanceof Error ? error.message : String(error)),
+      })
+    })
   }
   const send = (data: Of<typeof TerminalInput>) => {
-    typing = typing.then(async () => {
-      const tokens: Array<{ readonly _tag: 'Write'; readonly session: Of<typeof StaffSessionKey>; readonly text: Of<typeof TerminalInput> } |
-        { readonly _tag: 'Key'; readonly session: Of<typeof StaffSessionKey>; readonly key: TerminalKey }> = []
-      let text = ''
-      const flush = () => {
-        if (text) tokens.push({ _tag: 'Write', session, text: TerminalInput.make(text) })
-        text = ''
-      }
-      const keys: ReadonlyArray<readonly [string, TerminalKey]> = [
-        ['\x1b[5~', 'PageUp'], ['\x1b[6~', 'PageDown'], ['\x1b[3~', 'Delete'],
-        ['\x1b[H', 'Home'], ['\x1b[F', 'End'], ['\x1b[A', 'Up'], ['\x1b[B', 'Down'],
-        ['\x1b[C', 'Right'], ['\x1b[D', 'Left'],
-      ]
-      for (let index = 0; index < data.length;) {
-        const sequence = keys.find(([bytes]) => data.startsWith(bytes, index))
-        if (sequence) {
-          flush()
-          tokens.push({ _tag: 'Key', session, key: sequence[1] })
-          index += sequence[0].length
-          continue
+    let tokens: readonly InputToken[]
+    try {
+      tokens = inputTokens(session, data)
+    } catch (error) {
+      if (!closed) setState({
+        _tag: 'Error', why: Rationale.make(error instanceof Error ? error.message : String(error)),
+      })
+      return
+    }
+    if (tokens.length === 0) return
+    // Count the whole batch before it reaches the serialized chain, so a burst shows its real
+    // size; a Resize is queued in the same chain but is not a key and is never counted.
+    settle(tokens.length)
+    queue(async () => {
+      let left = tokens.length
+      try {
+        for (const token of tokens) {
+          if (closed) break
+          await post(token)
+          left--
+          settle(-1)
         }
-        const char = data[index]!
-        const key: TerminalKey | undefined = char === '\r' || char === '\n' ? 'Enter'
-          : char === '\x1b' ? 'Escape' : char === '\x03' ? 'CtrlC' : char === '\x04' ? 'CtrlD'
-            : char === '\t' ? 'Tab' : char === '\x7f' || char === '\b' ? 'Backspace' : undefined
-        if (key) {
-          flush()
-          tokens.push({ _tag: 'Key', session, key })
-          index++
-          continue
-        }
-        const point = data.codePointAt(index)!
-        const charLength = point > 0xffff ? 2 : 1
-        if (point >= 0x20 && point !== 0x7f) text += data.slice(index, index + charLength)
-        index += charLength
-      }
-      flush()
-      for (const token of tokens) {
-        settle(1)
-        await post(token)
-        settle(-1)
+      } finally {
+        if (left > 0) settle(-left)
       }
     })
   }
@@ -258,11 +401,7 @@ function openTerminal(
     return size === undefined ? undefined : { cols: size.cols, rows: size.rows }
   }
   const resize = (cols: Of<typeof TerminalCells>, rows: Of<typeof TerminalCells>) => {
-    typing = typing.then(async () => {
-      settle(1)
-      await post({ _tag: 'Resize', session, cols, rows })
-      settle(-1)
-    })
+    queue(async () => { await post({ _tag: 'Resize', session, cols, rows }) })
   }
   const input = term.onData((data) => {
     if (!REPLY.test(data)) send(data)

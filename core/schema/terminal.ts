@@ -30,6 +30,9 @@ const Capture = Schema.TaggedStruct('Capture', {
   cols: TerminalCells,
   rows: TerminalCells,
   cursor: Schema.Struct({ col: TerminalCellIndex, row: TerminalCellIndex }),
+  // The rows that scrolled above the visible screen, oldest first. The page writes each row
+  // into the terminal's own scrollback once; a later capture carries only the new ones.
+  history: TerminalScreen,
   screen: TerminalScreen,
 })
 const Sent = Schema.TaggedStruct('Sent', {})
