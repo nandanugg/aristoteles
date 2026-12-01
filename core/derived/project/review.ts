@@ -1,5 +1,5 @@
 import { Result } from 'effect'
-import { hostRole, activeWork, liveSession, taskReviewStaff, EventNumber, Rationale, refuse, type Task, latestSession, staffOf, subagentCapacity, type LiveSession, type Of, type Project, type Proposal, type Refusal } from '../../schema/project.ts'
+import { hostRole, activeWork, liveSession, taskReviewStaff, EventNumber, proposalLine, Rationale, refuse, type Party, type ProposalSubmission, type Task, latestSession, staffOf, subagentCapacity, type LiveSession, type Of, type Project, type Proposal, type Refusal } from '../../schema/project.ts'
 import { nextHostEntry } from '../../state/host-review.ts'
 
 export { hostTaskQueue, nextHostReview } from '../../state/host-review.ts'
@@ -23,6 +23,29 @@ export const proposalReviewEntry = (proposal: Proposal): Of<typeof EventNumber> 
 export const ownerProposals = (project: Project): readonly Proposal[] =>
   [...project.proposals.values()].filter(({ phase }) =>
     phase._tag === 'WaitingForOwner')
+
+// A proposal's checked next actions come from its own line: a move is offered only where the
+// table carries a submission for it, so a card and a modal cannot offer something the engine
+// refuses. One derivation serves the proposal card, the direction modal and the page.
+export type ProposalAction = Readonly<{
+  readonly move: Of<typeof ProposalSubmission>['move']
+  readonly party: Party
+}>
+
+const actionsFrom = (
+  table: (typeof proposalLine)[keyof typeof proposalLine],
+): readonly ProposalAction[] => Object.entries(table.moves).flatMap(([move, entry]) =>
+  'submission' in entry && entry.submission !== undefined
+    // The line table keys are the proposal's own submission moves; Object.entries drops
+    // their literal type, so the key is taken back at the submission's move type.
+    ? [{
+      move: move as Of<typeof ProposalSubmission>['move'],
+      party: 'owes' in entry && entry.owes !== undefined ? entry.owes : table.owes,
+    }]
+    : [])
+
+export const proposalActions = (proposal: Proposal): readonly ProposalAction[] =>
+  actionsFrom(proposalLine[proposal.phase._tag])
 
 const waiting = (task: Task) => task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Waiting'
 

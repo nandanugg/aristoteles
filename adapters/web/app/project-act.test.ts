@@ -1,12 +1,12 @@
 /// <reference types="bun-types" />
 import { describe, expect, test } from 'bun:test'
 import {
-  EventNumber, FilePath, Found, Goal, Human, LaunchText, LineNumber, Lines, Markdown, ModelName,
+  DutyText, EventNumber, FilePath, Found, Goal, Human, Introduction, LaunchText, LineNumber, Lines, Markdown, ModelName,
   Name, Part, Partition, PartOrder, QuoteText, Rationale, RelayedAct, RelayedActKey, RoleKey, Staff,
-  StaffKey, StaffSessionKey, Starting, SubagentCount, SubscriptionKey, TaskKey, TaskQuote,
+  StaffKey, StaffSessionKey, Starting, SubagentCount, SubscriptionKey, Summary, TaskKey, TaskQuote,
   type ActTarget, type Of,
 } from '../../../core/schema/project.ts'
-import { declinedActWords, dropEffectLines, splitEffectLines } from './project-act.ts'
+import { declinedActWords, dropEffectLines, roleEffectLines, splitEffectLines } from './project-act.ts'
 
 const why = (text: string) => Rationale.make(text)
 
@@ -96,6 +96,23 @@ const declined = RelayedAct.make({
   words: Markdown.make('Drop it, please.'), risk: { _tag: 'Direct' },
   relayedBy: workerSession, askedIn: EventNumber.make(3), changedIn: EventNumber.make(4),
   phase: { _tag: 'Declined', why: why('The work stays.'), by: { _tag: 'Human' } },
+})
+
+describe('an accepted new role', () => {
+  test('names the role and the duties the project accepts with it', () => {
+    const text = roleEffectLines({
+      _tag: 'Role', name: Name.make('Writer'),
+      summary: Summary.make('Write the release notes.'),
+      introduction: Introduction.make('Own the notes from draft to release.'),
+      duties: [DutyText.make('Draft the notes'), DutyText.make('Check the facts')],
+    }).join('\n')
+
+    expect(text).toContain('Accept the role Writer')
+    expect(text).toContain('Write the release notes.')
+    expect(text).toContain('Own the notes from draft to release.')
+    expect(text).toContain('- Draft the notes')
+    expect(text).toContain('- Check the facts')
+  })
 })
 
 describe('a declined act', () => {

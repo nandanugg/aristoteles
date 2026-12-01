@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 import {
   Markdown, Rationale, RoleKey, StoredEvents, TaskKey, proposalText, roleOf,
-  type ActTarget, type Of, type Partition, type Project, type ReadPosition,
+  type ActTarget, type Of, type Partition, type Project, type ProposalValue, type ReadPosition,
   type Refusal as ProjectRefusal, type RelayedAct, type StoredActor, type StoredEvent,
   type Submission, type TaskEvidence,
 } from '../../../core/schema/project.ts'
@@ -93,6 +93,17 @@ export const answerEffectLines = (
   }
 }
 
+// A new role names itself and the responsibilities the project accepts with it, so an add-role
+// relay reads as the role it creates rather than its encoded value.
+export const roleEffectLines = (
+  value: Extract<ProposalValue, { _tag: 'Role' }>,
+): readonly Of<typeof Markdown>[] => [
+  Markdown.make(`Accept the role ${value.name}`),
+  Markdown.make(value.summary),
+  Markdown.make(value.introduction),
+  ...value.duties.map((duty) => Markdown.make('- ' + duty)),
+]
+
 // Accept names the exact subject and value the proposal carries: a direction's text and stages, a
 // responsibility's duties, a contract's promises or the staffing plan. A value added later (a new
 // role) falls back to its exact encoded value in actEffectValue.
@@ -117,6 +128,7 @@ export const acceptEffectLines = (
       Markdown.make(value.introduction),
       ...value.duties.map((duty) => Markdown.make('- ' + duty)),
     ]
+    case 'Role': return roleEffectLines(value)
     case 'Contract': return [
       Markdown.make(`Accept the contract with ${value.promises.length} promise${value.promises.length === 1 ? '' : 's'}`),
       ...value.promises.map((promise) => Markdown.make('- ' + promise)),

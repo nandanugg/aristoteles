@@ -87,6 +87,19 @@ export const hostTaskGroups = (project: Project): readonly TaskGroup[] => {
 export const hostGroupRunning = (project: Project, task: Task): 'Running' | 'Idle' =>
   groupMembers(project, task).some(assigned) ? 'Running' : 'Idle'
 
+// A running hosted group is one review: an assigned review whose reviewer takes no subagents,
+// plus every member the same assignment opened. The cohort is listed once, by its head, so a
+// reviewer with its own subagents never appears as a host group.
+export const hostRunningGroups = (project: Project): readonly TaskGroup[] =>
+  [...project.tasks.values()].flatMap((task) => {
+    if (!hosted(project, task)) return []
+    const phase = task.phase
+    if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return []
+    const members = reviewCohort(project, task.key)
+    if (members.length === 0 || members[0]?.key !== task.key) return []
+    return [{ position: phase.assignment.queuedIn, head: task, members }]
+  })
+
 export const hostTaskQueue = (project: Project): readonly Task[] =>
   hostTaskGroups(project).flatMap(({ members }) => members)
 
