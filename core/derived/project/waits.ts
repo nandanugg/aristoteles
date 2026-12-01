@@ -2,17 +2,18 @@
 // facts the engine itself checks, in the engine's own order. Nothing here is stored.
 import { Schema } from 'effect'
 import {
-  AttemptNumber, TaskKey, latestSession, observationWaits, staffOf, subagentCapacity, taskAdmission, taskReviewStaff, taskRole,
-  unsettledAttempt, type Of, type Project, type Staff, type Task,
+  AttemptNumber, TaskKey, latestSession, observationWaits, parentOf, staffOf, subagentCapacity, taskAdmission,
+  taskReviewStaff, taskRole, unsettledAttempt, type Of, type Project, type Staff, type Task,
 } from '../../schema/project.ts'
 import { hostReviewQueue } from '../../state/host-review.ts'
 
 // The first condition the engine would meet. A task that is Ready has no condition holding
-// it: its next step is due to its own actor.
+// it: its next step is due to its own actor. A Predecessor always names the part that blocks
+// this one, so the reason can be read as a contract.
 export const WaitReason = Schema.Union([
   Schema.TaggedStruct('Ready', {}),
   Schema.TaggedStruct('Replaced', {}),
-  Schema.TaggedStruct('Predecessor', { task: Schema.NullOr(TaskKey) }),
+  Schema.TaggedStruct('Predecessor', { task: TaskKey }),
   Schema.TaggedStruct('Contract', {}),
   // The queue condition names what holds the task, not the queue entry's event number; the
   // staff screen's queue list is where a rank is shown.
@@ -62,15 +63,42 @@ const awaitingSubagent = (task: Task): boolean =>
   task.phase._tag === 'Sent' ||
   (task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Waiting')
 
+// The predecessor a Serial order holds its part on: the first followed part that is not in
+// the state admission requires — absent, changed after the read, or not finished the way
+// the order needs it (src/domain/project/task-tree.ts, taskAdmission). Admission answers
+// Predecessor only for a Sent current part, which sits in its parent's own order, so that
+// order and its first followed key are the invariant asserted here.
+const blockingPredecessor = (project: Project, task: Task): Of<typeof TaskKey> => {
+  const parent = parentOf(project, task.key)
+  const order = parent?.work._tag === 'Parent'
+    ? parent.work.partition.parts.find(({ task: key }) => key === task.key)?.order
+    : undefined
+  if (order?._tag !== 'Serial') throw new Error(`A Predecessor wait without a serial order: ${task.key}`)
+  const { after, needs } = order
+  const blocker = after.find((key) => {
+    const prior = project.tasks.get(key)
+    if (prior === undefined || prior.changedIn > project.read) return true
+    if (prior.phase._tag === 'Done') return false
+    return needs !== 'Finished' || prior.phase._tag !== 'Dropped'
+  })
+  return blocker ?? after[0]!
+}
+
 export const waitReason = (project: Project, task: Task): WaitReason => {
   const admission = taskAdmission(project, task)
   if (admission === 'Replaced') return { _tag: 'Replaced' }
-  if (admission === 'Predecessor') return { _tag: 'Predecessor', task: null }
-  if (admission === 'Contract') return { _tag: 'Contract' }
-  // A Finished serial part also waits on a predecessor whose started attempt was never
-  // observed: its admission is Allowed, but the engine refuses the start until it is reported.
-  const [predecessor] = observationWaits(project, task)
-  if (predecessor !== undefined) return { _tag: 'Predecessor', task: predecessor }
+  // Admission is the start gate: the engine checks it on the move out of Sent, so only a
+  // Sent part waits on a predecessor or a contract here.
+  if (task.phase._tag === 'Sent') {
+    // Admission answers Predecessor for the part a Serial order still holds: the wait names
+    // the first followed part that is missing from that order's finished state.
+    if (admission === 'Predecessor') return { _tag: 'Predecessor', task: blockingPredecessor(project, task) }
+    if (admission === 'Contract') return { _tag: 'Contract' }
+    // A Finished serial part also waits on a predecessor whose started attempt was never
+    // observed: its admission is Allowed, but the engine refuses the start until it is reported.
+    const [predecessor] = observationWaits(project, task)
+    if (predecessor !== undefined) return { _tag: 'Predecessor', task: predecessor }
+  }
 
   const queue = waitingInHostQueue(project, task)
   if (queue) return { _tag: 'ReviewQueue' }
