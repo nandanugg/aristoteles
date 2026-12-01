@@ -338,8 +338,16 @@ export const applyProposalMove = (
     }
     const collision = roleCollision(project, key, value)
     if (collision) return Result.fail(refuse('InvalidInput', collision))
+    // A Settings draft carries a complete value. Submitting it again re-bases it on the current
+    // accepted settings, so an edited draft still applies after another version was accepted; an
+    // equal value is still refused below. Other drafts keep the basis they were opened with.
+    const settingsBasis = value._tag === 'Settings' ? effectiveVersion(project, value) : undefined
     return Result.flatMap(validateValue(project, value, event.move), (checked) =>
-      move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } }, { value: checked }))
+      move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } },
+        value._tag === 'Settings'
+          ? { value: checked,
+              basis: settingsBasis ? { _tag: 'Version', version: settingsBasis } : { _tag: 'None' } }
+          : { value: checked }))
   }
   if (event.from === 'Reviewing' && phase._tag === 'Reviewing') {
     if (event.move === 'release') {

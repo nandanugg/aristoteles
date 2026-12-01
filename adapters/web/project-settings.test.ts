@@ -5,7 +5,7 @@ import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { approvedProposals } from '../../core/schema/project.ts'
 import {
-  ProposalKey, Refusal, settingsOf, type Submission,
+  ProposalKey, Refusal, settingsOf, type Of, type Project, type Submission,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
 import { create, open, session, staff, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
@@ -62,6 +62,98 @@ test('the page opens and submits a settings proposal; nothing changes before the
     // A submitted proposal still changes nothing until the owner accepts it.
     expect(reviewed.settings._tag).toBe('None')
     expect(Number(settingsOf(reviewed).retryLimit)).toBe(1)
+  }))),
+))
+
+// The equal-value dead end: a Settings draft (3, 5) based on version 1 is sent back; another
+// Settings proposal with the same value is accepted first, so the draft now equals the current
+// settings version 2 while its basis still points at version 1. The gear edits it to a new value;
+// Drafting.submit re-bases it on version 2, the host passes it, and the owner accept stores the
+// edit. Activation is no longer blocked.
+test('the gear re-bases an equal-value settings draft and acceptance stores the edit', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const staffed = yield* acceptStaffing(journal, opened.state, {
+      staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]),
+    })
+    const directed = yield* acceptDirection(journal, staffed, promptDirection)
+    const live = yield* startFixtureSession(journal, directed)
+    const initialKey = ProposalKey.make('proposal:settings-initial')
+    const draftKey = ProposalKey.make('proposal:settings-draft')
+    const laterKey = ProposalKey.make('proposal:settings-later')
+    const line = (key: Of<typeof ProposalKey>) => ({ line: 'Proposal', key } as const)
+    const openAndSubmit = (state: Project, key: Of<typeof ProposalKey>, setting: ReturnType<typeof settingsValue>) =>
+      Effect.gen(function* () {
+        const opened = yield* cliProposal(journal, state, { ...line(key), move: 'open', input: {
+          subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: setting,
+        } })
+        return yield* cliProposal(journal, opened.state, { ...line(key), move: 'submit', input: { value: setting } })
+      })
+    const review = (state: Project, key: Of<typeof ProposalKey>, verdict: 'Holds' | 'Breaks') => Effect.gen(function* () {
+      const proposal = state.proposals.get(key)
+      if (!proposal) return yield* Effect.die('missing settings proposal')
+      const assigned = yield* assignProposalReview(journal, proposal, session, state.read)
+      return yield* cliProposal(journal, assigned.state, { ...line(key), move: 'review',
+        input: { facts: evidence(verdict, 'Settings') } },
+        { _tag: 'Review', session, ...line(key), queuedIn: proposal.changedIn })
+    })
+    const acceptedVersion = (state: Project, key: Of<typeof ProposalKey>) => {
+      const phase = state.proposals.get(key)?.phase
+      if (phase?._tag !== 'Accepted') throw new Error('Expected an accepted settings proposal')
+      return phase.version
+    }
+    // Version 1 (2, 5) is accepted. The draft and the other proposal both change it to (3, 5).
+    const initial = yield* openAndSubmit(live.state, initialKey, settingsValue(2, 5))
+    const initialReview = yield* review(initial.state, initialKey, 'Holds')
+    const initialAccepted = yield* cliProposal(journal, initialReview.state, { ...line(initialKey), move: 'accept', input: {} })
+    const versionOne = acceptedVersion(initialAccepted.state, initialKey)
+    const draftValue = settingsValue(3, 5)
+    const draft = yield* openAndSubmit(initialAccepted.state, draftKey, draftValue)
+    const sentBack = yield* review(draft.state, draftKey, 'Breaks')
+    const later = yield* openAndSubmit(sentBack.state, laterKey, settingsValue(3, 5))
+    const laterReview = yield* review(later.state, laterKey, 'Holds')
+    const laterAccepted = yield* cliProposal(journal, laterReview.state, { ...line(laterKey), move: 'accept', input: {} })
+    const versionTwo = acceptedVersion(laterAccepted.state, laterKey)
+    const blocked = laterAccepted.state
+    expect(settingsOf(blocked)).toMatchObject({ retryLimit: 3, hostWait: 5 })
+    const pending = settingsDraft(blocked)
+    expect(pending?.key).toBe(draftKey)
+    expect(pending?.value).toMatchObject({ _tag: 'Settings', retryLimit: 3, hostWait: 5 })
+    // The draft's basis is still version 1, not the version 2 that made its value current.
+    expect(pending?.basis).toMatchObject({ _tag: 'Version', version: {
+      number: versionOne.number, acceptedIn: versionOne.acceptedIn,
+    } })
+    expect(approvedProposals(blocked)).toBeNull()
+    // The gear's edit re-bases the draft on version 2 and reaches Reviewing.
+    const failure = yield* Effect.promise(() => settingsSubmit(blocked, form('4', '5'), pageSubmit(journal)))
+    expect(failure).toBeNull()
+    const sent = yield* readOpenProject(journal)
+    expect(sent.proposals.get(draftKey)?.phase._tag).toBe('Reviewing')
+    expect(sent.proposals.get(draftKey)?.value).toMatchObject({ retryLimit: 4, hostWait: 5 })
+    expect(sent.proposals.get(draftKey)?.basis).toMatchObject({ _tag: 'Version', version: {
+      number: versionTwo.number, acceptedIn: versionTwo.acceptedIn,
+    } })
+    const settingsLines = [...sent.proposals.values()].filter(({ value }) => value._tag === 'Settings')
+    expect(settingsLines.map(({ key }) => String(key)))
+      .toEqual([String(initialKey), String(draftKey), String(laterKey)])
+    // The host passes the edited draft; the owner accepts it on the page and the edit is stored.
+    const edited = sent.proposals.get(draftKey)
+    if (edited?.phase._tag !== 'Reviewing') return yield* Effect.die('the edited draft must be reviewing')
+    const reassigned = yield* assignProposalReview(journal, edited, session, sent.read)
+    yield* cliProposal(journal, reassigned.state, { ...line(draftKey), move: 'review',
+      input: { facts: evidence('Holds', 'Settings') } },
+      { _tag: 'Review', session, ...line(draftKey), queuedIn: edited.changedIn })
+    const waiting = yield* readOpenProject(journal)
+    expect(waiting.proposals.get(draftKey)?.phase._tag).toBe('WaitingForOwner')
+    const accepted = yield* postProject(journal, { read: waiting.read, ...line(draftKey), move: 'accept', input: {} })
+    expect(Result.isSuccess(accepted)).toBe(true)
+    const applied = yield* readOpenProject(journal)
+    expect(applied.settings).toMatchObject({ _tag: 'Version', version: {
+      number: 3, value: { _tag: 'Settings', retryLimit: 4, hostWait: 5 },
+    } })
+    expect(settingsOf(applied)).toMatchObject({ retryLimit: 4, hostWait: 5 })
+    expect(approvedProposals(applied)).not.toBeNull()
   }))),
 ))
 
