@@ -2,8 +2,8 @@
 // facts the engine itself checks, in the engine's own order. Nothing here is stored.
 import { Schema } from 'effect'
 import {
-  AttemptNumber, TaskKey, latestSession, observationWaits, parentOf, staffOf, subagentCapacity, taskAdmission,
-  taskReviewStaff, taskRole, unsettledAttempt, type Of, type Project, type Staff, type Task,
+  AttemptNumber, TaskKey, attemptToObserve, latestSession, observationWaits, parentOf, staffOf,
+  subagentCapacity, taskAdmission, taskReviewStaff, taskRole, type Of, type Project, type Staff, type Task,
 } from '../../schema/project.ts'
 import { hostReviewQueue } from '../../state/host-review.ts'
 
@@ -20,6 +20,7 @@ export const WaitReason = Schema.Union([
   Schema.TaggedStruct('ReviewQueue', {}),
   Schema.TaggedStruct('Capacity', {}),
   Schema.TaggedStruct('Paused', {}),
+  Schema.TaggedStruct('NoSession', {}),
   Schema.TaggedStruct('Unsettled', { attempt: AttemptNumber }),
 ])
 export type WaitReason = Of<typeof WaitReason>
@@ -57,17 +58,19 @@ const waitingInHostQueue = (project: Project, task: Task): boolean => {
   return !(head?._tag === 'Task' && head.task.key === task.key)
 }
 
-// Only a start from Sent and a waiting review consume a subagent slot. A Working attempt
-// already holds its slot and an Assigned review already holds its child.
-const awaitingSubagent = (task: Task): boolean =>
-  task.phase._tag === 'Sent' ||
-  (task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Waiting')
+// A review still waiting for its assignment: only the assign takes a session and a subagent
+// slot (core/state/task.ts, case 'Reviewing', move 'assign').
+const waitingReview = (task: Task): boolean =>
+  task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Waiting'
 
 // The predecessor a Serial order holds its part on: the first followed part that is not in
 // the state admission requires — absent, changed after the read, or not finished the way
 // the order needs it (src/domain/project/task-tree.ts, taskAdmission). Admission answers
-// Predecessor only for a Sent current part, which sits in its parent's own order, so that
-// order and its first followed key are the invariant asserted here.
+// Predecessor only for a Sent current part in its parent's Split partition, so that order
+// and its first followed key are the invariant asserted here. The pre-order admission
+// branches need a read older than the parent's last change or a parent that is not Split; a
+// journal-folded Project has read at its last event, so neither is a reachable snapshot. The
+// throw marks that invariant rather than inventing a blocking key.
 const blockingPredecessor = (project: Project, task: Task): Of<typeof TaskKey> => {
   const parent = parentOf(project, task.key)
   const order = parent?.work._tag === 'Parent'
@@ -104,16 +107,30 @@ export const waitReason = (project: Project, task: Task): WaitReason => {
   if (queue) return { _tag: 'ReviewQueue' }
 
   // The engine's own order: a paused session cannot take the move at all, because the move
-  // needs a live session; the subagent slot is checked after that.
+  // needs a live session; a missing or ended session is refused with RetiredSession before
+  // the subagent slot is checked.
   const staff = nextStaff(project, task)
   const session = staff && latestSession(project, staff)
   if (session?._tag === 'Paused') return { _tag: 'Paused' }
 
-  if (staff && awaitingSubagent(task) && subagentCapacity(project, staff).freeSubagents === 0)
+  // A start from Sent and a waiting review run in their staff's session; the engine refuses
+  // either with RetiredSession when the latest one is missing, still Starting, or ended.
+  if ((task.phase._tag === 'Sent' || waitingReview(task)) &&
+      (session === undefined || session._tag !== 'Live'))
+    return { _tag: 'NoSession' }
+
+  // A waiting review takes a subagent slot: the assign is refused with NoCapacity when the
+  // staff has none (core/state/task.ts, case 'Reviewing', move 'assign'). A start from Sent
+  // only refuses where:'Subagent', so the staff's own Session start is never held here.
+  if (waitingReview(task) && staff && subagentCapacity(project, staff).freeSubagents === 0)
     return { _tag: 'Capacity' }
 
-  const attempt = unsettledAttempt(task)
-  if (attempt !== undefined) return { _tag: 'Unsettled', attempt }
+  // The report is refused until the earlier attempt is observed, and only a Working attempt
+  // owes that report (core/state/task.ts, case 'Working', attemptToObserve).
+  if (task.phase._tag === 'Working') {
+    const attempt = attemptToObserve(project, task)
+    if (attempt !== undefined) return { _tag: 'Unsettled', attempt }
+  }
   return { _tag: 'Ready' }
 }
 

@@ -129,6 +129,64 @@ test('a dropped part waits on nothing: admission only gates the start out of Sen
   })))),
 )
 
+test('a serial part names the first blocker and skips a Finished drop', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+    const parent = TaskKey.make('task:parent')
+    const first = TaskKey.make('task:first')
+    const second = TaskKey.make('task:second')
+    const third = TaskKey.make('task:third')
+    let state = (yield* ownerInput(journal, {
+      ...line(parent), read: active.read, move: 'open',
+      input: partition(active, parent, [
+        part(first, { _tag: 'Independent' }),
+        part(second, { _tag: 'Independent' }),
+        part(third, { _tag: 'Serial', after: [first, second], needs: 'Finished' }),
+      ]),
+    })).state
+    // The order names its first unfinished part, not a fixed after[0].
+    expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Predecessor', task: first })
+    state = (yield* staffInput(journal, {
+      read: state.read, ...line(first), move: 'drop',
+      input: { why: 'The sender retired this part.', found: { _tag: 'None' } },
+    })).state
+    expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Predecessor', task: second })
+    // A Dropped part satisfies a Finished order, so the last blocker releases the start.
+    state = (yield* staffInput(journal, {
+      read: state.read, ...line(second), move: 'drop',
+      input: { why: 'The sender retired this part.', found: { _tag: 'None' } },
+    })).state
+    expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Ready' })
+  })))),
+)
+
+test('a dropped predecessor that a Result order needs keeps blocking', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+    const parent = TaskKey.make('task:parent')
+    const first = TaskKey.make('task:first')
+    const second = TaskKey.make('task:second')
+    let state = (yield* ownerInput(journal, {
+      ...line(parent), read: active.read, move: 'open',
+      input: partition(active, parent, [
+        part(first, { _tag: 'Independent' }),
+        part(second, { _tag: 'Serial', after: [first], needs: 'Result' }),
+      ]),
+    })).state
+    // Dropped before it ever reported, the predecessor still owes the Result its order needs.
+    state = (yield* staffInput(journal, {
+      read: state.read, ...line(first), move: 'drop',
+      input: { why: 'The sender retired this part.', found: { _tag: 'None' } },
+    })).state
+    expect(state.tasks.get(first)?.phase._tag).toBe('Dropped')
+    expect(waitReason(state, state.tasks.get(second)!)).toEqual({ _tag: 'Predecessor', task: first })
+  })))),
+)
+
 test('the host queue holds a waiting member at its own entry, and the head is ready', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project: base, live } = yield* ready(path)
@@ -170,7 +228,7 @@ test('a later guidance group queues behind an earlier ready review', () => withJ
   })))),
 )
 
-test('a full staff holds a sent start at capacity while its working attempts run', () => withJournal((path) =>
+test('a full staff holds its waiting review at capacity while a sent start is not held by it', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project: base, live } = yield* ready(path)
     const first = TaskKey.make('task:first')
@@ -181,6 +239,10 @@ test('a full staff holds a sent start at capacity while its working attempts run
     state = (yield* startChild(journal, state, first, live, 'Work')).state
     state = (yield* startChild(journal, state, second, live, 'Work')).state
     expect(waitReason(state, state.tasks.get(first)!)).toEqual({ _tag: 'Ready' })
+    // A start from Sent runs in the staff's own session, so the full slots never hold it.
+    expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Ready' })
+    state = yield* queued(journal, state, third, live)
+    // The waiting review does take a slot: the assign is refused until one frees.
     expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Capacity' })
     expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Capacity' })
   })))),
@@ -196,13 +258,25 @@ test('a paused staff is the reason before a full subagent slot', () => withJourn
     for (const key of [first, second, third]) state = (yield* openRoot(journal, state, key)).state
     state = (yield* startChild(journal, state, first, live, 'Work')).state
     state = (yield* startChild(journal, state, second, live, 'Work')).state
-    // The host's two slots are held; the third start waits for a slot while the session is Live.
+    // The host's two slots are held; third's own Session start is open, so only its waiting
+    // review occupies the capacity gate.
+    state = yield* queued(journal, state, third, live)
     expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Capacity' })
-    // The engine's first condition is the live session: a paused staff holds the start even
+    // The engine's first condition is the live session: a paused staff holds the review even
     // though its slots are still full.
     state = (yield* observeSession(journal, state, live.key, 'Paused')).state
     expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Paused' })
     expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Paused' })
+  })))),
+)
+
+test('a sent start waits for the role staff’s live session', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base } = yield* ready(path)
+    const key = TaskKey.make('task:unserved')
+    // The maker staff holds no session, so the engine answers RetiredSession for the start.
+    const state = (yield* send(journal, base.read, key, maker, pipeline)).state
+    expect(waitReason(state, state.tasks.get(key)!)).toEqual({ _tag: 'NoSession' })
   })))),
 )
 
@@ -220,7 +294,7 @@ test('a paused session holds working work, and a staff without one says so', () 
   })))),
 )
 
-test('a restarted task keeps its started attempt unsettled until it is reported', () => withJournal((path) =>
+test('a restarted task waits for a live session while its started attempt stays unsettled', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const key = TaskKey.make('task:sample')
@@ -231,7 +305,32 @@ test('a restarted task keeps its started attempt unsettled until it is reported'
     // Ending the session restarts its work: the started attempt is now waiting for a report.
     const ended = (yield* observeSession(journal, state, session.key, 'Ended')).state
     expect(ended.tasks.get(key)?.phase._tag).toBe('Sent')
-    expect(waitReason(ended, ended.tasks.get(key)!)).toEqual({ _tag: 'Unsettled', attempt: AttemptNumber.make(1) })
+    expect(unsettledAttempt(ended.tasks.get(key)!)).toBe(AttemptNumber.make(1))
+    // A new session is the first thing the restarted part needs; the report waits after it.
+    expect(waitReason(ended, ended.tasks.get(key)!)).toEqual({ _tag: 'NoSession' })
+  })))),
+)
+
+test('a working attempt waits to account for the attempt it replaced', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const key = TaskKey.make('task:again')
+    const opened = yield* create(journal)
+    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+    let state = (yield* send(journal, active.read, key)).state
+    state = (yield* staffInput(journal, { read: state.read, ...line(key), move: 'next', input: {} })).state
+    // The first attempt ends before it reports, so the restarted part starts a second one.
+    state = (yield* observeSession(journal, state, session.key, 'Ended')).state
+    const replacement = StaffSessionKey.make('session:second-try')
+    const reserved = (yield* startSession(journal, state, {
+      key: replacement, staff: session.staff.key, pane: session.pane, staffedIn: staffedIn(state),
+    })).state
+    const live = reserved.sessions.get(replacement)
+    if (live?._tag !== 'Live') throw new Error('Missing the replacement session')
+    state = (yield* staffInput(journal, { read: reserved.read, ...line(key), move: 'next', input: {} }, live)).state
+    expect(state.tasks.get(key)?.phase._tag).toBe('Working')
+    // The second attempt's report must first account for the first attempt.
+    expect(waitReason(state, state.tasks.get(key)!)).toEqual({ _tag: 'Unsettled', attempt: AttemptNumber.make(1) })
   })))),
 )
 

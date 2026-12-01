@@ -31,6 +31,8 @@ const taskWords = (project: Project, reason: WaitReason): Words | null => {
     case 'Capacity': return words(Name.make('Capacity'), Summary.make('The staff has no free subagent slot.'))
     case 'Paused': return words(Name.make('Session paused'),
       Summary.make('The staff session is paused and holds its work.'))
+    case 'NoSession': return words(Name.make('No live session'),
+      Summary.make('The engine refuses with RetiredSession: use the current live task session.'))
     case 'Unsettled': return words(Name.make(`Attempt ${reason.attempt} unsettled`),
       Summary.make(`Observe what attempt ${reason.attempt} left before reporting.`))
   }

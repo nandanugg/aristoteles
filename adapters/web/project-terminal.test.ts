@@ -43,10 +43,10 @@ const booted = (dir: string) => {
   expect(pane).toMatch(/^%\d+$/u)
   // bash -i prints its prompt once it is ready; a loaded test machine can take a moment.
   for (let index = 0; index < 100; index++) {
-    if (mux(dir, 'capture-pane', '-p', '-t', pane).stdout.toString().includes('bash-')) break
+    if (mux(dir, 'capture-pane', '-p', '-t', pane).stdout.toString().includes('bash-')) return pane
     Bun.sleepSync(20)
   }
-  return pane
+  throw new Error('The pane never printed its shell prompt')
 }
 // The page authenticates the owner through the directory's Git configuration.
 const ownerUnderGit = (dir: string) => {
