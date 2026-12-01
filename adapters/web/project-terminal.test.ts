@@ -36,6 +36,11 @@ const booted = (dir: string) => {
     '--', 'bash', '--noprofile', '--norc', '-i').exitCode).toBe(0)
   const pane = mux(dir, 'list-panes', '-t', '=boot-' + run, '-F', '#{pane_id}').stdout.toString().trim()
   expect(pane).toMatch(/^%\d+$/u)
+  // bash -i prints its prompt once it is ready; a loaded test machine can take a moment.
+  for (let index = 0; index < 100; index++) {
+    if (mux(dir, 'capture-pane', '-p', '-t', pane).stdout.toString().includes('bash-')) break
+    Bun.sleepSync(20)
+  }
   return pane
 }
 // The page authenticates the owner through the directory's Git configuration.
