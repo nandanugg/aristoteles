@@ -262,6 +262,10 @@ export const applyProposalMove = (
       ? store({ ...stage, ...fields, phase, changedIn: number }) : wrongMove()
 
   const task = stage.subject._tag === 'Fix' ? project.tasks.get(stage.subject.task) : undefined
+  // The task whose work this review serves: the fixed task, or the contract's parent.
+  // Only the release below uses it; the fix acceptance keeps its own task resolution.
+  const reviewed = stage.subject._tag === 'Fix' ? project.tasks.get(stage.subject.task)
+    : stage.subject._tag === 'Contract' ? project.tasks.get(stage.subject.parent) : undefined
   if (event.move === 'remove' && (event.input._tag === 'Fix' || event.input._tag === 'Contract')) {
     const linked = event.input._tag === 'Fix'
       ? stage.subject._tag === 'Fix' && stage.subject.task === event.input.task
@@ -335,7 +339,7 @@ export const applyProposalMove = (
       if (actor._tag !== 'Human') return wrongActor()
       if (phase.assignment._tag !== 'Assigned') return wrongMove()
       if (event.input._tag === 'ReviewStopped') {
-        if (!task || phase.assignment.queuedIn !== event.input.queuedIn) return wrongMove()
+        if (!reviewed || phase.assignment.queuedIn !== event.input.queuedIn) return wrongMove()
       } else {
         const ended = project.sessions.get(event.input.session)
         if (phase.assignment.actor.key !== event.input.session || ended?._tag !== 'Ended') return wrongMove()

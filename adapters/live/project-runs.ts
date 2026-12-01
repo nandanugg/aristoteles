@@ -301,6 +301,37 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
         })
         read = released.state.read
       }
+      // A committed task-review assignment outlives a crash only if its child does. `work
+      // wait` dispatches a Waiting review, so an Assigned review with no live child is
+      // stranded: give a live assignment its one fresh child (the durable launch), and
+      // release an assignment whose session ended so the dispatcher can reopen it. A group is
+      // one review, so the cohort's oldest member is the one a replacement is bound to.
+      const cohorts = new Set<string>()
+      for (const task of project.tasks.values()) {
+        const phase = task.phase
+        if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') continue
+        const { queuedIn, actor } = phase.assignment
+        const id = String(queuedIn) + '\0' + actor.key
+        if (cohorts.has(id)) continue
+        cohorts.add(id)
+        const cohort = reviewCohort(project, task.key)
+        if (!cohort.length) continue
+        if (yield* perform(() => taskReviewIsRunning(queuedIn, actor.key))) continue
+        const session = project.sessions.get(actor.key)
+        if (session?._tag === 'Live') {
+          yield* child(session, { _tag: 'Task', key: cohort[0]!.key }, queuedIn)
+          continue
+        }
+        // Only an ended session may return its assignment to Waiting; a paused or starting
+        // session keeps its work for the next poll.
+        if (session?._tag !== 'Ended') continue
+        for (const member of cohort) {
+          const released = yield* Effect.result(recordObserved(journal, { _tag: 'Human' }, read, {
+            line: 'Task', key: member.key, from: 'Reviewing', move: 'release', input: { session: actor.key },
+          }))
+          if (Result.isSuccess(released)) read = released.success.state.read
+        }
+      }
     }),
     open: (proposal, session, review) => child(session, { _tag: 'Proposal', key: proposal.key }, review),
   }
