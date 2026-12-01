@@ -26,6 +26,7 @@ import { projectTaskWords, relayedActWords, sessionUpdateWords } from '../../ada
 import { projectEvents, projectSnapshot } from '../../adapters/web/project.ts'
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
 import { actCardWords } from '../../adapters/web/app/project-act.ts'
+import { proposalMoves } from '../derived/project/review.ts'
 import { acceptedDirections, nextStep } from '../derived/project/next-step.ts'
 import { sessionUpdates } from '../derived/project/session-read.ts'
 
@@ -347,6 +348,30 @@ test('a relayed accept adds a new work role on the owner’s yes', () => withJou
     expect(added).toMatchObject({ _tag: 'Work', name: 'Writer' })
     expect(Number(added?.responsibility.number)).toBe(1)
     yield* folded(journal, accepted.state)
+  }))),
+))
+
+test('a waiting proposal hides its own accept and remove while the host’s accept ask is open', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const state = (yield* working(journal)).state
+    const key = ProposalKey.make('proposal:relayed-writer')
+    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', name: 'Writer', summary: 'Write results',
+      introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'] })
+    const waiting = yield* waitingOnboarding(journal, state, key, value)
+    const moves = (project: Project) => {
+      const proposal = project.proposals.get(key)
+      if (!proposal) throw new Error('Missing proposal')
+      return proposalMoves(project, proposal).map(({ move }) => move)
+    }
+    expect(moves(waiting)).toEqual(['sendBack', 'accept', 'remove'])
+    // The host's ask is the owner's one accept control; the card keeps only the send back form.
+    const asked = yield* relay(journal, waiting, actKey('writer-ask'), { _tag: 'Accept', proposal: key })
+    expect(moves(asked.state)).toEqual(['sendBack'])
+    // Declining the ask brings the card's own accept and remove back.
+    const declined = yield* decline(journal, asked.state.read, actKey('writer-ask'))
+    expect(moves(declined.state)).toEqual(['sendBack', 'accept', 'remove'])
+    yield* folded(journal, declined.state)
   }))),
 ))
 

@@ -8,7 +8,7 @@ import {
   type ProposalValue, type ReadPosition, type Refusal as ProjectRefusal, type ReviewFacts,
   type Submission,
 } from '../../../core/schema/project.ts'
-import { proposalActions } from '../../../core/derived/project/review.ts'
+import { proposalMoves } from '../../../core/derived/project/review.ts'
 import { StaffingView } from './project-staffing.ts'
 import type { ProposalReply } from './project-api.ts'
 
@@ -67,7 +67,7 @@ export function ProposalCard({ proposal, project, read, submit, openDirection }:
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   if (phase._tag !== 'WaitingForOwner' && phase._tag !== 'Accepted' && phase._tag !== 'Drafting') return null
   const value = phase._tag === 'Accepted' ? phase.version.value : proposal.value
-  const actions = proposalActions(proposal)
+  const actions = proposalMoves(project, proposal)
   const may = (move: string) => actions.some((action) => action.move === move)
   const title = proposalTitle(project, value)
   type OwnerMove = Extract<Submission, { line: 'Proposal'; move: 'accept' | 'remove' | 'sendBack' }>

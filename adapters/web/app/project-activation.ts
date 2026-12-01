@@ -5,7 +5,7 @@ import { html } from 'htm/preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Result } from 'effect'
 import {
-  ApprovedFiles, Rationale, Refusal, Submission, approvedProposals, boundHostSession, hostRole, hostSession,
+  ApprovedFiles, Markdown, Rationale, Refusal, Submission, approvedProposals, boundHostSession, hostRole, hostSession,
   projectLine, roleOf, staffOf,
   type ApprovedFile, type Of, type Project, type ProjectPhase, type Proposal, type ProposalValue,
   type Version,
@@ -51,15 +51,21 @@ const proposalTitle = (project: Project, proposal: Proposal): string =>
 
 const count = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`
 
-const valueDetail = (value: ProposalValue) => {
+// What an accepted value shows under its title: a direction's summary, a responsibility's or
+// role's summary and duties, the staffing counts, or a contract's promises. A role carries the
+// same fields as a responsibility and names itself in the title.
+export const valueDetail = (value: ProposalValue) => {
   switch (value._tag) {
     case 'Direction':
-    case 'Responsibility':
       return html`<${Inline} text=${value.summary} />`
+    case 'Role':
+    case 'Responsibility':
+      return html`<${Inline} text=${value.summary} />
+        <ul>${value.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>`
     case 'Staffing':
-      return `${count(value.staff.size, 'staff', 'staff')} · ${count(value.subscriptions.size, 'subscription')}`
+      return Markdown.make(`${count(value.staff.size, 'staff', 'staff')} · ${count(value.subscriptions.size, 'subscription')}`)
     case 'Contract':
-      return value.promises.join(' · ')
+      return Markdown.make(value.promises.join(' · '))
   }
 }
 

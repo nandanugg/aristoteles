@@ -4,10 +4,14 @@ import { Authority, RetryLimit, submit } from '../../actions/project.ts'
 import { ownerWaits, taskProblemWords } from './owner-waits.ts'
 import { availableSteps, nextStep } from './next-step.ts'
 import {
-  boundHostSession, Markdown, Rationale, RelayedActKey, RetryLimit as Limit, type Project,
+  boundHostSession, Markdown, Rationale, RelayedActKey, RetryLimit as Limit, staffedIn, StaffSessionKey,
+  QuestionKey, type Project,
 } from '../../schema/project.ts'
 import { startChild } from '../../actions/staff-session.ts'
-import { create, open, session, staff, staffInput, subscription, withJournal } from '../../../src/store/project.probe.ts'
+import {
+  create, open, session, staff, staffInput, startSession, subscription, withJournal,
+} from '../../../src/store/project.probe.ts'
+import { cliQuestion, staffAuthorityOf } from '../../../src/store/question.probe.ts'
 import { startWork } from '../../../src/store/project-activation.probe.ts'
 import { acceptStaffing } from '../../../src/store/proposal.probe.ts'
 import {
@@ -51,7 +55,36 @@ test('owner waits list carries the activation row once every proposal is accepte
     const waits = ownerWaits(ready as Project, ready.owner)
     expect(waits).toHaveLength(1)
     expect(waits[0]).toMatchObject({ kind: 'activation', subject: { _tag: 'Project' } })
-    expect(waits[0]?.changedIn).toBe(ready.changedIn)
+    // Activation becomes due when its last gating proposal was accepted, not when the project
+    // line last changed (the staffing apply).
+    const direction = [...ready.proposals.values()].find(({ value }) => value._tag === 'Direction')
+    if (direction?.phase._tag !== 'Accepted') throw new Error('Missing accepted direction')
+    expect(waits[0]?.changedIn).toBe(direction.phase.version.acceptedIn)
+  })))))
+
+test('an activation row sorts after a question asked before the last acceptance', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const staffed = yield* acceptStaffing(journal, opened.state, {
+      staff: new Map([[staff.key, staff]]),
+      subscriptions: new Map([[subscription.key, subscription]]),
+    })
+    const key = StaffSessionKey.make('session:' + '1'.repeat(32))
+    const started = (yield* startSession(journal, staffed, {
+      key, staff: staff.key, pane: session.pane, staffedIn: staffedIn(staffed),
+    })).state
+    const live = started.sessions.get(key)
+    if (live?._tag !== 'Live') throw new Error('Missing live host session')
+    const asked = yield* cliQuestion(journal, staffAuthorityOf(live), 'question', 'owner', started.read,
+      Bun.YAML.stringify({ key: QuestionKey.make('question:before-activation'), text: 'Before activation?',
+        expects: { _tag: 'ShortAnswer' }, owner: { _tag: 'Project' } }))
+    const ready = yield* acceptDirection(journal, asked.state, promptDirection)
+    const waits = ownerWaits(ready as Project, ready.owner)
+    // The question became due before the direction was accepted, so it stays ahead of the
+    // activation row rather than being overtaken by the project line's older event number.
+    expect(waits.map(({ kind }) => kind)).toEqual(['question', 'activation'])
+    expect(waits[0]?.changedIn).toBeLessThan(waits[1]!.changedIn)
   })))))
 
 for (const [missed, kind] of [['Guidance', 'guidance'], ['Staff', 'system']] as const)

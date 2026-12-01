@@ -14,7 +14,7 @@ import {
   type Direction, type Of, type Project, type Proposal, type ProposalKey, type RoleKey,
 } from '../../../core/schema/project.ts'
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
-import { proposalActions } from '../../../core/derived/project/review.ts'
+import { proposalMoves } from '../../../core/derived/project/review.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { Modal } from './modal.ts'
 import { Markdown } from './markdown.ts'
@@ -229,7 +229,7 @@ export function DirectionModal({ project, proposalKey, submit, onClose }: {
   const [busy, setBusy] = useState(false)
   if (proposal === undefined || direction === undefined) return null
   const waiting = proposal.phase._tag === 'WaitingForOwner'
-  const actions = proposalActions(proposal)
+  const actions = proposalMoves(project, proposal)
   const may = (move: string) => actions.some((action) => action.move === move)
   const choose = async (submission: Parameters<ScreenProps['submit']>[0]) => {
     if (busy) return
