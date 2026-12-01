@@ -149,6 +149,61 @@ const procStarted = (pid) => {
   } catch { return 0 }
 }
 
+// C9: a killed runner's observation group has a lifetime of its own. The guard stays held by
+// that whole group, not by the dead controller, so a second scheduler cannot start the command
+// while a member can still write. Only the group's end frees the guard.
+test('an observation group keeps the command guard after its runner dies', async () => {
+  const dir = folder()
+  const receipt = receiptFor(dir)
+  const child = hold(`
+  import { Effect } from 'effect'
+  import { existsSync, readFileSync } from 'node:fs'
+  import { reserveCommandCapture } from ${JSON.stringify(join(root, 'src/files/project-commands.ts'))}
+  import { attachObservation } from ${JSON.stringify(join(root, 'src/store/locks.ts'))}
+  const [dir, raw] = process.argv.slice(1)
+  const receipt = JSON.parse(raw)
+  receipt.database = new URL(receipt.database)
+  receipt.directory = new URL(receipt.directory)
+  const reserved = await Effect.runPromise(reserveCommandCapture(dir, receipt))
+  if (reserved._tag !== 'Reserved') { console.log('EXISTS'); process.exit(1) }
+  const groupFile = dir + '/observation-group'
+  Bun.spawn(['setsid', 'sh', '-c', 'echo $$ > "$1"; exec sleep 60', 'observation', groupFile],
+    { stdout: 'ignore', stderr: 'ignore' })
+  for (let index = 0; index < 400 && !existsSync(groupFile); index++) await Bun.sleep(5)
+  const group = Number(readFileSync(groupFile, 'utf8').trim())
+  const attached = await Effect.runPromise(attachObservation(dir, reserved.guard, group))
+  console.log((attached ? 'HELD ' : 'UNATTACHED ') + group)
+  await new Promise((resolve) => setTimeout(resolve, 60000))
+`, [dir, encode(receipt)])
+  let observation = 0
+  try {
+    const seen = await until(child.stdout, '\n')
+    expect(seen).toContain('HELD')
+    observation = Number(seen.trim().split(/\s+/u).at(-1))
+    expect(observation).toBeGreaterThan(0)
+    await kill(child)
+    // The controller is gone, but its observation group is not: the guard is not free.
+    expect(await Effect.runPromise(reserveCommandCapture(dir, receipt))).toEqual({ _tag: 'Exists' })
+    expect(rows(dir)[0].pid).toBe(child.pid)
+    process.kill(-observation, 'SIGKILL')
+    for (let index = 0; index < 300; index++) {
+      try { process.kill(-observation, 0); await Bun.sleep(10) }
+      catch { break }
+    }
+    // With the whole group confirmed ended, the lost reply is the reservation to run again.
+    const reserved = await Effect.runPromise(reserveCommandCapture(dir, receipt))
+    expect(reserved._tag).toBe('Reserved')
+    if (reserved._tag === 'Reserved') await Effect.runPromise(reserved.release)
+    expect(rows(dir)).toEqual([])
+  } finally {
+    await kill(child)
+    if (observation > 0) {
+      try { process.kill(-observation, 'SIGKILL') } catch { /* already ended */ }
+    }
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 const python = Bun.which('python3')
 const procfs = existsSync('/proc/self/stat')
 

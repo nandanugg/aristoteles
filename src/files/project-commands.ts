@@ -52,15 +52,16 @@ export const readCommandCapture = (directory: string, receipt: CommandRecord): E
 })
 
 // The execution guard belongs to the runner that starts the command. It is one lock row in the
-// project's private lock store naming this process; a scheduled runner on the same host treats a
-// row whose process is gone as free, so process death releases the guard. It is separate from the
-// durable receipt: a receipt with no outcome and no live guard is a lost reply to run again.
+// project's private lock store naming this process; while the command runs, the row also names
+// the observation's own process group, so the guard outlives a killed runner until the whole
+// observation has ended. It is separate from the durable receipt: a receipt with no outcome and
+// no live guard or observation is a lost reply to run again.
 const guardFailure = () => refuse('Unavailable', Rationale.make('The command run guard could not be acquired'))
 const guardName = (identity: string) => 'command:' + identity
 const releaseGuard = (directory: string, identity: string) => releaseLock(directory, guardName(identity))
 
 export type CommandReservation =
-  | { readonly _tag: 'Reserved'; readonly release: Effect.Effect<void> }
+  | { readonly _tag: 'Reserved'; readonly release: Effect.Effect<void>; readonly guard: string }
   | { readonly _tag: 'Exists' }
 
 export const reserveCommandCapture = (directory: string, receipt: CommandRecord): Effect.Effect<CommandReservation, Refusal> => Effect.gen(function* () {
@@ -92,9 +93,11 @@ export const reserveCommandCapture = (directory: string, receipt: CommandRecord)
   }
   return {
     _tag: 'Reserved',
+    guard: guardName(identity),
     // Drop an unstarted receipt (the basis was replaced) but keep a captured one; either
     // way the live guard is released for the next scheduler. A failed discard leaves a
-    // receipt with no outcome, which is exactly the lost-reply case to run again.
+    // receipt with no outcome, which is exactly the lost-reply case to run again. The guard
+    // itself is not released while its observation group can still write.
     release: Effect.ensuring(
       releaseCommandCapture(directory, receipt).pipe(Effect.catch(() => Effect.void)),
       releaseGuard(directory, identity),
