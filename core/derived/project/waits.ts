@@ -67,10 +67,14 @@ const waitingReview = (task: Task): boolean =>
 // the state admission requires — absent, changed after the read, or not finished the way
 // the order needs it (src/domain/project/task-tree.ts, taskAdmission). Admission answers
 // Predecessor only for a Sent current part in its parent's Split partition, so that order
-// and its first followed key are the invariant asserted here. The pre-order admission
-// branches need a read older than the parent's last change or a parent that is not Split; a
-// journal-folded Project has read at its last event, so neither is a reachable snapshot. The
-// throw marks that invariant rather than inventing a blocking key.
+// and its first followed key are the invariant asserted here. The other admission branches
+// are each unreachable for a folded journal, for its own reason: the pre-order branch needs
+// a read older than the parent's last change (task-tree.ts:101), and a folded Project reads
+// at its last event; the non-Split branch needs a parent that has left Split
+// (task-tree.ts:100), and a Split cannot be left with an unfinished part — both exits, drop
+// (task-tree.ts:84-86) and collect (core/state/parent-review.ts:473-474), require every
+// part Done or Dropped (task-tree.ts:65-74) — while a Sent part is unfinished. The throw
+// marks that invariant rather than inventing a blocking key.
 const blockingPredecessor = (project: Project, task: Task): Of<typeof TaskKey> => {
   const parent = parentOf(project, task.key)
   const order = parent?.work._tag === 'Parent'
@@ -136,7 +140,9 @@ export const waitReason = (project: Project, task: Task): WaitReason => {
 
 export const staffWaitReason = (project: Project, staff: Staff): StaffWaitReason => {
   const session = latestSession(project, staff)
-  if (!session || session._tag === 'Ended') return { _tag: 'NoSession' }
+  // Only a Live session takes a move (the engine refuses RetiredSession otherwise), so a
+  // missing, still Starting, or ended latest session leaves the staff without one.
+  if (!session || session._tag === 'Starting' || session._tag === 'Ended') return { _tag: 'NoSession' }
   if (session._tag === 'Paused') return { _tag: 'Paused' }
   if (subagentCapacity(project, staff).freeSubagents === 0) return { _tag: 'Capacity' }
   return { _tag: 'Ready' }

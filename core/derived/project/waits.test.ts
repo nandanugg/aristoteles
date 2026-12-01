@@ -5,9 +5,11 @@ import {
 } from '../../../src/store/project.probe.ts'
 import { acceptStaffing } from '../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../src/store/project-activation.probe.ts'
-import { activateTasks, artifactQuote, draftFor, promptDirection, reviewAs, send } from '../../../src/store/task.probe.ts'
+import {
+  activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, send,
+} from '../../../src/store/task.probe.ts'
 import { maker } from '../../../src/store/staff-session.probe.ts'
-import { observeSession, readOpenProject, startChild } from '../../actions/staff-session.ts'
+import { observeSession, readOpenProject, reserveSession, startChild } from '../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../actions/task.ts'
 import { Authority, submit } from '../../actions/project.ts'
 import {
@@ -70,6 +72,21 @@ const partition = (
     why: 'Keep the parts in order.', reviewFit: 'Each handoff is reviewable.', parts,
   } }
 }
+
+// Drive a partitioned part to Done: start it, report an attempt, record the owner's command
+// outcomes, and accept its own review under the bound host session.
+const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>) =>
+  Effect.gen(function* () {
+    const working = project.tasks.get(key)?.phase._tag === 'Sent'
+      ? (yield* staffInput(journal, { read: project.read, ...line(key), move: 'next', input: {} })).state
+      : project
+    const reported = yield* staffInput(journal, { ...resultInput(working.read), key })
+    const ready = yield* recordTaskCommands(journal, key, reported.state.read, [])
+    const reviewer = yield* startChild(journal, ready.state, key, session, 'Review')
+    return (yield* submit(journal, {
+      ...line(key), read: reviewer.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, line(key))) }))).state
+  })
 
 test('admission names the predecessor, the contract, and the replaced part', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -187,6 +204,36 @@ test('a dropped predecessor that a Result order needs keeps blocking', () => wit
   })))),
 )
 
+test('a Result order keeps a dropped predecessor after a done one', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
+    const parent = TaskKey.make('task:parent')
+    const first = TaskKey.make('task:first')
+    const second = TaskKey.make('task:second')
+    const third = TaskKey.make('task:third')
+    let state = (yield* ownerInput(journal, {
+      ...line(parent), read: active.read, move: 'open',
+      input: partition(active, parent, [
+        part(first, { _tag: 'Independent' }),
+        part(second, { _tag: 'Independent' }),
+        part(third, { _tag: 'Serial', after: [first, second], needs: 'Result' }),
+      ]),
+    })).state
+    state = yield* finishPart(journal, state, first)
+    expect(state.tasks.get(first)?.phase._tag).toBe('Done')
+    state = (yield* staffInput(journal, {
+      read: state.read, ...line(second), move: 'drop',
+      input: { why: 'The sender retired this part.', found: { _tag: 'None' } },
+    })).state
+    expect(state.tasks.get(second)?.phase._tag).toBe('Dropped')
+    // The done key is skipped, but the dropped one still owes the Result: a skip that
+    // treated every Dropped part as finished would fall back to first and be wrong.
+    expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Predecessor', task: second })
+  })))),
+)
+
 test('the host queue holds a waiting member at its own entry, and the head is ready', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project: base, live } = yield* ready(path)
@@ -291,6 +338,20 @@ test('a paused session holds working work, and a staff without one says so', () 
     state = (yield* observeSession(journal, state, live.key, 'Paused')).state
     expect(waitReason(state, state.tasks.get(key)!)).toEqual({ _tag: 'Paused' })
     expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Paused' })
+  })))),
+)
+
+test('a starting session leaves the staff row without a live one', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project } = yield* ready(path)
+    expect(staffWaitReason(project, hostStaff)).toEqual({ _tag: 'Ready' })
+    // End the bound session and reserve its replacement: until the pane acknowledges, the
+    // latest session is Starting, so the engine would refuse a move with RetiredSession.
+    const ended = (yield* observeSession(journal, project, session.key, 'Ended')).state
+    const starting = StaffSessionKey.make('session:starting')
+    const reserved = (yield* reserveSession(journal, ended, starting, hostStaff, staffedIn(ended))).state
+    expect(reserved.sessions.get(starting)?._tag).toBe('Starting')
+    expect(staffWaitReason(reserved, hostStaff)).toEqual({ _tag: 'NoSession' })
   })))),
 )
 
