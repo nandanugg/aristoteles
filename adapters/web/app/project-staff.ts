@@ -23,7 +23,8 @@ function SessionList({ project, openTerminal }: { readonly project: Project; rea
     return html`<li key=${session.key}>
       <div><strong>${session.staff.name}</strong><span class="muted"> · ${session.staff.roles.map((key) => project.roles.get(key)?.name ?? key).join(', ')}</span></div>
       <${SessionStatus} session=${session} />
-      ${pane === undefined ? null : html`<button class="btn small" onClick=${() => openTerminal(session.key)}>Open the terminal</button>`}
+      ${pane === undefined ? null : html`<button class="btn small" data-terminal-for=${session.key}
+        onClick=${() => openTerminal(session.key)}>Open the terminal</button>`}
     </li>`
   })}</ul>`
 }
@@ -50,10 +51,9 @@ function RoleTasks({ project, role }: { readonly project: Project; readonly role
 // estimate (or No estimate), its capacity, its current session and pane, and its tasks. W8's staff
 // chip names the condition that holds the staff's work (no session, paused, or a full slot); the
 // task rows keep their own reason chips.
-function StaffRoleCard({ project, row, openTerminal }: {
+function StaffRoleCard({ project, row }: {
   readonly project: Project
   readonly row: StaffingRow
-  readonly openTerminal: ScreenProps['openTerminal']
 }) {
   const { role } = row
   const session = row._tag === 'Staffed' && row.session._tag === 'Session' ? row.session.session : undefined
@@ -86,8 +86,6 @@ function StaffRoleCard({ project, row, openTerminal }: {
       `}
       <div class="staff-label">Tasks</div>
       <${RoleTasks} project=${project} role=${role} />
-      ${session === undefined || pane === undefined ? null
-        : html`<button class="btn wide" onClick=${() => openTerminal(session.key)}>Open the terminal</button>`}
     </div>
   </article>`
 }
@@ -164,8 +162,7 @@ export function StaffView({ project, openTerminal }: ScreenProps) {
   const subscriptions = subscriptionsOf(project)
   return html`<div class="staff-stage">
     <section class="staff-grid" aria-label="Roles">
-      ${rows.map((row) => html`<${StaffRoleCard} key=${row.role.key} project=${project} row=${row}
-        openTerminal=${openTerminal} />`)}
+      ${rows.map((row) => html`<${StaffRoleCard} key=${row.role.key} project=${project} row=${row} />`)}
     </section>
     <aside class="staff-side">
       <section aria-label="Sessions">

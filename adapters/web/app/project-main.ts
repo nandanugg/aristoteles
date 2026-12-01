@@ -3,34 +3,34 @@ import { h, render } from 'preact'
 import { ApprovedFiles, type Projection, type Submission } from '../../../core/schema/project.ts'
 import type { History } from '../../../core/state/history.ts'
 import { readPosition } from '../../../core/state/project.ts'
-import { postProjectSubmission } from './project-api.ts'
+import { openProjectSnapshot, postProjectSubmission } from './project-api.ts'
 import { OpeningView } from './project-onboarding.ts'
 import { AppShell } from './project-shell.ts'
-import { openPageProject, receiveProjectPayload, replaceProjectSnapshot, type PageProject } from './project-state.ts'
+import { receiveProjectPayload, replaceProjectSnapshot, type PageProject } from './project-state.ts'
 
 const url = (path: string) => new URL('/api/project/' + path, location.origin)
 const root = document.querySelector('#app') ?? document.querySelector('main')!
 const status = document.querySelector('[role="status"]')
 const say = (text: string) => { if (status) status.textContent = text }
 const snapshot = url('snapshot')
-const response = await fetch(snapshot)
-if (!response.ok) {
-  say('The project journal could not be opened.')
+let page: PageProject
+const submit = (input: Submission) => postProjectSubmission(url('submissions'), snapshot, page, input)
+const markerFiles = async () => Schema.decodeUnknownSync(ApprovedFiles, { onExcessProperty: 'error' })(
+  await (await fetch(url('activation-files'))).json(),
+)
+const draw = (project: Projection, history: History) => {
+  root.setAttribute('data-read', String(project?.read ?? 0))
+  say('')
+  render(project
+    ? h(AppShell, { project, history, submit, markerFiles })
+    : h(OpeningView, { submit }), root)
+}
+const opened = await openProjectSnapshot(snapshot, (state) => draw(state, page.history()))
+if (Result.isFailure(opened)) {
+  // The server's own reason, for example a directory with no Git user name.
+  say(opened.failure.why)
 } else {
-  const initial: unknown = await response.json()
-  let page: PageProject
-  const submit = (input: Submission) => postProjectSubmission(url('submissions'), snapshot, page, input)
-  const markerFiles = async () => Schema.decodeUnknownSync(ApprovedFiles, { onExcessProperty: 'error' })(
-    await (await fetch(url('activation-files'))).json(),
-  )
-  const draw = (project: Projection, history: History) => {
-    root.setAttribute('data-read', String(project?.read ?? 0))
-    say('')
-    render(project
-      ? h(AppShell, { project, history, submit, markerFiles })
-      : h(OpeningView, { submit }), root)
-  }
-  page = Result.getOrThrow(openPageProject(initial, (state) => draw(state, page.history())))
+  page = opened.success
   draw(page.current(), page.history())
   const catchUp = async () => {
     try {

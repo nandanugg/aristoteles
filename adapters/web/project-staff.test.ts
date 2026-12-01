@@ -1,11 +1,13 @@
 import { expect, test } from 'bun:test'
-import { Effect, Schema } from 'effect'
+import { Effect, Result, Schema } from 'effect'
 import { toChildArray, type VNode } from 'preact'
 import { observeSession, startChild } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../../core/actions/task.ts'
 import { staffingRows } from '../../core/derived/project/staff-rows.ts'
 import { hostRunningGroups, hostTaskGroups } from '../../core/state/host-review.ts'
-import { ReviewGroupCards } from './app/project-staff.ts'
+import { noHistory } from '../../core/state/history.ts'
+import { paneAddress } from './app/model.ts'
+import { ReviewGroupCards, StaffView } from './app/project-staff.ts'
 import { StaffWaitChip } from './app/project-reasons.ts'
 import {
   create, host, open, pipeline, session, staff, staffInput, subscription, withJournal,
@@ -18,7 +20,7 @@ import {
 } from '../../src/store/task.probe.ts'
 import type { Journal } from '../../core/services/project.ts'
 import {
-  Direction, Staff, TaskKey, type LiveSession, type Of, type Project,
+  Direction, Rationale, Staff, TaskKey, refuse, type LiveSession, type Of, type Project,
 } from '../../core/schema/project.ts'
 
 test('staff screen derives one row for each project role, including roles sharing staff', () =>
@@ -76,6 +78,43 @@ const ready = (path: string) => Effect.gen(function* () {
   if (live?._tag !== 'Live') throw new Error('Missing bound host session')
   return { journal, project: started.state, live }
 })
+
+// The terminal controls a view draws, counted by the session each one opens. Function
+// components are called so the count sees what the page draws, not the component nodes.
+const terminalControls = (view: VNode): ReadonlyMap<string, number> => {
+  const counts = new Map<string, number>()
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) { for (const item of node) walk(item); return }
+    if (node === null || typeof node !== 'object') return
+    const vnode = node as VNode<Record<string, unknown>>
+    if (typeof vnode.type === 'function') {
+      walk((vnode.type as unknown as (props: Record<string, unknown>) => unknown)(vnode.props))
+      return
+    }
+    const target = vnode.props?.['data-terminal-for']
+    if (typeof target === 'string') counts.set(target, (counts.get(target) ?? 0) + 1)
+    walk(toChildArray(vnode.props?.children ?? []))
+  }
+  walk(view)
+  return counts
+}
+
+// One live session appears on every role its staff serves and in the Sessions list; only the
+// Sessions list offers the terminal, so the same session never shows the same control twice.
+test('the staff screen offers one terminal control for each session with a pane', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { project } = yield* ready(path)
+    const open = [...project.sessions.values()].filter((item) => paneAddress(item) !== undefined)
+    expect(open.length).toBeGreaterThan(0)
+    const controls = terminalControls(StaffView({
+      project, history: noHistory,
+      submit: async () => Result.fail(refuse('Unavailable', Rationale.make('The staff test never submits.'))),
+      markerFiles: async () => { throw new Error('The staff test never reads activation files.') },
+      openTerminal: () => {}, openDirection: () => {}, go: () => {},
+    }))
+    expect([...controls.keys()].sort()).toEqual(open.map((item) => item.key).sort())
+    expect(open.map((item) => controls.get(item.key))).toEqual(open.map(() => 1))
+  })))))
 
 // Send a root task, start it, report it and record the owner's command outcomes, leaving it
 // waiting for its hosted review.

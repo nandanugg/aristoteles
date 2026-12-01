@@ -1,10 +1,32 @@
 import { Result, Schema } from 'effect'
-import { Refusal as ProjectRefusal, Rationale, refuse as refuseProject, type Project, Submission } from '../../../core/schema/project.ts'
-import { receiveProjectPayload, replaceProjectSnapshot, type PageProject } from './project-state.ts'
+import {
+  Refusal as ProjectRefusal, Rationale, refuse as refuseProject, type Project, type Projection, Submission,
+} from '../../../core/schema/project.ts'
+import {
+  openPageProject, receiveProjectPayload, replaceProjectSnapshot, type PageProject,
+} from './project-state.ts'
 
 export type ProposalReply = Result.Result<Project, ProjectRefusal>
 
 const encodeSubmission = Schema.encodeSync(Submission)
+
+// The opening read, folded into the page's own project. A directory with no Git user name
+// refuses the snapshot; keeping the refusal's why lets the page name the setting that blocks
+// the owner instead of showing a generic dead end.
+export const openProjectSnapshot = async (
+  endpoint: URL, changed: (state: Projection) => void,
+): Promise<Result.Result<PageProject, ProjectRefusal>> => {
+  const failed = () => Result.fail(refuseProject('Unavailable', Rationale.make('The project journal could not be opened.')))
+  try {
+    const response = await fetch(endpoint)
+    const body: unknown = await response.json()
+    if (response.ok) return openPageProject(body, changed)
+    const refusal = Schema.decodeUnknownResult(ProjectRefusal, { onExcessProperty: 'error' })(body)
+    return Result.isSuccess(refusal) ? Result.fail(refusal.success) : failed()
+  } catch {
+    return failed()
+  }
+}
 
 export const postProjectSubmission = async (
   endpoint: URL, snapshot: URL, page: PageProject, submission: Submission,

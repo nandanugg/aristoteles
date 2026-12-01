@@ -32,7 +32,7 @@ const SCREENS: ReadonlyArray<{ readonly id: Screen; readonly label: string; read
   { id: 'staff', label: 'Staff', mark: icon(ICONS.bot, 15) },
   { id: 'directions', label: 'Directions', mark: icon(ICONS.review, 15) },
   { id: 'waits', label: 'Waits for you', mark: icon(ICONS.decide, 15) },
-  { id: 'terminal', label: 'Terminal', mark: icon(ICONS.play, 15) },
+  { id: 'terminal', label: 'Terminals', mark: icon(ICONS.play, 15) },
 ]
 
 const screenOf = (): Screen => {
