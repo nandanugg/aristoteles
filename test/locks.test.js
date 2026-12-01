@@ -29,8 +29,9 @@ const seed = async (dir, name, pid, started = 0, host = owner.host, boot = owner
   await Effect.runPromise(releaseLock(dir, 'seed'))
   const db = new Database(lockPath(dir))
   try {
-    db.query(`INSERT OR REPLACE INTO project_lock (name, pid, host, boot, started, acquired) VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(name, pid, host, boot, started, Date.now())
+    db.query(`INSERT OR REPLACE INTO project_lock (name, pid, host, boot, started, token, acquired)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(name, pid, host, boot, started, 'seed-' + name, Date.now())
   } finally { db.close() }
 }
 const procState = (pid) => {
@@ -51,7 +52,7 @@ const until = async (stream, needle) => {
   return seen
 }
 const hold = (script, args) => Bun.spawn([process.execPath, '-e', script, ...args], {
-  cwd: root, stdout: 'pipe', stderr: 'pipe',
+  cwd: root, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe',
 })
 const kill = async (child) => {
   child.kill('SIGKILL')
@@ -221,6 +222,95 @@ test.skipIf(rootUser)('a failed release is reported and the leaked own row is re
     expect(rows(dir)).toEqual([])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+const act = (dir, choice) => Effect.runPromise(
+  choice === 'take' ? acquireLock(dir, 'activation') : releaseLock(dir, 'activation'),
+)
+const probeScript = (body) => `
+  import { Effect } from 'effect'
+  import { acquireLock, releaseLock } from ${JSON.stringify(join(root, 'src/store/locks.ts'))}
+  const dir = Bun.argv.at(-1)
+  const name = 'activation'
+  ${body}
+`
+const firstLine = async (reader, expected) => {
+  let text = ''
+  while (!text.includes(expected)) {
+    const part = await reader.read()
+    if (part.done) throw new Error('Process exited before ' + expected + ': ' + text)
+    text += new TextDecoder().decode(part.value)
+  }
+}
+
+test('a symlinked folder alias is the same lock and does not release the real acquisition', async () => {
+  const dir = folder()
+  const alias = dir + '-via-link'
+  symlinkSync(dir, alias)
+  try {
+    expect(await act(dir, 'take')).toBe(true)
+    // The alias names the same real directory, so it is the acquisition already held here.
+    expect(await act(alias, 'take')).toBe(false)
+    // Releasing through the alias is not the acquisition that took the row.
+    await act(alias, 'release')
+    expect(rows(dir)).toEqual([{ name: 'activation', pid: process.pid, host: owner.host }])
+    const other = hold(probeScript(`console.log(await Effect.runPromise(acquireLock(dir, name)));`), [dir])
+    expect((await until(other.stdout, '\n')).trim()).toBe('false')
+    expect(await other.exited).toBe(0)
+    expect(rows(dir)).toEqual([{ name: 'activation', pid: process.pid, host: owner.host }])
+  } finally {
+    await act(dir, 'release')
+    rmSync(alias, { force: true })
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test.skipIf(rootUser)('a failed release leaves a vacant scope another process can acquire', async () => {
+  const dir = folder()
+  const db = lockPath(dir)
+  const running = hold(probeScript(`
+    const next = Bun.stdin.stream().getReader()
+    console.log('acquired', await Effect.runPromise(acquireLock(dir, name)))
+    await next.read()
+    await Effect.runPromise(releaseLock(dir, name))
+    console.log('released')
+    await next.read()
+  `), [dir])
+  const reader = running.stdout.getReader()
+  const acquireElsewhere = async () => {
+    const other = hold(probeScript(`
+      const got = await Effect.runPromise(acquireLock(dir, name))
+      console.log(got)
+      if (got) await Effect.runPromise(releaseLock(dir, name))
+    `), [dir])
+    const result = await new Response(other.stdout).text()
+    expect(await other.exited).toBe(0)
+    return result.trim()
+  }
+  try {
+    await firstLine(reader, 'acquired true')
+    expect(await acquireElsewhere()).toBe('false')
+    // The row delete fails while the owner lives; the release still removes its acquisition
+    // marker first, so the scope is vacant once the store answers again.
+    chmodSync(db, 0o400)
+    running.stdin.write('x')
+    await running.stdin.flush()
+    await firstLine(reader, 'released')
+    chmodSync(db, 0o600)
+    expect(rows(dir)).toEqual([{ name: 'activation', pid: running.pid, host: owner.host }])
+    expect(await acquireElsewhere()).toBe('true')
+    running.stdin.write('x')
+    running.stdin.end()
+    expect(await running.exited).toBe(0)
+    expect(await new Response(running.stderr).text()).toContain('could not be released')
+  } finally {
+    chmodSync(db, 0o600)
+    if (running.exitCode === null) {
+      running.kill()
+      await running.exited
+    }
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 20_000)
 
 test('a symlinked .work area or lock store is refused before anything is written', async () => {
   const dir = folder()
