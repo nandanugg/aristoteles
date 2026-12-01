@@ -30,6 +30,11 @@ const post = (dir: string, url: URL, project: Project, message: unknown, origin 
 const reply = async (response: Response) => Schema.decodeUnknownSync(TerminalTransport, {
   onExcessProperty: 'error',
 })(await response.json())
+const rows = (text: string): readonly string[] => {
+  if (text === '') return []
+  const body = text.endsWith('\n') ? text.slice(0, -1) : text
+  return body === '' ? [] : body.split('\n')
+}
 const booted = (dir: string) => {
   const run = session.key.slice('session:'.length)
   expect(mux(dir, 'new-session', '-d', '-s', 'boot-' + run, '-c', dir,
@@ -67,7 +72,7 @@ test('the checked terminal transport reads, types and navigates without journali
     const shown = await read(dir, url, project)
     expect(shown.status).toBe(200)
     expect(await reply(shown)).toMatchObject({ _tag: 'Capture', session: session.key, pane, cols: 80, rows: 24,
-      screen: expect.stringContaining('bash-') })
+      history: '', screen: expect.stringContaining('bash-') })
 
     const literal = '$(touch ' + dir + '/terminal-injection-marker); echo Enter'
     const typed = await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
@@ -94,6 +99,38 @@ test('the checked terminal transport reads, types and navigates without journali
     expect(await reply(await read(dir, url, project))).toMatchObject({
       _tag: 'Capture', screen: expect.stringContaining('typed-into-the-pane'),
     })
+
+    // The pane's rows that scrolled off come with the screen: the page writes them into its
+    // own scrollback once and reads only the later additions.
+    await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
+      _tag: 'Write', session: session.key, text: TerminalInput.make('seq 1 100'),
+    }))
+    await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
+      _tag: 'Key', session: session.key, key: 'Enter',
+    }))
+    await Bun.sleep(300)
+    const scrolled = await reply(await read(dir, url, project))
+    expect(scrolled._tag).toBe('Capture')
+    if (scrolled._tag !== 'Capture') throw new Error('expected a capture')
+    expect(rows(scrolled.history)).toContain('1')
+    expect(rows(scrolled.history)).toContain('70')
+    expect(rows(scrolled.screen)).toContain('100')
+    expect(rows(scrolled.screen)).toHaveLength(24)
+
+    // A paste over 8192 characters goes in consecutive Writes; the pane still gets all of it.
+    const paste = ['P'.repeat(8192), 'PASTE-END-MARKER' + 'Q'.repeat(100)]
+    for (const text of paste) {
+      const sent = await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
+        _tag: 'Write', session: session.key, text: TerminalInput.make(text),
+      }))
+      expect(sent.status).toBe(200)
+    }
+    await Bun.sleep(300)
+    const pasted = mux(dir, 'capture-pane', '-p', '-J', '-t', pane).stdout.toString()
+    expect(pasted).toContain('PASTE-END-MARKER')
+    await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
+      _tag: 'Key', session: session.key, key: 'CtrlC',
+    }))
 
     // Fit to box gives the pane a new size; the next read reports what tmux gave it.
     const resized = await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
@@ -164,6 +201,11 @@ test('the served page reads and types into a staff pane without journaling', () 
     expect(await reply(await send({ _tag: 'Read', session: session.key }))).toMatchObject({
       _tag: 'Capture', screen: expect.stringContaining('served-typing'),
     })
+    // One checked Write carries at most 8192 characters: a longer paste is refused here, so
+    // the page chunks it before it posts.
+    const oversized = await send({ _tag: 'Write', session: session.key, text: 'x'.repeat(8193) })
+    expect(oversized.status).toBe(400)
+    expect(await reply(oversized)).toMatchObject({ _tag: 'Refusal', code: 'InvalidInput' })
 
     // The served GETs: the page is 200, and the terminal is 403 with or without an Origin.
     expect((await fetch(terminal)).status).toBe(403)

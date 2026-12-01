@@ -38,6 +38,25 @@ const tmux = (dir: string, args: readonly string[]) => {
   return Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args], { cwd: dir, env })
 }
 
+// The page keeps up to 5000 rows of scrollback, so ask the pane for the same range. tmux keeps
+// 2000 rows by default; asking for more than it has is harmless, and the page still writes only
+// the rows that scrolled off.
+const HISTORY_ROWS = 5000
+// A capture with escape sequences can pass the transport's 4,000,000-character screen limit
+// on a very wide pane. Keep the newest rows that fit, since those are next to the screen.
+const HISTORY_LENGTH = 3_500_000
+const historyText = (rows: readonly string[]): string => {
+  let start = rows.length
+  let length = 0
+  while (start > 0) {
+    const next = length + rows[start - 1]!.length + 1
+    if (next > HISTORY_LENGTH) break
+    length = next
+    start--
+  }
+  return start === rows.length ? '' : rows.slice(start).join('\n') + '\n'
+}
+
 // Resolve from the journaled session key through the same private tmux provider used at
 // launch. A client cannot nominate a pane, and a changed/dead pane is refused.
 const trackedPane = (dir: string, project: Project, key: Of<typeof StaffSessionKey>) => {
@@ -80,7 +99,7 @@ export const terminalRequest = (
     const pane = trackedPane(dir, project, message.session)
     if (!pane) return respond(unavailable())
     try {
-      const captured = tmux(dir, ['capture-pane', '-p', '-e', '-t', pane])
+      const captured = tmux(dir, ['capture-pane', '-p', '-e', '-S', `-${HISTORY_ROWS}`, '-t', pane])
       const position = tmux(dir, [
         'display-message', '-p', '-t', pane, '#{pane_width} #{pane_height} #{cursor_x} #{cursor_y}',
       ])
@@ -94,11 +113,20 @@ export const terminalRequest = (
       const row = Number(rowText)
       if (![cols, rows, col, row].every(Number.isSafeInteger) || cols < 1 || rows < 1 || col < 0 || row < 0)
         return respond(unavailable())
+      const capturedText = captured.stdout.toString()
+      const end = capturedText.endsWith('\n') ? capturedText.length - 1 : capturedText.length
+      const lines = capturedText.slice(0, end).split('\n')
+      // capture-pane prints the pane's rows in order; the last `rows` rows are on screen and
+      // every earlier row has scrolled into the pane's history.
+      const split = lines.length > rows ? lines.length - rows : 0
+      const history = split === 0 ? '' : historyText(lines.slice(0, split))
+      const screen = split === 0 ? capturedText : lines.slice(split).join('\n') + '\n'
       return respond({
         _tag: 'Capture', session: message.session, pane: PaneAddress.make(pane),
         cols: TerminalCells.make(cols), rows: TerminalCells.make(rows),
         cursor: { col: TerminalCellIndex.make(col), row: TerminalCellIndex.make(row) },
-        screen: TerminalScreen.make(captured.stdout.toString()),
+        history: TerminalScreen.make(history),
+        screen: TerminalScreen.make(screen),
       })
     } catch {
       return respond(unavailable())
