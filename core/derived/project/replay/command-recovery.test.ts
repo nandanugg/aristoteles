@@ -161,8 +161,9 @@ test('a second scheduler does not start a command under a live run guard', () =>
     expect(readFileSync(join(directory, 'runs'), 'utf8')).toBe('ran\n')
   })))), 30_000)
 
-// The guard is a kernel lock on the runner's open file description. A runner process
-// killed mid-run releases it, and the issued receipt is then run again (B20).
+// The guard is a lock row naming the runner and, while a command runs, its whole observation
+// group. A runner process killed mid-run no longer owns the row, and the issued receipt is
+// then run again (B20) once the observation group has ended.
 test('a runner death releases the command run guard', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)

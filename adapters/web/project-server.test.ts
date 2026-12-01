@@ -262,8 +262,8 @@ test('the served page and the installed work wait never run one command twice', 
 }))
 
 // Brief 3 d finding 5/B20: the child process that reported through the installed CLI dies
-// while it holds the command. Process death releases the kernel guard; the page's next poll
-// runs the issued receipt again and appends one capture.
+// while it holds the command. The dead runner's guard is free once its observation has ended;
+// the page's next poll runs the issued receipt again and appends one capture.
 test('a killed CLI runner releases its command guard and the page runs the capture once', () => withJournal(async (path) => {
   const dir = dirname(path)
   fixturesUnderGit(dir)

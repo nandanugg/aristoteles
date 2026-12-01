@@ -1,14 +1,10 @@
 // The project's private lock store. A lock is one row in .work/locks.db naming the process that
 // owns it: the machine, its boot and the process start time, so a waiter can tell a dead owner
-// (gone, a zombie, or a reused pid) from a live one without trusting a bare pid. Each acquisition
-// also leaves an owner marker file named by its random token. The marker is removed before the
-// row, so a release whose row delete fails still leaves a vacant scope that another process can
-// reclaim, and a release is bound to its own token rather than to a reused name.
+// (gone, a zombie, or a reused pid) from a live one without trusting a bare pid. The row is
+// acquired inside an immediate transaction and released by the effect that acquired it.
 import { Database } from 'bun:sqlite'
 import { randomBytes } from 'node:crypto'
-import {
-  closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync,
-} from 'node:fs'
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { Effect, Result, Schema, type Scope } from 'effect'
@@ -45,7 +41,7 @@ const persistedMachine = (): string | null => {
 const MACHINE = text('/etc/machine-id') ?? text('/var/lib/dbus/machine-id') ?? persistedMachine() ?? hostname()
 const BOOT = text('/proc/sys/kernel/random/boot_id') ?? ''
 
-interface ProcessInfo { readonly state: string; readonly started: number }
+interface ProcessInfo { readonly state: string; readonly started: number; readonly group: number }
 const processInfo = (pid: number): ProcessInfo | null => {
   let stats: string
   try { stats = readFileSync(`/proc/${pid}/stat`, 'utf8') } catch { return null }
@@ -53,7 +49,12 @@ const processInfo = (pid: number): ProcessInfo | null => {
   if (close < 0) return null
   const fields = stats.slice(close + 2).trim().split(/\s+/u)
   const started = Number(fields[19])
-  return { state: fields[0] ?? '', started: Number.isSafeInteger(started) ? started : 0 }
+  const group = Number(fields[2])
+  return {
+    state: fields[0] ?? '',
+    started: Number.isSafeInteger(started) ? started : 0,
+    group: Number.isSafeInteger(group) ? group : 0,
+  }
 }
 const OWN_START = processInfo(process.pid)?.started ?? 0
 
@@ -63,6 +64,8 @@ const LOCK = `CREATE TABLE IF NOT EXISTS project_lock (
   host TEXT NOT NULL,
   boot TEXT NOT NULL DEFAULT '',
   started INTEGER NOT NULL DEFAULT 0,
+  observation INTEGER NOT NULL DEFAULT 0,
+  observationStarted INTEGER NOT NULL DEFAULT 0,
   token TEXT NOT NULL,
   acquired INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
@@ -72,8 +75,11 @@ interface Row {
   readonly host: string
   readonly boot: string
   readonly started: number
+  readonly observation: number
+  readonly observationStarted: number
   readonly token: string
 }
+const COLUMNS = 'pid, host, boot, started, observation, observationStarted, token'
 
 const failure = () => refuse('Unavailable', Rationale.make('The project lock store could not be read.'))
 const io = <A>(operation: () => A): Effect.Effect<A, Refusal> => Effect.try({
@@ -91,8 +97,8 @@ const plainMarker = (path: string) => refuse('Unavailable', Rationale.make(
 ))
 
 // An acquisition leaves an empty marker file named by its token beside the lock store. A row
-// whose token names no marker is a released scope: the release removes the marker before the
-// row, so a row delete that failed while the store was unwritable can still be reclaimed.
+// whose token names no marker is a released scope: the marker is removed before the row, so a
+// row delete that failed while the store was unwritable can still be reclaimed.
 const markerArea = (path: string): string => join(dirname(path), 'lock-owners')
 const markerPath = (path: string, token: string): string => join(markerArea(path), token)
 const ownMarker = (path: string, token: string): void => {
@@ -100,9 +106,7 @@ const ownMarker = (path: string, token: string): void => {
   try {
     mkdirSync(area, { recursive: true, mode: 0o700 })
   } catch (error) {
-    if (!(error instanceof Error && 'code' in error && (error.code === 'EEXIST' || error.code === 'ENOTDIR'))) {
-      throw error
-    }
+    if (!(error instanceof Error && 'code' in error && (error.code === 'EEXIST' || error.code === 'ENOTDIR'))) throw error
   }
   if (!lstatSync(area).isDirectory()) throw plainMarker(area)
   const marker = markerPath(path, token)
@@ -122,19 +126,16 @@ const dropMarkerQuietly = (path: string, token: string): void => {
 }
 const markerPresent = (path: string, token: string): boolean => {
   if (token === '') return true
-  try {
-    lstatSync(markerPath(path, token))
-    return true
-  } catch { return false }
+  try { lstatSync(markerPath(path, token)); return true } catch { return false }
 }
 
-// A lock store written before the owner columns existed cannot be checked for a reused pid or a
-// reboot, so its rows are reset once instead of being trusted forever. A row without its token
-// is reset for the same reason: it cannot be bound to its acquisition.
+// A lock store written before the owner or observation columns existed cannot be checked for a
+// reused pid, a reboot or a live observation, so its rows are reset once instead of being
+// trusted: locks are ephemeral, and only the current format is read.
 const prepare = (db: Database): void => {
   db.exec(LOCK)
   const columns = db.query<{ name: string }, []>('PRAGMA table_info(project_lock)').all().map(({ name }) => name)
-  if (!columns.includes('boot') || !columns.includes('started') || !columns.includes('token')) {
+  if (!['boot', 'started', 'observation', 'observationStarted', 'token'].every((column) => columns.includes(column))) {
     db.exec('DROP TABLE project_lock;')
     db.exec(LOCK)
   }
@@ -196,11 +197,36 @@ const alive = (row: Row): boolean => {
   return pidAlive(row.pid)
 }
 
-// A same-machine row is held while its owner lives and its acquisition marker exists. A
-// foreign row stays held: this machine cannot check another machine's processes, and its
-// marker may not even be on a filesystem this machine can see.
+// A process group exists while the kernel accepts a signal for it. The group id is itself held
+// by the group, so it cannot be reused while one of its processes can still write.
+const groupAlive = (group: number): boolean => {
+  if (group <= 1) return false
+  try {
+    process.kill(-group, 0)
+    return true
+  } catch (error) {
+    return !(error instanceof Error && 'code' in error && error.code === 'ESRCH')
+  }
+}
+
+// A command observation has a lifetime of its own: the shell that runs it is a session leader,
+// so it survives the controller that started it. The guard therefore stays held while any
+// process of the recorded observation group is alive, even after the controller died. The
+// recorded start time rejects a reused leader pid; a group whose leader exited but which still
+// has a member keeps the guard.
+const observing = (row: Row): boolean => {
+  if (row.boot !== BOOT) return false
+  if (!groupAlive(row.observation)) return false
+  const info = processInfo(row.observation)
+  if (info && row.observationStarted > 0 && info.started > 0 && info.started !== row.observationStarted) return false
+  return true
+}
+
+const ownRow = (row: Row): boolean => row.pid === process.pid && row.host === MACHINE && row.boot === BOOT &&
+  (OWN_START === 0 || row.started === 0 || row.started === OWN_START)
+
 const held = (path: string, row: Row): boolean =>
-  row.host !== MACHINE || (alive(row) && markerPresent(path, row.token))
+  row.host !== MACHINE || observing(row) || (alive(row) && markerPresent(path, row.token))
 
 export const lockOwner = (): { readonly host: string; readonly boot: string; readonly started: number } =>
   ({ host: MACHINE, boot: BOOT, started: OWN_START })
@@ -223,19 +249,20 @@ export const acquireLock = (dir: string, name: string): Effect.Effect<boolean, R
   try {
     ownMarker(path, token)
     const acquired = db.transaction((): boolean => {
-      const row = db.query<Row, [string]>('SELECT pid, host, boot, started, token FROM project_lock WHERE name = ?').get(name)
+      const row = db.query<Row, [string]>(`SELECT ${COLUMNS} FROM project_lock WHERE name = ?`).get(name)
       if (row) {
-        const own = row.pid === process.pid && row.host === MACHINE && row.boot === BOOT &&
-          (OWN_START === 0 || row.started === 0 || row.started === OWN_START)
         if (heldByProcess.has(key)) return false
-        if (!own && held(path, row)) return false
+        // The observation group outlives a dead controller and is not this process's to take.
+        if (observing(row)) return false
+        if (!ownRow(row) && held(path, row)) return false
         // A dead or released acquisition is replaced; its marker goes with it.
         dropMarkerQuietly(path, row.token)
       }
-      db.query(`INSERT INTO project_lock (name, pid, host, boot, started, token, acquired)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+      db.query(`INSERT INTO project_lock (name, pid, host, boot, started, observation, observationStarted, token, acquired)
+        VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?)
         ON CONFLICT(name) DO UPDATE SET pid = excluded.pid, host = excluded.host, boot = excluded.boot,
-          started = excluded.started, token = excluded.token, acquired = excluded.acquired`)
+          started = excluded.started, observation = excluded.observation,
+          observationStarted = excluded.observationStarted, token = excluded.token, acquired = excluded.acquired`)
         .run(name, process.pid, MACHINE, BOOT, OWN_START, token, Date.now())
       return true
     }).immediate()
@@ -248,19 +275,44 @@ export const acquireLock = (dir: string, name: string): Effect.Effect<boolean, R
   } finally { db.close() }
 })
 
-// Only this acquisition's row: a name retaken by another acquisition (another token) is not
-// ours to remove.
-const removeOwn = (dir: string, name: string, token: string): void => {
+// A live controller starts the external command in a session of its own and records that
+// group on the guard before the command may write. From then on the guard belongs to the whole
+// observation, not only to the process that started it. A pid that does not lead its own group
+// is refused, so an unrelated process group can never hold the row.
+export const attachObservation = (dir: string, name: string, pid: number): Effect.Effect<boolean, Refusal> => io(() => {
+  const info = processInfo(pid)
+  // Without procfs the group itself is still the check; a published session leader is trusted
+  // only while that group exists.
+  if (info ? info.group !== pid : !groupAlive(pid)) return false
+  const started = info?.started ?? 0
   const db = store(dir)
   try {
-    db.query('DELETE FROM project_lock WHERE name = ? AND token = ?').run(name, token)
+    return db.transaction((): boolean => {
+      const row = db.query<Row, [string]>(`SELECT ${COLUMNS} FROM project_lock WHERE name = ?`).get(name)
+      if (!row || !ownRow(row) || observing(row)) return false
+      db.query(`UPDATE project_lock SET observation = ?, observationStarted = ?
+        WHERE name = ? AND pid = ? AND host = ? AND boot = ?`)
+        .run(pid, started, name, process.pid, MACHINE, BOOT)
+      return true
+    }).immediate()
   } finally { db.close() }
-}
+})
 
-const RELEASE_ATTEMPTS = 3
-const releaseFailed = (path: string, name: string, error: unknown): void => {
-  const why = error instanceof Error ? error.message : String(error)
-  process.stderr.write(`The lock ${name} at ${path} could not be released: ${why}\n`)
+type Removal = 'Removed' | 'Observing' | 'Other'
+// Only this acquisition's row: a name retaken by another acquisition (another token) is not
+// ours to remove.
+const removeOwn = (dir: string, name: string, token: string): Removal => {
+  const db = store(dir)
+  try {
+    return db.transaction((): Removal => {
+      const row = db.query<Row, [string, string]>(`SELECT ${COLUMNS} FROM project_lock WHERE name = ? AND token = ?`).get(name, token)
+      if (!row) return 'Other'
+      // Never drop the row while a process of its observation group can still write.
+      if (observing(row)) return 'Observing'
+      db.query('DELETE FROM project_lock WHERE name = ? AND token = ?').run(name, token)
+      return 'Removed'
+    }).immediate()
+  } finally { db.close() }
 }
 
 // A release that failed for good is remembered so a later acquire in the same process can
@@ -278,40 +330,58 @@ const reconcile = (dir: string, name: string, key: string): void => {
   } catch { /* still failing; a vacant row is reclaimable by any process meanwhile */ }
 }
 
-// A release only removes this exact acquisition's row; a row taken over by another process is
-// not ours. The marker goes first, so a row delete that cannot complete leaves a vacant scope
-// instead of a live-looking owner. A busy or unwritable store is retried, and a release that
-// still fails is reported; the next acquire reclaims the row, and another process may already
-// have taken the vacant scope as soon as the store answered again.
+const RELEASE_ATTEMPTS = 3
+const OBSERVATION_WAIT = 5000
+const releaseFailed = (path: string, name: string, error: unknown): void => {
+  const why = error instanceof Error ? error.message : String(error)
+  process.stderr.write(`The lock ${name} at ${path} could not be released: ${why}\n`)
+}
+
+// A release only removes this process's own row; a row taken over by another process is not ours.
+// A busy or unwritable store is retried, and a release that still fails is reported: the row is
+// then reclaimed by the next acquire of this process instead of blocking it forever. A row whose
+// observation group still lives is not released at all: it is waited out, and if the group
+// outlives the wait the row is left behind for the observation's own death to free.
 export const releaseLock = (dir: string, name: string): Effect.Effect<void> =>
   Effect.suspend(() => {
-    const path = lockPath(dir)
     const key = keyOf(dir, name)
     const holding = heldByProcess.get(key)
     if (!holding || holding.from !== fromOf(dir)) return Effect.void
-    const attempt = (left: number): Effect.Effect<void> => Effect.gen(function* () {
+    const attempt = (left: number, waited: number): Effect.Effect<void> => Effect.gen(function* () {
       const removed = yield* Effect.result(Effect.try({
         try: () => {
-          dropMarker(path, holding.token)
-          removeOwn(dir, name, holding.token)
+          dropMarker(lockPath(dir), holding.token)
+          return removeOwn(dir, name, holding.token)
         },
         catch: (error) => error,
       }))
-      if (Result.isSuccess(removed)) {
+      if (Result.isFailure(removed)) {
+        if (left === 0) {
+          heldByProcess.delete(key)
+          unreleased.set(key, holding)
+          releaseFailed(lockPath(dir), name, removed.failure)
+          return
+        }
+        yield* Effect.sleep(`${10 * (RELEASE_ATTEMPTS - left + 1)} millis`)
+        return yield* attempt(left - 1, waited)
+      }
+      if (removed.success !== 'Observing') {
         heldByProcess.delete(key)
         unreleased.delete(key)
         return
       }
-      if (left === 0) {
+      if (waited >= OBSERVATION_WAIT) {
+        // The row stays and keeps the guard by its observation group. Forgetting the name here
+        // is safe: the next acquire of this process sees its own row, and the observation check
+        // still refuses it while that group lives.
         heldByProcess.delete(key)
-        unreleased.set(key, holding)
-        releaseFailed(path, name, removed.failure)
+        releaseFailed(lockPath(dir), name, new Error('the command observation is still running'))
         return
       }
-      yield* Effect.sleep(`${10 * (RELEASE_ATTEMPTS - left + 1)} millis`)
-      yield* attempt(left - 1)
+      yield* Effect.sleep('10 millis')
+      return yield* attempt(left, waited + 10)
     })
-    return attempt(RELEASE_ATTEMPTS)
+    return attempt(RELEASE_ATTEMPTS, 0)
   })
 
 // Wait for the lock, then hold it for the scope. Another live owner is waited out (the wait is
