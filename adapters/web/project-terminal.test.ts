@@ -100,6 +100,18 @@ test('the checked terminal transport reads, types and navigates without journali
       _tag: 'Capture', screen: expect.stringContaining('typed-into-the-pane'),
     })
 
+    // A semicolon is literal text, not a tmux command separator.
+    await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
+      _tag: 'Write', session: session.key, text: TerminalInput.make('echo A;B'),
+    }))
+    await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
+      _tag: 'Key', session: session.key, key: 'Enter',
+    }))
+    await Bun.sleep(200)
+    expect(await reply(await read(dir, url, project))).toMatchObject({
+      _tag: 'Capture', screen: expect.stringContaining('A;B'),
+    })
+
     // The pane's rows that scrolled off come with the screen: the page writes them into its
     // own scrollback once and reads only the later additions.
     await post(dir, url, project, Schema.encodeSync(TerminalTransport)({

@@ -139,7 +139,7 @@ export const terminalRequest = (
     if (!pane) return respond(unavailable())
     try {
       const args = message._tag === 'Write'
-        ? ['send-keys', '-l', '-t', pane, '--', message.text]
+        ? ['send-keys', '-l', '-t', pane, '--', message.text.replaceAll(';', '\\;')]
         : ['send-keys', '-t', pane, keyNames[message.key]]
       const sent = tmux(dir, args)
       return sent.exitCode === 0 ? respond({ _tag: 'Sent' }) : respond(unavailable())
