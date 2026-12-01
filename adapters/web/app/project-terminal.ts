@@ -92,17 +92,22 @@ const decodedReply = async (response: Response): Promise<TerminalMessage | undef
 }
 interface Opened {
   readonly send: (data: Of<typeof TerminalInput>) => void
+  readonly fill: () => { readonly cols: Of<typeof TerminalCells>; readonly rows: Of<typeof TerminalCells> } | undefined
+  readonly resize: (cols: Of<typeof TerminalCells>, rows: Of<typeof TerminalCells>) => void
   readonly close: () => void
 }
 function openTerminal(
   el: HTMLElement, session: Of<typeof StaffSessionKey>, setState: (state: TerminalState) => void,
+  setWaiting: (count: number) => void,
 ): Opened {
   const endpoint = () => new URL('/api/project/terminal', location.origin)
   const term = new window.Terminal({
     fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace',
     fontSize: FONT,
     cursorBlink: true,
-    scrollback: 0,
+    // The pane's own history, as the old terminal kept it: Page Up after the program has scrolled
+    // stays in xterm, and a redraw of the visible screen does not throw the scrollback away.
+    scrollback: 5000,
     convertEol: true,
     theme: { background: '#0b0d12', foreground: '#e5e7eb' },
   })
@@ -128,6 +133,13 @@ function openTerminal(
   watch.observe(el)
   let closed = false
   let drawn = ''
+  // The keys the person typed that the pane has not answered yet: the same count the old
+  // terminal read from the socket's pending buffer.
+  let waiting = 0
+  const settle = (delta: number) => {
+    waiting = Math.max(0, waiting + delta)
+    if (!closed) setWaiting(waiting)
+  }
   const draw = (screen: Extract<TerminalMessage, { readonly _tag: 'Capture' }>) => {
     const size = `${screen.cols}x${screen.rows}`
     if (screen.screen === drawn && size === `${term.cols}x${term.rows}`) return
@@ -176,7 +188,7 @@ function openTerminal(
   document.addEventListener('visibilitychange', visible)
   // Typed keys go one at a time, in the order the person typed them.
   let typing: Promise<unknown> = Promise.resolve()
-  const post = async (message: Extract<TerminalMessage, { readonly _tag: 'Write' | 'Key' }>) => {
+  const post = async (message: Extract<TerminalMessage, { readonly _tag: 'Write' | 'Key' | 'Resize' }>) => {
       try {
         const response = await fetch(endpoint(), {
           method: 'POST',
@@ -230,7 +242,26 @@ function openTerminal(
         index += charLength
       }
       flush()
-      for (const token of tokens) await post(token)
+      for (const token of tokens) {
+        settle(1)
+        await post(token)
+        settle(-1)
+      }
+    })
+  }
+  // The resize button measures the box at the full font, returns that size, and sets the font
+  // back down to fit the box until tmux reports the new pane size.
+  const fill = () => {
+    term.options.fontSize = FONT
+    const size = fit.proposeDimensions()
+    fitFont()
+    return size === undefined ? undefined : { cols: size.cols, rows: size.rows }
+  }
+  const resize = (cols: Of<typeof TerminalCells>, rows: Of<typeof TerminalCells>) => {
+    typing = typing.then(async () => {
+      settle(1)
+      await post({ _tag: 'Resize', session, cols, rows })
+      settle(-1)
     })
   }
   const input = term.onData((data) => {
@@ -240,6 +271,8 @@ function openTerminal(
   void poll()
   return {
     send,
+    fill,
+    resize,
     close: () => {
       closed = true
       if (timer !== undefined) clearTimeout(timer)
@@ -253,7 +286,7 @@ function openTerminal(
 }
 
 // One staff pane: xterm.js on the pane's screen, with Page Up and Page Down for the
-// program's own view.
+// program's own view and Fit to box for a pane too narrow for its box.
 function PaneTerminal({ label, pane, session, live }: {
   readonly label: string
   readonly pane: string
@@ -263,6 +296,7 @@ function PaneTerminal({ label, pane, session, live }: {
   const box = useRef<HTMLDivElement>(null)
   const opened = useRef<Opened | undefined>(undefined)
   const [state, setState] = useState<TerminalState>({ _tag: 'Connecting' })
+  const [waiting, setWaiting] = useState(0)
   useEffect(() => {
     const el = box.current
     if (!el) return undefined
@@ -270,7 +304,7 @@ function PaneTerminal({ label, pane, session, live }: {
     let closed = false
     xtermLoaded()
       .then(() => {
-        if (!closed) opened.current = openTerminal(el, session, setState)
+        if (!closed) opened.current = openTerminal(el, session, setState, setWaiting)
       })
       .catch((error: unknown) => {
         if (!closed) setState({
@@ -286,9 +320,21 @@ function PaneTerminal({ label, pane, session, live }: {
   // A press keeps the focus in the terminal, so that the person types on.
   const keep = (event: Event) => event.preventDefault()
   const page = (sequence: Of<typeof TerminalInput>) => opened.current?.send(sequence)
+  // At least 80 x 24: a tap on a phone must leave an AI CLI a terminal that it can use.
+  const fitBox = () => {
+    const fills = opened.current?.fill()
+    if (fills === undefined) return
+    opened.current?.resize(
+      TerminalCells.make(Math.min(4096, Math.max(80, fills.cols))),
+      TerminalCells.make(Math.min(4096, Math.max(24, fills.rows))),
+    )
+  }
+  const pending = waiting > 0 ? ` · ${waiting} keys waiting` : ''
   return html`<div class="term-bar"><span><strong>${label}</strong> · pane <code>${pane}</code></span>
     <span class="grow"></span>
-    <span role="status" aria-live="polite">${live ? 'runs' : 'paused'} · ${stateWords(state)}</span></div>
+    ${live ? html`<button type="button" class="btn small" onMouseDown=${keep} onClick=${fitBox}
+      title="Set the terminal to the size of this box, at least 80 x 24">Fit to box</button>` : ''}
+    <span role="status" aria-live="polite">${live ? 'runs' : 'paused'} · ${stateWords(state)}${pending}</span></div>
   <div class="term-wrap">
     <div class="term" ref=${box}></div>
     <div class="term-scroll">

@@ -5,7 +5,8 @@ import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { PaneAddress, ReadPosition, staffedIn, type Project } from '../../core/schema/project.ts'
 import { open, create, session, startSession, withJournal } from '../../src/store/project.probe.ts'
 import { bootstrapSocket } from '../live/bootstrap.ts'
-import { TerminalInput, TerminalTransport } from '../../core/schema/terminal.ts'
+import { TerminalCells, TerminalInput, TerminalTransport } from '../../core/schema/terminal.ts'
+import { startProjectServer } from './project-server.ts'
 import { terminalRequest } from './project-terminal.ts'
 
 const mux = (dir: string, ...args: string[]) =>
@@ -29,14 +30,23 @@ const post = (dir: string, url: URL, project: Project, message: unknown, origin 
 const reply = async (response: Response) => Schema.decodeUnknownSync(TerminalTransport, {
   onExcessProperty: 'error',
 })(await response.json())
+const booted = (dir: string) => {
+  const run = session.key.slice('session:'.length)
+  expect(mux(dir, 'new-session', '-d', '-s', 'boot-' + run, '-c', dir,
+    '--', 'bash', '--noprofile', '--norc', '-i').exitCode).toBe(0)
+  const pane = mux(dir, 'list-panes', '-t', '=boot-' + run, '-F', '#{pane_id}').stdout.toString().trim()
+  expect(pane).toMatch(/^%\d+$/u)
+  return pane
+}
+// The page authenticates the owner through the directory's Git configuration.
+const ownerUnderGit = (dir: string) => {
+  expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
+  expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
+}
 
 test('the checked terminal transport reads, types and navigates without journaling', () => withJournal(async (path) => {
   const dir = dirname(path)
-  expect(mux(dir, 'new-session', '-d', '-s', 'boot-' + session.key.slice('session:'.length), '-c', dir,
-    '--', 'bash', '--noprofile', '--norc', '-i').exitCode).toBe(0)
-  const listed = mux(dir, 'list-panes', '-t', '=boot-' + session.key.slice('session:'.length), '-F', '#{pane_id}')
-  const pane = listed.stdout.toString().trim()
-  expect(pane).toMatch(/^%\d+$/u)
+  const pane = booted(dir)
   const project = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
@@ -80,23 +90,88 @@ test('the checked terminal transport reads, types and navigates without journali
       _tag: 'Capture', screen: expect.stringContaining('typed-into-the-pane'),
     })
 
+    // Fit to box gives the pane a new size; the next read reports what tmux gave it.
+    const resized = await post(dir, url, project, Schema.encodeSync(TerminalTransport)({
+      _tag: 'Resize', session: session.key, cols: TerminalCells.make(100), rows: TerminalCells.make(30),
+    }))
+    expect(resized.status).toBe(200)
+    expect(await reply(resized)).toMatchObject({ _tag: 'Sent' })
+    expect(await reply(await read(dir, url, project))).toMatchObject({ _tag: 'Capture', cols: 100, rows: 30 })
+
     const foreign = await post(dir, url, project, { _tag: 'Write', session: session.key, text: 'echo foreign' },
       'http://127.0.0.1:9999')
     expect(foreign.status).toBe(403)
     expect((await reply(foreign))._tag).toBe('Refusal')
     // A read carries the same Origin; another page cannot read the pane either.
     expect((await read(dir, url, project, session.key, 'https://other.example')).status).toBe(403)
-    // A browser GET has no Origin for the server to check, so the terminal accepts no GET.
+    // A browser GET has no Origin for the server to check, and the handler gives the same 403
+    // the server gate gives; there is no second answer for a GET.
     const get = await Effect.runPromise(terminalRequest(dir, url, new Request(url, {
       headers: { host: url.host, origin: url.origin },
     }), project))
-    expect(get.status).toBe(405)
+    expect(get.status).toBe(403)
+    expect((await reply(get))._tag).toBe('Refusal')
     const wrongMethod = await Effect.runPromise(terminalRequest(dir, url, new Request(url, {
       method: 'PUT', headers: { host: url.host, origin: url.origin },
     }), project))
-    expect(wrongMethod.status).toBe(405)
+    expect(wrongMethod.status).toBe(403)
     expect(await journalEvents(path)).toHaveLength(before.length)
   } finally {
+    mux(dir, 'kill-server')
+  }
+}))
+
+// The page the server serves is the only client: its POST carries the page Origin, and the
+// owner's typing reaches the real pane. The terminal route opens no write journal.
+test('the served page reads and types into a staff pane without journaling', () => withJournal(async (path) => {
+  const dir = dirname(path)
+  ownerUnderGit(dir)
+  const pane = booted(dir)
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    yield* startSession(journal, opened.state, {
+      key: session.key, staff: session.staff.key, pane: { address: PaneAddress.make(pane) },
+      staffedIn: staffedIn(opened.state),
+    })
+  })))
+  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  try {
+    expect((await fetch(server.url)).status).toBe(200)
+    const terminal = new URL('api/project/terminal', server.url)
+    const headers = { origin: server.url.origin, 'content-type': 'application/json' }
+    const send = (message: unknown) => fetch(terminal, {
+      method: 'POST', headers, body: JSON.stringify(message),
+    })
+    const before = await journalEvents(path)
+
+    const readResponse = await send({ _tag: 'Read', session: session.key })
+    expect(readResponse.status).toBe(200)
+    expect(await reply(readResponse)).toMatchObject({
+      _tag: 'Capture', session: session.key, pane, screen: expect.stringContaining('bash-'),
+    })
+
+    const typed = await send({ _tag: 'Write', session: session.key, text: TerminalInput.make('echo served-typing') })
+    expect(typed.status).toBe(200)
+    expect(await reply(typed)).toMatchObject({ _tag: 'Sent' })
+    expect((await send({ _tag: 'Key', session: session.key, key: 'Enter' })).status).toBe(200)
+    await Bun.sleep(200)
+    expect(await reply(await send({ _tag: 'Read', session: session.key }))).toMatchObject({
+      _tag: 'Capture', screen: expect.stringContaining('served-typing'),
+    })
+
+    // The served GETs: the page is 200, and the terminal is 403 with or without an Origin.
+    expect((await fetch(terminal)).status).toBe(403)
+    expect((await fetch(terminal, { headers: { origin: server.url.origin }, method: 'GET' })).status).toBe(403)
+    const foreign = await fetch(terminal, {
+      method: 'POST', headers: { origin: 'https://other.example', 'content-type': 'application/json' },
+      body: JSON.stringify(Schema.encodeSync(TerminalTransport)({ _tag: 'Read', session: session.key })),
+    })
+    expect(foreign.status).toBe(403)
+
+    expect(await journalEvents(path)).toHaveLength(before.length)
+  } finally {
+    server.stop()
     mux(dir, 'kill-server')
   }
 }))

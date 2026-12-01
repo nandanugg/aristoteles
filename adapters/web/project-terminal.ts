@@ -56,8 +56,8 @@ const keyNames: Readonly<Record<TerminalKey, string>> = {
 }
 
 // The server authenticates requests without a bearer credential as the Git-named owner.
-// Host equality prevents a rewritten authority, and every read and key is a POST from the
-// page's own Origin: a browser GET does not send an Origin, so it cannot name this page.
+// Host equality prevents a rewritten authority, and every read, key and resize is a POST from
+// the page's own Origin: a browser GET does not send an Origin, so it cannot name this page.
 const ownerPage = (url: URL, request: Request) =>
   request.headers.get('authorization') === null &&
   request.headers.get('host') === url.host &&
@@ -67,8 +67,8 @@ const ownerPage = (url: URL, request: Request) =>
 export const terminalRequest = (
   dir: string, url: URL, request: Request, project: Project,
 ): Effect.Effect<Response, RefusalType> => Effect.gen(function* () {
-  if (request.method !== 'POST')
-    return respond(refuse('WrongMove', Rationale.make('Use POST to read or type.')), 405)
+  // One answer for every method the page does not send: the same 403 the server gate gives a
+  // request without the page's Origin.
   if (!ownerPage(url, request))
     return respond(refuse('WrongActor', Rationale.make('Only the owner page may use staff terminals.')))
 
@@ -115,6 +115,22 @@ export const terminalRequest = (
         : ['send-keys', '-t', pane, keyNames[message.key]]
       const sent = tmux(dir, args)
       return sent.exitCode === 0 ? respond({ _tag: 'Sent' }) : respond(unavailable())
+    } catch {
+      return respond(unavailable())
+    }
+  }
+
+  // Fit to box: the page gives a size for the pane's window, never below the 80 x 24 that an
+  // interactive CLI reads. The next read reports the size tmux gave the pane.
+  if (message._tag === 'Resize') {
+    if (!live(project, message.session)) return respond(wrongSession())
+    const pane = trackedPane(dir, project, message.session)
+    if (!pane) return respond(unavailable())
+    try {
+      const resized = tmux(dir, [
+        'resize-window', '-t', pane, '-x', String(message.cols), '-y', String(message.rows),
+      ])
+      return resized.exitCode === 0 ? respond({ _tag: 'Sent' }) : respond(unavailable())
     } catch {
       return respond(unavailable())
     }
