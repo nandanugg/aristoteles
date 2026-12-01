@@ -130,11 +130,11 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
       expect(added && sentNew && refusedSend && refusedRemove).toBe(true)
     }
     if (kind === 'mutant') {
-      // The real guards refuse the mutant's path: an unstaffed role gets no task,
-      // and no removal path exists.
-      expect(added).toBe(true)
+      // This mutant is the add-without-acceptance guard only; the real guards refuse it.
+      expect(refusedAdd).toBe(true)
+      expect(added).toBe(false)
       expect(sentNew).toBe(false)
-      expect(refusedSend || refusedAdd || refusedRemove).toBe(true)
+      expect(state.roles.has(roleKey)).toBe(false)
     }
     expect(state.tasks.size).toBeGreaterThan(0)
   }))),

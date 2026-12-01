@@ -6,7 +6,9 @@
 // role without review, a task reaching the uncovered role, and a human deleting a
 // role. The mutant drops the one guard, so each bad attempt succeeds.
 module roleAdditionCase {
-  const guarded: bool
+  const acceptOnly: bool
+  const coverBeforeSend: bool
+  const neverRemove: bool
   type Role = Host | Pipeline | NewRole
 
   var state: {
@@ -40,7 +42,7 @@ module roleAdditionCase {
 
   // A human adds the role without its review; only the mutant allows it.
   action addWithoutAccept = all {
-    not(guarded), not(state.added),
+    not(acceptOnly), not(state.added),
     state' = { ...state, roles: state.roles.union(Set(NewRole)), added: true, badAdd: true }
   }
 
@@ -56,7 +58,7 @@ module roleAdditionCase {
     all {
       if (state.covered.contains(role))
         state' = { ...state, lastRole: role, sentNew: state.sentNew or role == NewRole }
-      else if (guarded)
+      else if (coverBeforeSend)
         state' = { ...state, lastRole: role, refusedSend: true }
       else
         state' = { ...state, lastRole: role, badSend: true }
@@ -67,7 +69,7 @@ module roleAdditionCase {
   action remove = {
     nondet role = state.roles.oneOf()
     all {
-      if (guarded) state' = { ...state, lastRole: role, refusedRemove: true }
+      if (neverRemove) state' = { ...state, lastRole: role, refusedRemove: true }
       else state' = { ...state, lastRole: role, roles: state.roles.exclude(Set(role)), badRemove: true }
     }
   }
@@ -94,5 +96,5 @@ module roleAdditionCase {
     state.refusedSend and state.refusedRemove and
     not(state.badAdd) and not(state.badSend) and not(state.badRemove)
 }
-module roleAddition { import roleAdditionCase(guarded = true).* from "./roleAddition" }
-module roleAdditionMutant { import roleAdditionCase(guarded = false).* from "./roleAddition" }
+module roleAddition { import roleAdditionCase(acceptOnly = true, coverBeforeSend = true, neverRemove = true).* from "./roleAddition" }
+module roleAdditionMutant { import roleAdditionCase(acceptOnly = false, coverBeforeSend = true, neverRemove = true).* from "./roleAddition" }
