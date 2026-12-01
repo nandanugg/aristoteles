@@ -4,12 +4,12 @@
 // a card's checked next action, estimate or no estimate) is a function over the same records, so
 // the CLI and the page read one model.
 import {
-  Markdown, ProposalSubmission, acceptedContract, capacity, latestSession, parentOf, pendingFix, proposalLine,
+  Markdown, acceptedContract, capacity, latestSession, parentOf, pendingFix,
   roleOf, rolesOf, staffOf, subscriptionOf, takeAsIsEligibility, taskRole, taskAdmission,
-  type AcceptedContract, type Assessment, type Of, type Party, type Project, type Proposal, type Role,
+  type AcceptedContract, type Assessment, type Of, type Project, type Proposal, type Role,
   type Staff, type StaffSession, type Subscription, type Task, type TaskPhase,
 } from '../../../core/schema/project.ts'
-import { acceptedDirections, questionsFor } from '../../../core/derived/project/next-step.ts'
+import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import { staffingPlanOf } from '../../../core/derived/project/staffing.ts'
 import { estimateWords, usageEstimate } from '../../../core/derived/project/usage.ts'
 export { estimateWords }
@@ -91,36 +91,6 @@ export const subscriptionsOf = (project: Project): readonly Subscription[] => {
 
 // The plan's own subscriptions, for a page that shows the arrangement before any role is served.
 export const planOf = (project: Project) => staffingPlanOf(project)
-
-// The accepted directions, newest first, as the sidebar's cards.
-export const directionCards = (project: Project) => acceptedDirections(project)
-
-// A proposal's checked next actions come from its own line: a move is offered only where the
-// table carries a submission for it, so a card cannot offer something the engine refuses.
-export type ProposalAction = Readonly<{
-  readonly move: Of<typeof ProposalSubmission>['move']
-  readonly party: Party
-}>
-
-const actionsFrom = (
-  table: (typeof proposalLine)[keyof typeof proposalLine],
-): readonly ProposalAction[] => Object.entries(table.moves).flatMap(([move, entry]) =>
-  'submission' in entry && entry.submission !== undefined
-    // The line table keys are the proposal's own submission moves; Object.entries drops
-    // their literal type, so the key is taken back at the submission's move type.
-    ? [{
-      move: move as Of<typeof ProposalSubmission>['move'],
-      party: 'owes' in entry && entry.owes !== undefined ? entry.owes : table.owes,
-    }]
-    : [])
-
-export const proposalActions = (proposal: Proposal): readonly ProposalAction[] =>
-  actionsFrom(proposalLine[proposal.phase._tag])
-
-export const ownerProposalCards = (project: Project): readonly Readonly<{
-  readonly proposal: Proposal
-  readonly actions: readonly ProposalAction[]
-}>[] => ownerProposals(project).map((proposal) => ({ proposal, actions: proposalActions(proposal) }))
 
 // The task tree: the tasks no other task owns, each with the parts it owns.
 export type TaskNode = Readonly<{ readonly task: Task; readonly children: readonly TaskNode[] }>

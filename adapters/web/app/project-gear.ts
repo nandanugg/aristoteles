@@ -6,9 +6,10 @@ import { useState } from 'preact/hooks'
 import {
   Name, roleOf, subscriptionOf, type Project, type StaffSession,
 } from '../../../core/schema/project.ts'
+import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
 import { ActivationPanel } from './project-activation.ts'
 import {
-  capacityWords, directionCards, estimateWords, planOf, staffingRows, subscriptionsOf,
+  capacityWords, estimateWords, planOf, staffingRows, subscriptionsOf,
   type StaffSessionRow, type StaffingRow,
 } from './model.ts'
 import { Inline, Markdown } from './markdown.ts'
@@ -117,7 +118,7 @@ function SettingsTab({ project, submit, markerFiles, theme, flipTheme, sound, fl
 }
 
 function Directions({ project }: { readonly project: Project }) {
-  const directions = directionCards(project)
+  const directions = acceptedDirections(project)
   return html`<section class="gear-section" aria-label="Current directions">
     <h3 class="section-title">${icon(ICONS.review, 14)} Directions</h3>
     ${directions.length ? html`<ul class="gear-list">${directions.map((version) => html`<li class="gear-item" key=${version.acceptedIn}>

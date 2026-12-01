@@ -170,12 +170,14 @@ function InitialSelect({ name, value, required = false, children }: {
   return html`<select ref=${ref} name=${name} required=${required}>${children}</select>`
 }
 
-// The owner edits the arrangement and sends it as a Staffing proposal: open (Anyone), then
-// submit (the Proposer), then the host reviews it. Every field is decode-checked with the
-// domain's ProposalValue and the plan is checked with the domain's own validateStaffing.
-export function StaffingEditor({ project, plan, submit, onClose }: {
+// The owner edits the arrangement and sends it as a Staffing proposal. Without a draft it opens
+// (Anyone) and submits (the Proposer) in two moves; a draft the host sent back is submitted on
+// its own key, so editing it cannot leave the old draft beside a second proposal. Every field is
+// decode-checked with the domain's ProposalValue and the plan is checked with validateStaffing.
+export function StaffingEditor({ project, plan, draftKey, submit, onClose }: {
   readonly project: Project
   readonly plan: ProjectStaffing
+  readonly draftKey?: Of<typeof ProposalKey>
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly onClose: () => void
 }): ReturnType<typeof html> {
@@ -263,9 +265,15 @@ export function StaffingEditor({ project, plan, submit, onClose }: {
       setFailure(checked.failure.why)
       return
     }
-    const key = ProposalKey.make('proposal:' + crypto.randomUUID())
+    const key = draftKey ?? ProposalKey.make('proposal:' + crypto.randomUUID())
     setBusy(true)
     try {
+      if (draftKey !== undefined) {
+        const sent = await submit({ read: project.read, line: 'Proposal', key: draftKey, move: 'submit', input: { value } })
+        if (Result.isFailure(sent)) { setFailure(sent.failure.why); return }
+        onClose()
+        return
+      }
       const opened = await submit({ read: project.read, line: 'Proposal', key, move: 'open',
         input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
       if (Result.isFailure(opened)) {

@@ -1334,6 +1334,8 @@ blockquote.breaking { border-left-color: var(--reject); background: var(--reject
 }
 .rule-facts blockquote.holds { border-left-color: var(--accept); background: var(--accept-tint); }
 .rule-facts blockquote.breaking { border-left-color: var(--reject); background: var(--reject-tint); }
+.rule-facts .example-line { display: block; white-space: pre-wrap; }
+.rule-facts .break-line { background: color-mix(in srgb, var(--reject) 18%, var(--reject-tint)); color: inherit; border-radius: 2px; }
 .rule-output { display: flex; flex-direction: column; gap: 2px; }
 .known-breaks {
   display: flex; flex-direction: column; gap: 4px; padding: 6px 8px;
