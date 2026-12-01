@@ -22,9 +22,14 @@ import type { ScreenProps } from './project-shell.ts'
 
 const decodeOpening = Schema.decodeUnknownResult(projectLine.null.moves.open.input, { onExcessProperty: 'error' })
 
-function onboardable(project: Project) {
-  return [...project.proposals.values()].filter(({ phase, subject }) =>
-    subject._tag === 'Onboarding' && (phase._tag === 'WaitingForOwner' || phase._tag === 'Accepted'))
+// The onboarding screen shows the proposals the host sends the owner and the owner's own drafts
+// the host sent back. A draft is shown with its review facts and a way to send it again, so a
+// review that breaks loses neither its findings nor the owner's way back to the host.
+export function onboardingProposals(project: Project) {
+  return [...project.proposals.values()].filter(({ phase, proposer, subject }) =>
+    subject._tag === 'Onboarding' && (
+      phase._tag === 'WaitingForOwner' || phase._tag === 'Accepted' ||
+      (phase._tag === 'Drafting' && proposer._tag === 'Human')))
 }
 
 // The onboarding screen: the proposals the host sends the owner, each with its own moves,
@@ -32,18 +37,22 @@ function onboardable(project: Project) {
 // the domain's proposal; the moves it offers are the proposal line's own submissions.
 function renderOnboarding({ project, history, submit, markerFiles, openDirection }: ScreenProps): ReturnType<typeof html> {
   const proposals = [...project.proposals.values()]
-  const shown = onboardable(project)
+  const shown = onboardingProposals(project)
   const directions = shown.filter(({ value }) => value._tag === 'Direction')
-  const staffing = shown.filter(({ phase, value }) => value._tag === 'Staffing' && phase._tag === 'WaitingForOwner')
-  const staffingInReview = proposals.filter(({ phase, subject, value }) =>
-    subject._tag === 'Onboarding' && value._tag === 'Staffing' && (phase._tag === 'Drafting' || phase._tag === 'Reviewing'))
-  // A second staffing change cannot stack on the one already in review; the owner waits for the
-  // host's answer, and for the plan to settle, before editing the arrangement again.
-  const staffingPending = staffing.length > 0 || staffingInReview.length > 0
+  const staffing = shown.filter(({ phase, value }) => value._tag === 'Staffing' &&
+    (phase._tag === 'WaitingForOwner' || phase._tag === 'Drafting'))
+  const staffingWaiting = staffing.filter(({ phase }) => phase._tag === 'WaitingForOwner')
+  const staffingDraft = staffing.find(({ phase }) => phase._tag === 'Drafting')
+  const staffingReviewing = proposals.filter(({ phase, subject, value }) =>
+    subject._tag === 'Onboarding' && value._tag === 'Staffing' && phase._tag === 'Reviewing')
+  // A second staffing change cannot stack on the one already with the host or waiting for the
+  // owner's answer; a draft the host sent back is the owner's to edit and send again.
+  const staffingPending = staffingWaiting.length > 0 || staffingReviewing.length > 0
   const responsibilities = shown.filter(({ value }) => value._tag === 'Responsibility')
   const other = shown.filter(({ value }) =>
     value._tag !== 'Direction' && value._tag !== 'Staffing' && value._tag !== 'Responsibility')
   const acceptedStaffing = project.staffing._tag === 'StaffingAccepted' ? project.staffing : undefined
+  const draftPlan = staffingDraft?.value._tag === 'Staffing' ? staffingDraft.value : undefined
   const [editing, setEditing] = useState(false)
   const card = (proposal: (typeof shown)[number]) => html`<${ProposalCard} key=${proposal.key}
     proposal=${proposal} project=${project} read=${project.read} submit=${submit} openDirection=${openDirection} />`
@@ -70,11 +79,15 @@ function renderOnboarding({ project, history, submit, markerFiles, openDirection
           <button class="btn" disabled=${project.phase._tag === 'Ended' || staffingPending}
             onClick=${() => setEditing(!editing)}>
             ${editing ? 'Close the editor' : 'Edit the staffing'}</button></span></div>
-      ${editing ? html`<${StaffingEditor} project=${project} plan=${staffingPlanOf(project)} submit=${submit}
-        onClose=${() => setEditing(false)} />`
+      ${editing ? html`<${StaffingEditor} project=${project} plan=${draftPlan ?? staffingPlanOf(project)}
+        draftKey=${staffingDraft?.key} submit=${submit} onClose=${() => setEditing(false)} />`
         : html`<${StaffingView} plan=${staffingPlanOf(project)} project=${project} />`}
       ${staffing.length ? html`<div>${staffing.map(card)}</div>` : null}
-      ${staffingInReview.length ? html`<p class="muted" role="status">A staffing change is with the host for review.</p>` : null}
+      ${staffingReviewing.length ? html`<p class="muted" role="status">A staffing change is with the host for review.</p>` : null}
+      ${staffingWaiting.length ? html`<p class="muted" role="status">The host sent a staffing change; accept, send back or remove it.</p>` : null}
+      ${staffingDraft ? html`<p class="muted" role="status">${staffingDraft.phase._tag === 'Drafting' && staffingDraft.phase.feedback._tag === 'Review'
+        ? 'The host sent the staffing change back; read the findings, edit and send it again.'
+        : 'The staffing change is a draft; edit and send it again.'}</p>` : null}
     </section>
     ${other.length ? html`<section aria-label="Other proposals">
       <h2 class="col-title">Other proposals</h2>

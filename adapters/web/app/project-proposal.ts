@@ -5,7 +5,8 @@ import { ReviewInput } from './review-input.ts'
 import { Result } from 'effect'
 import {
   Rationale, roleOf, type Of, type Project, type Proposal as ProjectProposal, type ProposalKey,
-  type ProposalValue, type ReadPosition, type Refusal as ProjectRefusal, type Submission,
+  type ProposalValue, type ReadPosition, type Refusal as ProjectRefusal, type ReviewFacts,
+  type Submission,
 } from '../../../core/schema/project.ts'
 import { proposalActions } from '../../../core/derived/project/review.ts'
 import { StaffingView } from './project-staffing.ts'
@@ -26,9 +27,34 @@ export const proposalTitle = (project: Project, value: ProposalValue): string =>
   return nameIn(value) ?? 'Proposal'
 }
 
+// The review facts the host sends back stay on the proposal's card: every outcome and every
+// finding, with the evidence that proves it. A card that waits for the owner and a card the host
+// sent back read the same facts, so a finding is never dropped with the phase that carried it.
+function ReviewFactsView({ facts }: { readonly facts: ReviewFacts }) {
+  return html`<section aria-label="Review facts">
+    <h4>Review facts</h4>
+    <ul>${facts.outcomes.map((outcome, index) => html`<li key=${index}>
+      <strong>${outcome.rule.name} · ${outcome._tag}</strong>
+      <p>${outcome.rule.text}</p>
+      <${ReviewEvidence} evidence=${outcome.evidence} /></li>`)}</ul>
+    ${facts.findings.length ? html`<ul aria-label="Findings">${facts.findings.map((finding, index) => html`<li key=${index}>
+      <p>${finding.text}</p><${ReviewEvidence} evidence=${finding.evidence} /></li>`)}</ul>` : null}
+  </section>`
+}
+
+const chipWords = (phase: ProjectProposal['phase']): string =>
+  phase._tag === 'WaitingForOwner' ? 'Waiting for you'
+    : phase._tag === 'Accepted' ? `Accepted · version ${phase.version.number}`
+      : phase._tag === 'Drafting'
+        ? phase.feedback._tag === 'Review' ? 'Sent back with review facts'
+          : phase.feedback._tag === 'Owner' ? 'Sent back by you' : 'Draft'
+        : ''
+
 // A proposal card reads the proposal the journal folded. The moves it offers are the proposal
 // line's own submissions for the current phase; a direction keeps its summary and opens the
 // shared full-width modal, and the review facts are shown with the evidence that proves them.
+// A draft is shown too: the host's review facts stay readable and its proposer can send it again,
+// so a review that breaks loses neither its findings nor the owner's way back to the host.
 export function ProposalCard({ proposal, project, read, submit, openDirection }: {
   readonly proposal: ProjectProposal
   readonly project: Project
@@ -39,7 +65,7 @@ export function ProposalCard({ proposal, project, read, submit, openDirection }:
   const { phase } = proposal
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
-  if (phase._tag !== 'WaitingForOwner' && phase._tag !== 'Accepted') return null
+  if (phase._tag !== 'WaitingForOwner' && phase._tag !== 'Accepted' && phase._tag !== 'Drafting') return null
   const value = phase._tag === 'Accepted' ? phase.version.value : proposal.value
   const actions = proposalActions(proposal)
   const may = (move: string) => actions.some((action) => action.move === move)
@@ -54,9 +80,19 @@ export function ProposalCard({ proposal, project, read, submit, openDirection }:
       setFailure(Result.isFailure(result) ? result.failure : null)
     } finally { setBusy(false) }
   }
+  // A draft is the proposer's to send again. The page is the owner, so a Human proposer is the
+  // only draft whose submit it may offer; the engine checks the same actor on the fold.
+  const retry = async () => {
+    if (busy || phase._tag !== 'Drafting') return
+    setBusy(true)
+    try {
+      const result = await submit({ read, line: 'Proposal', key: proposal.key, move: 'submit', input: { value } })
+      setFailure(Result.isFailure(result) ? result.failure : null)
+    } finally { setBusy(false) }
+  }
   return html`<article class="review-stage" id=${proposal.key}>
     <div class="review-card-top"><h3>${title}</h3>
-      <span class="chip">${phase._tag === 'WaitingForOwner' ? 'Waiting for you' : `Accepted · version ${phase.version.number}`}</span></div>
+      <span class="chip">${chipWords(phase)}</span></div>
     ${value._tag === 'Contract'
       ? html`<p>${proposal.subject._tag === 'Contract' ? 'Promises for ' + proposal.subject.parent : 'Promises between dependent parts'}</p>
         <ul aria-label="Contract promises">${value.promises.map((promise) => html`<li>${promise}</li>`)}</ul>
@@ -75,15 +111,17 @@ export function ProposalCard({ proposal, project, read, submit, openDirection }:
         ${may('sendBack') ? html`<${ReviewInput} label="What should change?" action="Send back"
           onSubmit=${(why: string) => choose({ move: 'sendBack', input: { why: Rationale.make(why) } })} />` : null}
       </div>
-      <section aria-label="Review facts">
-        <h4>Review facts</h4>
-        <ul>${phase.facts.outcomes.map((outcome, index) => html`<li key=${index}>
-          <strong>${outcome.rule.name} · ${outcome._tag}</strong>
-          <p>${outcome.rule.text}</p>
-          <${ReviewEvidence} evidence=${outcome.evidence} /></li>`)}</ul>
-        ${phase.facts.findings.length ? html`<ul aria-label="Findings">${phase.facts.findings.map((finding, index) => html`<li key=${index}>
-          <p>${finding.text}</p><${ReviewEvidence} evidence=${finding.evidence} /></li>`)}</ul>` : null}
-      </section>` : null}
+      <${ReviewFactsView} facts=${phase.facts} />` : null}
+    ${phase._tag === 'Drafting' ? html`
+      ${phase.feedback._tag === 'Review' ? html`
+        <p class="muted">The host sent this back. Read the findings, change the draft and send it again.</p>
+        <${ReviewFactsView} facts=${phase.feedback.facts} />` : null}
+      ${phase.feedback._tag === 'Owner' ? html`<p class="muted">You sent this back: ${phase.feedback.why}</p>` : null}
+      <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
+        ${may('submit') && proposal.proposer._tag === 'Human' ? html`<button class="btn primary" disabled=${busy}
+          onClick=${() => void retry()}>Send it for review</button>`
+          : html`<p class="muted">The proposer sends the revised draft back to the host.</p>`}
+      </div>` : null}
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
   </article>`
 }
