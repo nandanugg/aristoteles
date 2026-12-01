@@ -26,7 +26,7 @@ export const ownerProposals = (project: Project): readonly Proposal[] =>
 
 // A proposal's checked next actions come from its own line: a move is offered only where the
 // table carries a submission for it, so a card and a modal cannot offer something the engine
-// refuses. One derivation serves both the onboarding card and the direction modal.
+// refuses. One derivation serves the proposal card, the direction modal and the page.
 export type ProposalAction = Readonly<{
   readonly move: Of<typeof ProposalSubmission>['move']
   readonly party: Party

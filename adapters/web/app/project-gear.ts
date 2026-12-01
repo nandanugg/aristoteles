@@ -9,7 +9,7 @@ import {
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
 import { ActivationPanel } from './project-activation.ts'
 import {
-  capacityWords, estimateWords, planOf, staffingRows, subscriptionsOf,
+  capacityWords, directionCards, estimateWords, planOf, staffingRows, subscriptionsInUse,
   type StaffSessionRow, type StaffingRow,
 } from './model.ts'
 import { Inline, Markdown } from './markdown.ts'
@@ -83,7 +83,7 @@ function Roles({ project }: { readonly project: Project }) {
 
 function Subscriptions({ project }: { readonly project: Project }) {
   const plan = planOf(project)
-  const inUse = new Set(subscriptionsOf(project).map(({ key }) => key))
+  const inUse = new Set(subscriptionsInUse(project).map(({ key }) => key))
   return html`<section class="gear-section" aria-label="Subscriptions">
     <h3 class="section-title">Subscriptions</h3>
     <ul class="gear-list">${[...plan.subscriptions.values()].map((subscription) => html`<li class="gear-item" key=${subscription.key}>

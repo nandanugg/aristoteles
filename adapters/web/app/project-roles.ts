@@ -1,9 +1,10 @@
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
-import { ProposalKey, ProposalValue, rolesOf, Rationale, refuse, type Project, type Refusal as ProjectRefusal, type Role, type Submission } from '../../../core/schema/project.ts'
+import { ProposalKey, ProposalValue, rolesOf, Rationale, refuse, taskMembership, type Project, type Refusal as ProjectRefusal, type Role, type Submission } from '../../../core/schema/project.ts'
 import type { ProposalReply } from './project-api.ts'
-import { sessionStatusClass, staffingRows } from './model.ts'
+import { staffingRows } from '../../../core/derived/project/staff-rows.ts'
+import { sessionStatusClass } from './model.ts'
 
 const ROLE_CSS = `.role-directory { display: grid; gap: 1rem; }
 .role-directory-heading { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
@@ -61,7 +62,8 @@ export function RoleCard({ project, submit }: {
     ${rolesOf(project).map((role) => {
       const value = role.responsibility.value
       const row = rows.find((candidate) => candidate.role.key === role.key)
-      const tasks = [...project.tasks.values()].filter((task) => task.role === role.key)
+      const tasks = [...project.tasks.values()].filter((task) =>
+        task.role === role.key && taskMembership(project, task) === 'Current')
       const assignedStaff = row?._tag === 'Staffed' ? row.staff : undefined
       const session = row?._tag === 'Staffed' && row.session._tag === 'Session' ? row.session.session : undefined
       return html`<details class="role-directory-card" key=${role.key}>

@@ -1,0 +1,53 @@
+import {
+  capacity, latestSession, projectStaff, rolesOf, staffOf, subscriptionOf,
+  type Project, type Role, type Staff, type StaffSession, type Subscription,
+} from '../../schema/project.ts'
+import { staffingPlanOf } from './staffing.ts'
+import { usageEstimate } from './usage.ts'
+
+// Every role the project has, once, with the staff that serves it, its current session, its
+// capacity and its subscription's estimate. A role no staff serves stays in the list. The row is
+// a tagged sum, so a staffed row cannot carry a missing staff or estimate: the presence of a
+// session is its own tagged state, not an optional field that can disagree.
+export type StaffSessionRow =
+  | { readonly _tag: 'NoSession' }
+  | { readonly _tag: 'Session'; readonly session: StaffSession }
+
+export type StaffingRow =
+  | { readonly _tag: 'Unstaffed'; readonly role: Role }
+  | {
+    readonly _tag: 'Staffed'
+    readonly role: Role
+    readonly staff: Staff
+    readonly session: StaffSessionRow
+    readonly capacity: NonNullable<ReturnType<typeof capacity>>
+    readonly estimate: Subscription['estimate']
+  }
+
+export const staffingRows = (project: Project): readonly StaffingRow[] => rolesOf(project).map((role): StaffingRow => {
+  const staff = staffOf(project, role.key)
+  if (!staff) return { _tag: 'Unstaffed', role }
+  const subscription = subscriptionOf(project, staff)
+  const available = capacity(project, staff)
+  // The domain's staffing plan guarantees a subscription for every staff; a broken plan is
+  // shown as an unstaffed role rather than an impossible capacity/estimate.
+  if (!subscription || !available) return { _tag: 'Unstaffed', role }
+  const latest = latestSession(project, staff)
+  return {
+    _tag: 'Staffed', role, staff, capacity: available, estimate: usageEstimate(project, subscription),
+    session: latest ? { _tag: 'Session', session: latest } : { _tag: 'NoSession' },
+  }
+})
+
+// The plan's own subscriptions, for a page that shows the arrangement before any role is
+// served. A subscription no staff references still appears here.
+export const subscriptionsOf = (project: Project): readonly Subscription[] =>
+  [...staffingPlanOf(project).subscriptions.values()]
+
+// The subscriptions a staff member actually uses. The gear marks these "In use"; the staffing
+// list above stays the plan's whole arrangement.
+export const subscriptionsInUse = (project: Project): readonly Subscription[] =>
+  [...new Map(projectStaff(project).flatMap((staff) => {
+    const subscription = subscriptionOf(project, staff)
+    return subscription === undefined ? [] : [[subscription.key, subscription] as const]
+  })).values()]

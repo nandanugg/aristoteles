@@ -1,6 +1,6 @@
 import { hostRole } from './roles.ts'
 import { Effect, Schema } from 'effect'
-import { acceptedContract, ContractValue } from './contract.ts'
+import { applicableContract, ContractValue } from './contract.ts'
 import { DirectionVersion, Fact, Rule, Standard } from './direction.ts'
 import { CommandOutput, TaskEvidence, Lines, PartResult, outcomeOf } from './evidence.ts'
 import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
@@ -320,9 +320,10 @@ export const pinnedContracts = (project: Project, task: Task): readonly PinnedCo
 }
 
 // A promise is one explicit review fact at the parent’s tier. The criteria come from the
-// accepted contract (the current guidance), never from a part's historical execution pin.
+// contract that still applies to the current partition, never from a stale basis or a part's
+// historical execution pin.
 const contractCriteria = (project: Project, task: Task) => {
-  const accepted = acceptedContract(project, task.key)
+  const accepted = applicableContract(project, task, project.read)
   return accepted ? accepted.value.promises.map((promise, index) => ({
     _tag: 'Contract' as const,
     name: Name.make('Contract ' + accepted.number + ' promise ' + (index + 1)),
@@ -343,7 +344,7 @@ export const taskCriteria = (project: Project, task: Task) => {
 }
 
 // A part that started under an older accepted contract still verifies the promises the
-// accepted contract asks; its first review is the recheck the newer acceptance needs.
+// contract that still applies asks; its first review is the recheck the newer acceptance needs.
 const pinnedPromises = (project: Project, task: Task) => {
   const phase = task.phase
   if (phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing') return []
@@ -351,7 +352,7 @@ const pinnedPromises = (project: Project, task: Task) => {
   const pin = phase.result.attempt.contract
   if (pin._tag !== 'Present') return []
   const parent = parentOf(project, task.key)
-  const accepted = parent ? acceptedContract(project, parent.key) : undefined
+  const accepted = parent ? applicableContract(project, parent, project.read) : undefined
   if (!accepted || accepted.acceptedIn === pin.version.acceptedIn) return []
   return accepted.value.promises.map((promise, index) => ({
     _tag: 'Contract' as const,

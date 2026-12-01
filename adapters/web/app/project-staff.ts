@@ -1,13 +1,13 @@
 import { html } from 'htm/preact'
+import { staffingRows, subscriptionsOf, type StaffingRow } from '../../../core/derived/project/staff-rows.ts'
+import { estimateWords } from '../../../core/derived/project/usage.ts'
+import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
+import { capacityWords, paneAddress, rowRoleWords, sessionStatusClass, taskRoleName } from './model.ts'
 import {
-  capacityWords, estimateWords, hostReviewQueue, hostTaskGroups, paneAddress, reviewCohort,
-  rowRoleWords, sessionStatusClass, staffingRows, subscriptionsOf, taskRoleName, type StaffingRow,
-} from './model.ts'
-import {
-  staffOf, taskRole, type Project, type Role, type StaffSession, type Task,
+  taskMembership, taskRole, type Project, type Role, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
-import { WaitReasonChip } from './project-reasons.ts'
+import { StaffWaitChip, WaitReasonChip } from './project-reasons.ts'
 
 function SessionStatus({ session }: { readonly session: StaffSession }) {
   const pane = paneAddress(session)
@@ -28,10 +28,12 @@ function SessionList({ project, openTerminal }: { readonly project: Project; rea
   })}</ul>`
 }
 
-// The tasks the role is assigned to work; an unstaffed role still owns them and shows why they
-// wait, so a role without staff cannot hide its queue.
+// The tasks the role is assigned to work now; an unstaffed role still owns them and shows why
+// they wait, so a role without staff cannot hide its queue. A replaced task is history and does
+// not stay on the role card as if it were current.
 const tasksOf = (project: Project, role: Role): readonly Task[] =>
-  [...project.tasks.values()].filter((task) => taskRole(task) === role.key)
+  [...project.tasks.values()].filter((task) =>
+    taskRole(task) === role.key && taskMembership(project, task) === 'Current')
 
 function RoleTasks({ project, role }: { readonly project: Project; readonly role: Role }) {
   const tasks = tasksOf(project, role)
@@ -45,9 +47,9 @@ function RoleTasks({ project, role }: { readonly project: Project; readonly role
 }
 
 // One role, once: its staff and that staff's model, launch and assigned roles, the subscription's
-// estimate (or No estimate), its capacity, its current session and pane, and its tasks. The
-// Session and Capacity rows already carry every staff wait condition (no live session, paused,
-// or full slots), so no separate reason chip repeats them.
+// estimate (or No estimate), its capacity, its current session and pane, and its tasks. W8's staff
+// chip names the condition that holds the staff's work (no session, paused, or a full slot); the
+// task rows keep their own reason chips.
 function StaffRoleCard({ project, row, openTerminal }: {
   readonly project: Project
   readonly row: StaffingRow
@@ -80,6 +82,7 @@ function StaffRoleCard({ project, row, openTerminal }: {
             : html`<${SessionStatus} session=${session} />`}</span></div>
         ${pane === undefined ? null : html`<div class="kv"><span class="k">Pane</span>
           <span class="v" title=${pane}>${pane}</span></div>`}
+        <${StaffWaitChip} project=${project} staff=${row.staff} />
       `}
       <div class="staff-label">Tasks</div>
       <${RoleTasks} project=${project} role=${role} />
@@ -109,31 +112,25 @@ function ReviewQueue({ project }: { readonly project: Project }) {
 }
 
 // hostTaskGroups owns the waiting half; it keeps only tasks whose reviewer staff has no
-// subagents (core/state/host-review's `hosted`). The running half uses that same predicate and
-// takes its membership only from reviewCohort; each cohort is listed once, by its head.
-const hosted = (project: Project, task: Task): boolean =>
-  staffOf(project, task.reviewer)?.subagents === 0
-
+// subagents (core/state/host-review's `hosted`). The running half is the same derivation over
+// assigned reviews, each cohort listed once by its head.
 function ReviewGroupCards({ project }: { readonly project: Project }) {
   const waiting = hostTaskGroups(project)
-  const running = [...project.tasks.values()].flatMap((task) => {
-    if (!hosted(project, task)) return []
-    const { phase } = task
-    if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return []
-    const members = reviewCohort(project, task.key)
-    if (members.length === 0 || members[0]?.key !== task.key) return []
+  const running = hostRunningGroups(project).map((group) => {
+    const phase = group.head.phase
+    if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return null
     const actor = project.sessions.get(phase.assignment.actor.key)?.staff.name ?? phase.assignment.actor.key
-    return [html`<li class="staff-group" data-state="Running"
-      key=${actor + '@' + phase.assignment.queuedIn}>
+    return html`<li class="staff-group" data-state="Running"
+      key=${actor + '@' + group.position}>
       <div class="staff-group-head">
-        <span class="staff-group-position">position ${phase.assignment.queuedIn}</span>
+        <span class="staff-group-position">position ${group.position}</span>
         <span class="chip state-running">Running</span>
       </div>
       <p class="for" title=${actor}>${actor}</p>
       <ol class="staff-group-members">
-        ${members.map((member) => html`<li key=${member.key} title=${member.goal}>${member.name}</li>`)}
+        ${group.members.map((member) => html`<li key=${member.key} title=${member.goal}>${member.name}</li>`)}
       </ol>
-    </li>`]
+    </li>`
   })
   if (!waiting.length && !running.length) return html`<p class="muted">No task group yet.</p>`
   return html`<ul class="staff-groups" aria-label="Task groups">

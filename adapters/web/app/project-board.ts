@@ -1,19 +1,19 @@
 import { Result } from 'effect'
 import { html } from 'htm/preact'
 import { questionsFor } from '../../../core/derived/project/next-step.ts'
+import { acceptedTaskContracts, rootTasks } from '../../../core/derived/project/task-tree.ts'
 import type { Refusal } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { ActCard } from './project-act.ts'
 import { QuestionCard } from './project-question.ts'
 import { contractBasisWords, TaskTree } from './task.ts'
-import { contractLines, taskForest } from './model.ts'
 
 // The board: the task queue as a tree of parents and parts, the owner's questions on their
 // owners, the accepted contracts as their own promises, and every relayed act with its real
 // effect. A task keeps the engine's own phase and the reason it waits.
 export function BoardView({ project, history, submit }: ScreenProps) {
-  const tasks = taskForest(project)
-  const contracts = contractLines(project)
+  const tasks = rootTasks(project)
+  const contracts = acceptedTaskContracts(project)
   const questions = questionsFor(project, project.owner)
   const acts = [...project.acts.values()].sort((left, right) => left.askedIn - right.askedIn)
   const answer = async (submission: Parameters<typeof submit>[0]): Promise<Refusal | null> => {
@@ -24,7 +24,7 @@ export function BoardView({ project, history, submit }: ScreenProps) {
     <div class="board">
       <section class="col board-tasks" aria-label="Task queue">
         <h2 class="col-title">Task queue</h2>
-        ${tasks.length ? tasks.map((node) => html`<${TaskTree} key=${node.task.key} task=${node.task}
+        ${tasks.length ? tasks.map((task) => html`<${TaskTree} key=${task.key} task=${task}
           project=${project} history=${history} submit=${project.phase._tag === 'Active' ? submit : null} />`)
           : html`<p class="muted">No task yet.</p>`}
       </section>
