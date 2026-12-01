@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
-import { Effect, Exit, Schema } from 'effect'
+import { Cause, Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
-import { ProjectCredential, ReadPosition, Refusal, Rationale, Name, Human, refuse, type Of } from '../../core/schema/project.ts'
+import { ProjectCredential, ReadPosition, Refusal, Rationale, Name, Human, StaffSessionKey, refuse, type Of } from '../../core/schema/project.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
-import { withProjectEnv } from '../../core/services/project.ts'
+import { projectLock, withProjectEnv } from '../../core/services/project.ts'
 import { openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
 import { activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation } from '../live/activation.ts'
 import { projectRuns } from '../live/project-runs.ts'
@@ -29,11 +29,19 @@ const pageFiles: Readonly<Record<string, readonly [string, string]>> = {
   '/vendor/addon-fit.js': [join(import.meta.dir, '..', '..', 'node_modules', '@xterm', 'addon-fit', 'lib', 'addon-fit.js'), 'text/javascript; charset=utf-8'],
 }
 
-// The page's files never let another page frame them (a frame could trick a click).
+// The page's files never let another page frame them (a frame could trick a click). Every page
+// asset, stylesheets and vendor scripts included, is served through this one response, so a new
+// static route cannot be the one file without the framing refusal.
 const frameless = {
   'content-security-policy': "frame-ancestors 'none'",
   'x-frame-options': 'DENY',
 } as const
+const pageFile = (path: string): Response | undefined => {
+  const file = pageFiles[path]
+  return file === undefined ? undefined : new Response(Bun.file(file[0]), {
+    headers: { 'content-type': file[1], ...frameless },
+  })
+}
 
 // An address of an interface of this machine, checked as an IPv4 or IPv6 literal. The OS
 // reports addresses as strings; the page admits and prints them through this checked word.
@@ -42,11 +50,12 @@ const NetworkAddress = Schema.String.check(
   Schema.makeFilter((value) => isIP(value) !== 0),
 ).pipe(Schema.brand('NetworkAddress'))
 // A link-local or zone-scoped address names one interface, not this machine: another
-// machine cannot open it, so it is neither printed nor admitted.
+// machine cannot open it, so it is neither printed nor admitted. IPv4 169.254/16 is link-local.
 const reachable = (address: {
   readonly address: string; readonly family: string; readonly internal: boolean; readonly scopeid?: number
 }): boolean => {
   if (address.internal || address.address.includes('%')) return false
+  if (/^169\.254\./u.test(address.address)) return false
   const ipv6 = String(address.family) === 'IPv6' || String(address.family) === '6'
   return !ipv6 || ((address.scopeid ?? 0) === 0 && !/^fe80:/iu.test(address.address))
 }
@@ -117,11 +126,29 @@ const bearer = (request: Request): string | undefined =>
 // owner who may submit the opening (B22).
 const pageOwner = (journal: Parameters<typeof activationOwner>[0], name: string) =>
   Effect.matchEffect(activationOwner(journal, name), {
-    onFailure: (failure) => failure.code === 'WrongMove' && failure.why.startsWith('Open the project first')
-      ? Effect.succeed({ _tag: 'Human' as const, actor: Human.make({ name: Name.make(name) }) })
-      : Effect.fail(failure),
+    onFailure: (failure) => {
+      if (failure.code !== 'WrongMove' || !failure.why.startsWith('Open the project first')) return Effect.fail(failure)
+      if (!Schema.is(Name)(name))
+        return Effect.fail(refuse('WrongActor', Rationale.make('Set the directory’s Git user name before opening the project.')))
+      return Effect.succeed({ _tag: 'Human' as const, actor: Human.make({ name }) })
+    },
     onSuccess: (actor) => Effect.succeed(actor),
   })
+
+// A crafted opening cannot name another owner: the first write takes the same lock as the
+// provider and refuses an owner name that is not the directory's Git user. Its own fold checks
+// that the journal is still empty; reading an open project here would refuse the first move.
+const pageCommit = (
+  dir: string, existing: typeof CommitSubmission.Service,
+): typeof CommitSubmission.Service => (request, actor, commit, preview) => {
+  if (request.line !== 'Project' || request.move !== 'open') return existing(request, actor, commit, preview)
+  return Effect.scoped(Effect.gen(function* () {
+    yield* projectLock(dir)
+    if (request.input.owner.name !== (yield* ownerName(dir)))
+      return yield* Effect.fail(refuse('WrongActor', Rationale.make('Use the directory’s Git user name as the project owner.')))
+    return yield* commit
+  }))
+}
 
 export const startProjectServer = async (dir: string, vars: Readonly<Record<string, string | undefined>>, port: number) => {
   const key = projectDirectoryAt(dir)
@@ -150,9 +177,14 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
     const project = yield* readOpenProject(journal)
     const operations = projectRuns(dir, db, journal)
     yield* Effect.result(runReadyTaskCommands(journal, commands))
-    const stopped = yield* watchStopped(dir, db, journal, project)
+    // One bad marker path must not skip the ordinary observations or the review pass: a failed
+    // stop read is logged and the tick goes on without a paused set. `Exit` also isolates a
+    // thrown error, which `Effect.result` would let escape as a defect.
+    const stopped = yield* Effect.exit(watchStopped(dir, db, journal, project))
+    if (Exit.isFailure(stopped)) console.error('The stop watcher failed:', Cause.pretty(stopped.cause))
+    const paused = Exit.isSuccess(stopped) ? stopped.value : new Set<Of<typeof StaffSessionKey>>()
     for (const session of project.sessions.values()) {
-      if (session._tag !== 'Ended' && !stopped.has(session.key)) yield* Effect.result(operations.sessions.observe(session.key))
+      if (session._tag !== 'Ended' && !paused.has(session.key)) yield* Effect.result(operations.sessions.observe(session.key))
     }
     yield* Effect.result(operations.review)
   })
@@ -169,14 +201,17 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
       // come only from this page, so another page in the same browser can neither act nor read
       // a terminal.
       if (request.method === 'POST' && !ownOrigin(request, requestPort)) return foreignPage()
-      if (url.pathname === '/api/project/terminal' && !ownOrigin(request, requestPort)) return foreignPage()
+      // The terminal is POST-only from this page's exact Origin, whatever the method: a browser
+      // GET carries no Origin, and a GET with one is refused here with the same 403.
+      if (url.pathname === '/api/project/terminal' &&
+          (request.method !== 'POST' || !ownOrigin(request, requestPort))) return foreignPage()
       switch (url.pathname) {
         case '/health': return Response.json({ dir, format: PROJECT_FORMAT })
         case '/': return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', ...frameless } })
         case '/app.js': return new Response(script, { headers: { 'content-type': 'text/javascript; charset=utf-8', ...frameless } })
         default: {
-          const file = pageFiles[url.pathname]
-          if (file) return new Response(Bun.file(file[0]), { headers: { 'content-type': file[1], ...frameless } })
+          const file = pageFile(url.pathname)
+          if (file) return file
         }
       }
       if (!url.pathname.startsWith('/api/project/')) return new Response(null, { status: 404 })
@@ -211,12 +246,11 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
               reviews.pipe(provideEnv), launch.pipe(provideEnv),
               (taskKey) => Effect.scoped(Effect.flatMap(openProjectJournal(key, 'Write'), (current) => runTaskCommands(current, taskKey, commands)))
                 .pipe(provideEnv)).pipe(provide)
-            // Before a project exists, the opening is a plain journal append. The live commit
-            // reads the open project first (its review-stop preflight); it applies from the
-            // opening on, when there is a project to stop work in.
-            const empty = yield* Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => events.length === 0)
-            return yield* (empty ? submission : submission.pipe(
-              Effect.provideService(CommitSubmission, projectRuns(dir, db, journal).commitSubmission)))
+            // The opening is the one move before a project exists: its commit is a plain append,
+            // and pageCommit checks the opening's owner name before it. Every later submission
+            // goes through the live commit (its review-stop preflight).
+            return yield* submission.pipe(
+              Effect.provideService(CommitSubmission, pageCommit(dir, projectRuns(dir, db, journal).commitSubmission)))
           }
           default: return new Response(null, { status: 404 })
         }

@@ -22,18 +22,23 @@ export const TerminalFontSize = Schema.Finite.check(Schema.isBetween({ minimum: 
 const Read = Schema.TaggedStruct('Read', { session: StaffSessionKey })
 const Write = Schema.TaggedStruct('Write', { session: StaffSessionKey, text: TerminalInput })
 const Key = Schema.TaggedStruct('Key', { session: StaffSessionKey, key })
+// The page's Fit to box: a checked pane size, at least the 80 x 24 a CLI needs.
+const Resize = Schema.TaggedStruct('Resize', { session: StaffSessionKey, cols: TerminalCells, rows: TerminalCells })
 const Capture = Schema.TaggedStruct('Capture', {
   session: StaffSessionKey,
   pane: PaneAddress,
   cols: TerminalCells,
   rows: TerminalCells,
   cursor: Schema.Struct({ col: TerminalCellIndex, row: TerminalCellIndex }),
+  // The rows that scrolled above the visible screen, oldest first. The page writes each row
+  // into the terminal's own scrollback once; a later capture carries only the new ones.
+  history: TerminalScreen,
   screen: TerminalScreen,
 })
 const Sent = Schema.TaggedStruct('Sent', {})
 
 // The same checked transport describes browser requests, pane captures, successful writes,
 // and domain refusals. This contains no journal state and is not a second Project model.
-export const TerminalTransport = Schema.Union([Read, Write, Key, Capture, Sent, Refusal])
+export const TerminalTransport = Schema.Union([Read, Write, Key, Resize, Capture, Sent, Refusal])
 export type TerminalMessage = Of<typeof TerminalTransport>
 export type TerminalKey = Of<typeof key>
