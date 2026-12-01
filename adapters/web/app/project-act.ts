@@ -241,7 +241,7 @@ export function ActCard({ act, project, read, submit }: {
     setBusy(false)
   }
   if (act.phase._tag !== 'Asked') {
-    return html`<article class="review-stage act-card" id=${act.key}>
+    return html`<article class="review-stage act-card relay-card" id=${act.key}>
       <h3>Relayed owner act · ${act.phase._tag}</h3>
       ${actCardWords(project, act).map((words) => html`<p>${words}</p>`)}
       ${value ? html`<pre class="act-value">${value}</pre>` : null}
@@ -249,13 +249,15 @@ export function ActCard({ act, project, read, submit }: {
         ? html`<p class="act-by">${declinedActWords(project.owner, project.sessions, act, declinedBy)}</p>` : null}
     </article>`
   }
-  return html`<article class="review-stage act-card" id=${act.key}>
+  return html`<article class="review-stage act-card relay-card" id=${act.key}>
     <h3>Relayed owner act</h3>
     ${actCardWords(project, act).map((words) => html`<p>${words}</p>`)}
     ${value ? html`<pre class="act-value">${value}</pre>` : null}
-    <button class="btn primary" disabled=${busy} onClick=${() => void choose('accept')}>Accept</button>
-    <label>Why decline?<input value=${why} onInput=${(event: Event) => setWhy((event.target as HTMLInputElement).value)} /></label>
-    <button class="btn" disabled=${busy || why.trim() === ''} onClick=${() => void choose('decline')}>Decline</button>
+    <div class="relay-choices">
+      <button class="btn primary" disabled=${busy} onClick=${() => void choose('accept')}>Yes</button>
+      <label>Why no?<input value=${why} onInput=${(event: Event) => setWhy((event.target as HTMLInputElement).value)} /></label>
+      <button class="btn" disabled=${busy || why.trim() === ''} onClick=${() => void choose('decline')}>No</button>
+    </div>
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
   </article>`
 }

@@ -1,8 +1,13 @@
 import { html } from 'htm/preact'
-import { ownerWaits, type OwnerWait } from '../../../core/derived/project/owner-waits.ts'
-import { roleOf } from '../../../core/schema/project.ts'
+import { Result } from 'effect'
+import { ownerWaits, taskProblemWords, type OwnerWait } from '../../../core/derived/project/owner-waits.ts'
+import {
+  roleOf, taskRole, type ProposalValue, type QuestionEvent, type Refusal, type Submission, type Task,
+} from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
-import { questionAddressText } from '../../words/project.ts'
+import { ActCard } from './project-act.ts'
+import { ProposalCard } from './project-proposal.ts'
+import { QuestionCard } from './project-question.ts'
 
 const kindWord = (wait: OwnerWait) => wait.kind === 'system' ? 'system problem'
   : wait.kind === 'guidance' ? 'guidance problem'
@@ -11,34 +16,123 @@ const kindWord = (wait: OwnerWait) => wait.kind === 'system' ? 'system problem'
         : wait.kind === 'proposal' ? 'proposal'
           : wait.kind === 'activation' ? 'activation' : 'end of project'
 
-const subjectWords = (project: ScreenProps['project'], wait: OwnerWait): readonly string[] => {
-  if (wait.subject._tag === 'Project') return ['Approve the activation files and start work.']
-  if (wait.subject._tag === 'Question')
-    return [`Question ${questionAddressText({ owner: wait.subject.owner, key: wait.subject.question.key })}`,
-      wait.subject.question.text]
-  if (wait.subject._tag === 'Proposal') {
-    const { value } = wait.subject.proposal
-    if (value._tag === 'Direction') return [`Direction · ${value.name}`, value.summary]
-    if (value._tag === 'Staffing') return ['Staffing arrangement', `${value.staff.size} staff · ${value.subscriptions.size} subscriptions`]
-    if (value._tag === 'Contract') return ['Contract', ...value.promises]
-    if (value._tag === 'Role') return [value.name, value.summary]
-    return [roleOf(project, value.role)?.name ?? 'Role', value.summary]
+// A row's key is the domain record it shows, not its place in the list.
+const waitKey = (wait: OwnerWait): string =>
+  wait.subject._tag === 'Project' ? 'activation'
+    : wait.subject._tag === 'Proposal' ? wait.subject.proposal.key
+      : wait.subject._tag === 'Question'
+        ? `${wait.subject.owner._tag}:${wait.subject.owner._tag === 'Project' ? 'project' : wait.subject.owner.key}/${wait.subject.question.key}`
+        : wait.subject._tag === 'Act' ? wait.subject.act.key : wait.subject.task.key
+
+const proposalTitle = (project: ScreenProps['project'], value: ProposalValue): string =>
+  value._tag === 'Direction' ? `Direction · ${value.name}`
+    : value._tag === 'Staffing' ? 'Staffing arrangement'
+      : value._tag === 'Contract' ? 'Contract'
+        : value._tag === 'Role' ? `Role · ${value.name}`
+          : `Role · ${roleOf(project, value.role)?.name ?? value.role}`
+
+// The question's owner is the subject it was asked on, not the person who must answer.
+const questionOwnerWords = (
+  project: ScreenProps['project'], owner: QuestionEvent['owner'],
+): string => {
+  switch (owner._tag) {
+    case 'Project': return 'on the project'
+    case 'Task': {
+      const task = project.tasks.get(owner.key)
+      return `on task ${task?.name ?? owner.key}`
+    }
+    case 'Proposal': {
+      const proposal = project.proposals.get(owner.key)
+      return `on ${proposal ? proposalTitle(project, proposal.value) : 'proposal ' + owner.key}`
+    }
   }
-  if (wait.subject._tag === 'Act') return [wait.subject.act.words, `target · ${wait.subject.act.target._tag}`]
-  return [wait.subject.task.name, wait.subject.task.goal]
+}
+
+function WaitRow({ project, wait, submit, go }: {
+  readonly project: ScreenProps['project']
+  readonly wait: OwnerWait
+  readonly submit: ScreenProps['submit']
+  readonly go: ScreenProps['go']
+}): ReturnType<typeof html> {
+  const badge = html`<span class=${`chip kind-${wait.kind}`}>${kindWord(wait)}</span>`
+  if (wait.subject._tag === 'Project')
+    return html`<li class="owed">
+      <div class="owed-words">${badge}
+        <p class="decision">Approve the activation files and start work.</p>
+      </div>
+      <div class="wait-acts"><button class="btn primary" onClick=${() => go('onboarding')}>
+        Review the activation files</button></div>
+    </li>`
+  if (wait.subject._tag === 'Question') {
+    const { question, owner } = wait.subject
+    const answer = async (submission: Submission): Promise<Refusal | null> => {
+      const reply = await submit(submission)
+      return Result.isFailure(reply) ? reply.failure : null
+    }
+    return html`<li class="owed">
+      <div class="owed-head">${badge}<span class="muted">${questionOwnerWords(project, owner)}</span></div>
+      <${QuestionCard} question=${question} owner=${owner} read=${project.read} submit=${answer} />
+    </li>`
+  }
+  if (wait.subject._tag === 'Proposal')
+    return html`<li class="owed">
+      ${badge}
+      ${wait.subject.proposal.phase._tag === 'WaitingForOwner' ? null
+        : html`<p class="decision">${proposalTitle(project, wait.subject.proposal.value)}</p>`}
+      <${ProposalCard} proposal=${wait.subject.proposal} project=${project}
+        read=${project.read} submit=${submit} />
+    </li>`
+  if (wait.subject._tag === 'Act')
+    return html`<li class="owed">
+      ${badge}
+      <${ActCard} act=${wait.subject.act} project=${project} read=${project.read} submit=${submit} />
+    </li>`
+  const { task } = wait.subject
+  const openTask = (subject: Task) => {
+    go('board')
+    // The board renders the task by its domain key; move it into view after the screen paints.
+    requestAnimationFrame(() => requestAnimationFrame(() =>
+      document.getElementById(subject.key)?.scrollIntoView({ block: 'start' })))
+  }
+  return html`<li class="owed">
+    <div class="owed-words">${badge}
+      <p class="decision">${task.name}</p>
+      ${taskProblemWords(task).map((words, at) => html`<p key=${at} class=${at === 0 ? '' : 'muted'}>${words}</p>`)}
+      <p class="muted">${roleOf(project, taskRole(task))?.name ?? taskRole(task)}</p>
+    </div>
+    <div class="wait-acts"><button class="btn primary" onClick=${() => openTask(task)}>
+      Review the task on the board</button></div>
+  </li>`
 }
 
 // One list of everything that needs the owner, derived from the engine's due steps and phases.
-// Nothing here is stored: a change in the journal changes the list.
-export function WaitsView({ project }: ScreenProps) {
+// Nothing here is stored: a change in the journal changes the list. The engine's own due list
+// orders it, oldest change first, so the rows do not invent a second order.
+export function WaitsView({ project, submit, go }: ScreenProps) {
   const waits = ownerWaits(project, project.owner)
-  return html`<section class="review-stage" aria-label="Waits for you">
-    ${waits.length ? html`<ol class="waits-list">${waits.map((wait, index) => html`<li class="owed" key=${index}>
-      <div class="owed-words">
-        <span class=${`chip kind-${wait.kind}`}>${kindWord(wait)}</span>
-        ${subjectWords(project, wait).map((words, at) => html`<p key=${at} class=${at === 0 ? 'decision' : ''}>${words}</p>`)}
-        <span class="muted">for · ${wait.for}</span>
-      </div>
-    </li>`)}</ol>` : html`<p class="muted">Nothing waits for you.</p>`}
+  return html`<section class="review-stage waits-screen" aria-label="Waits for you">
+    <style>
+      .waits-screen .waits-list { display: grid; gap: 12px; list-style: none; margin: 0; padding: 0; }
+      .waits-screen .waits-list > li { display: block; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+      .waits-screen .owed-words { display: grid; gap: 3px; }
+      .waits-screen .owed-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+      .waits-screen .owed-words > .chip { justify-self: start; }
+      .waits-screen .owed-words p { margin: 0; }
+      .waits-screen .owed-words .decision { font-weight: 600; }
+      .waits-screen .waits-list > li > .chip { margin-bottom: 8px; }
+      .waits-screen .wait-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+      .waits-screen .waits-list > li > form, .waits-screen .waits-list > li > .review-stage { margin-top: 10px; }
+      .waits-screen .relay-card { display: grid; gap: 10px; margin: 8px 0 0; padding: 0; border: 0; background: transparent; }
+      .waits-screen .relay-card h3, .waits-screen .relay-card p { margin: 0; }
+      .waits-screen .relay-card > p { color: var(--muted); }
+      .waits-screen .relay-card > p:first-of-type { color: var(--text); font-weight: 600; }
+      .waits-screen .relay-choices { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
+      .waits-screen .relay-card label { display: grid; gap: 5px; width: min(360px, 100%); color: var(--muted); font-size: 13px; }
+      .waits-screen .relay-card input { width: 100%; }
+      .waits-screen .relay-card .btn { width: auto; min-width: 96px; }
+    </style>
+    ${waits.length ? html`<ol class="waits-list">${waits.map((wait) => html`<${WaitRow} key=${waitKey(wait)}
+      project=${project} wait=${wait} submit=${submit} go=${go} />`)}</ol>`
+      : html`<p class="muted">Nothing waits for you.</p>`}
   </section>`
 }
