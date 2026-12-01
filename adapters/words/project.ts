@@ -385,7 +385,8 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
 // ---- waits
 // Why a task or a staff row waits, in one short label and one sentence that names who ends the
 // wait: the party the task's own line owes and the subject that holds it. The page chip and
-// `work wait` print the same words, so no wait is silent (B30).
+// `work wait` print the same words, so no journal-derived wait is silent (B30). A held command
+// guard is an effects-layer transient, not a journal fact; it is refused rather than waited on.
 export type WaitWords = Readonly<{
   readonly label: Of<typeof Name>
   readonly title: Of<typeof Summary>
@@ -412,6 +413,37 @@ const partyWords = (party: Party): string => {
 const staffName = (project: Project, key: Of<typeof StaffKey>): string =>
   staffByKey(project, key)?.name ?? key
 
+// The moves that actually end a predecessor's hold. The phase-level duty is enough for a
+// running part, but `Raised` and `Dropped` owe nobody in the line table even though other
+// moves end the wait: the sender drops, splits or returns a raised part; the pipeline
+// assesses or retries it; the owner takes it as is. A dropped predecessor can only be ended
+// on the waiting task's own line or by its parent's re-split.
+const predecessorEnding = (project: Project, task: Task, prior: Task): string => {
+  if (observationWaits(project, task).includes(prior.key)) {
+    const attempt = unsettledAttempt(prior)
+    return `Wait for ${prior.name} (${prior.key}), whose attempt ${attempt ?? 1} was never observed. ` +
+      `The next assignee of ${task.name} (${task.key}) observes and reports it.`
+  }
+  switch (prior.phase._tag) {
+    case 'Raised':
+      return `Wait for ${prior.name} (${prior.key}). Its sender drops, splits or returns it; ` +
+        'the pipeline assesses or retries it; the engine applies a fix; the owner takes it as is.'
+    case 'Dropped': {
+      const parent = parentOf(project, task.key)
+      return `Wait for ${prior.name} (${prior.key}), which is dropped. ` +
+        `Its sender drops or splits this task${parent === undefined ? '' : `, or re-splits ${parent.key}`}.`
+    }
+    default: {
+      const duty = taskDuty(prior)
+      // No phase-level duty may surface as "Nobody": a Done or otherwise duty-free holder is
+      // ended from the waiting task's own line or by the engine returning it.
+      return duty === 'None'
+        ? `Wait for ${prior.name} (${prior.key}). Its sender re-splits this task; the engine can return it.`
+        : `Wait for ${prior.name} (${prior.key}). ${partyWords(duty)} ends it.`
+    }
+  }
+}
+
 const reasonWords = (project: Project, task: Task, reason: WaitReason): WaitWords | null => {
   switch (reason._tag) {
     case 'Ready': return null
@@ -420,7 +452,7 @@ const reasonWords = (project: Project, task: Task, reason: WaitReason): WaitWord
       const prior = project.tasks.get(reason.task)
       return waitWords('Predecessor', prior === undefined
         ? `Wait for ${reason.task}, which is not read yet.`
-        : `Wait for ${prior.name} (${reason.task}). ${partyWords(taskDuty(prior))} ends it.`)
+        : predecessorEnding(project, task, prior))
     }
     case 'Contract': {
       const parent = project.tasks.get(reason.parent)
@@ -435,9 +467,12 @@ const reasonWords = (project: Project, task: Task, reason: WaitReason): WaitWord
       if (ahead._tag === 'Proposal')
         return waitWords('Review queue', `Wait behind proposal ${ahead.proposal} in the host review queue. Its reviewer opens it first.`)
       const head = project.tasks.get(ahead.task)
+      const running = head?.phase._tag === 'Reviewing' && head.phase.assignment._tag === 'Assigned'
       return waitWords('Review queue', head === undefined
         ? `Wait behind ${ahead.task} in the host review queue.`
-        : `Wait behind ${head.name} (${ahead.task}) in the host review queue. ${taskReviewStaff(project, head)?.name ?? 'Its reviewer'} opens it first.`)
+        : running
+          ? `Wait behind ${head.name} (${ahead.task}) in the host review queue. Its review is already running.`
+          : `Wait behind ${head.name} (${ahead.task}) in the host review queue. ${taskReviewStaff(project, head)?.name ?? 'Its reviewer'} opens it first.`)
     }
     case 'Capacity': return waitWords('Capacity',
       `${staffName(project, reason.staff)} has no free subagent slot. Its running attempts and reviews end it.`)

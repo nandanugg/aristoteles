@@ -100,6 +100,15 @@ export const hostRunningGroups = (project: Project): readonly TaskGroup[] =>
     return [{ position: phase.assignment.queuedIn, head: task, members }]
   })
 
+// The running group a waiting review belongs to, if any. A waiting member of a running group
+// keeps its own queue entry, but `hostTaskGroups` drops the whole group while one member is
+// assigned, so `hostReviewQueue` has no entry for it. Its own group's assigned review is the
+// unit that holds the place.
+export const hostRunningGroupFor = (project: Project, task: Task): TaskGroup | undefined => {
+  const parent = guidanceParent(project, task)
+  return hostRunningGroups(project).find(({ head }) => guidanceParent(project, head) === parent)
+}
+
 export const hostTaskQueue = (project: Project): readonly Task[] =>
   hostTaskGroups(project).flatMap(({ members }) => members)
 

@@ -1,8 +1,12 @@
 // Every waiting state names who owes the move that ends it and offers that move; a state with
 // no owner and no move is a dead end and is refused when it is proposed (B30). The only stuck
 // that may remain is a staff not moving (limited, crashed, paused), and it is always shown
-// with its task and reason. `owedMove` is the guard; without it a task can be parked in a
-// state nobody owes a move for.
+// with its task and reason. `owedMove` is the guard; without it a task can move into a state
+// nobody owes a move for.
+//
+// Size: 117 lines. The case carries the real waiting line, the blocked proposal, and the
+// limited/crashed/paused stall with its resume; it runs past the "about 80" note. Nanda's
+// size ruling is pending (D5); the names are model-local, not ruled domain names.
 module noDeadEndsCase {
   const owedMove: bool
   type Task = First | Second
@@ -14,12 +18,12 @@ module noDeadEndsCase {
   pure val tasks = Set(First, Second)
 
   // The line tables: every waiting state names the party that owes its move and at least one
-  // move it can take. `Blocked` is a state with no owner and no move, so entering it strands
-  // the task; the guard refuses the entry.
+  // move it can take. `Blocked` is a proposed next state with no owner and no move, so
+  // entering it strands the task; the guard refuses that proposal.
   pure val line: Phase -> Row = Map(
     Sent -> { owes: Assignee, moves: Set(Working) },
     Working -> { owes: Assignee, moves: Set(WaitingReview) },
-    WaitingReview -> { owes: Reviewer, moves: Set(Working, Done) },
+    WaitingReview -> { owes: Reviewer, moves: Set(Working, Done, Blocked) },
     Blocked -> { owes: NoDuty, moves: Set() },
     Done -> { owes: NoDuty, moves: Set() },
   )
@@ -42,9 +46,10 @@ module noDeadEndsCase {
   }
 
   // A move enters a waiting state only when that state owes the move and offers a way out.
+  // The plan set includes `Blocked`, so the guard's refusal path is live in the real walk.
   action advance = {
     nondet task = tasks.oneOf()
-    nondet plan = Set(Working, WaitingReview, Done).oneOf()
+    nondet plan = Set(Working, WaitingReview, Done, Blocked).oneOf()
     all {
       state.phase.get(task) != Done,
       state.stuck.get(task) == NotStuck,
@@ -56,19 +61,6 @@ module noDeadEndsCase {
         state' = { ...state, refused: state.refused.union(Set(task)) }
       else
         state' = { ...state, phase: state.phase.set(task, plan) }
-    }
-  }
-
-  // A proposal parks the task in a state that owes nothing and offers no move.
-  action park = {
-    nondet task = tasks.oneOf()
-    all {
-      state.phase.get(task) != Done,
-      state.stuck.get(task) == NotStuck,
-      if (owedMove)
-        state' = { ...state, refused: state.refused.union(Set(task)) }
-      else
-        state' = { ...state, phase: state.phase.set(task, Blocked) }
     }
   }
 
@@ -96,7 +88,7 @@ module noDeadEndsCase {
       state' = { ...state, stuck: state.stuck.set(task, NotStuck), resumed: true }
     }
   }
-  action step = any { advance, park, stall, resume, state' = state }
+  action step = any { advance, stall, resume, state' = state }
 
   // Every waiting state has an owner and a move, and every stuck task is shown.
   val Safety = all {

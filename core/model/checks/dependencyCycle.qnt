@@ -72,7 +72,8 @@ module dependencyCycleCase {
       state.phase.get(Third) == Done,
   }
 
-  // A self edge and a three-task loop were refused, and the chain still ran.
+  // A self edge and a two-task loop were refused, and every task still ran. The model has
+  // three tasks; the runtime test also covers a three-part loop.
   val Fault =
     state.refused == Set(Self, Loop) and
     state.phase.get(First) == Done and state.phase.get(Second) == Done and

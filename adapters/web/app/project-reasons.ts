@@ -4,8 +4,9 @@ import { staffWaitWords, waitReasonWords } from '../../words/project.ts'
 import type { Project, Staff, Task } from '../../../core/schema/project.ts'
 
 // Why a task row waits: the engine's own admission, queue, capacity, session and attempt
-// facts, in the same words `work wait` prints. The words name who ends the wait and why, so
-// the only silent state left is a staff that is not moving, which has its own staff chip.
+// facts, in the same words `work wait` prints. The words name who ends the wait and why, so no
+// journal-derived wait is silent. The silent states left are a staff that is not moving (its own
+// staff chip) and a held command guard, which the effects layer refuses rather than waits on.
 export function WaitReasonChip({ project, task }: {
   readonly project: Project
   readonly task: Task

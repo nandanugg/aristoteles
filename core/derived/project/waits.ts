@@ -1,15 +1,18 @@
 // Why a task or a staff row waits: the admission, host queue, capacity, session and attempt
 // facts the engine itself checks, in the engine's own order. Nothing here is stored. Every
-// reason names the subject that owes the ending move (its key), so no wait is silent (B30).
+// journal-derived reason names the subject that owes the ending move (its key), so no such wait
+// is silent (B30); a held command guard is an effects-layer transient and is refused, not waited
+// on (see the S5 fix report, D8).
 import { Schema } from 'effect'
 import {
   AttemptNumber, ProposalKey, TaskKey, latestSession, observationWaits, parentOf, senderOf, staffOf, subagentCapacity,
   taskAdmission, taskLine, taskMembership, taskReviewStaff, taskRole, unsettledAttempt,
   type Of, type Party, type Project, type Staff, StaffKey, type Task,
 } from '../../schema/project.ts'
-import { hostReviewQueue } from '../../state/host-review.ts'
+import { hostReviewQueue, hostRunningGroupFor } from '../../state/host-review.ts'
 
-// The queue entry a task waits behind: a task review or a proposal review.
+// The queue entry a task waits behind: a task review (waiting, or running for its group) or a
+// proposal review.
 export const QueueAhead = Schema.Union([
   Schema.TaggedStruct('Task', { task: TaskKey }),
   Schema.TaggedStruct('Proposal', { proposal: ProposalKey }),
@@ -70,15 +73,21 @@ const blockingPart = (project: Project, task: Task): Of<typeof TaskKey> | undefi
 }
 
 // The host's review queue is one FIFO of task groups and proposals. A waiting hosted task is
-// dispatchable only at the head; every other waiting member of a hosted group keeps its own
-// entry while its group (or an earlier entry) runs. A task reviewed by its own staff does not
-// use the host queue.
-const waitingInHostQueue = (project: Project, task: Task): boolean => {
+// dispatchable only at the head; a waiting member of a running group has no FIFO entry (the
+// whole group is excluded while a member is assigned), so that member waits behind its own
+// group's assigned review instead. A task reviewed by its own staff does not use the host
+// queue. The ahead entry is returned rather than indexing the FIFO, so this cannot assume a
+// head the FIFO does not have.
+const hostQueueAhead = (project: Project, task: Task): QueueAhead | undefined => {
   const phase = task.phase
-  if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting') return false
-  if (staffOf(project, task.reviewer)?.subagents !== 0) return false
+  if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting') return undefined
+  if (staffOf(project, task.reviewer)?.subagents !== 0) return undefined
+  const running = hostRunningGroupFor(project, task)
+  if (running) return { _tag: 'Task', task: running.head.key }
   const head = hostReviewQueue(project)[0]
-  return !(head?._tag === 'Task' && head.task.key === task.key)
+  if (head === undefined) return undefined
+  if (head._tag === 'Task') return head.task.key === task.key ? undefined : { _tag: 'Task', task: head.task.key }
+  return { _tag: 'Proposal', proposal: head.proposal.key }
 }
 
 // Only a start from Sent and a waiting review consume a subagent slot. A Working attempt
@@ -99,12 +108,8 @@ export const waitReason = (project: Project, task: Task): WaitReason => {
   const [predecessor] = observationWaits(project, task)
   if (predecessor !== undefined) return { _tag: 'Predecessor', task: predecessor }
 
-  const queue = waitingInHostQueue(project, task)
-  if (queue) {
-    const head = hostReviewQueue(project)[0]!
-    return { _tag: 'ReviewQueue', ahead: head._tag === 'Task'
-      ? { _tag: 'Task', task: head.task.key } : { _tag: 'Proposal', proposal: head.proposal.key } }
-  }
+  const ahead = hostQueueAhead(project, task)
+  if (ahead) return { _tag: 'ReviewQueue', ahead }
 
   // The engine's own order: a paused session cannot take the move at all, because the move
   // needs a live session; the subagent slot is checked after that.

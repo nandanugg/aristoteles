@@ -46,36 +46,59 @@ test('the dependency witnesses keep every task off itself except the mutant', ()
   expect(stateOf(check, 'mutant').some(cyclic)).toBe(true)
 })
 
-// holdWhileWaiting: the good witnesses never hold a resource while waiting; the mutant does.
+// holdWhileWaiting: the good witnesses never hold a resource while waiting; the mutant does,
+// with the same holder's real (non-empty) hold still in place.
 test('the hold witnesses show the release before the wait', () => {
   const check = 'holdWhileWaiting'
   expect(registeredChecks(root)).toContain(check)
   expect(new Set(kinds.map((kind) => fixture(check, kind).modelRevision)).size).toBe(1)
+  const heldWhileWaiting = (state: Readonly<Record<string, unknown>>) => {
+    const holds = mapOf(state.holds)
+    const status = mapOf(state.status)
+    return [...status].flatMap(([holder, phase]) =>
+      phase === 'Waiting' && holds.get(holder) !== 'Empty'
+        ? [{ holder: String(holder), holds: holds.get(holder) }] : [])
+  }
   for (const kind of ['success', 'fault'] as const)
     for (const state of stateOf(check, kind))
-      expect((state.heldWhileWaiting as readonly string[]).length).toBe(0)
-  expect(stateOf(check, 'mutant').some((state) =>
-    (state.heldWhileWaiting as readonly string[]).length > 0)).toBe(true)
+      expect(heldWhileWaiting(state)).toEqual([])
+  const broken = stateOf(check, 'mutant').flatMap(heldWhileWaiting)
+  expect(broken.length).toBeGreaterThan(0)
+  // The mutant waits while it still holds a slot/group/guard, not while empty.
+  expect(broken.every(({ holds }) =>
+    typeof holds === 'object' && holds !== null && 'tag' in holds && holds.tag === 'Holds')).toBe(true)
+  // The fault witness exercised the release before the wait: First waited empty, then took the
+  // Group that the crashed Second had held.
+  const fault = stateOf(check, 'fault')
+  expect(fault.some((state) => mapOf(state.status).get('First') === 'Waiting' &&
+    mapOf(state.holds).get('First') === 'Empty')).toBe(true)
+  expect(fault.some((state) => {
+    const holding = mapOf(state.holds).get('First')
+    return typeof holding === 'object' && holding !== null && 'tag' in holding &&
+      holding.tag === 'Holds' && holding.value === 'Group'
+  })).toBe(true)
 })
 
 // noDeadEnds: every waiting state owes its move and every stuck task is shown; only the
-// mutant parks a task in the state nobody owes.
-test('the dead-end witnesses name an owner and a move, and only the mutant parks', () => {
+// mutant moves a task into the state nobody owes.
+test('the dead-end witnesses name an owner and a move, and only the mutant blocks', () => {
   const check = 'noDeadEnds'
   expect(registeredChecks(root)).toContain(check)
   expect(new Set(kinds.map((kind) => fixture(check, kind).modelRevision)).size).toBe(1)
-  const parked = (state: Readonly<Record<string, unknown>>) =>
+  const blocked = (state: Readonly<Record<string, unknown>>) =>
     [...(mapOf(state.phase) as ReadonlyMap<string, unknown>).values()].includes('Blocked')
   for (const kind of ['success', 'fault'] as const)
     for (const state of stateOf(check, kind)) {
-      expect(parked(state)).toBe(false)
+      expect(blocked(state)).toBe(false)
       const shown = state.shown as ReadonlyArray<readonly [string, string]>
       for (const [task, stuck] of mapOf(state.stuck) as ReadonlyMap<string, unknown>) {
         if (typeof stuck !== 'object' || stuck === null || !('tag' in stuck) || stuck.tag !== 'Stuck') continue
         expect(shown).toContainEqual([task, (stuck as unknown as { readonly value: string }).value])
       }
     }
-  expect(stateOf(check, 'mutant').some(parked)).toBe(true)
+  expect(stateOf(check, 'mutant').some(blocked)).toBe(true)
+  // The mutant reaches the blocked state through the real line walk, not a separate action.
+  expect(fixture(check, 'mutant').states.some(({ action, state }) => action === 'advance' && blocked(state))).toBe(true)
 })
 
 // The guard the split seam uses: the parent edge and every Serial edge, read as one graph.
