@@ -58,7 +58,7 @@ function WaitRow({ project, wait, submit, go }: {
   if (wait.subject._tag === 'Project')
     return html`<li class="owed">
       <div class="owed-words">${badge}
-        <p class="decision">Approve the activation files and start work.</p>
+        <p class="decision">Review the activation files before starting work.</p>
       </div>
       <div class="wait-acts"><button class="btn primary" onClick=${() => go('onboarding')}>
         Review the activation files</button></div>

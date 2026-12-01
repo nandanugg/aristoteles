@@ -8,7 +8,8 @@ import {
 
 // Why a task row waits: the engine's own admission, queue, capacity, session and attempt
 // facts. W8 owns this card; every staff and board row shows it rather than inventing a reason.
-// The chip's words are the domain's refined word brands, not bare strings.
+// The chip's words are the domain's refined word brands, not bare strings. A staff row has its
+// own reason; Ready shows nothing, as a Ready task does.
 type Words = Readonly<{ readonly label: Of<typeof Name>; readonly title: Of<typeof Summary> }>
 
 const words = (label: Of<typeof Name>, title: Of<typeof Summary>): Words => ({ label, title })
@@ -24,7 +25,7 @@ const taskWords = (project: Project, reason: WaitReason): Words | null => {
         : `Wait for ${prior.name} to finish and be observed.`))
     }
     case 'Contract': return words(Name.make('Contract'), Summary.make('Wait for the parent’s accepted contract.'))
-    case 'ReviewQueue': return words(Name.make(`Review queue · ${reason.position}`),
+    case 'ReviewQueue': return words(Name.make('Review queue'),
       Summary.make('Wait for the earlier ready review in the host queue.'))
     case 'Capacity': return words(Name.make('Capacity'), Summary.make('The staff has no free subagent slot.'))
     case 'Paused': return words(Name.make('Session paused'),
@@ -56,8 +57,8 @@ export function WaitReasonChip({ project, task }: {
   </span>`
 }
 
-// A staff row's own reason. An unstaffed role has no session to derive from and keeps its
-// own "no staff" words; a staffed row names its session or slot condition here.
+// A staff row's own reason. An unstaffed role has no session to derive from and keeps its own
+// "no staff" words; a staffed row names its session or slot condition here.
 export function StaffWaitChip({ project, staff }: {
   readonly project: Project
   readonly staff: Staff

@@ -4,12 +4,11 @@
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import {
-  Name, roleOf, subscriptionOf, type Project, type StaffSession,
+  Name, roleOf, subscriptionOf, type EventNumber, type Of, type Project, type StaffSession,
 } from '../../../core/schema/project.ts'
-import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
 import { ActivationPanel } from './project-activation.ts'
 import {
-  capacityWords, estimateWords, planOf, staffingRows, subscriptionsInUse,
+  capacityWords, directionCards, estimateWords, planOf, staffingRows, subscriptionsInUse,
   type StaffSessionRow, type StaffingRow,
 } from './model.ts'
 import { Inline, Markdown } from './markdown.ts'
@@ -42,9 +41,9 @@ const sessionOf = (session: StaffSessionRow): string =>
   session._tag === 'NoSession' ? 'No session yet' : sessionWords(session.session)
 
 function Preferences({ theme, flipTheme, sound, flipSound }: {
-  readonly theme: 'light' | 'dark'
+  readonly theme: Theme
   readonly flipTheme: () => void
-  readonly sound: boolean
+  readonly sound: Sound
   readonly flipSound: () => void
 }) {
   return html`<section class="gear-section" aria-label="Theme and sound">
@@ -58,7 +57,7 @@ function Preferences({ theme, flipTheme, sound, flipSound }: {
             onClick=${() => { if (theme !== 'dark') flipTheme() }}>Dark</button>
         </div>
       </div>
-      <label class="field check"><input type="checkbox" checked=${sound} onChange=${flipSound} />
+      <label class="field check"><input type="checkbox" checked=${sound === 'on'} onChange=${flipSound} />
         <span>Play a sound when something new waits for you</span></label>
     </div>
     <p class="muted">These two live in this browser; they are not part of the project journal.</p>
@@ -117,19 +116,31 @@ function SettingsTab({ project, submit, markerFiles, theme, flipTheme, sound, fl
   </div>`
 }
 
-function Directions({ project }: { readonly project: Project }) {
-  const directions = acceptedDirections(project)
+const proposalAt = (project: Project, acceptedIn: Of<typeof EventNumber>) =>
+  [...project.proposals.values()].find(({ phase }) =>
+    phase._tag === 'Accepted' && phase.version.acceptedIn === acceptedIn)
+
+function Directions({ project, openDirection }: {
+  readonly project: Project
+  readonly openDirection: ScreenProps['openDirection']
+}) {
+  const directions = directionCards(project)
   return html`<section class="gear-section" aria-label="Current directions">
     <h3 class="section-title">${icon(ICONS.review, 14)} Directions</h3>
-    ${directions.length ? html`<ul class="gear-list">${directions.map((version) => html`<li class="gear-item" key=${version.acceptedIn}>
-      <div class="gear-item-head"><strong>${version.value.name}</strong>
-        <span class="muted">v${version.number} · accepted in ${version.acceptedIn}</span></div>
-      <div class="gear-text"><${Inline} text=${version.value.summary} /></div>
-      <details><summary>Direction text</summary><${Markdown} text=${version.value.text} /></details>
-      <p class="muted">${version.value.source._tag === 'Company'
-        ? `${version.value.source.repository} · ${version.value.source.commit.slice(0, 12)} · ${version.value.source.folder}`
-        : 'Written for this project'}</p>
-    </li>`)}</ul>` : html`<p class="muted">No direction is accepted yet.</p>`}
+    ${directions.length ? html`<ul class="gear-list">${directions.map((version) => {
+      const proposal = proposalAt(project, version.acceptedIn)
+      return html`<li class="gear-item" key=${version.acceptedIn}>
+        <div class="gear-item-head"><strong>${version.value.name}</strong>
+          <span class="muted">v${version.number} · accepted in ${version.acceptedIn}</span></div>
+        <div class="gear-text"><${Inline} text=${version.value.summary} /></div>
+        <details><summary>Direction text</summary><${Markdown} text=${version.value.text} /></details>
+        <p class="muted">${version.value.source._tag === 'Company'
+          ? `${version.value.source.repository} · ${version.value.source.commit.slice(0, 12)} · ${version.value.source.folder}`
+          : 'Written for this project'}</p>
+        ${proposal ? html`<button class="btn small" onClick=${() => openDirection(proposal.key)}>
+          Open the direction</button>` : null}
+      </li>`
+    })}</ul>` : html`<p class="muted">No direction is accepted yet.</p>`}
   </section>`
 }
 
@@ -164,7 +175,7 @@ function AgentItem({ project, row }: { readonly project: Project; readonly row: 
   </li>`
 }
 
-export function Gear({ project, submit, markerFiles, theme, flipTheme, sound, flipSound, onClose }: {
+export function Gear({ project, submit, markerFiles, theme, flipTheme, sound, flipSound, openDirection, onClose }: {
   readonly project: ScreenProps['project']
   readonly submit: ScreenProps['submit']
   readonly markerFiles: ScreenProps['markerFiles']
@@ -172,6 +183,7 @@ export function Gear({ project, submit, markerFiles, theme, flipTheme, sound, fl
   readonly flipTheme: () => void
   readonly sound: Sound
   readonly flipSound: () => void
+  readonly openDirection: ScreenProps['openDirection']
   readonly onClose: () => void
 }) {
   const [tab, setTab] = useState<Tab>('settings')
@@ -193,7 +205,7 @@ export function Gear({ project, submit, markerFiles, theme, flipTheme, sound, fl
     <div class="gear-body">
       ${tab === 'settings' ? html`<${SettingsTab} project=${project} submit=${submit}
         markerFiles=${markerFiles} theme=${theme} flipTheme=${flipTheme} sound=${sound} flipSound=${flipSound} />`
-        : tab === 'directions' ? html`<${Directions} project=${project} />`
+        : tab === 'directions' ? html`<${Directions} project=${project} openDirection=${openDirection} />`
           : html`<${Agents} project=${project} />`}
     </div>
   <//>`

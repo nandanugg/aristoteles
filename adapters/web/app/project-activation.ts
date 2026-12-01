@@ -5,7 +5,8 @@ import { html } from 'htm/preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Result } from 'effect'
 import {
-  ApprovedFiles, Rationale, Refusal, Submission, approvedProposals, hostSession, projectLine, roleOf,
+  ApprovedFiles, Rationale, Refusal, Submission, approvedProposals, boundHostSession, hostRole, hostSession,
+  projectLine, roleOf, staffOf,
   type ApprovedFile, type Of, type Project, type ProjectPhase, type Proposal, type ProposalValue,
   type Version,
 } from '../../../core/schema/project.ts'
@@ -84,11 +85,16 @@ const filesOf = (phase: ProjectPhase, reviewed: Of<typeof ApprovedFiles> | null)
   phase._tag === 'Onboarding' ? reviewed
     : phase._tag === 'Ended' ? null : phase.files
 
+// The engine's own two legal start bases (core/state/project-activation.ts): a bound live host
+// session, or a host session that ended after the activation was approved. The page shows Start
+// only where the engine would accept it.
 const hostReadyForStart = (project: Project): boolean => {
-  if (project.phase._tag !== 'Active' || project.phase.work._tag !== 'NotStarted') return false
-  const host = hostSession(project)
-  return host?._tag === 'Live' ||
-    (host?._tag === 'Ended' && host.startedIn > project.phase.approvedIn)
+  const phase = project.phase
+  if (phase._tag !== 'Active' || phase.work._tag !== 'NotStarted') return false
+  if (boundHostSession(project)) return true
+  const host = staffOf(project, hostRole(project).key)
+  return [...project.sessions.values()].some((session) =>
+    session.staff.key === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn)
 }
 
 const hostWords = (project: Project): string => {

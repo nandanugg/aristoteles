@@ -38,25 +38,25 @@ describe('the staffing view’s usage estimate', () => {
         { _tag: 'Estimated', share: 0.375, why: 'Observed against the named workload.' },
       )
       const { journal, project, staffedIn: basis } = yield* opened(path, plan)
-      const started = yield* withLiveSession(journal, project, basis)
-      expect(usageEstimate(started.state, plan)).toEqual(plan.estimate)
-      expect(String(estimateWords(plan.estimate))).toBe('37.5% of the window · Observed against the named workload.')
+      yield* withLiveSession(journal, project, basis)
+      expect(usageEstimate(plan)).toEqual(plan.estimate)
+      expect(String(estimateWords(plan.estimate))).toBe('37.5% of the usage window · Observed against the named workload.')
     })))))
 
   test('a session in use is not a window share: No estimate', () => withJournal((path) =>
     Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       const plan = subscription({ _tag: 'Limited', max: 2 }, { _tag: 'NoEstimate' })
       const { journal, project, staffedIn: basis } = yield* opened(path, plan)
-      const started = yield* withLiveSession(journal, project, basis)
-      expect(usageEstimate(started.state, plan)).toEqual({ _tag: 'NoEstimate' })
-      expect(String(estimateWords(usageEstimate(started.state, plan)))).toBe('No estimate')
+      yield* withLiveSession(journal, project, basis)
+      expect(usageEstimate(plan)).toEqual({ _tag: 'NoEstimate' })
+      expect(String(estimateWords(usageEstimate(plan)))).toBe('No estimate')
     })))))
 
   test('no recorded estimate and no sessions says No estimate', () => withJournal((path) =>
     Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       const plan = subscription({ _tag: 'Limited', max: 2 }, { _tag: 'NoEstimate' })
-      const { project } = yield* opened(path, plan)
-      expect(usageEstimate(project, plan)).toEqual({ _tag: 'NoEstimate' })
+      yield* opened(path, plan)
+      expect(usageEstimate(plan)).toEqual({ _tag: 'NoEstimate' })
       expect(String(estimateWords(undefined))).toBe('No estimate')
     })))))
 })
