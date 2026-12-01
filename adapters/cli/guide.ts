@@ -29,9 +29,9 @@ const FILES = {
   'practices/raised': 'practices/raised.md',
 } as const
 
-type Guide = keyof typeof FILES | 'cli/work' | 'cli/host'
+type Guide = keyof typeof FILES | 'cli/work' | 'cli/host' | 'cli/owner'
 // Who reads the command: assigned staff and fresh reviews, or the owner and the host.
-type Surface = 'work' | 'host'
+type Surface = 'work' | 'host' | 'owner'
 
 const openingFields = projectLine.null.moves.open.input.fields
 const questionFields = questionLine.null.moves.open.input.fields
@@ -188,9 +188,9 @@ const reference = (surface: Surface): readonly string[] => COMMANDS
   ])
 
 const guideBody = (guide: Guide): readonly string[] => {
-  if (guide === 'cli/work' || guide === 'cli/host')
+  if (guide === 'cli/work' || guide === 'cli/host' || guide === 'cli/owner')
     return ['Every command prints this reference with its guide; --noguide silences it.', '',
-      ...reference(guide === 'cli/work' ? 'work' : 'host')]
+      ...reference(guide === 'cli/work' ? 'work' : guide === 'cli/host' ? 'host' : 'owner')]
   const file = FILES[guide]
   try {
     return readFileSync(join(ROOT, 'guides', file), 'utf8').trimEnd().split('\n')

@@ -607,7 +607,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
 
 // The process's own surface at the CLI boundary: the directory, the environment, and the writers.
 // It is a parameter shape, not a ruled contract: every command decodes its input and refuses a
-// bad one. `isTTY` is kept for callers that still pass it; no command gates on a TTY.
+// bad one. `isTTY` distinguishes the owner's terminal from the host's shell; owner choices gate on it.
 export const runProjectCli = async (argv: readonly string[], io: {
   readonly cwd: string
   readonly env: Readonly<Record<string, string | undefined>>

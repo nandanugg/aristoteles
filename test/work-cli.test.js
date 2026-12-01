@@ -171,14 +171,15 @@ test('the owner gate names a staff token and an owner-name mismatch, and the hos
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('start says how to open a missing journal and doctor reports the host tools', () => {
+test('start creates an empty journal before a project and doctor reports the host tools', () => {
   const dir = project()
   const db = join(dir, 'journal.db')
   try {
-    const start = run(['start', '--detach'], { dir, env: { ARISTOTELES_DB: db } })
-    expect(start.code).toBe(1)
-    expect(start.err).toContain('Open the project first with `work onboard open --file=project.yaml`.')
-    expect(existsSync(db)).toBe(false)
+    const start = run(['start', '--detach'], { dir, env: { ARISTOTELES_DB: db, WORK_NO_OPEN: '1' } })
+    expect(start.code).toBe(0)
+    expect(start.out).toContain('Project page http')
+    expect(existsSync(db)).toBe(true)
+    run(['stop'], { dir, env: { ARISTOTELES_DB: db } })
     put(dir, 'project.yaml', opening('sleep 1'))
     expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env: { ARISTOTELES_DB: db } }).code).toBe(0)
     const doctor = run(['doctor'], { dir, env: { ARISTOTELES_DB: db } })
