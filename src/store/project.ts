@@ -43,6 +43,10 @@ const plainArea = (path: string) => new JournalError(refuse('InvalidInput', Rati
 const ignoredJournal = (old: string, path: string) => new JournalError(refuse('InvalidInput', Rationale.make(
   `The old journal at ${old} was ignored. The project journal ${path} does not exist yet; open the project to create it.`,
 )))
+// The default path has nowhere fresh to fall back to: the old file itself blocks the project.
+const oldDefault = (path: string) => new JournalError(refuse('InvalidInput', Rationale.make(
+  `${path} is an old format journal and cannot be opened. It was left unchanged; move it away to create a fresh project journal.`,
+)))
 const sql = <A>(operation: () => A): Effect.Effect<A, Refusal> => Effect.try({
   try: operation,
   catch: (error) => {
@@ -72,6 +76,9 @@ const found = (path: string): Found => {
   try {
     const db = new Database(path, { readonly: true })
     try {
+      // Classification also runs while the page is answering: wait out a writer's commit
+      // instead of calling a current journal foreign.
+      db.exec('PRAGMA busy_timeout = 5000')
       const { user_version } = db.query<{ user_version: number }, []>('PRAGMA user_version').get()!
       const { application_id } = db.query<{ application_id: number }, []>('PRAGMA application_id').get()!
       if (application_id !== PROJECT_APPLICATION) return 'Foreign'
@@ -99,21 +106,32 @@ type Choice =
   | { readonly _tag: 'Refuse'; readonly refusal: Refusal }
 
 // An explicitly configured store that is an older or unreadable journal of ours is ignored
-// rather than migrated; the project starts its fresh default journal. A newer journal is refused
-// (falling back would silently split a team journal), and so is a planted link. A foreign file is
-// still refused when it is opened.
+// rather than migrated; the project starts its fresh default journal. The default path gets the
+// same notice but cannot fall back: the old file blocks the project until it is moved away. A
+// newer journal is refused (falling back would silently split a team journal), and so is a
+// planted link. A foreign file is still refused when it is opened.
 const choose = (dir: string, env: Readonly<Record<string, string | undefined>>): Choice => {
   const configured = dbPath(dir, env)
   const fallback = defaultPath(dir)
-  if (configured === fallback) return { _tag: 'Open', path: configured, ignored: null }
   const state = found(configured)
   if (state === 'Old' || state === 'Unreadable') {
     ignored(configured)
-    return { _tag: 'Open', path: fallback, ignored: configured }
+    if (configured !== fallback) return { _tag: 'Open', path: fallback, ignored: configured }
+    return { _tag: 'Refuse', refusal: oldDefault(configured).refusal }
   }
   if (state === 'Newer') return { _tag: 'Refuse', refusal: newer(configured).refusal }
   if (state === 'Symlink') return { _tag: 'Refuse', refusal: symbolic(configured).refusal }
   return { _tag: 'Open', path: configured, ignored: null }
+}
+
+// Plain `work` opens onboarding only when the journal is absent or current but not opened yet.
+// A journal of an older or unreadable format is refused with its own reason, so the person is
+// not told that the folder has no project while an old file sits at the default path.
+export const projectJournalMissing = (
+  dir: string, env: Readonly<Record<string, string | undefined>>,
+): boolean => {
+  const choice = choose(dir, env)
+  return choice._tag === 'Open' && found(choice.path) === 'Missing'
 }
 
 const plainParent = (path: string): void => {
@@ -259,6 +277,10 @@ const openJournal = (
   const state = found(path)
   if (state === 'Symlink') return yield* Effect.fail(symbolic(path).refusal)
   if (state === 'Newer') return yield* Effect.fail(newer(path).refusal)
+  if (state === 'Old' || state === 'Unreadable') {
+    ignored(path)
+    return yield* Effect.fail(oldDefault(path).refusal)
+  }
   const db = yield* Effect.acquireRelease(
     sql(() => connection(path, choice.ignored, mode)),
     (connection) => Effect.sync(() => connection.close()),

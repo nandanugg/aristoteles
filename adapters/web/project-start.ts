@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { Effect, Schema } from 'effect'
-import { dbPath, digest, projectLock } from '../../core/services/project.ts'
+import { ReadPosition } from '../../core/schema/project.ts'
+import { dbPath, digest, openEmptyProjectJournal, projectLock } from '../../core/services/project.ts'
 import { PROJECT_FORMAT } from '../../core/services/project.ts'
 import { excludeFromGit } from '../live/git-exclude.ts'
 import { missingTools, missingToolsLine } from '../live/tools.ts'
@@ -31,6 +32,17 @@ const healthOf = async (url: URL, dir: string) => {
     const health = Schema.decodeUnknownSync(Schema.Struct({ dir: Schema.String, format: Schema.Literal(PROJECT_FORMAT) }))(await response.json())
     return response.ok && health.dir === dir ? url : null
   } catch { return null }
+}
+// The page serves an empty project, but not a journal of another format. Open it here so the
+// reason reaches the person; a detached child would only leave it in the record's log.
+const journalProblem = async (
+  dir: string, env: Readonly<Record<string, string | undefined>>,
+): Promise<string | null> => {
+  const opened = await Effect.runPromise(Effect.scoped(Effect.result(Effect.flatMap(
+    openEmptyProjectJournal(dir, env),
+    (journal) => journal.eventsAfter(ReadPosition.make(0)),
+  ))))
+  return opened._tag === 'Failure' ? opened.failure.why : null
 }
 
 export const startProjectCommand = async (
@@ -67,6 +79,11 @@ export const startProjectCommand = async (
   }
   const previous = await running()
   if (previous) { report(previous); openBrowser(previous); return 0 }
+  const problem = await journalProblem(dir, env)
+  if (problem !== null) {
+    process.stderr.write(problem + '\n')
+    return 1
+  }
   mkdirSync(dirname(record), { recursive: true, mode: 0o700 })
   if (argv.includes('--detach')) {
     const log = openSync(record + '.log', 'a', 0o600)
