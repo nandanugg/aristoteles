@@ -709,9 +709,9 @@ test('the page card and session updates show the words, target and risk', () => 
     const asked = yield* relay(journal, state, actKey('card'), dropTarget(foundNow), { text: 'Drop it, please.' })
     const act = asked.state.acts.get(actKey('card'))!
     expect(actCardWords(asked.state, act).map(String).slice(0, 3)).toEqual([
-      'Owner’s words: Drop it, please.',
+      'Relayed act ' + actKey('card') + ' · Asked',
       'Relayed by ' + binding(asked.state).staff.name + ' (' + binding(asked.state).key + ')',
-      'Target: Drop task ' + taskKey,
+      'Words: Drop it, please.',
     ])
     expect(actCardWords(asked.state, act).map(String)).toContain('Risk: ' + askedWhy)
     expect(relayedActWords(asked.state, act)).toContain('Target: Drop task ' + taskKey)
