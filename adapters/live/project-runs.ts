@@ -5,14 +5,12 @@ import { Effect, Result, Schema } from 'effect'
 import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '../../core/actions/project.ts'
 import { acknowledgeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import {
-  EventNumber, FilePath, HostCredential, LaunchNonce, LaunchVerifier, acceptedContract, boundHostSession, PaneAddress, ProjectCredential, ProposalKey, Rationale, ReadPosition, reviewOutcome, StaffSessionKey, TaskKey, VersionNumber,
-  activeWork, pendingFix, taskMembership, takeAsIsEligibility, refuse, type Of, type Project, type Refusal, type Staff, type StoredEvent, type Submission,
+  EventNumber, FilePath, HostCredential, LaunchNonce, LaunchVerifier, boundHostSession, PaneAddress, ProjectCredential, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
+  pendingContract, pendingFix, refuse, type Of, type Project, type Refusal, type Staff, type StoredEvent,
 } from '../../core/schema/project.ts'
 import { dbPath, digest, projectLock, removeProjectSession } from '../../core/services/project.ts'
 import type { Journal } from '../../core/services/project.ts'
-import type { Acceptance } from '../../core/state/guidance-changes.ts'
 import { reviewCohort } from '../../core/state/host-review.ts'
-import { checkSender } from '../../core/state/task-tree.ts'
 import { liveProjectBootstrap } from './activation.ts'
 import { hostSessionCredentials } from './host-session.ts'
 import { bootstrapPane, observeBootstrap, spawnProjectRun, stopBootstrap } from './bootstrap.ts'
@@ -44,7 +42,6 @@ type StoppedReview = Readonly<{
   session: Of<typeof StaffSessionKey>
   line: { readonly _tag: 'Task'; readonly key: Of<typeof TaskKey> }
 }>
-const newKey = () => randomBytes(16).toString('hex')
 const suffix = (key: Of<typeof StaffSessionKey>) => {
   const suffix = key.slice('session:'.length)
   if (!/^[a-f0-9]{32}$/u.test(suffix)) throw new Error('Invalid project session key')
@@ -74,23 +71,55 @@ const current = (project: Project, run: Of<typeof Run>): AuthenticatedActor | nu
   return line._tag === 'Task' ? { ...actor, line: 'Task', key: line.key } : { ...actor, line: 'Proposal', key: line.key }
 }
 
-// What a proposal submission accepts, if it accepts anything a recheck can be judged against.
-const acceptanceOf = (project: Project, request: Extract<Submission, { line: 'Proposal' }>): Acceptance | undefined => {
-  const proposal = project.proposals.get(request.key)
-  const phase = proposal?.phase
-  if (!phase) return undefined
-  // A contract review's hold accepts the exact reviewed version.
-  if (request.move === 'review' && phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
-      proposal.value._tag === 'Contract' && proposal.subject._tag === 'Contract' &&
-      reviewOutcome(request.input.facts) === 'Holds') {
-    const previous = acceptedContract(project, proposal.subject.parent)
-    return { _tag: 'Contract', contract: { number: VersionNumber.make((previous?.number ?? 0) + 1), value: proposal.value } }
+const newKey = () => randomBytes(16).toString('hex')
+
+// An assigned review child the exact plan releases (a superseded task review) or removes (a
+// proposal withdrawn with its task). Every stop carries the durable intent the restart reads
+// and the run line whose child it may stop.
+type ReviewStop = Readonly<{
+  readonly intent: StoppedReview
+  readonly child: { readonly _tag: 'Task' } | { readonly _tag: 'Proposal'; readonly key: Of<typeof ProposalKey> }
+  readonly restore: boolean
+}>
+
+// The exact side effects the previewed moves have on assigned reviews. The plan is the same
+// one the commit folds, so a direct drop and an owner-confirmed relayed one are read alike.
+const plannedStops = (project: Project, planned: readonly StoredEvent[]): readonly ReviewStop[] => {
+  const stops = new Map<string, ReviewStop>()
+  const add = (stop: ReviewStop) => {
+    const id = String(stop.intent.queuedIn) + '\0' + stop.intent.session + '\0' + stop.child._tag +
+      (stop.child._tag === 'Proposal' ? stop.child.key : '')
+    if (!stops.has(id)) stops.set(id, stop)
   }
-  // The owner accepts the reviewed direction version.
-  if (request.move === 'accept' && phase._tag === 'WaitingForOwner' && proposal.value._tag === 'Direction' &&
-      proposal.basis._tag === 'Version' && proposal.basis.version.value._tag === 'Direction')
-    return { _tag: 'Direction', direction: proposal.value }
-  return undefined
+  for (const move of planned) {
+    // A released task review keeps its assignment in the queue; a failed append gives it back
+    // the child the stop took.
+    if (move.line === 'Task' && move.from === 'Reviewing' && move.move === 'release') {
+      const phase = project.tasks.get(move.key)?.phase
+      if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') continue
+      const { queuedIn, actor } = phase.assignment
+      add({
+        intent: { queuedIn, session: actor.key, line: { _tag: 'Task', key: move.key } },
+        child: { _tag: 'Task' }, restore: true,
+      })
+      continue
+    }
+    // A removed proposal review loses its task: the intent names that task so a restart can
+    // recover whichever review the append left behind.
+    if (move.line === 'Proposal' && move.from === 'Reviewing' && move.move === 'remove') {
+      const phase = project.proposals.get(move.key)?.phase
+      if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') continue
+      const { queuedIn, actor } = phase.assignment
+      add({
+        intent: {
+          queuedIn, session: actor.key,
+          line: { _tag: 'Task', key: move.input._tag === 'Contract' ? move.input.parent : move.input.task },
+        },
+        child: { _tag: 'Proposal', key: move.key }, restore: false,
+      })
+    }
+  }
+  return [...stops.values()]
 }
 
 export const newStaffSession = () => StaffSessionKey.make('session:' + newKey())
@@ -202,7 +231,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
       const phase = latest.tasks.get(head)?.phase
       const taskHeld = phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
         phase.assignment.actor.key === intent.session.key && phase.assignment.queuedIn === intent.queuedIn
-      const proposal = taskHeld ? undefined : pendingFix(latest, head)
+      const proposal = taskHeld ? undefined : pendingFix(latest, head) ?? pendingContract(latest, head)
       const proposalPhase = proposal?.phase
       const proposalHeld = proposalPhase?._tag === 'Reviewing' && proposalPhase.assignment._tag === 'Assigned' &&
         proposalPhase.assignment.actor.key === intent.session.key &&
@@ -235,16 +264,23 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
     launch(newKey(), { _tag: 'Review', session: { _tag: 'Session', key: session.key }, line, queuedIn }, session.staff,
       'You have a fresh review. Run work wait with the credential in ARISTOTELES_TOKEN and report facts with evidence.')
   })
-  // Stop the fresh child bound to one open review. `stop` removes the run record and confirms
-  // its process ended; a child with no record cannot act, so nothing is holding the review. A
-  // grouped review's one child is bound to the head but carries the group's queuedIn.
-  const stopChild = (queuedIn: Of<typeof EventNumber>, session: Of<typeof StaffSessionKey>) => {
-    for (const key of keys()) {
-      const run = read(key)
-      if (run._tag === 'Review' && run.queuedIn === queuedIn && run.session.key === session &&
-          observeBootstrap(dir, key) !== 'ended') stop(key)
-    }
+  // The exact child one planned stop may take: a task review's one group child, or the one
+  // proposal review bound to its own line. A record whose pane already ended is re-stopped
+  // harmlessly, so a stale record never holds a stale credential.
+  const stopRuns = (reviewStop: ReviewStop) => keys().filter((key) => {
+    const run = read(key)
+    return run._tag === 'Review' && run.queuedIn === reviewStop.intent.queuedIn &&
+      run.session.key === reviewStop.intent.session &&
+      (reviewStop.child._tag === 'Proposal'
+        ? run.line._tag === 'Proposal' && run.line.key === reviewStop.child.key
+        : run.line._tag === 'Task')
+  })
+  const stopReview = (reviewStop: ReviewStop) => {
+    for (const key of stopRuns(reviewStop)) if (observeBootstrap(dir, key) !== 'ended') stop(key)
   }
+  // A live child already serves the stopped assignment, so its intent can be cleared.
+  const stopIsRunning = (reviewStop: ReviewStop) =>
+    stopRuns(reviewStop).some((key) => observeBootstrap(dir, key) !== 'ended')
   // A confirmed stop whose append failed leaves the review assigned with no child to report
   // it. Give the same assignment a fresh child: no member stays Assigned under a dead credential.
   const relaunch = (project: Project, stopped: StoppedReview) =>
@@ -257,26 +293,6 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
           phase.assignment.queuedIn !== stopped.queuedIn) return
       yield* child(session, { _tag: 'Task', key: head }, stopped.queuedIn)
     })
-  // The assigned fresh children an acceptance supersedes. The validated append names each
-  // released task, so each planned release identifies the group's one child to stop. A group
-  // shares its actor and entry, so one stop ends every member's credential (B19).
-  const releaseStops = (project: Project, planned: readonly StoredEvent[]) => {
-    const isRelease = (move: StoredEvent): move is Extract<StoredEvent, { line: 'Task'; move: 'release' }> =>
-      move.line === 'Task' && move.from === 'Reviewing' && move.move === 'release'
-    const stops = new Map<string, StoppedReview>()
-    for (const move of planned) {
-      if (!isRelease(move)) continue
-      const key = move.key as Of<typeof TaskKey>
-      const phase = project.tasks.get(key)?.phase
-      if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') continue
-      const { queuedIn, actor } = phase.assignment
-      const id = String(queuedIn) + '\0' + actor.key
-      if (!stops.has(id)) stops.set(id, {
-        queuedIn, session: actor.key, line: { _tag: 'Task', key },
-      })
-    }
-    return [...stops.values()]
-  }
   const reviews: Reviews = {
     reconcile: (project) => Effect.gen(function* () {
       yield* reconcile(project)
@@ -360,90 +376,54 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
   return {
     sessions: staffSessionOperations(dir, journal, sessions, launchNextReview(dir, journal, reviews)),
     review: launchNextReview(dir, journal, reviews),
-    commitSubmission: ((request, actor, commit, preview) => Effect.scoped(Effect.gen(function* () {
-      // Keep authority-changing submissions out of the review-stop preflight and append.
+    commitSubmission: ((_request, _actor, commit, preview) => Effect.scoped(Effect.gen(function* () {
+      // Every submission validates its exact moves under the lock before any side effect. The
+      // preview is the append the commit folds, so a refused move stops nothing and a direct or
+      // relayed submission is read alike (C3/C4).
       yield* projectLock(dir)
       const project = yield* readOpenProject(journal)
-      if (request.line === 'Proposal') {
-        if (!acceptanceOf(project, request)) return yield* commit
-        // Validate the exact move, read and companions first: a refused acceptance stops nothing.
-        const planned = yield* preview
-        const stops = releaseStops(project, planned)
-        // The intent is durable before any process stops. An interruption between the stop and
-        // the append leaves the engine the assignment to recover on its next start.
-        const intents = stops.map((item) => ({ item, key: newKey() }))
-        yield* perform(() => {
-          for (const { item, key } of intents) writeStop(key, item)
-        })
-        const stopped: typeof stops = []
-        const stopping = yield* Effect.result(Effect.gen(function* () {
-          for (const item of stops) {
-            yield* perform(() => { stopChild(item.queuedIn, item.session) })
-            stopped.push(item)
-          }
-        }))
-        // Clear each intent once its assignment has a live child again; a failed restore keeps
-        // the intent for the restart reconciler.
-        const restore = Effect.gen(function* () {
-          const after = yield* readOpenProject(journal)
-          for (const item of stopped) yield* Effect.catch(relaunch(after, item), () => Effect.void)
-          for (const { item, key } of intents)
-            if (yield* perform(() => taskReviewIsRunning(item.queuedIn, item.session)))
-              yield* perform(() => clearStop(key))
-        })
-        if (Result.isFailure(stopping)) {
-          yield* Effect.catch(restore, () => Effect.void)
-          return yield* Effect.fail(stopping.failure)
+      const planned = yield* preview
+      // A removal with no child record to stop needs no intent: nothing holds the review. A
+      // release keeps its intent either way, as the superseded assignment stays in the queue.
+      const stops = yield* perform(() => plannedStops(project, planned)
+        .filter((stop) => stop.restore || stopRuns(stop).length > 0))
+      if (!stops.length) return yield* commit
+      // The intent is durable before any process stops. An interruption between the stop and
+      // the append leaves the engine the assignment to recover on its next start.
+      const intents = stops.map((stop) => ({ stop, key: newKey() }))
+      yield* perform(() => {
+        for (const { stop, key } of intents) writeStop(key, stop.intent)
+      })
+      const stopped: ReviewStop[] = []
+      const stopping = yield* Effect.result(Effect.gen(function* () {
+        for (const stop of stops) {
+          yield* perform(() => stopReview(stop))
+          stopped.push(stop)
         }
-        const committed = yield* Effect.result(commit)
-        if (Result.isSuccess(committed)) {
-          yield* perform(() => { for (const { key } of intents) clearStop(key) })
-          return committed.success
+      }))
+      // Clear each intent once its assignment has a live child again; a failed restore keeps
+      // the intent for the restart reconciler. A released task review gets its child back now;
+      // a removed proposal review waits for the restart, since its raise is gone with the task.
+      const restore = Effect.gen(function* () {
+        const after = yield* readOpenProject(journal)
+        for (const stop of stopped) {
+          if (!stop.restore) continue
+          yield* Effect.catch(relaunch(after, stop.intent), () => Effect.void)
         }
+        for (const { stop, key } of intents)
+          if (yield* perform(() => stopIsRunning(stop))) yield* perform(() => clearStop(key))
+      })
+      if (Result.isFailure(stopping)) {
         yield* Effect.catch(restore, () => Effect.void)
-        return yield* Effect.fail(committed.failure)
+        return yield* Effect.fail(stopping.failure)
       }
-      if (request.move !== 'drop' && request.move !== 'takeAsIs') return yield* commit
-      const task = project.tasks.get(request.key)
-      const phase = task?.phase
-      if (activeWork(project) && task && taskMembership(project, task) === 'Current' && phase?._tag === 'Raised' &&
-          task.changedIn <= request.read && request.read <= project.read &&
-          (request.move === 'drop' ? Result.isSuccess(checkSender(project, task, actor, request.read))
-            : takeAsIsEligibility(phase) === 'Allowed')) {
-        const proposal = pendingFix(project, task.key)
-        const review = proposal?.phase
-        if (proposal && proposal.changedIn <= request.read && review?._tag === 'Reviewing' && review.assignment._tag === 'Assigned') {
-          const { queuedIn, actor } = review.assignment
-          const stopped = keys().filter((key) => {
-            const run = read(key)
-            return run._tag === 'Review' && run.line._tag === 'Proposal' && run.line.key === proposal.key &&
-              run.queuedIn === queuedIn
-          })
-          if (stopped.length) {
-            // Validate the exact move first: a refused drop must not stop the live fix reviewer.
-            yield* preview
-            // The intent is durable before any process stops, exactly as an acceptance does.
-            // A crash between the stop and the append leaves the proposal review reachable on
-            // the next reconcile instead of stranded under a dead child.
-            const intent = newKey()
-            yield* perform(() => writeStop(intent, {
-              queuedIn, session: actor.key, line: { _tag: 'Task' as const, key: task.key },
-            }))
-            const stopping = yield* Effect.result(perform(() => {
-              for (const key of stopped) stop(key)
-            }))
-            if (Result.isFailure(stopping)) return yield* Effect.fail(stopping.failure)
-            const committed = yield* Effect.result(commit)
-            if (Result.isSuccess(committed)) {
-              yield* perform(() => clearStop(intent))
-              return committed.success
-            }
-            // Keep the intent for the restart reconciler: the assignment lost its child.
-            return yield* Effect.fail(committed.failure)
-          }
-        }
+      const committed = yield* Effect.result(commit)
+      if (Result.isSuccess(committed)) {
+        yield* perform(() => { for (const { key } of intents) clearStop(key) })
+        return committed.success
       }
-      return yield* commit
+      yield* Effect.catch(restore, () => Effect.void)
+      return yield* Effect.fail(committed.failure)
     }))) satisfies typeof CommitSubmission.Service,
     acknowledge: (key: Of<typeof StaffSessionKey>, nonce: Of<typeof LaunchNonce>) => Effect.scoped(Effect.gen(function* () {
       yield* projectLock(dir)

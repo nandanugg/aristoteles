@@ -20,7 +20,8 @@ const relaying = (
     return wrongActor('The relay must come from the project’s bound host session.')
   if (project.acts.has(key)) return stale('That act key is already recorded.')
   const { words, target } = input
-  // B24: the bucket decides the destination and its risk. The host judges only a split.
+  // B24: the bucket decides the destination and its risk. The checked shape already refuses a
+  // judgement on any other target, so only a hand-built event can reach this guard.
   const judged = input.risk
   if (targetBucket(target) !== 'Judged' && judged !== undefined)
     return invalid('Only the judged split target takes a risk judgement; every other target’s destination follows its bucket.')

@@ -236,11 +236,13 @@ test('a parent break cites this review’s observation and returns the named par
       factsFor(state, second, older))).state
     // The parts' Done results collect into the parent's own review, which runs its command.
     expect(state.tasks.get(opened.parent)?.phase).toMatchObject({ _tag: 'ReadyToReview' })
-    writeFileSync(join(directory, 'marker'), '7')
+    // The parent re-observes the marker its second part observed, so the fresh capture is
+    // bound to that part's own review bytes (C7).
+    writeFileSync(join(directory, 'marker'), '5')
     state = yield* observe(journal, opened.parent)
     expect(state.tasks.get(opened.parent)?.phase).toMatchObject({ _tag: 'Reviewing' })
     const seen = recorded(state, opened.parent).evidence
-    expect(seen).not.toEqual(older)
+    expect(seen).toMatchObject({ _tag: 'CommandOutput', exit: 0, stdout: '5' })
     const source = { task: second, doneIn: state.tasks.get(second)!.changedIn }
     const root = yield* assigned(journal, state, opened.parent)
     // An observation no review recorded cannot prove a break.
@@ -248,8 +250,8 @@ test('a parent break cites this review’s observation and returns the named par
     const refused = yield* Effect.result(reviewed(journal, root, opened.parent, factsFor(root, opened.parent, invented, 'Breaks')))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(root.read)).toEqual([])
-    // The part's older capture is not this parent review's observation.
-    const reused = { ...older, source }
+    // Another part's capture is not this part's observation.
+    const reused = { ...doneRecorded(state, first).evidence, source }
     expect(yield* Effect.result(reviewed(journal, root, opened.parent, factsFor(root, opened.parent, reused, 'Breaks'))))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(root.read)).toEqual([])
@@ -293,8 +295,9 @@ test('a parent break names the part behind a shared command output', () => withJ
     expect(returned.state.tasks.get(second)?.phase._tag).toBe('Done')
   })))), 30_000)
 
-// B15: observation evidence is a receipt of its moment. A parent break cites only the
-// capture this review took; a part's older capture and fresh bytes prove nothing.
+// B15/C7: observation evidence is a receipt of its moment. A parent break cites only the
+// capture this review took, and it returns only the part whose own review captured those
+// bytes; fresh bytes and a sibling's capture prove nothing.
 test('a parent break cites only this review’s capture', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
@@ -308,7 +311,8 @@ test('a parent break cites only this review’s capture', () => withJournal((pat
       factsFor(state, first, firstSeen))).state
     state = (yield* reviewed(journal, yield* assigned(journal, state, second), second,
       factsFor(state, second, secondSeen))).state
-    writeFileSync(join(directory, 'marker'), '7')
+    // The parent re-observes the marker its first part observed.
+    writeFileSync(join(directory, 'marker'), '3')
     state = yield* observe(journal, opened.parent)
     const seen = recorded(state, opened.parent).evidence
     const root = yield* assigned(journal, state, opened.parent)
@@ -319,8 +323,8 @@ test('a parent break cites only this review’s capture', () => withJournal((pat
       factsFor(root, opened.parent, fresh, 'Breaks'))))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(root.read)).toEqual([])
-    // A part's own older capture does not prove the parent's break either.
-    const older = { ...firstSeen, source }
+    // A sibling's capture is not this part's observation.
+    const older = { ...secondSeen, source }
     expect(yield* Effect.result(reviewed(journal, root, opened.parent,
       factsFor(root, opened.parent, older, 'Breaks'))))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
@@ -332,10 +336,10 @@ test('a parent break cites only this review’s capture', () => withJournal((pat
       .toEqual([[first, 'Done', 'back']])
   })))), 30_000)
 
-// B15 through the shipped transports: the parent observes its collected whole through the
-// CLI poll, then the served review route refuses an unnamed, forged or older capture and
-// accepts this review's own observation with the part's name. A real tmux-backed review
-// credential, no injected authority.
+// B15/C7 through the shipped transports: the parent observes its collected whole through the
+// CLI poll, then the served review route refuses an unnamed, forged or sibling capture and
+// accepts this review's own observation only when it repeats the named part's review bytes.
+// A real tmux-backed review credential, no injected authority.
 test('the shipped review route takes only the parent review’s own capture', () => withJournal(async (path) => {
   const dir = dirname(path)
   const prepared = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -350,8 +354,9 @@ test('the shipped review route takes only the parent review’s own capture', ()
     state = (yield* reviewed(journal, yield* assigned(journal, state, second), second,
       factsFor(state, second, secondSeen))).state
     expect(state.tasks.get(opened.parent)?.phase).toMatchObject({ _tag: 'ReadyToReview' })
-    // The owner's shipped wait drives the parent's own command observation.
-    writeFileSync(join(dir, 'marker'), '7')
+    // The owner's shipped wait drives the parent's own command observation. It repeats the
+    // first part's marker so the fresh capture is bound to that part (C7).
+    writeFileSync(join(dir, 'marker'), '3')
     const status = yield* Effect.promise(() => runProjectCli(['wait', '--noguide'], {
       cwd: dir, isTTY: true, env: { ...process.env, ARISTOTELES_DB: path },
       out: () => {}, err: () => {}, gitUser: () => 'Owner',
@@ -364,12 +369,12 @@ test('the shipped review route takes only the parent review’s own capture', ()
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned' || !phase.outcomes[0])
       throw new Error('Expected the parent review')
     const seen = phase.outcomes[0].evidence
-    expect(seen).not.toEqual(firstSeen)
+    expect(seen).toEqual(firstSeen)
     const source = { task: first, doneIn: root.tasks.get(first)!.changedIn }
     return {
       directory: journal.directory.href, key: opened.parent, read: root.read, queuedIn: phase.assignment.queuedIn,
       unnamed: factsFor(root, opened.parent, seen, 'Breaks'),
-      older: factsFor(root, opened.parent, { ...firstSeen, source }, 'Breaks'),
+      older: factsFor(root, opened.parent, { ...secondSeen, source }, 'Breaks'),
       forged: factsFor(root, opened.parent, { ...seen, stdout: '9', source }, 'Breaks'),
       exact: factsFor(root, opened.parent, { ...seen, source }, 'Breaks'),
     }
@@ -587,7 +592,9 @@ test('a fileless later serial result is returned for review', () => withJournal(
     expect(a.state.tasks.get(first)?.phase._tag).toBe('Done')
     const b = yield* finishFileless(journal, a.state, second, '5')
     expect(b.state.tasks.get(second)?.phase._tag).toBe('Done')
-    // The parent re-observes its collected whole before its review (B15).
+    // The parent re-observes part A's marker before its review, so the fresh whole capture is
+    // bound to the fileless prerequisite's own review bytes (B15/C7).
+    writeFileSync(join(fileURLToPath(journal.directory), 'marker'), '3')
     const observed = yield* observe(journal, opened.parent)
     const seen = recorded(observed, opened.parent).evidence
     const reviewer = yield* assigned(journal, observed, opened.parent)
@@ -613,6 +620,8 @@ test('a parent breaks a fileless part on this review’s observation', () => wit
     const opened = yield* openNested(journal, markerDirection())
     let state = (yield* finishFileless(journal, opened.state, first)).state
     state = (yield* finishFileless(journal, state, second, '5')).state
+    // The parent re-observes the fileless first part's marker.
+    writeFileSync(join(fileURLToPath(journal.directory), 'marker'), '3')
     const observed = yield* observe(journal, opened.parent)
     const seen = recorded(observed, opened.parent).evidence
     const reviewing = yield* assigned(journal, observed, opened.parent)
@@ -622,8 +631,8 @@ test('a parent breaks a fileless part on this review’s observation', () => wit
       factsFor(reviewing, opened.parent, invented, 'Breaks')))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(reviewing.read)).toEqual([])
-    // A part's older capture is not this review's evidence.
-    const older = { ...doneRecorded(observed, first).evidence,
+    // A sibling's capture is not this part's observation.
+    const older = { ...doneRecorded(observed, second).evidence,
       source: { task: first, doneIn: observed.tasks.get(first)!.changedIn } }
     expect(yield* Effect.result(reviewed(journal, reviewing, opened.parent,
       factsFor(reviewing, opened.parent, older, 'Breaks'))))
