@@ -1,9 +1,10 @@
 // A direction as the domain holds it: its name, summary and words, where it comes from, its
 // stages, and each standard's scope with its rules. A rule reads in one order — name and
-// description, the check (a command or a question), the input the check reads, then the output
-// that holds and the output that breaks — so a failing sample is the last thing seen and the
-// breaking quote keeps its red edge. The proposal's own line decides which owner moves the
-// modal may submit; the page never carries a move list of its own.
+// description, the check (a command or a question), the input the check reads, then the paired
+// passing and failing output — so a failing sample is the last thing seen, its breaking line is
+// marked, and the breaking quote keeps its red edge. The proposal's own line decides which owner
+// moves the modal may submit; the page never carries a move list of its own.
+import { Fragment } from 'preact'
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import { Result } from 'effect'
@@ -11,11 +12,12 @@ import {
   Rationale, Name, roleOf,
   type Direction, type Of, type Project, type Proposal, type ProposalKey, type RoleKey,
 } from '../../../core/schema/project.ts'
+import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
+import { proposalActions } from '../../../core/derived/project/review.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { Modal } from './modal.ts'
 import { Markdown } from './markdown.ts'
 import { ReviewInput } from './review-input.ts'
-import { directionCards, proposalActions } from './model.ts'
 // A direction proposal is either waiting for the owner or accepted. The accepted text is the
 // accepted version, which may be newer than the draft the proposal still carries.
 export const directionOf = (proposal: Proposal): Direction | undefined =>
@@ -47,6 +49,52 @@ const scopeWords = (project: Project | undefined, scope: Direction['standards'][
     : [`role ${scope.role === 'None' ? 'none' : roleName(project, scope.role)}`,
       ...scope.facts.map((fact) => `${fact.name} ${fact.value}`)].join(' · ')
 
+// The old page marked the line that broke inside its sample. The new domain's examples carry
+// text only, so the pair's first differing failing line is derived at render time; a blank line
+// that differs is spacing, not the point of the rule, and gets no mark.
+const lineDiff = (before: string, after: string): ReadonlyArray<string> => {
+  const a = before === '' ? [] : before.split('\n')
+  const b = after === '' ? [] : after.split('\n')
+  const same = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0))
+  const at = (i: number, j: number) => same[i]?.[j] ?? 0
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      const row = same[i] as number[]
+      row[j] = a[i] === b[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1))
+    }
+  }
+  const lines: string[] = []
+  let i = 0
+  let j = 0
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      lines.push(` ${a[i++]}`)
+      j++
+    } else if (i < a.length && (j === b.length || at(i + 1, j) >= at(i, j + 1))) {
+      lines.push(`-${a[i++]}`)
+    } else lines.push(`+${b[j++]}`)
+  }
+  return lines
+}
+
+const normalizeLines = (text: string) => text.replace(/\r\n/g, '\n').replace(/\n$/, '')
+
+// The index of the first failing line that differs from its paired passing sample, or -1 when
+// the pair is the same (or one side is missing).
+export const breakingLineIndex = (passing: string, failing: string): number => {
+  let line = 0
+  for (const entry of lineDiff(normalizeLines(passing), normalizeLines(failing))) {
+    if (entry.startsWith('+')) return line
+    if (!entry.startsWith('-')) line++
+  }
+  return -1
+}
+
+// The checked pass/fail example arrays pair by position. Derive their shared row count without
+// introducing another example record beside the domain's Quote | MadeUp evidence.
+export const outputCount = (rule: Direction['standards'][number]['rules'][number]): number =>
+  Math.max(rule.examples.holds.length, rule.examples.breaks.length)
+
 // The quote a prompt reads, with the place it was taken from; a command reads the project, so
 // its input is the files it runs over.
 function RuleInput({ rule }: { readonly rule: Direction['standards'][number]['rules'][number] }) {
@@ -70,19 +118,25 @@ function KnownBreaks({ breaks }: { readonly breaks: Direction['standards'][numbe
 }
 
 // One example's own words. A quote shows where it was taken from; a made-up one is the host's
-// illustration and has no place.
-function ExampleText({ example, fit }: {
+// illustration and has no place. A failing example may mark the line that broke.
+function ExampleText({ example, fit, breakingLine }: {
   readonly example: Direction['standards'][number]['rules'][number]['examples']['holds'][number]
   readonly fit: 'holds' | 'breaking'
+  readonly breakingLine?: number
 }) {
   return html`<blockquote class=${fit}>
     ${example._tag === 'Quote' ? html`<code class="where">${placeOf(example)}</code>` : null}
-    <span>${example.text}</span>
+    ${breakingLine === undefined
+      ? html`<span>${example.text}</span>`
+      : html`<span class="example-lines">${normalizeLines(example.text).split('\n').map((text, index) =>
+        html`<span class="example-line" key=${index}>${index === breakingLine
+          ? html`<mark class="break-line">${text || ' '}</mark>` : text || ' '}</span>`)}</span>`}
   </blockquote>`
 }
 
 // A direction's whole text: its stages and its standards with each rule's own facts. The
-// verification is the rule's check; the two example families are the passing and failing output.
+// verification is the rule's check; the paired passing and failing samples keep their index
+// alignment, and the rule's known breaks close the failing side.
 export function DirectionBody({ direction, project }: {
   readonly direction: Direction
   readonly project?: Project
@@ -113,28 +167,42 @@ export function DirectionBody({ direction, project }: {
         <p>${standard.text}</p>
         <div class="standard-scope"><span class="k">Scope</span>
           <span>${scopeWords(project, standard.scope)}</span></div>
-        ${standard.rules.map((rule) => html`<section class="rule level-rule"
-          aria-label=${`Rule ${rule.name}`} key=${rule.name}>
-          <div class="level-head"><span class="level-tag rule">Rule</span><h5>${rule.name}</h5></div>
-          <p>${rule.text}</p>
-          <dl class="rule-facts">
-            <dt>Check</dt>
-            <dd>${rule.verification._tag === 'Command'
-              ? html`<code class="check">${rule.verification.text}</code>`
-              : html`<span>${rule.verification.question}</span>`}</dd>
-            <dt>Input</dt>
-            <dd><${RuleInput} rule=${rule} /></dd>
-            <dt>Passing output</dt>
-            <dd class="rule-output">${rule.examples.holds.map((example, index) =>
-              html`<${ExampleText} key=${index} example=${example} fit="holds" />`)}</dd>
-            <dt>Failing output</dt>
-            <dd class="rule-output">
-              <${KnownBreaks} breaks=${rule.knownBreaks} />
-              ${rule.examples.breaks.map((example, index) =>
-                html`<${ExampleText} key=${index} example=${example} fit="breaking" />`)}
-            </dd>
-          </dl>
-        </section>`)}
+        ${standard.rules.map((rule) => {
+          const count = outputCount(rule)
+          return html`<section class="rule level-rule"
+            aria-label=${`Rule ${rule.name}`} key=${rule.name}>
+            <div class="level-head"><span class="level-tag rule">Rule</span><h5>${rule.name}</h5></div>
+            <p>${rule.text}</p>
+            <dl class="rule-facts">
+              <dt>Check</dt>
+              <dd>${rule.verification._tag === 'Command'
+                ? html`<code class="check">${rule.verification.text}</code>`
+                : html`<span>${rule.verification.question}</span>`}</dd>
+              <dt>Input</dt>
+              <dd><${RuleInput} rule=${rule} /></dd>
+              ${Array.from({ length: count }, (_, index) => {
+                const holds = rule.examples.holds[index]
+                const breaks = rule.examples.breaks[index]
+                const mark = holds && breaks ? breakingLineIndex(holds.text, breaks.text) : -1
+                return html`<${Fragment} key=${index}>
+                  <dt>Passing output</dt>
+                  <dd class="rule-output">${holds
+                    ? html`<${ExampleText} example=${holds} fit="holds" />` : null}</dd>
+                  <dt>Failing output</dt>
+                  <dd class="rule-output">
+                    ${breaks ? html`<${ExampleText} example=${breaks} fit="breaking"
+                      breakingLine=${mark === -1 ? undefined : mark} />` : null}
+                    ${index === count - 1 ? html`<${KnownBreaks} breaks=${rule.knownBreaks} />` : null}
+                  </dd>
+                <//>`
+              })}
+              ${count === 0 && rule.knownBreaks.length ? html`<${Fragment}>
+                <dt>Failing output</dt>
+                <dd class="rule-output"><${KnownBreaks} breaks=${rule.knownBreaks} /></dd>
+              <//>` : null}
+            </dl>
+          </section>`
+        })}
       </section>`)}
     </section>
   </article>`
@@ -190,7 +258,7 @@ export function DirectionModal({ project, proposalKey, submit, onClose }: {
 // The directions screen: accepted directions and the proposals still waiting for the owner,
 // oldest change first. A card opens the same modal the proposal cards use.
 export function DirectionsView({ project, openDirection }: ScreenProps) {
-  const accepted = new Set(directionCards(project).map((version) => version.acceptedIn))
+  const accepted = new Set(acceptedDirections(project).map((version) => version.acceptedIn))
   const proposals = [...project.proposals.values()].filter((proposal) => {
     if (directionOf(proposal) === undefined) return false
     return proposal.phase._tag === 'WaitingForOwner' ||

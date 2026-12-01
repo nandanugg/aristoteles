@@ -37,6 +37,9 @@ function renderOnboarding({ project, history, submit, markerFiles, openDirection
   const staffing = shown.filter(({ phase, value }) => value._tag === 'Staffing' && phase._tag === 'WaitingForOwner')
   const staffingInReview = proposals.filter(({ phase, subject, value }) =>
     subject._tag === 'Onboarding' && value._tag === 'Staffing' && (phase._tag === 'Drafting' || phase._tag === 'Reviewing'))
+  // A second staffing change cannot stack on the one already in review; the owner waits for the
+  // host's answer, and for the plan to settle, before editing the arrangement again.
+  const staffingPending = staffing.length > 0 || staffingInReview.length > 0
   const responsibilities = shown.filter(({ value }) => value._tag === 'Responsibility')
   const other = shown.filter(({ value }) =>
     value._tag !== 'Direction' && value._tag !== 'Staffing' && value._tag !== 'Responsibility')
@@ -55,8 +58,7 @@ function renderOnboarding({ project, history, submit, markerFiles, openDirection
       ${directions.length ? html`<div>${directions.map(card)}</div>`
         : html`<p class="muted">No direction waits for you. The host drafts one from the repository.</p>`}
     </section>
-    <section aria-label="Roles and responsibilities">
-      <h2 class="col-title">Roles and responsibilities</h2>
+    <section aria-label="Roles">
       ${responsibilities.length ? html`<div>${responsibilities.map(card)}</div>` : null}
       <${RoleCard} project=${project} submit=${submit} />
     </section>
@@ -65,7 +67,8 @@ function renderOnboarding({ project, history, submit, markerFiles, openDirection
         <p>Every role once, the staff that serves it, its subagents and its subscription estimate.</p></div>
         <span class="review-tags">
           ${acceptedStaffing ? html`<span class="chip">Accepted · version ${acceptedStaffing.version.number}</span>` : html`<span class="chip">Opening plan</span>`}
-          <button class="btn" disabled=${project.phase._tag === 'Ended'} onClick=${() => setEditing(!editing)}>
+          <button class="btn" disabled=${project.phase._tag === 'Ended' || staffingPending}
+            onClick=${() => setEditing(!editing)}>
             ${editing ? 'Close the editor' : 'Edit the staffing'}</button></span></div>
       ${editing ? html`<${StaffingEditor} project=${project} plan=${staffingPlanOf(project)} submit=${submit}
         onClose=${() => setEditing(false)} />`
@@ -121,6 +124,7 @@ export function OpeningView({ submit }: {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [owner, setOwner] = useState('')
+  const [ownerReady, setOwnerReady] = useState(false)
   const [staffName, setStaffName] = useState(shortName)
   const [model, setModel] = useState('Claude Code')
   const [launch, setLaunch] = useState('claude')
@@ -140,11 +144,15 @@ export function OpeningView({ submit }: {
     void fetch('/api/project/owner').then(async (response) => {
       if (!response.ok) throw new Error('Could not read the Git-backed owner name.')
       const value: unknown = await response.json()
-      if (typeof value !== 'object' || value === null || !('owner' in value) || typeof value.owner !== 'string')
+      if (typeof value !== 'object' || value === null || !('owner' in value) ||
+          typeof value.owner !== 'string' || !value.owner.trim())
         throw new Error('Git has no owner name configured for this project.')
-      if (current && value.owner.trim()) setOwner(value.owner)
+      if (current) {
+        setOwner(value.owner)
+        setOwnerReady(true)
+      }
     }).catch((error: unknown) => {
-      if (current) setFailure(error instanceof Error ? error.message : 'Could not read the Git-backed owner name. Type the owner.')
+      if (current) setFailure(error instanceof Error ? error.message : 'Could not read the Git-backed owner name.')
     })
     return () => { current = false }
   }, [])
@@ -244,10 +252,9 @@ export function OpeningView({ submit }: {
     <form class="review-stage" onSubmit=${save}>
       <section aria-label="Owner">
         <h3 class="col-title">Owner</h3>
-        <label class="field">Owner name<input required value=${owner}
-          placeholder="Reading this directory’s Git user…"
-          onInput=${(event: Event) => setOwner((event.currentTarget as HTMLInputElement).value)} /></label>
-        <p class="muted">The Git name opens the journal; change it only when the engine should refuse.</p>
+        <label class="field">Owner name<input required readOnly value=${owner}
+          placeholder="Reading this directory’s Git user…" /></label>
+        <p class="muted">The Git name opens the journal. Change the directory’s Git configuration to open as someone else.</p>
       </section>
       <section aria-label="Roles">
         <div class="review-heading"><h3 class="col-title">Roles</h3>
@@ -317,7 +324,7 @@ export function OpeningView({ submit }: {
       </section>
       <div class="review-footer">
         ${failure ? html`<p role="alert">${failure}</p>` : html`<span class="muted">Host, Pipeline and every Work role are assigned to this one staff.</span>`}
-        <button class="btn primary" disabled=${busy}>${busy ? 'Opening…' : 'Open the project'}</button>
+        <button class="btn primary" disabled=${busy || !ownerReady}>${busy ? 'Opening…' : 'Open the project'}</button>
       </div>
     </form>
   </section>`
