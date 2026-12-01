@@ -10,12 +10,15 @@ export const openProjectPage = async (url) => {
       page,
       close: () => browser.close(),
       read: (number) => page.waitForFunction((after) => Number(document.querySelector('[data-read]')?.dataset.read) >= after, number),
-      phase: (name, role, phase) => page.getByRole('article', { name, exact: true })
-        .getByText(role + ' · ' + phase, { exact: true }).waitFor(),
+      phase: async (name, role, phase) => {
+        const card = page.getByRole('article', { name, exact: true })
+        await card.getByText(phase === 'ReadyToReview' ? 'Ready to review' : phase, { exact: true }).waitFor()
+        await card.getByText('for ' + role, { exact: false }).waitFor()
+      },
       accept: async (proposal) => {
         const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: proposal, exact: true }) })
         await card.getByRole('button', { name: 'Accept', exact: true }).click()
-        await card.getByText('Accepted · version 1', { exact: true }).waitFor()
+        await page.getByText('Accepted · version 1', { exact: true }).first().waitFor()
       },
       noSecret: async (secret) => {
         expect(await page.locator('body').innerText()).not.toContain(secret)

@@ -238,7 +238,7 @@ exec sleep 90
     measures.push(['activation to binding', Date.now() - started])
     started = Date.now()
     await button('Start work').click()
-    await browser.page.getByText('Work is open.', { exact: true }).waitFor()
+    await browser.page.getByText('Step · Work is open.', { exact: true }).waitFor()
     measures.push(['start work', Date.now() - started])
     const hostToken = await until(() => existsSync(join(captures, 'host')) && readFileSync(join(captures, 'host'), 'utf8').trim(), 'host credential')
     expect(readFileSync(join(captures, 'host.intro'), 'utf8')).toContain('Accepted direction ' + drafted.name)
