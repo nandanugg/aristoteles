@@ -34,14 +34,12 @@ const v2 = revised('Use clearer wording.')
 const v3 = revised('Use the clearest wording.')
 const unrelated = Schema.decodeUnknownSync(Direction)({ ...promptDirection, summary: 'A different summary only.' })
 
-const quoteFor = (file: string) => ({ _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text: '7' })
+const quoteFor = (file: string) => ({ _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } })
 const reviewFacts = (
   criteria: readonly ReturnType<typeof taskPromptCriteria>[number][],
   verdict: 'Holds' | 'Breaks' = 'Holds', evidence: unknown = artifactQuote,
 ) => ({
-  outcomes: criteria.map((criterion) => criterion._tag === 'Rule'
-    ? { _tag: verdict, rule: criterion, evidence }
-    : { _tag: verdict, criterion, evidence }),
+  outcomes: criteria.map((criterion) => ({ _tag: verdict, criterion, evidence })),
   findings: [],
 })
 const currentFacts = (
@@ -236,10 +234,10 @@ test('duplicate equal rules keep their multiplicity through the diff and the rev
     const basis = recheckBasis(accepted)
     expect(basis.changed).toHaveLength(1)
     expect(basis.removed).toHaveLength(0)
-    expect(basis.unaffected.filter((outcome) => 'rule' in outcome)).toHaveLength(2)
+    expect(basis.unaffected.filter((outcome) => outcome.criterion._tag === 'Rule')).toHaveLength(2)
     const fresh = yield* assigned(journal, accepted, taskKey)
     const final = yield* reviewed(journal, fresh, taskKey, changedFacts(fresh, taskKey))
-    expect(doneOutcomes(final.state).filter((outcome) => 'rule' in outcome)).toHaveLength(3)
+    expect(doneOutcomes(final.state).filter((outcome) => outcome.criterion._tag === 'Rule')).toHaveLength(3)
   })))), 30_000)
 
 test('a superseding acceptance refuses the old report, replaces the basis and completes on the newest one', () => withJournal((path) =>
@@ -294,7 +292,7 @@ const mixedDirection = (commandText: string): Direction => Schema.decodeUnknownS
     ],
   })),
 })
-const quoteForText = (file: string, text: string) => ({ _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text })
+const quoteForText = (file: string, text: string) => ({ _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text, source: { _tag: 'None' } })
 // One prompt rule beside the live command observation a recheck must renew.
 const observedRule = {
   _tag: 'Rule' as const, name: 'Observed marker', text: 'Observe the live target.',
@@ -335,7 +333,7 @@ test('a recheck re-observes every command rule and drops removed outcomes', () =
     // B15: a command observation is never reused. A and C both re-observe on the new basis.
     expect(readFileSync(join(directory, 'call-count'), 'utf8')).toBe('A\nB\nA\nC\n')
     expect(reviewing.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'Reviewing', outcomes: [{ rule: { name: 'A' } }, { rule: { name: 'B', text: 'The second command passes.', verification: { text: "printf 'C\\n' >> call-count" } } }],
+      _tag: 'Reviewing', outcomes: [{ criterion: { name: 'A' } }, { criterion: { name: 'B', text: 'The second command passes.', verification: { text: "printf 'C\\n' >> call-count" } } }],
     })
     const fresh = yield* assigned(journal, reviewing, taskKey)
     const final = yield* reviewed(journal, fresh, taskKey, changedFacts(fresh, taskKey))
@@ -364,7 +362,7 @@ test('a prompt rule before a command does not shift the command’s receipt iden
     // The rule keeps its identity, and the recheck re-observes it once on the new basis.
     expect(readFileSync(join(directory, 'mixed-count'), 'utf8')).toBe('C\nC\n')
     expect(reviewing.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'Reviewing', outcomes: [{ rule: { name: 'Command check', verification: { text: "printf 'C\\n' >> mixed-count" } } }],
+      _tag: 'Reviewing', outcomes: [{ criterion: { name: 'Command check', verification: { text: "printf 'C\\n' >> mixed-count" } } }],
     })
   })))), 30_000)
 
@@ -408,7 +406,7 @@ test('an unchanged prompt whose evidence must be re-observed is listed and requi
     expect(criteria).not.toContain('Observe the live target.')
     const promised = reviewFacts(promptCriteriaIn(taskPromptCriteria(fresh, freshTask), freshPhase.basis.changed),
       'Holds', recordedOutcome(reviewing, taskKey).evidence)
-    const ruleOnly = { ...promised, outcomes: promised.outcomes.filter((outcome) => 'rule' in outcome) }
+    const ruleOnly = { ...promised, outcomes: promised.outcomes.filter((outcome) => outcome.criterion._tag === 'Rule') }
     expect(yield* Effect.result(reviewed(journal, fresh, taskKey, ruleOnly)))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect((yield* reviewed(journal, fresh, taskKey, promised)).state.tasks.get(taskKey)?.phase._tag).toBe('Done')
@@ -432,7 +430,7 @@ test('a changed command after a prompt rule runs in a fresh slot instead of refu
     const reviewing = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
     expect(readFileSync(join(directory, 'changed-count'), 'utf8')).toBe('C\nD\n')
     expect(reviewing.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'Reviewing', outcomes: [{ rule: { verification: { text: "printf 'D\\n' >> changed-count" } } }],
+      _tag: 'Reviewing', outcomes: [{ criterion: { verification: { text: "printf 'D\\n' >> changed-count" } } }],
     })
   })))), 30_000)
 
@@ -613,7 +611,7 @@ test('a Working recheck adopts a later accepted direction when it next reports',
     const reviewer = yield* assigned(journal, ready, taskKey)
     const final = (yield* reviewed(journal, reviewer, taskKey, currentFacts(reviewer, taskKey))).state
     expect(final.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
-    expect(doneOutcomes(final).some((outcome) => 'rule' in outcome && outcome.rule.text === v3.standards[0]!.rules[0]!.text)).toBe(true)
+    expect(doneOutcomes(final).some((outcome) => outcome.criterion._tag === 'Rule' && outcome.criterion.text === v3.standards[0]!.rules[0]!.text)).toBe(true)
   })))), 30_000)
 
 test('a Sent recheck starts its next attempt under the later accepted direction', () => withJournal((path) =>
@@ -689,12 +687,12 @@ test('a restored rule keeps its original artifact outcome when the basis is supe
     const phase = restored.tasks.get(taskKey)?.phase
     expect(phase).toMatchObject({ _tag: 'ReadyToReview', basis: { _tag: 'Recheck', changed: [], removed: [] } })
     if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck') throw new Error('Expected the restored basis')
-    expect(phase.basis.unaffected.filter((outcome) => 'rule' in outcome)).toHaveLength(1)
+    expect(phase.basis.unaffected.filter((outcome) => outcome.criterion._tag === 'Rule')).toHaveLength(1)
     const ready = (yield* recordTaskCommands(journal, taskKey, restored.read, [])).state
     const child = yield* assigned(journal, ready, taskKey)
     const final = (yield* reviewed(journal, child, taskKey, { outcomes: [], findings: [] })).state
     expect(final.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
-    expect(doneOutcomes(final).some((outcome) => 'rule' in outcome && outcome.rule.text === rule.text)).toBe(true)
+    expect(doneOutcomes(final).some((outcome) => outcome.criterion._tag === 'Rule' && outcome.criterion.text === rule.text)).toBe(true)
   })))), 30_000)
 
 // ---- Witness fixtures -------------------------------------------------------

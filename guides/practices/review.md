@@ -6,11 +6,12 @@ A submitted proposal or a reported result goes to a fresh child of the staff tha
 reviewer's role. Run the command printed by `work wait` for your fresh child.
 
 Quote exact passages in the reviewed file images. A task report gives one outcome for each
-criterion printed by wait, with the complete pinned criterion in the outcome. A Rule outcome
-keeps the complete pinned `rule`; a Standard, Direction, or Contract outcome carries the
-complete pinned `criterion` instead. The journal already has the command outcomes. An
-outcome's evidence is a Quote or a CommandOutput; a Quote names the file and lines, and a
-CommandOutput must be the exact recorded command evidence.
+criterion printed by wait, with the complete pinned criterion in the outcome's `criterion`
+field: a Rule or a Standard, Direction or Contract criterion. The journal already has the
+command outcomes. An outcome's evidence is a Quote or a CommandOutput; a Quote names the file
+and lines, and a CommandOutput must be the exact recorded command evidence. Task evidence also
+names its `source`: `{ _tag: 'None' }` for this review's own observation, or
+`{ _tag: 'Part', task, doneIn }` when it cites a part's captured result.
 
 A result needs no files. A prompt criterion is judged from a quoted file image when the result
 reports one, and from the review's recorded command output when the criterion's command proves
@@ -22,8 +23,8 @@ A finding carries `{ text, evidence }` and names a problem the criteria do not c
 ```yaml
 outcomes:
   - _tag: Holds
-    rule: <the complete pinned prompt rule>
-    evidence: { _tag: Quote, file: proposal.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order. }
+    criterion: <the complete pinned criterion>
+    evidence: { _tag: Quote, file: result.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order., source: { _tag: None } }
 findings: []
 ```
 
@@ -33,9 +34,10 @@ positive; when it is zero, the host serves the queue in journal order.
 
 ## A proposal review
 
-Give one outcome for each built-in rule printed by wait. Copy the complete `rule` into each
-outcome, and quote the submitted `proposal.json` at the stated lines. The owner decides
-whether to accept the exact reviewed version.
+Give one outcome for each built-in rule printed by wait. Copy the complete `criterion` into each
+outcome, and quote the submitted `proposal.json` at the stated lines. A proposal review's quote is
+a plain Quote: unlike task evidence it carries no `source` field. The owner decides whether to
+accept the exact reviewed version.
 
 Every built-in proposal rule names the practice file it enforces in its source. Its text names
 the guide to reread, and the feedback on a break repeats that guide.
@@ -65,8 +67,8 @@ Command criterion runs again for the new review and its new output is the eviden
 quote that no longer resolves to the same image is re-observed, not passed on empty artifacts.
 
 A parent never runs commands. When its break cites a part's `CommandOutput`, it names that
-part's exact Done result with `source: { task, doneIn }` and repeats the bytes that part's
-review captured; wait prints that `source` beside the observation. This cites the part's
+part's exact Done result with `source: { _tag: Part, task, doneIn }` and repeats the bytes that
+part's review captured; wait prints that `source` beside the observation. This cites the part's
 recorded receipt, not a new observation of a Command criterion (the parent has none).
 Rerunning the command and citing new bytes proves nothing for the parent, and leaving
 `source` out is refused.

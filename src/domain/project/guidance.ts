@@ -1,7 +1,7 @@
 import { DirectionVersion as DirectionVersionSchema } from './direction.ts'
 import type { ProposalValue } from './proposal.ts'
 import type { Project } from './records.ts'
-import type { ReviewCriterion } from './review.ts'
+import { criterionContent, type ReviewCriterion } from './review.ts'
 import { taskReviewCriteria, type Task, type TaskOutcome } from './task.ts'
 import type { Version } from './version.ts'
 import { ProposalKey as ProposalKeyValue, type Of } from './values.ts'
@@ -90,9 +90,6 @@ export const guidanceDiff = (
   taskReviewCriteria(project, withDirection(task, after)),
 )
 
-export const criterionOfOutcome = (outcome: TaskOutcome): ReviewCriterion =>
-  'rule' in outcome ? outcome.rule : outcome.criterion
-
 // Keep the prior outcomes whose criterion survives the new basis, preserving multiplicity.
 export const outcomesFor = (
   outcomes: readonly TaskOutcome[], criteria: readonly ReviewCriterion[],
@@ -100,8 +97,8 @@ export const outcomesFor = (
   const remaining = [...criteria]
   const kept: TaskOutcome[] = []
   for (const outcome of outcomes) {
-    const criterion = criterionOfOutcome(outcome)
-    const index = remaining.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(criterion))
+    const criterion = outcome.criterion
+    const index = remaining.findIndex((candidate) => JSON.stringify(criterionContent(candidate)) === JSON.stringify(criterionContent(criterion)))
     if (index < 0) continue
     remaining.splice(index, 1)
     kept.push(outcome)
@@ -115,7 +112,7 @@ const isCommandCriterion = (criterion: ReviewCriterion): criterion is Extract<Re
 const isPromptCriterion = (criterion: ReviewCriterion): boolean => !isCommandCriterion(criterion)
 
 export const promptOutcomes = (outcomes: readonly TaskOutcome[]): readonly TaskOutcome[] =>
-  outcomes.filter((outcome) => isPromptCriterion(criterionOfOutcome(outcome)))
+  outcomes.filter((outcome) => isPromptCriterion(outcome.criterion))
 
 // The prompt criteria the fresh child must still judge, with multiplicity.
 export const promptCriteriaIn = (

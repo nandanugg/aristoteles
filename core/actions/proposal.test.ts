@@ -151,7 +151,7 @@ test('proposal findings have evidence from the pending draft', () => withJournal
       ...first, move: 'review', input: { facts: { outcomes, findings: [] } },
     }, actor)
     expect(yield* Effect.result(reportOutcomes(otherOutcomes))).toMatchObject(missing('InvalidEvidence'))
-    const withoutPlacement = evidenceForDraft.outcomes.filter(({ rule }) => rule.name !== 'D10 Guidance placement')
+    const withoutPlacement = evidenceForDraft.outcomes.filter(({ criterion }) => criterion.name !== 'D10 Guidance placement')
     expect(withoutPlacement).toHaveLength(evidenceForDraft.outcomes.length - 1)
     expect(yield* Effect.result(reportOutcomes(withoutPlacement))).toMatchObject(missing('InvalidEvidence'))
     expect(yield* Effect.result(reportOutcomes([otherOutcomes[0]!, ...otherOutcomes]))).toMatchObject(missing('InvalidEvidence'))

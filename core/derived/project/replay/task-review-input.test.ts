@@ -61,7 +61,7 @@ for (const kind of kinds) test('review evidence uses the pinned result and comma
         })
         state = committed.state
         expect(state.tasks.get(taskKey)?.phase).toMatchObject({
-          _tag: 'Reviewing', outcomes: [{ _tag: observation.breaks ? 'Breaks' : 'Holds', rule: rule(1) }],
+          _tag: 'Reviewing', outcomes: [{ _tag: observation.breaks ? 'Breaks' : 'Holds', criterion: rule(1) }],
         })
         captured = true
       } else if (step.action === 'assignReview') {
@@ -72,7 +72,7 @@ for (const kind of kinds) test('review evidence uses the pinned result and comma
         const facts = {
           outcomes: [...reports.map((raw) => {
             const { rule: key, breaks, evidence } = record(raw)
-            return { rule: rule(integer(key)), _tag: breaks ? 'Breaks' : 'Holds',
+            return { criterion: rule(integer(key)), _tag: breaks ? 'Breaks' : 'Holds',
               evidence: evidence ? artifactQuote : { ...artifactQuote, text: 'absent' } }
           }), directionOutcome(reviewDirection)],
           findings: picked(step.picks.finding) ? [{ text: 'Uncovered problem', evidence: artifactQuote }] : [],
@@ -102,7 +102,7 @@ for (const kind of kinds) test('review evidence uses the pinned result and comma
         expect(Number(task?.retryCount)).toBe(integer(record(value!).retries))
       }
       if (!blockedMutant && actual?._tag === 'Done') {
-        expect(actual.outcomes.map((outcome) => ['rule' in outcome ? outcome.rule.name : criterionWords(outcome.criterion), outcome._tag]))
+        expect(actual.outcomes.map((outcome) => [criterionWords(outcome.criterion), outcome._tag]))
           .toEqual([...reviewDirection.standards[0]!.rules.map(({ name }) => [name, 'Holds' as const]),
             [reviewDirection.name, 'Holds']])
       }

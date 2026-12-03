@@ -44,7 +44,7 @@ const file = (contents: string, changed: number, path = shared) => ({
   path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
 const quote = (line: number, contents: string, path = shared) => ({
-  _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents,
+  _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
 })
 
 const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type, live = session) =>
@@ -64,13 +64,13 @@ const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, 
 
 const quoted = (project: Project, key: typeof TaskKey.Type, evidence: unknown) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
-    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, rule: criterion, evidence }
+    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, criterion, evidence }
       : { _tag: 'Holds' as const, criterion, evidence }),
   findings: [],
 })
 const rootFacts = (project: Project, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(taskKey)!).map((criterion) => ({
-    _tag: verdict, ...(criterion._tag === 'Rule' ? { rule: criterion } : { criterion }), evidence,
+    _tag: verdict, ...(criterion._tag === 'Rule' ? { criterion } : { criterion }), evidence,
   })),
   findings: [],
 })
@@ -109,7 +109,7 @@ const prepare = (journal: Journal, splitState: Project) => Effect.gen(function* 
   const laterReference = { task: second, doneIn: doneLater.event.number }
   const reviewer = yield* assigned(journal, doneLater.state, taskKey)
   const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(
-    reviewer, { ...quote(3, 'C1'), source: firstReference }, 'Breaks'))
+    reviewer, { ...quote(3, 'C1'), source: { _tag: 'Part', ...firstReference } }, 'Breaks'))
   return { state: returned.state, following: returned.following, firstReference, laterReference }
 })
 
@@ -153,7 +153,7 @@ test('a superseded serial quote cannot close the parent after an earlier repair'
     // The reused result's old line 3 is no longer the current whole. Its historical quote
     // cannot support a holds claim, and the review appends nothing.
     const reviewer = yield* assigned(journal, repeated.state, taskKey)
-    const evidence = { ...quote(3, 'C1'), source: collection.results[1] }
+    const evidence = { ...quote(3, 'C1'), source: { _tag: 'Part', ...collection.results[1]! } }
     const refused = yield* Effect.result(reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence)))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(reviewer.read)).toEqual([])

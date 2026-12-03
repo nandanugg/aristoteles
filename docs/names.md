@@ -56,12 +56,12 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `contract`, `direction`, `duties` |
 | Field | `endedIn`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `facts`, `feedback`, `file`, `files` |
 | Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `goal`, `hash`, `holds`, `hostWait`, `image`, `in`, `input` |
-| Field | `introduction`, `key`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `limit`, `line`, `lines`, `max` |
+| Field | `introduction`, `key`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `line`, `lines`, `max` |
 | Field | `members`, `missed`, `model`, `move`, `name`, `needs`, `number`, `observed`, `openedIn`, `options`, `order`, `origin` |
 | Field | `outcomes`, `owner`, `pane`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `next`, `promises` |
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `read` |
 | Field | `reason`, `relayedBy`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
-| Field | `risk`, `role`, `roles`, `rows`, `rule`, `rules`, `scope`, `session`, `sessions`, `settings`, `share`, `source` |
+| Field | `risk`, `role`, `roles`, `rows`, `rules`, `scope`, `session`, `sessions`, `settings`, `share`, `source` |
 | Field | `staff`, `staffedIn`, `staffing`, `stages`, `standards`, `startedIn`, `state`, `stderr`, `stdout` |
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `target`, `task`, `tasks`, `text`, `to`, `tokens`, `usage`, `usageWindow` |
 | Field | `value`, `verification`, `version`, `where`, `why`, `words`, `work` |
@@ -77,6 +77,9 @@ table above only.
 | --- | --- |
 | Part order | `PartOrder` = `Independent | Serial { after, needs } | Parallel` |
 | Return reason | `ReturnReason` = `Break | Reuse | BrokenPromise | Recheck` |
+| Work feedback | `Feedback<Result>` = `Review { ...result, breaks } | BrokenPromise { promises }`; `ReturnReason` reuses it with `Break` |
+| Review facts | `ReviewFacts = reviewFactsOf(PromptRule, Quote)`; `TaskReviewFacts = reviewFactsOf(PromptCriterion, Evidence)` |
+| Task evidence | `Evidence` = `Quote { source } | CommandOutput { source }`; `source` = `None | Part { task, doneIn }` |
 | Grouped review | `ReviewGroup` = a non-empty `ReviewMember` list, one entry per task; `ReviewMember` = `{ task, facts }` |
 | Returned result | `Sent.previous` = `PreviousResult` = `None | Present { result }` |
 | Token count | `TokenCount` = a non-negative integer count of measured tokens |

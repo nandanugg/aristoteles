@@ -46,7 +46,7 @@ const file = (contents: string, changed: number, path = shared) => ({
   path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
 const quote = (line: number, contents: string, path = shared) => ({
-  _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents,
+  _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
 })
 
 const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type, live = session) =>
@@ -66,13 +66,13 @@ const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, 
 
 const quoted = (project: Project, key: typeof TaskKey.Type, evidence: unknown) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
-    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, rule: criterion, evidence }
+    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, criterion, evidence }
       : { _tag: 'Holds' as const, criterion, evidence }),
   findings: [],
 })
 const rootFacts = (project: Project, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(taskKey)!).map((criterion) => ({
-    _tag: verdict, ...(criterion._tag === 'Rule' ? { rule: criterion } : { criterion }), evidence,
+    _tag: verdict, ...(criterion._tag === 'Rule' ? { criterion } : { criterion }), evidence,
   })),
   findings: [],
 })
@@ -117,7 +117,7 @@ test('finding 8: a partial serial overlap is refused instead of dropping the ear
     expect(whole).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     if (whole._tag === 'Failure') expect(whole.failure.why).toContain('Trace each changed line')
 
-    const evidence = { ...quote(1, 'NEW'), source: { task: second, doneIn: b.event.number } }
+    const evidence = { ...quote(1, 'NEW'), source: { _tag: 'Part', task: second, doneIn: b.event.number } }
     const refused = yield* Effect.result(reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence)))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(reviewer.read)).toEqual([])
@@ -135,7 +135,7 @@ test('finding 9: an unsourced nested citation returns the direct part and then i
     const c = yield* finish(journal, nested.state, piece, file('NEW\nFACT', 1), quote(1, 'NEW'))
     const middleReview = yield* assigned(journal, c.state, second)
     const middle = yield* reviewed(journal, middleReview, second, quoted(middleReview, second,
-      { ...quote(1, 'NEW'), source: { task: piece, doneIn: c.event.number } }))
+      { ...quote(1, 'NEW'), source: { _tag: 'Part', task: piece, doneIn: c.event.number } }))
     const reviewer = yield* assigned(journal, middle.state, taskKey)
     const collection = collectionOf(reviewer.tasks.get(taskKey)!.phase)!
     const whole = Result.getOrThrow(currentCollectedFiles(reviewer, yield* historyAt(journal), collection))
@@ -162,7 +162,7 @@ test('finding 10: a sourced superseded quote returns the current line owner', ()
     const whole = Result.getOrThrow(currentCollectedFiles(reviewer, yield* historyAt(journal), collection))
     expect([...whole.values()][0]!.writers.values().next().value).toEqual([{ task: second, doneIn: b.event.number }])
 
-    const evidence = { ...quote(1, 'OLD'), source: { task: first, doneIn: a.event.number } }
+    const evidence = { ...quote(1, 'OLD'), source: { _tag: 'Part', task: first, doneIn: a.event.number } }
     const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence, 'Breaks'))
     expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
       .toEqual([[second, 'Done', 'back']])
@@ -188,8 +188,8 @@ test('B12: a prompt outcome accepts captured command output', () =>
     const written = yield* report(journal, working, taskKey, file('7', 1, 'artifact'), workingPhase.attempt.number)
     // The task’s Rule set includes a command, so the captured outcome is available to the review.
     const outcome = Schema.decodeUnknownSync(CommandOutcome)({
-      _tag: 'Holds', rule: commandRule,
-      evidence: { _tag: 'CommandOutput', command: { _tag: 'Command', text: 'bun test' }, exit: 0, stdout: 'ok', stderr: '' },
+      _tag: 'Holds', criterion: commandRule,
+      evidence: { _tag: 'CommandOutput', source: { _tag: 'None' }, command: { _tag: 'Command', text: 'bun test' }, exit: 0, stdout: 'ok', stderr: '' },
     })
     const ready = (yield* recordTaskCommands(journal, taskKey, written.state.read, [outcome])).state
     const reviewer = yield* assigned(journal, ready, taskKey)
@@ -198,7 +198,7 @@ test('B12: a prompt outcome accepts captured command output', () =>
       outcomes: [
         { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionValue.name, text: directionValue.text },
           evidence: { ...quote(1, '7', 'artifact') } },
-        { _tag: 'Holds', rule: promptRule, evidence: outcome.evidence },
+        { _tag: 'Holds', criterion: promptRule, evidence: outcome.evidence },
       ],
       findings: [],
     }

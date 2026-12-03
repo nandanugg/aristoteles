@@ -27,7 +27,7 @@ export interface CommandRecord {
   readonly database: URL
   readonly reportedIn: Of<typeof EventNumber>
   readonly slot: Of<typeof OptionIndex>
-  readonly rule: CommandOutcome['rule']
+  readonly rule: CommandOutcome['criterion']
 }
 
 export type CommandCapture =

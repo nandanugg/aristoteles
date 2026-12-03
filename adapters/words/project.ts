@@ -4,7 +4,7 @@ import { collectedReview, currentCollectedFiles, type CollectedReview, type Curr
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { sessionWaits, staffWaitReason, taskDuty, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, Rationale, RoleKey, Summary, acceptedContract, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropRequest, taskMembership, taskReviewStaff, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type DropRequest, type PreviousResult, type RelayedAct, type ReviewCriterion, type TaskEvidence, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, acceptedContract, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropRequest, taskMembership, taskReviewStaff, taskRole, taskReviewCriteria, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type DropRequest, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
 export const TaskBriefText = Schema.String
@@ -21,10 +21,10 @@ const observationWords = (attempt: Of<typeof AttemptNumber>, subject = ''): read
   '  Partly done: report what stands first, then finish it.',
 ]
 
-const taskEvidenceWords = (evidence: Of<typeof TaskEvidence>) => evidence._tag === 'Quote'
-  ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${'source' in evidence ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
+const taskEvidenceWords = (evidence: Of<typeof Quote> | Of<typeof Evidence>) => evidence._tag === 'Quote'
+  ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
   : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}` +
-    `${'source' in evidence ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
+    `${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
 
 // The stop the sender asks for, in the words the next attempt reads.
 const taskDropNotice = ({ why }: Of<typeof DropRequest>) =>
@@ -55,7 +55,7 @@ export const contractBasisWords = (project: Project, basis: Of<typeof ContractVa
 }
 
 const brokenPromiseWords = (
-  promises: readonly { readonly text: Of<typeof ContractText>; readonly evidence: Of<typeof TaskEvidence> }[],
+  promises: readonly { readonly text: Of<typeof ContractText>; readonly evidence: Of<typeof Evidence> }[],
 ): readonly string[] => promises.map(({ text, evidence }) =>
   `Broken promise: ${text} · ${taskEvidenceWords(evidence)}`)
 
@@ -74,8 +74,8 @@ const collectedWords = (items: readonly CollectedReview[]): readonly string[] =>
     `Collected result ${reference.task} · reported at ${completion.result.reportedIn}, Done at ${reference.doneIn}`,
     ...(completion.result._tag === 'Attempt' ? completion.result.files.map((file) => JSON.stringify({ source: reference, ...file })) : []),
     ...completion.outcomes.map((outcome) =>
-      `${criterionWords(outcomeCriterion(outcome))}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}` +
-      `${outcome.evidence._tag === 'CommandOutput' && !('source' in outcome.evidence)
+      `${criterionWords(outcome.criterion)}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}` +
+      `${outcome.evidence._tag === 'CommandOutput' && outcome.evidence.source._tag === 'None'
         ? ` (source ${reference.task} at ${reference.doneIn})` : ''}`),
     ...collectedWords(inputs),
   ])
@@ -173,10 +173,9 @@ export const projectTaskWords = (
     ...((phase._tag === 'Working' || phase._tag === 'Sent') ? (() => {
       const feedback = phase._tag === 'Working' ? phase.attempt.feedback : phase.feedback
       return feedback._tag === 'Review' ? feedback.breaks.map((outcome) => {
-        const criterion = outcomeCriterion(outcome)
-        const guide = 'rule' in outcome && outcome.rule.verification._tag === 'Prompt'
-          ? ` · reread ${outcome.rule.verification.source.file}` : ''
-        return `Review feedback for ${taskCriterionWords(project, task, criterion)}: ${taskEvidenceWords(outcome.evidence)}${guide}`
+        const guide = outcome.criterion._tag === 'Rule' && outcome.criterion.verification._tag === 'Prompt'
+          ? ` · reread ${outcome.criterion.verification.source.file}` : ''
+        return `Review feedback for ${taskCriterionWords(project, task, outcome.criterion)}: ${taskEvidenceWords(outcome.evidence)}${guide}`
       })
         : feedback._tag === 'BrokenPromise' ? brokenPromiseWords(feedback.promises) : []
     })() : []),
@@ -201,14 +200,14 @@ export const projectTaskWords = (
       ...recheck.changed.map((criterion) => `To check: ${taskCriterionWords(project, task, criterion)}: ${criterion.text}`),
       ...recheck.removed.map((criterion) => `Removed guidance: ${taskCriterionWords(project, task, criterion)}: ${criterion.text}`),
       ...recheck.unaffected.map((outcome) =>
-        `Unaffected outcome: ${taskCriterionWords(project, task, outcomeCriterion(outcome))} · ${outcome._tag}`),
+        `Unaffected outcome: ${taskCriterionWords(project, task, outcome.criterion)} · ${outcome._tag}`),
     ] : []),
     ...(phase._tag === 'Dropped' ? [`Dropped: ${phase.why}`,
       ...(phase.found._tag === 'None'
         ? [] : [`Found: ${phase.found._tag} · ${phase.found.evidence.map(taskEvidenceWords).join('; ')}`])] : []),
     ...(phase._tag === 'ReadyToReview' ? [blocked ?? 'Waiting for the committed command outcomes.'] : []),
     ...(phase._tag === 'Reviewing' || phase._tag === 'Done' ? phase.outcomes.map((outcome) =>
-      `${taskCriterionWords(project, task, outcomeCriterion(outcome))}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`) : []),
+      `${taskCriterionWords(project, task, outcome.criterion)}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`) : []),
     ...taskActs(project, task),
   ].join('\n'))
 }
@@ -294,8 +293,8 @@ export const projectIntroductionWords = (
   ].join('\n'))
 }
 
-const reviewFactsWords = (facts: TaskReviewFacts) => [
-  ...facts.outcomes.map((outcome) => `${criterionWords(outcomeCriterion(outcome))} · ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`),
+const reviewFactsWords = (facts: ReviewFacts | TaskReviewFacts) => [
+  ...facts.outcomes.map((outcome) => `${criterionWords(outcome.criterion)} · ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`),
   ...facts.findings.map(({ text, evidence }) => `${text} · ${taskEvidenceWords(evidence)}`),
 ]
 
@@ -395,7 +394,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         if (event.from === 'ReadyToReview' && event.move === 'back')
           return `Task ${event.key} recheck basis replaced by newer guidance.`
         if (event.from === 'ReadyToReview') return [`Task ${event.key} ready for review`,
-          ...event.input.outcomes.map(({ rule, _tag, evidence }) => `${rule.name} · ${_tag} · ${taskEvidenceWords(evidence)}`),
+          ...event.input.outcomes.map(({ criterion, _tag, evidence }) => `${criterion.name} · ${_tag} · ${taskEvidenceWords(evidence)}`),
         ].join('\n')
         if (event.from === 'Raised') {
           switch (event.move) {

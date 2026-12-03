@@ -78,12 +78,11 @@ const report = (
   })),
 } }, live)
 const quote = (file: string) => ({
-  _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7',
+  _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' },
 }) as const
 const facts = (project: Project, key: typeof TaskKey.Type, file: string, outcome: 'Holds' | 'Breaks') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
-    criterion._tag === 'Rule' ? { _tag: outcome, rule: criterion, evidence: quote(file) }
-      : { _tag: outcome, criterion, evidence: quote(file) }),
+    ({ _tag: outcome, criterion, evidence: quote(file) })),
   findings: [],
 })
 const review = (journal: Journal, project: Project, key: typeof TaskKey.Type, value: unknown) =>
@@ -139,7 +138,7 @@ test('parent review collects current inputs and preserves historical evidence ac
     state = yield* assigned(journal, state, direct)
     const rule = direction.standards[0]!.rules[0]!
     expect(yield* Effect.result(review(journal, state, direct, {
-      outcomes: [{ _tag: 'Holds', rule, evidence: quote('direct.txt') }], findings: [],
+      outcomes: [{ _tag: 'Holds', criterion: rule, evidence: quote('direct.txt') }], findings: [],
     }))).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     state = (yield* review(journal, state, direct, facts(state, direct, 'direct.txt', 'Holds'))).state
     const directDone = state.tasks.get(direct)
@@ -189,14 +188,14 @@ test('parent review collects current inputs and preserves historical evidence ac
     const before = state
     const breaks = facts(state, handoff, 'piece.txt', 'Breaks')
     const returned = yield* review(journal, state, handoff, {
-      ...breaks, outcomes: breaks.outcomes.map((outcome) => ({ ...outcome, evidence: { ...outcome.evidence, source: originalReference } })),
+      ...breaks, outcomes: breaks.outcomes.map((outcome) => ({ ...outcome, evidence: { ...outcome.evidence, source: { _tag: 'Part', ...originalReference } } })),
     })
     state = returned.state
     expect(returned.event).toMatchObject({ ...taskLine(handoff), from: 'Reviewing', move: 'back' })
     expect(returned.following).toMatchObject([{ ...taskLine(piece), from: 'Done', move: 'back' }])
     expect(state.tasks.get(handoff)?.phase._tag).toBe('Split')
     expect(state.tasks.get(piece)?.phase).toMatchObject({ _tag: 'Sent',
-      feedback: { _tag: 'Review', breaks: [{ evidence: { source: originalReference } }] },
+      feedback: { _tag: 'Review', breaks: [{ evidence: { source: { _tag: 'Part', ...originalReference } } }] },
     })
     expect(state.tasks.get(piece)?.direction).toEqual(state.tasks.get(handoff)?.direction)
     const returnedHistory = yield* historyAt(journal)
@@ -232,13 +231,13 @@ test('parent review collects current inputs and preserves historical evidence ac
     expect(yield* Effect.result(review(journal, state, taskKey, samePath)))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     const oldSource = { ...samePath, outcomes: samePath.outcomes.map((outcome) => ({
-      ...outcome, evidence: { ...outcome.evidence, source: originalReference },
+      ...outcome, evidence: { ...outcome.evidence, source: { _tag: 'Part', ...originalReference } },
     })) }
     expect(yield* Effect.result(review(journal, state, taskKey, oldSource)))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
     const pinned = { ...samePath, outcomes: samePath.outcomes.map((outcome) => ({
-      ...outcome, evidence: { ...outcome.evidence, source: newCollection.input.results[0] },
+      ...outcome, evidence: { ...outcome.evidence, source: { _tag: 'Part', ...newCollection.input.results[0]! } },
     })) }
     const done = yield* review(journal, state, taskKey, pinned)
     expect(done.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', outcomes: pinned.outcomes })
@@ -273,7 +272,7 @@ const evidenceFor = (name: string, file: string, pinned = direction) => {
   const evidence = quote(file)
   const holds = { _tag: 'Holds', evidence } as const
   switch (name) {
-    case 'Rule': return { ...holds, rule: standard.rules[0] }
+    case 'Rule': return { ...holds, criterion: standard.rules[0] }
     case 'Standard': return { ...holds, criterion: standard }
     case 'Direction': return { ...holds, criterion: { _tag: name, name: pinned.name, text: pinned.text } }
     default: throw new Error('Unexpected review criterion from the model')
@@ -411,7 +410,7 @@ const finishDirectPart = (journal: Journal, state: Project, key: typeof TaskKey.
     const reviewer = yield* assigned(journal, ready.state, key)
     const reviewed = facts(reviewer, key, file, 'Holds')
     const completed = yield* review(journal, reviewer, key, {
-      ...reviewed, outcomes: reviewed.outcomes.map((outcome) => original && 'rule' in outcome ? { ...outcome, _tag: 'Breaks' } : outcome),
+      ...reviewed, outcomes: reviewed.outcomes.map((outcome) => original && outcome.criterion._tag === 'Rule' ? { ...outcome, _tag: 'Breaks' } : outcome),
     })
     return { completed, before: Result.getOrThrow(applyEvent(reviewer, completed.event)) }
   })
@@ -463,7 +462,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('result collect
     const [original, unchanged] = originalEvent.input.results
     if (!unchanged) throw new Error('Expected both direct parts')
     const originalMaterial = resolveResult(second.completed.state, yield* historyAt(journal), original)
-    expect(originalMaterial?.outcomes).toContainEqual(expect.objectContaining({ _tag: 'Breaks', rule: pinned.standards[0]!.rules[0] }))
+    expect(originalMaterial?.outcomes).toContainEqual(expect.objectContaining({ _tag: 'Breaks', criterion: pinned.standards[0]!.rules[0] }))
     let state = second.completed.state
     let preview = second.before
     let event = originalEvent
@@ -476,7 +475,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('result collect
         const feedback = facts(reviewer, taskKey, 'first.txt', 'Breaks')
         state = (yield* review(journal, reviewer, taskKey, {
           ...feedback, outcomes: feedback.outcomes.map((outcome) => ({
-            ...outcome, evidence: { ...outcome.evidence, lines: { first: 2, last: 2 }, text: '8', source: original },
+            ...outcome, evidence: { ...outcome.evidence, lines: { first: 2, last: 2 }, text: '8', source: { _tag: 'Part', ...original } },
           })),
         })).state
         expect(state.tasks.get(direct)?.phase._tag).toBe('Sent')
@@ -567,10 +566,10 @@ const prepareNestedReturn = (journal: Journal) => Effect.gen(function* () {
   const earlier = yield* finish(sibling.state, piece, citationFile, 1, worker)
   const companion = yield* finish(earlier.state, otherPiece, citationFile)
   const older = { task: piece, doneIn: earlier.event.number }
-  const withSource = (state: Project, key: typeof TaskKey.Type, source?: typeof PartResult.Type, outcome: 'Holds' | 'Breaks' = 'Breaks') => {
+  const withSource = (state: Project, key: typeof TaskKey.Type, reference?: typeof PartResult.Type, outcome: 'Holds' | 'Breaks' = 'Breaks') => {
     const reviewed = facts(state, key, citationFile, outcome)
-    return { ...reviewed, outcomes: reviewed.outcomes.map((outcome) => ({
-      ...outcome, evidence: source ? { ...outcome.evidence, source } : outcome.evidence,
+    return { ...reviewed, outcomes: reviewed.outcomes.map(({ evidence, ...outcome }) => ({
+      ...outcome, evidence: reference ? { ...evidence, source: { _tag: 'Part', ...reference } } : evidence,
     })) }
   }
   const reviewer = yield* assigned(journal, companion.state, handoff)
@@ -658,12 +657,12 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('nested feedbac
       expect(current.tasks.get(taskKey)?.phase._tag).toBe('Split')
       expect(current.tasks.get(handoff)?.phase).toMatchObject({ _tag: 'Split', feedback: {
         result: { _tag: 'CollectedResults', results: [source, { task: otherPiece }] },
-        breaks: [{ evidence: { source, ...quote(citationFile) } }],
+        breaks: [{ evidence: { ...quote(citationFile), source: { _tag: 'Part', ...source } } }],
       } })
       const piecePhase = current.tasks.get(piece)?.phase
       if (piecePhase?._tag !== 'Sent' || piecePhase.feedback._tag !== 'Review')
         throw new Error('Expected the cited piece to join the queue')
-      expect(piecePhase.feedback.breaks[0]).toMatchObject({ evidence: { source } })
+      expect(piecePhase.feedback.breaks[0]).toMatchObject({ evidence: { source: { _tag: 'Part', ...source } } })
       // The old attempt feedback is history after the new routed break.
       expect(piecePhase.feedback.breaks).toHaveLength(2)
       expect(piecePhase.feedback.breaks[1]).toMatchObject({ criterion: { _tag: 'Standard' } })
@@ -729,8 +728,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
     const second = yield* tree.finish(first.state, piece, ['second.txt', 'shared.txt'], 1, tree.worker)
     const unchanged = yield* tree.finish(second.state, spare, 'spare.txt')
     const before = yield* assigned(journal, unchanged.state, handoff)
-    const firstRef = { task: otherPiece, doneIn: first.event.number }
-    const secondRef = { task: piece, doneIn: second.event.number }
+    const firstRef = { _tag: 'Part' as const, task: otherPiece, doneIn: first.event.number }
+    const secondRef = { _tag: 'Part' as const, task: piece, doneIn: second.event.number }
     const report = (citation: 'Ambiguous' | 'Stale' | 'Current') => {
       const secondQuote = quote('shared.txt')
       const evidence = [

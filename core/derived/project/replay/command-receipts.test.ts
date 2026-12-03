@@ -28,7 +28,7 @@ const reviewFacts = (
   verdict: 'Holds' | 'Breaks' = 'Holds', evidence: unknown = artifactQuote,
 ) => ({
   outcomes: criteria.map((criterion) => criterion._tag === 'Rule'
-    ? { _tag: verdict, rule: criterion, evidence }
+    ? { _tag: verdict, criterion, evidence }
     : { _tag: verdict, criterion, evidence }),
   findings: [],
 })
@@ -122,7 +122,7 @@ test('a second recheck re-observes unchanged command rules by identity', () => w
     const reviewing = (yield* runTaskCommands(journal, taskKey, commands)).state
     expect(reviewing.tasks.get(taskKey)?.phase).toMatchObject({
       _tag: 'Reviewing',
-      outcomes: [{ rule: { name: 'A' } }, { rule: { name: 'B', verification: { text: c } } }],
+      outcomes: [{ criterion: { name: 'A' } }, { criterion: { name: 'B', verification: { text: c } } }],
     })
     // A further recheck is a new observation moment: A and C run once more.
     expect(readFileSync(join(directory, 'counter'), 'utf8')).toBe('A\nB\nA\nC\nA\nC\n')

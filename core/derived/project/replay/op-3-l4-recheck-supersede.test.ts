@@ -30,7 +30,7 @@ const v2 = revised('Use clearer wording.')
 const v3 = revised('Use the clearest wording.')
 const factsFor = (project: Project, key: Of<typeof TaskKey>) => ({
   outcomes: taskPromptCriteria(project, project.tasks.get(key)!).map((criterion) => criterion._tag === 'Rule'
-    ? { _tag: 'Holds' as const, rule: criterion, evidence: artifactQuote }
+    ? { _tag: 'Holds' as const, criterion, evidence: artifactQuote }
     : { _tag: 'Holds' as const, criterion, evidence: artifactQuote }),
   findings: [],
 })
@@ -40,7 +40,7 @@ const changedFacts = (project: Project, key: Of<typeof TaskKey>) => {
   return {
     outcomes: promptCriteriaIn(taskPromptCriteria(project, project.tasks.get(key)!), phase.basis.changed)
       .map((criterion) => criterion._tag === 'Rule'
-        ? { _tag: 'Holds' as const, rule: criterion, evidence: artifactQuote }
+        ? { _tag: 'Holds' as const, criterion, evidence: artifactQuote }
         : { _tag: 'Holds' as const, criterion, evidence: artifactQuote }),
     findings: [],
   }

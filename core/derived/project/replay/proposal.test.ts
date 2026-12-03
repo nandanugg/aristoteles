@@ -72,7 +72,7 @@ for (const kind of kinds) test('onboarding review — ' + kind, () => withJourna
         const entry = runs.get(child) ?? { session: source === 1 ? session : second, queuedIn: EventNumber.make(1) }
         const passing = evidence('Holds')
         const facts = holds ? passing : { ...passing, outcomes: passing.outcomes.map((outcome) =>
-          outcome.rule.name === 'D10 Guidance placement' ? { ...outcome, _tag: 'Breaks', evidence: misplaced } : outcome) }
+          outcome.criterion.name === 'D10 Guidance placement' ? { ...outcome, _tag: 'Breaks', evidence: misplaced } : outcome) }
         const outcome = await Effect.runPromise(Effect.result(cliProposal(journal, view, { ...line, move: 'review', input: { facts } }, { _tag: 'Review', ...line, ...entry })))
         if (Result.isSuccess(outcome)) return 'Committed'
         expect(outcome.failure.code).toBe('RetiredSession')

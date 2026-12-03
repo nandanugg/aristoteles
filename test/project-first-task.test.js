@@ -21,6 +21,7 @@ const until = async (read, description) => {
 }
 const git = (cwd, ...args) => expect(Bun.spawnSync(['git', '-C', cwd, ...args]).exitCode).toBe(0)
 const excerpt = (text) => ({ _tag: 'Quote', file: 'sample.md', lines: { first: 1, last: 1 }, text })
+const taskEvidence = (text) => ({ ...excerpt(text), source: { _tag: 'None' } })
 const quote = (word) => "'" + word.replaceAll("'", "'\\''") + "'"
 
 test('shipped work refuses an older SQLite format before writing', () => {
@@ -200,7 +201,7 @@ exec sleep 90
       expect(reviewPrompt).toContain('Draft for review (proposal.json)')
       const checks = JSON.parse(await ok(['onboard', 'rules', '--noguide'])).rules[value._tag]
       for (const rule of checks) expect(reviewPrompt).toContain(rule.name)
-      put('facts.yaml', { outcomes: checks.map((rule) => ({ _tag: 'Holds', rule,
+      put('facts.yaml', { outcomes: checks.map((criterion) => ({ _tag: 'Holds', criterion,
         evidence: { _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify(value._tag) } })), findings: [] })
       await apply(['review', key, await basis(), '--file=facts.yaml'], review.token, key + ' review')
       const start = Date.now()
@@ -271,7 +272,7 @@ exec sleep 90
       const { key, name, returned: expectingReturn = true, found } = work
       // A result after an attempt the app stopped states what that attempt left (B20).
       const resultReport = await report(key, { attempt, summary: 'A local sample',
-        ...(found ? { found: { _tag: found, evidence: [excerpt(result)] } } : {}),
+        ...(found ? { found: { _tag: found, evidence: [taskEvidence(result)] } } : {}),
         files: [{ path: 'sample.md',
           image: { _tag: 'Present', contents: result + '\n' }, changed: [{ first: 1, last: 1 }] }] }, 'result')
       await browser.phase(name, pipeline.name, 'Reviewing')
@@ -281,8 +282,8 @@ exec sleep 90
       expect(await ok(['wait'], { token: child.token })).toContain('Clear wording')
       const { name: directionName, text } = accepted.value
       put('facts.yaml', { outcomes: [
-        { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionName, text }, evidence: excerpt(result) },
-        { _tag: outcome, rule: prompt, evidence: excerpt(result) },
+        { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionName, text }, evidence: taskEvidence(result) },
+        { _tag: outcome, criterion: prompt, evidence: taskEvidence(result) },
       ], findings: [] })
       await apply(['review', key, await basis(), '--file=facts.yaml'], child.token, 'task review')
       if (outcome === 'Breaks' && expectingReturn) {
@@ -327,7 +328,7 @@ exec sleep 90
 
     await task('task:raise', 'Wrong cut')
     await report('task:raise', {}, 'begin later task')
-    await report('task:raise', { attempt: 1, reason: 'WrongTask', evidence: [excerpt('Local second result')] }, 'raise')
+    await report('task:raise', { attempt: 1, reason: 'WrongTask', evidence: [taskEvidence('Local second result')] }, 'raise')
     await browser.phase('Wrong cut', pipeline.name, 'Raised')
     expect(await ok(['brief', 'task:raise'])).toContain('Reason: WrongTask')
     const wrongCut = browser.page.getByRole('article', { name: 'Wrong cut', exact: true })

@@ -224,8 +224,8 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
     const began = yield* staffInput(journal, { read: sent.state.read, ...reviewLine, move: 'next', input: {} })
     const result = yield* staffInput(journal, { ...resultInput(began.state.read), ...reviewLine })
     const rule = direction.standards[0]!.rules[0]!
-    const outcome = Schema.decodeUnknownSync(CommandOutcome)({ _tag: 'Holds', rule,
-      evidence: { _tag: 'CommandOutput', command: rule.verification, exit: 0, stdout: '7', stderr: '' } })
+    const outcome = Schema.decodeUnknownSync(CommandOutcome)({ _tag: 'Holds', criterion: rule,
+      evidence: { _tag: 'CommandOutput', source: { _tag: 'None' }, command: rule.verification, exit: 0, stdout: '7', stderr: '' } })
     const entered = yield* recordTaskCommands(journal, reviewLine.key, result.state.read, [outcome])
     const reviewed = yield* startChild(journal, entered.state, reviewLine.key, session, 'Review')
     const proposalLine = { line: 'Proposal', key: ProposalKey.make('proposal:retained-review') } as const

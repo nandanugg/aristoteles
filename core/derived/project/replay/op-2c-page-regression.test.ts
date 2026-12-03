@@ -42,7 +42,7 @@ const file = (contents: string, changed: number) => ({
   path: shared, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
 const quote = (line: number, contents: string) => ({
-  _tag: 'Quote' as const, file: shared, lines: { first: line, last: line }, text: contents,
+  _tag: 'Quote' as const, file: shared, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
 })
 
 const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
@@ -61,13 +61,13 @@ const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, 
 
 const quoted = (project: Project, key: typeof TaskKey.Type, evidence: unknown) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
-    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, rule: criterion, evidence }
+    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, criterion, evidence }
       : { _tag: 'Holds' as const, criterion, evidence }),
   findings: [],
 })
 const rootFacts = (project: Project, evidence: unknown, verdict: 'Holds' | 'Breaks') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(taskKey)!).map((criterion) => ({
-    _tag: verdict, ...(criterion._tag === 'Rule' ? { rule: criterion } : { criterion }), evidence,
+    _tag: verdict, ...(criterion._tag === 'Rule' ? { criterion } : { criterion }), evidence,
   })),
   findings: [],
 })
@@ -102,7 +102,7 @@ const prepare = (journal: Journal, splitState: Project) => Effect.gen(function* 
   const doneLater = yield* finish(journal, doneFirst.state, second, file('B1\nFACT\nC1', 1), quote(2, 'FACT'))
   const reviewer = yield* assigned(journal, doneLater.state, taskKey)
   const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(
-    reviewer, { ...quote(3, 'C1'), source: firstReference }, 'Breaks'))
+    reviewer, { ...quote(3, 'C1'), source: { _tag: 'Part', ...firstReference } }, 'Breaks'))
   return { state: returned.state, firstReference }
 })
 

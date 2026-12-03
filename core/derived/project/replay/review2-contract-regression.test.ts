@@ -124,7 +124,7 @@ test('a contract recheck asks only for the current contract’s promises and com
     const criteria = taskReviewCriteria(assigned.state, assigned.state.tasks.get(first)!)
     expect(criteria.filter(({ _tag }) => _tag === 'Contract').map(({ text }) => text)).toEqual([...promises('v2')])
     const line = { line: 'Task', key: first } as const
-    const quote = { _tag: 'Quote', file: 'first.txt', text: '7', lines: { first: 1, last: 1 } } as const
+    const quote = { _tag: 'Quote', file: 'first.txt', text: '7', lines: { first: 1, last: 1 }, source: { _tag: 'None' } } as const
     const review = (facts: unknown) => submit(journal, { ...line, read: assigned.state.read, move: 'review', input: { facts } })
       .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))
 
@@ -152,7 +152,8 @@ test('a contract recheck asks only for the current contract’s promises and com
 
 const facts = (criteria: readonly { readonly _tag: string }[], quote: {
   readonly _tag: 'Quote'; readonly file: string; readonly text: string;
-  readonly lines: { readonly first: number; readonly last: number }
+  readonly lines: { readonly first: number; readonly last: number };
+  readonly source: { readonly _tag: 'None' }
 }) => criteria.filter(({ _tag }) => _tag === 'Contract').map((criterion) => ({
   _tag: 'Holds' as const, criterion, evidence: quote,
 }))
@@ -160,7 +161,7 @@ const facts = (criteria: readonly { readonly _tag: string }[], quote: {
 // B18: a completed recheck stores no reviewed pin. The Done outcomes are the proof, and the
 // parent’s criteria are the current accepted contract, not a part’s historical attempt pin.
 const quoteFor = (file: string) => ({
-  _tag: 'Quote' as const, file, text: '7', lines: { first: 1, last: 1 },
+  _tag: 'Quote' as const, file, text: '7', lines: { first: 1, last: 1 }, source: { _tag: 'None' as const },
 })
 const completeRecheck = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string) =>
   Effect.gen(function* () {

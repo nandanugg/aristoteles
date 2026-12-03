@@ -62,7 +62,7 @@ const receiptsFor = (journal: Journal, project: Project) => {
 }
 const count = (items: readonly number[], rule: number) => items.filter((entry) => entry === rule).length
 const runOutcome = (receipt: CommandRecord, evidence: Of<typeof CommandOutput>) =>
-  ({ _tag: evidence.exit === 0 ? 'Holds' : 'Breaks', evidence, rule: receipt.rule }) as CommandOutcome
+  ({ _tag: evidence.exit === 0 ? 'Holds' : 'Breaks', evidence: { ...evidence, source: { _tag: 'None' } }, criterion: receipt.rule }) as CommandOutcome
 const lines = (directory: string) => {
   try { return readFileSync(join(directory, 'runs'), 'utf8').trim().split('\n').filter(Boolean).length }
   catch { return 0 }
@@ -170,7 +170,7 @@ for (const kind of kinds) test('command capture witness — ' + kind, () => with
           const phase = committed.state.tasks.get(taskKey)?.phase
           if (phase?._tag !== 'Reviewing') throw new Error('Expected the task to reach Reviewing')
           expect(runs.length).toBe(before)
-          expect(phase.outcomes.map((outcome) => String(outcome.rule.name))).toEqual(['A', 'B'])
+          expect(phase.outcomes.map((outcome) => String(outcome.criterion.name))).toEqual(['A', 'B'])
           break
         }
         default: throw new Error('Unknown command capture action: ' + step.action)
@@ -312,7 +312,7 @@ for (const kind of kinds) test('command ordering witness — ' + kind, () => wit
           const phase = committed.state.tasks.get(taskKey)?.phase
           if (phase?._tag !== 'Reviewing') throw new Error('Expected the task to reach Reviewing')
           expect(runs.length).toBe(before)
-          expect(phase.outcomes.map((outcome) => String(outcome.rule.name))).toEqual(['A', 'B'])
+          expect(phase.outcomes.map((outcome) => String(outcome.criterion.name))).toEqual(['A', 'B'])
           break
         }
         default: throw new Error('Unknown command ordering action: ' + step.action)

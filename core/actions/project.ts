@@ -1,6 +1,6 @@
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, ReadPosition, Rationale, hostSession, reviewRetryLimit, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropRequest,
+  EventNumber, ReadPosition, Rationale, hostSession, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropRequest,
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
@@ -350,8 +350,7 @@ const moveFor = (
         if (reviewing?._tag !== 'Reviewing' || reviewing.assignment._tag !== 'Assigned' ||
             reviewing.assignment.actor.key !== current.key ||
             reviewing.assignment.queuedIn !== authenticated.queuedIn) return Result.fail(retired())
-        // The report states the limit the work pinned when it began; the fold checks it again.
-        const report = { queuedIn: authenticated.queuedIn, facts, limit: reviewRetryLimit(reviewing) }
+        const report = { queuedIn: authenticated.queuedIn, facts }
         const reviewed = reviewTask(project, task, reviewing, facts, history)
         if (Result.isFailure(reviewed)) return Result.fail(reviewed.failure)
         switch (reviewed.success._tag) {

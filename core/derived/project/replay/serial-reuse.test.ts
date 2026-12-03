@@ -60,7 +60,7 @@ const file = (contents: string, changed: number, path = shared) => ({
   path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
 const quote = (line: number, contents: string, path = shared) => ({
-  _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents,
+  _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
 })
 
 const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type, live = session) =>
@@ -80,13 +80,13 @@ const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, 
 
 const quoted = (project: Project, key: typeof TaskKey.Type, evidence: unknown) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
-    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, rule: criterion, evidence }
+    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, criterion, evidence }
       : { _tag: 'Holds' as const, criterion, evidence }),
   findings: [],
 })
 const rootFacts = (project: Project, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(taskKey)!).map((criterion) => ({
-    _tag: verdict, ...(criterion._tag === 'Rule' ? { rule: criterion } : { criterion }), evidence,
+    _tag: verdict, ...(criterion._tag === 'Rule' ? { criterion } : { criterion }), evidence,
   })),
   findings: [],
 })
@@ -139,7 +139,7 @@ const prepare = (journal: Journal, splitState: Project, live = session) => Effec
   const laterReference = { task: second, doneIn: doneLater.event.number }
   const reviewer = yield* assigned(journal, doneLater.state, taskKey)
   const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(
-    reviewer, { ...quote(3, 'C1'), source: firstReference }, 'Breaks'))
+    reviewer, { ...quote(3, 'C1'), source: { _tag: 'Part', ...firstReference } }, 'Breaks'))
   return { state: returned.state, following: returned.following, firstReference, laterReference }
 })
 
@@ -193,7 +193,7 @@ test('an unrelated repair reuses the later serial result and the parent reviews 
 
     // The parent still reviews the whole: the repaired first result and the reused later result.
     const reviewer = yield* assigned(journal, repeated.state, taskKey)
-    const evidence = { ...quote(3, 'C1repair'), source: collection.results[0] }
+    const evidence = { ...quote(3, 'C1repair'), source: { _tag: 'Part', ...collection.results[0] } }
     const closed = yield* reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence))
     expect(closed.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(closed.state)
@@ -308,13 +308,13 @@ test('a later parent part returns to Split and collects its own parts again', ()
     state = doneOther.state
     // The later parent part finishes its own segment, then the root collects and returns the first part.
     const segment = yield* assigned(journal, state, second)
-    const segmentEvidence = { ...quote(1, 'P'), source: pieceReference }
+    const segmentEvidence = { ...quote(1, 'P'), source: { _tag: 'Part', ...pieceReference } }
     const segmentDone = yield* reviewed(journal, segment, second, quoted(segment, second, segmentEvidence))
     state = segmentDone.state
     expect(laterPhase(state, second)?._tag).toBe('Done')
     const rootReviewer = yield* assigned(journal, state, taskKey)
     const returned = yield* reviewed(journal, rootReviewer, taskKey, rootFacts(
-      rootReviewer, { ...quote(3, 'C1'), source: firstReference }, 'Breaks'))
+      rootReviewer, { ...quote(3, 'C1'), source: { _tag: 'Part', ...firstReference } }, 'Breaks'))
     state = returned.state
     expect(laterPhase(state, second)).toMatchObject({ _tag: 'Done', result: { _tag: 'CollectedResults' } })
 
@@ -361,7 +361,7 @@ test('a Done return waits in the queue after a break and resumes on pickup', () 
     const reviewer = yield* assigned(journal, doneSecond.state, taskKey)
     const paused = (yield* observeSession(journal, reviewer, workerKey, 'Paused')).state
     const returned = yield* reviewed(journal, paused, taskKey, rootFacts(
-      paused, { ...quote(1, 'B1'), source: secondReference }, 'Breaks'))
+      paused, { ...quote(1, 'B1'), source: { _tag: 'Part', ...secondReference } }, 'Breaks'))
     expect(returned.following).toMatchObject([{ ...taskLine(second), from: 'Done', move: 'back',
       input: { _tag: 'Break' } }])
     expect(laterPhase(returned.state, second)).toMatchObject({
@@ -372,7 +372,7 @@ test('a Done return waits in the queue after a break and resumes on pickup', () 
     if (returnedEvent?.line !== 'Task' || returnedEvent.move !== 'back' ||
         !('_tag' in returnedEvent.input) || returnedEvent.input._tag !== 'Break')
       throw new Error('Expected the part’s own break event')
-    expect(returnedEvent.input.breaks[0]).toMatchObject({ evidence: { source: secondReference } })
+    expect(returnedEvent.input.breaks[0]).toMatchObject({ evidence: { source: { _tag: 'Part', ...secondReference } } })
     // The reset makes the session live again; the returned part is still in the queue and a
     // pickup starts its fresh attempt from the previous result and the feedback.
     const reset = (yield* observeSession(journal, returned.state, workerKey, 'Live')).state
@@ -407,7 +407,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('return executo
     if (session !== 'Live') state = (yield* observeSession(journal, state, workerKey, session as 'Paused' | 'Ended')).state
     const reviewer = yield* assigned(journal, state, taskKey)
     const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(
-      reviewer, { ...quote(1, 'B1'), source: secondReference }, 'Breaks'))
+      reviewer, { ...quote(1, 'B1'), source: { _tag: 'Part', ...secondReference } }, 'Breaks'))
     const actual = laterPhase(returned.state, second)
     // A Done return joins the queue whatever the old session state; the mutant resumes a
     // paused part directly, which the production guard refuses.

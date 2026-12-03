@@ -104,7 +104,7 @@ export const promptDirection = Schema.decodeUnknownSync(Direction)({
     knownBreaks: [], examples: { holds: [{ _tag: 'MadeUp', text: 'Use a clear result.' }], breaks: [{ _tag: 'MadeUp', text: 'Done, details omitted.' }] },
   }] })),
 })
-export const artifactQuote = { _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7' } as const
+export const artifactQuote = { _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
 
 export const directionOutcome = (value: Direction) => ({
   _tag: 'Holds', criterion: { _tag: 'Direction', name: value.name, text: value.text }, evidence: artifactQuote,
@@ -120,5 +120,5 @@ export const reportReview = (
   journal: Journal, project: Project, holds: 'Holds' | 'Breaks', line = taskLine, actor = reviewAs(project, line),
 ) => submit(journal, { read: project.read, ...line, move: 'review', input: { facts: {
   outcomes: [directionOutcome(project.tasks.get(line.key)!.direction.value),
-    { _tag: holds, rule: promptDirection.standards[0]!.rules[0]!, evidence: artifactQuote }], findings: [],
+    { _tag: holds, criterion: promptDirection.standards[0]!.rules[0]!, evidence: artifactQuote }], findings: [],
 } } }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))

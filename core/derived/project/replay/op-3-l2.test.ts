@@ -59,7 +59,7 @@ const image = (contents: string, changed: number, path: string) => ({
   path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
 const quote = (line: number, contents: string, path = 'plan.txt') => ({
-  _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents,
+  _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
 })
 
 const begin = (journal: Journal, project: Project, key: Key, live: LiveSession = session) =>
@@ -89,7 +89,7 @@ const observe = (journal: Journal, key: Key) =>
 
 const factsFor = (project: Project, key: Key, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskPromptCriteria(project, project.tasks.get(key)!).map((criterion) => ({
-    _tag: verdict, ...(criterion._tag === 'Rule' ? { rule: criterion } : { criterion }), evidence,
+    _tag: verdict, ...(criterion._tag === 'Rule' ? { criterion } : { criterion }), evidence,
   })),
   findings: [],
 })
@@ -129,8 +129,8 @@ const latestAccepted = (project: Project): Of<typeof DirectionVersion> => {
   }
   return found ?? project.tasks.get(taskKey)!.direction
 }
-const outcomeText = (outcome: { rule?: { text: string }; criterion?: { text: string } }) =>
-  outcome.rule?.text ?? outcome.criterion?.text ?? ''
+const outcomeText = (outcome: { criterion: { text: string } }) =>
+  outcome.criterion.text
 
 const openParts = (journal: Journal, value: Direction, parts = [part(first), part(second)]) => Effect.gen(function* () {
   const active = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, value))).state
@@ -243,10 +243,10 @@ test('a parent break cites this review’s observation and returns the named par
     expect(state.tasks.get(opened.parent)?.phase).toMatchObject({ _tag: 'Reviewing' })
     const seen = recorded(state, opened.parent).evidence
     expect(seen).toMatchObject({ _tag: 'CommandOutput', exit: 0, stdout: '5' })
-    const source = { task: second, doneIn: state.tasks.get(second)!.changedIn }
+    const source = { _tag: 'Part' as const, task: second, doneIn: state.tasks.get(second)!.changedIn }
     const root = yield* assigned(journal, state, opened.parent)
     // An observation no review recorded cannot prove a break.
-    const invented = { _tag: 'CommandOutput' as const, command: observedRule.verification, exit: 0, stdout: '9', stderr: '' }
+    const invented = { _tag: 'CommandOutput' as const, source: { _tag: 'None' as const }, command: observedRule.verification, exit: 0, stdout: '9', stderr: '' }
     const refused = yield* Effect.result(reviewed(journal, root, opened.parent, factsFor(root, opened.parent, invented, 'Breaks')))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(root.read)).toEqual([])
@@ -288,7 +288,7 @@ test('a parent break names the part behind a shared command output', () => withJ
     expect(bare).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(root.read)).toEqual([])
     // The named part decides, and the submission carries its exact Done reference.
-    const named = { ...observed, source: { task: first, doneIn: state.tasks.get(first)!.changedIn } }
+    const named = { ...observed, source: { _tag: 'Part', task: first, doneIn: state.tasks.get(first)!.changedIn } }
     const returned = yield* reviewed(journal, root, opened.parent, factsFor(root, opened.parent, named, 'Breaks'))
     expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
       .toEqual([[first, 'Done', 'back']])
@@ -316,7 +316,7 @@ test('a parent break cites only this review’s capture', () => withJournal((pat
     state = yield* observe(journal, opened.parent)
     const seen = recorded(state, opened.parent).evidence
     const root = yield* assigned(journal, state, opened.parent)
-    const source = { task: first, doneIn: state.tasks.get(first)!.changedIn }
+    const source = { _tag: 'Part' as const, task: first, doneIn: state.tasks.get(first)!.changedIn }
     // Fresh bytes from the same command are not this review's capture.
     const fresh = { ...seen, stdout: '9', source }
     expect(yield* Effect.result(reviewed(journal, root, opened.parent,
@@ -370,7 +370,7 @@ test('the shipped review route takes only the parent review’s own capture', ()
       throw new Error('Expected the parent review')
     const seen = phase.outcomes[0].evidence
     expect(seen).toEqual(firstSeen)
-    const source = { task: first, doneIn: root.tasks.get(first)!.changedIn }
+    const source = { _tag: 'Part' as const, task: first, doneIn: root.tasks.get(first)!.changedIn }
     return {
       directory: journal.directory.href, key: opened.parent, read: root.read, queuedIn: phase.assignment.queuedIn,
       unnamed: factsFor(root, opened.parent, seen, 'Breaks'),
@@ -493,8 +493,8 @@ test('a later serial result that did not read the repaired image is returned for
     const returned = yield* reviewed(journal, reviewer, opened.root, {
       outcomes: taskPromptCriteria(reviewer, reviewer.tasks.get(opened.root)!).map((criterion) => ({
         _tag: 'Breaks' as const,
-        ...(criterion._tag === 'Rule' ? { rule: criterion } : { criterion }),
-        evidence: { ...quote(3, 'C1'), source: firstReference },
+        ...(criterion._tag === 'Rule' ? { criterion } : { criterion }),
+        evidence: { ...quote(3, 'C1'), source: { _tag: 'Part', ...firstReference } },
       })),
       findings: [],
     })
@@ -602,7 +602,7 @@ test('a fileless later serial result is returned for review', () => withJournal(
     // returns; a sibling's older capture would name B and is not this review's evidence.
     const returned = yield* reviewed(journal, reviewer, opened.parent,
       factsFor(reviewer, opened.parent,
-        { ...seen, source: { task: first, doneIn: observed.tasks.get(first)!.changedIn } },
+        { ...seen, source: { _tag: 'Part', task: first, doneIn: observed.tasks.get(first)!.changedIn } },
         'Breaks'))
     expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
       .toContainEqual([first, 'Done', 'back'])
@@ -626,21 +626,21 @@ test('a parent breaks a fileless part on this review’s observation', () => wit
     const seen = recorded(observed, opened.parent).evidence
     const reviewing = yield* assigned(journal, observed, opened.parent)
     // An observation no review recorded cannot prove a break.
-    const invented = { _tag: 'CommandOutput' as const, command: observedRule.verification, exit: 0, stdout: '9', stderr: '' }
+    const invented = { _tag: 'CommandOutput' as const, source: { _tag: 'None' as const }, command: observedRule.verification, exit: 0, stdout: '9', stderr: '' }
     const refused = yield* Effect.result(reviewed(journal, reviewing, opened.parent,
       factsFor(reviewing, opened.parent, invented, 'Breaks')))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(reviewing.read)).toEqual([])
     // A sibling's capture is not this part's observation.
     const older = { ...doneRecorded(observed, second).evidence,
-      source: { task: first, doneIn: observed.tasks.get(first)!.changedIn } }
+      source: { _tag: 'Part', task: first, doneIn: observed.tasks.get(first)!.changedIn } }
     expect(yield* Effect.result(reviewed(journal, reviewing, opened.parent,
       factsFor(reviewing, opened.parent, older, 'Breaks'))))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(reviewing.read)).toEqual([])
     const returned = yield* reviewed(journal, reviewing, opened.parent,
       factsFor(reviewing, opened.parent,
-        { ...seen, source: { task: first, doneIn: observed.tasks.get(first)!.changedIn } }, 'Breaks'))
+        { ...seen, source: { _tag: 'Part', task: first, doneIn: observed.tasks.get(first)!.changedIn } }, 'Breaks'))
     expect(returned.following.map((event) => event.line === 'Task' && [event.key, event.from, event.move]))
       .toEqual([[first, 'Done', 'back']])
   })))), 30_000)

@@ -75,10 +75,10 @@ const openParent = (journal: Journal, value: Direction, parts: ReturnType<typeof
   return opened.state
 })
 const line = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
-const quote = (file: string) => ({ _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7' }) as const
+const quote = (file: string) => ({ _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }) as const
 const facts = (project: Project, key: typeof TaskKey.Type, file: string) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
-    criterion._tag === 'Rule' ? { _tag: 'Holds', rule: criterion, evidence: quote(file) }
+    criterion._tag === 'Rule' ? { _tag: 'Holds', criterion, evidence: quote(file) }
       : { _tag: 'Holds', criterion, evidence: quote(file) }),
   findings: [],
 })

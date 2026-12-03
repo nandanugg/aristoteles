@@ -2,7 +2,7 @@ import { hostRole } from './roles.ts'
 import { Effect, Schema } from 'effect'
 import { applicableContract, ContractValue } from './contract.ts'
 import { DirectionVersion, Fact, Rule, Standard } from './direction.ts'
-import { CommandOutput, TaskEvidence, Lines, PartResult, outcomeOf } from './evidence.ts'
+import { Evidence, Lines, PartResult, outcomeOf } from './evidence.ts'
 import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
 import { versionOf, type Version } from './version.ts'
 import { Partition, TASK_DEPTH_CAP, parentOf, taskDepth } from './task-tree.ts'
@@ -36,7 +36,7 @@ const WholeFiles = Schema.Array(WholeFile).check(
 // completed work from fresh work. Every finding carries what the attempt looked at:
 // even NotStarted names the file or command observation that showed nothing happened.
 // A finding with no observation evidence proves nothing and is refused.
-const FoundEvidence = Schema.NonEmptyArray(TaskEvidence)
+const FoundEvidence = Schema.NonEmptyArray(Evidence)
 export const Found = Schema.Union([
   Schema.TaggedStruct('Finished', { evidence: FoundEvidence }),
   Schema.TaggedStruct('NotStarted', { evidence: FoundEvidence }),
@@ -51,26 +51,41 @@ export const WorkResult = Schema.Struct({
   files: WholeFiles.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   found: FoundField,
 })
-export const CommandOutcome = outcomeOf({ rule: Rule, evidence: CommandOutput }).check(Schema.makeFilter((outcome) =>
+// One outcome shape for a command observation and a prompt judgment: the criterion names what
+// was checked, and the evidence proves it. A command outcome is the Rule's own observation.
+export const CommandOutcome = outcomeOf({ criterion: Rule, evidence: Evidence }).check(Schema.makeFilter((outcome) =>
+  outcome.evidence._tag === 'CommandOutput' && outcome.evidence.source._tag === 'None' &&
   (outcome._tag === 'Holds') === (outcome.evidence.exit === 0) &&
-  outcome.rule.verification._tag === 'Command' && outcome.rule.verification.text === outcome.evidence.command.text))
+  outcome.criterion.verification._tag === 'Command' &&
+  outcome.criterion.verification.text === outcome.evidence.command.text))
 export type CommandOutcome = Of<typeof CommandOutcome>
 export const CommandOutcomes = Schema.Array(CommandOutcome)
 
 export const TaskOutcome = Schema.Union([CommandOutcome, TaskPromptOutcome])
 export type TaskOutcome = Of<typeof TaskOutcome>
-const BreakingOutcome = TaskOutcome.pipe(Schema.refine(
+export const outcomeCriterion = (outcome: TaskOutcome) => outcome.criterion
+export const BreakingOutcome = TaskOutcome.pipe(Schema.refine(
   (outcome): outcome is Extract<Of<typeof TaskOutcome>, { _tag: 'Breaks' }> => outcome._tag === 'Breaks',
 ))
 export type BreakingOutcome = Of<typeof BreakingOutcome>
-export const ReviewFeedback = Schema.Union([
-  Schema.TaggedStruct('None', {}),
-  Schema.TaggedStruct('Review', { breaks: Schema.NonEmptyArray(BreakingOutcome) }),
-  Schema.TaggedStruct('BrokenPromise', {
-    text: ContractText,
-    promises: Schema.NonEmptyArray(Schema.Struct({ text: ContractText, evidence: TaskEvidence })),
-  }),
+// One broken-promise citation: the promise text and the evidence that it broke. The first
+// citation names the promise a return highlights; the list keeps every citation.
+export const PromiseCitation = Schema.Struct({ text: ContractText, evidence: Evidence })
+export type PromiseCitation = Of<typeof PromiseCitation>
+export const BrokenPromise = Schema.TaggedStruct('BrokenPromise', {
+  promises: Schema.NonEmptyArray(PromiseCitation),
+})
+export type BrokenPromise = Of<typeof BrokenPromise>
+// What a review hands back: the breaks of its Review, or the BrokenPromise it cites. The holder
+// adds None when no review has run. ReturnReason reuses the same reasons with its Break tag.
+export const Feedback = <Result extends Schema.Struct.Fields, Tag extends 'Review' | 'Break'>(
+  result: Result, tag: Tag,
+) => Schema.Union([
+  Schema.TaggedStruct(tag, { ...result, breaks: Schema.NonEmptyArray(BreakingOutcome) }),
+  BrokenPromise,
 ])
+export const ReviewFeedback = Schema.Union([Schema.TaggedStruct('None', {}), Feedback({}, 'Review')])
+export type ReviewFeedback = Of<typeof ReviewFeedback>
 export const ContractPin = Schema.Union([
   Schema.TaggedStruct('None', {}),
   Schema.TaggedStruct('Present', { version: versionOf(ContractValue) }),
@@ -84,6 +99,8 @@ export const Attempt = Schema.Struct({
 export const CollectedResults = Schema.TaggedStruct('CollectedResults', {
   reportedIn: EventNumber, results: Schema.NonEmptyArray(PartResult), feedback: ReviewFeedback, retryLimit: RetryLimit,
 })
+export const SplitFeedback = Schema.Union([Schema.TaggedStruct('None', {}), Feedback({ result: CollectedResults }, 'Review')])
+export type SplitFeedback = Of<typeof SplitFeedback>
 const AttemptResult = Schema.TaggedStruct('Attempt', {
   summary: Summary, files: WholeFiles, reportedIn: EventNumber, attempt: Attempt,
   found: FoundField,
@@ -93,14 +110,6 @@ export const PreviousResult = Schema.Union([
   Schema.TaggedStruct('Present', { result: AttemptResult }),
 ])
 export type PreviousResult = Of<typeof PreviousResult>
-const SplitFeedback = Schema.Union([
-  Schema.TaggedStruct('None', {}),
-  Schema.TaggedStruct('Review', { result: CollectedResults, breaks: Schema.NonEmptyArray(BreakingOutcome) }),
-  Schema.TaggedStruct('BrokenPromise', {
-    text: ContractText, evidence: Schema.NonEmptyArray(TaskEvidence),
-    promises: Schema.NonEmptyArray(Schema.Struct({ text: ContractText, evidence: TaskEvidence })),
-  }),
-])
 const Acceptance = Schema.Union([
   Schema.TaggedStruct('Reviewed', {}),
   Schema.TaggedStruct('Owner', { why: Rationale }),
@@ -143,7 +152,7 @@ const resultPhases = <const S extends Schema.Constraint, const R extends Schema.
   review,
   Schema.TaggedStruct('Done', { result, ...completion }),
   Schema.TaggedStruct('Raised', {
-    reason: RaiseReason, evidence: Schema.Array(TaskEvidence), fix: Fix, found: FoundField,
+    reason: RaiseReason, evidence: Schema.Array(Evidence), fix: Fix, found: FoundField,
     retained: Schema.Union([
       Schema.TaggedStruct('NoResult', {}),
       Schema.TaggedStruct('Retained', { result, outcomes: Schema.Array(TaskOutcome), feedback: ReviewFeedback }),
