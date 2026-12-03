@@ -11,18 +11,23 @@ import {
   activateTasks, promptDirection, reportReview, resultInput, send,
 } from '../../../../src/store/task.probe.ts'
 import { cliProposal, proposeSettings, settingsValue } from '../../../../src/store/proposal.probe.ts'
-import { readTrace } from './driver.ts'
+import { readTrace, record } from './driver.ts'
+import type { Plain } from './itf.probe.ts'
 
-// An attempt keeps the retry limit it pinned when it began: the first task starts under 0,
-// a second Settings version (2) is accepted while that attempt runs, its review still raises
-// Tries, and a task that starts after the acceptance uses 2. The accepted-only claim is its
-// own check (`settingsProposal`).
+// `settingsPin`: the review reads the retry limit its attempt pinned when it began; its
+// mutant reads the project's current setting. `settingsPinHold`: a newer acceptance never
+// moves the running attempt's pin; its mutant lets the acceptance rewrite that pin. Both
+// good paths start an attempt under 0, accept Settings 2 while it runs, review it under 0,
+// then start a later attempt under 2. The accepted-only claim is `settingsProposal`.
 
-const check = 'settingsPin'
 const kinds = ['success', 'fault', 'mutant'] as const
+type Kind = (typeof kinds)[number]
+const readCheck = 'settingsPin'
+const holdCheck = 'settingsPinHold'
 const firstKey = TaskKey.make('task:settings-first')
 const secondKey = TaskKey.make('task:settings-second')
-const traceOf = (kind: (typeof kinds)[number]) =>
+
+const traceOf = (check: string, kind: Kind) =>
   readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
 const phaseOf = (state: Project, key: Of<typeof TaskKey>) => state.tasks.get(key)?.phase
 
@@ -40,7 +45,25 @@ const report = (journal: Journal, state: Project, key: Of<typeof TaskKey>) => Ef
   return { state: reviewed.state, reported: true }
 })
 
-for (const kind of kinds) test('settings pin witness — ' + kind, () => withJournal((path) =>
+const modelUnit = (state: Readonly<Record<string, Plain>>) => {
+  const unit = state.first
+  if (typeof unit !== 'object' || unit === null || Array.isArray(unit) || unit instanceof Map)
+    return { tag: String(unit), value: undefined as Plain | undefined }
+  const variant = unit as Readonly<Record<string, Plain>>
+  return { tag: String(variant.tag), value: variant.value }
+}
+const modelReview = (state: Readonly<Record<string, Plain>>) => {
+  const { tag, value } = modelUnit(state)
+  if (tag !== 'Reviewed' || value === undefined) return undefined
+  const review = record(value)
+  return { pinned: String(review.pinned), used: String(review.used) }
+}
+const modelRunningPin = (state: Readonly<Record<string, Plain>>) => {
+  const { tag, value } = modelUnit(state)
+  return tag === 'Running' && value !== undefined ? String(value) : undefined
+}
+
+const replay = (check: string, kind: Kind) => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
@@ -51,12 +74,14 @@ for (const kind of kinds) test('settings pin witness — ' + kind, () => withJou
     })).state
     const sentFirst = yield* send(journal, zero.read, firstKey)
     let state = (yield* send(journal, sentFirst.state.read, secondKey)).state
-    const trace = traceOf(kind)
+    const trace = traceOf(check, kind)
     let firstPin: number | undefined
     let secondPin: number | undefined
     let firstRaised = false
     let secondReturned = false
     let acceptedTwo = false
+    let modelReadCurrent = false
+    let modelRewrote = false
     for (const step of trace.states.slice(1)) {
       if (!step.action) continue
       switch (step.action) {
@@ -82,10 +107,21 @@ for (const kind of kinds) test('settings pin witness — ' + kind, () => withJou
           })
           const running = accepted.state.tasks.get(firstKey)?.phase
           if (running?._tag !== 'Working') throw new Error('The first attempt stopped running')
+          // The acceptance changes the project setting and leaves the running pin at 0.
           expect(Number(running.attempt.retryLimit)).toBe(firstPin)
           expect(Number(settingsOf(accepted.state).retryLimit)).toBe(2)
           acceptedTwo = true
           state = accepted.state
+          break
+        }
+        case 'rewritePinned': {
+          // The hold mutant's acceptance writes 2 into the running attempt; production
+          // refuses that write and keeps the attempt on its pinned 0.
+          expect(modelRunningPin(step.state)).toBe('Two')
+          const running = phaseOf(state, firstKey)
+          if (running?._tag !== 'Working') throw new Error('The first attempt stopped running')
+          expect(Number(running.attempt.retryLimit)).toBe(0)
+          modelRewrote = true
           break
         }
         case 'reportFirst': {
@@ -97,6 +133,8 @@ for (const kind of kinds) test('settings pin witness — ' + kind, () => withJou
             expect(phase.cause._tag === 'Work' && phase.cause.reason).toBe('Tries')
             firstRaised = true
           }
+          const review = modelReview(step.state)
+          if (review?.pinned === 'Zero' && review.used === 'Two') modelReadCurrent = true
           break
         }
         case 'reportSecond': {
@@ -110,29 +148,56 @@ for (const kind of kinds) test('settings pin witness — ' + kind, () => withJou
           }
           break
         }
-        case 'rewritePinned': {
-          // The acceptance never rewrites the running attempt's pinned limit.
-          const phase = phaseOf(state, firstKey)
-          if (phase?._tag === 'Working') expect(Number(phase.attempt.retryLimit)).toBe(0)
-          break
-        }
         default: throw new Error('Unexpected pin witness action: ' + step.action)
       }
     }
-    if (kind === 'success') {
-      expect({ firstPin, secondPin, firstRaised, secondReturned, acceptedTwo })
-        .toEqual({ firstPin: 0, secondPin: 2, firstRaised: true, secondReturned: true, acceptedTwo: true })
+    return {
+      firstPin, secondPin, firstRaised, secondReturned, acceptedTwo, modelReadCurrent,
+      modelRewrote, setting: Number(settingsOf(state).retryLimit),
     }
-    if (kind === 'fault') {
-      expect(firstPin).toBe(0)
-      expect(firstRaised).toBe(true)
-      expect(acceptedTwo).toBe(true)
-    }
-    if (kind === 'mutant') {
-      // The model lets the review read the current value; production still uses the pin
-      // and raises Tries under the pinned zero.
-      expect(firstRaised).toBe(true)
-      expect(Number(settingsOf(state).retryLimit)).toBe(2)
-    }
-  }))),
-), 30_000)
+  })))
+)
+
+for (const kind of kinds) test('settings pin read witness — ' + kind, async () => {
+  const seen = await replay(readCheck, kind)
+  if (kind === 'success') {
+    expect(seen).toMatchObject({
+      firstPin: 0, secondPin: 2, firstRaised: true, secondReturned: true, acceptedTwo: true,
+      modelReadCurrent: false, modelRewrote: false, setting: 2,
+    })
+  }
+  if (kind === 'fault') {
+    expect(seen).toMatchObject({
+      firstPin: 0, firstRaised: true, acceptedTwo: true, modelReadCurrent: false, setting: 2,
+    })
+  }
+  if (kind === 'mutant') {
+    // The model reads the current two; production still raises under the pinned zero.
+    expect(seen).toMatchObject({
+      firstPin: 0, firstRaised: true, acceptedTwo: true, modelReadCurrent: true, setting: 2,
+    })
+  }
+})
+
+for (const kind of kinds) test('settings pin hold witness — ' + kind, async () => {
+  const seen = await replay(holdCheck, kind)
+  if (kind === 'success') {
+    expect(seen).toMatchObject({
+      firstPin: 0, secondPin: 2, firstRaised: true, secondReturned: true, acceptedTwo: true,
+      modelRewrote: false, setting: 2,
+    })
+  }
+  if (kind === 'fault') {
+    // The acceptance ran while the first attempt worked; its pin stayed at zero.
+    expect(seen).toMatchObject({
+      firstPin: 0, firstRaised: true, acceptedTwo: true, modelRewrote: false, setting: 2,
+    })
+  }
+  if (kind === 'mutant') {
+    // The model lets the acceptance rewrite the running pin; production refuses it.
+    expect(seen).toMatchObject({
+      firstPin: 0, acceptedTwo: true, modelRewrote: true, setting: 2,
+    })
+    expect(seen.firstRaised).toBe(false)
+  }
+})
