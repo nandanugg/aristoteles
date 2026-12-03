@@ -38,7 +38,7 @@ module dropPickupCase {
     state' = if (state.task == Requested and state.session == Live and
         state.saw.contains(Notice) and executor == Current and proof != OlderAttempt and
         (not(checkStop) or proof == ExactStop))
-        { ...state, task: Dropped, journal: state.journal.concat([Stop(proof), Close]) }
+        { ...state, task: Dropped, journal: state.journal.concat([Stop(proof)]) }
       else { ...state, saw: state.saw.union(Set(BadConfirmation)) }
   }
   action end = all {
@@ -48,10 +48,10 @@ module dropPickupCase {
   }
   action step = any { pickup, request, interaction, confirm, end, state' = state }
 
-  pure val stoppedClose = [Pickup, Request, Stop(ExactStop), Close]
+  pure val stopped = [Pickup, Request, Stop(ExactStop)]
   pure val endedClose = [Pickup, Request, End, Close]
   val Safety = all {
-    state.task != Dropped or state.journal == stoppedClose or
+    state.task != Dropped or state.journal == stopped or
       (state.journal == endedClose and state.session == Ended),
     match state.task {
     | Sent => state.journal == []
@@ -60,10 +60,10 @@ module dropPickupCase {
     | Dropped => true
     },
   }
-  val Success = state.journal == stoppedClose
+  val Success = state.journal == stopped
   val Fault = state.task == Requested and state.saw.contains(BadConfirmation)
   // A parent review takes the same stop-and-close path as ordinary work.
-  val ReviewStop = state.assignment == ParentReview and state.journal == stoppedClose
+  val ReviewStop = state.assignment == ParentReview and state.journal == stopped
   val EndedRequest = state.journal == endedClose
   val StillRunningRefused = state.saw.contains(BadConfirmation) and state.task == Requested
 }

@@ -30,7 +30,7 @@ const TABS: ReadonlyArray<{ readonly id: Tab; readonly label: string; readonly m
 ]
 
 const phaseWords = (phase: Project['phase']): string =>
-  phase._tag === 'Active' ? `${phase._tag} · work ${phase.work._tag}` : phase._tag
+  phase._tag === 'Active' ? 'Active · work NotStarted' : phase._tag
 
 const sessionWords = (session: StaffSession): string => {
   switch (session._tag) {

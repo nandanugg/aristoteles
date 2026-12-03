@@ -111,7 +111,7 @@ test('a direct Start relay opens work from Active', () => withJournal((path) =>
     const created = yield* create(journal)
     const active = yield* activateTasks(journal, created.state)
     const committed = yield* relay(journal, active, actKey('start'), { _tag: 'Start' })
-    expect(committed.state.phase).toMatchObject({ _tag: 'Active', work: { _tag: 'Started' } })
+    expect(committed.state.phase).toMatchObject({ _tag: 'Started' })
     expect(committed.following.map(({ line, move }) => [line, move])).toEqual([['Project', 'start']])
   }))),
 ))
@@ -380,7 +380,7 @@ test('the relayed acceptance of a staffing fix applies the plan and the task fix
     const firstAssess = (yield* assess(journal, firstRaise, 'Staff')).state
     // One staff miss earns the automatic retry; the second miss needs a stronger model.
     const retried = (yield* relay(journal, firstAssess, actKey('retry'), { _tag: 'TryAgain', task: taskKey })).state
-    expect(retried.tasks.get(taskKey)).toMatchObject({ automaticRetry: 'Used', phase: { _tag: 'Sent' } })
+    expect(retried.tasks.get(taskKey)).toMatchObject({ phase: { _tag: 'Sent', automaticRetry: 'Used' } })
     const secondRaise = yield* raiseAgain(journal, retried)
     const assessed = (yield* assess(journal, secondRaise, 'Staff')).state
     const value = staffingFix(assessed)
@@ -453,7 +453,7 @@ test('a drop yes records the ordinary request and a no leaves the task', () => w
     const state = (yield* working(journal)).state
     const asked = yield* relay(journal, state, actKey('drop-yes'), dropTarget(foundNow))
     const accepted = yield* accept(journal, asked.state.read, actKey('drop-yes'))
-    expect(accepted.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Working', drop: { _tag: 'Requested' } })
+    expect(accepted.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Requested' })
     expect(accepted.state.acts.get(actKey('drop-yes'))?.phase).toMatchObject({ _tag: 'Applied' })
   }))),
 ))
@@ -530,7 +530,7 @@ test('the owner may back a raised task the sender sent', () => withJournal((path
     const workingState = (yield* working(journal)).state
     const raised = (yield* staffInput(journal, { ...taskLine, read: workingState.read, move: 'raise',
       input: { attempt: 1, reason: 'WrongTask', evidence: [artifactQuote] } })).state
-    expect(raised.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', reason: 'WrongTask' })
+    expect(raised.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'WrongTask' } })
     const committed = yield* relay(journal, raised, actKey('back'),
       { _tag: 'Back', task: taskKey, goal: Goal.make('Narrow the report to one page.'), why: why('One page is enough.') })
     expect(committed.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Sent' })
@@ -544,7 +544,7 @@ test('a relayed try again keeps every pipeline fact', () => withJournal((path) =
     const raised = yield* raiseAfterReview(journal, (yield* working(journal)).state)
     const assessed = (yield* assess(journal, raised, 'Staff')).state
     const committed = yield* relay(journal, assessed, actKey('again'), { _tag: 'TryAgain', task: taskKey })
-    expect(committed.state.tasks.get(taskKey)).toMatchObject({ automaticRetry: 'Used', phase: { _tag: 'Sent' } })
+    expect(committed.state.tasks.get(taskKey)).toMatchObject({ phase: { _tag: 'Sent', automaticRetry: 'Used' } })
     expect(committed.event.actor).toEqual({ _tag: 'Session', key: binding(assessed).key })
     expect(committed.following[0]?.actor).toEqual({ _tag: 'Human' })
   }))),
@@ -692,7 +692,7 @@ test('the CLI relays a direct target and the owner accepts a risky one', () => w
       Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session: binding(active) } as const) }))
     const relayed = yield* projectActCommand(journal, 'relay', undefined, active.read,
       Bun.YAML.stringify({ key: actKey('cli-start'), words: 'Start now.', target: { _tag: 'Start' } })).pipe(asHost)
-    expect(relayed.state.phase).toMatchObject({ _tag: 'Active', work: { _tag: 'Started' } })
+    expect(relayed.state.phase).toMatchObject({ _tag: 'Started' })
     const askedState = relayed.state
     const asked = yield* projectActCommand(journal, 'relay', undefined, askedState.read,
       Bun.YAML.stringify({ key: actKey('cli-end'), words: 'End it.', target: { _tag: 'End' } })).pipe(asHost)
@@ -721,7 +721,7 @@ test('the shipped CLI accepts an asked act from the owner terminal', () => withJ
     const reopened = yield* open(path, 'Read')
     const current = yield* readOpenProject(reopened)
     expect(current.acts.get(actKey('cli-owner'))?.phase).toMatchObject({ _tag: 'Applied' })
-    expect(current.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Working', drop: { _tag: 'Requested' } })
+    expect(current.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Requested' })
   }))),
 ))
 

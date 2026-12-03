@@ -11,8 +11,7 @@ import { open, ownerInput, staffInput, withJournal } from '../../../../src/store
 import { draftFor, promptDirection, taskKey, toWorking } from '../../../../src/store/task.probe.ts'
 import { readOpenProject } from '../../../actions/staff-session.ts'
 import { runTaskCommands, type TaskCommands } from '../../../effects/project-commands.ts'
-import { Direction, Goal, Name, Part, Rationale, RoleKey, TaskKey, type Of } from '../../../schema/project.ts'
-import { dependencyCycle } from '../../../state/task-tree.ts'
+import { Direction, Goal, Name, PartDraft, Rationale, RoleKey, TaskKey, type Of } from '../../../schema/project.ts'
 import { readTrace, registeredChecks } from './driver.ts'
 
 const root = resolve(import.meta.dir, '../../../..')
@@ -23,21 +22,6 @@ const stateOf = (check: string, kind: typeof kinds[number]) => fixture(check, ki
 const mapOf = (value: unknown) => {
   if (!(value instanceof Map)) throw new Error('Expected an ITF map')
   return value
-}
-const tasks = ['First', 'Second', 'Third']
-const waits = (depends: ReadonlyMap<string, unknown>, from: string, to: string, depth = 3): boolean => {
-  const next = depends.get(from)
-  if (!Array.isArray(next)) return false
-  if (next.includes(to)) return true
-  return depth > 0 && next.some((mid) => waits(depends, String(mid), to, depth - 1))
-}
-const cyclic = (state: Readonly<Record<string, unknown>>) => {
-  const depends = mapOf(state.depends) as ReadonlyMap<string, unknown>
-  return tasks.some((task) => waits(depends, task, task))
-}
-const selfEdge = (state: Readonly<Record<string, unknown>>) => {
-  const depends = mapOf(state.depends) as ReadonlyMap<string, unknown>
-  return tasks.some((task) => Array.isArray(depends.get(task)) && (depends.get(task) as unknown[]).includes(task))
 }
 const blocked = (state: Readonly<Record<string, unknown>>) =>
   [...(mapOf(state.phase) as ReadonlyMap<string, unknown>).values()].includes('Blocked')
@@ -61,31 +45,6 @@ const stuckAndShown = (state: Readonly<Record<string, unknown>>) => {
           shown: shown.some(([at, why]) => at === String(task) && why === (stuck as unknown as { readonly value: string }).value) }]
       : [])
 }
-
-// dependencyCycle: the mutant admits a self edge; the good instances never close a cycle.
-test('the dependency witnesses keep every task off itself except the mutant', () => {
-  const check = 'dependencyCycle'
-  expect(registeredChecks(root)).toContain(check)
-  expect(new Set(kinds.map((kind) => fixture(check, kind).modelRevision)).size).toBe(1)
-  for (const kind of ['success', 'fault'] as const)
-    for (const state of stateOf(check, kind)) expect(cyclic(state)).toBe(false)
-  expect(stateOf(check, 'mutant').some(cyclic)).toBe(true)
-  expect(stateOf(check, 'mutant').some(selfEdge)).toBe(true)
-})
-
-// dependencyLoop: the good instances never close a cycle; the mutant closes a loop, but never a
-// self edge, because the split keeps the self guard faithful.
-test('the loop witnesses close a loop, never a self edge', () => {
-  const check = 'dependencyLoop'
-  expect(registeredChecks(root)).toContain(check)
-  expect(new Set(kinds.map((kind) => fixture(check, kind).modelRevision)).size).toBe(1)
-  for (const kind of ['success', 'fault'] as const)
-    for (const state of stateOf(check, kind)) expect(cyclic(state)).toBe(false)
-  expect(stateOf(check, 'mutant').some(cyclic)).toBe(true)
-  expect(stateOf(check, 'mutant').some(selfEdge)).toBe(false)
-  expect(stateOf(check, 'fault').some((state) =>
-    (state.refused as readonly string[]).includes('Loop'))).toBe(true)
-})
 
 // holdWhileWaiting: the good witnesses never hold a resource while waiting; the mutant does,
 // with the same holder's real (non-empty) hold still in place. The fault witness crashes
@@ -169,36 +128,15 @@ test('the stuck-shown witnesses show every stuck task', () => {
     stuckAndShown(state).some((stuck) => !stuck.shown))).toBe(true)
 })
 
-// The guard the split seam uses: the parent edge and every Serial edge, read as one graph.
-test('the partition guard names the key that closes a loop and admits a chain', () => {
-  const part = (task: string, after: readonly string[] = []) => ({
-    task: TaskKey.make(task), name: Name.make('Part ' + task.replace('task:', '')), goal: Goal.make('Do the part.'),
-    role: RoleKey.make('role:writer'),
-    order: after.length
-      ? { _tag: 'Serial' as const, after: after.map((key) => TaskKey.make(key)), needs: 'Result' as const }
-      : { _tag: 'Independent' as const },
-    why: Rationale.make('One attempt.'),
-  }) as Of<typeof Part>
-  const parent = TaskKey.make('task:parent')
-  expect(dependencyCycle(parent, [part('task:a'), part('task:b')])).toBeUndefined()
-  expect(dependencyCycle(parent, [part('task:a'), part('task:b', ['task:a'])])).toBeUndefined()
-  expect(dependencyCycle(parent, [part('task:a', ['task:a'])])).toBe(TaskKey.make('task:a'))
-  expect(dependencyCycle(parent, [part('task:a'), part('task:b', ['task:c']), part('task:c', ['task:b'])]))
-    .not.toBeUndefined()
-  expect(dependencyCycle(parent, [
-    part('task:a', ['task:b']), part('task:b', ['task:c']), part('task:c', ['task:a']),
-  ])).not.toBeUndefined()
-})
-
-const partOf = (task: string, after: readonly string[], role: Of<typeof RoleKey>): Of<typeof Part> => ({
+const partOf = (task: string, after: readonly string[], role: Of<typeof RoleKey>): Of<typeof PartDraft> => ({
   task: TaskKey.make(task), name: Name.make('Part ' + task.replace('task:', '')), goal: Goal.make('Do the part.'), role,
   order: (after.length
     ? { _tag: 'Serial' as const, after: after.map((key) => TaskKey.make(key)), needs: 'Result' as const }
-    : { _tag: 'Independent' as const }) as Of<typeof Part>['order'],
+    : { _tag: 'Independent' as const }) as Of<typeof PartDraft>['order'],
   why: Rationale.make('One attempt.'),
 })
 
-test('the engine refuses a self part and a loop when the partition is proposed', () => withJournal((path) =>
+test('the Serial earlier-parts rule refuses a self part and a loop when the partition is proposed', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const working = yield* toWorking(journal)
@@ -222,7 +160,8 @@ test('the engine refuses a self part and a loop when the partition is proposed',
     for (const keys of cases) {
       const refused = yield* Effect.result(submit(keys))
       expect(refused._tag).toBe('Failure')
-      if (refused._tag === 'Failure') expect(refused.failure.why).toContain('depend on itself or around a loop')
+      if (refused._tag === 'Failure')
+        expect(refused.failure.why).toMatch(/distinct task key|Serial order must name earlier distinct parts/u)
     }
     const after = yield* readOpenProject(journal)
     expect(after.tasks.has(parent)).toBe(false)

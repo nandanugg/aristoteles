@@ -98,7 +98,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('unsettled atte
           const duty = attemptToObserve(project, task())
           if (duty !== undefined) {
             const phase = task().phase
-            const own = (phase._tag === 'Sent' || phase._tag === 'Split') && task().lastAttempt._tag === 'Attempted'
+            const own = (phase._tag === 'Sent' || phase._tag === 'Split') && phase.lastAttempt._tag === 'Attempted'
             const from = inheritedAttempt(project, task())
             const inherited = own || from === undefined || Number(from.attempt) !== Number(duty) ? undefined : from
             const owner = inherited !== undefined ? ` of ${inherited.task.key}` : ''
@@ -224,7 +224,7 @@ test('a raise after an unsettled attempt accepts its finding', () =>
       move: 'raise', input: { attempt: 2, reason: 'TooBig', evidence: [artifactQuote], found: finding('Partly') } },
     live(pickedUp, next.key))).state
     expect(raised.tasks.get(taskKey)?.phase)
-      .toMatchObject({ _tag: 'Raised', reason: 'TooBig', found: { _tag: 'Partly', evidence: [artifactQuote] } })
+      .toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'TooBig' }, found: { _tag: 'Partly', evidence: [artifactQuote] } })
     expect(projectTaskWords(raised, raised.tasks.get(taskKey)!)).toContain('Found: Partly · artifact:1–1 7')
   })))),
 )
@@ -237,7 +237,7 @@ test('try again keeps its result and still opens with the observation duty', () 
     const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
     const assigned = (yield* startChild(journal, ready, taskKey, live(ready), 'Review')).state
     const raised = (yield* reportReview(journal, assigned, 'Breaks')).state
-    expect(raised.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', reason: 'Tries' })
+    expect(raised.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'Tries' } })
     const assessed = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: raised.read, move: 'assess',
       input: { missed: 'MovingTarget', why: 'The target changed after the attempt.' } })).state
     const retried = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: assessed.read, move: 'tryAgain', input: {} })).state
@@ -312,19 +312,18 @@ test('a started drop requires its finding and settles the Finished successor', (
     ))
     project = (yield* pickup(journal, project, first, live(project))).state
     expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1 } })
-    // A started drop without a finding is refused; the successor stays waiting.
-    expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: first, read: project.read,
-      move: 'drop', input: { why: 'The part is no longer needed.' } }, live(project))))
-      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    // The sender asks the working staff to stop; the finding arrives with the stop.
+    project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read,
+      move: 'drop', input: { why: 'The part is no longer needed.' } }, live(project))).state
+    expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Requested' })
     expect(unsettledAttempt(project.tasks.get(first)!)).toBeUndefined()
     expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
-    expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'drop',
-      input: { why: 'The part is no longer needed.', found: { _tag: 'NotStarted' } } }, live(project))))
-      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
-    project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'drop',
-      input: { why: 'The part is no longer needed.', found: finding('NotStarted') } }, live(project))).state
+    // The staff's confirmation without its finding proves nothing.
+    expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'stopped',
+      input: { _tag: 'Work', attempt: 1 } }, live(project))))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'stopped',
-      input: { _tag: 'Work', attempt: 1 } }, live(project))).state
+      input: { _tag: 'Work', attempt: 1, found: finding('NotStarted') } }, live(project))).state
     const dropped = project.tasks.get(first)
     expect(dropped?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'NotStarted' } })
     expect(unsettledAttempt(dropped!)).toBeUndefined()

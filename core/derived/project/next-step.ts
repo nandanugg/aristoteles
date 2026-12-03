@@ -1,7 +1,7 @@
 import { Result } from 'effect'
 import {
   actorFor, type ReadPosition, currentQuestion, observationWaits, parentOf, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork,
-  fixDuty, pendingFix, pipelineStaff, senderOf, takeAsIsEligibility, taskAdmission, taskDropRequest, taskMembership, taskRole, type Human, type LiveSession, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent,
+  fixDuty, pendingFix, pipelineStaff, raisedReason, senderOf, takeAsIsEligibility, taskAdmission, taskMembership, taskRole, type Human, type LiveSession, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent,
 } from '../../schema/project.ts'
 import { lastSessionAct } from './session-read.ts'
 import { mayAssignTaskReview } from './review.ts'
@@ -53,9 +53,15 @@ export const acceptedDirections = (project: Project) => {
 }
 
 // A stop the session asked for and has not yet carried out comes before everything else.
-const pendingStop = (project: Project, current: LiveSession | undefined): Task | undefined =>
-  current === undefined ? undefined : [...project.tasks.values()].find((task) => task.phase._tag === 'Working' &&
-    task.phase.attempt.actor.key === current.key && taskDropRequest(task))
+const pendingStop = (project: Project, current: LiveSession | undefined): Task | undefined => {
+  if (current === undefined) return undefined
+  return [...project.tasks.values()].find((task) => {
+    const phase = task.phase
+    if (phase._tag !== 'Requested') return false
+    return phase.target._tag === 'Work' ? phase.target.session === current.key
+      : phase.target.assignment.actor.key === current.key
+  })
+}
 
 export type AvailableStep = Extract<Selection, { _tag: 'Available' }>
 
@@ -91,7 +97,7 @@ export const availableSteps = (
     if (taskMembership(project, task) !== 'Current') continue
     const sender = senderOf(project, task)
     const split = actor && sender && sameActor(sender, actor) &&
-      task.phase._tag === 'Raised' && (task.phase.reason === 'TooBig' || task.phase.reason === 'WrongTask')
+      task.phase._tag === 'Raised' && (raisedReason(task.phase) === 'TooBig' || raisedReason(task.phase) === 'WrongTask')
     const subject = { _tag: 'Task', task } as const
     const fix = pipeline && fixDuty(project, task)
     const waitingParent = task.phase._tag === 'Sent' && taskAdmission(project, task) === 'Contract'
@@ -99,7 +105,7 @@ export const availableSteps = (
     // The staff serving the parent's role writes the promises the dependent part waits for.
     const contract = current && waitingParent && staffOf(project, waitingParent.role)?.key === current.staff.key
     if (contract) due.push({ _tag: 'Available', subject, for: 'Contract', read: project.read })
-    else if (task.phase._tag === 'Raised' && task.phase.reason === 'Interference' && actor && sender && sameActor(sender, actor))
+    else if (task.phase._tag === 'Raised' && raisedReason(task.phase) === 'Interference' && actor && sender && sameActor(sender, actor))
       due.push({ _tag: 'Available', subject, for: 'Interference', read: project.read })
     else if (split) due.push({ _tag: 'Available', subject, for: 'Split', read: project.read })
     else if (fix) due.push({ _tag: 'Available', subject, for: fix, read: project.read })

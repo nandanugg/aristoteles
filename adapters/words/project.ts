@@ -4,7 +4,7 @@ import { collectedReview, currentCollectedFiles, type CollectedReview, type Curr
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { sessionWaits, staffWaitReason, taskDuty, waitReason, type StaffWaitReason, type WaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, RoleKey, Summary, acceptedContract, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ActTarget, type ContractText, type PreviousResult, type RelayedAct, type TaskEvidence, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, RoleKey, Summary, acceptedContract, raisedReason, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ActTarget, type ContractText, type PreviousResult, type RelayedAct, type TaskEvidence, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey } from '../../core/schema/project.ts'
 
 // Every next attempt opens by observing what the earlier attempt left. The three
 // outcomes keep a partly applied change from being redone as fresh work.
@@ -79,8 +79,8 @@ export const projectTaskWords = (
   const collected = result?._tag === 'CollectedResults' ? collectedReview(project, history, result) : undefined
   const current = result?._tag === 'CollectedResults' ? currentCollectedFiles(project, history, result) : undefined
   const unsettled = unsettledAttempt(task)
-  const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && task.lastAttempt._tag === 'Attempted'
-    ? task.lastAttempt.number : undefined
+  const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && phase.lastAttempt._tag === 'Attempted'
+    ? phase.lastAttempt.number : undefined
   const duty = attemptToObserve(project, task)
   const from = inheritedAttempt(project, task)
   // The nearest started ancestor may sit above the direct parent; name that task.
@@ -115,8 +115,10 @@ export const projectTaskWords = (
     ...taskReviewCriteria(project, task).map((rule) => `${rule.name}: ${rule.text}`),
     `Phase: ${phase._tag}`,
     ...(pending ? [taskDropNotice(pending)] : []),
-    ...(pending && phase._tag === 'Working'
-      ? [`Stopping attempt ${phase.attempt.number} leaves it unsettled until an observation is reported.`] : []),
+    ...(pending
+      ? [pending.target._tag === 'Work'
+        ? `Stopping attempt ${pending.target.attempt} needs its finding; without it the drop stays unsettled.`
+        : 'Stopping this review needs its finding.'] : []),
     ...(parent ? [`Parent: ${parent.key}`] : []),
     ...(taskMembership(project, task) === 'Replaced' ? ['This part was replaced.'] : []),
     ...(phase._tag === 'Sent' && taskAdmission(project, task) === 'Predecessor' ? ['Waiting for the preceding part.'] : []),
@@ -127,8 +129,12 @@ export const projectTaskWords = (
       ...(contract.value.basis._tag === 'Present' ? [`Partition basis: ${JSON.stringify(contract.value.basis)}`] : []),
     ] : []),
     ...(task.work._tag === 'Parent' ? [task.work.partition.why, task.work.partition.reviewFit,
-      ...task.work.partition.parts.map((part) =>
-        `${part.name} (${part.task}) · ${roleOf(project, part.role)?.name ?? part.role} · ${part.order._tag}${part.order._tag === 'Serial' ? ' · after ' + part.order.after.join(', ') + ' (' + part.order.needs + ')' : ''} · ${part.why}`),
+      ...task.work.partition.parts.map((part) => {
+        const child = project.tasks.get(part.task)
+        const name = child?.name ?? part.task
+        const role = child ? roleOf(project, child.role)?.name ?? child.role : part.task
+        return `${name} (${part.task}) · ${role} · ${part.order._tag}${part.order._tag === 'Serial' ? ' · after ' + part.order.after.join(', ') + ' (' + part.order.needs + ')' : ''} · ${part.why}`
+      }),
     ] : []),
     ...(collected ? Result.isSuccess(collected) ? collectedWords(collected.success) : [collected.failure.why] : []),
     ...(current && Result.isSuccess(current) ? currentWords(current.success) : []),
@@ -148,8 +154,8 @@ export const projectTaskWords = (
     })() : []),
     ...(phase._tag === 'Split' && phase.feedback._tag === 'BrokenPromise' ? brokenPromiseWords(phase.feedback.promises) : []),
     ...(phase._tag === 'Raised' ? [
-      `Reason: ${phase.reason}`,
-      ...(phase.origin._tag === 'Brief' ? [phase.origin.why] : phase.evidence.map(taskEvidenceWords)),
+      `Reason: ${raisedReason(phase)}`,
+      ...(phase.cause._tag === 'Brief' ? [phase.cause.why] : phase.cause.evidence.map(taskEvidenceWords)),
       ...(phase.found._tag === 'None'
         ? [] : [`Found: ${phase.found._tag} · ${phase.found.evidence.map(taskEvidenceWords).join('; ')}`]),
       ...(retained?._tag === 'Attempt' ? [`Finished result: ${retained.summary}`] : []),
@@ -358,7 +364,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             return `Task ${event.key} returned for a broken promise · ${reason.promises.map(({ text }) => text).join('; ')}`
           return `Task ${event.key} returned by its parent’s review · ${reason.breaks.length} break(s).`
         }
-        if (event.from === 'ReadyToReview' && event.move === 'back')
+        if (event.from === 'ReadyToReview' && event.move === 'recheck')
           return `Task ${event.key} recheck basis replaced by newer guidance.`
         if (event.from === 'ReadyToReview') return [`Task ${event.key} ready for review`,
           ...event.input.outcomes.map(({ rule, _tag, evidence }) => `${rule.name} · ${_tag} · ${taskEvidenceWords(evidence)}`),

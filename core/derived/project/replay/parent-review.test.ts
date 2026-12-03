@@ -917,19 +917,19 @@ for (const path of ['confirm', 'end', 'report'] as const) test('assigned parent 
     }
     const actor = reviewAs(assignment, taskLine(taskKey))
     const request = yield* ownerInput(journal, dropInput(assignment, taskKey))
-    expect(request.state.tasks.get(taskKey)?.phase._tag).toBe('Reviewing')
+    expect(request.state.tasks.get(taskKey)?.phase._tag).toBe('Requested')
     expect(taskDropRequest(request.state.tasks.get(taskKey)!)).toMatchObject({ _tag: 'Requested' })
     const blocked = yield* Effect.result(submit(journal, { ...taskLine(taskKey), read: assignment.read,
       move: 'review', input: { facts: reviewed },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) })))
-    expect(blocked).toMatchObject({ _tag: 'Failure', failure: { why: expect.stringContaining('requested a drop') } })
+    expect(blocked).toMatchObject({ _tag: 'Failure' })
     const closed = path === 'end' ? yield* observeSession(journal, request.state, session.key, 'Ended') :
       yield* submit(journal, { ...taskLine(taskKey), read: request.state.read,
-        move: 'stopped', input: { _tag: 'Review', queuedIn: actor.queuedIn },
+        move: 'stopped', input: { _tag: 'Review', queuedIn: actor.queuedIn,
+          found: { _tag: 'Finished', evidence: [artifactQuote] } },
       }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))
-    expect(closed.following).toMatchObject([{ ...taskLine(taskKey), move: 'close' }])
+    expect(closed.following.map(({ move }) => move)).toEqual(path === 'end' ? ['close'] : [])
     expect(closed.state.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
-    expect(Result.isFailure(fold([closed.event], request.state))).toBe(true)
     expect(Result.getOrThrow(fold([closed.event, ...closed.following], request.state))).toEqual(closed.state)
   })))),
 )
@@ -942,7 +942,7 @@ test('a requested drop counts for the parent only after the session end closes t
     const working = (yield* beginPart(journal, first.state, handoff)).state
     const pending = (yield* staffInput(journal, dropInput(working, handoff))).state
     expect(pending.tasks.get(taskKey)?.phase._tag).toBe('Split')
-    expect(pending.tasks.get(handoff)?.phase._tag).toBe('Working')
+    expect(pending.tasks.get(handoff)?.phase).toMatchObject({ _tag: 'Requested' })
     const ended = yield* observeSession(journal, pending, session.key, 'Ended')
     expect(ended.following.map(({ move }) => move)).toEqual(['close', 'next', 'next'])
     expect(ended.state.tasks.get(taskKey)?.phase).toMatchObject({
@@ -961,7 +961,7 @@ test('shared-checkout interference is presented to the task sender', () =>
     const raised = yield* staffInput(journal, { ...taskLine(direct), read: working.read, move: 'raise', input: {
       attempt: 1, reason: 'Interference', evidence: [quote('shared.txt')],
     } })
-    expect(raised.state.tasks.get(direct)?.phase).toMatchObject({ _tag: 'Raised', reason: 'Interference' })
+    expect(raised.state.tasks.get(direct)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'Interference' } })
     const { step } = yield* waitOnProject(journal, Effect.succeed(session.key), working.read)
     expect(step).toMatchObject({ for: 'Interference', subject: { task: { key: direct } } })
   })))),

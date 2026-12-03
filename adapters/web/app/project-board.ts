@@ -25,7 +25,7 @@ export function BoardView({ project, history, submit }: ScreenProps) {
       <section class="col board-tasks" aria-label="Task queue">
         <h2 class="col-title">Task queue</h2>
         ${tasks.length ? tasks.map((task) => html`<${TaskTree} key=${task.key} task=${task}
-          project=${project} history=${history} submit=${project.phase._tag === 'Active' ? submit : null} />`)
+          project=${project} history=${history} submit=${project.phase._tag === 'Active' || project.phase._tag === 'Started' ? submit : null} />`)
           : html`<p class="muted">No task yet.</p>`}
       </section>
       <section class="col" aria-label="Questions on you">

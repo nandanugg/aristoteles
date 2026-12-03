@@ -60,7 +60,10 @@ export const sessionUpdates = (
             proposal.phase.version.value._tag === 'Contract' && event.from === 'Reviewing' && event.move === 'next') {
           const parent = project.tasks.get(proposal.subject.parent)
           return !!parent && (staff.roles.includes(parent.role) ||
-            (parent.work._tag === 'Parent' && parent.work.partition.parts.some(({ role }) => staff.roles.includes(role))))
+            (parent.work._tag === 'Parent' && parent.work.partition.parts.some(({ task: part }) => {
+              const child = project.tasks.get(part)
+              return child !== undefined && staff.roles.includes(child.role)
+            })))
         }
         if (proposal.subject._tag === 'Fix' && pipeline && (event.move === 'submit' || event.move === 'sendBack' ||
             event.move === 'remove' || event.move === 'accept' || event.move === 'release')) return true
@@ -85,7 +88,7 @@ export const sessionUpdates = (
         if (event.move === 'drop' || event.move === 'stopped' || event.move === 'close')
           return assignee || sentBy || boundHost || taskReviewStaff(project, task)?.key === staff.key
         if (event.from === 'Done' && event.move === 'back') return assignee || sentBy || boundHost
-        if (event.from === 'ReadyToReview' && event.move === 'back')
+        if (event.from === 'ReadyToReview' && event.move === 'recheck')
           return assignee || sentBy || boundHost || taskReviewStaff(project, task)?.key === staff.key
         if (event.from === 'Reviewing' && event.move === 'back' && '_tag' in event.input && event.input._tag === 'Recheck')
           return assignee || sentBy || boundHost || taskReviewStaff(project, task)?.key === staff.key

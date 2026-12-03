@@ -1,7 +1,7 @@
 import { checkSender } from './task-tree.ts'
 import { Result } from 'effect'
 import {
-  Rationale, RetryCount, assessmentEligibility, takeAsIsEligibility, isParentTask, liveSession, pendingFix, pipelineStaff, refuse, relayedTarget, staffedIn, taskRole,
+  Rationale, RetryCount, assessmentEligibility, takeAsIsEligibility, isParentTask, liveSession, pendingFix, pipelineStaff, raisedReason, refuse, relayedTarget, staffedIn, taskRole,
   type Project, type ProposalValue, type Refusal, type Task, type TaskEvent, type LeafTask, type ParentTask,
 } from '../schema/project.ts'
 
@@ -9,8 +9,8 @@ type RaisedMove = Exclude<Extract<TaskEvent, { from: 'Raised' }>, { move: 'split
 
 export const applyRaisedMove = (
   project: Project, task: Task, event: RaisedMove,
-  enterLeaf: (phase: LeafTask['phase'], fields?: Partial<Pick<Task, 'direction' | 'automaticRetry' | 'retryCount'>>) => Result.Result<Task, Refusal>,
-  enterParent: (phase: ParentTask['phase'], fields?: Partial<Pick<Task, 'direction' | 'automaticRetry' | 'retryCount'>>) => Result.Result<Task, Refusal>,
+  enterLeaf: (phase: LeafTask['phase'], fields?: Partial<Pick<Task, 'direction' | 'retryCount'>>) => Result.Result<Task, Refusal>,
+  enterParent: (phase: ParentTask['phase'], fields?: Partial<Pick<Task, 'direction' | 'retryCount'>>) => Result.Result<Task, Refusal>,
 ): Result.Result<Task, Refusal> => {
   const wrong = () => Result.fail(refuse('WrongMove', Rationale.make('That choice does not follow the current Raised case.')))
   const wrongActor = () => Result.fail(refuse('WrongActor', Rationale.make('Use the pipeline’s live session or the owner’s choice for this move.')))
@@ -25,7 +25,8 @@ export const applyRaisedMove = (
     const { retained } = raised
     const observed = retained._tag === 'Retained' && retained.result._tag === 'Attempt'
       ? { _tag: 'Present' as const, result: retained.result } : { _tag: 'None' as const }
-    const dropped = { _tag: 'Dropped', why: event.input.why, observed, found: event.input.found } as const
+    const dropped = { _tag: 'Dropped', why: event.input.why, observed, found: event.input.found,
+      lastAttempt: raised.attempt } as const
     return isParentTask(task) ? enterParent(dropped) : enterLeaf(dropped)
   })
   if (move === 'takeAsIs') {
@@ -47,7 +48,7 @@ export const applyRaisedMove = (
         proposal.changedIn <= task.changedIn || proposal.changedIn > read) return wrong()
     const { version } = proposal.phase
     if (version.value._tag === 'Contract') {
-      const [evidence, ...rest] = raised.evidence
+      const [evidence, ...rest] = raised.cause._tag === 'Work' ? raised.cause.evidence : []
       if (!isParentTask(task) || retained._tag !== 'Retained' || retained.result._tag !== 'CollectedResults' ||
           retained.feedback._tag !== 'BrokenPromise' || !evidence) return wrong()
       const cited = retained.outcomes.flatMap((outcome) =>
@@ -59,6 +60,7 @@ export const applyRaisedMove = (
           promises: cited.length
             ? [cited[0]!, ...cited.slice(1)]
             : [{ text: retained.feedback.text, evidence }] },
+        lastAttempt: { _tag: 'None' },
       }, { retryCount: RetryCount.make(task.retryCount + 1) })
     }
     if (version.value._tag === 'Direction') {
@@ -71,7 +73,8 @@ export const applyRaisedMove = (
       }
       return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' },
         previous: retained._tag === 'Retained' && retained.result._tag === 'Attempt'
-          ? { _tag: 'Present', result: retained.result } : { _tag: 'None' } }, {
+          ? { _tag: 'Present', result: retained.result } : { _tag: 'None' },
+        automaticRetry: raised.automaticRetry, lastAttempt: raised.attempt }, {
         direction, retryCount: RetryCount.make(0),
       })
     }
@@ -79,7 +82,8 @@ export const applyRaisedMove = (
     if (version.value._tag !== 'Staffing' || read !== version.acceptedIn + 1 || staffedIn(project) !== version.acceptedIn ||
         retained._tag !== 'Retained') return wrong()
     return enterLeaf({ _tag: 'Sent', feedback: retained.feedback, previous: retained.result._tag === 'Attempt'
-          ? { _tag: 'Present', result: retained.result } : { _tag: 'None' } }, { retryCount: RetryCount.make(0) })
+          ? { _tag: 'Present', result: retained.result } : { _tag: 'None' }, automaticRetry: raised.automaticRetry,
+        lastAttempt: raised.attempt }, { retryCount: RetryCount.make(0) })
   }
   const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined
   const ownerTryAgain = move === 'tryAgain' && actor._tag === 'Human' &&
@@ -88,9 +92,10 @@ export const applyRaisedMove = (
   if (session && read < session.startedIn) return Result.fail(refuse('Stale', Rationale.make('Read this case from the live pipeline session.')))
   if (move === 'tryAgain') {
     if (isParentTask(task) || fix._tag !== 'Assessed' || fix.assessment.missed === 'Guidance' ||
-        task.automaticRetry !== 'Available' || retained._tag !== 'Retained' || pending) return wrong()
+        raised.automaticRetry !== 'Available' || retained._tag !== 'Retained' || pending) return wrong()
     return enterLeaf({ _tag: 'Sent', feedback: retained.feedback, previous: retained.result._tag === 'Attempt'
-          ? { _tag: 'Present', result: retained.result } : { _tag: 'None' } }, { automaticRetry: 'Used', retryCount: RetryCount.make(0) })
+          ? { _tag: 'Present', result: retained.result } : { _tag: 'None' }, automaticRetry: 'Used',
+        lastAttempt: raised.attempt }, { retryCount: RetryCount.make(0) })
   }
   if (assessmentEligibility(raised) !== 'Allowed') return wrong()
   const { missed } = event.input
@@ -112,9 +117,9 @@ export const applyRaisedMove = (
 export const fixKind = (task: Task) => {
   if (task.phase._tag !== 'Raised' || task.phase.fix._tag === 'Unassessed') return undefined
   switch (task.phase.fix.assessment.missed) {
-    case 'Guidance': return task.phase.reason === 'ContractWrong' ? 'Contract' : 'Direction'
+    case 'Guidance': return raisedReason(task.phase) === 'ContractWrong' ? 'Contract' : 'Direction'
     case 'Staff':
-    case 'MovingTarget': return task.work._tag === 'Leaf' && task.automaticRetry === 'Used' ? 'Staffing' : undefined
+    case 'MovingTarget': return task.work._tag === 'Leaf' && task.phase.automaticRetry === 'Used' ? 'Staffing' : undefined
   }
 }
 

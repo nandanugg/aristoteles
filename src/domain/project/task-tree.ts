@@ -15,15 +15,31 @@ export const PartOrder = Schema.Union([
   }),
   Schema.TaggedStruct('Parallel', {}),
 ])
+// A part is the task its parent owns, its order and the sender's reason for cutting it.
+// The child task owns its own name, goal and role; the partition never copies them.
 export const Part = Schema.Struct({
-  task: TaskKey, name: Name, goal: Goal, role: RoleKey,
-  order: PartOrder, why: Rationale,
+  task: TaskKey, order: PartOrder, why: Rationale,
 })
 export const Partition = Schema.Struct({
   why: Rationale, reviewFit: Rationale, parts: Schema.NonEmptyArray(Part),
 })
+// The split, join and redistribute input names each new child's own fields, so the fold can
+// open it. Only a part's task, order and why are stored on the parent.
+export const PartDraft = Schema.Struct({
+  task: TaskKey, name: Name, goal: Goal, role: RoleKey, order: PartOrder, why: Rationale,
+})
+export const PartitionDraft = Schema.Struct({
+  why: Rationale, reviewFit: Rationale, parts: Schema.NonEmptyArray(PartDraft),
+})
+export const partOf = ({ task, order, why }: Of<typeof PartDraft>): Of<typeof Part> => ({ task, order, why })
+export const partitionOf = ({ why, reviewFit, parts }: Of<typeof PartitionDraft>): Of<typeof Partition> => {
+  const [first, ...rest] = parts
+  return { why, reviewFit, parts: [partOf(first), ...rest.map(partOf)] }
+}
 export type Part = Of<typeof Part>
 export type Partition = Of<typeof Partition>
+export type PartDraft = Of<typeof PartDraft>
+export type PartitionDraft = Of<typeof PartitionDraft>
 
 export const parentOf = (project: Project, child: Of<typeof TaskKey>): Task | undefined =>
   [...project.tasks.values()].find(({ work }) => work._tag === 'Parent' &&
@@ -77,16 +93,18 @@ export const finishedParts = (project: Project, parent: Task, closed: readonly O
 export const taskDropDisposition = (project: Project, task: Task, read = project.read): 'Immediate' | 'Request' | 'Unavailable' => {
   if (taskMembership(project, task) !== 'Current') return 'Unavailable'
   const { phase } = task
+  if (phase._tag === 'Requested') return 'Unavailable'
   if (phase._tag === 'Sent' || phase._tag === 'Raised') return 'Immediate'
-  if (phase._tag === 'Working') return phase.drop._tag === 'None' ? 'Request' : 'Unavailable'
+  if (phase._tag === 'Working') return 'Request'
   if (phase._tag !== 'Split' && phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing') return 'Unavailable'
   // A parent's collection guard covers its parts; a leaf drops its own result phase.
   if (task.work._tag === 'Parent') {
     const parts = finishedParts(project, task)
     if (!parts || parts.some((part) => part.changedIn > read)) return 'Unavailable'
   }
-  if (phase._tag !== 'Reviewing' || phase.assignment._tag === 'Waiting') return 'Immediate'
-  return 'drop' in phase.assignment && phase.assignment.drop._tag !== 'None' ? 'Unavailable' : 'Request'
+  // Only an assigned parent review holds a child that must stop first.
+  return task.work._tag === 'Parent' && phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned'
+    ? 'Request' : 'Immediate'
 }
 
 export type Admission = 'Allowed' | 'Predecessor' | 'Contract' | 'Replaced'

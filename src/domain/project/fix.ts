@@ -20,14 +20,18 @@ export const pipelineStaff = (project: Project) => {
   return role && staffOf(project, role.key)
 }
 
-export const assessmentEligibility = ({ reason, retained }: Extract<TaskPhase, { _tag: 'Raised' }>) =>
-  retained._tag === 'Retained' &&
+export const assessmentEligibility = ({ cause, retained }: Extract<TaskPhase, { _tag: 'Raised' }>) => {
+  const reason = cause._tag === 'Work' ? cause.reason : 'TooBig'
+  return retained._tag === 'Retained' &&
   (retained.result._tag === 'Attempt' || retained.result._tag === 'CollectedResults') &&
   (reason === 'Tries' || reason === 'Misses' || reason === 'NoRule' || reason === 'ContractWrong')
     ? 'Allowed' : 'WrongMove'
+}
 
-export const takeAsIsEligibility = ({ reason, retained }: Extract<TaskPhase, { _tag: 'Raised' }>) =>
-  retained._tag === 'Retained' && (reason === 'Tries' || reason === 'Misses' || reason === 'NoRule' || reason === 'ContractWrong') ? 'Allowed' : 'WrongMove'
+export const takeAsIsEligibility = ({ cause, retained }: Extract<TaskPhase, { _tag: 'Raised' }>) => {
+  const reason = cause._tag === 'Work' ? cause.reason : 'TooBig'
+  return retained._tag === 'Retained' && (reason === 'Tries' || reason === 'Misses' || reason === 'NoRule' || reason === 'ContractWrong') ? 'Allowed' : 'WrongMove'
+}
 
 // A fix is a direction, staffing or contract proposal tied to the raised task. A
 // contract names its parent, so a pre-split contract on a split parent is only
@@ -59,7 +63,7 @@ export const fixDuty = (project: Project, task: Task) => {
     case 'Staff':
     case 'MovingTarget':
       // A parent has no Sent attempt to retry; the guidance fix is its only fix path.
-      return task.work._tag === 'Leaf' && task.automaticRetry === 'Available' ? 'TryAgain' : 'DraftFix'
+      return task.work._tag === 'Leaf' && phase.automaticRetry === 'Available' ? 'TryAgain' : 'DraftFix'
     case 'Guidance': return 'DraftFix'
   }
 }

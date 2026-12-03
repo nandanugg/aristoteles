@@ -16,11 +16,11 @@ import { readTrace } from './driver.ts'
 
 const drop = (journal: Journal, state: Project) => ownerInput(journal, {
   ...taskLine, read: state.read, move: 'drop',
-  input: { why: 'The intended work has changed.',
-    found: { _tag: 'NotStarted', evidence: [artifactQuote] } },
+  input: { why: 'The intended work has changed.' },
 })
 const confirm = (journal: Journal, state: Project, attempt = 1) =>
-  staffInput(journal, { ...taskLine, read: state.read, move: 'stopped', input: { _tag: 'Work', attempt } })
+  staffInput(journal, { ...taskLine, read: state.read, move: 'stopped',
+    input: { _tag: 'Work', attempt, found: { _tag: 'NotStarted' as const, evidence: [artifactQuote] } } })
 const report = (journal: Journal, state: Project) =>
   projectReportCommand(journal, taskKey, state.read, Bun.YAML.stringify(resultInput(state.read).input)).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Staff', session } as const) }),
@@ -36,7 +36,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('picked-up drop
     const before = yield* projectSnapshot(journal)
     const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => before.json()), () => {}))
     const requested = (yield* drop(journal, working)).state
-    expect(requested.tasks.get(taskKey)?.phase._tag).toBe('Working')
+    expect(requested.tasks.get(taskKey)?.phase._tag).toBe('Requested')
     const step = yield* waitOnProject(journal, Effect.succeed(session.key), working.read)
     expect(step.step).toMatchObject({ _tag: 'Available', for: 'Stop' })
     expect(projectTaskWords(step.project, step.project.tasks.get(taskKey)!)).toContain('Stop this assignment')
@@ -52,10 +52,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('picked-up drop
     expect(yield* journal.eventsAfter(paused.read)).toEqual([])
     const resumed = (yield* observeSession(journal, paused, session.key, 'Live')).state
     const stopped = yield* confirm(journal, resumed)
-    expect(stopped.following.map(({ move }) => move)).toEqual(['close'])
+    expect(stopped.following).toEqual([])
     expect(stopped.state.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
-    expect(Result.isFailure(fold([stopped.event], resumed))).toBe(true)
-    expect(Result.isFailure(fold(stopped.following, resumed))).toBe(true)
     if (kind === 'mutant') expect(final.task).toBe('Dropped')
     if (kind === 'fault') expect(final.task).toBe('Requested')
     expect(yield* Effect.result(confirm(journal, stopped.state))).toMatchObject({ _tag: 'Failure' })

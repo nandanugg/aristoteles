@@ -9,7 +9,7 @@ import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { availableSteps, type AvailableStep } from '../../../core/derived/project/next-step.ts'
 import { ReviewEvidence } from './project-evidence.ts'
 import { WaitReasonChip } from './project-reasons.ts'
-import { Rationale, LineNumber, Found, refuse, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskLine, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type ContractText, type ContractValue, type Party, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskLine, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type ContractText, type ContractValue, type Party, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
 // due, from the task line's owed party. The card never picks a move the line table does not owe.
@@ -251,8 +251,8 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
   const contracts = taskReviewCriteria(project, task).filter((criterion) => criterion._tag === 'Contract')
   const earlierContracts = pinnedContracts(project, task)
   const unsettled = unsettledAttempt(task)
-  const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && task.lastAttempt._tag === 'Attempted'
-    ? task.lastAttempt.number : undefined
+  const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && phase.lastAttempt._tag === 'Attempted'
+    ? phase.lastAttempt.number : undefined
   const duty = attemptToObserve(project, task)
   const from = inheritedAttempt(project, task)
   // The nearest started ancestor may sit above the direct parent; name that task.
@@ -261,6 +261,7 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
   const ownNotice = phase._tag === 'Working' && duty !== undefined && inherited === undefined ? duty : undefined
   const waits = observationWaits(project, task)
   const priorCompletions = [...history.values()].filter((completion) => completion.task === task.key)
+    .map((completion) => completion.result)
     .sort((left, right) => left.doneIn - right.doneIn)
   return html`<article class=${parentOf(project, task.key) ? 'card task inside' : 'card task'} aria-label=${task.name} id=${task.key}>
     <div class="card-head"><strong class="task-title">${task.name}</strong>
@@ -328,11 +329,15 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
     </section>` : null}
     ${task.work._tag === 'Parent' ? html`<section aria-label="Current partition">
       <p>${task.work.partition.why}</p><p>${task.work.partition.reviewFit}</p>
-      <ol>${task.work.partition.parts.map((part) => html`<li key=${part.task}>
-        <strong>${part.name}</strong> · ${roleOf(project, part.role)?.name ?? part.role} · ${part.order._tag}
+      <ol>${task.work.partition.parts.map((part) => {
+        const child = project.tasks.get(part.task)
+        const role = child?.role
+        return html`<li key=${part.task}>
+        <strong>${child?.name ?? part.task}</strong> · ${role ? roleOf(project, role)?.name ?? role : part.task} · ${part.order._tag}
         ${part.order._tag === 'Serial' ? html`<span> · after ${part.order.after.map((key) => project.tasks.get(key)?.name ?? key).join(', ')} (${part.order.needs})</span>` : null}
         <span> · ${part.why}</span>
-      </li>`)}</ol>
+      </li>`
+      })}</ol>
     </section>` : null}
     ${phase._tag === 'Working' ? html`<p>Attempt ${phase.attempt.number}</p>` : null}
     ${previous ? html`<${PreviousResultView} previous=${previous} />` : null}
@@ -380,13 +385,14 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
     ${phase._tag === 'Split' && phase.feedback._tag === 'BrokenPromise'
       ? html`<${BrokenPromisesView} promises=${phase.feedback.promises} current=${currentFor} />` : null}
     ${raised ? html`<section aria-label="Raised task">
-      <h4>Raised · ${raised.reason}</h4>
-      <p>${raised.origin._tag === 'Brief'
-        ? 'The brief is too big: ' + raised.origin.why
+      <h4>Raised · ${raisedReason(raised)}</h4>
+      <p>${raised.cause._tag === 'Brief'
+        ? 'The brief is too big: ' + raised.cause.why
         : 'Reported by the work with its evidence.'}</p>
       ${raised.found._tag === 'None' ? null : html`<p>Found: ${raised.found._tag}</p>
         ${raised.found.evidence.map((evidence, index) => html`<${ReviewEvidence} key=${index} evidence=${evidence} />`)}`}
-      ${raised.evidence.map((evidence) => html`<${ReviewEvidence} evidence=${evidence} />`)}
+      ${raised.cause._tag === 'Work'
+        ? raised.cause.evidence.map((evidence) => html`<${ReviewEvidence} evidence=${evidence} />`) : null}
       ${raised.fix._tag === 'Unassessed'
         ? html`<p class="muted">The fix is not assessed yet.</p>`
         : html`<p><strong>Missed</strong> · ${raised.fix.assessment.missed} · ${raised.fix.assessment.why}</p>

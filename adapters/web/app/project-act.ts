@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 import {
   Markdown, Rationale, RoleKey, StoredEvents, TaskKey, proposalText, roleOf,
-  type ActTarget, type Of, type Partition, type Project, type ProposalValue, type ReadPosition,
+  type ActTarget, type Of, type PartitionDraft, type Project, type ProposalValue, type ReadPosition,
   type Refusal as ProjectRefusal, type RelayedAct, type StoredActor, type StoredEvent,
   type Submission, type TaskEvidence,
 } from '../../../core/schema/project.ts'
@@ -22,7 +22,7 @@ const evidenceWords = (evidence: Of<typeof TaskEvidence>): string => {
   return words.replaceAll('\0', '')
 }
 
-const orderWords = (order: Partition['parts'][number]['order'], taskName: (key: Of<typeof TaskKey>) => string) =>
+const orderWords = (order: PartitionDraft['parts'][number]['order'], taskName: (key: Of<typeof TaskKey>) => string) =>
   order._tag === 'Independent' ? 'Independent'
     : order._tag === 'Parallel' ? 'Parallel'
       : `Serial · after ${order.after.map(taskName).join(', ')} · needs ${order.needs}`
@@ -30,7 +30,7 @@ const orderWords = (order: Partition['parts'][number]['order'], taskName: (key: 
 // Every part of the proposed split, with its own goal, role, order and why, so the owner's yes
 // is a yes to the work the parts will do and not only to the count.
 export const splitEffectLines = (
-  partition: Partition,
+  partition: PartitionDraft,
   roleName: (key: Of<typeof RoleKey>) => string,
   taskName: (key: Of<typeof TaskKey>) => string,
 ): readonly Of<typeof Markdown>[] => [

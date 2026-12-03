@@ -231,7 +231,7 @@ test('first work pins the old bound launch when it beats the replacement commit'
     expect(yield* Effect.result(f.credentials.authenticate(old, credential))).toMatchObject(refused('RetiredSession'))
     expect(yield* f.journal.eventsAfter(state.read)).toEqual([])
     const cleaned = yield* f.operations.reconcile
-    expect(cleaned?.state.phase).toMatchObject({ _tag: 'Active' })
+    expect(cleaned?.state.phase).toMatchObject({ _tag: 'Started' })
     expect(cleaned?.state.sessions.get(replacement)?._tag).toBe('Ended')
     expect(f.running.has(replacement)).toBe(false)
   }))),

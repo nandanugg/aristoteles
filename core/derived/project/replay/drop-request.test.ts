@@ -7,9 +7,9 @@ import { Effect, Result, Schema } from 'effect'
 import { create, open, ownerInput, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { direction } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { activateTasks, artifactQuote, resultInput, send } from '../../../../src/store/task.probe.ts'
+import { activateTasks, resultInput, send } from '../../../../src/store/task.probe.ts'
 import { readOpenProject } from '../../../actions/staff-session.ts'
-import { Direction, ReadPosition, TaskKey, taskDropRequest } from '../../../schema/project.ts'
+import { Direction, ReadPosition, TaskKey } from '../../../schema/project.ts'
 import { readTrace } from './driver.ts'
 import { picked } from './itf.probe.ts'
 
@@ -46,8 +46,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop request w
       if (!task) throw new Error('Missing the sent task')
       const phase = task.phase
       return {
-        task: phase._tag === 'Working' ? (taskDropRequest(task) ? 'Requested' : 'Working')
-          : phase._tag === 'ReadyToReview' ? 'Reported' : phase._tag,
+        task: phase._tag === 'ReadyToReview' ? 'Reported' : phase._tag,
         journal: (await Effect.runPromise(journal.eventsAfter(baseline)))
           .flatMap((item) => nameOf(item.line, item.from, item.move) ?? []),
         saw: [...saw].sort(),
@@ -66,8 +65,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop request w
         case 'request': {
           const actor = picked(step.picks.actor)
           const input = { line: 'Task', key: taskKey, read: current.read, move: 'drop',
-            input: { why: 'The sender withdraws this work.',
-              found: { _tag: 'NotStarted', evidence: [artifactQuote] } } } as const
+            input: { why: 'The sender withdraws this work.' } } as const
           const outcome = yield* Effect.result(actor === 'Sender' ? ownerInput(journal, input) : staffInput(journal, input))
           if (Result.isSuccess(outcome)) current = outcome.success.state
           else if (actor === 'Other') saw.add('Unauthorized')

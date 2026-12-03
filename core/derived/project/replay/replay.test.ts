@@ -89,7 +89,8 @@ for (const kind of kinds) test('task report race append seam — ' + kind, () =>
         const task = state.tasks.get(taskKey)
         if (!task) throw new Error('The replay has no sent task')
         const phase = task.phase
-        if (phase._tag === 'Done' || phase._tag === 'Raised' || phase._tag === 'Dropped' || phase._tag === 'Split') throw new Error('Unexpected terminal phase')
+        if (phase._tag === 'Done' || phase._tag === 'Raised' || phase._tag === 'Dropped' || phase._tag === 'Split' ||
+          phase._tag === 'Requested') throw new Error('Unexpected terminal phase')
         const attempt = phase._tag === 'Working' ? phase.attempt
           : phase._tag === 'Sent' || phase.result._tag !== 'Attempt' ? undefined : phase.result.attempt
         const writes = committed.flatMap((event) => {
@@ -178,7 +179,7 @@ for (const kind of kinds) test('staff capacity — ' + kind, () => withJournal((
         const accepted = events.find((event) => event.line === 'Proposal' && event.move === 'accept')
         if (!accepted) throw new Error('Expected the staffing proposal acceptance')
         expect(events.filter((event) => event.line === 'Project' && event.move === 'apply')).toMatchObject([
-          { from: 'Active', input: { proposal: accepted.key }, number: accepted.number + 1, read: accepted.number },
+          { from: 'Started', input: { proposal: accepted.key }, number: accepted.number + 1, read: accepted.number },
         ])
         versions.set(2, staffedIn(current))
       },
@@ -299,7 +300,7 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
         const count = (feedback: Extract<NonNullable<typeof phase>, { _tag: 'Sent' }>['feedback']) =>
           feedback._tag === 'Review' ? feedback.breaks.length : 0
         if (phase?._tag === 'Sent') return {
-          phase: 'Sent', attempt: task.lastAttempt._tag === 'Attempted' ? task.lastAttempt.number : 0,
+          phase: 'Sent', attempt: task.phase._tag === 'Sent' && task.phase.lastAttempt._tag === 'Attempted' ? task.phase.lastAttempt.number : 0,
           lifetime: 0, retries: task.retryCount, artifact: null, pointedOut: count(phase.feedback),
         }
         if (phase?._tag !== 'Working' && phase?._tag !== 'ReadyToReview') throw new Error('Unexpected production work phase')

@@ -203,7 +203,8 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
           const key = lastTarget && 'task' in lastTarget ? lastTarget.task : fixture.raised
           const target = current.tasks.get(key)
           if (target?.phase._tag !== 'Raised') throw new Error('The target to change is not raised')
-          current = target.phase.reason === 'TooBig' || target.phase.reason === 'WrongTask'
+          const reason = target.phase.cause._tag === 'Work' ? target.phase.cause.reason : 'TooBig'
+          current = reason === 'TooBig' || reason === 'WrongTask'
             ? (yield* ownerInput(journal, { read: current.read, line: 'Task', key, move: 'back',
               input: { goal: target.goal, why: why('Correct the brief.') } })).state
             : (yield* staffInput(journal, { read: current.read, line: 'Task', key, move: 'assess',

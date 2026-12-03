@@ -1,8 +1,8 @@
 import { Effect, Schema } from 'effect'
 import type { Project } from './records.ts'
 import { Answer, QuestionOwner } from './question.ts'
-import { Partition } from './task-tree.ts'
-import { FoundField, attemptToDrop } from './task.ts'
+import { PartitionDraft } from './task-tree.ts'
+import { FoundField, attemptToDrop, raisedReason } from './task.ts'
 import { line } from './lines.ts'
 import {
   EventNumber, Goal, Markdown, ProposalKey, QuestionKey, Rationale, RelayedActKey,
@@ -20,7 +20,7 @@ export const ActTarget = Schema.Union([
   Schema.TaggedStruct('End', {}),
   Schema.TaggedStruct('Drop', { task: TaskKey, why: Rationale, found: FoundField }),
   Schema.TaggedStruct('Accept', { proposal: ProposalKey }),
-  Schema.TaggedStruct('Split', { task: TaskKey, partition: Partition }),
+  Schema.TaggedStruct('Split', { task: TaskKey, partition: PartitionDraft }),
 ])
 export type ActTarget = Of<typeof ActTarget>
 
@@ -176,7 +176,7 @@ export const targetProblem = (project: Project, target: ActTarget): Of<typeof Ra
       return undefined
     }
     case 'End':
-      return project.phase._tag === 'Active'
+      return project.phase._tag === 'Active' || project.phase._tag === 'Started'
         ? undefined : invalid(`The project is ${project.phase._tag}; only active work can end.`)
     case 'Drop': {
       const task = project.tasks.get(target.task)
@@ -194,10 +194,10 @@ export const targetProblem = (project: Project, target: ActTarget): Of<typeof Ra
       const task = project.tasks.get(target.task)
       if (!task) return invalid('The task does not exist.')
       if (task.phase._tag === 'Sent' || task.phase._tag === 'Split') return undefined
-      if (task.phase._tag === 'Raised' && (task.phase.reason === 'TooBig' || task.phase.reason === 'WrongTask'))
+      if (task.phase._tag === 'Raised' && (raisedReason(task.phase) === 'TooBig' || raisedReason(task.phase) === 'WrongTask'))
         return undefined
       return invalid(task.phase._tag === 'Raised'
-        ? `The task is raised for ${task.phase.reason}; only TooBig or WrongTask can be split.`
+        ? `The task is raised for ${raisedReason(task.phase)}; only TooBig or WrongTask can be split.`
         : `The task is ${task.phase._tag}; only a sent, split, or raised TooBig or WrongTask task can be split.`)
     }
     default: return undefined

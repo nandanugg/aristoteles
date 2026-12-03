@@ -88,7 +88,7 @@ export const staffSessionOperations = (
       if (!assigned) return yield* wrongMove()
       const activation = project.phase
       if ((activation._tag === 'Activating' || activation._tag === 'RollingBack' ||
-          activation._tag === 'Active' && activation.work._tag === 'NotStarted') &&
+          activation._tag === 'Active') &&
           staffOf(project, hostRole(project).key)?.key === assigned.key) return yield* wrongMove()
       const pending = latestSession(project, assigned)
       let state = project

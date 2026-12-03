@@ -1,5 +1,5 @@
 import {
-  staffOf, taskDepth, taskStandards, type EventNumber, type Project, type Proposal, type Task, type TaskKey, type Of,
+  staffOf, taskDepth, taskStandards, type EventNumber, type Project, type Proposal, type StaffSessionKey, type Task, type TaskKey, type Of,
 } from '../schema/project.ts'
 
 // The host's review queue is derived in one place, from the items themselves: a review's own
@@ -43,17 +43,21 @@ const proposalEntry = (proposal: Proposal): Of<typeof EventNumber> | undefined =
 // A running review group is one review: every member one fresh review opened under the
 // same assignment actor and group entry. The cohort comes from the state before any
 // member's report, so a report, a stop and a replay all derive the same members and order.
-export const reviewCohort = (project: Project, key: Of<typeof TaskKey>): readonly Task[] => {
-  const phase = project.tasks.get(key)?.phase
-  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return []
-  const { actor, queuedIn } = phase.assignment
-  return [...project.tasks.values()]
+export const reviewCohortOf = (
+  project: Project, actor: Of<typeof StaffSessionKey>, queuedIn: Of<typeof EventNumber>,
+): readonly Task[] =>
+  [...project.tasks.values()]
     .filter((other) => {
       const current = other.phase
       return current._tag === 'Reviewing' && current.assignment._tag === 'Assigned' &&
-        current.assignment.actor.key === actor.key && current.assignment.queuedIn === queuedIn
+        current.assignment.actor.key === actor && current.assignment.queuedIn === queuedIn
     })
     .sort((left, right) => left.changedIn - right.changedIn)
+
+export const reviewCohort = (project: Project, key: Of<typeof TaskKey>): readonly Task[] => {
+  const phase = project.tasks.get(key)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return []
+  return reviewCohortOf(project, phase.assignment.actor.key, phase.assignment.queuedIn)
 }
 
 export type TaskGroup = Readonly<{

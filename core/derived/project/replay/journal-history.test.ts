@@ -139,12 +139,12 @@ test('the same journal suffix folds the same whatever history a caller holds', (
     const page = openBase(repaired.before!, prefix)
     const held = page.history()
     const exposed = held.get(prepared.firstReference.doneIn)!
-    expect(exposed.doneIn).toBe(prepared.firstReference.doneIn)
+    expect(exposed.result.doneIn).toBe(prepared.firstReference.doneIn)
     expect(Object.isFrozen(exposed)).toBe(true)
     expect(Reflect.set(exposed, 'task', otherPiece)).toBe(false)
-    expect(Reflect.set(exposed.result, 'reportedIn', 0)).toBe(false)
+    expect(Reflect.set(exposed.result.result, 'reportedIn', 0)).toBe(false)
     const changed = held as unknown as Map<unknown, unknown>
-    changed.set(exposed.doneIn, { ...exposed, task: otherPiece })
+    changed.set(exposed.result.doneIn, { ...exposed, task: otherPiece })
     expect(Result.getOrThrow(receiveProjectPayload(page, encodedSuffix))).toEqual(repaired.state)
 
     // Two pages from the same snapshot and the same suffix project the same state even

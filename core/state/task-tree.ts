@@ -1,8 +1,7 @@
 import { Result, Schema } from 'effect'
 import {
-  DirectionVersion, Part, Rationale, actorFor, liveSession, parentOf, refuse, roleOf, sameActor,
-  senderOf, taskDepth, type Of, type Partition, type Project,
-  type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent, type TaskKey,
+  DirectionVersion, Part, partOf, Rationale, actorFor, liveSession, parentOf, refuse, roleOf, sameActor,
+  senderOf, taskDepth, type Of, type PartDraft, type PartitionDraft, type Project, type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent,
 } from '../schema/project.ts'
 
 const versionsEqual = Schema.toEquivalence(DirectionVersion)
@@ -37,52 +36,25 @@ export const checkSender = (
   return Result.succeed(undefined)
 }
 
-export const childDraft = (parent: Task, part: Part) => ({
+export const childDraft = (parent: Task, part: PartDraft) => ({
   name: part.name, goal: part.goal, role: part.role, reviewer: parent.reviewer,
   direction: parent.direction, facts: parent.facts,
 })
 
 const equalPart = Schema.toEquivalence(Part)
 
-// A partition's dependency graph: each part waits for the parts its Serial order names, and
-// the parent waits for all its parts. An edge that closes a loop makes a task depend on
-// itself, directly or around other parts, so the partition is refused when it is proposed
-// (B30). Returns the key that closes the loop, if any. A contract pins this same partition,
-// so a contract cannot add an edge the partition guard has not read.
-export const dependencyCycle = (
-  parent: Of<typeof TaskKey>, parts: readonly Part[],
-): Of<typeof TaskKey> | undefined => {
-  const edges = new Map<Of<typeof TaskKey>, Of<typeof TaskKey>[]>()
-  const link = (from: Of<typeof TaskKey>, to: Of<typeof TaskKey>) =>
-    edges.set(from, [...edges.get(from) ?? [], to])
-  for (const part of parts) {
-    link(parent, part.task)
-    if (part.order._tag === 'Serial') for (const after of part.order.after) link(part.task, after)
-  }
-  const mark = new Map<Of<typeof TaskKey>, 'Open' | 'Closed'>()
-  const visit = (node: Of<typeof TaskKey>): Of<typeof TaskKey> | undefined => {
-    const seen = mark.get(node)
-    if (seen === 'Open') return node
-    if (seen === 'Closed') return undefined
-    mark.set(node, 'Open')
-    for (const next of edges.get(node) ?? []) {
-      const closed = visit(next)
-      if (closed !== undefined) return closed
-    }
-    mark.set(node, 'Closed')
-    return undefined
-  }
-  return visit(parent)
-}
+// The stored part is the draft's own task, order and why; the child owns its name, goal and
+// role, so a correction to the child never disagrees with the parent's partition.
+const samePart = (stored: Part, draft: PartDraft): boolean => equalPart(stored, partOf(draft))
 
 const replaceable = (task: Task) => task.phase._tag === 'Dropped' ||
   task.phase._tag === 'Sent' ||
   (task.phase._tag === 'Raised' && task.phase.retained._tag === 'NoResult')
 
 export const validatePartition = (
-  project: Project, task: Task, partition: Partition, read: Of<typeof ReadPosition>,
+  project: Project, task: Task, partition: PartitionDraft, read: Of<typeof ReadPosition>,
   move: Extract<TaskEvent, { move: 'open' | 'split' | 'redistribute' | 'joinParts' }>['move'],
-): Result.Result<Partition, Refusal> => {
+): Result.Result<PartitionDraft, Refusal> => {
   const depth = taskDepth(project, task)
   if (depth === 4 || depth === 'Invalid') return invalid('A task tree has at most four levels.')
   const prior = project.tasks.get(task.key)?.work
@@ -91,10 +63,8 @@ export const validatePartition = (
     return invalid('Join adjacent parts into fewer parts.')
   if (move === 'redistribute' && partition.parts.length !== old.length)
     return invalid('Redistribute the same number of parts.')
-  if (old.length === partition.parts.length && old.every((part, index) => equalPart(part, partition.parts[index]!)))
+  if (old.length === partition.parts.length && old.every((part, index) => samePart(part, partition.parts[index]!)))
     return invalid('Change the current partition.')
-  const cycle = dependencyCycle(task.key, partition.parts)
-  if (cycle !== undefined) return invalid('A task cannot depend on itself or around a loop: ' + cycle + ' closes one.')
   const earlier = new Set<Task['key']>()
   for (const part of partition.parts) {
     if (part.task === task.key || earlier.has(part.task))
@@ -110,7 +80,7 @@ export const validatePartition = (
     const recorded = project.tasks.get(part.task)
     if (!recorded) continue
     const previous = old.find(({ task }) => task === part.task)
-    if (!previous || !equalPart(previous, part) || recorded.phase._tag === 'Dropped')
+    if (!previous || !samePart(previous, part) || recorded.phase._tag === 'Dropped')
       return invalid('Use a fresh key for a changed part or for work replacing a dropped task.')
     if (recorded.changedIn > read) return stale()
   }
@@ -118,7 +88,7 @@ export const validatePartition = (
     const record = project.tasks.get(part.task)
     if (!record || record.changedIn > read) return stale()
     if (!replaceable(record) && old.slice(0, index + 1).some((prior, before) =>
-      !partition.parts[before] || !equalPart(prior, partition.parts[before]!)))
+      !partition.parts[before] || !samePart(prior, partition.parts[before]!)))
       return invalid('Keep active and completed parts with their original predecessors.')
   }
   return Result.succeed(partition)

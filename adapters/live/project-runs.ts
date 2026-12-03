@@ -57,7 +57,14 @@ const perform = <A>(run: () => A): Effect.Effect<A, Refusal> => Effect.try({
 
 const assigned = (project: Project, run: Extract<Of<typeof Run>, { _tag: 'Review' }>) => {
   const { line, queuedIn } = run
-  const phase = (line._tag === 'Proposal' ? project.proposals.get(line.key) : project.tasks.get(line.key))?.phase
+  if (line._tag === 'Proposal') {
+    const phase = project.proposals.get(line.key)?.phase
+    return phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
+      phase.assignment.actor.key === run.session.key && phase.assignment.queuedIn === queuedIn
+  }
+  const phase = project.tasks.get(line.key)?.phase
+  if (phase?._tag === 'Requested' && phase.target._tag === 'Review')
+    return phase.target.assignment.actor.key === run.session.key && phase.target.assignment.queuedIn === queuedIn
   return phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
     phase.assignment.actor.key === run.session.key && phase.assignment.queuedIn === queuedIn
 }

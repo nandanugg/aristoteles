@@ -259,7 +259,7 @@ test('a single returned part keeps every broken promise in its event, feedback a
       } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assignedReview.state, parentLine)) }))
     expect(raised.state.tasks.get(parentKey)?.phase).toMatchObject({
-      _tag: 'Raised', reason: 'ContractWrong',
+      _tag: 'Raised', cause: { _tag: 'Work', reason: 'ContractWrong' },
       retained: { feedback: { _tag: 'BrokenPromise', text: firstPromise,
         promises: [{ text: firstPromise }, { text: secondPromise }] } },
     })

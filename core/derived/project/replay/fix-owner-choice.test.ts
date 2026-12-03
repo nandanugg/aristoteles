@@ -11,7 +11,7 @@ import { artifactQuote, begin, commandOutcomes, promptDirection, reportReview, r
 import { Authority } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { observeSession, startChild } from '../../../actions/staff-session.ts'
-import { Direction, GuidanceText, ModelName, ProposalKey, Rationale, ReadPosition, StaffingPlan, takeAsIsEligibility, type Project, type TaskPhase } from '../../../schema/project.ts'
+import { Direction, GuidanceText, ModelName, ProposalKey, Rationale, ReadPosition, StaffingPlan, takeAsIsEligibility, type Of, type Project, type RaiseReason } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { nextStep } from '../next-step.ts'
@@ -145,7 +145,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
         case 'tryAgain': {
           const result = yield* Effect.result(staffInput(journal, { ...taskLine, move: 'tryAgain', input: {}, read: state.read }))
           const retries = integer(step.state.retries)
-          if (state.tasks.get(taskKey)?.automaticRetry === 'Used') {
+          const current = state.tasks.get(taskKey)
+          if (current?.phase._tag === 'Raised' && current.phase.automaticRetry === 'Used') {
             expect(Result.getOrThrow(Result.flip(result)).code).toBe('WrongMove')
             expect(yield* journal.eventsAfter(before.read)).toEqual([])
             blocked = retries > 1
@@ -168,7 +169,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
       if (blocked) break
       const task = state.tasks.get(taskKey)
       expect(task?.phase._tag).toBe(step.state.phase === 'SentAgain' ? 'Sent' : 'Raised')
-      expect(task?.automaticRetry).toBe(integer(step.state.retries) === 0 ? 'Available' : 'Used')
+      if (task?.phase._tag === 'Raised')
+        expect(task.phase.automaticRetry).toBe(integer(step.state.retries) === 0 ? 'Available' : 'Used')
       const expected = step.state.proposal === 'Removed' ? undefined : String(record(step.state.proposal!).tag).replace('ProposalReview', 'Reviewing')
       expect<unknown>(state.proposals.get(proposalLine.key)?.phase._tag).toBe(expected)
     }
@@ -185,7 +187,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
       const accepted = yield* accept()
       expect(accepted.following.map(({ move }) => move)).toEqual(['apply', 'applyFix'])
       expect(accepted.state.tasks.get(taskKey)).toMatchObject({
-        retryCount: 0, automaticRetry: 'Used', phase: { _tag: 'Sent', feedback: { _tag: 'Review' } },
+        retryCount: 0, phase: { _tag: 'Sent', feedback: { _tag: 'Review' } },
       })
     }
   })))))
@@ -252,14 +254,15 @@ test('a moving-target reassessment leaves the policy with the app and keeps the 
     const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
     const raised = yield* raiseAfterReview(journal, working)
     const phase = raised.tasks.get(taskKey)?.phase
-    if (phase?._tag !== 'Raised') throw new Error('Expected raised evidence')
-    const reasons: readonly (readonly [Extract<TaskPhase, { _tag: 'Raised' }>['reason'], 'Allowed' | 'WrongMove'])[] = [
+    if (phase?._tag !== 'Raised' || phase.cause._tag !== 'Work') throw new Error('Expected raised work evidence')
+    const reasons: readonly (readonly [Of<typeof RaiseReason>, 'Allowed' | 'WrongMove'])[] = [
       ['Tries', 'Allowed'], ['Misses', 'Allowed'], ['NoRule', 'Allowed'], ['ContractWrong', 'Allowed'],
       ['TooBig', 'WrongMove'], ['WrongTask', 'WrongMove'], ['RejectedByHuman', 'WrongMove'],
     ]
     for (const [reason, expected] of reasons) {
-      expect(takeAsIsEligibility({ ...phase, reason })).toBe(expected)
-      expect(takeAsIsEligibility({ ...phase, reason, retained: { _tag: 'NoResult' } })).toBe('WrongMove')
+      const cause = { _tag: 'Work' as const, reason, evidence: phase.cause.evidence }
+      expect(takeAsIsEligibility({ ...phase, cause })).toBe(expected)
+      expect(takeAsIsEligibility({ ...phase, cause, retained: { _tag: 'NoResult' } })).toBe('WrongMove')
     }
     const { state: assessed } = yield* assess(journal, raised.read, 'Guidance')
     const { state: submitted } = yield* cliProposal(journal, assessed, {

@@ -132,7 +132,7 @@ test('B4/B8: each broken promise keeps its own text on the part’s Done.back', 
       } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, parentLine)) }))
     expect(raised.state.tasks.get(parentKey)?.phase).toMatchObject({
-      _tag: 'Raised', reason: 'ContractWrong',
+      _tag: 'Raised', cause: { _tag: 'Work', reason: 'ContractWrong' },
       retained: { _tag: 'Retained', feedback: { _tag: 'BrokenPromise', text: broken } },
     })
 

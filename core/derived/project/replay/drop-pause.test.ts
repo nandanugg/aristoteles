@@ -8,7 +8,7 @@ import { waitOnProject } from '../../../../adapters/cli/commands/project.ts'
 import { open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { artifactQuote, resultInput, toWorking } from '../../../../src/store/task.probe.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
-import { ReadPosition, taskDropRequest, type Project } from '../../../schema/project.ts'
+import { ReadPosition, type Project } from '../../../schema/project.ts'
 import { readTrace } from './driver.ts'
 
 const check = 'dropPause'
@@ -38,8 +38,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop pause wit
       if (!task) throw new Error('Missing the working task')
       const phase = task.phase
       return {
-        task: phase._tag === 'Working' ? (taskDropRequest(task) ? 'Requested' : 'Working')
-          : phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing' ? 'Reported' : phase._tag,
+        task: phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing' ? 'Reported' : phase._tag,
         session: project.sessions.get(session.key)?._tag ?? 'Missing',
         journal: ['Pickup', ...(await Effect.runPromise(journal.eventsAfter(baseline)))
           .flatMap((event) => nameOf(event) ?? [])],
@@ -54,8 +53,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop pause wit
         case '': break
         case 'request':
           current = (yield* ownerInput(journal, { line: 'Task', key: taskKeyOf(current), read: current.read,
-            move: 'drop', input: { why: 'The intended work has changed.',
-              found: { _tag: 'NotStarted', evidence: [artifactQuote] } } })).state
+            move: 'drop', input: { why: 'The intended work has changed.' } })).state
           break
         case 'availability':
           if (expected.session !== 'Paused' && expected.session !== 'Live' && expected.session !== 'Ended')
@@ -80,7 +78,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop pause wit
           break
         case 'confirm':
           current = (yield* staffInput(journal, { line: 'Task', key: taskKeyOf(current), read: current.read,
-            move: 'stopped', input: { _tag: 'Work', attempt: 1 } })).state
+            move: 'stopped', input: { _tag: 'Work', attempt: 1,
+            found: { _tag: 'NotStarted', evidence: [artifactQuote] } } })).state
           break
         case 'end':
           current = (yield* observeSession(journal, current, session.key, 'Ended')).state

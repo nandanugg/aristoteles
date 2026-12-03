@@ -676,9 +676,7 @@ test('a non-head group member stops under the group credential', () =>
       method: 'POST', body: JSON.stringify(input),
     })).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))
     const asked = yield* ownerInput(journal, { ...line(b), read: state.read, move: 'drop', input: { why: 'B is no longer needed.' } })
-    expect(asked.state.tasks.get(b)?.phase).toMatchObject({
-      _tag: 'Reviewing', assignment: { _tag: 'Assigned', drop: { _tag: 'Requested' } },
-    })
+    expect(asked.state.tasks.get(b)?.phase).toMatchObject({ _tag: 'Requested' })
     // A report that still names the stopping member is refused with the drop notice.
     const refused = yield* submitHttp({ ...line(a), read: asked.state.read, move: 'review',
       input: { members: [{ task: a, facts: facts(asked.state, a, childA + '.txt') }, { task: b, facts: facts(asked.state, b, childB + '.txt') }] } })
@@ -686,7 +684,7 @@ test('a non-head group member stops under the group credential', () =>
     expect(JSON.stringify(yield* Effect.promise(() => refused.json()))).toContain('Stop this assignment')
     // The group credential acknowledges the non-head stop through the shipped HTTP route.
     const stopped = yield* submitHttp({ ...line(b), read: asked.state.read, move: 'stopped',
-      input: { _tag: 'Review', queuedIn: token } })
+      input: { _tag: 'Review', queuedIn: token, found: { _tag: 'None' } } })
     expect(stopped.status).toBe(200)
     const afterStop = yield* readOpenProject(journal)
     expect(afterStop.tasks.get(b)?.phase).toMatchObject({ _tag: 'Dropped', why: 'B is no longer needed.' })

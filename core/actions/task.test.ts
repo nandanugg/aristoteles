@@ -295,7 +295,7 @@ test('the first authenticated send keeps the read basis from Start work', () => 
     const { state: started } = yield* startWork(journal, committed.state)
     const sent = yield* projectSendCommand(journal, started.read, Bun.YAML.stringify(draftFor(started)))
       .pipe(Effect.provideService(Authority, { actor: credentials.authenticate(boundHost, credential) }))
-    expect(sent.state.phase).toMatchObject({ work: { _tag: 'Started', startedIn: started.read } })
+    expect(sent.state.phase).toMatchObject({ _tag: 'Started', work: { _tag: 'Started', startedIn: started.read } })
     expect(sent.state.tasks.get(taskKey)?.phase._tag).toBe('Sent')
     const working = yield* projectReportCommand(journal, taskKey, sent.state.read, '{}')
       .pipe(Effect.provideService(Authority, { actor: credentials.authenticate(boundHost, credential) }))

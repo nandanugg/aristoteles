@@ -168,7 +168,7 @@ test('a changed rule reopens Done, carries the unaffected direction outcome and 
     expect(doneOutcomes(final.state).filter((outcome) => outcome._tag === 'Holds')).toHaveLength(2)
     const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null))))
     expect(history.size).toBe(2)
-    expect(history.get(done.event.number)?.outcomes).toEqual(before)
+    expect(history.get(done.event.number)?.result.outcomes).toEqual(before)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(final.state)
   })))), 30_000)
 
@@ -268,7 +268,7 @@ test('a superseding acceptance refuses the old report, replaces the basis and co
     expect(final.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
     const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null))))
     const basis = [...history.values()].filter(({ task }) => task === taskKey).at(-1)
-    expect(basis?.outcomes).toHaveLength(2)
+    expect(basis?.result.outcomes).toHaveLength(2)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(final.state)
   })))), 30_000)
 
@@ -552,7 +552,7 @@ test('an owner-accepted completion stays in the history after a recheck', () => 
       findings: [{ text: Rationale.make('The task has no rule for this result.'), evidence: artifactQuote }],
     }
     const raised = (yield* reviewed(journal, child, taskKey, facts)).state
-    expect(raised.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', reason: 'NoRule' })
+    expect(raised.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'NoRule' } })
     const why = Rationale.make('Accept the retained result as is.')
     const done = (yield* ownerInput(journal, { ...taskLine, read: raised.read, move: 'takeAsIs', input: { why } })).state
     expect(done.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Owner', why } })
@@ -566,7 +566,7 @@ test('an owner-accepted completion stays in the history after a recheck', () => 
     expect(final.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Reviewed' } })
     const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null))))
     expect(history.size).toBe(2)
-    expect(history.get(firstEvent)).toMatchObject({ doneIn: firstEvent, accepted: { _tag: 'Owner', why } })
+    expect(history.get(firstEvent)?.result).toMatchObject({ doneIn: firstEvent, accepted: { _tag: 'Owner', why } })
   })))), 30_000)
 
 test('a superseding acceptance resets the retry basis so the next break is fresh', () => withJournal((path) =>

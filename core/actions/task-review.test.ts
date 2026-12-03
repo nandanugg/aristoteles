@@ -60,7 +60,7 @@ test('review intake takes only facts from the current fresh child and gives feed
       .toMatchObject(refused('RetiredSession'))
     expect(yield* journal.eventsAfter(second.read)).toEqual([])
     const raised = yield* reportReview(journal, second, 'Breaks')
-    expect(raised.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', reason: 'Misses', evidence: [artifactQuote] })
+    expect(raised.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'Misses', evidence: [artifactQuote] } })
     expect((yield* waitOnProject(journal, Effect.succeed(session.key))).step)
       .toMatchObject({ _tag: 'Available', for: 'Assess', subject: { _tag: 'Task', task: { key: taskKey } } })
   })))))
@@ -127,7 +127,7 @@ for (const reason of ['Tries', 'NoRule'] as const) test('review may raise ' + re
     }
     const result = yield* projectReviewCommand(journal, taskKey, project.read, Bun.YAML.stringify(facts))
       .pipe(auth(reviewAs(project)))
-    expect(result.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', reason, evidence: [artifactQuote] })
+    expect(result.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason, evidence: [artifactQuote] } })
   })))))
 
 for (const reason of ['WrongTask', 'TooBig'] as const) test('work raises ' + reason + ' with evidence, then stops', () =>
@@ -154,7 +154,7 @@ for (const reason of ['WrongTask', 'TooBig'] as const) test('work raises ' + rea
     expect(response.status).toBe(200)
     const feed = yield* projectEvents(journal, readPosition(page.current()))
     const project = Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => feed.json())))
-    expect(project?.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', reason, evidence })
+    expect(project?.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason, evidence } })
     const words = yield* projectBriefCommand(journal, taskKey).pipe(auth(ownerAuthority))
     expect(words).toContain('Reason: ' + reason)
     expect(words).toContain('artifact:1–1 7')

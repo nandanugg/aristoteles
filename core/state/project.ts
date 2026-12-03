@@ -1,5 +1,5 @@
 import { companionKind, questionRetirement, requiredFollowing, targetMove, type MoveInput } from './required-following.ts'
-import { noHistory, type History } from './history.ts'
+import { noHistory, type Completed, type History } from './history.ts'
 import { returnedParts } from './parent-review.ts'
 import { acceptedDirection, childDraft, validatePartition } from './task-tree.ts'
 import { lineChange } from './line-change.ts'
@@ -9,9 +9,9 @@ import { applyProposalMove } from './proposal.ts'
 import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
-import { CompletedResult, hostRole,
-  EventNumber, ReadPosition, Rationale, RetryCount, activeWork, actorFor, boundHostSession, liveSession, parentOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
-  type LiveSession, type Of, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskState, type Projection, type Question, type Refusal, type TaskKey,
+import { hostRole,
+  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, activeWork, actorFor, boundHostSession, liveSession, parentOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
+  type LiveSession, type Of, type PartitionDraft, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
 export const readPosition = (state: Projection): typeof ReadPosition.Type =>
@@ -58,7 +58,8 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
   if (activation.work.startedIn > read || project.tasks.has(key)) return stale()
   const save = (
     draft: Pick<Task, 'name' | 'goal' | 'role' | 'direction' | 'facts' | 'reviewer'>,
-    state: TaskState,
+    work: Task['work'] | { readonly _tag: 'Parent'; readonly partition: PartitionDraft; readonly previous: readonly Of<typeof TaskKey>[]; readonly acceptedIn: Of<typeof EventNumber> },
+    phase: Task['phase'], partition?: PartitionDraft,
   ): Result.Result<Project, Refusal> => {
     const role = roleOf(project, draft.role)
     const reviewer = roleOf(project, draft.reviewer)
@@ -66,38 +67,42 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     if (!staffOf(project, draft.role) || !staffOf(project, draft.reviewer))
       return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
     if (role.responsibility.acceptedIn > read || reviewer.responsibility.acceptedIn > read) return stale()
-    if (edge(taskLine, 'null', event.move, state.phase._tag) !== 'Allowed') return wrongMove()
-    const task: Task = {
-      ...draft, ...state, key, responsibility: role.responsibility, reviewerResponsibility: reviewer.responsibility,
+    if (edge(taskLine, 'null', event.move, phase._tag) !== 'Allowed') return wrongMove()
+    const task = {
+      ...draft, work, phase, key, responsibility: role.responsibility, reviewerResponsibility: reviewer.responsibility,
       questions: new Map(), retryCount: RetryCount.make(0), automaticRetry: 'Available',
       lastAttempt: { _tag: 'None' }, changedIn: number,
-    }
-    const checked = state.work._tag === 'Parent'
-      ? validatePartition(project, task, state.work.partition, read, 'open')
-      : Result.succeed(undefined)
-    return Result.map(checked, () => ({ ...project, tasks: new Map(project.tasks).set(key, task) }))
+    } as Task
+    const checked = partition ? validatePartition(project, task, partition, read, 'open') : Result.succeed(undefined)
+    return Result.map(checked, () => {
+      const stored = (partition && work._tag === 'Parent'
+        ? { ...task, work: { ...work, partition: partitionOf(partition) } }
+        : task) as Task
+      return { ...project, tasks: new Map(project.tasks).set(key, stored) }
+    })
   }
-  const sent = { work: { _tag: 'Leaf' }, phase: { _tag: 'Sent', feedback: { _tag: 'None' }, previous: { _tag: 'None' } } } as const
+  const sent = { _tag: 'Leaf' } as const
+  const sentPhase = { _tag: 'Sent', feedback: { _tag: 'None' }, previous: { _tag: 'None' },
+    automaticRetry: 'Available', lastAttempt: { _tag: 'None' } } as const
   if (event.input._tag === 'Part') {
     if (actor._tag !== 'Human') return wrongActor()
     const parent = parentOf(project, key)
     if (parent?.phase._tag !== 'Split' || parent.work._tag !== 'Parent' || parent.changedIn > read || taskMembership(project, parent) !== 'Current') return wrongMove()
     const part = parent.work.partition.parts.find(({ task }) => task === key)
-    return part ? save(childDraft(parent, part), sent) : wrongMove()
+    if (!part || !Schema.toEquivalence(Part)(part, partOf(event.input))) return wrongMove()
+    return save(childDraft(parent, event.input), sent, sentPhase)
   }
   if (event.input._tag === 'Partition') {
     if (actor._tag !== 'Human') return wrongActor()
     const { _tag, partition, ...draft } = event.input
     if (!acceptedDirection(project, draft.direction, read)) return stale()
-    return save(draft, {
-      work: { _tag: 'Parent', partition, previous: [], acceptedIn: number },
-      phase: { _tag: 'Split', feedback: { _tag: 'None' } },
-    })
+    return save(draft, { _tag: 'Parent', partition, previous: [], acceptedIn: number },
+      { _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' } }, partition)
   }
   if (actor._tag !== 'Session' || actor.key !== boundHostSession(project)?.key) return retired()
   const { _tag, ...draft } = event.input
   if (!acceptedDirection(project, draft.direction, read)) return stale()
-  return save(draft, sent)
+  return save(draft, sent, sentPhase)
 }
 
 const applySessionMove = (project: Project, event: SessionEvent): Result.Result<Project, Refusal> => {
@@ -128,7 +133,7 @@ const applySessionMove = (project: Project, event: SessionEvent): Result.Result<
     if (activation._tag === 'RollingBack' && host?.key === staff.key) return wrongMove()
     const live: LiveSession = { _tag: 'Live', key, staff, startedIn: number, changedIn: number, pane: event.input.pane }
     sessions.set(key, live)
-    if (activation._tag === 'Active' && host?.key === staff.key && activation.work._tag !== 'NotStarted' &&
+    if (activation._tag === 'Started' && host?.key === staff.key &&
         startedIn < activation.work.startedIn) return wrongMove()
     return Result.succeed({ ...project, sessions })
   }
@@ -318,9 +323,9 @@ const completedIn = (project: Project, event: StoredEvent): History | undefined 
   const task = project.tasks.get(event.key)
   if (task?.phase._tag !== 'Done') return undefined
   const { result, outcomes, accepted } = task.phase
-  return new Map([[event.number, immutable<CompletedResult>(
-    { task: task.key, doneIn: event.number, result, outcomes, accepted },
-  )]])
+  return new Map([[event.number, immutable<Completed>({
+    task: task.key, result: { doneIn: event.number, result, outcomes, accepted },
+  })]])
 }
 
 // A batch fold after its initiating event keeps the Done that event may have recorded.
@@ -439,6 +444,8 @@ const foldJournal = (
     let report: readonly Task[] = []
     if (state && isReport(event) && event.line === 'Task') report = reviewCohort(state, event.key)
     if (report.length > 1 && report[0]!.key !== eventKey) return wrongMove()
+    const phaseBefore = state && event.line === 'Task' && event.move === 'stopped'
+      ? state.tasks.get(event.key)?.phase : undefined
     const moved = applyEvent(state, event, history, cohort?.token)
     if (Result.isFailure(moved)) return Result.fail(moved.failure)
     state = moved.success
@@ -465,10 +472,16 @@ const foldJournal = (
       }
     }
     // Only the group head's stop ends the group's assignment; a later member stops alone.
+    // The stop drops the head, so its identity is read from the requested target before the
+    // event and from the dispatch heads the journal recorded.
+    const beforeStop = phaseBefore
+    const requestedHead = beforeStop?._tag === 'Requested' && beforeStop.target._tag === 'Review'
+      ? heads.get(groupKey(beforeStop.target.assignment.actor.key, beforeStop.target.assignment.queuedIn))
+      : undefined
     const stopped = state && event.line === 'Task' && event.move === 'stopped'
       ? state.tasks.get(event.key)?.phase : undefined
     const head = stopped?._tag === 'Reviewing' && stopped.assignment._tag === 'Assigned'
-      ? heads.get(groupKey(stopped.assignment.actor.key, stopped.assignment.queuedIn)) : undefined
+      ? heads.get(groupKey(stopped.assignment.actor.key, stopped.assignment.queuedIn)) : requestedHead
     // A required companion is checked in order. An act's target carries its own
     // consequences in the same batch, so the act maps the whole target chain.
     const consume = (move: MoveInput): Result.Result<StoredEvent, Refusal> => {

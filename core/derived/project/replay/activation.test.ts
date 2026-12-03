@@ -23,7 +23,7 @@ const numberOf = (key?: Of<typeof StaffSessionKey>) => key === undefined ? 0 : N
 const sorted = (values: Iterable<number>) => [...values].sort((a, b) => a - b)
 const invalidCredential = HostCredential.make('host.' + '0'.repeat(64))
 const modelRecord = Schema.decodeUnknownSync(Schema.Struct({
-  phase: Schema.Literals(['Onboarding', 'Activating', 'Active', 'RollingBack', 'Ended']),
+  phase: Schema.Literals(['Onboarding', 'Activating', 'Active', 'Started', 'RollingBack', 'Ended']),
   file: Schema.Literals(['Approved', 'Marked', 'Newer']),
   reserved: Schema.Number, alive: Schema.Array(Schema.Number), acked: Schema.Array(Schema.Number),
   binding: Schema.Number, pending: Schema.Number, top: Schema.Number,
@@ -83,14 +83,14 @@ for (const check of checks) for (const kind of kinds) test(check + ' — ' + kin
       const reserved = phase._tag === 'Activating' || phase._tag === 'RollingBack' ? numberOf(session && session.startedIn > phase.approvedIn ? session.key : undefined) : 0
       const binding = numberOf(boundHostSession(project)?.key)
       return {
-        phase: phase._tag,
+        phase: phase._tag === 'Started' ? 'Active' : phase._tag,
         file: contents === approvedText ? 'Approved' : contents === newerText ? 'Newer' : 'Marked',
         reserved,
         alive: sorted([...f.running].map(numberOf)),
         acked: phase._tag === 'Onboarding' ? [] : sorted([...answers.keys()].map(numberOf)),
         binding,
-        pending: phase._tag === 'Active' && replacement._tag === 'Starting' ? numberOf(replacement.key) : 0,
-        top: phase._tag === 'Active' && phase.work._tag !== 'NotStarted' ? binding : 0,
+        pending: (phase._tag === 'Active' || phase._tag === 'Started') && replacement._tag === 'Starting' ? numberOf(replacement.key) : 0,
+        top: phase._tag === 'Started' ? binding : 0,
         delivered: sorted(delivered.keys()),
         // First use removes the collectible secret and keeps the verifier. Ending the session removes both.
         retired: sorted([...delivered.keys()].filter((launch) =>

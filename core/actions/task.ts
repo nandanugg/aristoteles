@@ -27,7 +27,7 @@ export const taskBrief = (journal: Journal, key: Of<typeof TaskKey>): Effect.Eff
     if (!task || !activeWork(project))
       return yield* Effect.fail(refuse('WrongMove', Rationale.make('This task is unavailable.')))
     if (actor._tag === 'Human') return { project, task, history }
-    if (actor._tag === 'Host' && project.phase._tag === 'Active' &&
+    if (actor._tag === 'Host' && project.phase._tag === 'Started' &&
       actor.session.key === boundHostSession(project)?.key) return { project, task, history }
     if (actor._tag === 'Staff' || actor._tag === 'Review') {
       const session = liveSession(project, actor.session.key)
@@ -35,9 +35,12 @@ export const taskBrief = (journal: Journal, key: Of<typeof TaskKey>): Effect.Eff
         return yield* Effect.fail(refuse('RetiredSession', Rationale.make('Read from the current task session.')))
       if (actor._tag === 'Review') {
         const phase = task.phase
-        if (actor.line === 'Task' && actor.key === key && phase._tag === 'Reviewing' &&
-            phase.assignment._tag === 'Assigned' && phase.assignment.actor.key === session.key &&
-            phase.assignment.queuedIn === actor.queuedIn) return { project, task, history }
+        if (actor.line === 'Task' && actor.key === key &&
+            ((phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
+              phase.assignment.actor.key === session.key && phase.assignment.queuedIn === actor.queuedIn) ||
+             (phase._tag === 'Requested' && phase.target._tag === 'Review' &&
+              phase.target.assignment.actor.key === session.key && phase.target.assignment.queuedIn === actor.queuedIn)))
+          return { project, task, history }
         return yield* Effect.fail(refuse('RetiredSession', Rationale.make('Read from the current fresh review.')))
       }
       const staff = staffByKey(project, session.staff.key)
