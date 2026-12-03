@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -256,6 +257,68 @@ test('a pane that exits before it acknowledges is reported', () => {
     const observe = run(['session', 'observe', key], { dir, tty: true, env })
     expect(observe.code).toBe(0)
     expect(observe.out).toContain('The session has ended.')
+  } finally { killServer(dir); rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('usage prints the per-model derivation and records a measured total on the session', () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  const launchScript = join(dir, 'staff-launch')
+  const events = () => {
+    const database = new Database(db, { readonly: true })
+    try {
+      return database.query('SELECT event FROM project_event ORDER BY number').all()
+        .map(({ event }) => JSON.parse(event))
+    } finally { database.close() }
+  }
+  try {
+    writeFileSync(launchScript, `#!/bin/sh
+if [ -n "$ARISTOTELES_LAUNCH_NONCE" ]; then
+  ${quote(process.execPath)} ${quote(bin)} session ack "$ARISTOTELES_SESSION" || exit 1
+fi
+sleep 30
+`, { mode: 0o700 })
+    put(dir, 'project.yaml', opening(launchScript))
+    const env = { ARISTOTELES_DB: db }
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+    const launch = run(['session', 'launch', 'staff:host'], { dir, tty: true, env })
+    expect(launch.code).toBe(0)
+    expect(launch.out).toContain('The session is live.')
+
+    // The view: every subscription's window and its models, with No estimate until a report.
+    const view = run(['usage', '--model'], { dir, env })
+    expect(view.code).toBe(0)
+    expect(view.out).toContain('subscription:local · local fixed · test · 300-minute window')
+    expect(view.out).toContain('No recorded usage.')
+    expect(view.out).toContain('No estimate')
+
+    // The owner's own shell records the measured total; a staff pane without a token may not.
+    const refused = run(['usage', '--model', '--tokens=1200'], {
+      dir, env: { ...env, ARISTOTELES_SESSION: 'session:' + '1'.repeat(32) },
+    })
+    expect(refused.code).toBe(1)
+    expect(refused.err).toContain('WrongActor')
+
+    const before = events()
+    const recorded = run(['usage', '--model', '--tokens=1200'], { dir, env })
+    expect(recorded.code).toBe(0)
+    expect(recorded.out).toContain('Committed event')
+    expect(recorded.out).toContain('test-model · 1200 tokens')
+    expect(recorded.out).toContain('Estimate ')
+    expect(recorded.out).toContain('% of the usage window')
+    // One observation carries the total: no separate usage record is appended.
+    const after = events()
+    expect(after.length).toBe(before.length + 1)
+    expect(after.at(-1)).toMatchObject({
+      line: 'Session', from: 'Live', move: 'next',
+      input: { observed: { _tag: 'Ended', usage: { _tag: 'Reported', tokens: 1200 } } },
+    })
+
+    // Reading the view again is a read: no event, the same derivation.
+    const again = run(['usage', '--model'], { dir, env })
+    expect(again.code).toBe(0)
+    expect(again.out).toContain('test-model · 1200 tokens')
+    expect(events().length).toBe(after.length)
   } finally { killServer(dir); rmSync(dir, { recursive: true, force: true }) }
 })
 

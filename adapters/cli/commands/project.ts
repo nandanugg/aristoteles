@@ -3,13 +3,14 @@ import { readOpenProjectWithHistory, staffAuthority } from '../../../core/action
 import { nextStep } from '../../../core/derived/project/next-step.ts'
 import { reportWork, sendTask, taskBrief } from '../../../core/actions/task.ts'
 import { runTaskCommands, type TaskCommands } from '../../../core/effects/project-commands.ts'
+import { estimateWords, usageOf } from '../../../core/derived/project/usage.ts'
 import { projectTaskWords } from '../../words/project.ts'
 import { Authority as ProjectAuthority, submit, submitChecked, type AuthenticatedActor } from '../../../core/actions/project.ts'
 import { reportTaskReview } from '../../../core/actions/task-review.ts'
 import { decodeQuestionInput } from '../../../core/actions/question.ts'
 import {
-  Answer as ProjectAnswer, ProposalSubmission, ReadPosition, RelayedActDraft, RelayedActKey, StaffSessionKey, Rationale, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, taskLine, refuse as projectRefuse,
-  type Of, type Refusal as ProjectRefusal,
+  Answer as ProjectAnswer, FileContents, ProposalSubmission, ReadPosition, RelayedActDraft, RelayedActKey, StaffSessionKey, Rationale, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, taskLine, refuse as projectRefuse,
+  type Of, type Project, type Refusal as ProjectRefusal, type StoredEvent,
 } from '../../../core/schema/project.ts'
 import type { Committed, Journal } from '../../../core/services/project.ts'
 
@@ -91,6 +92,19 @@ export const projectBriefCommand = (journal: Journal, target: string) => Effect.
   const { project, task, history } = yield* taskBrief(journal, key)
   return projectTaskWords(project, task, null, history)
 })
+
+// The per-model usage derivation `work usage --model` prints. Every line comes from the one
+// core derivation the page's staff rows and gear read; the CLI only lays it out.
+export const projectUsageWords = (
+  project: Project, events: readonly StoredEvent[],
+): readonly Of<typeof FileContents>[] => usageOf(project, events).flatMap(({ subscription, models, estimate }) => [
+  `${subscription.key} · ${subscription.provider} ${subscription.plan} · ${subscription.account} · ` +
+  `${subscription.usageWindow}-minute window`,
+  ...(models.length
+    ? models.map((row) => `  ${row.model} · ${row.tokens} tokens`)
+    : ['  No recorded usage.']),
+  `  ${estimate._tag === 'Estimated' ? 'Estimate ' : ''}${estimateWords(estimate)}`,
+]).map((line) => FileContents.make(line))
 
 // The host relays the owner's words, and the owner accepts or declines the ask.
 export const projectActCommand = (

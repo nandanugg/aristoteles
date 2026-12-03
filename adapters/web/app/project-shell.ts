@@ -1,7 +1,7 @@
 import { html } from 'htm/preact'
 import { useEffect, useState } from 'preact/hooks'
 import type { History as ProjectHistory } from '../../../core/state/history.ts'
-import type { ApprovedFiles, Of, Project, ProposalKey, StaffSessionKey, Submission } from '../../../core/schema/project.ts'
+import type { ApprovedFiles, Of, Project, ProposalKey, StaffSessionKey, StoredEvent, Submission } from '../../../core/schema/project.ts'
 import { ownerWaits } from '../../../core/derived/project/owner-waits.ts'
 import type { ProposalReply } from './project-api.ts'
 import { OnboardingView } from './project-onboarding.ts'
@@ -19,6 +19,7 @@ export type Screen = 'onboarding' | 'board' | 'staff' | 'directions' | 'waits' |
 export interface ScreenProps {
   readonly project: Project
   readonly history: ProjectHistory
+  readonly events: readonly StoredEvent[]
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
   readonly openTerminal: (key: Of<typeof StaffSessionKey>) => void
@@ -43,9 +44,10 @@ const screenOf = (): Screen => {
 const Count = ({ n }: { readonly n: number }) =>
   n > 0 ? html`<span class="badge" aria-label=${`${n} waiting`}>${n > 9 ? '9+' : n}</span>` : null
 
-export const AppShell = ({ project, history, submit, markerFiles }: {
+export const AppShell = ({ project, history, events, submit, markerFiles }: {
   readonly project: Project
   readonly history: ProjectHistory
+  readonly events: readonly StoredEvent[]
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
 }) => {
@@ -68,7 +70,7 @@ export const AppShell = ({ project, history, submit, markerFiles }: {
     setScreen(next)
   }
   const props: ScreenProps = {
-    project, history, submit, markerFiles,
+    project, history, events, submit, markerFiles,
     openTerminal: setTerminal,
     openDirection: (key) => setDirection({ key }),
     go,
@@ -125,7 +127,7 @@ export const AppShell = ({ project, history, submit, markerFiles }: {
       onClose=${() => setTerminal(null)} />` : null}
     ${direction ? html`<${DirectionModal} project=${project} proposalKey=${direction.key}
       submit=${submit} onClose=${() => setDirection(null)} />` : null}
-    ${gear ? html`<${Gear} project=${project} submit=${submit} markerFiles=${markerFiles}
+    ${gear ? html`<${Gear} project=${project} events=${events} submit=${submit} markerFiles=${markerFiles}
       theme=${theme} flipTheme=${flipTheme} sound=${sound} flipSound=${flipSound}
       openDirection=${(key: Parameters<ScreenProps['openDirection']>[0]) => { setGear(false); setDirection({ key }) }}
       onClose=${() => setGear(false)} />` : null}

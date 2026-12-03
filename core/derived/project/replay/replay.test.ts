@@ -265,7 +265,7 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
       stop: () => { observation = 'Ended' },
       retire: async () => {
         const committed = await Effect.runPromise(operations.observe(address))
-        expect(committed?.event).toMatchObject({ line: 'Session', key: address, input: { observed: 'Ended' } })
+        expect(committed?.event).toMatchObject({ line: 'Session', key: address, input: { observed: { _tag: 'Ended' } } })
         expect(committed?.following).toMatchObject([
           { ...taskLine, from: 'Working', move: 'restart', input: { session: address } },
           { ...reviewLine, from: 'Reviewing', move: 'release', input: { session: address } },

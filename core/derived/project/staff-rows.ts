@@ -1,9 +1,9 @@
 import {
   capacity, latestSession, projectStaff, rolesOf, staffOf, subscriptionOf,
-  type Project, type Role, type Staff, type StaffSession, type Subscription,
+  type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Subscription,
 } from '../../schema/project.ts'
 import { staffingPlanOf } from './staffing.ts'
-import { usageEstimate } from './usage.ts'
+import { usageOf } from './usage.ts'
 
 // Every role the project has, once, with the staff that serves it, its current session, its
 // capacity and its subscription's estimate. A role no staff serves stays in the list. The row is
@@ -24,20 +24,26 @@ export type StaffingRow =
     readonly estimate: Subscription['estimate']
   }
 
-export const staffingRows = (project: Project): readonly StaffingRow[] => rolesOf(project).map((role): StaffingRow => {
-  const staff = staffOf(project, role.key)
-  if (!staff) return { _tag: 'Unstaffed', role }
-  const subscription = subscriptionOf(project, staff)
-  const available = capacity(project, staff)
-  // The domain's staffing plan guarantees a subscription for every staff; a broken plan is
-  // shown as an unstaffed role rather than an impossible capacity/estimate.
-  if (!subscription || !available) return { _tag: 'Unstaffed', role }
-  const latest = latestSession(project, staff)
-  return {
-    _tag: 'Staffed', role, staff, capacity: available, estimate: usageEstimate(subscription),
-    session: latest ? { _tag: 'Session', session: latest } : { _tag: 'NoSession' },
-  }
-})
+export const staffingRows = (project: Project, events: readonly StoredEvent[] = []): readonly StaffingRow[] => {
+  // The page and the CLI read the same usage derivation: one pass over the journal's
+  // observations, then each staffed row takes its subscription's estimate.
+  const estimates = new Map(usageOf(project, events).map((row) => [row.subscription.key, row.estimate]))
+  return rolesOf(project).map((role): StaffingRow => {
+    const staff = staffOf(project, role.key)
+    if (!staff) return { _tag: 'Unstaffed', role }
+    const subscription = subscriptionOf(project, staff)
+    const available = capacity(project, staff)
+    // The domain's staffing plan guarantees a subscription for every staff; a broken plan is
+    // shown as an unstaffed role rather than an impossible capacity/estimate.
+    if (!subscription || !available) return { _tag: 'Unstaffed', role }
+    const latest = latestSession(project, staff)
+    return {
+      _tag: 'Staffed', role, staff, capacity: available,
+      estimate: estimates.get(subscription.key) ?? subscription.estimate,
+      session: latest ? { _tag: 'Session', session: latest } : { _tag: 'NoSession' },
+    }
+  })
+}
 
 // The plan's own subscriptions, for a page that shows the arrangement before any role is
 // served. A subscription no staff references still appears here.

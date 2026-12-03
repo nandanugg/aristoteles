@@ -4,7 +4,7 @@ import { versionOf } from './version.ts'
 import type { Project } from './records.ts'
 import {
   AccountName, DutyText, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PaneAddress, PlanName, ProviderName, Rationale,
-  SessionCount, StaffSessionKey, StaffKey, SubagentCount, SubscriptionKey, WindowMinutes, WindowShare,
+  SessionCount, StaffSessionKey, StaffKey, SubagentCount, SubscriptionKey, TokenCount, WindowMinutes, WindowShare,
   recordsByKey, refuse, type Of, type Refusal, RoleKey,
 } from './values.ts'
 
@@ -40,15 +40,23 @@ export const Staff = Schema.TaggedStruct('Staff', {
 export type Staff = Of<typeof Staff>
 export type Subscription = Of<typeof Subscription>
 export const Pane = Schema.Struct({ address: PaneAddress })
+// The usage an observation reports for its session: the provider's measured total, or
+// NotReported when the observation carries no report. The model is the session's staff and
+// the instant is the observation event, so neither is copied here.
+export const Usage = Schema.Union([
+  Schema.TaggedStruct('NotReported', {}),
+  Schema.TaggedStruct('Reported', { tokens: TokenCount }),
+])
+export type Usage = Of<typeof Usage>
 const sessionFields = { key: StaffSessionKey, staff: Staff, startedIn: EventNumber, changedIn: EventNumber }
-const Paused = Schema.TaggedStruct('Paused', { ...sessionFields, pane: Pane })
+const Paused = Schema.TaggedStruct('Paused', { ...sessionFields, pane: Pane, usage: Usage })
 export const Starting = Schema.TaggedStruct('Starting', sessionFields)
 export const LiveSession = Schema.TaggedStruct('Live', { ...sessionFields, pane: Pane })
 export type LiveSession = Of<typeof LiveSession>
 export const StaffSession = Schema.Union([
   Starting, LiveSession,
   Paused,
-  Schema.TaggedStruct('Ended', sessionFields),
+  Schema.TaggedStruct('Ended', { ...sessionFields, usage: Usage }),
 ])
 export type StaffSession = Of<typeof StaffSession>
 export const StaffingPlan = Schema.Struct({

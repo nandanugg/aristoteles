@@ -36,6 +36,10 @@ const view = <T>(value: T): T => detached(value)
 // Only a fold built by decodedBase is a continuation origin. A Folded a caller assembles
 // from a bare projection is not admitted, even if its shape is valid.
 const snapshotBases = new WeakSet<Folded>()
+// The journal events a snapshot or a continuation carries. They are the journal itself, so a
+// derivation that needs an observation's time reads it here instead of copying a time into a
+// session record.
+const eventsFrom = new WeakMap<Folded, readonly StoredEvent[]>()
 // The snapshot is the journal itself. The page folds the events it receives, so every
 // past result it resolves comes from a Done event the fold has seen. A bare projection
 // is not a continuation origin: only a journal snapshot can start or replace a page.
@@ -45,12 +49,14 @@ const decodedBase = (payload: unknown): Folded | undefined => {
   const folded = foldWithHistory(decoded.success.events)
   if (Result.isFailure(folded)) return undefined
   snapshotBases.add(folded.success)
+  eventsFrom.set(folded.success, decoded.success.events)
   return folded.success
 }
 
 export interface PageProject {
   readonly current: () => Projection
   readonly history: () => History
+  readonly events: () => readonly StoredEvent[]
   readonly replace: (fresh: Folded) => Result.Result<Project, Refusal>
   readonly receive: (events: readonly StoredEvent[]) => Result.Result<Projection, Refusal>
 }
@@ -61,12 +67,14 @@ export const openPageProject = (
   const initial = decodedBase(payload)
   if (!initial) return Result.fail(invalidPayload())
   let folded = initial
+  let seen = eventsFrom.get(initial) ?? []
   const replace = (fresh: Folded): Result.Result<Project, Refusal> => {
     if (!snapshotBases.has(fresh) || !fresh.state) return Result.fail(invalidPayload())
     const state = folded.state
     if (state && fresh.state.read < state.read) return Result.fail(invalidPayload())
     if (!state || fresh.state.read > state.read) {
       folded = fresh
+      seen = eventsFrom.get(fresh) ?? seen
       changed(view(folded.state))
     }
     return Result.succeed(view(folded.state!))
@@ -78,12 +86,13 @@ export const openPageProject = (
     const next = continueFolded(fresh, folded)
     if (Result.isSuccess(next)) {
       folded = next.success
+      seen = [...seen, ...fresh]
       changed(view(folded.state))
     }
     return Result.map(next, ({ state }) => view(state))
   }
   return Result.succeed({
-    current: () => view(folded.state), history: () => new Map(folded.history), receive, replace,
+    current: () => view(folded.state), history: () => new Map(folded.history), events: () => seen, receive, replace,
   })
 }
 

@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import { h, render } from 'preact'
-import { ApprovedFiles, type Projection, type Submission } from '../../../core/schema/project.ts'
+import { ApprovedFiles, type Projection, type StoredEvent, type Submission } from '../../../core/schema/project.ts'
 import type { History } from '../../../core/state/history.ts'
 import { readPosition } from '../../../core/state/project.ts'
 import { openProjectSnapshot, postProjectSubmission } from './project-api.ts'
@@ -18,20 +18,20 @@ const submit = (input: Submission) => postProjectSubmission(url('submissions'), 
 const markerFiles = async () => Schema.decodeUnknownSync(ApprovedFiles, { onExcessProperty: 'error' })(
   await (await fetch(url('activation-files'))).json(),
 )
-const draw = (project: Projection, history: History) => {
+const draw = (project: Projection, history: History, events: readonly StoredEvent[]) => {
   root.setAttribute('data-read', String(project?.read ?? 0))
   say('')
   render(project
-    ? h(AppShell, { project, history, submit, markerFiles })
+    ? h(AppShell, { project, history, events, submit, markerFiles })
     : h(OpeningView, { submit }), root)
 }
-const opened = await openProjectSnapshot(snapshot, (state) => draw(state, page.history()))
+const opened = await openProjectSnapshot(snapshot, (state) => draw(state, page.history(), page.events()))
 if (Result.isFailure(opened)) {
   // The server's own reason, for example a directory with no Git user name.
   say(opened.failure.why)
 } else {
   page = opened.success
-  draw(page.current(), page.history())
+  draw(page.current(), page.history(), page.events())
   const catchUp = async () => {
     try {
       const changes = url('events')

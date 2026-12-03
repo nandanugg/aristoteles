@@ -236,7 +236,7 @@ export const requiredFollowing = (
   }
   if (event.line === 'Session') {
     const input = { session: event.key }
-    if ((event.from !== 'Live' && event.from !== 'Paused') || event.input.observed !== 'Ended') return undefined
+    if ((event.from !== 'Live' && event.from !== 'Paused') || event.input.observed._tag !== 'Ended') return undefined
     const moves: MoveInput[] = []
     const closing = new Map<Of<typeof TaskKey>, Of<typeof Rationale>>()
     for (const task of project.tasks.values()) {

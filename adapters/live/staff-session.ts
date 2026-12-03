@@ -4,9 +4,9 @@ import {
   acknowledgeSession, cancelSession, observeSession, readOpenProject, reserveSession, staffAuthority, startChild,
 } from '../../core/actions/staff-session.ts'
 import { hostRole,
-  Rationale, refuse, sessionMayStart, latestSession, staffByKey, staffOf, staffedIn, taskRole, subagentCapacity, activeWork,
+  Rationale, refuse, sessionMayStart, latestSession, staffByKey, staffOf, staffedIn, taskRole, subagentCapacity, activeWork, TokenCount,
   type EventNumber, type LiveSession, type StaffSession, type Of, type Pane, type Project, type Refusal,
-  type StaffSessionKey, type Staff, type StaffKey, type TaskKey,
+  type StaffSessionKey, type Staff, type StaffKey, type TaskKey, type Usage,
 } from '../../core/schema/project.ts'
 import { projectLock } from '../../core/services/project.ts'
 import type { Committed, Journal } from '../../core/services/project.ts'
@@ -27,6 +27,7 @@ export interface StaffSessionOperations {
     staff: Of<typeof StaffKey>, key: Of<typeof StaffSessionKey>, staffedIn: Of<typeof EventNumber>,
   ) => Effect.Effect<Committed, Refusal>
   readonly end: (session: Of<typeof StaffSessionKey>) => Effect.Effect<Committed | null, Refusal>
+  readonly recordUsage: (session: Of<typeof StaffSessionKey>, tokens: Of<typeof TokenCount>) => Effect.Effect<Committed | null, Refusal>
   readonly observe: (session: Of<typeof StaffSessionKey>) => Effect.Effect<Committed | null, Refusal>
   readonly child: (
     session: Of<typeof StaffSessionKey>, taskKey: Of<typeof TaskKey>, work: 'Work' | 'Review', staffedIn: Of<typeof EventNumber>,
@@ -50,14 +51,15 @@ export const staffSessionOperations = (
     ))
   const stale = () => Effect.fail(refuse('Stale', Rationale.make('Staffing or the addressed session has changed.')))
   const wrongMove = () => Effect.fail(refuse('WrongMove', Rationale.make('The addressed task or session cannot take that move.')))
-  const end = (project: Project, session: Exclude<StaffSession, { _tag: 'Ended' }>) => Effect.gen(function* () {
-    yield* provider.stop(session)
-    if ((yield* provider.observe(session)) !== 'Ended')
-      return yield* Effect.fail(refuse('Unavailable', Rationale.make('Could not confirm the session process stopped.')))
-    return session._tag === 'Starting'
-      ? yield* cancelSession(journal, project, session.key)
-      : yield* observeSession(journal, project, session.key, 'Ended')
-  })
+  const end = (project: Project, session: Exclude<StaffSession, { _tag: 'Ended' }>, usage: Usage = { _tag: 'NotReported' }) =>
+    Effect.gen(function* () {
+      yield* provider.stop(session)
+      if ((yield* provider.observe(session)) !== 'Ended')
+        return yield* Effect.fail(refuse('Unavailable', Rationale.make('Could not confirm the session process stopped.')))
+      return session._tag === 'Starting'
+        ? yield* cancelSession(journal, project, session.key)
+        : yield* observeSession(journal, project, session.key, 'Ended', usage)
+    })
   return {
     launch: (staff, key, basis) => locked((project) => Effect.gen(function* () {
       if (project.sessions.has(key)) return yield* stale()
@@ -87,6 +89,13 @@ export const staffSessionOperations = (
       const session = project.sessions.get(key)
       if (!session) return wrongMove()
       return session._tag === 'Ended' ? Effect.succeed(null) : end(project, session)
+    }),
+    recordUsage: (key, tokens) => locked((project) => {
+      const session = project.sessions.get(key)
+      // Only a live or paused session has an Ended observation to carry the report. A
+      // starting session has none, and an ended session cannot take a second observation.
+      if (session?._tag !== 'Live' && session?._tag !== 'Paused') return wrongMove()
+      return end(project, session, { _tag: 'Reported', tokens })
     }),
     observe: (key) => locked((project) => Effect.gen(function* () {
       const session = project.sessions.get(key)
