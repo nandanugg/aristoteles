@@ -4,7 +4,7 @@ import { collectedReview, currentCollectedFiles, type CollectedReview, type Curr
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { sessionWaits, staffWaitReason, taskDuty, waitReason, type StaffWaitReason, type WaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, RoleKey, Summary, acceptedContract, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ActTarget, type ContractText, type PreviousResult, type RelayedAct, type ReviewCriterion, type TaskEvidence, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, RoleKey, Summary, acceptedContract, attemptToObserve, basisPartition, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ActTarget, type ContractText, type ContractValue, type PreviousResult, type RelayedAct, type ReviewCriterion, type TaskEvidence, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey } from '../../core/schema/project.ts'
 
 // Every next attempt opens by observing what the earlier attempt left. The three
 // outcomes keep a partly applied change from being redone as fresh work.
@@ -31,6 +31,17 @@ export const taskCriterionWords = (project: Project, task: Task, criterion: Revi
   const contract = owner ? acceptedContract(project, owner.key) : undefined
   const index = contract?.value.promises.findIndex((promise) => promise === criterion.text) ?? -1
   return contract && index >= 0 ? `Contract ${contract.number} promise ${index + 1}` : 'Contract promise'
+}
+
+// A contract basis names a partition by its accepted event. Resolve it through the parent
+// that still carries that partition; a replaced partition is shown by its number alone.
+export const contractBasisWords = (project: Project, basis: Of<typeof ContractValue>['basis']): string => {
+  if (basis._tag === 'None') return 'no pinned partition'
+  const partition = basisPartition(project, basis)
+  return partition
+    ? `partition ${basis.partition} · ${partition.parts.map((part) =>
+      `${project.tasks.get(part.task)?.name ?? part.task} ${part.order._tag}`).join(', ')}`
+    : `partition ${basis.partition} · no current partition`
 }
 
 const brokenPromiseWords = (
@@ -137,7 +148,7 @@ export const projectTaskWords = (
     ...(contract ? [
       `Contract (version ${contract.number}) for ${parent?.key}:`,
       ...contract.value.promises.map((promise) => '- ' + promise),
-      ...(contract.value.basis._tag === 'Present' ? [`Partition basis: ${JSON.stringify(contract.value.basis)}`] : []),
+      ...(contract.value.basis._tag === 'Present' ? [`Partition basis: ${contractBasisWords(project, contract.value.basis)}`] : []),
     ] : []),
     ...(task.work._tag === 'Parent' ? [task.work.partition.why, task.work.partition.reviewFit,
       ...task.work.partition.parts.map((part) =>

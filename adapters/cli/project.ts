@@ -26,7 +26,7 @@ import {
   projectSendCommand, projectActCommand, projectUsageWords, waitOnProject, waitOnTaskReview,
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
-import { projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords, taskCriterionWords } from '../words/project.ts'
+import { contractBasisWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords, taskCriterionWords } from '../words/project.ts'
 
 // Raw argv stays at the CLI boundary. Each command checks its flags before decoding input.
 const parseArgs = (argv: readonly string[]) => {
@@ -139,7 +139,7 @@ export const taskReviewWaitText = (
       ...(pinned.length ? [
         'Earlier execution contracts (history):',
         ...pinned.flatMap(({ contract }) => [
-          `Earlier contract ${contract.number} basis: ${JSON.stringify(contract.value.basis)}`,
+          `Earlier contract ${contract.number} basis: ${contractBasisWords(view, contract.value.basis)}`,
           ...contract.value.promises.map((promise) => '- ' + promise),
         ]),
       ] : []),

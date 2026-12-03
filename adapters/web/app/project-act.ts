@@ -2,12 +2,12 @@ import { html } from 'htm/preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 import {
-  Markdown, Rationale, RoleKey, StoredEvents, TaskKey, basisPartition, proposalText, roleOf,
+  Markdown, Rationale, RoleKey, StoredEvents, TaskKey, proposalText, roleOf,
   type ActTarget, type Of, type Partition, type Project, type ProposalValue, type ReadPosition,
   type Refusal as ProjectRefusal, type RelayedAct, type StoredActor, type StoredEvent,
   type Submission, type TaskEvidence,
 } from '../../../core/schema/project.ts'
-import { relayedActWords } from '../../words/project.ts'
+import { contractBasisWords, relayedActWords } from '../../words/project.ts'
 import type { ProposalReply } from './project-api.ts'
 
 const taskLabel = (project: Project, key: Of<typeof TaskKey>) => project.tasks.get(key)?.name ?? key
@@ -133,8 +133,7 @@ export const acceptEffectLines = (
       Markdown.make(`Accept the contract with ${value.promises.length} promise${value.promises.length === 1 ? '' : 's'}`),
       ...value.promises.map((promise) => Markdown.make('- ' + promise)),
       ...(value.basis._tag === 'Present'
-        ? [Markdown.make(`Pinned basis: partition ${value.basis.partition}` +
-          (basisPartition(project, value.basis)?.parts.map((part) => `${part.task} ${part.order._tag}`).join(', ') ?? ''))] : []),
+        ? [Markdown.make(`Pinned basis: ${contractBasisWords(project, value.basis)}`)] : []),
     ]
     case 'Staffing': return [
       Markdown.make('Accept the staffing arrangement'),

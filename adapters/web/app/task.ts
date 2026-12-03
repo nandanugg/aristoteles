@@ -9,8 +9,8 @@ import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { availableSteps, type AvailableStep } from '../../../core/derived/project/next-step.ts'
 import { ReviewEvidence } from './project-evidence.ts'
 import { WaitReasonChip } from './project-reasons.ts'
-import { criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, refuse, proposalText, applicableContract, attemptToDrop, attemptToObserve, basisPartition, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskLine, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type ContractText, type ContractValue, type Party, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
+import { Rationale, LineNumber, Found, refuse, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskLine, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type ContractText, type Party, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
 // due, from the task line's owed party. The card never picks a move the line table does not owe.
@@ -45,15 +45,6 @@ export const taskNextWords = (project: Project, task: Task): string => {
   const step = availableSteps(project, project.owner).find((candidate) =>
     candidate.subject._tag === 'Task' && candidate.subject.task.key === task.key)
   return step ? 'you ' + NEXT_WORDS[step.for] : OWES_WORDS[taskLine[task.phase._tag].owes]
-}
-
-export const contractBasisWords = (project: Project, basis: Of<typeof ContractValue>['basis']): string => {
-  if (basis._tag === 'None') return 'no pinned partition'
-  const partition = basisPartition(project, basis)
-  return partition
-    ? `partition ${basis.partition} · ${partition.parts.map((part) =>
-      `${project.tasks.get(part.task)?.name ?? part.task} ${part.order._tag}`).join(', ')}`
-    : `partition ${basis.partition} · no current partition`
 }
 
 const DROP_FORM_CSS = `.task-drop-form { display:flex; flex-direction:column; align-items:stretch; gap:4px; }

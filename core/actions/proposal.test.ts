@@ -45,6 +45,30 @@ test('a proposal pairs a contract value only with a contract subject', () => {
   } })).toMatchObject({ move: 'open', input: { subject: { _tag: 'Contract' } } })
 })
 
+test('the shipped proposal path refuses a mismatched subject and appends no event', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const live = yield* startFixtureSession(journal, opened.state)
+    const contract = Schema.decodeUnknownSync(ContractValue)({
+      _tag: 'Contract', promises: ['One promise'], basis: { _tag: 'None' },
+    })
+    const before = yield* journal.eventsAfter(ReadPosition.make(0))
+    const cases = [
+      ['proposal:mismatch-onboarding', { _tag: 'Onboarding' }, contract],
+      ['proposal:mismatch-contract', { _tag: 'Contract', parent: TaskKey.make('task:parent') }, direction],
+    ] as const
+    for (const [key, subject, value] of cases) {
+      const refused = yield* Effect.result(cliProposal(journal, live.state, {
+        line: 'Proposal', key: ProposalKey.make(key), move: 'open',
+        input: { subject, previous: { _tag: 'None' }, value },
+      }, staffAuthorityOf()))
+      expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+    }
+    expect(yield* journal.eventsAfter(ReadPosition.make(0))).toHaveLength(before.length)
+    expect(live.state.proposals.size).toBe(0)
+  })))), 30_000)
+
 test('every built-in proposal rule quotes its shipped skill and requires both example outcomes', () => {
   const { rules } = proposalReviewDirection
   expect([rules.Direction.length, rules.Responsibility.length, rules.Role.length, rules.Staffing.length,

@@ -1,12 +1,14 @@
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { assignProposalReview } from '../../actions/proposal.ts'
-import { ContractText, Direction, ProposalKey, TaskKey, acceptedContract, applicableContract, taskReviewCriteria, type Of, type Project } from '../../schema/project.ts'
+import { ContractText, Direction, ProposalKey, ReadPosition, TaskKey, acceptedContract, applicableContract, basisPartition, taskReviewCriteria, type Of, type Project } from '../../schema/project.ts'
 import type { Journal } from '../../services/project.ts'
 import { cliProposal, direction, evidence } from '../../../src/store/proposal.probe.ts'
 import { create, open, ownerInput, session, withJournal } from '../../../src/store/project.probe.ts'
 import { activateTasks, draftFor } from '../../../src/store/task.probe.ts'
 import { startWork } from '../../../src/store/project-activation.probe.ts'
+import { acceptEffectLines } from '../../../adapters/web/app/project-act.ts'
+import { contractBasisWords, projectTaskWords, taskCriterionWords } from '../../../adapters/words/project.ts'
 import { acceptedTaskContracts, rootTasks, taskChildren } from './task-tree.ts'
 
 const parentKey = TaskKey.make('task:sample')
@@ -110,6 +112,62 @@ test('an accepted contract binds once for its current parent', () => withProject
     expect(lines[0]?.contract.value.promises).toHaveLength(1)
     return accepted
   })))
+
+test('a contract criterion stores its text and derives its display label', () => withProject((journal, project) =>
+  Effect.gen(function* () {
+    const split = yield* openParent(journal, project, parentKey)
+    const accepted = yield* acceptContract(journal, split)
+    const parent = accepted.tasks.get(parentKey)
+    if (parent?.work._tag !== 'Parent') throw new Error('Missing parent')
+    const contract = acceptedContract(accepted, parentKey)
+    if (!contract || contract.value.basis._tag !== 'Present') throw new Error('Missing contract')
+    const criteria = taskReviewCriteria(accepted, parent).filter(({ _tag }) => _tag === 'Contract')
+    expect(criteria).toEqual([{ _tag: 'Contract', text: contract.value.promises[0]! }])
+    expect(criteria[0]).not.toHaveProperty('name')
+    expect(taskCriterionWords(accepted, parent, criteria[0]!)).toBe('Contract 1 promise 1')
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    expect(JSON.stringify(events)).not.toContain('Contract 1 promise')
+    return accepted
+  })))
+
+test('a contract basis resolves its current partition and goes stale after redistribute', () =>
+  withProject((journal, project) =>
+    Effect.gen(function* () {
+      const split = yield* openParent(journal, project, parentKey)
+      const accepted = yield* acceptContract(journal, split)
+      const parent = accepted.tasks.get(parentKey)
+      if (parent?.work._tag !== 'Parent') throw new Error('Missing parent')
+      const contract = acceptedContract(accepted, parentKey)
+      if (!contract || contract.value.basis._tag !== 'Present') throw new Error('Missing contract')
+      const resolved = basisPartition(accepted, contract.value.basis)
+      expect(resolved?.parts.map(({ task }) => task)).toEqual([firstPart.task, TaskKey.make('task:second')])
+      const resplit = yield* splitParent(journal, accepted, parentKey)
+      expect(basisPartition(resplit, contract.value.basis)).toBeUndefined()
+      return resplit
+    })))
+
+test('the CLI and page resolve a contract basis to the partition parts, not raw JSON', () =>
+  withProject((journal, project) =>
+    Effect.gen(function* () {
+      const split = yield* openParent(journal, project, parentKey)
+      const accepted = yield* acceptContract(journal, split)
+      const parent = accepted.tasks.get(parentKey)
+      if (parent?.work._tag !== 'Parent') throw new Error('Missing parent')
+      const part = accepted.tasks.get(firstPart.task)
+      if (!part) throw new Error('Missing part')
+      const contract = acceptedContract(accepted, parentKey)
+      if (!contract || contract.value.basis._tag !== 'Present') throw new Error('Missing contract')
+      const basis = contractBasisWords(accepted, contract.value.basis)
+      expect(basis).toBe(`partition ${contract.value.basis.partition} · First part Parallel, Second part Parallel`)
+      const cli = projectTaskWords(accepted, part)
+      const page = acceptEffectLines(accepted, { _tag: 'Accept', proposal: ProposalKey.make('proposal:contract-one') })
+        .map(String).join('\n')
+      expect(cli).toContain(`Partition basis: ${basis}`)
+      expect(page).toContain(`Pinned basis: ${basis}`)
+      expect(cli).not.toContain('{"_tag":"Present"')
+      expect(page).not.toContain('{"_tag":"Present"')
+      return accepted
+    })))
 
 test('a re-split makes the accepted contract history, so no contract still binds', () =>
   withProject((journal, project) =>

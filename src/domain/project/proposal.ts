@@ -104,8 +104,6 @@ export const Proposal = Schema.Struct({
 })
 export type Proposal = Of<typeof Proposal>
 
-export const proposalValue = (proposal: Proposal): ProposalValue => proposal.subject.value
-
 export const StaffingAccepted = Schema.TaggedStruct('StaffingAccepted', {
   version: versionOf(staffing),
 })
