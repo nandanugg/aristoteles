@@ -179,22 +179,32 @@ module lines {
 
 }
 
-// The wait line: every state a task waits in names the party that owes the move ending it
-// and the destinations that move can reach. `Blocked` is the proposed dead end, with no
-// owner and no move, so a check can refuse it. These names are model-local.
+// The wait line: the real task phases and the party that owes the move ending each wait.
+// It mirrors `src/domain/project/events.ts`: `ReadyToReview` is the Engine step before
+// `Reviewing`, `Done` keeps its Engine back moves, and `Split`/`Raised`/`Dropped` are real.
+// `Blocked` is a model-local overlay for the dead-end probe; the engine has no such phase.
+// The task and proposal models above are deliberately smaller than the engine line, so this
+// table is separate rather than imported from `taskLine`. `Done` and `Raised` name the party
+// whose move ends their wait (`Done.back` is Engine; the Raised correction/split moves are
+// Sender) rather than their nominal state duty, which the engine records as None.
 module waitLine {
-  type WaitPhase = Sent | Working | WaitingReview | Blocked | Done
-  type WaitParty = Assignee | Reviewer | Sender | Engine | Owner | NoDuty
-  type WaitRow = { owes: WaitParty, moves: Set[WaitPhase] }
+  type WaitPhase = Sent | Working | ReadyToReview | Reviewing | Done | Split | Raised | Dropped | Blocked
+  type WaitDuty = Assignee | Reviewer | Sender | Engine | NoDuty
+  type WaitRow = { owes: WaitDuty, moves: Set[WaitPhase] }
   pure val waitLine: WaitPhase -> WaitRow = Map(
-    Sent -> { owes: Assignee, moves: Set(Working) },
-    Working -> { owes: Assignee, moves: Set(WaitingReview) },
-    WaitingReview -> { owes: Reviewer, moves: Set(Working, Done, Blocked) },
-    Blocked -> { owes: NoDuty, moves: Set() },
-    Done -> { owes: NoDuty, moves: Set() }
+    Sent -> { owes: Assignee, moves: Set(Working, Split, Dropped, Raised) },
+    Working -> { owes: Assignee, moves: Set(ReadyToReview, Sent, Working, Dropped, Raised) },
+    ReadyToReview -> { owes: Engine, moves: Set(Reviewing, Split, ReadyToReview, Dropped) },
+    Reviewing -> { owes: Reviewer,
+      moves: Set(Reviewing, Done, Working, Split, Sent, ReadyToReview, Dropped, Raised, Blocked) },
+    Done -> { owes: Engine, moves: Set(Working, Sent, Split, ReadyToReview) },
+    Split -> { owes: Sender, moves: Set(Dropped, ReadyToReview, Split) },
+    Raised -> { owes: Sender, moves: Set(Split, Sent, Raised, Done, Dropped) },
+    Dropped -> { owes: NoDuty, moves: Set() },
+    Blocked -> { owes: NoDuty, moves: Set() }
   )
-  pure def waitingIn(phase: WaitPhase): bool = phase != Done
-  pure def waitOwed(phase: WaitPhase): WaitParty = waitLine.get(phase).owes
+  pure def waitingIn(phase: WaitPhase): bool = phase != Dropped
+  pure def waitOwed(phase: WaitPhase): WaitDuty = waitLine.get(phase).owes
   pure def waitMoves(phase: WaitPhase): Set[WaitPhase] = waitLine.get(phase).moves
   pure def waitOwned(phase: WaitPhase): bool = waitOwed(phase) != NoDuty and waitMoves(phase).size() > 0
 }

@@ -24,6 +24,8 @@ witness() {
   seed=0x2a
   # The capacity fault includes an actual plan replacement before the stale start.
   if [ "$check:$kind" = 'staffCapacity:fault' ]; then seed=31; fi
+  # The crash-release fault must crash while holding the resource the waiter needs.
+  if [ "$check:$kind" = 'holdWhileWaiting:fault' ] || [ "$check:$kind" = 'holdCrashRelease:fault' ]; then seed=3; fi
   # A launch identity denotes a single process lifetime in the live adapter.
   if [ "$check:$kind" = 'activationCommit:success' ]; then seed=38; fi
   # The feedback chain witness keeps its piece executor live so a cited leaf resumes Working.

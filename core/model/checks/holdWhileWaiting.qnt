@@ -11,15 +11,16 @@ module holdWhileWaitingCase {
   pure val holders = Set(First, Second)
   var state: {
     holds: Holder -> Holding, needs: Holder -> Resource, status: Holder -> Status,
-    acquired: Set[Holder], waited: Set[Holder], crashed: Set[Holder],
+    acquired: Set[Holder], waited: Set[Holder], crashed: Set[Holder], released: Set[Resource],
   }
   pure def holding(holds: Holder -> Holding, resource: Resource): bool =
     holders.exists(holder => holds.get(holder) == Holds(resource))
   pure def free(holds: Holder -> Holding): Set[Resource] =
     Set(Slot, Group, Guard).exclude(Set(Slot, Group, Guard).filter(resource => holding(holds, resource)))
+  pure def heldResource(held: Holding): Resource = match held { | Holds(resource) => resource | Empty => Slot }
   action init = state' = {
     holds: Map(First -> Empty, Second -> Empty), needs: Map(First -> Slot, Second -> Slot),
-    status: Map(First -> Idle, Second -> Idle), acquired: Set(), waited: Set(), crashed: Set(),
+    status: Map(First -> Idle, Second -> Idle), acquired: Set(), waited: Set(), crashed: Set(), released: Set(),
   }
   action acquire = {
     nondet holder = holders.oneOf()
@@ -30,7 +31,6 @@ module holdWhileWaitingCase {
       state' = { ...state, holds: state.holds.set(holder, Holds(resource)) }
     }
   }
-  // A holder that must wait releases its hold first (the guard), or keeps it (the mutant).
   action wait = {
     nondet holder = holders.oneOf()
     nondet resource = Set(Slot, Group, Guard).oneOf()
@@ -59,23 +59,23 @@ module holdWhileWaitingCase {
   }
   action crash = {
     nondet holder = holders.oneOf()
+    val held = state.holds.get(holder)
     all {
-      state.holds.get(holder) != Empty, state.status.get(holder) == Idle,
-      state' = { ...state, crashed: state.crashed.union(Set(holder)), holds: if (crashReleases) state.holds.set(holder, Empty) else state.holds }
+      held != Empty, state.status.get(holder) == Idle,
+      state' = { ...state, crashed: state.crashed.union(Set(holder)),
+        released: if (crashReleases) state.released.union(Set(heldResource(held))) else state.released,
+        holds: if (crashReleases) state.holds.set(holder, Empty) else state.holds }
     }
   }
   action step = any { acquire, wait, serve, done, crash, state' = state }
-  // No holder waits while it still holds a resource, and a crashed holder holds nothing.
   val Safety = holders.forall(holder =>
     (not(state.status.get(holder) == Waiting) or state.holds.get(holder) == Empty) and
       (not(state.crashed.contains(holder)) or state.holds.get(holder) == Empty))
-  // Both holders waited for what the other held, and both were served while empty.
   val Success = all { state.acquired == holders, state.waited == holders, Safety }
-  // The second holder died while holding Group; First had released Slot and took Group.
+  // Second crashed while holding Group, the resource First waited for; the crash released it.
   val Fault = all {
-    state.crashed.contains(Second), state.acquired.contains(First), state.waited.contains(First),
-    state.holds.get(First) == Holds(Group), Safety,
-  }
+    state.released.contains(Group), state.crashed.contains(Second), state.needs.get(First) == Group,
+    state.waited.contains(First), state.acquired.contains(First), state.holds.get(First) == Holds(Group), Safety }
 }
 module holdWhileWaiting { import holdWhileWaitingCase(releaseBeforeWait = true, crashReleases = true).* from "./holdWhileWaiting" }
 module holdWhileWaitingMutant { import holdWhileWaitingCase(releaseBeforeWait = false, crashReleases = true).* from "./holdWhileWaiting" }
