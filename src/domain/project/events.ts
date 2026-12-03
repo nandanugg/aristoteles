@@ -14,7 +14,7 @@ import { actLine } from './act.ts'
 import { Human, Pane, Roles, Staff, Subscription, Usage } from './staff.ts'
 import {
   AttemptNumber, ContractText, EventNumber, Goal, Name, ProposalKey, QuestionKey, Markdown, Rationale,
-  RelayedActKey, RetryLimit, RoleKey, StaffSessionKey, TaskKey, type Of,
+  RelayedActKey, RetryLimit, RoleKey, StaffKey, StaffSessionKey, TaskKey, type Of,
 } from './values.ts'
 import { TaskEvidence } from './evidence.ts'
 
@@ -52,6 +52,9 @@ const resumption = Schema.Struct({
     Schema.TaggedStruct('Ended', { usage: Usage }),
   ]),
 })
+// A manual report corrects the measured usage of a paused or ended session; it never moves
+// the session and never stops its process.
+const reported = Schema.Struct({ usage: Usage })
 const acceptedProposal = Schema.Struct({ proposal: ProposalKey })
 const why = Schema.Struct({ why: Rationale })
 // Dropping a started task reports what its attempt left with the observation evidence
@@ -190,7 +193,7 @@ export const taskLine = line({
 }) satisfies Readonly<Record<TaskPhase['_tag'], object>>
 export const sessionLine = line({
   null: { from: Schema.Null, owes: 'Engine', moves: { open: {
-    to: ['Starting'], input: Schema.Struct({ staff: Staff, staffedIn: EventNumber }),
+    to: ['Starting'], input: Schema.Struct({ staff: StaffKey, staffedIn: EventNumber }),
   } } },
   Starting: { from: Schema.Literal('Starting'), owes: 'Engine', moves: {
     next: { to: ['Live'], input: Schema.Struct({ pane: Pane }) },
@@ -201,8 +204,11 @@ export const sessionLine = line({
   } },
   Paused: { from: Schema.Literal('Paused'), owes: 'Engine', moves: {
     next: { to: ['Live', 'Ended'], input: resumption },
+    report: { to: ['Paused'], input: reported, owes: 'Owner' },
   } },
-  Ended: { from: Schema.Literal('Ended'), owes: 'None', moves: {} },
+  Ended: { from: Schema.Literal('Ended'), owes: 'None', moves: {
+    report: { to: ['Ended'], input: reported, owes: 'Owner' },
+  } },
 })
 
 const question = Schema.Struct({
@@ -328,6 +334,8 @@ export const SessionEvent = Schema.Union([
   sessionProtocol.event('Starting', 'cancel'),
   sessionProtocol.event('Live', 'next'),
   sessionProtocol.event('Paused', 'next'),
+  sessionProtocol.event('Paused', 'report'),
+  sessionProtocol.event('Ended', 'report'),
 ])
 export type SessionEvent = Of<typeof SessionEvent>
 const questionProtocol = protocol({ line: Schema.Literal('Question'), owner: QuestionOwner, key: QuestionKey }, questionLine)

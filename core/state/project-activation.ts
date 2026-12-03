@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import { hostRole,
-  ProposalValue, Rationale, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleKeyFor, roleOf, staffOf, versionOf,
+  ProposalValue, Rationale, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleKeyFor, staffOf, versionOf,
   type ProjectPhase, type ProjectEvent, type Project, type Refusal,
 } from '../schema/project.ts'
 
@@ -23,36 +23,25 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
       return stale()
     if (edge(projectLine, from, move, from) !== 'Allowed') return wrong()
     const { value, number: version, acceptedIn } = accepted.version
-    if (value._tag === 'Staffing') return Result.succeed({
-      ...project, changedIn: number,
-      staffing: { _tag: 'StaffingAccepted', version: { number: version, value, acceptedIn } },
-    })
-    if (value._tag === 'Settings') return Result.succeed({
-      ...project, changedIn: number,
-      settings: { _tag: 'Version', version: { number: version, value, acceptedIn } },
-    })
-    if (value._tag === 'Role') {
-      const key = roleKeyFor(event.input.proposal)
-      if (project.roles.has(key))
-        return Result.fail(refuse('InvalidInput', Rationale.make('Choose a proposal key whose role key is not already in the project.')))
-      const { name, summary, introduction, duties } = value
-      return Result.succeed({ ...project, changedIn: number, roles: new Map(project.roles).set(key, {
-        key, _tag: 'Work', name, responsibility: { number: version, value: { summary, introduction, duties }, acceptedIn },
-      }) })
-    }
-    if (value._tag !== 'Responsibility') return wrong()
-    const role = roleOf(project, value.role)
-    if (!role) return wrong()
-    const { summary, introduction, duties } = value
-    const updated = { ...role, responsibility: { number: version, value: { summary, introduction, duties }, acceptedIn } }
-    return Result.succeed({ ...project, changedIn: number, roles: new Map(project.roles).set(role.key, updated) })
+    // The applied staffing, settings and responsibility values are derived from the accepted
+    // proposal; only a new role adds a record beside the journal.
+    if (value._tag === 'Staffing' || value._tag === 'Settings' || value._tag === 'Responsibility')
+      return Result.succeed({ ...project, changedIn: number })
+    if (value._tag !== 'Role') return wrong()
+    const key = roleKeyFor(event.input.proposal)
+    if (project.roles.has(key))
+      return Result.fail(refuse('InvalidInput', Rationale.make('Choose a proposal key whose role key is not already in the project.')))
+    const { name, summary, introduction, duties } = value
+    return Result.succeed({ ...project, changedIn: number, roles: new Map(project.roles).set(key, {
+      key, _tag: 'Work', name, responsibility: { number: version, value: { summary, introduction, duties }, acceptedIn },
+    }) })
   }
   if (phase._tag === 'Onboarding' && from === 'Onboarding') {
-    const proposals = approvedProposals(project)
+    const proposals = approvedProposals(project, number)
     const staff = staffOf(project, hostRole(project).key)
     if (!proposals || !staff) return wrong()
     if (project.changedIn > read || proposals.some(({ acceptedIn }) => acceptedIn > read)) return stale()
-    return commit({ _tag: 'Activating', approvedIn: number, files: event.input.files, proposals })
+    return commit({ _tag: 'Activating', approvedIn: number, files: event.input.files })
   }
   if (phase._tag === 'Activating' && from === 'Activating') {
     if (move === 'back') return commit({ ...phase, _tag: 'RollingBack', why: event.input.why })
@@ -60,8 +49,9 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
     if (host?._tag !== 'Live' || host.key !== event.input.session || host.startedIn <= phase.approvedIn)
       return wrong()
     if (read !== project.read || host.startedIn !== Number(read)) return stale()
-    const proposals = approvedProposals(project)
-    if (!proposals || !sameApprovedProposals(proposals, phase.proposals)) return stale()
+    const approved = approvedProposals(project)
+    const approvedThen = approvedProposals(project, phase.approvedIn)
+    if (!approved || !approvedThen || !sameApprovedProposals(approvedThen, approved)) return stale()
     return commit({ ...phase, _tag: 'Active', work: { _tag: 'NotStarted' } })
   }
   if (phase._tag === 'RollingBack' && from === 'RollingBack') return commit({ _tag: 'Onboarding' })
@@ -72,5 +62,5 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
       ? commit({ _tag: 'Ended', endedIn: number }) : wrong()
   const host = staffOf(project, hostRole(project).key)
   return phase.work._tag === 'NotStarted' && (boundHostSession(project) || [...project.sessions.values()].some((session) =>
-    session.staff.key === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn)) ? commit({ ...phase, work: { _tag: 'Started', startedIn: number } }) : wrong()
+    session.staff === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn)) ? commit({ ...phase, work: { _tag: 'Started', startedIn: number } }) : wrong()
 }

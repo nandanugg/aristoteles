@@ -3,7 +3,7 @@ import { Authority, submit } from '../../core/actions/project.ts'
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../../core/actions/task.ts'
-import { hostRole, staffedIn,
+import { hostRole, staffedIn, staffingVersion,
   ApprovedFiles, Direction, rolesOf, ProposalKey, StaffSessionKey, Submission, TaskDraft, TaskKey, staffOf,
   type Of, type Project, type ReadPosition,
 } from '../../core/schema/project.ts'
@@ -18,7 +18,7 @@ export const boundHost = session.key
 
 export const acceptDirection = (journal: Journal, project: Project, value: Direction, previous?: Of<typeof TaskDraft>['direction']) => Effect.gen(function* () {
   const assigned = staffOf(project, hostRole(project).key)!
-  const existing = [...project.sessions.values()].find((value) => value._tag === 'Live' && value.staff.key === assigned.key)
+  const existing = [...project.sessions.values()].find((value) => value._tag === 'Live' && value.staff === assigned.key)
   const key = existing?.key ?? StaffSessionKey.make('session:direction-' + project.read)
   const current = existing ? project : (yield* startSession(journal, project, {
     key, staff: assigned.key, pane: session.pane, staffedIn: staffedIn(project),
@@ -40,7 +40,7 @@ export const acceptDirection = (journal: Journal, project: Project, value: Direc
 
 const files = Schema.decodeUnknownSync(ApprovedFiles)([{ path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' }])
 export const activateTasks = (journal: Journal, project: Project, value?: Direction) => Effect.gen(function* () {
-  const staffed = project.staffing._tag === 'StaffingAccepted' ? project : yield* acceptStaffing(journal, project,
+  const staffed = staffingVersion(project) ? project : yield* acceptStaffing(journal, project,
     { staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) })
   const selected = value ?? Schema.decodeUnknownSync(Direction)({
     ...direction, standards: [], stages: rolesOf(staffed).map((role) => ({
@@ -117,8 +117,15 @@ export const reviewAs = (project: Project, line = taskLine, live = session) => {
 }
 
 export const reportReview = (
-  journal: Journal, project: Project, holds: 'Holds' | 'Breaks', line = taskLine, actor = reviewAs(project, line),
-) => submit(journal, { read: project.read, ...line, move: 'review', input: { facts: {
-  outcomes: [directionOutcome(project.tasks.get(line.key)!.direction.value),
-    { _tag: holds, rule: promptDirection.standards[0]!.rules[0]!, evidence: artifactQuote }], findings: [],
-} } }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))
+  journal: Journal, project: Project, holds: 'Holds' | 'Breaks', line = taskLine,
+  actor = reviewAs(project, line), brokenIndex = 0,
+) => {
+  const direction = project.tasks.get(line.key)!.direction.value
+  const rules = direction.standards.flatMap((standard) => standard.rules)
+    .filter((rule) => rule.verification._tag === 'Prompt')
+  return submit(journal, { read: project.read, ...line, move: 'review', input: { facts: {
+    outcomes: [directionOutcome(direction),
+      ...rules.map((rule, index) => ({ _tag: index === brokenIndex ? holds : 'Holds' as const, rule, evidence: artifactQuote }))],
+    findings: [],
+  } } }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))
+}

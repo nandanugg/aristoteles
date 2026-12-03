@@ -285,6 +285,8 @@ sleep 30
     const launch = run(['session', 'launch', 'staff:host'], { dir, tty: true, env })
     expect(launch.code).toBe(0)
     expect(launch.out).toContain('The session is live.')
+    const key = /Staff session (session:[a-f0-9]{32})/u.exec(launch.out)?.[1]
+    expect(key).toBeDefined()
 
     // The view: every subscription's window and its models, with No estimate until a report.
     const view = run(['usage', '--model'], { dir, env })
@@ -293,26 +295,28 @@ sleep 30
     expect(view.out).toContain('No recorded usage.')
     expect(view.out).toContain('No estimate')
 
-    // The owner's own shell records the measured total; a staff pane without a token may not.
-    const refused = run(['usage', '--model', '--tokens=1200'], {
+    // A manual report names its session and is an owner-terminal act; a staff pane may not.
+    const refused = run(['usage', key, '--tokens=1200'], {
       dir, env: { ...env, ARISTOTELES_SESSION: 'session:' + '1'.repeat(32) },
     })
     expect(refused.code).toBe(1)
     expect(refused.err).toContain('WrongActor')
 
+    // The session ends first; the report corrects that ended observation and stops nothing.
+    expect(run(['session', 'end', key], { dir, tty: true, env }).code).toBe(0)
     const before = events()
-    const recorded = run(['usage', '--model', '--tokens=1200'], { dir, env })
+    const recorded = run(['usage', key, '--tokens=1200'], { dir, tty: true, env })
     expect(recorded.code).toBe(0)
     expect(recorded.out).toContain('Committed event')
     expect(recorded.out).toContain('test-model · 1200 tokens')
     expect(recorded.out).toContain('Estimate ')
     expect(recorded.out).toContain('% of the usage window')
-    // One observation carries the total: no separate usage record is appended.
+    // The report corrects the same ended observation; it does not append an end.
     const after = events()
     expect(after.length).toBe(before.length + 1)
     expect(after.at(-1)).toMatchObject({
-      line: 'Session', from: 'Live', move: 'next',
-      input: { observed: { _tag: 'Ended', usage: { _tag: 'Reported', tokens: 1200 } } },
+      line: 'Session', from: 'Ended', move: 'report',
+      input: { usage: { _tag: 'Reported', tokens: 1200 } },
     })
 
     // Reading the view again is a read: no event, the same derivation.
@@ -380,7 +384,8 @@ sleep 30
     const secondLaunch = launchId()
     expect(secondLaunch).not.toBe(firstLaunch)
     writeFileSync(claudeStore(secondLaunch), assistant(secondLaunch, 9_000, 999))
-    const recorded = run(['usage', '--model', '--tokens=1200'], { dir, env })
+    expect(run(['session', 'end', other], { dir, tty: true, env }).code).toBe(0)
+    const recorded = run(['usage', other, '--tokens=1200'], { dir, tty: true, env })
     expect(recorded.code).toBe(0)
     expect(recorded.out).toContain('Recorded 1200 tokens on ' + other + '.')
     const afterOverride = run(['usage', '--model'], { dir, env })

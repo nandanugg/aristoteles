@@ -1,5 +1,5 @@
 import {
-  ReadPosition, actorFor, boundHostSession, pipelineStaff, senderOf, staffByKey, taskReviewStaff, taskRole,
+  ReadPosition, actorFor, boundHostSession, pipelineStaff, senderOf, staffOfSession, taskReviewStaff, taskRole,
   type LiveSession, type Of, type Project, type StoredEvent,
 } from '../../schema/project.ts'
 
@@ -19,7 +19,8 @@ export const sessionRead = (
 export const sessionUpdates = (
   project: Project, session: LiveSession, events: readonly StoredEvent[], after: Of<typeof ReadPosition>,
 ): readonly StoredEvent[] => {
-  const staff = staffByKey(project, session.staff.key) ?? session.staff
+  const staff = staffOfSession(project, session)
+  if (!staff) return []
   const addressed = (actor: ReturnType<typeof actorFor>) => actor?._tag === 'Staff' && actor.key === staff.key
   const pipeline = pipelineStaff(project)?.key === staff.key
   const boundHost = boundHostSession(project)?.key === session.key

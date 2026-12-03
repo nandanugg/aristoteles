@@ -14,7 +14,7 @@ import {
 } from '../../../../src/store/project.probe.ts'
 import {
   Goal, Name, Rationale, ReadPosition, RelayedActKey, Staff, StaffSessionKey, StoredEvent, TaskKey,
-  boundHostSession, relayedTarget, staffedIn, type Of, type Project,
+  boundHostSession, relayedRisk, relayedTarget, staffedIn, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 
@@ -141,7 +141,7 @@ test('the owner’s relayed drop of a Raised part is applied as the owner’s ow
     const relayed = yield* relayDrop(journal, state, host, partAct, first, 'Stop this part; it is too big.')
     const asked = relayed.state.acts.get(partAct)
     if (asked?.phase._tag !== 'Asked') throw new Error('Expected an open ask')
-    expect(asked.risk._tag).toBe('Risky')
+    expect(relayedRisk(asked.target)._tag).toBe('Risky')
     expect(String(asked.words)).toBe('Stop this part; it is too big.')
 
     const accepted = yield* acceptFromOwner(path, partAct, relayed.state.read)

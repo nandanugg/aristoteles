@@ -2,7 +2,7 @@ import { lstatSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { Effect } from 'effect'
 import { observeSession } from '../../core/actions/staff-session.ts'
-import { ReadPosition, StaffSessionKey, subscriptionOf, type Of, type Project } from '../../core/schema/project.ts'
+import { ReadPosition, StaffSessionKey, staffOfSession, subscriptionOfSession, type Of, type Project } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
 import { bootstrapPane } from '../live/bootstrap.ts'
 import { readProjectRun } from '../live/project-runs.ts'
@@ -89,9 +89,11 @@ export const watchStopped = (
     if (session._tag === 'Live') {
       const events = yield* Effect.catch(journal.eventsAfter(ReadPosition.make(0)), () => Effect.succeed([]))
       const since = events.find((event) => event.line === 'Session' && event.key === key)?.at.epochMilliseconds
+      const staff = staffOfSession(project, session)
+      if (!staff) continue
       yield* Effect.result(observeSession(journal, project, key, 'Paused',
-        readSessionUsage(session, dir, {
-          since, until: Date.now(), provider: subscriptionOf(project, session.staff)?.provider,
+        readSessionUsage(session, staff, dir, {
+          since, until: Date.now(), provider: subscriptionOfSession(project, session)?.provider,
         })))
     }
     paused.add(key)

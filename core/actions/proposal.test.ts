@@ -14,7 +14,7 @@ import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.p
 import { cliProposal, direction, evidence, settingsValue } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { applyProposalMove } from '../state/proposal.ts'
-import { hostRole, boundHostSession, ContractValue, FileContents, Name, ProposalEvent, ProposalSubject, ProposalValue, TaskKey, Rule, proposalReviewDirection, quoteIn, settingsOf, staffByKey, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
+import { hostRole, boundHostSession, ContractValue, FileContents, Name, ProposalEvent, ProposalSubject, ProposalValue, TaskKey, Rule, proposalReviewDirection, quoteIn, responsibilityOf, settingsOf, settingsVersion, staffingVersion, staffByKey, staffOfSession, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
 import { applyEvent, readPosition } from '../state/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
@@ -58,13 +58,13 @@ test('proposal queue launches the host’s fresh child and retains the reviewed 
     const launched: Extract<AuthenticatedActor, { _tag: 'Review' }>[] = []
     const provider: Reviews = {
       reconcile: () => Effect.void,
-      open: (proposal, session, review) => Effect.sync(() => { launched.push({ _tag: 'Review', session, line: 'Proposal', key: proposal.key, queuedIn: review }) }),
+      open: (proposal, session, _staff, review) => Effect.sync(() => { launched.push({ _tag: 'Review', session, line: 'Proposal', key: proposal.key, queuedIn: review }) }),
     }
     const launch = launchNextReview(dirname(path), journal, provider)
     const assignment = yield* launch
     if (!assignment) throw new Error('Review was not started')
     expect(assignment.event).toMatchObject(first)
-    expect(launched[0]?.session.staff.key).toBe(staff.key)
+    expect(launched[0]?.session.staff).toBe(staff.key)
     expect(yield* launch).toBeNull()
     expect(launched).toHaveLength(1)
     const run = launched[0]!
@@ -135,7 +135,7 @@ test('departure retires the old child and releases the first proposal back into 
     const drafted = yield* cliProposal(journal, live.state, ask())
     yield* cliProposal(journal, drafted.state, send())
     let child: Extract<AuthenticatedActor, { _tag: 'Review' }> | null = null
-    const provider: Reviews = { reconcile: () => Effect.void, open: (proposal, session, review) => Effect.sync(() => { child = { _tag: 'Review', session, line: 'Proposal', key: proposal.key, queuedIn: review } }) }
+    const provider: Reviews = { reconcile: () => Effect.void, open: (proposal, session, _staff, review) => Effect.sync(() => { child = { _tag: 'Review', session, line: 'Proposal', key: proposal.key, queuedIn: review } }) }
     const launch = launchNextReview(dirname(path), journal, provider)
     const old = yield* launch
     const oldRun = child as Extract<AuthenticatedActor, { _tag: 'Review' }> | null
@@ -172,7 +172,7 @@ test('only the owner changes a responsibility, which takes effect after review a
     const journal = yield* open(path)
     const staffed = yield* sharedStaffing(journal)
     const live = yield* startFixtureSession(journal, staffed)
-    const previous = hostRole(live.state).responsibility
+    const previous = responsibilityOf(live.state, hostRole(live.state).key)!
     const value = { _tag: 'Responsibility', ...previous.value, role: hostRole(live.state).key, summary: Summary.make('New owner wording') }
     expect(yield* Effect.result(cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } }, staffAuthorityOf())))
       .toMatchObject(missing('WrongActor'))
@@ -184,19 +184,21 @@ test('only the owner changes a responsibility, which takes effect after review a
     if (proposal?.phase._tag !== 'Reviewing' || proposal.phase.assignment._tag !== 'Assigned') throw new Error('No assigned child')
     const reviewed = yield* cliProposal(journal, child.state, { ...first, move: 'review', input: { facts: evidence('Holds', 'Responsibility') } },
       { _tag: 'Review', session, ...first, queuedIn: proposal.phase.assignment.queuedIn })
-    expect(hostRole(reviewed.state).responsibility).toEqual(previous)
+    expect(responsibilityOf(reviewed.state, hostRole(reviewed.state).key)).toEqual(previous)
     const accepted = yield* cliProposal(journal, reviewed.state, choose())
     const proposalOnly = Result.getOrThrow(applyEvent(reviewed.state, accepted.event))
-    expect(hostRole(proposalOnly).responsibility).toEqual(previous)
+    expect(String(responsibilityOf(proposalOnly, hostRole(proposalOnly).key)?.value.summary)).toBe('New owner wording')
     expect(accepted.following).toMatchObject([
       { line: 'Project', from: 'Onboarding', move: 'apply', input: { proposal: first.key } },
     ])
     expect(Result.getOrThrow(applyEvent(proposalOnly, accepted.following[0]!))).toEqual(accepted.state)
-    expect(hostRole(accepted.state).responsibility.value.summary).toBe(value.summary)
-    expect(Number(hostRole(accepted.state).responsibility.number)).toBe(2)
-    expect(accepted.state.staffing).toEqual(staffed.staffing)
+    const host = responsibilityOf(accepted.state, hostRole(accepted.state).key)!
+    expect(host.value.summary).toBe(value.summary)
+    expect(Number(host.number)).toBe(2)
+    expect(staffingVersion(accepted.state)?.value).toEqual(staffingVersion(staffed)?.value)
     expect(staffByKey(accepted.state, staff.key)?.roles).toContain(hostRole(accepted.state).key)
-    expect(accepted.state.sessions.get(session.key)?.staff.roles).toContain(hostRole(live.state).key)
+    const acceptedSession = accepted.state.sessions.get(session.key)
+    expect(acceptedSession && staffOfSession(accepted.state, acceptedSession)?.roles).toContain(hostRole(live.state).key)
     const projected = Schema.encodeSync(Projection)(accepted.state)
     expect(projected).not.toHaveProperty('staff')
     expect(projected).not.toHaveProperty('subscriptions')
@@ -359,11 +361,11 @@ test('staffing stays effective while a replacement is reviewed, sent back, or re
     const journal = yield* open(path)
     const project = yield* sharedStaffing(journal)
     const live = yield* startFixtureSession(journal, project)
-    const prior = live.state.staffing
-    if (prior._tag !== 'StaffingAccepted') throw new Error('No effective staffing')
+    const prior = staffingVersion(live.state)
+    if (prior?.value._tag !== 'Staffing') throw new Error('No effective staffing')
     const value = { ...Schema.encodeSync(StaffingPlan)(initialStaffing(1)), _tag: 'Staffing' }
     const draft = yield* cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
-    expect(draft.state.staffing).toEqual(prior)
+    expect(staffingVersion(draft.state)?.value).toEqual(prior.value)
     const launch = launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     const review = (draft: Project) => Effect.gen(function* () {
       yield* cliProposal(journal, draft, { ...send(), input: { value } })
@@ -374,14 +376,14 @@ test('staffing stays effective while a replacement is reviewed, sent back, or re
         { _tag: 'Review', session, ...first, queuedIn: phase.assignment.queuedIn })
     })
     const reviewed = yield* review(draft.state)
-    expect(reviewed.state.staffing).toEqual(prior)
+    expect(staffingVersion(reviewed.state)?.value).toEqual(prior.value)
     const back = yield* cliProposal(journal, reviewed.state, { ...first, move: 'sendBack', input: { why: 'Explain the lower provider limit.' } })
     expect(back.state.proposals.get(first.key)?.phase._tag).toBe('Drafting')
     const again = yield* review(back.state)
     expect(yield* Effect.result(cliProposal(journal, reviewed.state, choose()))).toMatchObject(missing('Stale'))
     const removed = yield* cliProposal(journal, again.state, choose(first, 'remove'))
     expect(removed.state.proposals.get(first.key)?.phase._tag).toBe('Removed')
-    expect(removed.state.staffing).toEqual(prior)
+    expect(staffingVersion(removed.state)?.value).toEqual(prior.value)
   }))),
 ))
 
@@ -399,7 +401,7 @@ test('a settings proposal is the only way a setting changes and acceptance pins 
     } })
     // A draft changes nothing.
     expect(settingsOf(draft.state)).toMatchObject({ retryLimit: 1, hostWait: 10 })
-    expect(draft.state.settings._tag).toBe('None')
+    expect(settingsVersion(draft.state)).toBeUndefined()
     // The built-in defaults are not a change.
     const noop = { line: 'Proposal', key: ProposalKey.make('proposal:settings-noop') } as const
     expect(yield* Effect.result(cliProposal(journal, draft.state, { ...noop, move: 'open', input: {
@@ -413,11 +415,11 @@ test('a settings proposal is the only way a setting changes and acceptance pins 
       input: { facts: evidence('Holds', 'Settings') } },
       { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
     // A reviewed proposal still changes nothing until the owner accepts it.
-    expect(reviewed.state.settings._tag).toBe('None')
+    expect(settingsVersion(reviewed.state)).toBeUndefined()
     const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
-    expect(accepted.state.settings).toMatchObject({ _tag: 'Version', version: {
+    expect(settingsVersion(accepted.state)).toMatchObject({
       number: 1, acceptedIn: expect.any(Number), value: { _tag: 'Settings', retryLimit: 2, hostWait: 5 },
-    } })
+    })
     // A later acceptance counts one version forward from the accepted one.
     const secondValue = settingsValue(3, 4)
     const second = { line: 'Proposal', key: ProposalKey.make('proposal:settings-2') } as const
@@ -432,9 +434,9 @@ test('a settings proposal is the only way a setting changes and acceptance pins 
       input: { facts: evidence('Holds', 'Settings') } },
       { _tag: 'Review', session, ...second, queuedIn: secondProposal.changedIn })
     const secondAccepted = yield* cliProposal(journal, secondReviewed.state, { ...second, move: 'accept', input: {} })
-    expect(secondAccepted.state.settings).toMatchObject({ _tag: 'Version', version: {
+    expect(settingsVersion(secondAccepted.state)).toMatchObject({
       number: 2, value: { retryLimit: 3, hostWait: 4 },
-    } })
+    })
   }))),
 ))
 

@@ -5,7 +5,7 @@ import { startChild } from '../../../actions/staff-session.ts'
 import { commitProjectMove } from '../../../actions/project.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  ProposalKey, StoredEvent, TaskKey, reviewRetryLimit, settingsOf, type Of, type Project,
+  Direction, ProposalKey, Rationale, StoredEvent, TaskKey, reviewRetryLimit, settingsOf, settingsVersion, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { applyEvent } from '../../../state/project.ts'
@@ -34,12 +34,14 @@ const phaseOf = (state: Project, key: Of<typeof TaskKey>) => state.tasks.get(key
 const begin = (journal: Journal, state: Project, key: Of<typeof TaskKey>) =>
   staffInput(journal, { read: state.read, line: 'Task', key, move: 'next', input: {} })
 
-const taskFacts = (state: Project, key: Of<typeof TaskKey>) => {
+const taskFacts = (state: Project, key: Of<typeof TaskKey>, ruleIndex = 0) => {
   const task = state.tasks.get(key)
   if (!task) throw new Error('Missing task ' + key)
+  const rules = task.direction.value.standards.flatMap((standard) => standard.rules)
   return {
     outcomes: [directionOutcome(task.direction.value),
-      { _tag: 'Breaks' as const, rule: promptDirection.standards[0]!.rules[0]!, evidence: artifactQuote }],
+      ...rules.map((rule, index) => ({ _tag: index === ruleIndex ? 'Breaks' as const : 'Holds' as const,
+        rule, evidence: artifactQuote }))],
     findings: [],
   }
 }
@@ -65,7 +67,7 @@ const pinRewrite = (state: Project, key: Of<typeof TaskKey>) => {
   return { pinned, claimed, applied: applyEvent(state, event) }
 }
 
-const report = (journal: Journal, state: Project, key: Of<typeof TaskKey>) => Effect.gen(function* () {
+const report = (journal: Journal, state: Project, key: Of<typeof TaskKey>, ruleIndex = 0) => Effect.gen(function* () {
   const phase = phaseOf(state, key)
   if (phase?._tag !== 'Working') return { state, reported: false, rewriteRefused: false }
   const line = { line: 'Task', key } as const
@@ -77,9 +79,70 @@ const report = (journal: Journal, state: Project, key: Of<typeof TaskKey>) => Ef
   const rewrite = pinRewrite(assigned.state, key)
   expect(rewrite.claimed).not.toBe(rewrite.pinned)
   expect(Result.isFailure(rewrite.applied) && rewrite.applied.failure.code).toBe('Stale')
-  const reviewed = yield* reportReview(journal, assigned.state, 'Breaks', line)
+  const reviewed = yield* reportReview(journal, assigned.state, 'Breaks', line, undefined, ruleIndex)
   return { state: reviewed.state, reported: true, rewriteRefused: true }
 })
+
+const secondRule = {
+  ...promptDirection.standards[0]!.rules[0]!,
+  name: 'Second rule' as typeof promptDirection.standards[0]['rules'][number]['name'],
+  text: 'Use the second rule as well.' as typeof promptDirection.standards[0]['rules'][number]['text'],
+}
+const twoRuleDirection = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  standards: [{ ...promptDirection.standards[0]!, rules: [...promptDirection.standards[0]!.rules, secondRule] }],
+})
+
+const acceptSettingsNow = (journal: Journal, state: Project, value: ReturnType<typeof settingsValue>) =>
+  Effect.gen(function* () {
+    const proposed = yield* proposeSettings(journal, state, value)
+    const line = { line: 'Proposal', key: proposed.key } as const
+    const accepted = yield* cliProposal(journal, proposed.state, { ...line, move: 'accept', input: {} })
+    return accepted.state
+  })
+
+test('B36: the retry limit is pinned per attempt and the next attempt reads the accepted settings', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state, twoRuleDirection))).state
+    // The task starts its first attempt under limit 1.
+    let state = yield* acceptSettingsNow(journal, active, settingsValue(1, 5))
+    const sent = yield* send(journal, state.read, firstKey)
+    state = (yield* begin(journal, sent.state, firstKey)).state
+    let phase = phaseOf(state, firstKey)
+    if (phase?._tag !== 'Working') throw new Error('Expected the first attempt')
+    expect(Number(phase.attempt.retryLimit)).toBe(1)
+    // One miss opens the one permitted retry as the next attempt, still pinned at 1.
+    state = (yield* report(journal, state, firstKey, 0)).state
+    phase = phaseOf(state, firstKey)
+    if (phase?._tag !== 'Working') throw new Error('Expected the retry attempt')
+    expect(Number(phase.attempt.retryLimit)).toBe(1)
+    expect(Number(state.tasks.get(firstKey)?.retryCount)).toBe(1)
+    // The retry attempt is already running when limit 3 is accepted.
+    state = yield* acceptSettingsNow(journal, state, settingsValue(3, 5))
+    expect(Number(settingsOf(state).retryLimit)).toBe(3)
+    expect(Number((phaseOf(state, firstKey) as Extract<typeof phase, { _tag: 'Working' }>).attempt.retryLimit)).toBe(1)
+    // The in-progress attempt keeps its pin: the second, different miss at retryCount 1 raises Tries.
+    state = (yield* report(journal, state, firstKey, 1)).state
+    expect(phaseOf(state, firstKey)).toMatchObject({ _tag: 'Raised', reason: 'Tries' })
+    // A fresh attempt after the raise reads the accepted limit 3. The pipeline records the
+    // cause it assessed, then tries again.
+    state = (yield* staffInput(journal, { read: state.read, line: 'Task', key: firstKey,
+      move: 'assess', input: { missed: 'Staff', why: Rationale.make('The staff missed the rule.') } })).state
+    state = (yield* staffInput(journal, { read: state.read, line: 'Task', key: firstKey,
+      move: 'tryAgain', input: {} })).state
+    state = (yield* begin(journal, state, firstKey)).state
+    phase = phaseOf(state, firstKey)
+    if (phase?._tag !== 'Working') throw new Error('Expected the fresh attempt')
+    expect(Number(phase.attempt.retryLimit)).toBe(3)
+    state = (yield* report(journal, state, firstKey, 0)).state
+    phase = phaseOf(state, firstKey)
+    if (phase?._tag !== 'Working') throw new Error('Expected the next retry attempt')
+    expect(Number(phase.attempt.retryLimit)).toBe(3)
+    expect(Number(state.tasks.get(firstKey)?.retryCount)).toBe(1)
+  }))),
+), 30_000)
 
 for (const kind of kinds) test('settings proposal witness — ' + kind, () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -218,15 +281,15 @@ for (const kind of kinds) test('settings proposal witness — ' + kind, () => wi
       // real guards refuse all three, and no settings version is written.
       expect(refusedHidden).toBe(true)
       expect(rewritesRefused).toBe(1)
-      expect(state.settings._tag).toBe('None')
+      expect(settingsVersion(state)).toBeUndefined()
       expect(firstRaised).toBe(false)
     }
     // A setting is never away from the built-in default without an accepted proposal.
-    const settings = state.settings
-    if (settings._tag === 'Version') {
+    const settings = settingsVersion(state)
+    if (settings) {
       const accepted = [...state.proposals.values()].find(({ phase }) =>
-        phase._tag === 'Accepted' && phase.version.acceptedIn === settings.version.acceptedIn)
-      expect(accepted?.phase).toMatchObject({ _tag: 'Accepted', version: settings.version })
+        phase._tag === 'Accepted' && phase.version.acceptedIn === settings.acceptedIn)
+      expect(accepted?.phase).toMatchObject({ _tag: 'Accepted', version: settings })
     }
   }))),
 ), 30_000)

@@ -76,7 +76,7 @@ export const currentQuestion = (proposal: Proposal, question: Question) =>
 export const actorFor = (project: Project, actor: StoredActor): Question['to'] | undefined => {
   if (actor._tag === 'Human') return actor
   const session = project.sessions.get(actor.key)
-  return session && { _tag: 'Staff', key: session.staff.key }
+  return session && { _tag: 'Staff', key: session.staff }
 }
 
 export const sameActor = (left: Question['to'], right: Question['to']) =>

@@ -1,8 +1,7 @@
 import {
-  capacity, latestSession, projectStaff, rolesOf, staffOf, subscriptionOf,
+  capacity, latestSession, projectStaff, rolesOf, staffOf, staffingPlanOf, subscriptionOf,
   type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Subscription,
 } from '../../schema/project.ts'
-import { staffingPlanOf } from './staffing.ts'
 import { usageOf } from './usage.ts'
 
 // Every role the project has, once, with the staff that serves it, its current session, its

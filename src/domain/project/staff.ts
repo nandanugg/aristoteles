@@ -1,6 +1,7 @@
 import { Result, Schema } from 'effect'
-import { roleOf, staffedIn } from './roles.ts'
-import { versionOf } from './version.ts'
+import { roleOf } from './roles.ts'
+import { versionOf, type Version } from './version.ts'
+import type { ProposalValue } from './proposal.ts'
 import type { Project } from './records.ts'
 import {
   AccountName, DutyText, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PaneAddress, PlanName, ProviderName, Rationale,
@@ -12,6 +13,7 @@ export const Human = Schema.TaggedStruct('Human', { name: Name })
 export const Responsibility = Schema.Struct({
   summary: Summary, introduction: Introduction, duties: Schema.NonEmptyArray(DutyText),
 })
+export type Responsibility = Of<typeof Responsibility>
 export const Role = Schema.Struct({
   key: RoleKey, _tag: Schema.Literals(['Host', 'Pipeline', 'Work']), name: Name, responsibility: versionOf(Responsibility),
 })
@@ -48,7 +50,9 @@ export const Usage = Schema.Union([
   Schema.TaggedStruct('Reported', { tokens: TokenCount }),
 ])
 export type Usage = Of<typeof Usage>
-const sessionFields = { key: StaffSessionKey, staff: Staff, startedIn: EventNumber, changedIn: EventNumber }
+// A session names the staff key and the staffing version it was launched under. The staff
+// record itself is resolved from that immutable plan, never copied onto the session.
+const sessionFields = { key: StaffSessionKey, staff: StaffKey, staffedIn: EventNumber, startedIn: EventNumber, changedIn: EventNumber }
 const Paused = Schema.TaggedStruct('Paused', { ...sessionFields, pane: Pane, usage: Usage })
 export const Starting = Schema.TaggedStruct('Starting', sessionFields)
 export const LiveSession = Schema.TaggedStruct('Live', { ...sessionFields, pane: Pane })
@@ -66,20 +70,77 @@ export const StaffingPlan = Schema.Struct({
 export type StaffingPlan = Of<typeof StaffingPlan>
 
 
-const staffingPlan = ({ staffing }: Project) =>
-  staffing._tag === 'StaffingAccepted' ? staffing.version.value : staffing
+// The accepted staffing versions stay in the proposal journal; the current plan is the latest
+// accepted one, or the plan the project opened with. No copy of the accepted version is kept.
+export const staffingVersion = (project: Project): Version<ProposalValue> | undefined => {
+  let latest: Version<ProposalValue> | undefined
+  for (const proposal of project.proposals.values()) {
+    if (proposal.phase._tag !== 'Accepted' || proposal.phase.version.value._tag !== 'Staffing') continue
+    if (!latest || proposal.phase.version.acceptedIn > latest.acceptedIn) latest = proposal.phase.version
+  }
+  return latest
+}
+
+// The plan a session was launched under: the opening plan at `openedIn`, otherwise the
+// accepted staffing version whose acceptance number is the session's own basis.
+const staffingAt = (project: Project, basis: Of<typeof EventNumber>): StaffingPlan | undefined => {
+  if (basis === project.openedIn) return project.staffing
+  for (const proposal of project.proposals.values()) {
+    if (proposal.phase._tag === 'Accepted' && proposal.phase.version.value._tag === 'Staffing' &&
+        proposal.phase.version.acceptedIn === basis) return proposal.phase.version.value
+  }
+  return undefined
+}
+
+export const staffingPlanOf = (project: Project): StaffingPlan => {
+  const version = staffingVersion(project)
+  return version?.value._tag === 'Staffing' ? version.value : project.staffing
+}
+
+export const staffedIn = (project: Project): Of<typeof EventNumber> =>
+  staffingVersion(project)?.acceptedIn ?? project.openedIn
 
 export const projectStaff = (project: Project): readonly Staff[] =>
-  [...staffingPlan(project).staff.values()]
+  [...staffingPlanOf(project).staff.values()]
 
 export const staffByKey = (project: Project, key: Of<typeof StaffKey>): Staff | undefined =>
-  staffingPlan(project).staff.get(key)
+  staffingPlanOf(project).staff.get(key)
 
 export const subscriptionOf = (project: Project, staff: Staff): Subscription | undefined =>
-  staffingPlan(project).subscriptions.get(staff.subscription.key)
+  staffingPlanOf(project).subscriptions.get(staff.subscription.key)
 
 export const staffOf = (project: Project, role: Of<typeof RoleKey>): Staff | undefined =>
   projectStaff(project).find((staff) => staff.roles.includes(role))
+
+// The staff record and subscription a session ran under, resolved from its own staffing
+// version so a later staffing change cannot rewrite what an old session was.
+export const staffOfSession = (project: Project, session: StaffSession): Staff | undefined =>
+  staffingAt(project, session.staffedIn)?.staff.get(session.staff)
+
+export const subscriptionOfSession = (project: Project, session: StaffSession): Subscription | undefined => {
+  const plan = staffingAt(project, session.staffedIn)
+  const staff = plan?.staff.get(session.staff)
+  return staff && plan?.subscriptions.get(staff.subscription.key)
+}
+
+// The responsibility a role currently carries: its latest accepted responsibility edit, or
+// the version the role was created with. The role record keeps only that creation version.
+export const responsibilityOf = (project: Project, key: Of<typeof RoleKey>): Version<Responsibility> | undefined => {
+  const role = roleOf(project, key)
+  if (!role) return undefined
+  let latest: Version<ProposalValue> | undefined
+  for (const proposal of project.proposals.values()) {
+    const version = proposal.phase._tag === 'Accepted' ? proposal.phase.version : undefined
+    if (version?.value._tag !== 'Responsibility' || version.value.role !== key) continue
+    if (!latest || version.acceptedIn > latest.acceptedIn) latest = version
+  }
+  if (latest?.value._tag !== 'Responsibility') return role.responsibility
+  return {
+    number: latest.number,
+    acceptedIn: latest.acceptedIn,
+    value: { summary: latest.value.summary, introduction: latest.value.introduction, duties: latest.value.duties },
+  }
+}
 
 export const liveSession = (project: Project, key: Of<typeof StaffSessionKey>): LiveSession | undefined => {
   const session = project.sessions.get(key)
@@ -89,21 +150,21 @@ export const liveSession = (project: Project, key: Of<typeof StaffSessionKey>): 
 export const latestSession = (project: Project, staff: Staff): StaffSession | undefined => {
   let latest: StaffSession | undefined
   for (const session of project.sessions.values()) {
-    if (session.staff.key === staff.key && (!latest || session.startedIn > latest.startedIn)) latest = session
+    if (session.staff === staff.key && (!latest || session.startedIn > latest.startedIn)) latest = session
   }
   return latest
 }
 
 export const providerCapacity = (project: Project, subscription: Subscription) => ({
   liveSessions: SubagentCount.make([...project.sessions.values()].filter((session) =>
-    session._tag === 'Live' && session.staff.subscription.key === subscription.key,
+    session._tag === 'Live' && subscriptionOfSession(project, session)?.key === subscription.key,
   ).length),
   sessionLimit: subscription.sessions,
 })
 
 const occupiedProviderSlots = (project: Project, subscription: Subscription) => SubagentCount.make(
   [...project.sessions.values()].filter((session) =>
-    session._tag !== 'Ended' && session.staff.subscription.key === subscription.key,
+    session._tag !== 'Ended' && subscriptionOfSession(project, session)?.key === subscription.key,
   ).length,
 )
 
@@ -114,17 +175,17 @@ export const subagentCapacity = (project: Project, staff: Staff) => {
       // Attempt numbers are per task, so the task is part of the work identity: two first
       // attempts are two children. Only a grouped review shares one child across members.
       const { attempt } = phase
-      if (attempt.where === 'Subagent' && project.sessions.get(attempt.actor.key)?.staff.key === staff.key)
+      if (attempt.where === 'Subagent' && project.sessions.get(attempt.actor.key)?.staff === staff.key)
         used.add('attempt:' + task + '@' + attempt.number)
       continue
     }
     if (phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
-        project.sessions.get(phase.assignment.actor.key)?.staff.key === staff.key)
+        project.sessions.get(phase.assignment.actor.key)?.staff === staff.key)
       used.add('review:' + phase.assignment.actor.key + '@' + phase.assignment.queuedIn)
   }
   const proposals = [...project.proposals.values()].filter(({ phase }) =>
     phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
-    project.sessions.get(phase.assignment.actor.key)?.staff.key === staff.key).length
+    project.sessions.get(phase.assignment.actor.key)?.staff === staff.key).length
   const occupied = used.size + proposals
   return { usedSubagents: SubagentCount.make(occupied), freeSubagents: SubagentCount.make(Math.max(0, staff.subagents - occupied)) }
 }

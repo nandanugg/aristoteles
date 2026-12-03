@@ -4,7 +4,7 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { observeSession, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  Direction, QuestionKey, ReadPosition, StaffSessionKey, TaskKey, subagentCapacity, taskReviewCriteria,
+  Direction, QuestionKey, ReadPosition, StaffSessionKey, TaskKey, staffOfSession, subagentCapacity, taskReviewCriteria,
   type Project, type Task,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -281,13 +281,13 @@ test('B5: a Done return joins the queue and a full staff refuses the pickup', ()
     const b = yield* finish(journal, picked.state, second, file('B1\nFACT\nC1', 1), quote(2, 'FACT'), opened.worker)
     const unrelated = yield* send(journal, b.state.read, piece, maker)
     const busy = yield* startChild(journal, unrelated.state, piece, opened.worker, 'Work')
-    expect(Number(subagentCapacity(busy.state, opened.worker.staff).freeSubagents)).toBe(0)
+    expect(Number(subagentCapacity(busy.state, staffOfSession(busy.state, opened.worker)!).freeSubagents)).toBe(0)
     const paused = yield* observeSession(journal, busy.state, opened.worker.key, 'Paused')
     const review = yield* assigned(journal, paused.state, taskKey)
     const evidence = { ...quote(1, 'B1'), source: { task: second, doneIn: b.event.number } }
     const returned = yield* reviewed(journal, review, taskKey, rootFacts(review, evidence, 'Breaks'))
     expect(returned.state.tasks.get(second)?.phase).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'Review' } })
-    expect(Number(subagentCapacity(returned.state, opened.worker.staff).usedSubagents)).toBe(1)
+    expect(Number(subagentCapacity(returned.state, staffOfSession(returned.state, opened.worker)!).usedSubagents)).toBe(1)
     const reset = (yield* observeSession(journal, returned.state, opened.worker.key, 'Live')).state
     const refused = yield* Effect.result(startChild(journal, reset, second, opened.worker, 'Work'))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'NoCapacity' } })

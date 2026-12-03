@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { LaunchText, StaffSessionKey, TokenCount, type Of, type Staff } from '../../core/schema/project.ts'
@@ -33,8 +33,8 @@ const codex = withLaunch('codex --model {model} {prompt}')
 const opencode = withLaunch('opencode --session {session} {prompt}')
 const usageFor = (
   member: Staff, at: Of<typeof StaffSessionKey>, directory: string,
-  options: Parameters<typeof readSessionUsage>[2] = {},
-) => readSessionUsage({ ...live, key: at, staff: member }, directory, options)
+  options: Parameters<typeof readSessionUsage>[3] = {},
+) => readSessionUsage({ ...live, key: at, staff: member.key }, member, directory, options)
 const hash = (file: string) => existsSync(file)
   ? createHash('sha256').update(readFileSync(file)).digest('hex')
   : 'absent'
@@ -113,6 +113,23 @@ test('Claude Code ignores another session, an absent folder and a malformed file
   expect(usageFor(claude(), key, directory, { home: join(root, 'none') })).toEqual({ _tag: 'NotReported' })
   writeFileSync(join(folder, launchUuid + '.jsonl'), '{not json\n{"sessionId":"' + launchUuid + '","message":{"usage":\n')
   expect(usageFor(claude(), key, directory, { home })).toEqual({ _tag: 'NotReported' })
+}))
+
+test('Claude Code counts one repeated message id once across content blocks', () => withRoot(async (root) => {
+  const directory = project(root)
+  const home = join(root, 'home')
+  const folder = join(home, '.claude', 'projects', claudeProjectFolder(directory))
+  mkdirSync(folder, { recursive: true })
+  const block = (text: string) => line({ type: 'assistant', sessionId: launchUuid, requestId: 'req_1',
+    message: { id: 'msg_1', content: [{ type: 'text', text }],
+      usage: { input_tokens: 10, output_tokens: 5 } } })
+  writeFileSync(join(folder, launchUuid + '.jsonl'), [
+    block('one'), block('two'), block('three'),
+    line({ type: 'assistant', sessionId: launchUuid, requestId: 'req_2',
+      message: { id: 'msg_2', usage: { input_tokens: 1, output_tokens: 1 } } }),
+  ].join(''))
+  expect(usageFor(claude(), key, directory, { home }))
+    .toEqual({ _tag: 'Reported', tokens: TokenCount.make(17) })
 }))
 
 test('Codex usage is the last total_token_usage in the exact launched id', () => withRoot(async (root) => {
@@ -238,11 +255,55 @@ test('opencode leaves the source DB, WAL and SHM bytes unchanged', () => withRoo
     .run(launchUuid, 'assistant', JSON.stringify({ tokens: { input: 7, output: 2 } }))
   const parts = [file, file + '-wal', file + '-shm']
   expect(parts.every(existsSync)).toBe(true)
-  const before = parts.map(hash)
+  // A read-only connection may update the SHM lock bytes; the database and WAL are not written.
+  const before = [file, file + '-wal'].map(hash)
   expect(usageFor(opencode, key, directory, { home: root, env: { XDG_DATA_HOME: data } }))
     .toEqual({ _tag: 'Reported', tokens: TokenCount.make(9) })
-  expect(parts.map(hash)).toEqual(before)
+  expect([file, file + '-wal'].map(hash)).toEqual(before)
+  expect(existsSync(file + '-shm')).toBe(true)
   writer.close()
+}))
+
+test('opencode reads the store in place and writes no copy anywhere', () => withRoot(async (root) => {
+  const directory = project(root)
+  const { data, file, database } = opencodeDb(root)
+  database.prepare('INSERT INTO session_message (session_id, type, data) VALUES (?, ?, ?)')
+    .run(launchUuid, 'assistant', JSON.stringify({ tokens: { input: 4, output: 6 } }))
+  database.close()
+  const tree = (dir: string): string[] => {
+    const found: string[] = []
+    const walk = (current: string) => {
+      for (const entry of readdirSync(current, { withFileTypes: true })) {
+        const path = join(current, entry.name)
+        found.push(path)
+        if (entry.isDirectory()) walk(path)
+      }
+    }
+    walk(dir)
+    return found.sort()
+  }
+  const before = tree(root)
+  const hashes = [file, file + '-wal', file + '-shm'].map(hash)
+  expect(usageFor(opencode, key, directory, { home: root, env: { XDG_DATA_HOME: data } }))
+    .toEqual({ _tag: 'Reported', tokens: TokenCount.make(10) })
+  expect(tree(root)).toEqual(before)
+  expect([file, file + '-wal', file + '-shm'].map(hash)).toEqual(hashes)
+}))
+
+test('opencode falls back to NotReported when the store cannot be opened read-only', () => withRoot(async (root) => {
+  const directory = project(root)
+  const { data, file, database } = opencodeDb(root)
+  database.prepare('INSERT INTO session_message (session_id, type, data) VALUES (?, ?, ?)')
+    .run(launchUuid, 'assistant', JSON.stringify({ tokens: { input: 1 } }))
+  database.close()
+  if (process.getuid?.() === 0) return
+  chmodSync(file, 0o000)
+  try {
+    expect(usageFor(opencode, key, directory, { home: root, env: { XDG_DATA_HOME: data } }))
+      .toEqual({ _tag: 'NotReported' })
+  } finally {
+    chmodSync(file, 0o600)
+  }
 }))
 
 test('opencode ignores another session, absent, malformed and empty usage', () => withRoot(async (root) => {

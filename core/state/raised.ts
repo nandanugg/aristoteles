@@ -84,7 +84,7 @@ export const applyRaisedMove = (
   const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined
   const ownerTryAgain = move === 'tryAgain' && actor._tag === 'Human' &&
     relayedTarget(project, event.number, 'TryAgain') !== undefined
-  if (!ownerTryAgain && (!session || session.staff.key !== pipelineStaff(project)?.key)) return wrongActor()
+  if (!ownerTryAgain && (!session || session.staff !== pipelineStaff(project)?.key)) return wrongActor()
   if (session && read < session.startedIn) return Result.fail(refuse('Stale', Rationale.make('Read this case from the live pipeline session.')))
   if (move === 'tryAgain') {
     if (isParentTask(task) || fix._tag !== 'Assessed' || fix.assessment.missed === 'Guidance' ||

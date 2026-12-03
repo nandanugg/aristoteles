@@ -6,7 +6,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { Result } from 'effect'
 import {
   ApprovedFiles, Markdown, Rationale, Refusal, Submission, approvedProposals, boundHostSession, hostRole, hostSession,
-  projectLine, roleOf, staffOf,
+  projectLine, roleOf, staffingVersion, staffOf,
   type ApprovedFile, type Of, type Project, type ProjectPhase, type Proposal, type ProposalValue,
   type Version,
 } from '../../../core/schema/project.ts'
@@ -80,7 +80,7 @@ const gateWords = (project: Project): readonly string[] => {
   const hasDirection = [...project.proposals.values()].some(({ phase, value }) =>
     value._tag === 'Direction' && phase._tag !== 'Removed')
   return [
-    ...(project.staffing._tag === 'StaffingAccepted' ? [] : ['the staffing arrangement']),
+    ...(staffingVersion(project) ? [] : ['the staffing arrangement']),
     ...(hasDirection ? [] : ['a direction']),
     ...pending.map((proposal) => `${proposalTitle(project, proposal)} (${proposal.phase._tag})`),
   ]
@@ -88,7 +88,7 @@ const gateWords = (project: Project): readonly string[] => {
 
 const approvedVersions = (project: Project, phase: ProjectPhase): readonly Version<ProposalValue>[] =>
   phase._tag === 'Onboarding' ? approvedProposals(project) ?? []
-    : phase._tag === 'Ended' ? [] : phase.proposals
+    : phase._tag === 'Ended' ? [] : approvedProposals(project, phase.approvedIn) ?? []
 
 const filesOf = (phase: ProjectPhase, reviewed: Of<typeof ApprovedFiles> | null): readonly ApprovedFile[] | null =>
   phase._tag === 'Onboarding' ? reviewed
@@ -103,7 +103,7 @@ const hostReadyForStart = (project: Project): boolean => {
   if (boundHostSession(project)) return true
   const host = staffOf(project, hostRole(project).key)
   return [...project.sessions.values()].some((session) =>
-    session.staff.key === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn)
+    session.staff === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn)
 }
 
 const hostWords = (project: Project): string => {

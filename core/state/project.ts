@@ -10,7 +10,7 @@ import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
 import { CompletedResult, hostRole,
-  EventNumber, ReadPosition, Rationale, RetryCount, activeWork, actorFor, boundHostSession, liveSession, parentOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
+  EventNumber, ReadPosition, Rationale, RetryCount, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
   type LiveSession, type Of, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskState, type Projection, type Question, type Refusal, type TaskKey,
 } from '../schema/project.ts'
 
@@ -42,7 +42,6 @@ const applyProjectMove = (project: Projection, event: ProjectEvent): Result.Resu
       owner, roles,
       openedIn: number,
       staffing: { _tag: 'Staffing', staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) },
-      settings: { _tag: 'None' },
       proposals: new Map(), sessions: new Map(), tasks: new Map(), questions: new Map(), acts: new Map(),
       phase: { _tag: 'Onboarding' }, changedIn: number,
       read: ReadPosition.make(number),
@@ -63,12 +62,15 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     const role = roleOf(project, draft.role)
     const reviewer = roleOf(project, draft.reviewer)
     if (!role || !reviewer) return wrongActor()
+    const responsibility = responsibilityOf(project, role.key)
+    const reviewerResponsibility = responsibilityOf(project, reviewer.key)
+    if (!responsibility || !reviewerResponsibility) return wrongActor()
     if (!staffOf(project, draft.role) || !staffOf(project, draft.reviewer))
       return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
-    if (role.responsibility.acceptedIn > read || reviewer.responsibility.acceptedIn > read) return stale()
+    if (responsibility.acceptedIn > read || reviewerResponsibility.acceptedIn > read) return stale()
     if (edge(taskLine, 'null', event.move, state.phase._tag) !== 'Allowed') return wrongMove()
     const task: Task = {
-      ...draft, ...state, key, responsibility: role.responsibility, reviewerResponsibility: reviewer.responsibility,
+      ...draft, ...state, key, responsibility, reviewerResponsibility,
       questions: new Map(), retryCount: RetryCount.make(0), automaticRetry: 'Available',
       lastAttempt: { _tag: 'None' }, changedIn: number,
     }
@@ -107,8 +109,8 @@ const applySessionMove = (project: Project, event: SessionEvent): Result.Result<
   if (event.from === null) {
     const { staff, staffedIn } = event.input
     if (read < staffedIn || sessions.has(key)) return stale()
-    return Result.map(sessionMayStart(project, staff.key, staffedIn), (assigned) => {
-      sessions.set(key, { _tag: 'Starting', key, staff: assigned, startedIn: number, changedIn: number })
+    return Result.map(sessionMayStart(project, staff, staffedIn), () => {
+      sessions.set(key, { _tag: 'Starting', key, staff, staffedIn, startedIn: number, changedIn: number })
       return { ...project, sessions }
     })
   }
@@ -118,31 +120,37 @@ const applySessionMove = (project: Project, event: SessionEvent): Result.Result<
   if (previous._tag !== event.from) return wrongMove()
   if (event.from === 'Starting') {
     if (previous._tag !== 'Starting') return wrongMove()
-    const { key, staff, startedIn } = previous
+    const { key, staff, staffedIn, startedIn } = previous
     if (event.move === 'cancel') {
-      sessions.set(key, { _tag: 'Ended', key, staff, startedIn, changedIn: number, usage: { _tag: 'NotReported' } })
+      sessions.set(key, { _tag: 'Ended', key, staff, staffedIn, startedIn, changedIn: number, usage: { _tag: 'NotReported' } })
       return Result.succeed({ ...project, sessions })
     }
     const activation = project.phase
     const host = staffOf(project, hostRole(project).key)
-    if (activation._tag === 'RollingBack' && host?.key === staff.key) return wrongMove()
-    const live: LiveSession = { _tag: 'Live', key, staff, startedIn: number, changedIn: number, pane: event.input.pane }
+    if (activation._tag === 'RollingBack' && host?.key === staff) return wrongMove()
+    const live: LiveSession = { _tag: 'Live', key, staff, staffedIn, startedIn: number, changedIn: number, pane: event.input.pane }
     sessions.set(key, live)
-    if (activation._tag === 'Active' && host?.key === staff.key && activation.work._tag !== 'NotStarted' &&
+    if (activation._tag === 'Active' && host?.key === staff && activation.work._tag !== 'NotStarted' &&
         startedIn < activation.work.startedIn) return wrongMove()
+    return Result.succeed({ ...project, sessions })
+  }
+  if (event.move === 'report') {
+    if (previous._tag !== 'Paused' && previous._tag !== 'Ended') return wrongMove()
+    if (edge(sessionLine, previous._tag, 'report', previous._tag) !== 'Allowed') return wrongMove()
+    sessions.set(key, { ...previous, changedIn: number, usage: event.input.usage })
     return Result.succeed({ ...project, sessions })
   }
   const observation = event.input.observed
   if (edge(sessionLine, previous._tag, event.move, observation._tag) !== 'Allowed' ||
       (previous._tag !== 'Live' && previous._tag !== 'Paused')) return wrongMove()
-  const { staff, startedIn } = previous
+  const { staff, staffedIn, startedIn } = previous
   const pane = previous.pane
   if (observation._tag === 'Live')
-    sessions.set(key, { _tag: 'Live', key, staff, startedIn, changedIn: number, pane })
+    sessions.set(key, { _tag: 'Live', key, staff, staffedIn, startedIn, changedIn: number, pane })
   else if (observation._tag === 'Paused')
-    sessions.set(key, { _tag: 'Paused', key, staff, startedIn, changedIn: number, pane, usage: observation.usage })
+    sessions.set(key, { _tag: 'Paused', key, staff, staffedIn, startedIn, changedIn: number, pane, usage: observation.usage })
   else
-    sessions.set(key, { _tag: 'Ended', key, staff, startedIn, changedIn: number, usage: observation.usage })
+    sessions.set(key, { _tag: 'Ended', key, staff, staffedIn, startedIn, changedIn: number, usage: observation.usage })
   return Result.succeed({ ...project, sessions })
 }
 

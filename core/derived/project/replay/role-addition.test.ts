@@ -9,7 +9,7 @@ import {
   create, open, session, staff, startFixtureSession, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import {
-  ProposalKey, ProposalValue, RoleKey, Staff, StaffingPlan, TaskKey,
+  ProposalKey, ProposalValue, projectStaff, RoleKey, Staff, StaffingPlan, TaskKey,
   type Of, type Project,
 } from '../../../schema/project.ts'
 import { readTrace } from './driver.ts'
@@ -141,5 +141,4 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
 ), 30_000)
 
 const staffOfKey = (project: Project, key: Of<typeof RoleKey>) =>
-  [...(project.staffing._tag === 'StaffingAccepted' ? project.staffing.version.value.staff.values() : [])]
-    .some((member) => member.roles.includes(key))
+  projectStaff(project).some((member) => member.roles.includes(key))

@@ -12,7 +12,7 @@ import { assignProposalReview } from '../../../actions/proposal.ts'
 import { assignTaskReview } from '../../../actions/task-review.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  ContractText, Direction, EventNumber, ProposalKey, ReadPosition, Staff, StaffSessionKey, TaskKey, staffedIn, subagentCapacity, taskReviewCriteria,
+  ContractText, Direction, EventNumber, ProposalKey, ReadPosition, Staff, StaffSessionKey, TaskKey, staffOfSession, staffedIn, subagentCapacity, taskReviewCriteria,
   type LiveSession, type Project, type Task, type Of,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -193,7 +193,7 @@ test('one fresh review serves a waiting group and every member gets its own fact
       expect(phase.assignment.queuedIn).toBe(token)
     }
     // The group occupies one host slot; the unrelated review takes the other.
-    expect(Number(subagentCapacity(state, live.staff).usedSubagents)).toBe(1)
+    expect(Number(subagentCapacity(state, staffOfSession(state, live)!).usedSubagents)).toBe(1)
     state = (yield* assignTaskReview(journal, state, rb, live)).state
     expect(state.tasks.get(rb)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
 
@@ -351,8 +351,7 @@ test('a released review returns at its original queue entry', () =>
     })
     const replacement = { ...session, key: StaffSessionKey.make('session:replacement') }
     state = (yield* startSession(journal, state, {
-      key: replacement.key, staff: hostStaff.key, pane: replacement.pane, staffedIn: state.staffing._tag === 'StaffingAccepted'
-        ? state.staffing.version.acceptedIn : state.openedIn,
+      key: replacement.key, staff: hostStaff.key, pane: replacement.pane, staffedIn: staffedIn(state),
     })).state
     const current = state.sessions.get(replacement.key)
     if (current?._tag !== 'Live') throw new Error('Missing replacement host session')

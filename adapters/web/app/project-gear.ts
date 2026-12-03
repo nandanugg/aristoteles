@@ -5,7 +5,7 @@ import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 import {
-  Name, ProposalKey, ProposalValue, Rationale, refuse, roleOf, settingsOf, subscriptionOf,
+  Name, ProposalKey, ProposalValue, Rationale, refuse, responsibilityOf, roleOf, settingsOf, settingsVersion, staffingVersion, subscriptionOf,
   type EventNumber, type Of, type Project, type Proposal as ProjectProposal,
   type Refusal as ProjectRefusal, type StaffSession, type StoredEvent,
 } from '../../../core/schema/project.ts'
@@ -71,16 +71,19 @@ function Preferences({ theme, flipTheme, sound, flipSound }: {
 function Roles({ project }: { readonly project: Project }) {
   return html`<section class="gear-section" aria-label="Roles">
     <h3 class="section-title">${icon(ICONS.bot, 14)} Roles</h3>
-    <ul class="gear-list">${[...project.roles.values()].map((role) => html`<li class="gear-item" key=${role.key}>
+    <ul class="gear-list">${[...project.roles.values()].map((role) => {
+      const responsibility = responsibilityOf(project, role.key) ?? role.responsibility
+      return html`<li class="gear-item" key=${role.key}>
       <div class="gear-item-head"><strong>${role.name}</strong><span class="chip">${role._tag}</span>
-        <span class="muted">responsibility v${role.responsibility.number}</span></div>
-      <div class="gear-text"><${Inline} text=${role.responsibility.value.summary} /></div>
+        <span class="muted">responsibility v${responsibility.number}</span></div>
+      <div class="gear-text"><${Inline} text=${responsibility.value.summary} /></div>
       <details><summary>Responsibility</summary>
-        <${Markdown} text=${role.responsibility.value.introduction} />
-        <ul class="gear-duties">${role.responsibility.value.duties.map((duty) => html`<li key=${duty}>
+        <${Markdown} text=${responsibility.value.introduction} />
+        <ul class="gear-duties">${responsibility.value.duties.map((duty) => html`<li key=${duty}>
           <${Inline} text=${duty} /></li>`)}</ul>
       </details>
-    </li>`)}</ul>
+    </li>`
+    })}</ul>
   </section>`
 }
 
@@ -134,9 +137,6 @@ export const settingsProposal = (fields: FormData) => decodeProposal({
   _tag: 'Settings', retryLimit: countIn(fields, 'retryLimit'), hostWait: countIn(fields, 'hostWait'),
 })
 
-const settingsVersion = (project: Project) =>
-  project.settings._tag === 'Version' ? project.settings.version : undefined
-
 const pendingSettings = (project: Project) =>
   [...project.proposals.values()].filter(({ value, phase }) =>
     value._tag === 'Settings' && phase._tag !== 'Accepted' && phase._tag !== 'Removed')
@@ -155,7 +155,7 @@ export const settingsSubmit = async (
 ): Promise<ProjectRefusal | null> => {
   const value = settingsProposal(fields)
   if (Result.isFailure(value))
-    return refuse('InvalidInput', Rationale.make('Use a retry limit and a host wait of zero or more.'))
+    return refuse('InvalidInput', Rationale.make('Use a retry limit and a whole host wait of one minute or more.'))
   const draft = settingsDraft(project)
   if (draft) {
     const sent = await submit({ read: project.read, line: 'Proposal', key: draft.key,
@@ -239,7 +239,7 @@ function Settings({ project, submit }: {
     }}>
       <label class="field">Retry limit<input name="retryLimit" type="number" min="0" step="1"
         value=${shown.retryLimit} disabled=${draft !== undefined && !mine} required /></label>
-      <label class="field">Host wait in minutes<input name="hostWait" type="number" min="0" step="any"
+      <label class="field">Host wait in minutes<input name="hostWait" type="number" min="1" step="1"
         value=${shown.hostWait} disabled=${draft !== undefined && !mine} required /></label>
       <button class="btn primary" disabled=${busy || (draft !== undefined && !mine)}>${draft
         ? 'Send the draft for review' : 'Send for review'}</button>
@@ -333,7 +333,7 @@ export function Gear({ project, events, submit, markerFiles, theme, flipTheme, s
       <div class="kv"><span class="k">Owner</span><span class="v">${project.owner.name}</span></div>
       <div class="kv"><span class="k">Phase</span><span class="v">${phaseWords(project.phase)}</span></div>
       <div class="kv"><span class="k">Read</span><span class="v">${project.read}</span></div>
-      <div class="kv"><span class="k">Staffing</span><span class="v">${project.staffing._tag}</span></div>
+      <div class="kv"><span class="k">Staffing</span><span class="v">${staffingVersion(project) ? 'Accepted · version ' + staffingVersion(project)!.number : 'Opening plan'}</span></div>
       <div class="kv"><span class="k">Settings</span><span class="v">${settingsVersion(project)?.number ?? 'defaults'}</span></div>
     </div>
     <div class="tabs" role="tablist" aria-label="Settings sections">

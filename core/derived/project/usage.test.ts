@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { DateTime, Effect, Result, Schema } from 'effect'
-import { recordSessionUsage, observeSession, readOpenProject } from '../../actions/staff-session.ts'
+import { reportSessionUsage, observeSession, readOpenProject } from '../../actions/staff-session.ts'
 import {
   Staff, staffedIn, StoredEvent, Subscription, Timestamp, TokenCount, ReadPosition, Rationale, refuse,
   StaffSessionKey, liveSession,
@@ -72,7 +72,7 @@ const startAt = (
   const entry = {
     line: 'Session' as const, key, move: 'open' as const, from: null,
     number, actor: { _tag: 'Human' as const }, read: project.read, at,
-    input: { staff: Schema.encodeSync(Staff)(staff), staffedIn: staffedIn(project) },
+    input: { staff: staff.key, staffedIn: staffedIn(project) },
   }
   if (!Schema.is(StoredEvent)(entry))
     return Result.fail(refuse('InvalidInput', Rationale.make('The test event is invalid.')))
@@ -141,7 +141,8 @@ describe('the staffing view’s usage derivation', () => {
       const before = yield* readOpenProject(journal)
       const beforeEvents = yield* journal.eventsAfter(ReadPosition.make(0))
       expect(usageOf(before, beforeEvents)[0]?.models).toEqual([])
-      const recorded = yield* recordSessionUsage(
+      yield* observeSession(journal, before, session.key, 'Ended')
+      const recorded = yield* reportSessionUsage(
         journal, yield* readOpenProject(journal), session.key, TokenCount.make(1200))
       const view = yield* readOpenProject(journal)
       const events = yield* journal.eventsAfter(ReadPosition.make(0))
@@ -150,9 +151,9 @@ describe('the staffing view’s usage derivation', () => {
       })
       // One observation, no invented usage record: the journal gained the full session count
       // of the commit and nothing else.
-      expect(events.length).toBe(beforeEvents.length + 1 + recorded.following.length)
-      expect(recorded.event).toMatchObject({ line: 'Session', key: session.key, from: 'Live', move: 'next',
-        input: { observed: { _tag: 'Ended', usage: { _tag: 'Reported', tokens: 1200 } } } })
+      expect(events.length).toBe(beforeEvents.length + 2 + recorded.following.length)
+      expect(recorded.event).toMatchObject({ line: 'Session', key: session.key, from: 'Ended', move: 'report',
+        input: { usage: { _tag: 'Reported', tokens: 1200 } } })
       expect(recorded.following).toEqual([])
       const [row] = usageOf(view, events)
       expect(row?.models).toEqual([{ model: staff.model, tokens: TokenCount.make(1200) }])

@@ -6,10 +6,10 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
   ActTarget, FoundField, Goal, Markdown, Name, Rationale, ReadPosition, RelayedActKey, Risk, TaskKey,
-  boundHostSession, type Of, type Project,
+  boundHostSession, relayedRisk, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
-import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, open, ownerInput, session, staff, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { acceptSettings, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
@@ -28,7 +28,7 @@ const actKey = (name: string) => RelayedActKey.make('act:' + name)
 const foundNow = Schema.decodeUnknownSync(FoundField)({ _tag: 'NotStarted', evidence: [artifactQuote] })
 const part = (key: Of<typeof TaskKey>) => ({
   task: key, name: Name.make(String(key)), goal: Goal.make('Do the part.'),
-  role: session.staff.roles[0]!, order: { _tag: 'Independent' as const },
+  role: staff.roles[0]!, order: { _tag: 'Independent' as const },
   why: why('This fits one attempt.'),
 })
 const partitionFor = (cycle: number) => ({
@@ -76,9 +76,9 @@ const observed = (project: Project, status: Status, flags: Readonly<Record<Flag,
   const acts = [...project.acts.values()]
   const capped = (n: number) => Math.min(n, 1)
   return {
-    status, asks: capped(acts.filter(({ risk }) => risk._tag === 'Risky').length),
-    direct: capped(acts.filter(({ phase, risk }) => phase._tag === 'Applied' && risk._tag === 'Direct').length),
-    confirmed: capped(acts.filter(({ phase, risk }) => phase._tag === 'Applied' && risk._tag === 'Risky').length),
+    status, asks: capped(acts.filter(({ target }) => relayedRisk(target)._tag === 'Risky').length),
+    direct: capped(acts.filter(({ phase, target }) => phase._tag === 'Applied' && relayedRisk(target)._tag === 'Direct').length),
+    confirmed: capped(acts.filter(({ phase, target }) => phase._tag === 'Applied' && relayedRisk(target)._tag === 'Risky').length),
     duplicate: flags.duplicate, stale: flags.stale, forged: flags.forged, outOfOrder: flags.outOfOrder, wrong,
   }
 }
@@ -152,11 +152,11 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
         }
         case 'relayJudged': {
           const key = actKey('judged-' + step)
-          const target: Of<typeof ActTarget> = { _tag: 'Split', task: fixture.judged, partition: partitionFor(step) }
           const risk: Of<typeof Risk> = expectedStatus === 'Asked'
             ? { _tag: 'Risky', why: why('A split changes the tree.') } : { _tag: 'Direct' }
+          const target: Of<typeof ActTarget> = { _tag: 'Split', task: fixture.judged, partition: partitionFor(step), risk }
           const committed = yield* Effect.result(hostIn(journal, current, { read: current.read, line: 'Act', key,
-            move: 'relay', input: { words: words('Split it.'), risk, target } }))
+            move: 'relay', input: { words: words('Split it.'), target } }))
           expect(Result.isSuccess(committed)).toBe(true)
           current = Result.getOrThrow(committed).state
           lastKey = key
@@ -212,18 +212,20 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
         }
         case 'lateRelay': {
           if (!lastTarget) throw new Error('A late relay needs a target')
+          const target: Of<typeof ActTarget> = lastTarget._tag === 'Split'
+            ? { ...lastTarget, risk: { _tag: 'Risky', why: why('A split changes the tree.') } } : lastTarget
           const result = yield* Effect.result(hostIn(journal, current, { read: current.read, line: 'Act', key: actKey('late-' + step),
-            move: 'relay', input: { words: words('Again.'), target: lastTarget,
-              ...(lastTarget._tag === 'Split' ? { risk: { _tag: 'Risky' as const, why: why('A split changes the tree.') } } : {}) } }))
+            move: 'relay', input: { words: words('Again.'), target } }))
           expect(refused(result)).toBe(true)
           flags.outOfOrder = true
           break
         }
         case 'duplicateRelay': {
           if (!everKey || !everTarget) throw new Error('A duplicate relay needs an act')
+          const target: Of<typeof ActTarget> = everTarget._tag === 'Split'
+            ? { ...everTarget, risk: { _tag: 'Risky', why: why('A split changes the tree.') } } : everTarget
           const result = yield* Effect.result(hostIn(journal, current, { read: current.read, line: 'Act', key: everKey,
-            move: 'relay', input: { words: words('Again.'), target: everTarget,
-              ...(everTarget._tag === 'Split' ? { risk: { _tag: 'Risky' as const, why: why('A split changes the tree.') } } : {}) } }))
+            move: 'relay', input: { words: words('Again.'), target } }))
           expect(refused(result)).toBe(true)
           flags.duplicate = true
           break
@@ -252,7 +254,7 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
     }
     if (kind === 'success') {
       expect(acts.some(({ phase }) => phase._tag === 'Applied')).toBe(true)
-      expect(acts.some(({ phase, risk }) => phase._tag === 'Applied' && risk._tag === 'Risky')).toBe(true)
+      expect(acts.some(({ phase, target }) => phase._tag === 'Applied' && relayedRisk(target)._tag === 'Risky')).toBe(true)
     }
     if (kind === 'fault') expect(flags).toEqual({ duplicate: true, stale: true, forged: true, outOfOrder: true })
     if (kind === 'mutant') expect(guardedFault).toBe(true)

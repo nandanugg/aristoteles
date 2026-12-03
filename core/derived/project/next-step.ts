@@ -20,7 +20,7 @@ export type Selection =
 
 const currentSession = (project: Project, authority: LiveSession): LiveSession | undefined => {
   const session = liveSession(project, authority.key)
-  return session?.staff.key === authority.staff.key ? session : undefined
+  return session?.staff === authority.staff ? session : undefined
 }
 
 export const questionsFor = (project: Project, authority: LiveSession | Of<typeof Human>) => {
@@ -74,7 +74,7 @@ export const availableSteps = (
       case 'Assignee':
         if (phase._tag === 'Working') return phase.attempt.actor.key === current.key
         return taskAdmission(project, task) === 'Allowed' && observationWaits(project, task).length === 0 &&
-          staffOf(project, taskRole(task))?.key === current.staff.key
+          staffOf(project, taskRole(task))?.key === current.staff
       default:
         return false
     }
@@ -85,7 +85,7 @@ export const availableSteps = (
   // question still comes first and the rest wait their turn behind it.
   for (const question of questionsFor(project, authority))
     due.push({ _tag: 'Available', subject: { _tag: 'Question', ...question }, for: 'Answer', read: project.read })
-  const pipeline = current && activeWork(project) && pipelineStaff(project)?.key === current.staff.key
+  const pipeline = current && activeWork(project) && pipelineStaff(project)?.key === current.staff
   const actor = authority._tag === 'Human' ? { _tag: 'Human' } as const : current && actorFor(project, { _tag: 'Session', key: current.key })
   for (const task of project.tasks.values()) {
     if (taskMembership(project, task) !== 'Current') continue
@@ -97,7 +97,7 @@ export const availableSteps = (
     const waitingParent = task.phase._tag === 'Sent' && taskAdmission(project, task) === 'Contract'
       ? parentOf(project, task.key) : undefined
     // The staff serving the parent's role writes the promises the dependent part waits for.
-    const contract = current && waitingParent && staffOf(project, waitingParent.role)?.key === current.staff.key
+    const contract = current && waitingParent && staffOf(project, waitingParent.role)?.key === current.staff
     if (contract) due.push({ _tag: 'Available', subject, for: 'Contract', read: project.read })
     else if (task.phase._tag === 'Raised' && task.phase.reason === 'Interference' && actor && sender && sameActor(sender, actor))
       due.push({ _tag: 'Available', subject, for: 'Interference', read: project.read })

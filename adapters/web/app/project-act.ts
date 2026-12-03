@@ -2,7 +2,7 @@ import { html } from 'htm/preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 import {
-  Markdown, Rationale, RoleKey, StoredEvents, TaskKey, proposalText, roleOf,
+  Markdown, Rationale, RoleKey, StoredEvents, TaskKey, proposalText, roleOf, staffOfSession,
   type ActTarget, type Of, type Partition, type Project, type ProposalValue, type ReadPosition,
   type Refusal as ProjectRefusal, type RelayedAct, type StoredActor, type StoredEvent,
   type Submission, type TaskEvidence,
@@ -213,13 +213,14 @@ const actEventOf = (act: RelayedAct): Promise<StoredEvent | undefined> => {
 }
 
 export const declinedActWords = (
-  owner: Project['owner'], sessions: Project['sessions'], act: RelayedAct, actor: StoredActor | undefined,
+  project: Project, act: RelayedAct, actor: StoredActor | undefined,
 ): string => {
   if (act.phase._tag !== 'Declined') return ''
-  if (actor?._tag === 'Human') return `Declined by ${owner.name}: ${act.phase.why}`
+  if (actor?._tag === 'Human') return `Declined by ${project.owner.name}: ${act.phase.why}`
   if (actor?._tag === 'Session') {
-    const session = sessions.get(actor.key)
-    return `Withdrawn by ${session?.staff.name ?? actor.key}: ${act.phase.why}`
+    const session = project.sessions.get(actor.key)
+    const staff = session && staffOfSession(project, session)
+    return `Withdrawn by ${staff?.name ?? session?.staff ?? actor.key}: ${act.phase.why}`
   }
   return `Declined: ${act.phase.why}`
 }
@@ -263,7 +264,7 @@ export function ActCard({ act, project, read, submit }: {
       ${actCardWords(project, act).map((words) => html`<p>${words}</p>`)}
       ${value ? html`<pre class="act-value">${value}</pre>` : null}
       ${act.phase._tag === 'Declined'
-        ? html`<p class="act-by">${declinedActWords(project.owner, project.sessions, act, declinedBy)}</p>` : null}
+        ? html`<p class="act-by">${declinedActWords(project, act, declinedBy)}</p>` : null}
     </article>`
   }
   return html`<article class="review-stage act-card relay-card" id=${act.key}>

@@ -43,7 +43,7 @@ export const reserveSession = (
   journal: Journal, project: Project, key: Of<typeof StaffSessionKey>, staff: Staff,
   staffedIn: Of<typeof EventNumber>,
 ): Effect.Effect<Committed, Refusal> => recordObserved(journal, { _tag: 'Human' }, project.read, {
-  line: 'Session', key, from: null, move: 'open', input: { staff, staffedIn },
+  line: 'Session', key, from: null, move: 'open', input: { staff: staff.key, staffedIn },
 })
 
 export const acknowledgeSession = (
@@ -81,11 +81,19 @@ export const observeSession = (
   return Effect.fail(refuse('WrongMove', Rationale.make('The observation does not change this session.')))
 }
 
-// Record the measured total on the current session's Ended observation. The caller has
-// already stopped the provider and confirmed it; the session action owns the recorded usage.
-export const recordSessionUsage = (
+// Correct the measured total on a paused or ended session's own observation. The report is a
+// fact about the session, not a phase move: it never stops the process or ends a live session.
+export const reportSessionUsage = (
   journal: Journal, project: Project, key: Of<typeof StaffSessionKey>, tokens: Of<typeof TokenCount>,
-): Effect.Effect<Committed, Refusal> => observeSession(journal, project, key, 'Ended', { _tag: 'Reported', tokens })
+): Effect.Effect<Committed, Refusal> => {
+  const session = project.sessions.get(key)
+  if (session?._tag !== 'Paused' && session?._tag !== 'Ended') return Effect.fail(refuse('WrongMove',
+    Rationale.make('Pause or end the session before reporting its measured usage.')))
+  return recordObserved(journal, { _tag: 'Human' }, project.read, {
+    line: 'Session', key, from: session._tag, move: 'report',
+    input: { usage: { _tag: 'Reported', tokens } },
+  })
+}
 
 export const startChild = (
   journal: Journal, project: Project, key: Of<typeof TaskKey>, session: LiveSession, work: 'Work' | 'Review',

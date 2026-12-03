@@ -4,7 +4,7 @@ import { ContractSubject, ContractValue } from './contract.ts'
 import { Direction } from './direction.ts'
 import { ReviewFacts, reviewing } from './review.ts'
 import { Responsibility, StaffingPlan } from './staff.ts'
-import { versionOf } from './version.ts'
+import { versionOf, type Version } from './version.ts'
 import {
   EventNumber, FileContents, HostWait, Name, ProposalKey, RetryLimit, RoleKey, QuestionKey, Rationale, recordsByKey,
   RetryCount, StoredActor, TaskKey, type Of,
@@ -27,17 +27,22 @@ export const ProposalValue = Schema.Union([
 export type ProposalValue = Of<typeof ProposalValue>
 
 // The project's current settings version. None is the built-in default: one retry and a ten
-// minute host wait.
+// minute host wait. An accepted Settings proposal is the only place a version is stored.
 export const DEFAULT_RETRY_LIMIT = RetryLimit.make(1)
 export const DEFAULT_HOST_WAIT = HostWait.make(10)
-export const ProjectSettings = Schema.Union([
-  Schema.TaggedStruct('None', {}),
-  Schema.TaggedStruct('Version', { version: versionOf(settings) }),
-])
-export type ProjectSettings = Of<typeof ProjectSettings>
-export const settingsOf = (project: Project): Settings =>
-  project.settings._tag === 'Version' ? project.settings.version.value
+export const settingsVersion = (project: Project): Version<ProposalValue> | undefined => {
+  let latest: Version<ProposalValue> | undefined
+  for (const proposal of project.proposals.values()) {
+    if (proposal.phase._tag !== 'Accepted' || proposal.phase.version.value._tag !== 'Settings') continue
+    if (!latest || proposal.phase.version.acceptedIn > latest.acceptedIn) latest = proposal.phase.version
+  }
+  return latest
+}
+export const settingsOf = (project: Project): Settings => {
+  const version = settingsVersion(project)
+  return version?.value._tag === 'Settings' ? version.value
     : { _tag: 'Settings', retryLimit: DEFAULT_RETRY_LIMIT, hostWait: DEFAULT_HOST_WAIT }
+}
 
 const encodeProposalValue = Schema.encodeSync(ProposalValue)
 export const proposalText = (value: ProposalValue): Of<typeof FileContents> =>
@@ -74,6 +79,7 @@ const proposalOf = <S extends Schema.Top>(value: S) => Schema.Struct({
 export const Proposal = proposalOf(ProposalValue)
 export type Proposal<T extends ProposalValue = ProposalValue> = Of<ReturnType<typeof proposalOf<Schema.Schema<T>>>>
 
-export const StaffingAccepted = Schema.TaggedStruct('StaffingAccepted', {
-  version: versionOf(staffing),
-})
+// Every accepted version the journal still holds. A current configuration value is derived as
+// the latest accepted version of its kind; no accepted version is copied onto the project.
+export const acceptedVersions = (project: Project): readonly Version<ProposalValue>[] =>
+  [...project.proposals.values()].flatMap(({ phase }) => phase._tag === 'Accepted' ? [phase.version] : [])

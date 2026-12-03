@@ -1,7 +1,7 @@
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
-import { ProposalKey, ProposalValue, rolesOf, Rationale, refuse, taskMembership, type Project, type Refusal as ProjectRefusal, type Role, type Submission } from '../../../core/schema/project.ts'
+import { ProposalKey, ProposalValue, responsibilityOf, rolesOf, Rationale, refuse, taskMembership, type Project, type Refusal as ProjectRefusal, type Role, type Submission } from '../../../core/schema/project.ts'
 import type { ProposalReply } from './project-api.ts'
 import { staffingRows } from '../../../core/derived/project/staff-rows.ts'
 import { sessionStatusClass } from './model.ts'
@@ -60,7 +60,7 @@ export function RoleCard({ project, submit }: {
     </header>
     <div class="role-directory-grid">
     ${rolesOf(project).map((role) => {
-      const value = role.responsibility.value
+      const value = (responsibilityOf(project, role.key) ?? role.responsibility).value
       const row = rows.find((candidate) => candidate.role.key === role.key)
       const tasks = [...project.tasks.values()].filter((task) =>
         task.role === role.key && taskMembership(project, task) === 'Current')

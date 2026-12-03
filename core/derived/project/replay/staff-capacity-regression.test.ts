@@ -8,7 +8,7 @@ import { create, host, open, pipeline, session, staff, subscription, withJournal
 import { activateTasks, send } from '../../../../src/store/task.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
 import { startChild } from '../../../actions/staff-session.ts'
-import { ReadPosition, Staff, TaskKey, staffedIn, subagentCapacity, type Of, type Project } from '../../../schema/project.ts'
+import { ReadPosition, Staff, TaskKey, staffOfSession, staffedIn, subagentCapacity, type Of, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 
@@ -44,8 +44,8 @@ test('two separate first work attempts fill both slots, and the third is refused
       state = (yield* startChild(journal, state, key, live, 'Work')).state
       expect(state.tasks.get(key)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1, where: 'Subagent' } })
     }
-    expect(Number(subagentCapacity(state, live.staff).usedSubagents)).toBe(2)
-    expect(Number(subagentCapacity(state, live.staff).freeSubagents)).toBe(0)
+    expect(Number(subagentCapacity(state, staffOfSession(state, live)!).usedSubagents)).toBe(2)
+    expect(Number(subagentCapacity(state, staffOfSession(state, live)!).freeSubagents)).toBe(0)
 
     state = (yield* openRoot(journal, state, keys[2]!)).state
     const refused = yield* Effect.result(startChild(journal, state, keys[2]!, live, 'Work'))
@@ -74,7 +74,7 @@ test('the live work-child port refuses the third first attempt before launching 
       expect(state.tasks.get(key)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1, where: 'Subagent' } })
     }
     expect(launches).toBe(2)
-    expect(Number(subagentCapacity(state, live.staff).usedSubagents)).toBe(2)
+    expect(Number(subagentCapacity(state, staffOfSession(state, live)!).usedSubagents)).toBe(2)
 
     state = (yield* openRoot(journal, state, keys[2]!)).state
     const before = state.read

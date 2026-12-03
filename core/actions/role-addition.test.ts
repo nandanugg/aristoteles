@@ -6,7 +6,7 @@ import { startWork } from '../../src/store/project-activation.probe.ts'
 import { acceptStaffing, cliProposal, evidence, proposeStaffing } from '../../src/store/proposal.probe.ts'
 import { create, open, session, staff, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
 import {
-  ProposalKey, ProposalValue, RoleKey, Staff, StaffingPlan, TaskKey,
+  ProposalKey, ProposalValue, responsibilityOf, RoleKey, Staff, StaffingPlan, TaskKey,
   type Of, type Project,
 } from '../schema/project.ts'
 
@@ -91,8 +91,8 @@ test('a work role is added by an accepted proposal and needs staffing before a t
       input: { facts: evidence('Holds', 'Responsibility') } },
       { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
-    expect(Number(edited.state.roles.get(roleKey)?.responsibility.number)).toBe(2)
-    expect(String(edited.state.roles.get(roleKey)?.responsibility.value.summary)).toBe('Write clearer results')
+    expect(Number(responsibilityOf(edited.state, roleKey)?.number)).toBe(2)
+    expect(String(responsibilityOf(edited.state, roleKey)?.value.summary)).toBe('Write clearer results')
     expect([...edited.state.roles.keys()].map(String)).toEqual(['role:host', 'role:pipeline', 'role:writer'])
   }))),
 ), 30_000)

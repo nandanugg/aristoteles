@@ -1,9 +1,9 @@
 import { DateTime } from 'effect'
 import {
   Rationale, Timestamp, TokenCount, WindowShare, Markdown,
-  ModelName, type Of, type Project, type StaffSession, type StaffSessionKey, type StoredEvent, type Subscription, type SubscriptionKey,
+  ModelName, type Of, type Project, type Staff, type StaffSession, type StaffSessionKey, type StoredEvent, type Subscription, type SubscriptionKey,
 } from '../../schema/project.ts'
-import { staffingPlanOf } from './staffing.ts'
+import { staffingPlanOf, staffOfSession, subscriptionOfSession } from '../../schema/project.ts'
 
 // The recorded usage of one model under one subscription: the provider-reported total from
 // each session's own Paused/Ended observation, summed. The model is the session's staff; the
@@ -25,6 +25,7 @@ export type SubscriptionUsage = {
 
 type Observation = {
   readonly session: StaffSession
+  readonly staff: Staff
   readonly tokens: Of<typeof TokenCount>
   readonly subscription: Of<typeof SubscriptionKey>
   readonly reportAt: Of<typeof Timestamp> | undefined
@@ -39,11 +40,14 @@ const lastReport = (
 ): { readonly tokens: Of<typeof TokenCount>; readonly at: number } | undefined => {
   let report: { readonly tokens: Of<typeof TokenCount>; readonly at: number } | undefined
   for (const event of events) {
-    if (event.line !== 'Session' || event.key !== key || event.move !== 'next') continue
-    if (!('observed' in event.input)) continue
-    const observed = event.input.observed
-    if ((observed._tag === 'Paused' || observed._tag === 'Ended') && observed.usage._tag === 'Reported')
-      report = { tokens: observed.usage.tokens, at: event.at.epochMilliseconds }
+    if (event.line !== 'Session' || event.key !== key) continue
+    // A manual report corrects the same observation without moving the session.
+    const usage = event.move === 'report' && 'usage' in event.input ? event.input.usage
+      : event.move === 'next' && 'observed' in event.input &&
+          (event.input.observed._tag === 'Paused' || event.input.observed._tag === 'Ended')
+        ? event.input.observed.usage
+        : undefined
+    if (usage?._tag === 'Reported') report = { tokens: usage.tokens, at: event.at.epochMilliseconds }
   }
   return report
 }
@@ -58,8 +62,10 @@ const observations = (project: Project, events: readonly StoredEvent[]): readonl
       session.usage._tag === 'Reported' ? session.usage.tokens : undefined
     const history = lastReport(events, session.key)
     const tokens = history?.tokens ?? current
-    return tokens === undefined ? []
-      : [{ session, tokens, subscription: session.staff.subscription.key,
+    const staff = staffOfSession(project, session)
+    const subscription = subscriptionOfSession(project, session)
+    return tokens === undefined || !staff || !subscription ? []
+      : [{ session, staff, tokens, subscription: subscription.key,
         reportAt: history === undefined ? undefined : DateTime.makeUnsafe(history.at) }]
   })
 
@@ -147,8 +153,8 @@ const usageOfSubscription = (
 ): SubscriptionUsage => {
   const reported = observations(project, events).filter(({ subscription: key }) => key === subscription.key)
   const models = new Map<Of<typeof ModelName>, number>()
-  for (const { session, tokens } of reported)
-    models.set(session.staff.model, (models.get(session.staff.model) ?? 0) + tokens)
+  for (const { staff, tokens } of reported)
+    models.set(staff.model, (models.get(staff.model) ?? 0) + tokens)
   const modelRows = [...models.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([model, tokens]): ModelUsage => ({ model, tokens: TokenCount.make(tokens) }))

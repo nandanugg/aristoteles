@@ -14,7 +14,7 @@ import {
 import type { Journal } from '../../../services/project.ts'
 import { readPosition } from '../../../state/project.ts'
 import { fold, historyOf } from '../../../state/project.ts'
-import { create, open, ownerInput, session, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, open, ownerInput, session, staff, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
 import {
   acceptDirection, activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, taskKey, taskLine, toWorking,
 } from '../../../../src/store/task.probe.ts'
@@ -105,12 +105,12 @@ const workerSession = (project: Project) => {
 }
 const startReplacement = (journal: Journal, project: Project) =>
   Effect.map(startSession(journal, project, {
-    key: StaffSessionKey.make('session:2'), staff: session.staff.key, pane: session.pane,
+    key: StaffSessionKey.make('session:2'), staff: session.staff, pane: session.pane,
     staffedIn: staffedIn(project),
   }), ({ state }) => state)
 
 const chainPart = (key: Of<typeof TaskKey>) => ({
-  task: key, name: key, goal: 'Complete the part.', role: session.staff.roles[0]!,
+  task: key, name: key, goal: 'Complete the part.', role: staff.roles[0]!,
   order: { _tag: 'Independent' }, why: 'This part fits one attempt.',
 })
 const chainPlan = (key: Of<typeof TaskKey>) => ({

@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  boundHostSession, openAskFor, relayedRisk, targetBucket, targetChangedIn, targetProblem, EventNumber, Rationale, refuse,
+  boundHostSession, openAskFor, relayedRisk, targetChangedIn, targetProblem, EventNumber, Rationale, refuse,
   type Of, type Project, type ActEvent, type Refusal, type RelayedAct,
 } from '../schema/project.ts'
 
@@ -20,13 +20,9 @@ const relaying = (
     return wrongActor('The relay must come from the project’s bound host session.')
   if (project.acts.has(key)) return stale('That act key is already recorded.')
   const { words, target } = input
-  // B24: the bucket decides the destination and its risk. The checked shape already refuses a
-  // judgement on any other target, so only a hand-built event can reach this guard.
-  const judged = input.risk
-  if (targetBucket(target) !== 'Judged' && judged !== undefined)
-    return invalid('Only the judged split target takes a risk judgement; every other target’s destination follows its bucket.')
-  const risk = relayedRisk(target, judged)
-  if (!risk) return invalid('Judge whether the split applies at once or waits for the owner’s yes.')
+  // B24: the bucket decides the destination and its risk. Only the judged split target
+  // carries the host's judgement; every other target derives its own risk.
+  const risk = relayedRisk(target)
   const problem = targetProblem(project, target)
   if (problem) return invalid(problem)
   const changed = targetChangedIn(project, target)

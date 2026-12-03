@@ -24,8 +24,8 @@ const hostStaff = Staff.make({ ...staff, roles: [host.key], subagents: Schema.de
 const ownStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:own', roles: [pipeline.key], subagents: 1 })
 const queuedStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [workRole.key], subagents: 0 })
 const ownKey = StaffSessionKey.make('session:own')
-const firstHost = { ...session, staff: hostStaff }
-const ownSession = { ...session, key: ownKey, staff: ownStaff }
+const firstHost = { ...session, staff: hostStaff.key }
+const ownSession = { ...session, key: ownKey, staff: ownStaff.key }
 const lines = [1, 2, 3, 4].map((key) => ({ line: 'Task', key: TaskKey.make('task:slot-' + key) } as const))
 const direction = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
@@ -68,7 +68,7 @@ for (const kind of kinds) test('task review slots — ' + kind, () => withJourna
       stop: () => Effect.void,
       launch: () => Effect.succeed(session.pane),
       observe: () => Effect.succeed('Running'),
-      child: (live, taskKey, child) => Effect.sync(() => {
+      child: (live, _staff, taskKey, child) => Effect.sync(() => {
         if (child._tag !== 'Review') return
         opened.set(lines.findIndex(({ key }) => taskKey === key) + 1, { _tag: 'Review', session: live, line: 'Task', key: taskKey, queuedIn: child.queuedIn })
       }),
@@ -102,7 +102,7 @@ for (const kind of kinds) test('task review slots — ' + kind, () => withJourna
         else if (modeled === 'Waiting') expect(phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Waiting' } })
         else {
           if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Expected an assigned review')
-          expect(project.sessions.get(phase.assignment.actor.key)?.staff.key)
+          expect(project.sessions.get(phase.assignment.actor.key)?.staff)
             .toBe(record(modeled).value === 0 ? hostStaff.key : ownStaff.key)
         }
       }

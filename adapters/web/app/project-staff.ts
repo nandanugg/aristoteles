@@ -5,7 +5,7 @@ import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../cor
 import { capacityWords, paneAddress, rowRoleWords, sessionStatusClass } from './model.ts'
 import { reviewQueueDetail, reviewQueueRows, reviewQueueState } from '../../words/project.ts'
 import {
-  taskMembership, taskRole, type Project, type Role, type StaffSession, type Task,
+  staffOfSession, taskMembership, taskRole, type Project, type Role, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { StaffWaitChip, WaitReasonChip } from './project-reasons.ts'
@@ -21,8 +21,9 @@ function SessionList({ project, openTerminal }: { readonly project: Project; rea
   if (!sessions.length) return html`<p class="muted">No staff session yet.</p>`
   return html`<ul class="staff-sessions">${sessions.map((session) => {
     const pane = paneAddress(session)
+    const staff = staffOfSession(project, session)
     return html`<li key=${session.key}>
-      <div><strong>${session.staff.name}</strong><span class="muted"> · ${session.staff.roles.map((key) => project.roles.get(key)?.name ?? key).join(', ')}</span></div>
+      <div><strong>${staff?.name ?? session.staff}</strong><span class="muted"> · ${(staff?.roles ?? []).map((key) => project.roles.get(key)?.name ?? key).join(', ')}</span></div>
       <${SessionStatus} session=${session} />
       ${pane === undefined ? null : html`<button class="btn small" data-terminal-for=${session.key}
         onClick=${() => openTerminal(session.key)}>Open the terminal</button>`}
@@ -133,7 +134,8 @@ export function ReviewGroupCards({ project }: { readonly project: Project }) {
   const running = hostRunningGroups(project).map((group) => {
     const phase = group.head.phase
     if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return null
-    const actor = project.sessions.get(phase.assignment.actor.key)?.staff.name ?? phase.assignment.actor.key
+    const assignedSession = project.sessions.get(phase.assignment.actor.key)
+    const actor = (assignedSession && staffOfSession(project, assignedSession)?.name) ?? phase.assignment.actor.key
     const place = places.get(group.head.key)
     return html`<li class="staff-group" data-state="Running"
       key=${actor + '@' + group.position}>

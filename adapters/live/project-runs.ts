@@ -6,7 +6,7 @@ import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '
 import { acknowledgeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import {
   EventNumber, FilePath, HostCredential, LaunchNonce, LaunchVerifier, boundHostSession, PaneAddress, ProjectCredential, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
-  pendingContract, pendingFix, refuse, subscriptionOf, type Of, type Project, type Refusal, type Staff, type StoredEvent,
+  pendingContract, pendingFix, refuse, staffOfSession, subscriptionOfSession, type Of, type Project, type Refusal, type Staff, type StoredEvent,
 } from '../../core/schema/project.ts'
 import { dbPath, digest, projectLock, removeProjectSession } from '../../core/services/project.ts'
 import type { Journal } from '../../core/services/project.ts'
@@ -250,19 +250,21 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
         continue
       }
       if (session?._tag !== 'Live') continue
+      const assigned = staffOfSession(latest, session)
+      if (!assigned) continue
       const fresh = taskHeld
-        ? child(session, { _tag: 'Task', key: head }, intent.queuedIn)
+        ? child(session, assigned, { _tag: 'Task', key: head }, intent.queuedIn)
         : proposalHeld && proposal !== undefined
-          ? child(session, { _tag: 'Proposal', key: proposal.key }, intent.queuedIn)
+          ? child(session, assigned, { _tag: 'Proposal', key: proposal.key }, intent.queuedIn)
           : undefined
       if (fresh === undefined) continue
       const replaced = yield* Effect.result(fresh)
       if (Result.isSuccess(replaced)) yield* perform(() => clearStop(key))
     }
   })
-  const child = (session: Extract<AuthenticatedActor, { _tag: 'Staff' }>['session'],
+  const child = (session: Extract<AuthenticatedActor, { _tag: 'Staff' }>['session'], staff: Staff,
     line: Extract<Of<typeof Run>, { _tag: 'Review' }>['line'], queuedIn: Of<typeof EventNumber>) => perform(() => {
-    launch(newKey(), { _tag: 'Review', session: { _tag: 'Session', key: session.key }, line, queuedIn }, session.staff,
+    launch(newKey(), { _tag: 'Review', session: { _tag: 'Session', key: session.key }, line, queuedIn }, staff,
       'You have a fresh review. Run work wait with the credential in ARISTOTELES_TOKEN and report facts with evidence.')
   })
   // The exact child one planned stop may take: a task review's one group child, or the one
@@ -288,11 +290,13 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
     Effect.gen(function* () {
       const session = project.sessions.get(stopped.session)
       if (session?._tag !== 'Live') return
+      const assigned = staffOfSession(project, session)
+      if (!assigned) return
       const head = reviewCohort(project, stopped.line.key)[0]?.key ?? stopped.line.key
       const phase = project.tasks.get(head)?.phase
       if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned' ||
           phase.assignment.queuedIn !== stopped.queuedIn) return
-      yield* child(session, { _tag: 'Task', key: head }, stopped.queuedIn)
+      yield* child(session, assigned, { _tag: 'Task', key: head }, stopped.queuedIn)
     })
   const reviews: Reviews = {
     reconcile: (project) => Effect.gen(function* () {
@@ -335,8 +339,9 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
         if (!cohort.length) continue
         if (yield* perform(() => taskReviewIsRunning(queuedIn, actor.key))) continue
         const session = project.sessions.get(actor.key)
-        if (session?._tag === 'Live') {
-          yield* child(session, { _tag: 'Task', key: cohort[0]!.key }, queuedIn)
+        const assigned = session && staffOfSession(project, session)
+        if (session?._tag === 'Live' && assigned) {
+          yield* child(session, assigned, { _tag: 'Task', key: cohort[0]!.key }, queuedIn)
           continue
         }
         // Only an ended session may return its assignment to Waiting; a paused or starting
@@ -350,7 +355,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
         }
       }
     }),
-    open: (proposal, session, review) => child(session, { _tag: 'Proposal', key: proposal.key }, review),
+    open: (proposal, session, staff, review) => child(session, staff, { _tag: 'Proposal', key: proposal.key }, review),
   }
   const sessions: Sessions = {
     reconcile,
@@ -371,14 +376,18 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
       const observation = observeBootstrap(dir, suffix(session.key))
       return observation === 'live' ? 'Running' : observation === 'ended' ? 'Ended' : 'Unknown'
     }),
-    child: (session, key, assignment) => assignment._tag === 'Review' ? child(session, { _tag: 'Task', key }, assignment.queuedIn)
+    child: (session, staff, key, assignment) => assignment._tag === 'Review'
+      ? child(session, staff, { _tag: 'Task', key }, assignment.queuedIn)
       : Effect.fail(refuse('Unavailable', Rationale.make('Use the assigned staff session to begin task work.'))),
   }
   return {
     sessions: staffSessionOperations(dir, journal, sessions, launchNextReview(dir, journal, reviews),
-      (session, project, startedAt) => readSessionUsage(session, dir, {
-        since: startedAt, until: Date.now(), provider: subscriptionOf(project, session.staff)?.provider,
-      })),
+      (session, project, startedAt) => {
+        const staff = staffOfSession(project, session)
+        return staff ? readSessionUsage(session, staff, dir, {
+          since: startedAt, until: Date.now(), provider: subscriptionOfSession(project, session)?.provider,
+        }) : { _tag: 'NotReported' }
+      }),
     review: launchNextReview(dir, journal, reviews),
     commitSubmission: ((_request, _actor, commit, preview) => Effect.scoped(Effect.gen(function* () {
       // Every submission validates its exact moves under the lock before any side effect. The

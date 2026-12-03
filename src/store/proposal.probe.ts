@@ -49,7 +49,7 @@ export const proposeSettings = (
   journal: Journal, project: Project, value: Of<typeof settings>, key = ProposalKey.make('proposal:settings-' + project.read),
 ): Effect.Effect<{ readonly state: Project; readonly key: Of<typeof ProposalKey> }, Refusal> => Effect.gen(function* () {
   const reviewer = staffOf(project, hostRole(project).key)
-  const live = [...project.sessions.values()].find((item) => item._tag === 'Live' && item.staff.key === reviewer?.key)
+  const live = [...project.sessions.values()].find((item) => item._tag === 'Live' && item.staff === reviewer?.key)
   if (live?._tag !== 'Live') throw new Error('Missing host session for the settings review')
   const line = { line: 'Proposal', key } as const
   const opened = yield* cliProposal(journal, project, { ...line, move: 'open', input: {
@@ -78,7 +78,7 @@ export const acceptSettings = (
 export const acceptStaffing = (journal: Journal, project: Project, plan: StaffingPlan) => Effect.gen(function* () {
   const key = ProposalKey.make('proposal:staffing-' + project.read)
   const proposed = yield* proposeStaffing(journal, project, plan, key)
-  const existing = [...proposed.state.sessions.values()].find((item) => item._tag === 'Live' && item.staff.key === staff.key)
+  const existing = [...proposed.state.sessions.values()].find((item) => item._tag === 'Live' && item.staff === staff.key)
   const started = existing?._tag === 'Live' ? proposed.state : (yield* startSession(journal, proposed.state, {
     key: StaffSessionKey.make('session:bootstrap-' + project.read), staff: staff.key, pane: session.pane, staffedIn: staffedIn(project),
   })).state

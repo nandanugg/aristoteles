@@ -3,11 +3,11 @@
 // the domain could have; a need the domain does not spell out is a function over the same
 // records, so the CLI and the page read one model.
 import {
-  capacity, Markdown, roleOf, taskRole,
+  capacity, Markdown, roleOf, staffingPlanOf, taskRole,
   type Of, type Project, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
-import { staffingPlanOf } from '../../../core/derived/project/staffing.ts'
+
 import { estimateWords } from '../../../core/derived/project/usage.ts'
 export { estimateWords }
 export { staffingRows, subscriptionsInUse, subscriptionsOf } from '../../../core/derived/project/staff-rows.ts'

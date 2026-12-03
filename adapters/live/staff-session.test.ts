@@ -4,7 +4,7 @@ import { dirname } from 'node:path'
 import { Effect } from 'effect'
 import { acceptStaffing, cliProposal } from '../../src/store/proposal.probe.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
-import { hostRole, staffedIn, PaneAddress, ProposalKey, Rationale, StaffSessionKey, TaskKey, TokenCount, refuse, type Of, type Project } from '../../core/schema/project.ts'
+import { hostRole, staffingVersion, staffedIn, PaneAddress, ProposalKey, Rationale, StaffSessionKey, TaskKey, TokenCount, refuse, type Of, type Project } from '../../core/schema/project.ts'
 import { open, staff, withJournal } from '../../src/store/project.probe.ts'
 import { activateTasks, boundHost, send } from '../../src/store/task.probe.ts'
 import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
@@ -72,10 +72,13 @@ test('an observation reads usage automatically, and an explicit total wins as th
     const ended = yield* operations.observe(key)
     expect(ended?.state.sessions.get(key)).toMatchObject({ _tag: 'Ended', usage: { _tag: 'Reported', tokens: 4321 } })
     expect(read).toEqual([key, key])
+    fact = 'Running'
     yield* operations.launch(staff.key, other, staffedIn(project))
+    fact = 'Ended'
+    yield* operations.end(other)
     const overridden = yield* operations.recordUsage(other, TokenCount.make(1200))
     expect(overridden?.state.sessions.get(other)).toMatchObject({ _tag: 'Ended', usage: { _tag: 'Reported', tokens: 1200 } })
-    expect(read).toEqual([key, key])
+    expect(read).toEqual([key, key, other])
   }))),
 ))
 
@@ -155,7 +158,7 @@ test('a paused assignment can move only after the owner confirms the old process
     expect(ended.state.sessions.get(key)?._tag).toBe('Ended')
     expect(stops).toBe(2)
     const changed = yield* accept(ended.state)
-    expect(changed.state.staffing._tag).toBe('StaffingAccepted')
+    expect(staffingVersion(changed.state)).toBeDefined()
   }))),
 ))
 

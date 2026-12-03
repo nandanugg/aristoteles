@@ -4,13 +4,14 @@
 // the answer and the one usage derivation reads the observation.
 import { Database } from 'bun:sqlite'
 import {
-  copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync,
+  closeSync, existsSync, openSync, readSync, readdirSync, statSync,
 } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import {
   TokenCount,
-  type StaffSession, type Usage,
+  type Staff, type StaffSession, type Usage,
 } from '../../core/schema/project.ts'
 import { providerSessionLaunchUuid } from '../../core/services/project.ts'
 
@@ -43,22 +44,47 @@ const sumOf = (value: Readonly<Record<string, unknown>>, fields: readonly string
 export const claudeProjectFolder = (directory: string): string =>
   resolve(directory).replace(/[^A-Za-z0-9]/gu, '-')
 
-// A JSONL line that does not parse is not a usage field: skip it and keep reading the rest.
-const jsonLines = (file: string): readonly unknown[] => {
-  let text: string
+// Stream a JSONL store one line at a time and visit only the fields the reader needs. The
+// chunk and one partial line are the whole in-memory footprint: no conversation line is
+// retained and the file is never read whole.
+const forEachJsonLine = (file: string, visit: (entry: unknown) => void): void => {
+  let descriptor: number
   try {
-    text = readFileSync(file, 'utf8')
+    descriptor = openSync(file, 'r')
   } catch {
-    return []
+    return
   }
-  const entries: unknown[] = []
-  for (const line of text.split('\n')) {
-    if (!line.trim()) continue
+  const buffer = Buffer.allocUnsafe(64 * 1024)
+  const decoder = new StringDecoder('utf8')
+  let carry = ''
+  const line = (text: string) => {
+    if (!text.trim()) return
     try {
-      entries.push(JSON.parse(line))
+      visit(JSON.parse(text))
     } catch {}
   }
-  return entries
+  try {
+    for (;;) {
+      let bytes: number
+      try {
+        bytes = readSync(descriptor, buffer, 0, buffer.length, null)
+      } catch {
+        return
+      }
+      if (bytes === 0) break
+      const text = carry + decoder.write(buffer.subarray(0, bytes))
+      let start = 0
+      for (let end = text.indexOf('\n'); end !== -1; end = text.indexOf('\n', start)) {
+        line(text.slice(start, end))
+        start = end + 1
+      }
+      carry = text.slice(start)
+    }
+    carry += decoder.end()
+    line(carry)
+  } finally {
+    closeSync(descriptor)
+  }
 }
 
 const jsonlFiles = (directory: string): readonly string[] => {
@@ -89,22 +115,25 @@ const claudeUsage = (home: string, directory: string, uuid: string): Usage => {
   const names = jsonlFiles(folder)
   const canonical = names.filter((name) => name === uuid + '.jsonl')
   const candidates = canonical.length ? canonical : names
+  // One assistant message is written once per content block, each repeating the same usage
+  // under the same message id. Count the id (with its request) once, across the candidates.
+  const counted = new Set<string>()
   let total = 0
   let found = false
   for (const name of candidates) {
-    let fileTotal = 0
-    let fileFound = false
-    for (const entry of jsonLines(join(folder, name))) {
-      if (!record(entry) || entry.sessionId !== uuid) continue
-      if (!record(entry.message) || !record(entry.message.usage)) continue
+    forEachJsonLine(join(folder, name), (entry) => {
+      if (!record(entry) || entry.sessionId !== uuid) return
+      if (!record(entry.message) || !record(entry.message.usage)) return
+      const id = typeof entry.message.id === 'string' ? entry.message.id : undefined
+      const identity = id === undefined ? undefined
+        : (typeof entry.requestId === 'string' ? entry.requestId : '') + '\0' + id
+      if (identity !== undefined && counted.has(identity)) return
       const amount = claudeAmount(entry.message.usage)
-      if (amount === undefined) continue
-      fileTotal += amount
-      fileFound = true
-    }
-    if (!fileFound) continue
-    total += fileTotal
-    found = true
+      if (amount === undefined) return
+      if (identity !== undefined) counted.add(identity)
+      total += amount
+      found = true
+    })
   }
   return found ? reported(total) : NotReported
 }
@@ -126,19 +155,18 @@ const rolloutFiles = (directory: string): readonly string[] => {
 }
 
 const rolloutOf = (file: string) => {
-  const entries = jsonLines(file)
   let start: number | undefined
   let id: string | undefined
   let cwd: string | undefined
   let tokens: number | undefined
-  for (const entry of entries) {
-    if (!record(entry)) continue
+  forEachJsonLine(file, (entry) => {
+    if (!record(entry)) return
     if (start === undefined && typeof entry.timestamp === 'string') {
       const at = Date.parse(entry.timestamp)
       if (Number.isFinite(at)) start = at
     }
     const payload = record(entry.payload) ? entry.payload : undefined
-    if (!payload) continue
+    if (!payload) return
     if (entry.type === 'session_meta') {
       if (typeof payload.id === 'string') id = payload.id
       if (typeof payload.cwd === 'string') cwd = payload.cwd
@@ -151,7 +179,7 @@ const rolloutOf = (file: string) => {
     const totals = info && record(info.total_token_usage) ? info.total_token_usage : undefined
     if (payload.type === 'token_count' && totals && numeric(totals.total_tokens))
       tokens = totals.total_tokens
-  }
+  })
   if (start === undefined) {
     try {
       start = statSync(file).mtimeMs
@@ -196,52 +224,61 @@ const opencodePath = (home: string, env: Readonly<Record<string, string | undefi
 // touch its `-shm`; a private copy of the DB and its WAL/SHM is opened instead, so the
 // provider's bytes never change. Only the assistant `data.tokens` object is selected.
 // The launched session is the journal key, its 32-hex suffix or the launch UUID.
+// Open the live store read-only, in place. A direct readonly handle comes first; when the WAL
+// cannot be opened that way, SQLite's URI modes are tried. No copy of the database is made,
+// and a store that cannot be opened read-only is NotReported. The query selects only the
+// tokens column, never a conversation column.
+const opencodeRows = (
+  file: string, key: string, suffix: string, uuid: string,
+): ReadonlyArray<{ readonly tokens?: unknown }> | undefined => {
+  const query = "SELECT json_extract(data, '$.tokens') AS tokens FROM session_message " +
+    "WHERE type = 'assistant' AND session_id IN (?, ?, ?)"
+  const attempts = [
+    () => new Database(file, { readonly: true }),
+    () => new Database('file:' + file + '?mode=ro', { readonly: true }),
+    () => new Database('file:' + file + '?immutable=1', { readonly: true }),
+  ]
+  for (const attempt of attempts) {
+    let database: Database | undefined
+    try {
+      database = attempt()
+      return database.query(query).all(key, suffix, uuid) as ReadonlyArray<{ readonly tokens?: unknown }>
+    } catch {
+      // A later URI mode may still open it read-only; the caller falls back to NotReported.
+    } finally {
+      try {
+        database?.close()
+      } catch {}
+    }
+  }
+  return undefined
+}
+
 const opencodeUsage = (file: string, key: string, uuid: string): Usage => {
   if (!existsSync(file)) return NotReported
   const suffix = key.startsWith('session:') ? key.slice('session:'.length) : key
-  const directory = mkdtempSync(join(tmpdir(), 'aristoteles-usage-'))
-  const copy = join(directory, 'opencode.db')
-  let database: Database | undefined
-  try {
-    copyFileSync(file, copy)
-    for (const part of ['-wal', '-shm']) {
-      if (existsSync(file + part)) copyFileSync(file + part, copy + part)
-    }
-    database = new Database(copy)
-    const rows = database.query(
-      "SELECT json_extract(data, '$.tokens') AS tokens FROM session_message " +
-      "WHERE type = 'assistant' AND session_id IN (?, ?, ?)",
-    ).all(key, suffix, uuid) as ReadonlyArray<{ readonly tokens?: unknown }>
-    let total = 0
-    let found = false
-    for (const row of rows) {
-      let tokens: unknown = row.tokens
-      if (typeof tokens === 'string') {
-        try {
-          tokens = JSON.parse(tokens)
-        } catch {
-          continue
-        }
+  const rows = opencodeRows(file, key, suffix, uuid)
+  if (rows === undefined) return NotReported
+  let total = 0
+  let found = false
+  for (const row of rows) {
+    let tokens: unknown = row.tokens
+    if (typeof tokens === 'string') {
+      try {
+        tokens = JSON.parse(tokens)
+      } catch {
+        continue
       }
-      if (!record(tokens)) continue
-      const cache = record(tokens.cache) ? tokens.cache : undefined
-      const sum = sumOf(tokens, ['input', 'output', 'reasoning'])
-      const cached = cache ? sumOf(cache, ['read', 'write']) : undefined
-      if (sum === undefined && cached === undefined) continue
-      total += (sum ?? 0) + (cached ?? 0)
-      found = true
     }
-    return found ? reported(total) : NotReported
-  } catch {
-    return NotReported
-  } finally {
-    try {
-      database?.close()
-    } catch {}
-    try {
-      rmSync(directory, { recursive: true, force: true })
-    } catch {}
+    if (!record(tokens)) continue
+    const cache = record(tokens.cache) ? tokens.cache : undefined
+    const sum = sumOf(tokens, ['input', 'output', 'reasoning'])
+    const cached = cache ? sumOf(cache, ['read', 'write']) : undefined
+    if (sum === undefined && cached === undefined) continue
+    total += (sum ?? 0) + (cached ?? 0)
+    found = true
   }
+  return found ? reported(total) : NotReported
 }
 
 // Which local store belongs to the staff's launch template. The template names the CLI; an
@@ -261,7 +298,7 @@ const storeOf = (launch: string): 'claude' | 'codex' | 'opencode' | undefined =>
 // temporary home, environment, session start and observation/end instant. `provider` is
 // accepted so every call path carries the same context; it is not a store selector.
 export const readSessionUsage = (
-  session: Exclude<StaffSession, { _tag: 'Ended' }>, directory: string,
+  session: Exclude<StaffSession, { _tag: 'Ended' }>, staff: Staff, directory: string,
   options: {
     readonly home?: string
     readonly env?: Readonly<Record<string, string | undefined>>
@@ -275,7 +312,7 @@ export const readSessionUsage = (
     const home = options.home ?? env.HOME ?? homedir()
     const key = session.key
     const uuid = providerSessionLaunchUuid(key)
-    const store = storeOf(session.staff.launch)
+    const store = storeOf(staff.launch)
     if (store === 'claude') return claudeUsage(home, directory, uuid)
     if (store === 'codex') {
       return codexUsage(env.CODEX_HOME ?? join(home, '.codex'), directory, uuid, options.since, options.until)

@@ -7,7 +7,7 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, attemptToDrop, attemptToObserve, edge, liveSession, observationWaits, parentOf, refuse, relayedTarget, reviewRetryLimit, settingsOf, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, attemptToDrop, attemptToObserve, edge, liveSession, observationWaits, parentOf, refuse, relayedTarget, reviewRetryLimit, settingsOf, staffOf, staffOfSession, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
@@ -270,7 +270,7 @@ export const applyTaskMove = (
       const staff = staffOf(project, taskRole(task))
       if (!session || actor._tag !== 'Session') return retired()
       if (read < session.startedIn) return stale()
-      if (!staff || staff.key !== session.staff.key) return wrongActor()
+      if (!staff || staff.key !== session.staff) return wrongActor()
       if (event.move === 'raise') {
         // A brief raise states what an earlier started attempt left, exactly like a work
         // raise; the finding rides on the raise rather than on a separate observation move.
@@ -419,7 +419,7 @@ export const applyTaskMove = (
         if (before.assignment._tag !== 'Waiting') return wrongMove()
         if (!session || actor._tag !== 'Session' || read < session.startedIn) return retired()
         const reviewer = taskReviewStaff(project, task)
-        if (!reviewer || reviewer.key !== session.staff.key) return wrongActor()
+        if (!reviewer || reviewer.key !== session.staff) return wrongActor()
         const hostedReview = staffOf(project, task.reviewer)?.subagents === 0
         // The group's token comes from the dispatch batch, not from the projection a
         // single assign leaves behind. A member that is not part of such a batch is only
@@ -454,9 +454,9 @@ export const applyTaskMove = (
           const { attempt } = phase
           const working = project.sessions.get(attempt.actor.key)
           const staff = working && (working._tag === 'Live' || working._tag === 'Paused')
-            ? staffByKey(project, working.staff.key) : undefined
+            ? staffOfSession(project, working) : undefined
           if (!staff) return retired()
-          if (attempt.where === 'Subagent' && staff.key !== session.staff.key &&
+          if (attempt.where === 'Subagent' && staff.key !== session.staff &&
               subagentCapacity(project, staff).freeSubagents === 0) return noChild()
           return enterLeaf({ ...phase, attempt: pinnedAttempt(project, task, attempt, read) },
             { retryCount: RetryCount.make(task.retryCount + 1) })

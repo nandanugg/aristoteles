@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import {
-  DirectionVersion, Part, Rationale, actorFor, liveSession, parentOf, refuse, roleOf, sameActor,
+  DirectionVersion, Part, Rationale, actorFor, liveSession, parentOf, refuse, responsibilityOf, roleOf, sameActor, staffingVersion,
   senderOf, taskDepth, type Of, type Partition, type Project,
   type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent, type TaskKey,
 } from '../schema/project.ts'
@@ -31,7 +31,8 @@ export const checkSender = (
   if (actor._tag === 'Session' && !session)
     return Result.fail(refuse('RetiredSession', Rationale.make('Use the current live sender session.')))
   // The staffing plan takes effect on Project.apply immediately after its acceptance.
-  const staffingUnread = project.staffing._tag === 'StaffingAccepted' && project.staffing.version.acceptedIn >= read
+  const unread = staffingVersion(project)
+  const staffingUnread = unread !== undefined && unread.acceptedIn >= read
   if ((session && session.changedIn > read) || (parent && (parent.changedIn > read || staffingUnread)))
     return Result.fail(refuse('Stale', Rationale.make('Read the current task partition, staffing, and session before acting.')))
   return Result.succeed(undefined)
@@ -100,7 +101,8 @@ export const validatePartition = (
     if (part.task === task.key || earlier.has(part.task))
       return invalid('Give each part a distinct task key.')
     const role = roleOf(project, part.role)
-    if (!role || role.responsibility.acceptedIn > read) return stale()
+    const responsibility = role && responsibilityOf(project, role.key)
+    if (!role || !responsibility || responsibility.acceptedIn > read) return stale()
     if (part.order._tag === 'Serial') {
       const { after } = part.order
       if (new Set(after).size !== after.length || after.some((key) => !earlier.has(key)))
