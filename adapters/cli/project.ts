@@ -561,11 +561,15 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       return commitWords(yield* write({ ...target,
         input: { _tag: 'Work', attempt: pending.target.attempt, found } }))
     }
-    if (by._tag === 'Review' && by.line === 'Task' &&
-        pending.target.assignment.actor.key === by.session.key &&
-        pending.target.assignment.queuedIn === by.queuedIn) {
+    const reviewStop = by._tag === 'Review' && by.line === 'Task'
+      ? { key: by.session.key, queuedIn: by.queuedIn }
+      : (by._tag === 'Staff' || by._tag === 'Host') && by.session.key === pending.target.assignment.actor.key
+        ? { key: by.session.key, queuedIn: pending.target.assignment.queuedIn }
+        : undefined
+    if (reviewStop && reviewStop.key === pending.target.assignment.actor.key &&
+        reviewStop.queuedIn === pending.target.assignment.queuedIn) {
       const committed = yield* write({ ...target,
-        input: { _tag: 'Review', queuedIn: by.queuedIn, found } })
+        input: { _tag: 'Review', queuedIn: reviewStop.queuedIn, found } })
       yield* Effect.result(runs.review)
       return commitWords(committed)
     }

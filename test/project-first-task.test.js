@@ -449,6 +449,7 @@ exec sleep 90
       '    file: sample.md',
       '    lines: { first: 1, last: 1 }',
       '    text: Local first result',
+      '    source: { _tag: None }',
     ].join('\n'))
     await apply(['stopped', dropKey, await basis(), '--file=' + foundFile], live.token, 'confirm work stopped')
     await browser.phase(dropName, pipeline.name, 'Dropped')

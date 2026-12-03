@@ -216,7 +216,7 @@ export const taskDropRequest = (task: Task) =>
   task.phase._tag === 'Requested' ? task.phase : undefined
 
 export const taskDropNotice = ({ why }: Extract<Task['phase'], { _tag: 'Requested' }>) =>
-  Rationale.make('The sender requested a drop. Stop this assignment and confirm the stop. Reason: ' + why)
+  Rationale.make('The sender requested a stop. Stop this assignment. Confirm the stop before dropping the task. Reason: ' + why)
 
 export type LeafTask = Of<typeof LeafTask>
 export type ParentTask = Of<typeof ParentTask>
