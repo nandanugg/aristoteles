@@ -37,7 +37,7 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
     }) })
   }
   if (phase._tag === 'Onboarding' && from === 'Onboarding') {
-    const proposals = approvedProposals(project, number)
+    const proposals = approvedProposals(project)
     const staff = staffOf(project, hostRole(project).key)
     if (!proposals || !staff) return wrong()
     if (project.changedIn > read || proposals.some(({ acceptedIn }) => acceptedIn > read)) return stale()

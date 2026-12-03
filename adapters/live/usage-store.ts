@@ -220,14 +220,12 @@ const opencodePath = (home: string, env: Readonly<Record<string, string | undefi
   return data ? join(data, 'opencode', 'opencode.db') : join(home, '.local', 'share', 'opencode', 'opencode.db')
 }
 
-// opencode keeps `session_message` in a WAL SQLite database. Opening the live file would
-// touch its `-shm`; a private copy of the DB and its WAL/SHM is opened instead, so the
-// provider's bytes never change. Only the assistant `data.tokens` object is selected.
-// The launched session is the journal key, its 32-hex suffix or the launch UUID.
-// Open the live store read-only, in place. A direct readonly handle comes first; when the WAL
-// cannot be opened that way, SQLite's URI modes are tried. No copy of the database is made,
-// and a store that cannot be opened read-only is NotReported. The query selects only the
-// tokens column, never a conversation column.
+// opencode keeps `session_message` in a WAL SQLite database. The live store is opened
+// read-only, in place: a direct readonly handle comes first, then SQLite's `mode=ro` and
+// `immutable=1` URI modes when the WAL cannot be opened that way. No copy of the database or
+// its WAL/SHM is made, and a store that cannot be opened read-only is NotReported. The query
+// selects only the assistant tokens column, never a conversation column. The launched session
+// is the journal key, its 32-hex suffix or the launch UUID.
 const opencodeRows = (
   file: string, key: string, suffix: string, uuid: string,
 ): ReadonlyArray<{ readonly tokens?: unknown }> | undefined => {

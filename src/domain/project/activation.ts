@@ -30,17 +30,29 @@ export const ProjectPhase = Schema.Union([
 ])
 export type ProjectPhase = Of<typeof ProjectPhase>
 
-export const approvedProposals = (
-  project: Project, by: Of<typeof EventNumber> = EventNumber.make(Number(project.read) + 1),
+// The accepted set as it stood at an instant. A proposal opened later is not part of that
+// history, so an Active page keeps its approved list when the next draft appears.
+const approvedAt = (
+  project: Project, by: Of<typeof EventNumber>,
 ): readonly [Version<ProposalValue>, ...Version<ProposalValue>[]] | null => {
-  const proposals = [...project.proposals.values()]
-  if (proposals.some(({ phase }) => phase._tag !== 'Accepted' && phase._tag !== 'Removed')) return null
   const versions = acceptedVersions(project).filter(({ acceptedIn }) => acceptedIn < by)
     .sort((left, right) => Number(left.acceptedIn) - Number(right.acceptedIn))
   if (!versions.some(({ value }) => value._tag === 'Direction') ||
       !versions.some(({ value }) => value._tag === 'Staffing')) return null
   const [first, ...rest] = versions
   return first ? [first, ...rest] : null
+}
+
+// With no instant, this is the activation gate: every open proposal must be accepted and the
+// set is the accepted versions the current read can see. With an instant, it is the historical
+// approved set and later proposals are ignored.
+export const approvedProposals = (
+  project: Project, by?: Of<typeof EventNumber>,
+): readonly [Version<ProposalValue>, ...Version<ProposalValue>[]] | null => {
+  if (by !== undefined) return approvedAt(project, by)
+  const proposals = [...project.proposals.values()]
+  if (proposals.some(({ phase }) => phase._tag !== 'Accepted' && phase._tag !== 'Removed')) return null
+  return approvedAt(project, EventNumber.make(Number(project.read) + 1))
 }
 
 export const hostSession = (project: Project) => {

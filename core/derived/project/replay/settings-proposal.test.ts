@@ -5,7 +5,7 @@ import { startChild } from '../../../actions/staff-session.ts'
 import { commitProjectMove } from '../../../actions/project.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  Direction, ProposalKey, Rationale, StoredEvent, TaskKey, reviewRetryLimit, settingsOf, settingsVersion, type Of, type Project,
+  approvedProposals, Direction, ProposalKey, Rationale, StoredEvent, TaskKey, reviewRetryLimit, settingsOf, settingsVersion, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { applyEvent } from '../../../state/project.ts'
@@ -92,6 +92,26 @@ const twoRuleDirection = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
   standards: [{ ...promptDirection.standards[0]!, rules: [...promptDirection.standards[0]!.rules, secondRule] }],
 })
+
+test('L9: a proposal opened after activation does not erase the approved set at approvedIn', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state, promptDirection))).state
+    const phase = active.phase
+    if (phase._tag !== 'Active') throw new Error('Expected an active project')
+    const before = approvedProposals(active, phase.approvedIn)
+    expect(before).not.toBeNull()
+    const key = ProposalKey.make('proposal:after-activation')
+    const drafted = yield* cliProposal(journal, active, { line: 'Proposal', key, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: settingsValue(2, 5),
+    } })
+    // The current activation gate sees the open draft and blocks a new approval...
+    expect(approvedProposals(drafted.state)).toBeNull()
+    // ...but the historical set at approvedIn is unchanged and still feeds the page panel.
+    expect(approvedProposals(drafted.state, phase.approvedIn)).toEqual(before)
+  }))),
+), 30_000)
 
 const acceptSettingsNow = (journal: Journal, state: Project, value: ReturnType<typeof settingsValue>) =>
   Effect.gen(function* () {

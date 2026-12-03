@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { LaunchText, StaffSessionKey, TokenCount, type Of, type Staff } from '../../core/schema/project.ts'
@@ -288,6 +288,39 @@ test('opencode reads the store in place and writes no copy anywhere', () => with
     .toEqual({ _tag: 'Reported', tokens: TokenCount.make(10) })
   expect(tree(root)).toEqual(before)
   expect([file, file + '-wal', file + '-shm'].map(hash)).toEqual(hashes)
+}))
+
+test('opencode creates no transient temp or cwd copy during the read', () => withRoot(async (root) => {
+  const directory = project(root)
+  const { data, database } = opencodeDb(root)
+  database.prepare('INSERT INTO session_message (session_id, type, data) VALUES (?, ?, ?)')
+    .run(launchUuid, 'assistant', JSON.stringify({ tokens: { input: 4, output: 6 } }))
+  database.close()
+  const temp = join(root, 'temp')
+  const cwd = join(root, 'cwd')
+  mkdirSync(temp, { recursive: true })
+  mkdirSync(cwd, { recursive: true })
+  const previousCwd = process.cwd()
+  const previousTmp = process.env.TMPDIR
+  const created: string[] = []
+  const watchers = [temp, cwd].map((dir) => watch(dir, { persistent: false }, (_event, name) => {
+    if (name) created.push(join(dir, String(name)))
+  }))
+  process.chdir(cwd)
+  process.env.TMPDIR = temp
+  try {
+    expect(usageFor(opencode, key, directory, { home: root, env: { XDG_DATA_HOME: data } }))
+      .toEqual({ _tag: 'Reported', tokens: TokenCount.make(10) })
+    // Give the watch callbacks a turn; the pre-fix reader's mkdtemp copy would appear here
+    // and be deleted before an after-the-fact tree snapshot could see it.
+    await Bun.sleep(100)
+    expect(created).toEqual([])
+  } finally {
+    for (const watcher of watchers) watcher.close()
+    process.chdir(previousCwd)
+    if (previousTmp === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = previousTmp
+  }
 }))
 
 test('opencode falls back to NotReported when the store cannot be opened read-only', () => withRoot(async (root) => {

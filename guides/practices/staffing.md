@@ -13,8 +13,9 @@ under it, with the estimate or `No estimate`. A session's Paused or Ended observ
 the provider's measured total, or `NotReported` when it has no report; a model's total is the
 sum of its sessions' reports. The estimate is the measured share of the subscription's usage
 window from the sessions that reported a total; the subscription's own estimate is the
-fallback when no real usage exists. `work usage --model --tokens=<total>` records the measured
-total on the current session's Ended observation, which ends that session.
+fallback when no real usage exists. `work usage --model` is read-only. A manual total is
+`work usage <session> --tokens=N` from the owner's terminal, for a paused or ended session; it
+corrects that session's own observation and never ends or stops the session.
 
 ## The staffing value
 

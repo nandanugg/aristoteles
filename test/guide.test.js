@@ -104,6 +104,18 @@ test('the shipped practice guides state the current evidence rule', () => {
   expect(guidance).not.toContain('reuses an unchanged')
 })
 
+test('the shipped usage guides state the read-only view and the named owner report', () => {
+  for (const file of ['guides/practices/staffing.md', 'guides/practices/live-work.md', 'skills/aristoteles/SKILL.md']) {
+    const text = readFileSync(join(ROOT, file), 'utf8')
+    expect(text, file).toContain('work usage --model')
+    expect(text, file).toContain('work usage <session> --tokens=N')
+    expect(text, file).toContain('never ends or stops the session')
+    expect(text, file).not.toContain('usage --model --tokens')
+    expect(text, file).not.toContain('ends that session')
+    expect(text, file).not.toContain('ends the current session')
+  }
+})
+
 test('work <command> prints its guide with its output, and --noguide prints none', () => {
   const dir = project()
   try {

@@ -51,9 +51,10 @@ from your last act in this session, or repeats the introduction if you have not 
 
 `work status` prints the project and its read basis. `work session observe <session>` reports
 whether the session ended, is live, is starting, or is paused. `work usage --model` prints the
-recorded per-model usage and its estimate; `work usage --model --tokens=<total>` records the
-measured total and ends the current session. `work doctor` names a missing
-host tool.
+recorded per-model usage and its estimate and is read-only. A manual total is
+`work usage <session> --tokens=N` from the owner's terminal, for a paused or ended session; it
+corrects that session's own observation and never ends or stops the session. `work doctor`
+names a missing host tool.
 
 The host runs opening, page start, and staff launch from its own shell; no TTY is required.
 The owner's choices — proposals, staffing, and activation — stay on the page.
