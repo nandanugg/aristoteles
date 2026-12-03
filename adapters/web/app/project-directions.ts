@@ -19,12 +19,10 @@ import type { ScreenProps } from './project-shell.ts'
 import { Modal } from './modal.ts'
 import { Markdown } from './markdown.ts'
 import { ReviewInput } from './review-input.ts'
-// A direction proposal is either waiting for the owner or accepted. The accepted text is the
-// accepted version, which may be newer than the draft the proposal still carries.
+// A direction proposal is either waiting for the owner or accepted. Its subject carries the
+// value it was accepted with, so a direction reads the same before and after acceptance.
 export const directionOf = (proposal: Proposal): Direction | undefined =>
-  proposal.phase._tag === 'Accepted' && proposal.phase.version.value._tag === 'Direction'
-    ? proposal.phase.version.value
-    : proposal.subject.value._tag === 'Direction' ? proposal.subject.value : undefined
+  proposal.subject.value._tag === 'Direction' ? proposal.subject.value : undefined
 
 const roleName = (project: Project | undefined, key: Of<typeof RoleKey>): string =>
   (project === undefined ? undefined : roleOf(project, key))?.name ?? key
@@ -258,7 +256,7 @@ export function DirectionModal({ project, proposalKey, submit, onClose }: {
           input: { why: Rationale.make(why) },
         })} />` : null}
     </div>` : proposal.phase._tag === 'Accepted'
-      ? html`<p class="muted direction-accepted">Accepted · version ${proposal.phase.version.number}</p>`
+      ? html`<p class="muted direction-accepted">Accepted · version ${proposal.phase.number}</p>`
       : null}
     ${failure ? html`<p class="error" role="alert">${failure}</p>` : null}
   <//>`
@@ -271,7 +269,7 @@ export function DirectionsView({ project, openDirection }: ScreenProps) {
   const proposals = [...project.proposals.values()].filter((proposal) => {
     if (directionOf(proposal) === undefined) return false
     return proposal.phase._tag === 'WaitingForOwner' ||
-      proposal.phase._tag === 'Accepted' && accepted.has(proposal.phase.version.acceptedIn)
+      proposal.phase._tag === 'Accepted' && accepted.has(proposal.phase.acceptedIn)
   }).sort((left, right) =>
     Number(right.phase._tag === 'WaitingForOwner') - Number(left.phase._tag === 'WaitingForOwner') ||
     left.changedIn - right.changedIn)
@@ -284,7 +282,7 @@ export function DirectionsView({ project, openDirection }: ScreenProps) {
         <span class="review-card-top">
           <span class="chip review-state" data-state=${proposal.phase._tag}>${proposal.phase._tag === 'WaitingForOwner'
             ? 'Waiting for you' : proposal.phase._tag === 'Accepted'
-              ? `Accepted · v${proposal.phase.version.number}` : null}</span>
+              ? `Accepted · v${proposal.phase.number}` : null}</span>
         </span>
         <strong>${direction.name}</strong>
         <span class="review-description">${direction.summary}</span>

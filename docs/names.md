@@ -18,7 +18,7 @@ A `null` projection is a journal with no project event; otherwise the projection
 same Question key and record type. Staffing drafts and accepted versions carry the same checked
 staffing map shapes by value.
 
-B32 rules `previous` and `next` on a derived host review queue entry as its adjacent queue
+A derived host review queue entry carries `previous` and `next` as its adjacent queue
 positions (the items' own `queuedIn` event numbers). `next` is the same everyday word as the
 `next` move.
 

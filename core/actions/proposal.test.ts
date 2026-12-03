@@ -115,9 +115,10 @@ test('proposal queue launches the host’s fresh child and retains the reviewed 
     expect(ownerProposals(reviewed.state).map(({ key }) => key)).toEqual([first.key])
     expect(yield* Effect.result(cliProposal(journal, submitted.state, choose()))).toMatchObject(missing('Stale'))
     const committed = yield* cliProposal(journal, reviewed.state, choose())
-    expect(committed.state.proposals.get(first.key)?.phase).toMatchObject({
-      _tag: 'Accepted', version: { value: direction, number: 1 },
-    })
+    const acceptedProposal = committed.state.proposals.get(first.key)
+    expect(acceptedProposal?.phase).toMatchObject({ _tag: 'Accepted', number: 1 })
+    expect(acceptedProposal?.phase).not.toHaveProperty('version')
+    expect(acceptedProposal?.subject.value).toEqual(direction)
     const reopened = yield* open(path, 'Read')
     expect((yield* readOpenProject(reopened)).proposals.get(first.key)).toEqual(committed.state.proposals.get(first.key))
     expect((yield* launch)?.event).toMatchObject(other)
@@ -518,7 +519,9 @@ test('a moved-basis direction draft still refuses acceptance after resubmission'
     const firstAccept = yield* cliProposal(journal, firstReview.state, { ...line(keys.first), move: 'accept', input: {} })
     const firstPhase = firstAccept.state.proposals.get(keys.first)?.phase
     if (firstPhase?._tag !== 'Accepted') return yield* Effect.die('the first direction must be accepted')
-    const previous = { _tag: 'Version' as const, version: firstPhase.version }
+    const previous = { _tag: 'Version' as const, version: {
+      number: firstPhase.number, acceptedIn: firstPhase.acceptedIn, value: firstValue,
+    } }
     // The draft is sent back while another direction based on the same version is accepted.
     const draftValue = value('Draft direction')
     const draftOpen = yield* openProposal(firstAccept.state, keys.draft, draftValue, previous)

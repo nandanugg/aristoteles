@@ -46,7 +46,7 @@ function ReviewFactsView({ facts }: { readonly facts: ReviewFacts }) {
 
 const chipWords = (phase: ProjectProposal['phase']): string =>
   phase._tag === 'WaitingForOwner' ? 'Waiting for you'
-    : phase._tag === 'Accepted' ? `Accepted · version ${phase.version.number}`
+    : phase._tag === 'Accepted' ? `Accepted · version ${phase.number}`
       : phase._tag === 'Drafting'
         ? phase.feedback._tag === 'Review' ? 'Sent back with review facts'
           : phase.feedback._tag === 'Owner' ? 'Sent back by you' : 'Draft'
@@ -68,7 +68,7 @@ export function ProposalCard({ proposal, project, read, submit, openDirection }:
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   if (phase._tag !== 'WaitingForOwner' && phase._tag !== 'Accepted' && phase._tag !== 'Drafting') return null
-  const value = phase._tag === 'Accepted' ? phase.version.value : proposal.subject.value
+  const value = proposal.subject.value
   const actions = proposalMoves(project, proposal)
   const may = (move: string) => actions.some((action) => action.move === move)
   const title = proposalTitle(project, value)

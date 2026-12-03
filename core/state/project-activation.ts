@@ -18,11 +18,14 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
   const commit = (next: ProjectPhase) => edge(projectLine, from, move, next._tag) === 'Allowed'
     ? Result.succeed({ ...project, phase: next, changedIn: number }) : wrong()
   if (move === 'apply') {
-    const accepted = project.proposals.get(event.input.proposal)?.phase
-    if (read !== project.read || accepted?._tag !== 'Accepted' || accepted.version.acceptedIn !== Number(read))
+    const proposal = project.proposals.get(event.input.proposal)
+    const accepted = proposal?.phase
+    if (!proposal || read !== project.read || accepted?._tag !== 'Accepted' || accepted.acceptedIn !== Number(read))
       return stale()
     if (edge(projectLine, from, move, from) !== 'Allowed') return wrong()
-    const { value, number: version, acceptedIn } = accepted.version
+    const { value } = proposal.subject
+    const version = accepted.number
+    const acceptedIn = accepted.acceptedIn
     // The applied staffing, settings and responsibility values are derived from the accepted
     // proposal; only a new role adds a record beside the journal.
     if (value._tag === 'Staffing' || value._tag === 'Settings' || value._tag === 'Responsibility')

@@ -5,7 +5,7 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  Direction, DirectionVersion, TaskKey, promptCriteriaIn, taskPromptCriteria,
+  Direction, DirectionVersion, TaskKey, acceptedVersion, promptCriteriaIn, taskPromptCriteria,
   type LiveSession, type Of, type Project, type Refusal,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -58,10 +58,11 @@ const reviewed = (journal: Journal, project: Project, key: Of<typeof TaskKey>, f
 }
 const latestAccepted = (project: Project): Of<typeof DirectionVersion> => {
   let found: Of<typeof DirectionVersion> | undefined
-  for (const { phase } of project.proposals.values()) {
-    if (phase._tag !== 'Accepted' || phase.version.value._tag !== 'Direction') continue
-    if (!found || phase.version.acceptedIn > found.acceptedIn)
-      found = { number: phase.version.number, acceptedIn: phase.version.acceptedIn, value: phase.version.value }
+  for (const proposal of project.proposals.values()) {
+    const version = acceptedVersion(proposal)
+    if (version?.value._tag !== 'Direction') continue
+    if (!found || version.acceptedIn > found.acceptedIn)
+      found = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
   }
   return found ?? project.tasks.get(taskKey)!.direction
 }

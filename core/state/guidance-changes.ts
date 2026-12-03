@@ -1,5 +1,5 @@
 import {
-  Direction, DirectionVersion, acceptedContract, criterionContent, criterionMultiset, directionInLineage, guidanceDiff,
+  Direction, DirectionVersion, acceptedContract, criterionMultiset, directionInLineage, guidanceDiff,
   latestDirection, outcomesFor, ProposalKey, parentOf, taskCriteria, taskDepth, taskMembership,
   type AcceptedContract, type CompletedResult, type Of, type Project, type RecheckBasis, type ReviewCriterion, type Task, type TaskOutcome,
 } from '../schema/project.ts'
@@ -28,8 +28,7 @@ const checkList = (outcomes: readonly TaskOutcome[], current: readonly ReviewCri
   return {
     kept,
     changed: required.filter((criterion) => isPromptCriterion(criterion) ||
-      actual.changed.some((item) =>
-        JSON.stringify(criterionContent(item)) === JSON.stringify(criterionContent(criterion)))),
+      actual.changed.some((item) => JSON.stringify(item) === JSON.stringify(criterion))),
     removed: actual.removed,
   }
 }

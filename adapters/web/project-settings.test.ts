@@ -104,7 +104,7 @@ test('the gear re-bases an equal-value settings draft and acceptance stores the 
     const acceptedVersion = (state: Project, key: Of<typeof ProposalKey>) => {
       const phase = state.proposals.get(key)?.phase
       if (phase?._tag !== 'Accepted') throw new Error('Expected an accepted settings proposal')
-      return phase.version
+      return { number: phase.number, acceptedIn: phase.acceptedIn }
     }
     // Version 1 (2, 5) is accepted. The draft and the other proposal both change it to (3, 5).
     const initial = yield* openAndSubmit(live.state, initialKey, settingsValue(2, 5))

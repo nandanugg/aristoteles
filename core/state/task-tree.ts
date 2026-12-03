@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import {
-  DirectionVersion, Part, partOf, Rationale, actorFor, liveSession, parentOf, refuse, responsibilityOf, roleOf, sameActor, staffingVersion,
+  DirectionVersion, Part, partOf, Rationale, acceptedVersion, actorFor, liveSession, parentOf, refuse, responsibilityOf, roleOf, sameActor, staffingVersion,
   senderOf, taskDepth, type Of, type PartDraft, type PartitionDraft, type Project,
   type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent,
 } from '../schema/project.ts'
@@ -11,12 +11,15 @@ const stale = () => Result.fail(refuse('Stale', Rationale.make('Read the current
 
 export const acceptedDirection = (project: Project, direction: Of<typeof DirectionVersion>, read: Of<typeof ReadPosition>) => {
   if (direction.acceptedIn > read) return undefined
-  for (const { phase, basis } of project.proposals.values()) {
-    if (phase._tag === 'Accepted' && phase.version.value._tag === 'Direction' && basis._tag === 'Version' &&
+  for (const { phase, basis, subject } of project.proposals.values()) {
+    if (phase._tag === 'Accepted' && subject.value._tag === 'Direction' && basis._tag === 'Version' &&
         basis.version.acceptedIn === direction.acceptedIn) return undefined
   }
-  return [...project.proposals.values()].find(({ phase }) => phase._tag === 'Accepted' &&
-    phase.version.value._tag === 'Direction' && versionsEqual({ ...phase.version, value: phase.version.value }, direction))
+  return [...project.proposals.values()].find((proposal) => {
+    const version = acceptedVersion(proposal)
+    if (version?.value._tag !== 'Direction') return false
+    return versionsEqual({ number: version.number, acceptedIn: version.acceptedIn, value: version.value }, direction)
+  })
 }
 
 export const checkSender = (

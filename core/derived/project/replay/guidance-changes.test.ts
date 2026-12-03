@@ -7,7 +7,7 @@ import { observeSession, readProjectWithHistory, startChild } from '../../../act
 import { taskReviewWaitText } from '../../../../adapters/cli/project.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  Direction, DirectionVersion, EventNumber, Rationale, staffedIn, StaffSessionKey, TaskKey,
+  Direction, DirectionVersion, EventNumber, Rationale, acceptedVersion, staffedIn, StaffSessionKey, TaskKey,
   promptCriteriaIn, taskPromptCriteria,
   type LiveSession, type Of, type Project, type Refusal, type Task,
 } from '../../../schema/project.ts'
@@ -75,10 +75,9 @@ const firstDone = (journal: Journal) => Effect.gen(function* () {
 })
 const latestAccepted = (project: Project): Of<typeof DirectionVersion> => {
   let found: Of<typeof DirectionVersion> | undefined
-  for (const { phase } of project.proposals.values()) {
-    if (phase._tag !== 'Accepted') continue
-    const version = phase.version
-    if (version.value._tag !== 'Direction') continue
+  for (const proposal of project.proposals.values()) {
+    const version = acceptedVersion(proposal)
+    if (version?.value._tag !== 'Direction') continue
     if (!found || version.acceptedIn > found.acceptedIn)
       found = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
   }

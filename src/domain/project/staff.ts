@@ -1,7 +1,7 @@
 import { Result, Schema } from 'effect'
 import { roleOf } from './roles.ts'
 import { versionOf, type Version } from './version.ts'
-import type { ProposalValue } from './proposal.ts'
+import type { Proposal, ProposalValue } from './proposal.ts'
 import type { Project } from './records.ts'
 import {
   AccountName, Address, DutyText, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, ProviderName, Rationale,
@@ -72,13 +72,22 @@ export const StaffingPlan = Schema.Struct({
 export type StaffingPlan = Of<typeof StaffingPlan>
 
 
+// The accepted number and instant live on the phase; the accepted value lives once on the
+// subject. This module reads them directly so it does not import the proposal module at
+// runtime, which would close the proposal/staffing cycle.
+const acceptedVersion = (proposal: Proposal): Version<ProposalValue> | undefined =>
+  proposal.phase._tag === 'Accepted'
+    ? { number: proposal.phase.number, acceptedIn: proposal.phase.acceptedIn, value: proposal.subject.value }
+    : undefined
+
 // The accepted staffing versions stay in the proposal journal; the current plan is the latest
 // accepted one, or the plan the project opened with. No copy of the accepted version is kept.
 export const staffingVersion = (project: Project): Version<ProposalValue> | undefined => {
   let latest: Version<ProposalValue> | undefined
   for (const proposal of project.proposals.values()) {
-    if (proposal.phase._tag !== 'Accepted' || proposal.phase.version.value._tag !== 'Staffing') continue
-    if (!latest || proposal.phase.version.acceptedIn > latest.acceptedIn) latest = proposal.phase.version
+    const version = acceptedVersion(proposal)
+    if (version?.value._tag !== 'Staffing') continue
+    if (!latest || version.acceptedIn > latest.acceptedIn) latest = version
   }
   return latest
 }
@@ -88,8 +97,8 @@ export const staffingVersion = (project: Project): Version<ProposalValue> | unde
 const staffingAt = (project: Project, basis: Of<typeof EventNumber>): StaffingPlan | undefined => {
   if (basis === project.openedIn) return project.staffing
   for (const proposal of project.proposals.values()) {
-    if (proposal.phase._tag === 'Accepted' && proposal.phase.version.value._tag === 'Staffing' &&
-        proposal.phase.version.acceptedIn === basis) return proposal.phase.version.value
+    const version = acceptedVersion(proposal)
+    if (version?.value._tag === 'Staffing' && version.acceptedIn === basis) return version.value
   }
   return undefined
 }
@@ -132,7 +141,7 @@ export const responsibilityOf = (project: Project, key: Of<typeof RoleKey>): Ver
   if (!role) return undefined
   let latest: Version<ProposalValue> | undefined
   for (const proposal of project.proposals.values()) {
-    const version = proposal.phase._tag === 'Accepted' ? proposal.phase.version : undefined
+    const version = acceptedVersion(proposal)
     if (version?.value._tag !== 'Responsibility' || version.value.role !== key) continue
     if (!latest || version.acceptedIn > latest.acceptedIn) latest = version
   }

@@ -13,7 +13,7 @@ export const CommandOutput = Schema.TaggedStruct('CommandOutput', {
 // review moment. One shape carries that source; a plain quote or output is never evidence.
 const Source = Schema.Union([
   Schema.TaggedStruct('None', {}),
-  Schema.TaggedStruct('Part', { task: TaskKey, doneIn: EventNumber }),
+  Schema.TaggedStruct('Part', PartResult.fields),
 ])
 export const TaskQuote = Schema.TaggedStruct('Quote', { ...Quote.fields, source: Source })
 const TaskCommand = Schema.TaggedStruct('CommandOutput', { ...CommandOutput.fields, source: Source })

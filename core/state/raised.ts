@@ -1,7 +1,7 @@
 import { checkSender } from './task-tree.ts'
 import { Result } from 'effect'
 import {
-  Rationale, RetryCount, assessmentEligibility, takeAsIsEligibility, isParentTask, liveSession, pendingFix, pipelineStaff, raisedReason, refuse, relayedTarget, staffedIn, taskRole,
+  Rationale, RetryCount, acceptedVersion, assessmentEligibility, takeAsIsEligibility, isParentTask, liveSession, pendingFix, pipelineStaff, raisedReason, refuse, relayedTarget, staffedIn, taskRole,
   type Project, type ProposalValue, type Refusal, type Task, type TaskEvent, type LeafTask, type ParentTask,
 } from '../schema/project.ts'
 
@@ -46,7 +46,8 @@ export const applyRaisedMove = (
     if (!proposal || !linked) return wrong()
     if (fix._tag !== 'Assessed' || proposal.phase._tag !== 'Accepted' ||
         proposal.changedIn <= task.changedIn || proposal.changedIn > read) return wrong()
-    const { version } = proposal.phase
+    const version = acceptedVersion(proposal)
+    if (!version) return wrong()
     if (version.value._tag === 'Contract') {
       const [evidence] = raised.cause._tag === 'Work' ? raised.cause.evidence : []
       if (!isParentTask(task) || retained._tag !== 'Retained' || retained.result._tag !== 'CollectedResults' ||
@@ -64,7 +65,7 @@ export const applyRaisedMove = (
     }
     if (version.value._tag === 'Direction') {
       if (proposal.changedIn !== Number(read)) return wrong()
-      const direction = { ...version, value: version.value }
+      const direction = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
       if (isParentTask(task)) {
         if (retained._tag !== 'Retained' || retained.result._tag !== 'CollectedResults') return wrong()
         return enterParent({ _tag: 'ReadyToReview', result: retained.result, basis: { _tag: 'None' } },

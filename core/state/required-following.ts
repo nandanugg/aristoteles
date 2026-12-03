@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  ActTarget, DirectionVersion, EventNumber, Rationale, parentOf, pendingContract, pendingFix, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership,
+  ActTarget, DirectionVersion, EventNumber, Rationale, acceptedVersion, parentOf, pendingContract, pendingFix, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership,
   type Of, type Project, type ProposalKey, type StoredEvent, type Task, type TaskKey,
 } from '../schema/project.ts'
 import type { History } from './history.ts'
@@ -310,15 +310,11 @@ export const requiredFollowing = (
   // accepted contract back to Split in the same batch.
   if (event.line === 'Proposal' && event.from === 'Reviewing' && event.move === 'next') {
     const proposal = project.proposals.get(event.key)
-    if (proposal?.phase._tag !== 'Accepted' || proposal.phase.version.value._tag !== 'Contract' ||
-        proposal.subject._tag !== 'Contract') return undefined
-    if (proposal.subject._tag !== 'Contract') return []
+    if (proposal?.phase._tag !== 'Accepted' || proposal.subject._tag !== 'Contract') return undefined
     const parentKey = proposal.subject.parent
     const parent = project.tasks.get(parentKey)
     if (parent?.phase._tag === 'Raised')
       return [{ line: 'Task', key: parentKey, from: 'Raised', move: 'applyFix', input: { proposal: event.key } }]
-    const after = proposal.phase.version
-    if (after.value._tag !== 'Contract') return []
     // An accepted replacement rechecks every current Done part whose outcomes do not yet name
     // the current contract’s promises. The plan carries the exact to-check list.
     const done = [...project.tasks.values()].flatMap((part) => {
@@ -368,7 +364,8 @@ export const requiredFollowing = (
   if (event.line === 'Proposal' && event.from === 'WaitingForOwner' && event.move === 'accept') {
     const proposal = project.proposals.get(event.key)
     if (proposal?.phase._tag !== 'Accepted') return undefined
-    const { version } = proposal.phase
+    const version = acceptedVersion(proposal)
+    if (!version) return undefined
     const moves: MoveInput[] = []
     const from = project.phase._tag
     if (from !== 'Ended' && version.value._tag !== 'Direction')
@@ -378,8 +375,9 @@ export const requiredFollowing = (
       moves.push({ line: 'Task', key: proposal.subject.task, from: 'Raised', move: 'applyFix', input: { proposal: event.key } })
     if (version.value._tag === 'Direction' && proposal.basis._tag === 'Version' &&
         proposal.basis.version.value._tag === 'Direction') {
+      const direction = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
       const rechecks = recheckFollowing(project, event.key,
-        { ...version, value: version.value }, proposal.basis.version.acceptedIn)
+        direction, proposal.basis.version.acceptedIn)
       if (rechecks) {
         moves.push(...rechecks)
         // A fix that leaves a reopened descendant makes the retained collection stale.
@@ -395,16 +393,16 @@ export const requiredFollowing = (
         if (fixed?.work._tag === 'Parent' && touches)
           moves.push({ line: 'Task', key: fixed.key, from: 'ReadyToReview', move: 'recheck', input: { _tag: 'Recheck' } })
         else if (fixed?.work._tag === 'Parent' &&
-            !taskCommandRules(project, { ...fixed, direction: { ...version, value: version.value } })
+            !taskCommandRules(project, { ...fixed, direction })
               .some(({ verification }) => verification._tag === 'Command'))
           moves.push({ line: 'Task', key: fixed.key, from: 'ReadyToReview', move: 'next', input: { outcomes: [] } })
       } else if (fixed?.work._tag === 'Parent' && !taskCommandRules(project, {
-        ...fixed, direction: { ...version, value: version.value },
+        ...fixed, direction,
       }).some(({ verification }) => verification._tag === 'Command')) {
         moves.push({ line: 'Task', key: fixed.key, from: 'ReadyToReview', move: 'next', input: { outcomes: [] } })
       }
     } else if (fixed?.work._tag === 'Parent' && version.value._tag === 'Direction' &&
-        !taskCommandRules(project, { ...fixed, direction: { ...version, value: version.value } })
+        !taskCommandRules(project, { ...fixed, direction: { number: version.number, acceptedIn: version.acceptedIn, value: version.value } })
           .some(({ verification }) => verification._tag === 'Command')) {
       moves.push({ line: 'Task', key: fixed.key, from: 'ReadyToReview', move: 'next', input: { outcomes: [] } })
     }

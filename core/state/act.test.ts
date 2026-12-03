@@ -307,7 +307,7 @@ test('a relayed accept applies a project-wide direction on the owner’s yes', (
     expect(asked.state.acts.get(actKey('project-direction'))?.phase).toEqual({ _tag: 'Asked' })
     expect(asked.state.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
     const accepted = yield* accept(journal, asked.state.read, actKey('project-direction'))
-    expect(accepted.state.proposals.get(key)?.phase).toMatchObject({ _tag: 'Accepted', version: { number: 1 } })
+    expect(accepted.state.proposals.get(key)?.phase).toMatchObject({ _tag: 'Accepted', number: 1 })
     // A direction proposal needs no Project.apply; its acceptance is the guidance itself.
     expect(accepted.following.map(({ line, move }) => [line, move])).toEqual([['Proposal', 'accept']])
     expect(acceptedDirections(accepted.state).map(({ value: versioned }) => String(versioned.name)))
