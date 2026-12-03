@@ -68,11 +68,11 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     if (!responsibility || !reviewerResponsibility) return wrongActor()
     if (!staffOf(project, draft.role) || !staffOf(project, draft.reviewer))
       return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
-    if (role.responsibility.acceptedIn > read || reviewer.responsibility.acceptedIn > read) return stale()
+    if (responsibility.acceptedIn > read || reviewerResponsibility.acceptedIn > read) return stale()
     if (edge(taskLine, 'null', event.move, phase._tag) !== 'Allowed') return wrongMove()
     const task = {
-      ...draft, work, phase, key, responsibility: role.responsibility, reviewerResponsibility: reviewer.responsibility,
-      questions: new Map(), retryCount: RetryCount.make(0), changedIn: number,
+      ...draft, work, phase, key, responsibility, reviewerResponsibility,
+      questions: new Map(), retryCount: RetryCount.make(0), automaticRetry: 'Available', changedIn: number,
     } as Task
     const checked = partition ? validatePartition(project, task, partition, read, 'open') : Result.succeed(undefined)
     return Result.map(checked, () => {
@@ -84,7 +84,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
   }
   const sent = { _tag: 'Leaf' } as const
   const sentPhase = { _tag: 'Sent', feedback: { _tag: 'None' }, previous: { _tag: 'None' },
-    automaticRetry: 'Available', lastAttempt: { _tag: 'None' } } as const
+    lastAttempt: { _tag: 'None' } } as const
   if (event.input._tag === 'Part') {
     if (actor._tag !== 'Human') return wrongActor()
     const parent = parentOf(project, key)

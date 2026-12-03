@@ -49,10 +49,11 @@ type LineTable = Readonly<Record<string, {
   readonly moves: Readonly<Record<string, { readonly to: readonly string[]; readonly owes?: string }>>
 }>>
 // The states that may legitimately have no move out. `Done` is not here: it keeps its back
-// move to the engine, so it is not a zero-move state.
+// move to the engine, so it is not a zero-move state. `Dropped` is not here either: while
+// its attempt's finding is missing it keeps the sender's settle move.
 const terminalStates: Readonly<Record<string, ReadonlySet<string>>> = {
   Project: new Set(['Ended']),
-  Task: new Set(['Dropped']),
+  Task: new Set(),
   Session: new Set(['Ended']),
   Question: new Set(['Answered', 'Dropped']),
   Proposal: new Set(['Accepted', 'Removed']),
@@ -96,6 +97,8 @@ test('a non-terminal zero-move state is refused as a dead end', () => {
   }
   expect(lineProblems('Task', taskLine)).toEqual([])
   expect(lineProblems('Task', stuck)).toEqual(['Task.Stuck has no move and is not terminal'])
+  // A dropped task's one move is the sender's settle; a settled drop simply never takes it.
+  expect(Object.entries(taskLine.Dropped.moves).map(([move, edge]) => [move, edge.owes])).toEqual([['drop', 'Sender']])
   // Genuine terminal states pass: each has no move, owes nobody, and is listed.
   for (const [line, terminal] of Object.entries(terminalStates))
     for (const phase of terminal) {

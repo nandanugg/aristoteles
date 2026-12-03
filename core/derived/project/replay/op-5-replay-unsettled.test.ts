@@ -235,11 +235,10 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('restart unsett
 )
 
 // A Serial Finished successor waits while its dropped predecessor is unsettled and starts
-// once the drop's finding settles it, across an engine restart. The model's early drop
-// without a finding is a partial execution: the runtime refuses that drop, so the replay
-// applies the same finding on the drop when the trace settles it. The mutant starts the
-// successor on an unsettled drop; production keeps the predecessor Working and the
-// successor unstarted.
+// once a finding settles it, across an engine restart. The staff's confirmation settles the
+// normal path. When the session ends first, the sender reports the missing finding with the
+// same drop move; the successor then starts. The mutant starts the successor on an
+// unsettled drop; production keeps the successor unstarted.
 for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop witness — ' + kind, () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const check = 'settledDrop'
@@ -253,6 +252,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
       part('first'), part('second', { _tag: 'Serial', after: [first], needs: 'Finished' }),
     ))
     project = (yield* pickup(journal, project, first, live(project))).state
+    let sender = live(project)
     expect(attemptOf(project, first)).toBe(1)
     let unsettledDrop = false
     const stop = (tag: 'Finished' | 'NotStarted' | 'Partly') => Effect.gen(function* () {
@@ -260,7 +260,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
       if (requested?._tag !== 'Requested' || requested.target._tag !== 'Work')
         throw new Error('Expected a requested stop')
       project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'stopped',
-        input: { _tag: 'Work', attempt: requested.target.attempt, found: finding(tag) } }, live(project))).state
+        input: { _tag: 'Work', attempt: requested.target.attempt, found: finding(tag) } }, sender)).state
       expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: tag } })
       expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
       expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Ready')
@@ -272,7 +272,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
         case 'drop': {
           // The sender asks the working staff to stop; no finding is known yet.
           project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read,
-            move: 'drop', input: { why: 'The part is no longer needed.' } }, live(project))).state
+            move: 'drop', input: { why: 'The part is no longer needed.' } }, sender)).state
           expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Requested' })
           expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Predecessor')
           break
@@ -293,13 +293,34 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
           unsettledDrop = true
           break
         }
+        case 'settle': {
+          // The sender needs a live session to report the finding after the old one ended.
+          if (project.sessions.get(sender.key)?._tag !== 'Live') {
+            const replaced = yield* replace(journal, project)
+            project = replaced.state
+            sender = live(project, replaced.key)
+          }
+          const found = picked(step.picks.found)
+          if (found !== 'Finished' && found !== 'NotStarted' && found !== 'Partly')
+            throw new Error('Unknown finding: ' + found)
+          const dropped = project.tasks.get(first)?.phase
+          expect(dropped?._tag).toBe('Dropped')
+          if (dropped?._tag !== 'Dropped') throw new Error('Expected a dropped task')
+          project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read,
+            move: 'drop', input: { why: dropped.why, found: finding(found) } }, sender)).state
+          expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: found } })
+          expect(unsettledAttempt(project.tasks.get(first)!)).toBeUndefined()
+          expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
+          unsettledDrop = false
+          break
+        }
         case 'restart':
           project = yield* readOpenProject(journal)
           if (unsettledDrop) {
             expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'None' } })
             expect(observationWaits(project, project.tasks.get(second)!)).toEqual([first])
           } else {
-            expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'Partly' } })
+            expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: String(final.found) } })
           }
           break
         case 'start': {
@@ -310,23 +331,24 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
             return
           }
           expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Ready')
-          project = (yield* pickup(journal, project, second, live(project))).state
+          project = (yield* pickup(journal, project, second, sender)).state
           expect(attemptOf(project, second)).toBe(1)
           break
         }
         default: throw new Error('Unexpected settled-drop action: ' + step.action)
       }
     }
-    if (kind === 'success') {
-      expect(final.successor).toBe(true)
-      expect(final.settled).toBe(true)
-      expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'Partly' } })
-      expect(project.tasks.get(second)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1 } })
-    } else {
+    if (kind === 'mutant') {
       expect(final.successor).toBe(false)
       expect(final.settled).toBe(false)
       expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'None' } })
       expect(project.tasks.get(second)?.phase).toMatchObject({ _tag: 'Sent' })
+    } else {
+      expect(final.successor).toBe(true)
+      expect(final.settled).toBe(true)
+      expect(final.settledAfterEnd).toBe(kind === 'fault')
+      expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: String(final.found) } })
+      expect(project.tasks.get(second)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1 } })
     }
   })))),
   30_000,

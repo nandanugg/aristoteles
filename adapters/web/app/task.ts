@@ -7,10 +7,11 @@ import type { History } from '../../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection, type CurrentFile } from '../../../core/state/parent-review.ts'
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { availableSteps, type AvailableStep } from '../../../core/derived/project/next-step.ts'
+import { taskDuty } from '../../../core/derived/project/waits.ts'
 import { ReviewEvidence } from './project-evidence.ts'
 import { WaitReasonChip } from './project-reasons.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskLine, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type ContractText, type Evidence, type Party, type Project, type Refusal, type Submission, type Task, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type ContractText, type Evidence, type Party, type Project, type Refusal, type Submission, type Task, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
 // due, from the task line's owed party. The card never picks a move the line table does not owe.
@@ -44,7 +45,13 @@ const OWES_WORDS: Readonly<Record<Party, string>> = {
 export const taskNextWords = (project: Project, task: Task): string => {
   const step = availableSteps(project, project.owner).find((candidate) =>
     candidate.subject._tag === 'Task' && candidate.subject.task.key === task.key)
-  return step ? 'you ' + NEXT_WORDS[step.for] : OWES_WORDS[taskLine[task.phase._tag].owes]
+  if (step) return 'you ' + NEXT_WORDS[step.for]
+  // A requested stop names its own target's duty; a dropped task owes nobody once settled.
+  if (task.phase._tag === 'Requested') return task.phase.target._tag === 'Review'
+    ? 'the reviewer confirms the stop' : 'the assignee confirms the stop'
+  if (task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined)
+    return 'the sender reports the finding'
+  return OWES_WORDS[taskDuty(task)]
 }
 
 const DROP_FORM_CSS = `.task-drop-form { display:flex; flex-direction:column; align-items:stretch; gap:4px; }
@@ -109,7 +116,9 @@ export function BrokenPromisesView({ promises, current }: {
 
 // A destination drop of a started attempt needs its finding; a stop request does not.
 export const dropRequiresFinding = (project: Project, task: Task): boolean =>
-  taskDropDisposition(project, task) === 'Immediate' && attemptToDrop(project, task) !== undefined
+  task.phase._tag === 'Dropped'
+    ? unsettledAttempt(task) !== undefined
+    : taskDropDisposition(project, task) === 'Immediate' && attemptToDrop(project, task) !== undefined
 
 const evidenceCurrent = (current: CurrentCollection | undefined, evidence: Of<typeof Evidence>) =>
   current && evidence._tag === 'Quote' ? current.get(evidence.file) : undefined
@@ -155,9 +164,10 @@ function CurrentImages({ files }: { readonly files: CurrentCollection }) {
 // Dropping a started task reports what its attempt left, so the drop input carries
 // the same finding a later result would, with the observation that proves it: the
 // file and line the sender looked at, and what they saw there.
-function DropInput({ requiresFound, action, onSubmit }: {
+function DropInput({ requiresFound, requireWhy = true, action, onSubmit }: {
   readonly requiresFound: boolean
-  readonly action: 'Drop task' | 'Request drop'
+  readonly requireWhy?: boolean
+  readonly action: 'Drop task' | 'Request drop' | 'Report the finding'
   readonly onSubmit: (why: string, found?: Of<typeof Found>) => Promise<void>
 }) {
   const [why, setWhy] = useState('')
@@ -168,7 +178,8 @@ function DropInput({ requiresFound, action, onSubmit }: {
   const [text, setText] = useState('')
   const [saving, setSaving] = useState(false)
   const finding = found === '' ? undefined : dropFindingFromForm(found, file, first, last, text)
-  const ready = why.trim().length > 0 && (!requiresFound || (finding !== undefined && Result.isSuccess(finding)))
+  const ready = (!requireWhy || why.trim().length > 0) &&
+    (!requiresFound || (finding !== undefined && Result.isSuccess(finding)))
   const hasFindingInput = found !== '' || file !== '' || text !== '' || first !== '1' || last !== '1'
   return html`<form class="review-input task-drop-form" onSubmit=${async (event: Event) => {
     event.preventDefault()
@@ -200,9 +211,9 @@ function DropInput({ requiresFound, action, onSubmit }: {
           onInput=${(e: Event) => setText((e.currentTarget as HTMLTextAreaElement).value)} /></label>
       ${hasFindingInput && finding && Result.isFailure(finding)
         ? html`<p class="error" role="alert">${finding.failure.why}</p>` : null}` : null}
-    <label class="field">Why drop this task?
+    ${requireWhy ? html`<label class="field">Why drop this task?
       <textarea rows="2" aria-label="Why drop this task?" value=${why}
-        onInput=${(e: Event) => setWhy((e.currentTarget as HTMLTextAreaElement).value)} /></label>
+        onInput=${(e: Event) => setWhy((e.currentTarget as HTMLTextAreaElement).value)} /></label>` : null}
     <button class="btn primary" disabled=${saving || !ready}>${action}</button>
   </form>`
 }
@@ -220,6 +231,16 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
   const choose = async (move: 'takeAsIs' | 'drop', why: string, found?: Of<typeof Found>) => {
     if (!submit) return
     const line = { line: 'Task' as const, key: task.key, read: project.read }
+    if (move === 'drop' && phase._tag === 'Dropped') {
+      // A dropped task's move is the missing finding itself; the recorded reason stands.
+      if (found === undefined) {
+        setFailure(refuse('InvalidInput', Rationale.make('Report the finding that settles the drop.')))
+        return
+      }
+      const result = await submit({ ...line, move, input: { why: phase.why, found } })
+      setFailure(Result.isFailure(result) ? result.failure : null)
+      return
+    }
     const result = move === 'takeAsIs'
       ? await submit({ ...line, move, input: { why: Rationale.make(why) } })
       : await submit({ ...line, move, input: { why: Rationale.make(why), found: found ?? { _tag: 'None' } } })
@@ -230,7 +251,10 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
   const contract = parent ? applicableContract(project, parent, project.read) : undefined
   const current = taskMembership(project, task) === 'Current'
   const pending = taskDropRequest(task)
-  const drop = taskDropDisposition(project, task)
+  // A dropped task still owes the finding that settles it; that is the same drop act.
+  const drop = phase._tag === 'Dropped'
+    ? unsettledAttempt(task) === undefined ? 'Unavailable' : 'Immediate'
+    : taskDropDisposition(project, task)
   const raised = phase._tag === 'Raised' ? phase : undefined
   const retained = raised?.retained._tag === 'Retained' ? raised.retained : undefined
   const proposal = raised ? pendingFix(project, task.key) : undefined
@@ -420,7 +444,9 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
     ${pending ? html`<p role="status">Drop requested · ${pending.why}</p>` : null}
     ${submit && drop !== 'Unavailable' ? html`
       <${DropInput} requiresFound=${dropRequiresFinding(project, task)}
-        action=${drop === 'Request' ? 'Request drop' : 'Drop task'}
+        requireWhy=${phase._tag !== 'Dropped'}
+        action=${phase._tag === 'Dropped' ? 'Report the finding'
+          : drop === 'Request' ? 'Request drop' : 'Drop task'}
         onSubmit=${(why: string, found?: Of<typeof Found>) => choose('drop', why, found)} />
     ` : null}
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}

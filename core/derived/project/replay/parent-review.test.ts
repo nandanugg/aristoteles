@@ -18,6 +18,7 @@ import { applyEvent, fold, historyOf } from '../../../state/project.ts'
 import { noHistory } from '../../../state/history.ts'
 import { collectedReview, resolveResult } from '../../../state/parent-review.ts'
 import { readTrace, record } from './driver.ts'
+import { taskDuty } from '../../../derived/project/waits.ts'
 import { picked } from './itf.probe.ts'
 
 type TaskFields = Omit<Task, 'work' | 'phase'>
@@ -919,6 +920,8 @@ for (const path of ['confirm', 'end', 'report'] as const) test('assigned parent 
     const request = yield* ownerInput(journal, dropInput(assignment, taskKey))
     expect(request.state.tasks.get(taskKey)?.phase._tag).toBe('Requested')
     expect(taskDropRequest(request.state.tasks.get(taskKey)!)).toMatchObject({ _tag: 'Requested' })
+    // A requested Review stop owes its reviewer, not the working assignee.
+    expect(taskDuty(request.state.tasks.get(taskKey)!)).toBe('Reviewer')
     const blocked = yield* Effect.result(submit(journal, { ...taskLine(taskKey), read: assignment.read,
       move: 'review', input: { facts: reviewed },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) })))
@@ -978,7 +981,7 @@ test('a drop request over a stale parent collection is refused', () =>
     const stalePhase = part.work._tag === 'Parent'
       ? { _tag: 'Split' as const, feedback: { _tag: 'None' as const }, lastAttempt: { _tag: 'None' as const } }
       : { _tag: 'Sent' as const, feedback: { _tag: 'None' as const }, previous: { _tag: 'None' as const },
-        automaticRetry: 'Available' as const, lastAttempt: { _tag: 'None' as const } }
+        lastAttempt: { _tag: 'None' as const } }
     const stale: Project = { ...parentReview, tasks: new Map(parentReview.tasks).set(direct, {
       ...part, phase: stalePhase, changedIn: EventNumber.make(Number(parentReview.read)),
     } as Task) }

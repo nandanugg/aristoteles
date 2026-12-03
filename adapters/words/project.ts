@@ -150,6 +150,8 @@ export const projectTaskWords = (
       ? [pending.target._tag === 'Work'
         ? `Stopping attempt ${pending.target.attempt} needs its finding; without it the drop stays unsettled.`
         : 'Stopping this review needs its finding.'] : []),
+    ...(phase._tag === 'Dropped' && unsettled !== undefined
+      ? [`Attempt ${unsettled} has no reported result; its sender reports what it found to settle the drop.`] : []),
     ...(parent ? [`Parent: ${parent.key}`] : []),
     ...(taskMembership(project, task) === 'Replaced' ? ['This part was replaced.'] : []),
     ...(phase._tag === 'Sent' && taskAdmission(project, task) === 'Predecessor' ? ['Waiting for the preceding part.'] : []),
@@ -375,6 +377,8 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         return `Proposal ${event.key} assigned for review.`
       }
       case 'Task': {
+        if (event.move === 'drop' && event.from === 'Dropped')
+          return `Task ${event.key} drop settled · found ${event.input.found._tag}`
         if (event.move === 'drop' && event.from !== 'Raised') return `Task ${event.key} ${event.from === 'Working' ? 'drop requested' : 'drop recorded'} · ${event.input.why}`
         if (event.move === 'stopped') return `Task ${event.key} stop confirmed.`
         if (event.move === 'close') return `Task ${event.key} dropped after its assignment stopped.`
@@ -472,7 +476,9 @@ const predecessorEnding = (project: Project, task: Task, prior: Task): string =>
   if (observationWaits(project, task).includes(prior.key)) {
     const attempt = unsettledAttempt(prior)
     return `Wait for ${prior.name} (${prior.key}), whose attempt ${attempt ?? 1} was never observed. ` +
-      `The next assignee of ${task.name} (${task.key}) observes and reports it.`
+      (prior.phase._tag === 'Dropped'
+        ? 'Its sender reports what it found and settles the drop.'
+        : `The next assignee of ${task.name} (${task.key}) observes and reports it.`)
   }
   switch (prior.phase._tag) {
     case 'Raised':
@@ -522,7 +528,9 @@ const reasonWords = (project: Project, task: Task, reason: WaitReason): WaitWord
       `The owner launches ${staffName(project, reason.staff)}’s session.`)
     case 'Unsettled': return waitWords(`Attempt ${reason.attempt} unsettled`,
       `Attempt ${reason.attempt} of ${task.name} (${reason.task}) has no reported result. ` +
-      'Its next assignee observes and reports it.')
+      (task.phase._tag === 'Dropped'
+        ? 'Its sender reports what it found and settles the drop.'
+        : 'Its next assignee observes and reports it.'))
   }
 }
 

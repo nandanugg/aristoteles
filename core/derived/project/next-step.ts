@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  actorFor, type ReadPosition, currentQuestion, observationWaits, parentOf, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork,
+  actorFor, type ReadPosition, currentQuestion, observationWaits, parentOf, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork, unsettledAttempt,
   fixDuty, pendingFix, pipelineStaff, raisedReason, senderOf, takeAsIsEligibility, taskAdmission, taskMembership, taskRole, type LiveSession, type Owner, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent,
 } from '../../schema/project.ts'
 import { lastSessionAct } from './session-read.ts'
@@ -100,6 +100,10 @@ export const availableSteps = (
       task.phase._tag === 'Raised' && (raisedReason(task.phase) === 'TooBig' || raisedReason(task.phase) === 'WrongTask')
     const subject = { _tag: 'Task', task } as const
     const fix = pipeline && fixDuty(project, task)
+    // A dropped task whose finding is missing still owes its sender the settle move; the
+    // Stop step is that move, the same word the sender's live stop uses.
+    const settling = task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined &&
+      actor !== undefined && sender !== undefined && sameActor(sender, actor) !== undefined
     const waitingParent = task.phase._tag === 'Sent' && taskAdmission(project, task) === 'Contract'
       ? parentOf(project, task.key) : undefined
     // The staff serving the parent's role writes the promises the dependent part waits for.
@@ -112,6 +116,7 @@ export const availableSteps = (
     else if (authority._tag === 'Human' && task.phase._tag === 'Raised' && !pendingFix(project, task.key) &&
         (sender?._tag === 'Human' || takeAsIsEligibility(task.phase) === 'Allowed'))
       due.push({ _tag: 'Available', subject, for: 'Choose', read: project.read })
+    else if (settling) due.push({ _tag: 'Available', subject, for: 'Stop', read: project.read })
     else if (owes(task)) due.push({ _tag: 'Available', subject, for: 'Report', read: project.read })
     else if (current && Result.isSuccess(mayAssignTaskReview(project, task, current)))
       due.push({ _tag: 'Available', subject, for: 'Assign', read: project.read })

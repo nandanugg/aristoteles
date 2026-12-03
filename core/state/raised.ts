@@ -9,7 +9,7 @@ type RaisedMove = Exclude<Extract<TaskEvent, { from: 'Raised' }>, { move: 'split
 
 export const applyRaisedMove = (
   project: Project, task: Task, event: RaisedMove,
-  enterLeaf: (phase: LeafTask['phase'], fields?: Partial<Pick<Task, 'direction' | 'retryCount'>>) => Result.Result<Task, Refusal>,
+  enterLeaf: (phase: LeafTask['phase'], fields?: Partial<Pick<Task, 'direction' | 'retryCount' | 'automaticRetry'>>) => Result.Result<Task, Refusal>,
   enterParent: (phase: ParentTask['phase'], fields?: Partial<Pick<Task, 'direction' | 'retryCount'>>) => Result.Result<Task, Refusal>,
 ): Result.Result<Task, Refusal> => {
   const wrong = () => Result.fail(refuse('WrongMove', Rationale.make('That choice does not follow the current Raised case.')))
@@ -73,7 +73,7 @@ export const applyRaisedMove = (
       return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' },
         previous: retained._tag === 'Retained' && retained.result._tag === 'Attempt'
           ? { _tag: 'Present', result: retained.result } : { _tag: 'None' },
-        automaticRetry: raised.automaticRetry, lastAttempt: raised.attempt }, {
+        lastAttempt: raised.attempt }, {
         direction, retryCount: RetryCount.make(0),
       })
     }
@@ -81,7 +81,7 @@ export const applyRaisedMove = (
     if (version.value._tag !== 'Staffing' || read !== version.acceptedIn + 1 || staffedIn(project) !== version.acceptedIn ||
         retained._tag !== 'Retained') return wrong()
     return enterLeaf({ _tag: 'Sent', feedback: retained.feedback, previous: retained.result._tag === 'Attempt'
-          ? { _tag: 'Present', result: retained.result } : { _tag: 'None' }, automaticRetry: raised.automaticRetry,
+          ? { _tag: 'Present', result: retained.result } : { _tag: 'None' },
         lastAttempt: raised.attempt }, { retryCount: RetryCount.make(0) })
   }
   const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined
@@ -91,10 +91,10 @@ export const applyRaisedMove = (
   if (session && read < session.startedIn) return Result.fail(refuse('Stale', Rationale.make('Read this case from the live pipeline session.')))
   if (move === 'tryAgain') {
     if (isParentTask(task) || fix._tag !== 'Assessed' || fix.assessment.missed === 'Guidance' ||
-        raised.automaticRetry !== 'Available' || retained._tag !== 'Retained' || pending) return wrong()
+        task.automaticRetry !== 'Available' || retained._tag !== 'Retained' || pending) return wrong()
     return enterLeaf({ _tag: 'Sent', feedback: retained.feedback, previous: retained.result._tag === 'Attempt'
-          ? { _tag: 'Present', result: retained.result } : { _tag: 'None' }, automaticRetry: 'Used',
-        lastAttempt: raised.attempt }, { retryCount: RetryCount.make(0) })
+          ? { _tag: 'Present', result: retained.result } : { _tag: 'None' },
+        lastAttempt: raised.attempt }, { retryCount: RetryCount.make(0), automaticRetry: 'Used' })
   }
   if (assessmentEligibility(raised) !== 'Allowed') return wrong()
   const { missed } = event.input
@@ -118,7 +118,7 @@ export const fixKind = (task: Task) => {
   switch (task.phase.fix.assessment.missed) {
     case 'Guidance': return raisedReason(task.phase) === 'ContractWrong' ? 'Contract' : 'Direction'
     case 'Staff':
-    case 'MovingTarget': return task.work._tag === 'Leaf' && task.phase.automaticRetry === 'Used' ? 'Staffing' : undefined
+    case 'MovingTarget': return task.work._tag === 'Leaf' && task.automaticRetry === 'Used' ? 'Staffing' : undefined
   }
 }
 

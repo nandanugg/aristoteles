@@ -220,12 +220,14 @@ module waitLine {
       { to: Sent, by: Engine }, { to: ReadyToReview, by: Engine },
       { to: Split, by: Engine }, { to: Done, by: Owner },
       { to: Dropped, by: Sender }) },
-    Requested -> { owes: Assignee, moves: Set(
+    Requested -> { owes: NoDuty, moves: Set(
       { to: Dropped, by: Assignee }, { to: Dropped, by: Engine }) },
-    Dropped -> { owes: NoDuty, moves: Set() },
+    Dropped -> { owes: NoDuty, moves: Set({ to: Dropped, by: Sender }) },
     Blocked -> { owes: NoDuty, moves: Set() }
   )
-  pure def waitingIn(phase: WaitPhase): bool = phase != Dropped
+  // A dropped task that still misses its attempt's finding owes the sender the settle move,
+  // so Dropped now waits like the other rows; a settled Dropped simply never takes it.
+  pure def waitingIn(phase: WaitPhase): bool = phase == Blocked or waitMoves(phase).size() > 0
   pure def waitOwed(phase: WaitPhase): WaitDuty = waitLine.get(phase).owes
   pure def waitMoves(phase: WaitPhase): Set[WaitPhase] = waitLine.get(phase).moves.map(move => move.to)
   pure def waitOwned(phase: WaitPhase): bool =

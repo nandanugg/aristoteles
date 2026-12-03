@@ -59,7 +59,7 @@ export const applyTaskMove = (
   if (!activeWork(project) || taskMembership(project, task) !== 'Current') return wrongMove()
   const before = task.phase
   const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined
-  type Fields = Partial<Pick<Task, 'direction' | 'retryCount' | 'goal'>>
+  type Fields = Partial<Pick<Task, 'direction' | 'retryCount' | 'goal' | 'automaticRetry'>>
   const entered = (state: TaskState, fields: Fields = {}): Result.Result<Task, Refusal> => {
     if (edge(taskLine, before._tag, move, state.phase._tag) !== 'Allowed') return wrongMove()
     return Result.succeed({ ...task, ...fields, ...state, changedIn: number })
@@ -95,6 +95,21 @@ export const applyTaskMove = (
   }
   const missingFound = (attempt: Of<typeof AttemptNumber>) => Result.fail(refuse('InvalidEvidence',
     Rationale.make('Report what attempt ' + attempt + ' found and what you looked at: Finished, NotStarted or Partly with observation evidence.')))
+  // A dropped task whose started attempt was never observed owes its sender the finding. The
+  // session already ended, so the sender reports it now; this is the drop's own settle move.
+  if (event.move === 'drop' && event.from === 'Dropped') {
+    const attempt = unsettledAttempt(task)
+    if (before._tag !== 'Dropped' || attempt === undefined) return wrongMove()
+    // Who may drop comes before what the drop must state: a wrong actor learns nothing.
+    const sender = checkSender(project, task, actor, read)
+    if (Result.isFailure(sender)) return Result.fail(sender.failure)
+    // The settle reports the finding under the drop's recorded reason; it never rewrites it.
+    if (event.input.why !== before.why)
+      return Result.fail(refuse('InvalidInput', Rationale.make('Report the finding under the task’s recorded drop reason.')))
+    if (event.input.found._tag === 'None') return missingFound(attempt)
+    const phase = { ...before, found: event.input.found } as const
+    return task.work._tag === 'Parent' ? enterParent(phase) : enterLeaf(phase)
+  }
   if (event.move === 'drop' && event.from !== 'Raised') {
     const sender = checkSender(project, task, actor, read, relayedTarget(project, event.number, 'Drop') !== undefined)
     if (Result.isFailure(sender)) return Result.fail(sender.failure)
@@ -103,7 +118,6 @@ export const applyTaskMove = (
       // the staff's own `stopped`; a crash before it leaves the drop unsettled.
       return enterLeaf({
         _tag: 'Requested', why: event.input.why, observed: { _tag: 'None' },
-        lastAttempt: { _tag: 'Attempted', number: before.attempt.number },
         target: { _tag: 'Work', attempt: before.attempt.number, session: before.attempt.actor.key },
       })
     }
@@ -114,7 +128,6 @@ export const applyTaskMove = (
         return Result.fail(refuse('WrongMove', Rationale.make('The collected parts changed; read the current partition before dropping.')))
       return enterParent({
         _tag: 'Requested', why: event.input.why, observed: { _tag: 'None' },
-        lastAttempt: { _tag: 'None' },
         target: { _tag: 'Review', assignment: before.assignment },
       })
     }
@@ -133,11 +146,14 @@ export const applyTaskMove = (
         session.key !== target.assignment.actor.key) {
       return stale()
     }
-    // The staff confirms the stop with what the stopped attempt left.
-    if (before.lastAttempt._tag === 'Attempted' && event.input.found._tag === 'None')
-      return missingFound(before.lastAttempt.number)
+    // The staff confirms the stop with what the stopped attempt left. The request's target
+    // is the one place its attempt number is held.
+    const lastAttempt = target._tag === 'Work'
+      ? { _tag: 'Attempted' as const, number: target.attempt } : { _tag: 'None' as const }
+    if (lastAttempt._tag === 'Attempted' && event.input.found._tag === 'None')
+      return missingFound(lastAttempt.number)
     const phase = { _tag: 'Dropped', why: before.why, observed: before.observed,
-      found: event.input.found, lastAttempt: before.lastAttempt } as const
+      found: event.input.found, lastAttempt } as const
     return task.work._tag === 'Parent' ? enterParent(phase) : enterLeaf(phase)
   }
   if (event.move === 'close') {
@@ -145,9 +161,12 @@ export const applyTaskMove = (
         read !== project.read) return wrongMove()
     const ended = project.sessions.get(event.input.session)
     if (ended?._tag !== 'Ended' || ended.changedIn > read) return wrongMove()
-    // The session ended before the staff confirmed: the drop records no finding (B13).
+    // The session ended before the staff confirmed: the drop records no finding (B13). The
+    // target still names the started attempt, so the sender can settle it later.
+    const lastAttempt = before.target._tag === 'Work'
+      ? { _tag: 'Attempted' as const, number: before.target.attempt } : { _tag: 'None' as const }
     const phase = { _tag: 'Dropped', why: before.why, observed: before.observed,
-      found: { _tag: 'None' }, lastAttempt: before.lastAttempt } as const
+      found: { _tag: 'None' }, lastAttempt } as const
     return task.work._tag === 'Parent' ? enterParent(phase) : enterLeaf(phase)
   }
   if (event.from === 'Split' && event.move === 'next') {
@@ -236,7 +255,6 @@ export const applyTaskMove = (
         const fields = { ...(parent ? { direction: parent.direction } : {}) }
         return enterLeaf({ _tag: 'Sent', feedback,
           previous: { _tag: 'Present', result: before.result },
-          automaticRetry: before.result.attempt.automaticRetry,
           lastAttempt: { _tag: 'Attempted', number: before.result.attempt.number } }, fields)
       }
       if (event.input._tag === 'Reuse') {
@@ -294,7 +312,6 @@ export const applyTaskMove = (
         if (Result.isFailure(sender)) return Result.fail(sender.failure)
         if (before._tag !== 'Raised' || (raisedReason(before) !== 'TooBig' && raisedReason(before) !== 'WrongTask')) return wrongMove()
         return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' }, previous: { _tag: 'None' },
-          automaticRetry: before.automaticRetry,
           lastAttempt: before.cause._tag === 'Brief' && before.found._tag !== 'None'
             ? { _tag: 'None' } : before.attempt }, { goal: event.input.goal })
       }
@@ -315,7 +332,6 @@ export const applyTaskMove = (
           _tag: 'Raised', attempt: before.lastAttempt,
           cause: { _tag: 'Brief', why: event.input.why },
           found: event.input.found, retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
-          automaticRetry: before.automaticRetry,
         })
       }
       const { where, staffedIn: basis } = event.input
@@ -342,7 +358,6 @@ export const applyTaskMove = (
       return enterLeaf({ _tag: 'Working', attempt: {
         number: next, actor, where, feedback: before.feedback,
         contract: contractFor(project, task, read), retryLimit: settingsOf(project).retryLimit,
-        automaticRetry: before.automaticRetry,
       }, previous: before.previous }, {
         ...(latest ? { direction: latest } : {}),
       })
@@ -356,7 +371,6 @@ export const applyTaskMove = (
         if (attempt.actor.key !== event.input.session || ended?._tag !== 'Ended') return wrongMove()
         if (ended.changedIn > read) return stale()
         return enterLeaf({ _tag: 'Sent', feedback: attempt.feedback, previous: before.previous,
-          automaticRetry: attempt.automaticRetry,
           lastAttempt: { _tag: 'Attempted', number: attempt.number } })
       }
       if (actor._tag !== 'Session') return wrongActor()
@@ -370,7 +384,6 @@ export const applyTaskMove = (
         _tag: 'Raised', attempt: { _tag: 'Attempted', number: attempt.number },
         cause: { _tag: 'Work', reason: event.input.reason, evidence: event.input.evidence },
         found: event.input.found, retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
-        automaticRetry: attempt.automaticRetry,
       })
       const latest = latestApplicable(project, task)
       if (event.input.files.length > 0 && !event.input.files.some((file) =>

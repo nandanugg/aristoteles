@@ -303,8 +303,10 @@ const moveFor = (
     if (request.move === 'back') return moved({ ...request, from: 'Raised' })
     if (request.move === 'drop') {
       const from = project.tasks.get(request.key)?.phase._tag
+      // A dropped task's drop is the settle move; the same checked input fits every drop.
       if (from === 'Sent' || from === 'Working' || from === 'Split' || from === 'Reviewing' ||
-          from === 'ReadyToReview' || from === 'Raised') return moved({ ...request, from })
+          from === 'ReadyToReview' || from === 'Raised' || from === 'Dropped')
+        return moved({ ...request, from })
       return Result.fail(refuse('WrongMove', Rationale.make('That task cannot be dropped from its current phase.')))
     }
     if (request.move === 'assess' || request.move === 'tryAgain' || request.move === 'takeAsIs')

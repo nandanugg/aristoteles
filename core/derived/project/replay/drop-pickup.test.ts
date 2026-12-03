@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { projectReportCommand, waitOnProject } from '../../../../adapters/cli/commands/project.ts'
+import { taskDuty } from '../../../derived/project/waits.ts'
 import { projectTaskWords } from '../../../../adapters/words/project.ts'
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
@@ -37,6 +38,11 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('picked-up drop
     const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => before.json()), () => {}))
     const requested = (yield* drop(journal, working)).state
     expect(requested.tasks.get(taskKey)?.phase._tag).toBe('Requested')
+    // The target names the attempt; the phase does not store the same number twice.
+    const requestedPhase = requested.tasks.get(taskKey)!.phase
+    expect(requestedPhase).toMatchObject({ _tag: 'Requested', target: { _tag: 'Work', attempt: 1 } })
+    expect(requestedPhase._tag === 'Requested' && 'lastAttempt' in requestedPhase).toBe(false)
+    expect(taskDuty(requested.tasks.get(taskKey)!)).toBe('Assignee')
     const step = yield* waitOnProject(journal, Effect.succeed(session.key), working.read)
     expect(step.step).toMatchObject({ _tag: 'Available', for: 'Stop' })
     expect(projectTaskWords(step.project, step.project.tasks.get(taskKey)!)).toContain('Stop this assignment')

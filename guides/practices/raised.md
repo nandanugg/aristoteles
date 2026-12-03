@@ -48,4 +48,6 @@ rests on, with the same meaning as a report's `found`; the drop settles the atte
 finding; a `Serial` part with `needs: Finished` then proceeds
 (guides/practices/live-work.md). While an attempt is Working, the drop is a request: stop the
 assignment first and run `work stopped "$ARISTOTELES_TOKEN" <task-key> --on=<read>
---file=found.yaml` from the read that showed the request; that file carries the finding.
+--file=found.yaml` from the read that showed the request; that file carries the finding. If
+the session ends first, the task is dropped with no finding; its sender settles it with
+`work drop <task-key> --on=<read> --file=found.yaml`, and the recorded reason stands.

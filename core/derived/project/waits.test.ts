@@ -19,7 +19,7 @@ import {
 import { hostReviewQueue, hostTaskGroups } from '../../state/host-review.ts'
 import { staffWaitWords, staffWaitingWords, waitReasonWords } from '../../../adapters/words/project.ts'
 import type { Journal } from '../../services/project.ts'
-import { staffWaitReason, waitReason } from './waits.ts'
+import { staffWaitReason, taskDuty, waitReason } from './waits.ts'
 
 const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
 const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
@@ -674,7 +674,11 @@ test('a dropped unobserved predecessor names the observation duty', () => withJo
     const words = waitReasonWords(state, state.tasks.get(second)!)!
     expect(words.title).not.toContain('Nobody')
     expect(words.title).toContain('never observed')
-    expect(words.title).toContain('observes and reports it')
+    expect(words.title).toContain('Its sender reports what it found and settles the drop.')
+    // The dropped task itself owes its sender the settle move while the finding is missing.
+    expect(waitReason(state, state.tasks.get(first)!))
+      .toEqual({ _tag: 'Unsettled', task: first, attempt: AttemptNumber.make(1) })
+    expect(taskDuty(state.tasks.get(first)!)).toBe('Sender')
   })))),
 )
 
