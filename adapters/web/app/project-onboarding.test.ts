@@ -13,6 +13,20 @@ describe('the opening form work roles', () => {
     }
   })
 
+  test('skips the blank row the Add a Work role button creates', () => {
+    for (const blank of [['', ''], ['  ', '  ']] as const) {
+      const result = openingRoles([blank])
+      expect(Result.isSuccess(result)).toBe(true)
+      if (Result.isSuccess(result))
+        expect([...result.success.values()].filter(({ _tag }) => _tag === 'Work')).toHaveLength(0)
+    }
+    const mixed = openingRoles([['', ''], ['Writer', 'Writes the notes']])
+    expect(Result.isSuccess(mixed)).toBe(true)
+    if (Result.isSuccess(mixed))
+      expect([...mixed.success.values()].filter(({ _tag }) => _tag === 'Work').map(({ name }) => String(name)))
+        .toEqual(['Writer'])
+  })
+
   test('keeps every complete Work role pair in the opening', () => {
     const result = openingRoles([['Writer', 'Writes the notes']])
     expect(Result.isSuccess(result)).toBe(true)
