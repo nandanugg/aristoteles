@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { bootstrapSocket } from '../adapters/live/bootstrap.ts'
+import { claudeProjectFolder } from '../adapters/live/usage-store.ts'
 import { PROJECT_FORMAT } from '../src/store/schema.ts'
 
 const bin = resolve(import.meta.dir, '../bin/work.js')
@@ -319,6 +320,72 @@ sleep 30
     expect(again.code).toBe(0)
     expect(again.out).toContain('test-model · 1200 tokens')
     expect(events().length).toBe(after.length)
+  } finally { killServer(dir); rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('session end reads the CLI store automatically and --tokens overrides the report', () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  const home = join(dir, 'home')
+  const launchScript = join(dir, 'claude')
+  const env = { ARISTOTELES_DB: db, HOME: home, XDG_DATA_HOME: join(home, 'data'), CODEX_HOME: join(home, 'codex') }
+  const launchId = () => readFileSync(join(dir, 'launch-session'), 'utf8')
+  const claudeStore = (id) => {
+    const folder = join(home, '.claude', 'projects', claudeProjectFolder(dir))
+    mkdirSync(folder, { recursive: true })
+    return join(folder, id + '.jsonl')
+  }
+  const assistant = (id, input, output) => JSON.stringify({
+    type: 'assistant', sessionId: id,
+    message: { usage: { input_tokens: input, output_tokens: output } },
+  }) + '\n'
+  try {
+    // The script records the exact {session} the launcher substituted, so the fixture is
+    // written at the launch UUID rather than at a UUID the reader chose for itself.
+    writeFileSync(launchScript, `#!/bin/sh
+if [ "$1" = "--session" ]; then
+  printf '%s' "$2" > "$WORK_DIR/launch-session"
+fi
+if [ -n "$ARISTOTELES_LAUNCH_NONCE" ]; then
+  ${quote(process.execPath)} ${quote(bin)} session ack "$ARISTOTELES_SESSION" || exit 1
+fi
+sleep 30
+`, { mode: 0o700 })
+    put(dir, 'project.yaml', opening(launchScript + ' --session {session} {prompt}'))
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+
+    // The CLI's own store is the only usage evidence: no --tokens is passed here.
+    const launch = run(['session', 'launch', 'staff:host'], { dir, tty: true, env })
+    expect(launch.code).toBe(0)
+    expect(launch.out).toContain('The session is live.')
+    const key = /Staff session (session:[a-f0-9]{32})/u.exec(launch.out)?.[1]
+    expect(key).toBeDefined()
+    const firstLaunch = launchId()
+    writeFileSync(claudeStore(firstLaunch), assistant(firstLaunch, 700, 77))
+    const live = run(['usage', '--model'], { dir, env })
+    expect(live.code).toBe(0)
+    expect(live.out).toContain('No recorded usage.')
+
+    const ended = run(['session', 'end', key], { dir, tty: true, env })
+    expect(ended.code).toBe(0)
+    const afterEnd = run(['usage', '--model'], { dir, env })
+    expect(afterEnd.code).toBe(0)
+    expect(afterEnd.out).toContain('test-model · 777 tokens')
+
+    // A second session's store says 9999; the explicit owner total must win.
+    const second = run(['session', 'launch', 'staff:host'], { dir, tty: true, env })
+    expect(second.code).toBe(0)
+    const other = /Staff session (session:[a-f0-9]{32})/u.exec(second.out)?.[1]
+    expect(other).toBeDefined()
+    const secondLaunch = launchId()
+    expect(secondLaunch).not.toBe(firstLaunch)
+    writeFileSync(claudeStore(secondLaunch), assistant(secondLaunch, 9_000, 999))
+    const recorded = run(['usage', '--model', '--tokens=1200'], { dir, env })
+    expect(recorded.code).toBe(0)
+    expect(recorded.out).toContain('Recorded 1200 tokens on ' + other + '.')
+    const afterOverride = run(['usage', '--model'], { dir, env })
+    expect(afterOverride.out).toContain('test-model · 1977 tokens')
+    expect(afterOverride.out).not.toContain('9999')
   } finally { killServer(dir); rmSync(dir, { recursive: true, force: true }) }
 })
 

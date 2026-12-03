@@ -6,7 +6,7 @@ import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '
 import { acknowledgeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import {
   EventNumber, FilePath, HostCredential, LaunchNonce, LaunchVerifier, boundHostSession, PaneAddress, ProjectCredential, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
-  pendingContract, pendingFix, refuse, type Of, type Project, type Refusal, type Staff, type StoredEvent,
+  pendingContract, pendingFix, refuse, subscriptionOf, type Of, type Project, type Refusal, type Staff, type StoredEvent,
 } from '../../core/schema/project.ts'
 import { dbPath, digest, projectLock, removeProjectSession } from '../../core/services/project.ts'
 import type { Journal } from '../../core/services/project.ts'
@@ -16,6 +16,7 @@ import { hostSessionCredentials } from './host-session.ts'
 import { bootstrapPane, observeBootstrap, spawnProjectRun, stopBootstrap } from './bootstrap.ts'
 import { launchNextReview, type Reviews } from './proposal.ts'
 import { staffSessionOperations, type Sessions } from './staff-session.ts'
+import { readSessionUsage } from './usage-store.ts'
 
 const sessionFields = Schema.TaggedStruct('Session', { key: StaffSessionKey })
 const Run = Schema.Union([
@@ -374,7 +375,10 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
       : Effect.fail(refuse('Unavailable', Rationale.make('Use the assigned staff session to begin task work.'))),
   }
   return {
-    sessions: staffSessionOperations(dir, journal, sessions, launchNextReview(dir, journal, reviews)),
+    sessions: staffSessionOperations(dir, journal, sessions, launchNextReview(dir, journal, reviews),
+      (session, project, startedAt) => readSessionUsage(session, dir, {
+        since: startedAt, until: Date.now(), provider: subscriptionOf(project, session.staff)?.provider,
+      })),
     review: launchNextReview(dir, journal, reviews),
     commitSubmission: ((_request, _actor, commit, preview) => Effect.scoped(Effect.gen(function* () {
       // Every submission validates its exact moves under the lock before any side effect. The

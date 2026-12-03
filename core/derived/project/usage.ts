@@ -1,6 +1,7 @@
+import { DateTime } from 'effect'
 import {
-  Rationale, TokenCount, WindowShare, Markdown,
-  ModelName, type Of, type Project, type StaffSession, type StoredEvent, type Subscription, type SubscriptionKey,
+  Rationale, Timestamp, TokenCount, WindowShare, Markdown,
+  ModelName, type Of, type Project, type StaffSession, type StaffSessionKey, type StoredEvent, type Subscription, type SubscriptionKey,
 } from '../../schema/project.ts'
 import { staffingPlanOf } from './staffing.ts'
 
@@ -23,18 +24,43 @@ export type SubscriptionUsage = {
 }
 
 type Observation = {
-  readonly session: Extract<StaffSession, { _tag: 'Paused' | 'Ended' }>
+  readonly session: StaffSession
   readonly tokens: Of<typeof TokenCount>
   readonly subscription: Of<typeof SubscriptionKey>
+  readonly reportAt: Of<typeof Timestamp> | undefined
 }
 
-// A session's own report is its current Paused or Ended observation. A session with no
-// report is NotReported and contributes no kind of usage.
-const observations = (project: Project): readonly Observation[] =>
+// The last report a session recorded on its own line. A resume turns the session record Live
+// and the record itself carries no usage, so the event history keeps a Paused total visible
+// across the resume. A later Reported Paused/Ended event replaces it; a NotReported
+// observation does not erase a measured total.
+const lastReport = (
+  events: readonly StoredEvent[], key: Of<typeof StaffSessionKey>,
+): { readonly tokens: Of<typeof TokenCount>; readonly at: number } | undefined => {
+  let report: { readonly tokens: Of<typeof TokenCount>; readonly at: number } | undefined
+  for (const event of events) {
+    if (event.line !== 'Session' || event.key !== key || event.move !== 'next') continue
+    if (!('observed' in event.input)) continue
+    const observed = event.input.observed
+    if ((observed._tag === 'Paused' || observed._tag === 'Ended') && observed.usage._tag === 'Reported')
+      report = { tokens: observed.usage.tokens, at: event.at.epochMilliseconds }
+  }
+  return report
+}
+
+// A session's own report is the latest Reported Paused/Ended observation, from its current
+// record or the journal events that survive a resume. A session with no report is
+// NotReported and contributes no kind of usage. `reportAt` caps its running span at the
+// instant that report measured, so a resumed Live span is not counted before it reports.
+const observations = (project: Project, events: readonly StoredEvent[]): readonly Observation[] =>
   [...project.sessions.values()].flatMap((session) => {
-    if (session._tag !== 'Paused' && session._tag !== 'Ended') return []
-    if (session.usage._tag !== 'Reported') return []
-    return [{ session, tokens: session.usage.tokens, subscription: session.staff.subscription.key }]
+    const current = (session._tag === 'Paused' || session._tag === 'Ended') &&
+      session.usage._tag === 'Reported' ? session.usage.tokens : undefined
+    const history = lastReport(events, session.key)
+    const tokens = history?.tokens ?? current
+    return tokens === undefined ? []
+      : [{ session, tokens, subscription: session.staff.subscription.key,
+        reportAt: history === undefined ? undefined : DateTime.makeUnsafe(history.at) }]
   })
 
 const eventAt = (events: readonly StoredEvent[], number: number): number | undefined =>
@@ -81,11 +107,12 @@ const windowIntervals = (
   if (now === undefined) return []
   const window = subscription.usageWindow * 60_000
   const intervals: Array<{ from: number; to: number }> = []
-  for (const { session, subscription: key } of observations(project)) {
+  for (const { session, subscription: key, reportAt } of observations(project, events)) {
     if (key !== subscription.key) continue
     for (const run of runningIntervals(events, session)) {
       const from = Math.max(run.from, now - window)
-      const to = Math.min(run.to, now)
+      const measuredTo = reportAt === undefined ? run.to : Math.min(run.to, reportAt.epochMilliseconds)
+      const to = Math.min(measuredTo, now)
       // A report is measured usage even when its running span is under the clock's
       // resolution: the share is then 0, not a fallback to the recorded estimate.
       if (to >= from) intervals.push({ from, to })
@@ -109,15 +136,16 @@ const inWindow = (
   const now = eventAt(events, project.read)
   if (now === undefined) return []
   const window = subscription.usageWindow * 60_000
-  return observations(project).filter(({ session, subscription: key }) =>
+  return observations(project, events).filter(({ session, subscription: key, reportAt }) =>
     key === subscription.key && runningIntervals(events, session)
-      .some(({ from, to }) => Math.min(to, now) >= Math.max(from, now - window)))
+      .some(({ from, to }) => Math.min(reportAt === undefined ? to : Math.min(to, reportAt.epochMilliseconds), now) >=
+        Math.max(from, now - window)))
 }
 
 const usageOfSubscription = (
   project: Project, subscription: Subscription, events: readonly StoredEvent[],
 ): SubscriptionUsage => {
-  const reported = observations(project).filter(({ subscription: key }) => key === subscription.key)
+  const reported = observations(project, events).filter(({ subscription: key }) => key === subscription.key)
   const models = new Map<Of<typeof ModelName>, number>()
   for (const { session, tokens } of reported)
     models.set(session.staff.model, (models.get(session.staff.model) ?? 0) + tokens)

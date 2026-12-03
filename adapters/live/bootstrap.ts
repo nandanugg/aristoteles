@@ -1,7 +1,7 @@
 // A bootstrap host has its own managed tmux session, located by the reserved launch key.
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { digest, providerSessionUuid } from '../../core/services/project.ts'
+import { digest, providerSessionLaunchUuid } from '../../core/services/project.ts'
 import { launchOpening } from './markers.ts'
 import { withStopHook } from './stop-hook.ts'
 import type { Staff as ProjectStaff } from '../../core/schema/project.ts'
@@ -46,7 +46,7 @@ export const stopBootstrap = (dir: string, launch: string): void => {
 }
 const shellWord = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
 const commandFor = (staff: ProjectStaff, launch: string, prompt: string) => {
-  const values = { session: providerSessionUuid(launch), model: shellWord(staff.model), prompt: shellWord(prompt) }
+  const values = { session: providerSessionLaunchUuid(launch), model: shellWord(staff.model), prompt: shellWord(prompt) }
   const command = withStopHook(staff.launch)
     .replace(/\{(session|model|prompt)\}/gu, (_, key: keyof typeof values) => values[key])
   return staff.launch.includes('{prompt}') ? command : command + ' ' + values.prompt
