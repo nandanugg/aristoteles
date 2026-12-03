@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect'
+import { Schema } from 'effect'
 import { CommandExit, CommandText, CommandTextOutput, EventNumber, FilePath, LineNumber, QuoteText, TaskKey, type Of } from './values.ts'
 
 export const Lines = Schema.Struct({ first: LineNumber, last: LineNumber })
@@ -14,7 +14,7 @@ export const CommandOutput = Schema.TaggedStruct('CommandOutput', {
 const Source = Schema.Union([
   Schema.TaggedStruct('None', {}),
   Schema.TaggedStruct('Part', { task: TaskKey, doneIn: EventNumber }),
-]).pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const })))
+])
 export const TaskQuote = Schema.TaggedStruct('Quote', { ...Quote.fields, source: Source })
 const TaskCommand = Schema.TaggedStruct('CommandOutput', { ...CommandOutput.fields, source: Source })
 export const Evidence = Schema.Union([TaskQuote, TaskCommand])

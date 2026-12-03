@@ -3,7 +3,7 @@ import { completionBefore, resolveResult, type History } from './history.ts'
 export { resolveResult } from './history.ts'
 import {
   EventNumber, FileContents, LineNumber, Quote, QuoteText, Rationale, finishedParts, parentOf, quoteIn, refuse, sameObservation, settingsOf, taskMembership,
-  type BreakingOutcome, type CollectedResults, type CompletedResult, type ContractText, type Lines, type Of, type PartResult,
+  type BreakingOutcome, type CollectedResults, type CompletedResult, type PromiseCitation, type Lines, type Of, type PartResult,
   type Project, type Refusal, type ReturnReason, type StoredEvent, type Task, type Evidence, type TaskQuote, type WholeFile,
 } from '../schema/project.ts'
 
@@ -492,8 +492,7 @@ export const collectParts = (
 // A returned part carries the reason its own Done -> back event states.
 export type PartReturn = Readonly<{ key: Task['key']; reason: Of<typeof ReturnReason> }>
 
-type PromiseCitation = Readonly<{ text: Of<typeof ContractText>; evidence: Of<typeof Evidence> }>
-type Scoped = { readonly breaks: BreakingOutcome[]; readonly promises: PromiseCitation[] }
+type Scoped = { readonly breaks: BreakingOutcome[]; readonly promises: Of<typeof PromiseCitation>[] }
 
 // The direct part whose result contains a reference at any depth. A nested owner is
 // always routed through its direct part; the direct part then recurses to its own.
@@ -532,8 +531,7 @@ export const namedPart = (
 // reference never obtains a return from genuine output (C7).
 const capturedBy = (review: CollectedReview, evidence: Of<typeof Evidence>): boolean =>
   review.completion.outcomes.some((outcome) =>
-    outcome.evidence._tag === 'CommandOutput' &&
-    (!('source' in outcome.evidence) || outcome.evidence.source._tag === 'None') &&
+    outcome.evidence._tag === 'CommandOutput' && outcome.evidence.source._tag === 'None' &&
     sameObservation(outcome.evidence, evidence) === 'Same')
 
 // The part a routed command break returns: the named exact result and the observation it

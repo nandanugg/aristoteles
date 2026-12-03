@@ -31,7 +31,7 @@ const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
   why: 'Separate the work by purpose.', reviewFit: 'The handoff fits one review.', parts,
 })
 
-const evidence = { _tag: 'Quote' as const, file: 'artifact', lines: { first: 1, last: 1 }, text: '7' }
+const evidence = { _tag: 'Quote' as const, file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }
 const result = { path: 'artifact', image: { _tag: 'Present' as const, contents: '7' }, changed: [{ first: 1, last: 1 }] }
 
 const heldFacts = (project: Project, key: typeof TaskKey.Type) => ({

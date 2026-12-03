@@ -41,7 +41,7 @@ const collectedWords = (items: readonly CollectedReview[]): readonly string[] =>
     ...(completion.result._tag === 'Attempt' ? completion.result.files.map((file) => JSON.stringify({ source: reference, ...file })) : []),
     ...completion.outcomes.map((outcome) =>
       `${outcomeCriterion(outcome).name}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}` +
-      `${outcome.evidence._tag === 'CommandOutput' && !('source' in outcome.evidence)
+      `${outcome.evidence._tag === 'CommandOutput' && outcome.evidence.source._tag === 'None'
         ? ` (source ${reference.task} at ${reference.doneIn})` : ''}`),
     ...collectedWords(inputs),
   ])

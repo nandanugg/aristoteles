@@ -59,7 +59,7 @@ const image = (contents: string, changed: number, path: string) => ({
   path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
 const quote = (line: number, contents: string, path = 'plan.txt') => ({
-  _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents,
+  _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
 })
 
 const begin = (journal: Journal, project: Project, key: Key, live: LiveSession = session) =>
@@ -246,7 +246,7 @@ test('a parent break cites this review’s observation and returns the named par
     const source = { _tag: 'Part' as const, task: second, doneIn: state.tasks.get(second)!.changedIn }
     const root = yield* assigned(journal, state, opened.parent)
     // An observation no review recorded cannot prove a break.
-    const invented = { _tag: 'CommandOutput' as const, command: observedRule.verification, exit: 0, stdout: '9', stderr: '' }
+    const invented = { _tag: 'CommandOutput' as const, source: { _tag: 'None' as const }, command: observedRule.verification, exit: 0, stdout: '9', stderr: '' }
     const refused = yield* Effect.result(reviewed(journal, root, opened.parent, factsFor(root, opened.parent, invented, 'Breaks')))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(root.read)).toEqual([])
@@ -626,7 +626,7 @@ test('a parent breaks a fileless part on this review’s observation', () => wit
     const seen = recorded(observed, opened.parent).evidence
     const reviewing = yield* assigned(journal, observed, opened.parent)
     // An observation no review recorded cannot prove a break.
-    const invented = { _tag: 'CommandOutput' as const, command: observedRule.verification, exit: 0, stdout: '9', stderr: '' }
+    const invented = { _tag: 'CommandOutput' as const, source: { _tag: 'None' as const }, command: observedRule.verification, exit: 0, stdout: '9', stderr: '' }
     const refused = yield* Effect.result(reviewed(journal, reviewing, opened.parent,
       factsFor(reviewing, opened.parent, invented, 'Breaks')))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })

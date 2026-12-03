@@ -20,7 +20,7 @@ const line = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
 const proposalLine = { line: 'Proposal', key: ProposalKey.make('proposal:fix') } as const
 const byPipeline = { _tag: 'Staff', session } as const
 const why = Rationale.make('The review evidence identifies the cause.')
-const quote = (file: string) => ({ _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7' }) as const
+const quote = (file: string) => ({ _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }) as const
 const part = (key: typeof TaskKey.Type) => ({
   task: key, name: key, goal: 'Complete the part.', role: host.key,
   order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',

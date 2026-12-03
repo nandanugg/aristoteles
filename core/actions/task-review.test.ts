@@ -10,7 +10,7 @@ import { open, session, staffInput, withJournal } from '../../src/store/project.
 import { settingsValue } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { artifactQuote, commandOutcomes, directionOutcome, promptDirection, reportReview, resultInput, reviewAs, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
-import { CommandOutcome, Direction, Rationale, RetryCount, refuse, StaffSessionKey, staffedIn } from '../schema/project.ts'
+import { CommandOutcome, Direction, Evidence, Rationale, RetryCount, refuse, StaffSessionKey, staffedIn } from '../schema/project.ts'
 import { readPosition } from '../state/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { readOpenProject, startChild } from './staff-session.ts'
@@ -85,6 +85,23 @@ test('a recorded command failure still returns work when every prompt holds', ()
       _tag: 'Working', attempt: { feedback: { _tag: 'Review', breaks: [commandRule] } },
     })
   })))))
+
+test('evidence without a source is refused', () => {
+  expect(Schema.decodeUnknownResult(Evidence)({
+    _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7',
+  })._tag).toBe('Failure')
+})
+
+test('a command outcome is this review’s own capture, never a part’s', () => {
+  const command = { ...rule, verification: { _tag: 'Command' as const, text: 'test -f artifact' } }
+  const part = {
+    _tag: 'CommandOutput' as const,
+    source: { _tag: 'Part' as const, task: taskKey, doneIn: 1 },
+    command: { _tag: 'Command' as const, text: 'test -f artifact' }, exit: 0, stdout: '', stderr: '',
+  }
+  expect(Schema.decodeUnknownResult(CommandOutcome)({ _tag: 'Holds', criterion: command, evidence: part })._tag)
+    .toBe('Failure')
+})
 
 for (const sample of ['known', 'changed', 'new'] as const) test('breaks in the reviewed file — ' + sample, () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {

@@ -11,6 +11,7 @@ export function ReviewEvidence({ evidence, current }: {
     ? html`<blockquote>${evidence.text}<footer>${evidence.file} · ${evidence.lines.first}–${evidence.lines.last}${'source' in evidence && evidence.source._tag === 'Part' ? ` · ${evidence.source.task}, Done at ${evidence.source.doneIn}` : ''}</footer></blockquote>
       ${shown ? html`<p>Current: ${shown.text}${shown.owners.length
         ? ' · ' + shown.owners.map(({ task, doneIn }) => `${task} at ${doneIn}`).join(', ') : ''}</p>` : null}`
-    : html`<p>${evidence.command.text} · exit ${evidence.exit}</p>
+    : html`<p>${evidence.command.text} · exit ${evidence.exit}${evidence.source._tag === 'Part'
+        ? ` · ${evidence.source.task}, Done at ${evidence.source.doneIn}` : ''}</p>
       <pre>${evidence.stdout}</pre>${evidence.stderr ? html`<pre>${evidence.stderr}</pre>` : null}`
 }

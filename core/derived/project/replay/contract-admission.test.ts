@@ -320,7 +320,7 @@ test('a broken promise raises ContractWrong and the accepted replacement returns
 
     const parentLine = { line: 'Task', key: parentKey } as const
     const assigned = yield* startChild(journal, project, parentKey, session, 'Review')
-    const quote = { _tag: 'Quote', file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7' } as const
+    const quote = { _tag: 'Quote', file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
     const broken = promises('v1')[0]!
     // The parent checks every promise it was started under, and a broken promise is
     // itself the ContractWrong fact rather than a separate unpinned finding.
@@ -472,7 +472,7 @@ test('a dependent start pins the exact accepted contract and every promise is a 
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, parentLine)) })))
     expect(missing).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(reviewer.state.tasks.get(parentKey)?.phase._tag).toBe('Reviewing')
-    const quote = { _tag: 'Quote', file: 'pinned-second.txt', lines: { first: 1, last: 1 }, text: '7' } as const
+    const quote = { _tag: 'Quote', file: 'pinned-second.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
     const closed = yield* submit(journal, {
       ...parentLine, read: reviewer.state.read, move: 'review', input: { facts: {
         outcomes: taskReviewCriteria(reviewer.state, reviewer.state.tasks.get(parentKey)!).map((criterion) =>

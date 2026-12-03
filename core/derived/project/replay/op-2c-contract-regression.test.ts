@@ -90,7 +90,7 @@ const quoted = (criteria: readonly { readonly _tag: string }[], file: string) =>
   .filter(({ _tag }) => _tag === 'Contract')
   .map((criterion) => ({
     _tag: 'Holds' as const, criterion,
-    evidence: { _tag: 'Quote' as const, file, text: '7', lines: { first: 1, last: 1 } },
+    evidence: { _tag: 'Quote' as const, file, text: '7', lines: { first: 1, last: 1 }, source: { _tag: 'None' } },
   }))
 const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string) =>
   Effect.gen(function* () {

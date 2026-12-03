@@ -85,7 +85,7 @@ const readTask = (project: Project, key: Of<typeof TaskKey>) => {
 }
 const facts = (project: Project, key: Of<typeof TaskKey>) => {
   const task = readTask(project, key)
-  const evidence = { _tag: 'Quote', file: key + '.txt', lines: { first: 1, last: 1 }, text: '7' } as const
+  const evidence = { _tag: 'Quote', file: key + '.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
   return {
     outcomes: taskReviewCriteria(project, task).map((criterion) => criterion._tag === 'Rule'
       ? { _tag: 'Holds', criterion, evidence }

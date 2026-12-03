@@ -42,7 +42,7 @@ const file = (contents: string, changed: number) => ({
   path: shared, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
 const quote = (line: number, contents: string) => ({
-  _tag: 'Quote' as const, file: shared, lines: { first: line, last: line }, text: contents,
+  _tag: 'Quote' as const, file: shared, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
 })
 
 const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>

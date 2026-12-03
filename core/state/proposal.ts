@@ -382,7 +382,7 @@ export const applyProposalMove = (
     if (ruleCoverage(proposalReviewRules(stage.value._tag), facts.outcomes) !== 'Complete')
       return Result.fail(refuse('InvalidEvidence', Rationale.make('Supply one outcome per built-in rule for this proposal kind.')))
     if ([...facts.outcomes, ...facts.findings].some(({ evidence }) =>
-        evidence._tag !== 'Quote' || evidence.file !== 'proposal.json' || quoteIn(evidence, draft) !== 'Found'))
+        evidence.file !== 'proposal.json' || quoteIn(evidence, draft) !== 'Found'))
       return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite the submitted draft in proposal.json for each outcome and finding.')))
     if (reviewOutcome(facts) === 'Holds') {
       if (event.move !== 'next') return wrongMove()

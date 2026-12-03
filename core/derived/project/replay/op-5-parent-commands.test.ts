@@ -13,6 +13,7 @@ import {
 import { digest, type Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
+import { projectTaskWords } from '../../../../adapters/words/project.ts'
 import { liveTaskCommands } from '../../../../adapters/live/task-commands.ts'
 import { startProjectServer } from '../../../../adapters/web/project-server.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
@@ -184,6 +185,15 @@ const observeParent = (journal: Journal, dir: string, path: string, state: Proje
   return { kill, state: assignedState, queuedIn: current.assignment.queuedIn }
 })
 
+test('a collected command outcome names the part that captured it', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const state = yield* partsDone(journal)
+    const words = projectTaskWords(state, state.tasks.get(parent)!)
+    for (const key of [first, second] as const)
+      expect(words).toContain(`(source ${key} at ${state.tasks.get(key)!.changedIn})`)
+  })))), 180_000)
+
 test('a parent Holds citing its own command capture needs no part name', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const dir = dirname(path)
@@ -238,7 +248,7 @@ test('a parent whose own command fails raises with that capture instead of 400',
         // capture is the break. It is the parent's observation, so the review raises.
         const said = yield* Effect.promise(() => post(server, token(reviewKey), {
           read: state.read, ...line(parent), move: 'review',
-          input: { facts: factsFor(state, parent, { _tag: 'Quote', file: first + '.txt',
+          input: { facts: factsFor(state, parent, { _tag: 'Quote', source: { _tag: 'None' }, file: first + '.txt',
             lines: { first: 1, last: 1 }, text: '7' }) },
         }))
         expect(said.status).toBe(200)
