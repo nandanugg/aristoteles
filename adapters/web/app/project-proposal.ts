@@ -11,6 +11,7 @@ import {
 import { proposalMoves } from '../../../core/derived/project/review.ts'
 import { StaffingView } from './project-staffing.ts'
 import type { ProposalReply } from './project-api.ts'
+import { contractBasisWords } from '../../words/project.ts'
 
 const nameIn = (value: object): string | undefined => {
   const name = (value as { readonly name?: unknown }).name
@@ -67,7 +68,7 @@ export function ProposalCard({ proposal, project, read, submit, openDirection }:
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   if (phase._tag !== 'WaitingForOwner' && phase._tag !== 'Accepted' && phase._tag !== 'Drafting') return null
-  const value = phase._tag === 'Accepted' ? phase.version.value : proposal.value
+  const value = phase._tag === 'Accepted' ? phase.version.value : proposal.subject.value
   const actions = proposalMoves(project, proposal)
   const may = (move: string) => actions.some((action) => action.move === move)
   const title = proposalTitle(project, value)
@@ -97,7 +98,9 @@ export function ProposalCard({ proposal, project, read, submit, openDirection }:
     ${value._tag === 'Contract'
       ? html`<p>${proposal.subject._tag === 'Contract' ? 'Promises for ' + proposal.subject.parent : 'Promises between dependent parts'}</p>
         <ul aria-label="Contract promises">${value.promises.map((promise) => html`<li>${promise}</li>`)}</ul>
-        ${value.basis._tag === 'Present' ? html`<p aria-label="Contract partition basis">Partition basis · ${JSON.stringify(value.basis)}</p>` : null}`
+        ${value.basis._tag === 'Present'
+          ? html`<p aria-label="Contract partition basis">Partition basis · ${contractBasisWords(project, value.basis)}</p>`
+          : null}`
       : value._tag === 'Staffing' ? html`<${StaffingView} plan=${value} project=${project} />`
         : value._tag === 'Settings' ? html`<ul aria-label="Settings values">
           <li>Retry limit · ${value.retryLimit}</li>

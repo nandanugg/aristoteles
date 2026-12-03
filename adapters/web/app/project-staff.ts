@@ -101,7 +101,7 @@ export function ReviewQueue({ project }: { readonly project: Project }) {
   return html`<ol class="staff-queue" aria-label="Review queue">
     ${rows.map((row, index) => {
       const state = reviewQueueState(row)
-      const name = row._tag === 'Task' ? row.task.name : `${row.proposal.value._tag} proposal`
+      const name = row._tag === 'Task' ? row.task.name : `${row.proposal.subject.value._tag} proposal`
       const key = row._tag === 'Task' ? row.task.key : row.proposal.key
       return html`<li key=${key} data-queue-entry=${key}
         data-rank=${queuePosition(index)} data-state=${state}>

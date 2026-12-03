@@ -227,7 +227,7 @@ test('the page and work wait list one ordered review queue with each entry’s n
       entry: row._tag === 'Task' ? row.task.key : row.proposal.key,
       rank: queuePosition(index),
       state: reviewQueueState(row),
-      name: row._tag === 'Task' ? String(row.task.name) : row.proposal.value._tag + ' proposal',
+      name: row._tag === 'Task' ? String(row.task.name) : row.proposal.subject.value._tag + ' proposal',
       detail: String(reviewQueueDetail(state, row)),
     }))
     const rows = queueRows(state)
@@ -280,7 +280,7 @@ test('the task groups card shows the running group’s queue rank', () =>
     const proposalRow = rows[later]
     if (proposalRow?._tag !== 'Proposal') throw new Error('Missing proposal queue row')
     expect(reviewQueueState(proposalRow)).toBe('Waiting')
-    expect(proposalRow.proposal.value._tag).toBe('Staffing')
+    expect(proposalRow.proposal.subject.value._tag).toBe('Staffing')
     expect(String(reviewQueueDetail(state, proposalRow))).toBe('Onboarding')
   })))),
 )

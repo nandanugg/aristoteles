@@ -140,8 +140,8 @@ const settingsVersion = (project: Project) =>
   project.settings._tag === 'Version' ? project.settings.version : undefined
 
 const pendingSettings = (project: Project) =>
-  [...project.proposals.values()].filter(({ value, phase }) =>
-    value._tag === 'Settings' && phase._tag !== 'Accepted' && phase._tag !== 'Removed')
+  [...project.proposals.values()].filter(({ subject, phase }) =>
+    subject.value._tag === 'Settings' && phase._tag !== 'Accepted' && phase._tag !== 'Removed')
 
 // A Drafting Settings proposal is the line the gear edits. It submits new values into that line
 // (the engine's Drafting.submit carries them) instead of opening a second proposal; only the
@@ -155,21 +155,22 @@ export const settingsDraft = (project: Project) =>
 export const settingsSubmit = async (
   project: Project, fields: FormData, submit: ScreenProps['submit'],
 ): Promise<ProjectRefusal | null> => {
-  const value = settingsProposal(fields)
-  if (Result.isFailure(value))
+  const decoded = settingsProposal(fields)
+  if (Result.isFailure(decoded) || decoded.success._tag !== 'Settings')
     return refuse('InvalidInput', Rationale.make('Use a retry limit and a host wait of zero or more.'))
+  const value = decoded.success
   const draft = settingsDraft(project)
   if (draft) {
     const sent = await submit({ read: project.read, line: 'Proposal', key: draft.key,
-      move: 'submit', input: { value: value.success } })
+      move: 'submit', input: { value } })
     return Result.isFailure(sent) ? sent.failure : null
   }
   const key = ProposalKey.make('proposal:' + crypto.randomUUID())
   const opened = await submit({ read: project.read, line: 'Proposal', key,
-    move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: value.success } })
+    move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
   if (Result.isFailure(opened)) return opened.failure
   const sent = await submit({ read: opened.success.read, line: 'Proposal', key,
-    move: 'submit', input: { value: value.success } })
+    move: 'submit', input: { value } })
   return Result.isFailure(sent) ? sent.failure : null
 }
 
@@ -204,7 +205,7 @@ function Settings({ project, submit }: {
   const pending = pendingSettings(project)
   const draft = settingsDraft(project)
   // Editing the draft starts from the draft's own value, not from the accepted one.
-  const shown = draft?.value._tag === 'Settings' ? draft.value : current
+  const shown = draft?.subject.value._tag === 'Settings' ? draft.subject.value : current
   const mine = draft?.proposer._tag === 'Human'
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   const [busy, setBusy] = useState(false)

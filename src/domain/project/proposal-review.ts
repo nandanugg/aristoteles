@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 import { Rule } from './direction.ts'
 import type { ProposalValue } from './proposal.ts'
-import { FilePath, LineNumber, Name, QuoteText, VersionNumber } from './values.ts'
+import { FilePath, LineNumber, Name, QuoteText } from './values.ts'
 
 // Each built-in rule points at the practice file it enforces, and its text names that file so a
 // break tells the author which guide to reread.
@@ -51,7 +51,6 @@ const responsibilityRules = [
 
 export const proposalReviewDirection = {
   name: Name.make('Proposal review'),
-  version: VersionNumber.make(4),
   rules: {
     Direction: [
       prompt('D1 Grounded', 'Does every standard and rule quote a source in the project that says it?',

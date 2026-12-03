@@ -1,4 +1,5 @@
 import { projectReviewCommand } from '../../../../adapters/cli/commands/project.ts'
+import { criterionWords } from '../../../../adapters/words/project.ts'
 import { expect, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -101,7 +102,7 @@ for (const kind of kinds) test('review evidence uses the pinned result and comma
         expect(Number(task?.retryCount)).toBe(integer(record(value!).retries))
       }
       if (!blockedMutant && actual?._tag === 'Done') {
-        expect(actual.outcomes.map((outcome) => ['rule' in outcome ? outcome.rule.name : outcome.criterion.name, outcome._tag]))
+        expect(actual.outcomes.map((outcome) => ['rule' in outcome ? outcome.rule.name : criterionWords(outcome.criterion), outcome._tag]))
           .toEqual([...reviewDirection.standards[0]!.rules.map(({ name }) => [name, 'Holds' as const]),
             [reviewDirection.name, 'Holds']])
       }

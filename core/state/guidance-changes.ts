@@ -1,5 +1,5 @@
 import {
-  Direction, DirectionVersion, Name, acceptedContract, criterionContent, criterionMultiset, criterionOfOutcome, directionInLineage, guidanceDiff,
+  Direction, DirectionVersion, acceptedContract, criterionMultiset, criterionOfOutcome, directionInLineage, guidanceDiff,
   latestDirection, outcomesFor, ProposalKey, parentOf, taskCriteria, taskDepth, taskMembership,
   type AcceptedContract, type CompletedResult, type Of, type Project, type RecheckBasis, type ReviewCriterion, type Task, type TaskOutcome,
 } from '../schema/project.ts'
@@ -29,7 +29,7 @@ const checkList = (outcomes: readonly TaskOutcome[], current: readonly ReviewCri
     kept,
     changed: required.filter((criterion) => isPromptCriterion(criterion) ||
       actual.changed.some((item) =>
-        JSON.stringify(criterionContent(item)) === JSON.stringify(criterionContent(criterion)))),
+        JSON.stringify(item) === JSON.stringify(criterion))),
     removed: actual.removed,
   }
 }
@@ -50,10 +50,8 @@ const applicableCriteria = (
   if (task.work._tag === 'Parent') return criteria
   const parent = parentOf(project, task.key)
   const accepted = contract ?? (parent ? acceptedContract(project, parent.key) : undefined)
-  return accepted ? [...criteria, ...accepted.value.promises.map((promise, index) => ({
-    _tag: 'Contract' as const,
-    name: Name.make('Contract ' + accepted.number + ' promise ' + (index + 1)),
-    text: promise,
+  return accepted ? [...criteria, ...accepted.value.promises.map((text) => ({
+    _tag: 'Contract' as const, text,
   }))] : criteria
 }
 
@@ -78,8 +76,8 @@ export const recheckPlan = (project: Project, task: Task, artifact: CompletedRes
 
 const sameCriteria = (left: readonly unknown[], right: readonly unknown[]) =>
   left.length === right.length &&
-  left.map((criterion) => JSON.stringify(criterionContent(criterion as ReviewCriterion))).sort().join('\u0000') ===
-    right.map((criterion) => JSON.stringify(criterionContent(criterion as ReviewCriterion))).sort().join('\u0000')
+  left.map((criterion) => JSON.stringify(criterion)).sort().join('\u0000') ===
+    right.map((criterion) => JSON.stringify(criterion)).sort().join('\u0000')
 
 // What an acceptance changes: the reviewed direction value, or the accepted contract.
 export type Acceptance =

@@ -9,7 +9,7 @@ import { activateTasks, draftFor } from '../../../../src/store/task.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import {
-  ContractText, Direction, Name, ProposalKey, ReadPosition, RoleKey, TaskKey, acceptedContract, taskReviewCriteria,
+  ContractText, Direction, ProposalKey, ReadPosition, RoleKey, TaskKey, acceptedContract, taskReviewCriteria,
   type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -130,9 +130,7 @@ test('a contract recheck asks only for the current contract’s promises and com
 
     // A promise the current contract no longer carries is not a review fact, and the current
     // promises alone complete the recheck.
-    const withdrawnCriteria = promises('v1').map((text, index) => ({
-      _tag: 'Contract' as const, name: Name.make('Contract 1 promise ' + (index + 1)), text,
-    }))
+    const withdrawnCriteria = promises('v1').map((text) => ({ _tag: 'Contract' as const, text }))
     const withdrawn = facts(withdrawnCriteria, quote)
     expect(yield* Effect.result(review({ outcomes: withdrawn, findings: [] })))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })

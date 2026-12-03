@@ -65,7 +65,7 @@ const acceptContract = (journal: Journal, project: Project, proposal: Of<typeof 
 const quote = { _tag: 'Quote' as const, file: 'first.txt', lines: { first: 1, last: 1 }, text: '7' }
 const contractFacts = (project: Project, key: Of<typeof TaskKey>) => taskReviewCriteria(project, project.tasks.get(key)!)
   .flatMap((criterion) => criterion._tag === 'Contract'
-    ? [{ _tag: 'Holds' as const, criterion: { _tag: criterion._tag, name: criterion.name, text: criterion.text }, evidence: quote }]
+    ? [{ _tag: 'Holds' as const, criterion, evidence: quote }]
     : [])
 const first = TaskKey.make('task:first')
 

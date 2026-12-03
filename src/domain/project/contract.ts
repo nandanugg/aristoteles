@@ -1,17 +1,17 @@
 import { Schema } from 'effect'
 import type { Project } from './records.ts'
 import type { ProposalValue } from './proposal.ts'
+import type { Partition } from './task-tree.ts'
 import type { Task } from './task.ts'
-import { ContractText, EventNumber, ReadPosition, TaskKey, VersionNumber, type Of } from './values.ts'
+import type { Version } from './version.ts'
+import { ContractText, EventNumber, ReadPosition, TaskKey, type Of } from './values.ts'
 
-// The partition and part order a contract was written against. Pinning them
-// in the draft makes a replaced partition a stale basis instead of a silent edit.
-export const ContractPart = Schema.Struct({
-  task: TaskKey, order: Schema.Literals(['Independent', 'Serial', 'Parallel']),
-})
+// The partition a contract was written against, named by the event that accepted it.
+// The parts and their order stay on the parent; the basis names that one partition so a
+// replaced partition is a stale basis instead of a silent edit.
 export const ContractBasis = Schema.Union([
   Schema.TaggedStruct('None', {}),
-  Schema.TaggedStruct('Present', { partition: EventNumber, parts: Schema.Array(ContractPart) }),
+  Schema.TaggedStruct('Present', { partition: EventNumber }),
 ])
 export type ContractBasis = Of<typeof ContractBasis>
 
@@ -23,13 +23,10 @@ export const ContractValue = Schema.TaggedStruct('Contract', {
   basis: ContractBasis,
 })
 export type ContractValue = Of<typeof ContractValue>
+// The parent a contract belongs to.
 export const ContractSubject = Schema.TaggedStruct('Contract', { parent: TaskKey })
 
-export type AcceptedContract = Readonly<{
-  number: Of<typeof VersionNumber>
-  value: ContractValue
-  acceptedIn: Of<typeof EventNumber>
-}>
+export type AcceptedContract = Version<ContractValue>
 
 const accepted = (proposal: ProposalValue | undefined): proposal is ContractValue =>
   proposal?._tag === 'Contract'
@@ -47,12 +44,17 @@ export const acceptedContract = (project: Project, parent: Of<typeof TaskKey>): 
   return found
 }
 
-// The exact partition and part order the writer saw.
+// The exact partition a contract was written against, resolved from the parent
+// that still carries it. An older partition no longer in the project resolves to nothing.
+export const basisPartition = (project: Project, basis: ContractBasis): Partition | undefined => {
+  if (basis._tag !== 'Present') return undefined
+  for (const task of project.tasks.values())
+    if (task.work._tag === 'Parent' && task.work.acceptedIn === basis.partition) return task.work.partition
+  return undefined
+}
+
 export const partitionBasis = (parent: Task): ContractBasis => parent.work._tag === 'Parent'
-  ? {
-    _tag: 'Present', partition: parent.work.acceptedIn,
-    parts: parent.work.partition.parts.map(({ task, order }) => ({ task, order: order._tag })),
-  }
+  ? { _tag: 'Present', partition: parent.work.acceptedIn }
   : { _tag: 'None' }
 
 const sameBasis = Schema.toEquivalence(ContractBasis)

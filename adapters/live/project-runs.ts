@@ -110,14 +110,15 @@ const plannedStops = (project: Project, planned: readonly StoredEvent[]): readon
     // A removed proposal review loses its task: the intent names that task so a restart can
     // recover whichever review the append left behind.
     if (move.line === 'Proposal' && move.from === 'Reviewing' && move.move === 'remove') {
-      const phase = project.proposals.get(move.key)?.phase
+      const proposal = project.proposals.get(move.key)
+      const phase = proposal?.phase
       if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') continue
+      const taskKey = proposal?.subject._tag === 'Contract' ? proposal.subject.parent
+        : proposal?.subject._tag === 'Fix' ? proposal.subject.task : undefined
+      if (!taskKey) continue
       const { queuedIn, actor } = phase.assignment
       add({
-        intent: {
-          queuedIn, session: actor.key,
-          line: { _tag: 'Task', key: move.input._tag === 'Contract' ? move.input.parent : move.input.task },
-        },
+        intent: { queuedIn, session: actor.key, line: { _tag: 'Task', key: taskKey } },
         child: { _tag: 'Proposal', key: move.key }, restore: 'Keep',
       })
     }
@@ -309,7 +310,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
         const task = project.tasks.get(taskKey)
         if (task && (task.phase._tag === 'Dropped' || task.phase._tag === 'Done')) {
           const removed = yield* recordObserved(journal, { _tag: 'Human' }, ReadPosition.make(Number(task.changedIn)), {
-            line: 'Proposal', from: 'Reviewing', key: proposal.key, move: 'remove', input: proposal.subject,
+            line: 'Proposal', from: 'Reviewing', key: proposal.key, move: 'remove', input: {},
           })
           read = removed.state.read
           continue

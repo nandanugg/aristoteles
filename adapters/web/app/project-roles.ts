@@ -48,8 +48,8 @@ export function RoleCard({ project, submit }: {
 }): ReturnType<typeof html> {
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   const [busy, setBusy] = useState(false)
-  const pending = (key: string) => [...project.proposals.values()].filter(({ value, phase }) =>
-    value._tag === 'Responsibility' && value.role === key && (phase._tag === 'Reviewing' || phase._tag === 'WaitingForOwner'))
+  const pending = (key: string) => [...project.proposals.values()].filter(({ subject, phase }) =>
+    subject.value._tag === 'Responsibility' && subject.value.role === key && (phase._tag === 'Reviewing' || phase._tag === 'WaitingForOwner'))
   const rows = staffingRows(project)
   return html`<section class="role-directory" aria-label="Project roles">
     <style>${ROLE_CSS}</style>
@@ -82,18 +82,19 @@ export function RoleCard({ project, submit }: {
           if (!(form instanceof HTMLFormElement) || busy) return
           const fields = new FormData(form)
           const proposal = responsibilityProposal(role.key, fields)
-          if (Result.isFailure(proposal)) {
+          if (Result.isFailure(proposal) || proposal.success._tag !== 'Responsibility') {
             setFailure(refuse('InvalidInput', Rationale.make('Supply a summary, introduction and at least one duty.')))
             return
           }
+          const value = proposal.success
           const key = ProposalKey.make('proposal:' + crypto.randomUUID())
           setBusy(true)
           try {
             const opened = await submit({ read: project.read, line: 'Proposal', key,
-              move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: proposal.success } })
+              move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
             if (Result.isFailure(opened)) { setFailure(opened.failure); return }
             const sent = await submit({ read: opened.success.read, line: 'Proposal', key,
-              move: 'submit', input: { value: proposal.success } })
+              move: 'submit', input: { value } })
             setFailure(Result.isFailure(sent) ? sent.failure : null)
           } finally { setBusy(false) }
         }}>

@@ -90,7 +90,7 @@ const facts = (project: Project, key: Of<typeof TaskKey>) => {
     outcomes: taskReviewCriteria(project, task).map((criterion) => criterion._tag === 'Rule'
       ? { _tag: 'Holds', rule: criterion, evidence }
       : criterion._tag === 'Standard' ? { _tag: 'Holds', criterion, evidence }
-        : { _tag: 'Holds', criterion: { _tag: 'Direction', name: criterion.name, text: criterion.text }, evidence }),
+        : { _tag: 'Holds', criterion, evidence }),
     findings: [],
   }
 }

@@ -6,7 +6,8 @@ import type { Refusal } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { ActCard } from './project-act.ts'
 import { QuestionCard } from './project-question.ts'
-import { contractBasisWords, TaskTree } from './task.ts'
+import { contractBasisWords } from '../../words/project.ts'
+import { TaskTree } from './task.ts'
 
 // The board: the task queue as a tree of parents and parts, the owner's questions on their
 // owners, the accepted contracts as their own promises, and every relayed act with its real

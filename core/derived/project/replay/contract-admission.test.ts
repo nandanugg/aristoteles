@@ -329,7 +329,7 @@ test('a broken promise raises ContractWrong and the accepted replacement returns
         outcomes: taskReviewCriteria(assigned.state, assigned.state.tasks.get(parentKey)!).map((criterion) =>
           criterion._tag === 'Contract'
             ? { _tag: criterion.text === broken ? 'Breaks' as const : 'Holds' as const, criterion, evidence: quote }
-            : { _tag: 'Holds' as const, criterion: { _tag: 'Direction' as const, name: criterion.name, text: criterion.text }, evidence: quote }),
+            : { _tag: 'Holds' as const, criterion, evidence: quote }),
         findings: [],
       } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, parentLine)) }))
@@ -377,7 +377,7 @@ test('a broken promise raises ContractWrong and the accepted replacement returns
 
 const proposal = (key: string) => ({ line: 'Proposal', key: ProposalKey.make(key) } as const)
 
-test('a contract draft pins its partition and dependency basis for review', () => withJournal((path) =>
+test('a contract draft pins its partition for review', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* projectFor(journal)
@@ -389,16 +389,13 @@ test('a contract draft pins its partition and dependency basis for review', () =
     }, { _tag: 'Staff', session })
     const pinned = draft.state.proposals.get(line.key)
     const parent = draft.state.tasks.get(parentKey)
-    if (parent?.work._tag !== 'Parent' || pinned?.value._tag !== 'Contract' || pinned.value.basis._tag !== 'Present')
+    if (parent?.work._tag !== 'Parent' || pinned?.subject.value._tag !== 'Contract' ||
+        pinned.subject.value.basis._tag !== 'Present')
       throw new Error('The contract draft must pin its basis')
-    expect(Number(pinned.value.basis.partition)).toBe(Number(parent.work.acceptedIn))
-    expect(pinned.value.basis.parts.map(({ task, order }) => [task, order])).toEqual([
-      [TaskKey.make('task:basis-first'), 'Parallel'],
-      [TaskKey.make('task:basis-second'), 'Parallel'],
-    ])
-    // The reviewer reads the same draft text, including the part order basis.
-    expect(proposalText(pinned.value)).toContain('"order"')
-    expect(proposalText(pinned.value)).toContain('task:basis-first')
+    expect(pinned.subject.value.basis).toEqual({ _tag: 'Present', partition: parent.work.acceptedIn })
+    // The reviewer reads the same draft text, including the partition basis.
+    expect(proposalText(pinned.subject.value)).toContain('"partition"')
+    expect(proposalText(pinned.subject.value)).toContain(String(Number(parent.work.acceptedIn)))
   })))))
 
 test('a partition replacement after the contract draft is stale, not silently accepted', () => withJournal((path) =>
@@ -478,7 +475,7 @@ test('a dependent start pins the exact accepted contract and every promise is a 
         outcomes: taskReviewCriteria(reviewer.state, reviewer.state.tasks.get(parentKey)!).map((criterion) =>
           criterion._tag === 'Contract'
             ? { _tag: 'Holds' as const, criterion, evidence: quote }
-            : { _tag: 'Holds' as const, criterion: { _tag: 'Direction' as const, name: criterion.name, text: criterion.text }, evidence: quote }),
+            : { _tag: 'Holds' as const, criterion, evidence: quote }),
         findings: [],
       } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, parentLine)) }))
@@ -510,7 +507,7 @@ test('an assigned contract review is removed when the parent becomes terminal', 
       line: 'Task', key: parentKey, read: state.read, move: 'drop', input: { why: 'The sender retired the parent.' },
     })
     expect(dropped.following.map(({ line: eventLine, move, input }) => [eventLine, move, input])).toContainEqual(
-      ['Proposal', 'remove', { _tag: 'Contract', parent: parentKey }])
+      ['Proposal', 'remove', {}])
     expect(dropped.state.tasks.get(parentKey)?.phase._tag).toBe('Dropped')
     expect(dropped.state.proposals.get(line.key)?.phase._tag).toBe('Removed')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(dropped.state)

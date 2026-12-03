@@ -7,7 +7,7 @@ import {
   type Refusal as ProjectRefusal, type RelayedAct, type StoredActor, type StoredEvent,
   type Submission, type TaskEvidence,
 } from '../../../core/schema/project.ts'
-import { relayedActWords } from '../../words/project.ts'
+import { contractBasisWords, relayedActWords } from '../../words/project.ts'
 import type { ProposalReply } from './project-api.ts'
 
 const taskLabel = (project: Project, key: Of<typeof TaskKey>) => project.tasks.get(key)?.name ?? key
@@ -113,7 +113,7 @@ export const acceptEffectLines = (
 ): readonly Of<typeof Markdown>[] => {
   const proposal = project.proposals.get(target.proposal)
   if (!proposal) return [Markdown.make(`Accept proposal ${target.proposal}: the proposal is not in the journal.`)]
-  const value = proposal.value
+  const value = proposal.subject.value
   const tag: string = value._tag
   switch (value._tag) {
     case 'Direction': return [
@@ -133,8 +133,7 @@ export const acceptEffectLines = (
       Markdown.make(`Accept the contract with ${value.promises.length} promise${value.promises.length === 1 ? '' : 's'}`),
       ...value.promises.map((promise) => Markdown.make('- ' + promise)),
       ...(value.basis._tag === 'Present'
-        ? [Markdown.make(`Pinned basis: partition ${value.basis.partition} · ${value.basis.parts.map((part) =>
-          `${part.task} ${part.order}`).join(', ')}`)] : []),
+        ? [Markdown.make(`Pinned basis: ${contractBasisWords(project, value.basis)}`)] : []),
     ]
     case 'Staffing': return [
       Markdown.make('Accept the staffing arrangement'),
@@ -176,7 +175,7 @@ export const actEffectLines = (project: Project, target: Of<typeof ActTarget>): 
 export const actEffectValue = (project: Project, target: Of<typeof ActTarget>): string | undefined => {
   if (target._tag !== 'Accept') return undefined
   const proposal = project.proposals.get(target.proposal)
-  return proposal ? proposalText(proposal.value) : undefined
+  return proposal ? proposalText(proposal.subject.value) : undefined
 }
 
 // The card's shared lines are the words renderer's own lines, so the CLI and the page cannot

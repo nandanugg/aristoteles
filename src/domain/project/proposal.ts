@@ -16,14 +16,18 @@ export const roleProposal = Schema.TaggedStruct('Role', { name: Name, ...Respons
 // A settings change is project-wide; each staff's model and launch stay in the staffing plan.
 export const settings = Schema.TaggedStruct('Settings', { retryLimit: RetryLimit, hostWait: HostWait })
 export type Settings = Of<typeof settings>
-export const ProposalValue = Schema.Union([
+const responsibility = Schema.TaggedStruct('Responsibility', { ...Responsibility.fields, role: RoleKey })
+// A project proposal changes one of the project's own values; a contract proposal
+// carries promises and belongs to one parent task.
+export const ProjectProposal = Schema.Union([
   Direction,
   staffing,
-  Schema.TaggedStruct('Responsibility', { ...Responsibility.fields, role: RoleKey }),
+  responsibility,
   roleProposal,
-  ContractValue,
   settings,
 ])
+export type ProjectProposal = Of<typeof ProjectProposal>
+export const ProposalValue = Schema.Union([...ProjectProposal.members, ContractValue])
 export type ProposalValue = Of<typeof ProposalValue>
 
 // The project's current settings version. None is the built-in default: one retry and a ten
@@ -47,16 +51,44 @@ export const proposalText = (value: ProposalValue): Of<typeof FileContents> =>
 export const roleKeyFor = (proposal: Of<typeof ProposalKey>): Of<typeof RoleKey> =>
   RoleKey.make('role:' + proposal.slice('proposal:'.length))
 
-export const ProposalSubject = Schema.Union([
-  Schema.TaggedStruct('Onboarding', {}),
-  Schema.TaggedStruct('Fix', { task: TaskKey }),
-  ContractSubject,
+// The accepted version a proposal is based on, or None for the first proposal of its kind.
+export const ProposalBasis = Schema.Union([
+  Schema.TaggedStruct('None', {}),
+  Schema.TaggedStruct('Version', { version: versionOf(ProposalValue) }),
 ])
+export type ProposalBasis = Of<typeof ProposalBasis>
 
-const proposalOf = <S extends Schema.Top>(value: S) => Schema.Struct({
-  key: ProposalKey, value, questions: recordsByKey(Question, QuestionKey), basis: Schema.Union([Schema.TaggedStruct('None', {}), Schema.TaggedStruct('Version', { version: versionOf(ProposalValue) })]),
+// What a proposal is about, without the value: the project’s onboarding, the task it
+// fixes, or the parent its contract belongs to.
+export const OnboardingKind = Schema.TaggedStruct('Onboarding', {})
+export const FixKind = Schema.TaggedStruct('Fix', { task: TaskKey })
+export const ProposalSubjectKind = Schema.Union([OnboardingKind, FixKind, ContractSubject])
+export type ProposalSubjectKind = Of<typeof ProposalSubjectKind>
+
+// A stored subject carries its value. Each arm allows only its own value kind, so the
+// subject and value cannot be paired wrongly.
+export const OnboardingSubject = Schema.TaggedStruct('Onboarding', { value: ProjectProposal })
+export const FixSubject = Schema.TaggedStruct('Fix', { task: TaskKey, value: ProjectProposal })
+export const ContractProposalSubject = Schema.TaggedStruct('Contract', { parent: TaskKey, value: ContractValue })
+export const ProposalSubject = Schema.Union([OnboardingSubject, FixSubject, ContractProposalSubject])
+export type ProposalSubject = Of<typeof ProposalSubject>
+
+export const proposalSubjectWithValue = (
+  subject: ProposalSubjectKind, value: ProposalValue,
+): ProposalSubject | undefined => {
+  if (subject._tag === 'Contract') return value._tag === 'Contract' ? { ...subject, value } : undefined
+  return value._tag === 'Contract' ? undefined : { ...subject, value }
+}
+
+// A proposal input pairs a subject kind with a value of its allowed kind.
+export const ProposalPairs = Schema.makeFilter(
+  ({ subject, value }: { readonly subject: ProposalSubjectKind; readonly value: ProposalValue }) =>
+    proposalSubjectWithValue(subject, value) !== undefined,
+)
+
+export const Proposal = Schema.Struct({
+  key: ProposalKey, subject: ProposalSubject, questions: recordsByKey(Question, QuestionKey), basis: ProposalBasis,
   proposer: StoredActor, retryCount: RetryCount,
-  subject: ProposalSubject,
   phase: Schema.Union([
     Schema.TaggedStruct('Drafting', { feedback: Schema.Union([
       Schema.TaggedStruct('None', {}),
@@ -65,14 +97,12 @@ const proposalOf = <S extends Schema.Top>(value: S) => Schema.Struct({
     ]) }),
     reviewing({}),
     Schema.TaggedStruct('WaitingForOwner', { queuedIn: EventNumber, facts: ReviewFacts }),
-    Schema.TaggedStruct('Accepted', { version: versionOf(value) }),
+    Schema.TaggedStruct('Accepted', { version: versionOf(ProposalValue) }),
     Schema.TaggedStruct('Removed', {}),
   ]),
   changedIn: EventNumber,
 })
-
-export const Proposal = proposalOf(ProposalValue)
-export type Proposal<T extends ProposalValue = ProposalValue> = Of<ReturnType<typeof proposalOf<Schema.Schema<T>>>>
+export type Proposal = Of<typeof Proposal>
 
 export const StaffingAccepted = Schema.TaggedStruct('StaffingAccepted', {
   version: versionOf(staffing),

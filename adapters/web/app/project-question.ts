@@ -77,7 +77,7 @@ export function QuestionCard({
   }}>
     ${owner._tag === 'Project' ? html`<p class="question-owner">Project question</p>`
       : owner._tag === 'Task' ? html`<p class="question-owner">Task · ${project.tasks.get(owner.key)?.name ?? owner.key}</p>`
-        : html`<p class="question-owner">Proposal · ${project.proposals.get(owner.key)?.value._tag ?? owner.key}</p>`}
+        : html`<p class="question-owner">Proposal · ${project.proposals.get(owner.key)?.subject.value._tag ?? owner.key}</p>`}
     <fieldset disabled=${busy}><legend>${question.text}</legend>${fieldsFor(question.expects)}</fieldset>
     <button class="btn primary" type="submit" disabled=${busy}>Answer</button>
     ${failure ? html`<p class="error" role="alert">${failure.why}</p>` : null}

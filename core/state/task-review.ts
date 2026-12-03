@@ -5,7 +5,7 @@ import {
   routeBack, reviewFiles,
 } from './parent-review.ts'
 import {
-  Rationale, acceptedContract, brokenPromise, criterionContent, criterionOfOutcome, promptOutcomes, outcomeCriterion, refuse,
+  Rationale, acceptedContract, brokenPromise, criterionOfOutcome, promptOutcomes, outcomeCriterion, refuse,
   reviewRetryLimit, sameObservation, taskPromptCriteria,
   type BreakingOutcome, type TaskEvidence, type Of, type TaskQuote, type WholeFile, type Refusal, type RaiseReason, type Project, type Task, type TaskPhase, type TaskReviewFacts, type ReviewFeedback,
 } from '../schema/project.ts'
@@ -52,13 +52,13 @@ export const reviewTask = (
   const required = [...prompts]
   for (const outcome of carried) {
     const index = required.findIndex((prompt) =>
-      JSON.stringify(criterionContent(criterionOfOutcome(outcome))) === JSON.stringify(criterionContent(prompt)))
+      JSON.stringify(criterionOfOutcome(outcome)) === JSON.stringify(prompt))
     if (index >= 0) required.splice(index, 1)
   }
   const supplied = [...facts.outcomes]
   for (const prompt of required) {
     const index = supplied.findIndex((outcome) =>
-      JSON.stringify(criterionContent(criterionOfOutcome(outcome))) === JSON.stringify(criterionContent(prompt)))
+      JSON.stringify(criterionOfOutcome(outcome)) === JSON.stringify(prompt))
     if (index < 0) return Result.fail(refuse('InvalidEvidence', Rationale.make('Supply one outcome for each pinned prompt criterion.')))
     supplied.splice(index, 1)
   }
@@ -144,8 +144,8 @@ export const reviewTask = (
   const feedback = result._tag === 'Attempt' ? result.attempt.feedback : result.feedback
   const earlierBreaks = recheck ? [] : feedback._tag === 'Review' ? feedback.breaks : []
   const [repeated, ...otherRepeated] = [first, ...rest].filter((now) =>
-    earlierBreaks.some((was) => JSON.stringify(criterionContent(outcomeCriterion(was))) ===
-      JSON.stringify(criterionContent(outcomeCriterion(now)))))
+    earlierBreaks.some((was) => JSON.stringify(outcomeCriterion(was)) ===
+      JSON.stringify(outcomeCriterion(now))))
   if (repeated) return raise('Misses', [repeated.evidence, ...otherRepeated.map(({ evidence }) => evidence)])
   if (task.retryCount >= limit) return raise('Tries', [first.evidence, ...rest.map(({ evidence }) => evidence)])
   if (result._tag === 'CollectedResults') {

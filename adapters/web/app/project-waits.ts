@@ -77,7 +77,7 @@ const questionOwnerWords = (
     }
     case 'Proposal': {
       const proposal = project.proposals.get(owner.key)
-      return `on ${proposal ? proposalTitle(project, proposal.value) : 'proposal ' + owner.key}`
+      return `on ${proposal ? proposalTitle(project, proposal.subject.value) : 'proposal ' + owner.key}`
     }
   }
 }
@@ -113,7 +113,7 @@ function WaitRow({ project, wait, submit, go }: {
     return html`<li class="owed">
       ${badge}
       ${wait.subject.proposal.phase._tag === 'WaitingForOwner' ? null
-        : html`<p class="decision">${proposalTitle(project, wait.subject.proposal.value)}</p>`}
+        : html`<p class="decision">${proposalTitle(project, wait.subject.proposal.subject.value)}</p>`}
       <${ProposalCard} proposal=${wait.subject.proposal} project=${project}
         read=${project.read} submit=${submit} />
     </li>`

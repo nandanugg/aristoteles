@@ -127,7 +127,7 @@ test('B4/B8: each broken promise keeps its own text on the part’s Done.back', 
         outcomes: taskReviewCriteria(assigned.state, assigned.state.tasks.get(parentKey)!).map((criterion) =>
           criterion._tag === 'Contract'
             ? { _tag: 'Breaks' as const, criterion, evidence: criterion.text === broken ? quote : other }
-            : { _tag: 'Holds' as const, criterion: { _tag: 'Direction' as const, name: criterion.name, text: criterion.text }, evidence: quote }),
+            : { _tag: 'Holds' as const, criterion, evidence: quote }),
         findings: [],
       } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, parentLine)) }))

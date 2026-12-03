@@ -219,7 +219,7 @@ export const recordPrincipleViolations = (program: ts.Program, root: string): st
 
   const paired = new Map<string, Set<string>>()
   const staffingScopes = [
-    '$.staffing', '$.staffing.version.value', '$.proposals[].value', '$.proposals[].basis.version.value',
+    '$.staffing', '$.staffing.version.value', '$.proposals[].subject.value', '$.proposals[].basis.version.value',
     '$.proposals[].phase.version.value', '$.phase.proposals[].value',
   ]
   const canonicalMap = (brand: string, path: string) => {

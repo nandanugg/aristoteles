@@ -24,9 +24,7 @@ const contractFor = (project: Project, task: Task, read: Of<typeof ReadPosition>
   const part = parent.work.partition.parts.find(({ task: key }) => key === task.key)
   if (part?.order._tag !== 'Parallel') return { _tag: 'None' }
   const contract = applicableContract(project, parent, read)
-  return contract
-    ? { _tag: 'Present', version: { number: contract.number, value: contract.value, acceptedIn: contract.acceptedIn } }
-    : { _tag: 'None' }
+  return contract ? { _tag: 'Present', version: contract } : { _tag: 'None' }
 }
 const pinnedAttempt = (project: Project, task: Task, attempt: Of<typeof Attempt>, read: Of<typeof ReadPosition>) => {
   const contract = contractFor(project, task, read)

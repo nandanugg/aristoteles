@@ -2,8 +2,10 @@ import { Schema } from 'effect'
 import { ApprovedFiles } from './activation.ts'
 import { Partition } from './task-tree.ts'
 import { Assessment } from './fix.ts'
-import { ProposalSubject, ProposalValue } from './proposal.ts'
-import { versionOf } from './version.ts'
+import { ContractSubject } from './contract.ts'
+import {
+  FixKind, OnboardingKind, ProposalBasis, ProposalPairs, ProposalValue,
+} from './proposal.ts'
 import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol } from './lines.ts'
 import { Attempt, CommandOutcomes, FoundField, RaiseReason, TaskOutcome, WorkResult, type TaskPhase } from './task.ts'
@@ -58,18 +60,15 @@ const why = Schema.Struct({ why: Rationale })
 // that proves it; that finding settles it.
 const taskDrop = Schema.Struct({ why: Rationale, found: FoundField })
 const files = Schema.Struct({ files: ApprovedFiles })
-const previousVersion = Schema.Union([
-  Schema.TaggedStruct('None', {}),
-  Schema.TaggedStruct('Version', { version: versionOf(ProposalValue) }),
-])
-const value = Schema.Struct({
-  value: ProposalValue, previous: previousVersion,
-  subject: Schema.Union([ProposalSubject.members[0], ProposalSubject.members[2]]),
-})
-const proposalDraft = Schema.Struct({ value: ProposalValue })
+// A project proposal names the project or the task it fixes; a contract proposal names
+// its parent. The decoded input must pair each subject with a value of its allowed kind.
+const proposalOpening = Schema.Struct({
+  subject: Schema.Union([OnboardingKind, ContractSubject]), previous: ProposalBasis, value: ProposalValue,
+}).check(ProposalPairs)
 const firstProposal = Schema.Struct({
-  subject: Schema.Union([ProposalSubject.members[1], ProposalSubject.members[2]]), value: ProposalValue,
-})
+  subject: Schema.Union([FixKind, ContractSubject]), value: ProposalValue,
+}).check(ProposalPairs)
+const proposalDraft = Schema.Struct({ value: ProposalValue })
 const fixProposal = Schema.Struct({ proposal: ProposalKey })
 const reviewRelease = Schema.Union([
   Schema.TaggedStruct('SessionEnded', session.fields),
@@ -221,24 +220,25 @@ export const questionLine = line({
 
 export const proposalLine = line({
   null: { from: Schema.Null, owes: 'Anyone', moves: {
-    open: { to: ['Drafting'], input: value, submission: { move: 'open', input: value } },
-    submit: { to: ['Reviewing'], input: firstProposal, owes: 'Pipeline', submission: { move: 'submit', input: firstProposal } },
+    open: { to: ['Drafting'], input: proposalOpening, submission: { move: 'open', input: proposalOpening } },
+    submit: { to: ['Reviewing'], input: firstProposal, owes: 'Pipeline',
+      submission: { move: 'submit', input: firstProposal } },
   } },
   Drafting: { from: Schema.Literal('Drafting'), owes: 'Proposer', moves: {
     submit: { to: ['Reviewing'], input: proposalDraft, submission: { move: 'submit', input: proposalDraft } },
-    remove: { to: ['Removed'], input: ProposalSubject, owes: 'Engine' },
+    remove: { to: ['Removed'], input: empty, owes: 'Engine' },
   } },
   Reviewing: { from: Schema.Literal('Reviewing'), owes: 'Reviewer', moves: {
     assign: { to: ['Reviewing'], input: empty, owes: 'Engine' },
     release: { to: ['Reviewing'], input: reviewRelease, owes: 'Engine' },
-    remove: { to: ['Removed'], input: Schema.Union([ProposalSubject.members[1], ProposalSubject.members[2]]), owes: 'Engine' },
+    remove: { to: ['Removed'], input: empty, owes: 'Engine' },
     next: { to: ['WaitingForOwner', 'Accepted'], input: proposalReviewReport, submission: { move: 'review', input: reviewFacts } },
     sendBack: { to: ['Drafting'], input: proposalReviewReport },
   } },
   WaitingForOwner: { from: Schema.Literal('WaitingForOwner'), owes: 'Owner', moves: {
     sendBack: { to: ['Drafting'], input: why, submission: { move: 'sendBack', input: why } },
     accept: { to: ['Accepted'], input: empty, submission: { move: 'accept', input: empty } },
-    remove: { to: ['Removed'], input: ProposalSubject, submission: { move: 'remove', input: empty } },
+    remove: { to: ['Removed'], input: empty, submission: { move: 'remove', input: empty } },
   } },
   Accepted: { from: Schema.Literal('Accepted'), owes: 'None', moves: {} },
   Removed: { from: Schema.Literal('Removed'), owes: 'None', moves: {} },

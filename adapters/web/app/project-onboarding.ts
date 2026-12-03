@@ -37,21 +37,21 @@ export function onboardingProposals(project: Project) {
 function renderOnboarding({ project, history, submit, markerFiles, openDirection }: ScreenProps): ReturnType<typeof html> {
   const proposals = [...project.proposals.values()]
   const shown = onboardingProposals(project)
-  const directions = shown.filter(({ value }) => value._tag === 'Direction')
-  const staffing = shown.filter(({ phase, value }) => value._tag === 'Staffing' &&
+  const directions = shown.filter(({ subject }) => subject.value._tag === 'Direction')
+  const staffing = shown.filter(({ phase, subject }) => subject.value._tag === 'Staffing' &&
     (phase._tag === 'WaitingForOwner' || phase._tag === 'Drafting'))
   const staffingWaiting = staffing.filter(({ phase }) => phase._tag === 'WaitingForOwner')
   const staffingDraft = staffing.find(({ phase }) => phase._tag === 'Drafting')
-  const staffingReviewing = proposals.filter(({ phase, subject, value }) =>
-    subject._tag === 'Onboarding' && value._tag === 'Staffing' && phase._tag === 'Reviewing')
+  const staffingReviewing = proposals.filter(({ phase, subject }) =>
+    subject._tag === 'Onboarding' && subject.value._tag === 'Staffing' && phase._tag === 'Reviewing')
   // A second staffing change cannot stack on the one already with the host or waiting for the
   // owner's answer; a draft the host sent back is the owner's to edit and send again.
   const staffingPending = staffingWaiting.length > 0 || staffingReviewing.length > 0
-  const responsibilities = shown.filter(({ value }) => value._tag === 'Responsibility')
-  const other = shown.filter(({ value }) =>
-    value._tag !== 'Direction' && value._tag !== 'Staffing' && value._tag !== 'Responsibility')
+  const responsibilities = shown.filter(({ subject }) => subject.value._tag === 'Responsibility')
+  const other = shown.filter(({ subject }) =>
+    subject.value._tag !== 'Direction' && subject.value._tag !== 'Staffing' && subject.value._tag !== 'Responsibility')
   const acceptedStaffing = project.staffing._tag === 'StaffingAccepted' ? project.staffing : undefined
-  const draftPlan = staffingDraft?.value._tag === 'Staffing' ? staffingDraft.value : undefined
+  const draftPlan = staffingDraft?.subject.value._tag === 'Staffing' ? staffingDraft.subject.value : undefined
   const [editing, setEditing] = useState(false)
   const card = (proposal: (typeof shown)[number]) => html`<${ProposalCard} key=${proposal.key}
     proposal=${proposal} project=${project} read=${project.read} submit=${submit} openDirection=${openDirection} />`

@@ -57,11 +57,7 @@ const followingMoves = (event: StoredEvent, project: Project, before: Projection
     const proposal = pendingFix(project, event.key)
     const from = proposal?.phase._tag
     if (!proposal || (from !== 'Drafting' && from !== 'Reviewing' && from !== 'WaitingForOwner')) return []
-    return [{
-      line: 'Proposal', key: proposal.key, move: 'remove', from,
-      input: proposal.subject._tag === 'Contract'
-        ? { _tag: 'Contract', parent: proposal.subject.parent } : { _tag: 'Fix', task: event.key },
-    }]
+    return [{ line: 'Proposal', key: proposal.key, move: 'remove', from, input: {} }]
   }
   if (event.line !== 'Proposal') return []
   if (event.move !== 'accept') return []
@@ -389,12 +385,12 @@ const moveFor = (
       ? moved({ ...request, input: request.input, from: null })
       : moved({ ...request, input: request.input, from: 'Drafting' })
     case 'remove': {
-      // The owner removes a Drafting Onboarding draft when its proposer cannot send it again; a
-      // Fix or Contract draft keeps its linked-task rules and is removed by its subject.
+      // The proposal's own record names its subject; a Drafting Onboarding draft is removed by
+      // its proposer's owner, while a Fix or Contract draft keeps its linked-task rules.
       const stage = project.proposals.get(request.key)
-      if (stage?.phase._tag === 'Drafting')
-        return moved({ ...request, from: 'Drafting', input: stage.subject })
-      return moved({ ...request, from: 'WaitingForOwner', input: { _tag: 'Onboarding' } })
+      return stage?.phase._tag === 'Drafting'
+        ? moved({ ...request, from: 'Drafting', input: {} })
+        : moved({ ...request, from: 'WaitingForOwner', input: {} })
     }
     case 'accept':
     case 'sendBack': return moved({ ...request, from: 'WaitingForOwner' })
