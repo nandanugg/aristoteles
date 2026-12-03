@@ -85,6 +85,7 @@ question YAML to the Project, Proposal, or Task line; for a task use
 
 A sender can drop unclaimed work immediately. When a drop request appears for your current
 attempt or parent review, stop that assignment and run
-`work stopped "$ARISTOTELES_TOKEN" <task-key> --on=<read>` from the read that showed the
-request. The task remains active until the stop is confirmed. A paused session keeps the
+`work stopped "$ARISTOTELES_TOKEN" <task-key> --on=<read> --file=found.yaml` from the read that
+showed the request. The file carries what the stopped attempt left (`Finished`, `NotStarted`
+or `Partly`) with the observation evidence. The task remains active until the stop is confirmed. A paused session keeps the
 assignment until it resumes or its process is confirmed stopped.

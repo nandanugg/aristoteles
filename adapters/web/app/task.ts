@@ -111,6 +111,10 @@ export function BrokenPromisesView({ promises, current }: {
   </section>`
 }
 
+// A destination drop of a started attempt needs its finding; a stop request does not.
+export const dropRequiresFinding = (project: Project, task: Task): boolean =>
+  taskDropDisposition(project, task) === 'Immediate' && attemptToDrop(project, task) !== undefined
+
 const evidenceCurrent = (current: CurrentCollection | undefined, evidence: Of<typeof TaskEvidence>) =>
   current && evidence._tag === 'Quote' ? current.get(evidence.file) : undefined
 
@@ -419,7 +423,7 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
     </section>` : null}
     ${pending ? html`<p role="status">Drop requested · ${pending.why}</p>` : null}
     ${submit && drop !== 'Unavailable' ? html`
-      <${DropInput} requiresFound=${attemptToDrop(project, task) !== undefined}
+      <${DropInput} requiresFound=${dropRequiresFinding(project, task)}
         action=${drop === 'Request' ? 'Request drop' : 'Drop task'}
         onSubmit=${(why: string, found?: Of<typeof Found>) => choose('drop', why, found)} />
     ` : null}

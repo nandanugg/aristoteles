@@ -82,6 +82,9 @@ export const validatePartition = (
     const previous = old.find(({ task }) => task === part.task)
     if (!previous || !samePart(previous, part) || recorded.phase._tag === 'Dropped')
       return invalid('Use a fresh key for a changed part or for work replacing a dropped task.')
+    // A child's name, goal and role belong to the child; the partition only places it.
+    if (recorded.name !== part.name || recorded.goal !== part.goal || recorded.role !== part.role)
+      return invalid('Correct an existing child through its own back; the partition only places it.')
     if (recorded.changedIn > read) return stale()
   }
   for (const [index, part] of old.entries()) {

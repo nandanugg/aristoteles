@@ -447,6 +447,18 @@ test('an out-of-order second act is refused and the first stands', () => withJou
   }))),
 ))
 
+test('a Working drop request needs no finding through the Act path', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const state = (yield* working(journal)).state
+    const asked = yield* relay(journal, state, actKey('drop-request'), dropTarget())
+    const accepted = yield* accept(journal, asked.state.read, actKey('drop-request'))
+    expect(accepted.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Requested', target: { _tag: 'Work' },
+    })
+  }))),
+))
+
 test('a drop yes records the ordinary request and a no leaves the task', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)

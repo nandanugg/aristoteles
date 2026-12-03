@@ -75,7 +75,7 @@ const help = [
   'work try-again <token> <task> --on=<read>',
   'work take-as-is <task> --on=<read> --why=<reason>',
   'work drop <task> --on=<read> --why=<reason> [--file=found.yaml]',
-  'work stopped <token> <task> --on=<read>',
+  'work stopped <token> <task> --on=<read> --file=found.yaml',
   'work question [<token>] <recipient> --on=<read> --file=question.yaml',
   'work answer [<token>] <question-address> --on=<read> --file=answer.yaml',
   'work act relay <token> --on=<read> --file=act.yaml',
@@ -148,7 +148,7 @@ export const taskReviewWaitText = (
   const lines = stopping.length ? [
     ...stopping.flatMap((task) => [
       projectTaskWords(view, task, null, history),
-      `After stopping the review, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${read}.`,
+      `After stopping the review, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${read} --file=found.yaml.`,
     ]),
     ...(reviewable ? [
       ...live.flatMap(memberWords),
@@ -517,7 +517,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
         'Opened a fresh task review.', words(committed.event), continuation(committed.state.read)]
     }
     if (step.for === 'Stop') return [...updates, projectTaskWords(view, task, null, history),
-      `After stopping work, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${view.read}.`, follow]
+      `After stopping work, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${view.read} --file=found.yaml.`, follow]
     if (step.for === 'Interference') return [...updates, projectTaskWords(view, task, null, history),
       'Review the reported interference; the sender and app decide how to handle the shared checkout.', follow]
     if (step.for === 'Split') return [...updates, projectTaskWords(view, task, null, history),

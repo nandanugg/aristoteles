@@ -70,8 +70,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     if (edge(taskLine, 'null', event.move, phase._tag) !== 'Allowed') return wrongMove()
     const task = {
       ...draft, work, phase, key, responsibility: role.responsibility, reviewerResponsibility: reviewer.responsibility,
-      questions: new Map(), retryCount: RetryCount.make(0), automaticRetry: 'Available',
-      lastAttempt: { _tag: 'None' }, changedIn: number,
+      questions: new Map(), retryCount: RetryCount.make(0), changedIn: number,
     } as Task
     const checked = partition ? validatePartition(project, task, partition, read, 'open') : Result.succeed(undefined)
     return Result.map(checked, () => {

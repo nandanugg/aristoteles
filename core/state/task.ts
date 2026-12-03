@@ -110,7 +110,10 @@ export const applyTaskMove = (
       })
     }
     if (before._tag === 'Reviewing' && task.work._tag === 'Parent' && before.assignment._tag === 'Assigned') {
-      // The parent's review child still holds the assignment: ask it to stop first.
+      // The parent's review child still holds the assignment: ask it to stop first, but
+      // only while the collection is still current (the same guard a direct drop reads).
+      if (taskDropDisposition(project, task, read) !== 'Request')
+        return Result.fail(refuse('WrongMove', Rationale.make('The collected parts changed; read the current partition before dropping.')))
       return enterParent({
         _tag: 'Requested', why: event.input.why, observed: { _tag: 'None' },
         lastAttempt: { _tag: 'None' },

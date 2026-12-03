@@ -88,7 +88,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop pause wit
       }
       expect(yield* observe()).toEqual(expected)
     }
-    if (kind === 'success') expect(yield* observe()).toMatchObject({ task: 'Dropped', session: 'Ended' })
+    if (kind === 'success') expect(yield* observe()).toMatchObject({ task: 'Dropped', session: 'Live' })
     if (kind === 'fault') expect(yield* observe()).toMatchObject({ task: 'Requested', session: 'Paused' })
   }))),
 ))

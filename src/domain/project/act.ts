@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect'
 import type { Project } from './records.ts'
 import { Answer, QuestionOwner } from './question.ts'
-import { PartitionDraft } from './task-tree.ts'
+import { PartitionDraft, taskDropDisposition } from './task-tree.ts'
 import { FoundField, attemptToDrop, raisedReason } from './task.ts'
 import { line } from './lines.ts'
 import {
@@ -181,14 +181,14 @@ export const targetProblem = (project: Project, target: ActTarget): Of<typeof Ra
     case 'Drop': {
       const task = project.tasks.get(target.task)
       if (!task) return invalid('The task does not exist.')
-      switch (task.phase._tag) {
-        case 'Sent': case 'Working': case 'ReadyToReview': case 'Reviewing': case 'Split': case 'Raised':
-          if (attemptToDrop(project, task) !== undefined && target.found._tag === 'None')
-            return invalid('Report what the active attempt found before dropping it.')
-          return undefined
-        default:
-          return invalid(`The task is ${task.phase._tag}; only a sent, working, ready, reviewing, split or raised task can be dropped.`)
-      }
+      const disposition = taskDropDisposition(project, task)
+      if (disposition === 'Unavailable')
+        return invalid(`The task is ${task.phase._tag}; it cannot be dropped from its current state.`)
+      // A request asks the assigned staff to stop; its finding arrives with `stopped`.
+      if (disposition === 'Immediate' && attemptToDrop(project, task) !== undefined &&
+          target.found._tag === 'None')
+        return invalid('Report what the active attempt found before dropping it.')
+      return undefined
     }
     case 'Split': {
       const task = project.tasks.get(target.task)
