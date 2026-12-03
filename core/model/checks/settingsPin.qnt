@@ -1,18 +1,17 @@
-// A review uses the retry limit its attempt pinned when it began; a newer accepted setting
-// never moves the running attempt's pin.
-//
-// `pinHeld` is the guard: the running attempt keeps its value and the review reads it. The
-// mutant lets the acceptance rewrite the running pin and the review read the project's
-// current value instead.
-//
-// Registered check (config changes, out of order).
+// A review uses the retry limit its attempt pinned when it began, and a newer accepted
+// setting never moves the running attempt's pin. The read guard is `readsPinned`: without
+// it the review reads the project's current setting. The pin guard is `holdsPinned`: while
+// it holds, the acceptance's write to the running pin is refused. Each claim has its own
+// row: `settingsPin` keeps `holdsPinned` faithful, `settingsPinHold` keeps `readsPinned`
+// faithful.
 module settingsPinCase {
-  const pinHeld: bool
+  const readsPinned: bool
+  const holdsPinned: bool
   type Limit = Zero | Two
   type Unit = NotStarted | Running(Limit) | Reviewed({ pinned: Limit, used: Limit })
 
   var state: {
-    accepted: Limit, first: Unit, second: Unit, refused: bool, badPinned: bool,
+    accepted: Limit, first: Unit, second: Unit, acceptedWhileRunning: bool,
   }
 
   pure def running(unit: Unit): bool = match unit { | Running(_) => true | _ => false }
@@ -20,53 +19,60 @@ module settingsPinCase {
   pure def reviewed(unit: Unit): bool = match unit { | Reviewed(_) => true | _ => false }
   pure def used(unit: Unit): Limit = match unit { | Reviewed(review) => review.used | _ => Zero }
 
-  // The first attempt began under the accepted zero before the newer acceptance.
   action init = state' = { accepted: Zero, first: NotStarted, second: NotStarted,
-    refused: false, badPinned: false }
-  action startFirst = all { state.first == NotStarted,
-    state' = { ...state, first: Running(state.accepted) } }
-  action startSecond = all { state.second == NotStarted,
-    state' = { ...state, second: Running(state.accepted) } }
+    acceptedWhileRunning: false }
+  action startFirst = all { state.first == NotStarted, state.accepted == Zero,
+    state' = { ...state, first: Running(Zero) } }
+  action startSecond = all { state.second == NotStarted, state.accepted == Two,
+    state' = { ...state, second: Running(Two) } }
   // A newer setting is accepted while the first attempt runs.
   action acceptWhileRunning = all {
     state.accepted == Zero, state.first == Running(Zero),
-    state' = { ...state, accepted: Two }
+    state' = { ...state, accepted: Two, acceptedWhileRunning: true }
   }
-  // The review reads the value its attempt pinned; the mutant reads the current value.
+  // The acceptance's write to the running attempt's pin is refused while `holdsPinned`.
+  action rewritePinned = all {
+    not(holdsPinned), state.accepted == Two, state.first == Running(Zero),
+    state' = { ...state, first: Running(Two) }
+  }
+  // The review reads the value its attempt pinned; the read mutant uses the current setting.
   action reportFirst = all {
     running(state.first),
     state' = { ...state, first: Reviewed({
       pinned: pinnedOf(state.first),
-      used: if (pinHeld) pinnedOf(state.first) else state.accepted,
+      used: if (readsPinned) pinnedOf(state.first) else state.accepted,
     }) },
   }
   action reportSecond = all {
     running(state.second),
     state' = { ...state, second: Reviewed({
-      pinned: pinnedOf(state.second), used: pinnedOf(state.second) }) },
+      pinned: pinnedOf(state.second),
+      used: if (readsPinned) pinnedOf(state.second) else state.accepted }) },
   }
-  // A newer acceptance tries to rewrite the running attempt's pin; the guard refuses it.
-  action rewritePinned = all {
-    state.accepted == Two, state.first == Running(Zero),
-    if (pinHeld) state' = { ...state, refused: true }
-    else state' = { ...state, first: Running(Two), badPinned: true }
-  }
-  action step = any { startFirst, startSecond, acceptWhileRunning, reportFirst, reportSecond,
-    rewritePinned, state' = state }
+  action step = any { startFirst, startSecond, acceptWhileRunning, rewritePinned, reportFirst,
+    reportSecond, state' = state }
 
-  val Safety = not(state.badPinned) and
-    match state.first { | Reviewed(review) => review.used == review.pinned | _ => true } and
-    match state.second { | Reviewed(review) => review.used == review.pinned | _ => true }
-  // The first attempt kept its pinned zero; a task that started after the acceptance read two.
+  val Safety = all {
+    // The first attempt began under Zero; the acceptance never moved its pin.
+    match state.first {
+      | Running(limit) => limit == Zero
+      | Reviewed(review) => review.pinned == Zero
+      | NotStarted => true
+    },
+    // Each review used its attempt's pin.
+    match state.first { | Reviewed(review) => review.used == review.pinned | _ => true },
+    match state.second { | Reviewed(review) => review.used == review.pinned | _ => true },
+  }
+  // The first review kept its pinned zero and the later attempt read two.
   val Success = state.accepted == Two and reviewed(state.first) and used(state.first) == Zero and
     reviewed(state.second) and used(state.second) == Two
-  // The acceptance was refused a rewrite of the running pin, and the review kept zero.
-  val Fault = state.refused and reviewed(state.first) and used(state.first) == Zero and
-    state.accepted == Two
+  // The newer acceptance ran while the first attempt worked; the review kept zero.
+  val Fault = state.acceptedWhileRunning and state.accepted == Two and reviewed(state.first) and
+    used(state.first) == Zero
 }
 module settingsPin {
-  import settingsPinCase(pinHeld = true).* from "./settingsPin"
+  import settingsPinCase(readsPinned = true, holdsPinned = true).* from "./settingsPin"
 }
 module settingsPinMutant {
-  import settingsPinCase(pinHeld = false).* from "./settingsPin"
+  import settingsPinCase(readsPinned = false, holdsPinned = true).* from "./settingsPin"
 }
