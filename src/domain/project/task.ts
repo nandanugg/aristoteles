@@ -331,11 +331,7 @@ export const pinnedContracts = (project: Project, task: Task): readonly PinnedCo
 // historical execution pin.
 const contractCriteria = (project: Project, task: Task) => {
   const accepted = applicableContract(project, task, project.read)
-  return accepted ? accepted.value.promises.map((promise, index) => ({
-    _tag: 'Contract' as const,
-    name: Name.make('Contract ' + accepted.number + ' promise ' + (index + 1)),
-    text: promise,
-  })) : []
+  return accepted ? accepted.value.promises.map((text) => ({ _tag: 'Contract' as const, text })) : []
 }
 
 // The criteria the current guidance and contract ask for, without any open recheck's own
@@ -361,11 +357,7 @@ const pinnedPromises = (project: Project, task: Task) => {
   const parent = parentOf(project, task.key)
   const accepted = parent ? applicableContract(project, parent, project.read) : undefined
   if (!accepted || accepted.acceptedIn === pin.version.acceptedIn) return []
-  return accepted.value.promises.map((promise, index) => ({
-    _tag: 'Contract' as const,
-    name: Name.make('Contract ' + accepted.number + ' promise ' + (index + 1)),
-    text: promise,
-  }))
+  return accepted.value.promises.map((text) => ({ _tag: 'Contract' as const, text }))
 }
 
 export const taskReviewCriteria = (project: Project, task: Task) => {

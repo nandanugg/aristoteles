@@ -296,11 +296,7 @@ export const requiredFollowing = (
       const proposal = pendingFix(project, event.key) ?? pendingContract(project, event.key)
       const from = proposal?.phase._tag
       if (proposal && (from === 'Drafting' || from === 'Reviewing' || from === 'WaitingForOwner'))
-        moves.push({
-          line: 'Proposal', key: proposal.key, move: 'remove', from,
-          input: proposal.subject._tag === 'Contract'
-            ? { _tag: 'Contract', parent: proposal.subject.parent } : { _tag: 'Fix', task: event.key },
-        })
+        moves.push({ line: 'Proposal', key: proposal.key, move: 'remove', from, input: {} })
       moves.push(...parentCollection(project, history, event.key))
       return moves.length ? moves : undefined
     }

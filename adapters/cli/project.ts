@@ -26,7 +26,7 @@ import {
   projectSendCommand, projectActCommand, projectUsageWords, waitOnProject, waitOnTaskReview,
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
-import { projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords } from '../words/project.ts'
+import { projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords, taskCriterionWords } from '../words/project.ts'
 
 // Raw argv stays at the CLI boundary. Each command checks its flags before decoding input.
 const parseArgs = (argv: readonly string[]) => {
@@ -131,7 +131,7 @@ export const taskReviewWaitText = (
       JSON.stringify(task.phase, null, 2),
       ...(recheck ? [
         `Recheck of Done at ${recheck.result.doneIn} under direction version ${recheck.direction.number}`,
-        ...recheck.removed.map((criterion) => `Removed guidance: ${criterion.name}: ${criterion.text}`),
+        ...recheck.removed.map((criterion) => `Removed guidance: ${taskCriterionWords(view, task, criterion)}: ${criterion.text}`),
       ] : []),
       'Criteria this review checks:',
       ...criteria.map((criterion) => JSON.stringify(criterion)),
@@ -485,9 +485,9 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       if (!proposal || proposal.phase._tag !== 'Reviewing' || proposal.phase.assignment._tag !== 'Assigned' ||
           proposal.phase.assignment.actor.key !== by.session.key || proposal.phase.assignment.queuedIn !== by.queuedIn)
         return yield* Effect.fail(refuse('RetiredSession', Rationale.make('Read from the current fresh review.')))
-      return [...updates, 'Draft for review (proposal.json)', proposalText(proposal.value),
-        proposalReviewDirection.name + ' · version ' + proposalReviewDirection.version,
-        JSON.stringify(proposalReviewRules(proposal.value._tag), null, 2),
+      return [...updates, 'Draft for review (proposal.json)', proposalText(proposal.subject.value),
+        proposalReviewDirection.name,
+        JSON.stringify(proposalReviewRules(proposal.subject.value._tag), null, 2),
         `work review "$ARISTOTELES_TOKEN" ${proposal.key} --on=${view.read} --file=facts.yaml`,
         continuation(view.read),
       ]

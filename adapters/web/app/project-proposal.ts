@@ -67,7 +67,7 @@ export function ProposalCard({ proposal, project, read, submit, openDirection }:
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   if (phase._tag !== 'WaitingForOwner' && phase._tag !== 'Accepted' && phase._tag !== 'Drafting') return null
-  const value = phase._tag === 'Accepted' ? phase.version.value : proposal.value
+  const value = phase._tag === 'Accepted' ? phase.version.value : proposal.subject.value
   const actions = proposalMoves(project, proposal)
   const may = (move: string) => actions.some((action) => action.move === move)
   const title = proposalTitle(project, value)

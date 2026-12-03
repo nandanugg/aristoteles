@@ -253,8 +253,7 @@ test('a single returned part keeps every broken promise in its event, feedback a
         outcomes: taskReviewCriteria(assignedReview.state, assignedReview.state.tasks.get(parentKey)!).map((criterion) =>
           criterion._tag === 'Contract'
             ? { _tag: 'Breaks' as const, criterion, evidence: cite }
-            : { _tag: 'Holds' as const, criterion: { _tag: 'Direction' as const, name: criterion.name, text: criterion.text },
-              evidence: cite }),
+            : { _tag: 'Holds' as const, criterion, evidence: cite }),
         findings: [],
       } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assignedReview.state, parentLine)) }))

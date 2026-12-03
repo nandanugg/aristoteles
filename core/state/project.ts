@@ -219,7 +219,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
     }
     case 'Proposal': {
       const proposal = project.proposals.get(owner.key)
-      if (!proposal || proposal.value._tag !== 'Staffing') return wrongMove()
+      if (!proposal || proposal.subject.value._tag !== 'Staffing') return wrongMove()
       if (event.from === null) {
         if (actor._tag !== 'Staff' || actor.key !== staffOf(project, hostRole(project).key)?.key || event.input.to._tag !== 'Human')
           return wrongActor()

@@ -1,7 +1,9 @@
 import { DirectionVersion as DirectionVersionSchema } from './direction.ts'
+import type { ProposalValue } from './proposal.ts'
 import type { Project } from './records.ts'
-import { ReviewCriterion, criterionContent } from './review.ts'
+import type { ReviewCriterion } from './review.ts'
 import { taskReviewCriteria, type Task, type TaskOutcome } from './task.ts'
+import type { Version } from './version.ts'
 import { ProposalKey as ProposalKeyValue, type Of } from './values.ts'
 
 type DirectionVersion = Of<typeof DirectionVersionSchema>
@@ -18,14 +20,11 @@ const successors = (project: Project, version: DirectionVersion, excluded?: Prop
     key !== excluded && phase._tag === 'Accepted' && phase.version.value._tag === 'Direction' &&
     basis._tag === 'Version' && basis.version.acceptedIn === version.acceptedIn)
 
-type VersionLike = {
-  readonly number: DirectionVersion['number']
-  readonly acceptedIn: DirectionVersion['acceptedIn']
-  readonly value: { readonly _tag: 'Direction' | 'Staffing' | 'Responsibility' | 'Role' | 'Contract' | 'Settings' }
+const asDirection = (version: Version<ProposalValue>): DirectionVersion | undefined => {
+  const { value } = version
+  return value._tag === 'Direction'
+    ? { number: version.number, acceptedIn: version.acceptedIn, value } : undefined
 }
-
-const asDirection = (version: VersionLike): DirectionVersion | undefined => version.value._tag === 'Direction'
-  ? { number: version.number, acceptedIn: version.acceptedIn, value: version.value as DirectionVersion['value'] } : undefined
 
 // Follow the accepted direction lineage forward from the pinned version.
 export const latestDirection = (
@@ -70,7 +69,7 @@ export const criterionMultiset = (before: readonly ReviewCriterion[], after: rea
   const unaffected: ReviewCriterion[] = []
   const changed: ReviewCriterion[] = []
   for (const item of after) {
-    const index = remaining.findIndex((candidate) => JSON.stringify(criterionContent(candidate)) === JSON.stringify(criterionContent(item)))
+    const index = remaining.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(item))
     if (index < 0) changed.push(item)
     else {
       remaining.splice(index, 1)
@@ -102,7 +101,7 @@ export const outcomesFor = (
   const kept: TaskOutcome[] = []
   for (const outcome of outcomes) {
     const criterion = criterionOfOutcome(outcome)
-    const index = remaining.findIndex((candidate) => JSON.stringify(criterionContent(candidate)) === JSON.stringify(criterionContent(criterion)))
+    const index = remaining.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(criterion))
     if (index < 0) continue
     remaining.splice(index, 1)
     kept.push(outcome)
@@ -126,7 +125,7 @@ export const promptCriteriaIn = (
   const found: ReviewCriterion[] = []
   for (const criterion of criteria) {
     if (!isPromptCriterion(criterion)) continue
-    const index = remaining.findIndex((candidate) => JSON.stringify(criterionContent(candidate)) === JSON.stringify(criterionContent(criterion)))
+    const index = remaining.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(criterion))
     if (index < 0) continue
     remaining.splice(index, 1)
     found.push(criterion)

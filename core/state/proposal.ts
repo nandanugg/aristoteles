@@ -2,8 +2,8 @@ import { Result, Schema } from 'effect'
 import { fixKind, staffForFix } from './raised.ts'
 import { nextHostEntry } from './host-review.ts'
 import { hostRole,
-  ContractValue, Direction, ProposalKey, ProposalValue, ProposalSubject, Rationale, Standard, acceptedContract, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, staffOf, subagentCapacity, taskDepth, taskStandards,
-  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, roleOf, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, taskRules, type Of, type Task, type Project, type Proposal, type ProposalEvent, type Refusal, type Version, proposalText, versionOf,
+  ContractSubject, ContractValue, Direction, ProjectProposal, ProposalKey, ProposalValue, Rationale, Standard, acceptedContract, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, staffOf, subagentCapacity, taskDepth, taskStandards,
+  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, roleOf, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, taskRules, Proposal, proposalSubjectWithValue, type Of, type Task, type Project, type ProposalEvent, type Refusal, type Version, proposalText, versionOf,
 } from '../schema/project.ts'
 
 const wrongMove = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not apply to the proposal’s phase.')))
@@ -38,9 +38,15 @@ const latestDirectionVersion = (project: Project, previous: Version<ProposalValu
 
 const sameSettings = Schema.toEquivalence(settings)
 
-const validateValue = (
+function validateValue(
+  project: Project, value: Of<typeof ProjectProposal>, move: 'open' | 'submit' | 'accept',
+): Result.Result<Of<typeof ProjectProposal>, Refusal>
+function validateValue(
+  project: Project, value: ContractValue, move: 'open' | 'submit' | 'accept',
+): Result.Result<ContractValue, Refusal>
+function validateValue(
   project: Project, value: ProposalValue, move: 'open' | 'submit' | 'accept',
-): Result.Result<ProposalValue, Refusal> => {
+): Result.Result<ProposalValue, Refusal> {
   if (value._tag === 'Settings')
     return sameSettings(settingsOf(project), value)
       ? Result.fail(refuse('InvalidInput', Rationale.make('Change at least one setting.')))
@@ -57,15 +63,14 @@ const validateValue = (
 }
 
 // The current accepted contract version a writer pins as its basis.
-const contractVersion = (project: Project, subject: Of<typeof ProposalSubject>): Version<ProposalValue> | undefined =>
-  subject._tag === 'Contract' ? acceptedContract(project, subject.parent) : undefined
+const contractVersion = (project: Project, parent: Of<typeof ContractSubject>['parent']): Version<ProposalValue> | undefined =>
+  acceptedContract(project, parent)
 
-// Pin the partition and its part order in the contract draft, or refuse a draft
-// whose intended basis no longer matches the parent’s current partition.
+// Pin the partition in the contract draft, or refuse a draft whose intended basis
+// no longer matches the parent’s current partition.
 const pinContract = (
-  project: Project, subject: Of<typeof ProposalSubject>, value: ProposalValue,
-): Result.Result<ProposalValue, Refusal> => {
-  if (value._tag !== 'Contract' || subject._tag !== 'Contract') return Result.succeed(value)
+  project: Project, subject: Of<typeof ContractSubject>, value: ContractValue,
+): Result.Result<ContractValue, Refusal> => {
   const parent = project.tasks.get(subject.parent)
   if (!parent || parent.work._tag !== 'Parent') return wrongMove()
   const pinned = pinnedValue(parent, value)
@@ -73,10 +78,9 @@ const pinContract = (
 }
 
 const pinContractDraft = (
-  project: Project, subject: Of<typeof ProposalSubject>, previous: ProposalValue, value: ProposalValue,
-): Result.Result<ProposalValue, Refusal> => {
-  if (value._tag !== 'Contract' || subject._tag !== 'Contract') return Result.succeed(value)
-  const basis = previous._tag === 'Contract' && previous.basis._tag === 'Present' ? previous.basis : undefined
+  project: Project, subject: Of<typeof ContractSubject>, previous: ContractValue, value: ContractValue,
+): Result.Result<ContractValue, Refusal> => {
+  const basis = previous.basis._tag === 'Present' ? previous.basis : undefined
   return pinContract(project, subject, value.basis._tag === 'Present' || !basis ? value : { ...value, basis })
 }
 
@@ -167,9 +171,15 @@ const directionChange = (project: Project, task: Task, before: Direction, after:
   return depth === 1 ? oneDirection(task, before, after) : oneStandard(task, before, after)
 }
 
-const validFix = (
+function validFix(
+  project: Project, task: Task, value: Of<typeof ProjectProposal>, basis: Version<ProposalValue>, move: 'submit' | 'accept',
+): Result.Result<Of<typeof ProjectProposal>, Refusal>
+function validFix(
+  project: Project, task: Task, value: ContractValue, basis: Version<ProposalValue>, move: 'submit' | 'accept',
+): Result.Result<ContractValue, Refusal>
+function validFix(
   project: Project, task: Task, value: ProposalValue, basis: Version<ProposalValue>, move: 'submit' | 'accept',
-): Result.Result<ProposalValue, Refusal> => {
+): Result.Result<ProposalValue, Refusal> {
   if (task.phase._tag !== 'Raised' || fixKind(task) !== value._tag) return wrongMove()
   if (value._tag === 'Direction') {
     if (basis.value._tag !== 'Direction' || !latestDirectionVersion(project, basis)) return stale()
@@ -195,6 +205,7 @@ const validFix = (
     if (samePromises(basis.value, value))
       return Result.fail(refuse('InvalidInput', Rationale.make('Change the promises the contract makes.')))
   }
+  if (value._tag === 'Contract') return validateValue(project, value, move)
   return validateValue(project, value, move)
 }
 
@@ -210,87 +221,121 @@ export const applyProposalMove = (
   if (event.from === null) {
     if (stage) return stale()
     if (event.move === 'submit') {
-      const { subject, value } = event.input
-      if (subject._tag === 'Contract') {
+      if (event.input.subject._tag === 'Contract') {
+        const { subject, value } = event.input
+        if (value._tag !== 'Contract') return wrongMove()
         const parent = project.tasks.get(subject.parent)
-        if (!parent || parent.work._tag !== 'Parent' || value._tag !== 'Contract') return wrongMove()
+        if (!parent || parent.work._tag !== 'Parent') return wrongMove()
         if (!writesContract(project, parent, actor)) return wrongActor()
-      } else if (!session || session.staff.key !== pipelineStaff(project)?.key) return wrongActor()
-      const task = project.tasks.get(subject._tag === 'Contract' ? subject.parent : subject.task)
+        if (!activeWork(project) || parent.phase._tag !== 'Raised' || parent.phase.fix._tag !== 'Assessed' ||
+            pendingFix(project, parent.key)) return wrongMove()
+        if (parent.changedIn > read || (session && session.startedIn > read)) return stale()
+        const version = contractVersion(project, subject.parent)
+        if (!version || version.acceptedIn > read) return stale()
+        return Result.flatMap(validFix(project, parent, value, version, 'submit'), (checked) =>
+          Result.flatMap(pinContract(project, subject, checked), (pinned) => {
+            const stored = proposalSubjectWithValue(subject, pinned)
+            return stored ? store({
+              key, subject: stored, basis: { _tag: 'Version', version }, questions: new Map(),
+              proposer: actor, retryCount: RetryCount.make(0),
+              phase: { _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } }, changedIn: number,
+            }) : wrongMove()
+          }))
+      }
+      if (event.input.subject._tag !== 'Fix') return wrongMove()
+      const { subject, value } = event.input
+      if (value._tag === 'Contract') return wrongMove()
+      if (!session || session.staff.key !== pipelineStaff(project)?.key) return wrongActor()
+      const task = project.tasks.get(subject.task)
       if (!activeWork(project) || task?.phase._tag !== 'Raised' || task.phase.fix._tag !== 'Assessed' ||
           pendingFix(project, task.key)) return wrongMove()
       if (task.changedIn > read || (session && session.startedIn > read)) return stale()
-      const version = value._tag === 'Direction' ? directionBasis(project, task)
-        : value._tag === 'Contract' ? contractVersion(project, subject) : effectiveVersion(project, value)
+      const version = value._tag === 'Direction' ? directionBasis(project, task) : effectiveVersion(project, value)
       if (!version || version.acceptedIn > read) return stale()
-      return Result.flatMap(validFix(project, task, value, version, 'submit'), (checked) =>
-        Result.flatMap(pinContract(project, subject, checked), (pinned) => store({
-          key, value: pinned, basis: { _tag: 'Version', version }, questions: new Map(),
-          subject, proposer: actor, retryCount: RetryCount.make(0),
+      return Result.flatMap(validFix(project, task, value, version, 'submit'), (checked) => {
+        const stored = proposalSubjectWithValue(subject, checked)
+        return stored ? store({
+          key, subject: stored, basis: { _tag: 'Version', version }, questions: new Map(),
+          proposer: actor, retryCount: RetryCount.make(0),
           phase: { _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } }, changedIn: number,
-        })))
+        }) : wrongMove()
+      })
     }
     if (!acting || (event.input.value._tag === 'Responsibility' && actor._tag !== 'Human')) return wrongActor()
-    const subject = event.input.subject._tag === 'Contract' ? event.input.subject : undefined
-    if (subject !== undefined) {
+    if (event.input.subject._tag === 'Contract') {
+      const { subject, value } = event.input
+      if (value._tag !== 'Contract') return wrongMove()
+      const previous = event.input.previous._tag === 'Version' ? event.input.previous.version : undefined
       const parent = project.tasks.get(subject.parent)
-      if (event.input.value._tag !== 'Contract') return wrongMove()
       if (!parent || parent.work._tag !== 'Parent' || parent.phase._tag !== 'Split') return wrongMove()
       if (!writesContract(project, parent, actor)) return wrongActor()
       if (parent.changedIn > read) return stale()
-    } else if (event.input.value._tag === 'Contract') return wrongMove()
+      const current = contractVersion(project, subject.parent)
+      if (previous && (previous.value._tag !== 'Contract' || previous.acceptedIn > read ||
+          current?.acceptedIn !== previous.acceptedIn)) return stale()
+      const collision = roleCollision(project, key, value)
+      if (collision) return Result.fail(refuse('InvalidInput', collision))
+      return Result.flatMap(validateValue(project, value, event.move), (checked) =>
+        Result.flatMap(pinContract(project, subject, checked), (pinned) => {
+          const version = previous ?? contractVersion(project, subject.parent)
+          if (version && version.acceptedIn > read) return stale()
+          const stored = proposalSubjectWithValue(subject, pinned)
+          return stored ? store({
+            key, subject: stored, basis: version ? { _tag: 'Version', version } : { _tag: 'None' },
+            questions: new Map(), proposer: actor, retryCount: RetryCount.make(0),
+            phase: { _tag: 'Drafting', feedback: { _tag: 'None' } }, changedIn: number,
+          }) : wrongMove()
+        }))
+    }
+    if (event.input.subject._tag !== 'Onboarding') return wrongMove()
+    const { subject, value } = event.input
+    if (value._tag === 'Contract') return wrongMove()
     const previous = event.input.previous._tag === 'Version' ? event.input.previous.version : undefined
-    if (previous && subject?._tag === 'Contract') {
-      const current = contractVersion(project, subject)
-      if (previous.value._tag !== 'Contract' || previous.acceptedIn > read ||
-          current?.acceptedIn !== previous.acceptedIn) return stale()
-    } else if (previous && (event.input.value._tag !== 'Direction' || previous.value._tag !== 'Direction' ||
+    if (previous && (value._tag !== 'Direction' || previous.value._tag !== 'Direction' ||
         previous.acceptedIn > read || !latestDirectionVersion(project, previous))) return stale()
-    const collision = roleCollision(project, key, event.input.value)
+    const collision = roleCollision(project, key, value)
     if (collision) return Result.fail(refuse('InvalidInput', collision))
-    return Result.flatMap(validateValue(project, event.input.value, event.move), (value) =>
-      Result.flatMap(pinContract(project, subject ?? { _tag: 'Onboarding' }, value), (pinned) => {
-        const version = previous ?? (subject ? contractVersion(project, subject) : undefined) ??
-          effectiveVersion(project, pinned)
-        if (version && version.acceptedIn > read) return stale()
-        return store({
-          key, value: pinned, basis: version ? { _tag: 'Version', version } : { _tag: 'None' }, questions: new Map(),
-          subject: subject ?? { _tag: 'Onboarding' }, proposer: actor, retryCount: RetryCount.make(0),
-          phase: { _tag: 'Drafting', feedback: { _tag: 'None' } }, changedIn: number,
-        })
-      }))
+    return Result.flatMap(validateValue(project, value, event.move), (checked) => {
+      const version = previous ?? effectiveVersion(project, checked)
+      if (version && version.acceptedIn > read) return stale()
+      const stored = proposalSubjectWithValue(subject, checked)
+      return stored ? store({
+        key, subject: stored, basis: version ? { _tag: 'Version', version } : { _tag: 'None' },
+        questions: new Map(), proposer: actor, retryCount: RetryCount.make(0),
+        phase: { _tag: 'Drafting', feedback: { _tag: 'None' } }, changedIn: number,
+      }) : wrongMove()
+    })
   }
   if (!stage) return wrongMove()
   if (stage.changedIn > read) return stale()
   const { phase } = stage
   if (phase._tag !== event.from) return wrongMove()
-  const move = (phase: Proposal['phase'], fields: Partial<Pick<Proposal, 'value' | 'basis' | 'retryCount'>> = {}) =>
-    edge(proposalLine, event.from, event.move, phase._tag) === 'Allowed'
-      ? store({ ...stage, ...fields, phase, changedIn: number }) : wrongMove()
+  const move = (phase: Proposal['phase'], fields: Partial<Pick<Proposal, 'subject' | 'basis' | 'retryCount'>> = {}) => {
+    if (edge(proposalLine, event.from, event.move, phase._tag) !== 'Allowed') return wrongMove()
+    const next = { ...stage, ...fields, phase, changedIn: number }
+    return Schema.is(Proposal)(next) ? store(next) : wrongMove()
+  }
 
   const task = stage.subject._tag === 'Fix' ? project.tasks.get(stage.subject.task) : undefined
   // The task whose work this review serves: the fixed task, or the contract's parent.
   // Only the release below uses it; the fix acceptance keeps its own task resolution.
   const reviewed = stage.subject._tag === 'Fix' ? project.tasks.get(stage.subject.task)
     : stage.subject._tag === 'Contract' ? project.tasks.get(stage.subject.parent) : undefined
-  if (event.move === 'remove' && (event.input._tag === 'Fix' || event.input._tag === 'Contract')) {
-    const linked = event.input._tag === 'Fix'
-      ? stage.subject._tag === 'Fix' && stage.subject.task === event.input.task
-        ? project.tasks.get(event.input.task) : undefined
-      : stage.subject._tag === 'Contract' && stage.subject.parent === event.input.parent
-        ? project.tasks.get(event.input.parent) : undefined
-    if (actor._tag !== 'Human' || !linked || linked.changedIn !== Number(read)) return wrongActor()
-    const terminal = linked.phase._tag === 'Dropped' ||
-      (linked.phase._tag === 'Done' && (event.input._tag === 'Contract' || linked.phase.accepted._tag === 'Owner'))
-    if (terminal ||
-        (linked.phase._tag === 'Raised' && linked.phase.fix._tag === 'Assessed' && phase._tag === 'Drafting'))
-      return move({ _tag: 'Removed' })
-    return wrongMove()
-  }
-  if (event.move === 'remove')
+  if (event.move === 'remove') {
+    if (stage.subject._tag === 'Fix' || stage.subject._tag === 'Contract') {
+      const linked = project.tasks.get(stage.subject._tag === 'Fix' ? stage.subject.task : stage.subject.parent)
+      if (actor._tag !== 'Human' || !linked || linked.changedIn !== Number(read)) return wrongActor()
+      const terminal = linked.phase._tag === 'Dropped' ||
+        (linked.phase._tag === 'Done' && (stage.subject._tag === 'Contract' || linked.phase.accepted._tag === 'Owner'))
+      if (terminal ||
+          (linked.phase._tag === 'Raised' && linked.phase.fix._tag === 'Assessed' && phase._tag === 'Drafting'))
+        return move({ _tag: 'Removed' })
+      return wrongMove()
+    }
     return (event.from === 'Drafting' || event.from === 'WaitingForOwner') &&
       actor._tag === 'Human' && stage.subject._tag === 'Onboarding'
       ? move({ _tag: 'Removed' }) : wrongMove()
+  }
   if (event.from === 'Drafting') {
     const proposer = actorFor(project, stage.proposer)
     if (stage.subject._tag === 'Fix') {
@@ -299,42 +344,47 @@ export const applyProposalMove = (
       if (task.changedIn > read || (phase._tag === 'Drafting' && phase.feedback._tag === 'Owner' && task.changedIn <= stage.changedIn))
         return stale()
     } else if (!acting || !proposer || !sameActor(proposer, acting)) return wrongActor()
-    const { value } = event.input
-    if (stage.value._tag !== value._tag || (stage.value._tag === 'Responsibility' &&
-        (value._tag !== 'Responsibility' || stage.value.role !== value.role))) return wrongMove()
     for (const question of stage.questions.values()) {
       if (currentQuestion(stage, question) &&
           (question.state._tag !== 'Answered' || question.changedIn > read)) return stale()
     }
     if (stage.subject._tag === 'Contract') {
-      const parent = project.tasks.get(stage.subject.parent)
-      if (!parent || parent.work._tag !== 'Parent' || value._tag !== 'Contract') return wrongMove()
+      const { value } = event.input
+      if (value._tag !== 'Contract') return wrongMove()
+      const subject = stage.subject
+      const parent = project.tasks.get(subject.parent)
+      if (!parent || parent.work._tag !== 'Parent') return wrongMove()
       if (!writesContract(project, parent, actor)) return wrongActor()
       if (parent.changedIn > read) return stale()
-      const version = contractVersion(project, stage.subject)
+      const version = contractVersion(project, subject.parent)
       const basis = stage.basis._tag === 'Version' ? stage.basis.version : undefined
       if ((basis?.acceptedIn) !== version?.acceptedIn || (version && version.acceptedIn > read) ||
           parent.work.acceptedIn > stage.changedIn) return stale()
-      return Result.flatMap(pinContractDraft(project, stage.subject, stage.value, value), (pinned) => {
-        if (pinned._tag !== 'Contract') return wrongMove()
+      return Result.flatMap(pinContractDraft(project, subject, subject.value, value), (pinned) => {
         if (parent.phase._tag === 'Raised') {
           if (!version || parent.phase.reason !== 'ContractWrong' || pendingFix(project, parent.key)?.key !== key)
             return wrongMove()
           return Result.flatMap(validFix(project, parent, pinned, version, 'submit'), (checked) =>
             move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } },
-              { value: checked, basis: { _tag: 'Version', version } }))
+              { subject: { ...subject, value: checked }, basis: { _tag: 'Version', version } }))
         }
         if (parent.phase._tag !== 'Split') return wrongMove()
         return move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } },
-          version ? { value: pinned, basis: { _tag: 'Version', version } } : { value: pinned })
+          version ? { subject: { ...subject, value: pinned }, basis: { _tag: 'Version', version } }
+            : { subject: { ...subject, value: pinned } })
       })
     }
+    const value = event.input.value
+    const subject = stage.subject
+    if (value._tag === 'Contract' || subject.value._tag !== value._tag ||
+        (subject.value._tag === 'Responsibility' &&
+          (value._tag !== 'Responsibility' || subject.value.role !== value.role))) return wrongMove()
     if (task) {
       const version = value._tag === 'Direction' ? directionBasis(project, task) : effectiveVersion(project, value)
       if (!version || version.acceptedIn > read) return stale()
       return Result.flatMap(validFix(project, task, value, version, 'submit'), (checked) =>
         move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } }, {
-          value: checked, basis: { _tag: 'Version', version },
+          subject: { ...subject, value: checked }, basis: { _tag: 'Version', version },
         }))
     }
     const collision = roleCollision(project, key, value)
@@ -346,9 +396,9 @@ export const applyProposalMove = (
     return Result.flatMap(validateValue(project, value, event.move), (checked) =>
       move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } },
         value._tag === 'Settings'
-          ? { value: checked,
+          ? { subject: { ...subject, value: checked },
               basis: settingsBasis ? { _tag: 'Version', version: settingsBasis } : { _tag: 'None' } }
-          : { value: checked }))
+          : { subject: { ...subject, value: checked } }))
   }
   if (event.from === 'Reviewing' && phase._tag === 'Reviewing') {
     if (event.move === 'release') {
@@ -378,15 +428,15 @@ export const applyProposalMove = (
     const { queuedIn, facts } = event.input
     if (phase.assignment._tag !== 'Assigned' || phase.assignment.actor.key !== session.key || phase.assignment.queuedIn !== queuedIn)
       return Result.fail(refuse('RetiredSession', Rationale.make('Review from the proposal’s fresh child.')))
-    const draft = proposalText(stage.value)
-    if (ruleCoverage(proposalReviewRules(stage.value._tag), facts.outcomes) !== 'Complete')
+    const draft = proposalText(stage.subject.value)
+    if (ruleCoverage(proposalReviewRules(stage.subject.value._tag), facts.outcomes) !== 'Complete')
       return Result.fail(refuse('InvalidEvidence', Rationale.make('Supply one outcome per built-in rule for this proposal kind.')))
     if ([...facts.outcomes, ...facts.findings].some(({ evidence }) =>
         evidence._tag !== 'Quote' || evidence.file !== 'proposal.json' || quoteIn(evidence, draft) !== 'Found'))
       return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite the submitted draft in proposal.json for each outcome and finding.')))
     if (reviewOutcome(facts) === 'Holds') {
       if (event.move !== 'next') return wrongMove()
-      if (stage.value._tag === 'Contract') {
+      if (stage.subject.value._tag === 'Contract') {
         if (stage.subject._tag !== 'Contract') return wrongMove()
         const parent = project.tasks.get(stage.subject.parent)
         if (!parent || parent.work._tag !== 'Parent') return wrongMove()
@@ -398,11 +448,11 @@ export const applyProposalMove = (
         if ((basis?.acceptedIn) !== previous?.acceptedIn || (previous && previous.acceptedIn > read)) return stale()
         if (parent.work.acceptedIn > stage.changedIn) return stale()
         const current = partitionBasis(parent)
-        if (stage.value.basis._tag !== 'Present' || current._tag !== 'Present' ||
-            basisMatches(stage.value.basis, current) !== 'Same') return stale()
+        if (stage.subject.value.basis._tag !== 'Present' || current._tag !== 'Present' ||
+            basisMatches(stage.subject.value.basis, current) !== 'Same') return stale()
         const versionNumber = (previous?.number ?? 0) + 1
         if (!Schema.is(VersionNumber)(versionNumber)) return wrongMove()
-        return move({ _tag: 'Accepted', version: { number: versionNumber, value: stage.value, acceptedIn: number } })
+        return move({ _tag: 'Accepted', version: { number: versionNumber, value: stage.subject.value, acceptedIn: number } })
       }
       return move({ _tag: 'WaitingForOwner', queuedIn, facts })
     }
@@ -414,15 +464,23 @@ export const applyProposalMove = (
   if (event.from !== 'WaitingForOwner' || actor._tag !== 'Human') return wrongActor()
   if (event.move === 'sendBack') return move({ _tag: 'Drafting', feedback: { _tag: 'Owner', why: event.input.why } })
   const previous = stage.basis._tag === 'Version' ? stage.basis.version : undefined
-  if (stage.value._tag === 'Direction' ? previous && !latestDirectionVersion(project, previous)
-    : effectiveVersion(project, stage.value)?.acceptedIn !== previous?.acceptedIn) return stale()
+  if (stage.subject.value._tag === 'Direction' ? previous && !latestDirectionVersion(project, previous)
+    : effectiveVersion(project, stage.subject.value)?.acceptedIn !== previous?.acceptedIn) return stale()
   const versionNumber = (previous?.number ?? 0) + 1
   if (!Schema.is(VersionNumber)(versionNumber)) return wrongMove()
   if (task && (task.phase._tag !== 'Raised' || task.phase.fix._tag !== 'Assessed' || pendingFix(project, task.key)?.key !== key))
     return wrongMove()
   if (task && task.changedIn > read) return stale()
-  const accepted = task && previous ? validFix(project, task, stage.value, previous, 'accept')
-    : validateValue(project, stage.value, event.move)
+  if (stage.subject.value._tag === 'Contract') {
+    const value = stage.subject.value
+    const accepted = task && previous ? validFix(project, task, value, previous, 'accept')
+      : validateValue(project, value, event.move)
+    return Result.flatMap(accepted, () =>
+      move({ _tag: 'Accepted', version: { number: versionNumber, value, acceptedIn: number } }))
+  }
+  const value = stage.subject.value
+  const accepted = task && previous ? validFix(project, task, value, previous, 'accept')
+    : validateValue(project, value, event.move)
   return Result.flatMap(accepted, () =>
-    move({ _tag: 'Accepted', version: { number: versionNumber, value: stage.value, acceptedIn: number } }))
+    move({ _tag: 'Accepted', version: { number: versionNumber, value, acceptedIn: number } }))
 }

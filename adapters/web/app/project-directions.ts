@@ -24,7 +24,7 @@ import { ReviewInput } from './review-input.ts'
 export const directionOf = (proposal: Proposal): Direction | undefined =>
   proposal.phase._tag === 'Accepted' && proposal.phase.version.value._tag === 'Direction'
     ? proposal.phase.version.value
-    : proposal.value._tag === 'Direction' ? proposal.value : undefined
+    : proposal.subject.value._tag === 'Direction' ? proposal.subject.value : undefined
 
 const roleName = (project: Project | undefined, key: Of<typeof RoleKey>): string =>
   (project === undefined ? undefined : roleOf(project, key))?.name ?? key

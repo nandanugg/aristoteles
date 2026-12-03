@@ -14,7 +14,7 @@ import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.p
 import { cliProposal, direction, evidence, settingsValue } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { applyProposalMove } from '../state/proposal.ts'
-import { hostRole, boundHostSession, ContractValue, FileContents, Name, ProposalEvent, ProposalSubject, ProposalValue, TaskKey, Rule, proposalReviewDirection, quoteIn, settingsOf, staffByKey, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
+import { hostRole, boundHostSession, ContractValue, FileContents, Name, ProposalEvent, ProposalSubject, ProposalSubmission, ProposalValue, TaskKey, Rule, proposalReviewDirection, quoteIn, settingsOf, staffByKey, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
 import { applyEvent, readPosition } from '../state/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
@@ -27,6 +27,23 @@ const choose = (line = first, choice: 'accept' | 'remove' = 'accept') =>
 const missing = (code: string) => ({ _tag: 'Failure', failure: { code } })
 const ask = (key = first.key) => ({ line: 'Proposal', key, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction } })
 const send = (line = first) => ({ ...line, move: 'submit', input: { value: direction } })
+
+test('a proposal pairs a contract value only with a contract subject', () => {
+  const contract = Schema.decodeUnknownSync(ContractValue)({
+    _tag: 'Contract', promises: ['One promise'], basis: { _tag: 'None' },
+  })
+  // @ts-expect-error a contract value cannot sit under an Onboarding subject.
+  const impossible: Of<typeof ProposalSubject> = { _tag: 'Onboarding', value: contract }
+  void impossible
+  const read = Schema.decodeUnknownSync(ProposalSubmission, { onExcessProperty: 'error' })
+  const line = { line: 'Proposal' as const, key: ProposalKey.make('proposal:pair'), read: ReadPosition.make(1) }
+  expect(() => read({ ...line, move: 'open', input: {
+    subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: contract,
+  } })).toThrow()
+  expect(read({ ...line, move: 'open', input: {
+    subject: { _tag: 'Contract', parent: TaskKey.make('task:parent') }, previous: { _tag: 'None' }, value: contract,
+  } })).toMatchObject({ move: 'open', input: { subject: { _tag: 'Contract' } } })
+})
 
 test('every built-in proposal rule quotes its shipped skill and requires both example outcomes', () => {
   const { rules } = proposalReviewDirection
@@ -162,7 +179,7 @@ test('departure retires the old child and releases the first proposal back into 
     expect(returned.state.proposals.get(first.key)?.phase._tag).toBe('Drafting')
     const revised = { ...direction, summary: Summary.make('Show the revised evidence') }
     const resubmitted = yield* cliProposal(journal, returned.state, { ...send(), input: { value: revised } })
-    expect(resubmitted.state.proposals.get(first.key)?.value).toEqual(revised)
+    expect(resubmitted.state.proposals.get(first.key)?.subject.value).toEqual(revised)
     expect(ownerProposals(resubmitted.state)).toEqual([])
   }))),
 ))
@@ -498,9 +515,9 @@ test('a moved-basis direction draft still refuses acceptance after resubmission'
   }))),
 ), 30_000)
 
-// The new Drafting Onboarding removal is guarded: a Contract draft still goes through the
-// linked-task rules, and its subject cannot be removed with an Onboarding input.
-test('a Drafting remove still follows the linked Contract rules', () => withJournal((path) =>
+// A Drafting remove reads its subject from the proposal record: a Contract draft still goes
+// through the linked-task rules, while an Onboarding draft needs no repeated subject.
+test('a Drafting remove reads its subject from the proposal record', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
@@ -517,17 +534,16 @@ test('a Drafting remove still follows the linked Contract rules', () => withJour
       _tag: 'Contract', promises: ['One promise'], basis: { _tag: 'None' },
     })
     const state: Project = { ...base.state, proposals: new Map(base.state.proposals).set(contractKey, {
-      ...baseStage, key: contractKey, value: contract, subject: { _tag: 'Contract', parent },
+      ...baseStage, key: contractKey, subject: { _tag: 'Contract', parent, value: contract },
       phase: { _tag: 'Drafting', feedback: { _tag: 'None' } },
     }) }
-    const remove = (input: Of<typeof ProposalSubject>) => applyProposalMove(state,
+    const remove = (key: Of<typeof ProposalKey>) => applyProposalMove(state,
       Schema.decodeUnknownSync(ProposalEvent)({
-        line: 'Proposal', key: contractKey, from: 'Drafting', move: 'remove', input,
+        line: 'Proposal', key, from: 'Drafting', move: 'remove', input: {},
         actor: { _tag: 'Human' }, number: state.read + 1, read: state.read, at: new Date().toISOString(),
       }))
-    // No linked parent task: the old linked-removal rule refuses it.
-    expect(remove({ _tag: 'Contract', parent })).toMatchObject(missing('WrongActor'))
-    // The Onboarding allowance cannot remove a non-Onboarding draft.
-    expect(remove({ _tag: 'Onboarding' })).toMatchObject(missing('WrongMove'))
+    // No linked parent task: the linked-contract removal rule refuses it.
+    expect(remove(contractKey)).toMatchObject(missing('WrongActor'))
+    expect(Result.getOrThrow(remove(baseKey)).proposals.get(baseKey)?.phase._tag).toBe('Removed')
   }))),
 ), 30_000)

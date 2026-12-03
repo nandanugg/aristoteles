@@ -1,25 +1,19 @@
 import { Schema } from 'effect'
 import { DirectionVersion, Rule, Standard } from './direction.ts'
 import { Evidence, Quote, TaskEvidence, outcomeOf } from './evidence.ts'
-import { ContractText, EventNumber, FileContents, Name, Rationale, StoredActor, TaskKey, type Of } from './values.ts'
+import { ContractText, EventNumber, FileContents, Rationale, StoredActor, TaskKey, type Of } from './values.ts'
 
 const prompt = ({ rule }: { readonly rule: Of<typeof Rule> }) => rule.verification._tag === 'Prompt'
 export const PromptOutcome = outcomeOf({ rule: Rule, evidence: Quote }).check(Schema.makeFilter(prompt))
 export const Criterion = Schema.Union([
   Standard,
   Schema.TaggedStruct('Direction', { name: DirectionVersion.fields.value.fields.name, text: DirectionVersion.fields.value.fields.text }),
-  Schema.TaggedStruct('Contract', { name: Name, text: ContractText }),
+  Schema.TaggedStruct('Contract', { text: ContractText }),
 ])
 export type Criterion = Of<typeof Criterion>
 export const ReviewCriterion = Schema.Union([Rule, Criterion])
 export type ReviewCriterion = Of<typeof ReviewCriterion>
 export const CriterionOutcome = outcomeOf({ criterion: Criterion, evidence: TaskEvidence })
-// A promise's contract number and ordinal are display only. Matching compares the promise
-// text, so the same text carried into a newer contract is the same criterion.
-export const criterionContent = (
-  criterion: ReviewCriterion,
-): ReviewCriterion | { readonly _tag: 'Contract'; readonly text: Of<typeof ContractText> } =>
-  criterion._tag === 'Contract' ? { _tag: 'Contract', text: criterion.text } : criterion
 export const TaskPromptOutcome = Schema.Union([
   outcomeOf({ rule: Rule, evidence: TaskEvidence }).check(Schema.makeFilter(prompt)),
   CriterionOutcome,

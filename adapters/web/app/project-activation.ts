@@ -48,7 +48,7 @@ const valueTitle = (project: Project, value: ProposalValue): string =>
             : `${roleOf(project, value.role)?.name ?? value.role} responsibility`
 
 const proposalTitle = (project: Project, proposal: Proposal): string =>
-  valueTitle(project, proposal.value)
+  valueTitle(project, proposal.subject.value)
 
 const count = (n: number, one: string, many = one + 's'): string => `${n} ${n === 1 ? one : many}`
 
@@ -77,8 +77,8 @@ export const valueDetail = (value: ProposalValue) => {
 const gateWords = (project: Project): readonly string[] => {
   const pending = [...project.proposals.values()]
     .filter(({ phase }) => phase._tag !== 'Accepted' && phase._tag !== 'Removed')
-  const hasDirection = [...project.proposals.values()].some(({ phase, value }) =>
-    value._tag === 'Direction' && phase._tag !== 'Removed')
+  const hasDirection = [...project.proposals.values()].some(({ phase, subject }) =>
+    subject.value._tag === 'Direction' && phase._tag !== 'Removed')
   return [
     ...(project.staffing._tag === 'StaffingAccepted' ? [] : ['the staffing arrangement']),
     ...(hasDirection ? [] : ['a direction']),

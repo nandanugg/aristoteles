@@ -4,7 +4,7 @@ import { collectedReview, currentCollectedFiles, type CollectedReview, type Curr
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { sessionWaits, staffWaitReason, taskDuty, waitReason, type StaffWaitReason, type WaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, RoleKey, Summary, acceptedContract, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ActTarget, type ContractText, type PreviousResult, type RelayedAct, type TaskEvidence, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, RoleKey, Summary, acceptedContract, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ActTarget, type ContractText, type PreviousResult, type RelayedAct, type ReviewCriterion, type TaskEvidence, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey } from '../../core/schema/project.ts'
 
 // Every next attempt opens by observing what the earlier attempt left. The three
 // outcomes keep a partly applied change from being redone as fresh work.
@@ -19,6 +19,19 @@ const taskEvidenceWords = (evidence: Of<typeof TaskEvidence>) => evidence._tag =
   ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${'source' in evidence ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
   : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}` +
     `${'source' in evidence ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
+
+// A contract promise carries its own text; the number and ordinal are display words read from
+// the contract that applies, never stored on the criterion.
+export const criterionWords = (criterion: ReviewCriterion): string =>
+  criterion._tag === 'Contract' ? 'Contract promise' : criterion.name
+
+export const taskCriterionWords = (project: Project, task: Task, criterion: ReviewCriterion): string => {
+  if (criterion._tag !== 'Contract') return criterion.name
+  const owner = task.work._tag === 'Parent' ? task : parentOf(project, task.key)
+  const contract = owner ? acceptedContract(project, owner.key) : undefined
+  const index = contract?.value.promises.findIndex((promise) => promise === criterion.text) ?? -1
+  return contract && index >= 0 ? `Contract ${contract.number} promise ${index + 1}` : 'Contract promise'
+}
 
 const brokenPromiseWords = (
   promises: readonly { readonly text: Of<typeof ContractText>; readonly evidence: Of<typeof TaskEvidence> }[],
@@ -40,7 +53,7 @@ const collectedWords = (items: readonly CollectedReview[]): readonly string[] =>
     `Collected result ${reference.task} · reported at ${completion.result.reportedIn}, Done at ${reference.doneIn}`,
     ...(completion.result._tag === 'Attempt' ? completion.result.files.map((file) => JSON.stringify({ source: reference, ...file })) : []),
     ...completion.outcomes.map((outcome) =>
-      `${outcomeCriterion(outcome).name}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}` +
+      `${criterionWords(outcomeCriterion(outcome))}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}` +
       `${outcome.evidence._tag === 'CommandOutput' && !('source' in outcome.evidence)
         ? ` (source ${reference.task} at ${reference.doneIn})` : ''}`),
     ...collectedWords(inputs),
@@ -112,7 +125,7 @@ export const projectTaskWords = (
     `Reviewer ${roleOf(project, task.reviewer)?.name ?? task.reviewer} (responsibility version ${task.reviewerResponsibility.number})`,
     ...task.reviewerResponsibility.value.duties,
     ...task.direction.value.stages.map((stage) => `${stage.name}: ${stage.work}`),
-    ...taskReviewCriteria(project, task).map((rule) => `${rule.name}: ${rule.text}`),
+    ...taskReviewCriteria(project, task).map((rule) => `${taskCriterionWords(project, task, rule)}: ${rule.text}`),
     `Phase: ${phase._tag}`,
     ...(pending ? [taskDropNotice(pending)] : []),
     ...(pending && phase._tag === 'Working'
@@ -142,7 +155,7 @@ export const projectTaskWords = (
         const criterion = outcomeCriterion(outcome)
         const guide = 'rule' in outcome && outcome.rule.verification._tag === 'Prompt'
           ? ` · reread ${outcome.rule.verification.source.file}` : ''
-        return `Review feedback for ${criterion.name}: ${taskEvidenceWords(outcome.evidence)}${guide}`
+        return `Review feedback for ${taskCriterionWords(project, task, criterion)}: ${taskEvidenceWords(outcome.evidence)}${guide}`
       })
         : feedback._tag === 'BrokenPromise' ? brokenPromiseWords(feedback.promises) : []
     })() : []),
@@ -164,17 +177,17 @@ export const projectTaskWords = (
     ...(phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? [`Taken as is: ${phase.accepted.why}`] : []),
     ...(recheck ? [
       `Recheck of Done at ${recheck.result.doneIn} under direction version ${recheck.direction.number}`,
-      ...recheck.changed.map((criterion) => `To check: ${criterion.name}: ${criterion.text}`),
-      ...recheck.removed.map((criterion) => `Removed guidance: ${criterion.name}: ${criterion.text}`),
+      ...recheck.changed.map((criterion) => `To check: ${taskCriterionWords(project, task, criterion)}: ${criterion.text}`),
+      ...recheck.removed.map((criterion) => `Removed guidance: ${taskCriterionWords(project, task, criterion)}: ${criterion.text}`),
       ...recheck.unaffected.map((outcome) =>
-        `Unaffected outcome: ${outcomeCriterion(outcome).name} · ${outcome._tag}`),
+        `Unaffected outcome: ${taskCriterionWords(project, task, outcomeCriterion(outcome))} · ${outcome._tag}`),
     ] : []),
     ...(phase._tag === 'Dropped' ? [`Dropped: ${phase.why}`,
       ...(phase.found._tag === 'None'
         ? [] : [`Found: ${phase.found._tag} · ${phase.found.evidence.map(taskEvidenceWords).join('; ')}`])] : []),
     ...(phase._tag === 'ReadyToReview' ? [blocked ?? 'Waiting for the committed command outcomes.'] : []),
     ...(phase._tag === 'Reviewing' || phase._tag === 'Done' ? phase.outcomes.map((outcome) =>
-      `${outcomeCriterion(outcome).name}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`) : []),
+      `${taskCriterionWords(project, task, outcomeCriterion(outcome))}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`) : []),
     ...taskActs(project, task),
   ].join('\n'))
 }
@@ -261,7 +274,7 @@ export const projectIntroductionWords = (
 }
 
 const reviewFactsWords = (facts: TaskReviewFacts) => [
-  ...facts.outcomes.map((outcome) => `${outcomeCriterion(outcome).name} · ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`),
+  ...facts.outcomes.map((outcome) => `${criterionWords(outcomeCriterion(outcome))} · ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`),
   ...facts.findings.map(({ text, evidence }) => `${text} · ${taskEvidenceWords(evidence)}`),
 ]
 
@@ -555,7 +568,7 @@ export const reviewQueueDetail = (
 // The same rows as one line each for `work wait`.
 export const reviewQueueWords = (project: Project): readonly Of<typeof Markdown>[] =>
   reviewQueueRows(project).map((row, index) => {
-    const name = row._tag === 'Task' ? row.task.name : Name.make(`${row.proposal.value._tag} proposal`)
+    const name = row._tag === 'Task' ? row.task.name : Name.make(`${row.proposal.subject.value._tag} proposal`)
     return Markdown.make(`${index + 1}. ${reviewQueueState(row)} · ${name} · ${reviewQueueDetail(project, row)} · ` +
       `previous ${queuePosition(row.previous)} · next ${queuePosition(row.next)}`)
   })

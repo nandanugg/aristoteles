@@ -80,7 +80,7 @@ test('owner waits list carries the activation row once every proposal is accepte
     expect(waits[0]).toMatchObject({ kind: 'activation', subject: { _tag: 'Project' } })
     // Activation becomes due when its last gating proposal was accepted, not when the project
     // line last changed (the staffing apply).
-    const direction = [...ready.proposals.values()].find(({ value }) => value._tag === 'Direction')
+    const direction = [...ready.proposals.values()].find(({ subject }) => subject.value._tag === 'Direction')
     if (direction?.phase._tag !== 'Accepted') throw new Error('Missing accepted direction')
     expect(waits[0]?.changedIn).toBe(direction.phase.version.acceptedIn)
   })))))

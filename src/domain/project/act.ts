@@ -169,7 +169,7 @@ export const targetProblem = (project: Project, target: ActTarget): Of<typeof Ra
       if (!proposal) return invalid('The proposal does not exist.')
       // B26: the owner's yes covers a task fix, a project-wide direction, staffing, a
       // responsibility edit and a new role. A contract is a task promise, not an owner act.
-      if (proposal.value._tag === 'Contract')
+      if (proposal.subject.value._tag === 'Contract')
         return invalid('A relayed accept applies only to guidance, staffing, a responsibility or a role.')
       if (proposal.phase._tag !== 'WaitingForOwner')
         return invalid(`The proposal is ${proposal.phase._tag}; only a proposal waiting for the owner can be accepted.`)
