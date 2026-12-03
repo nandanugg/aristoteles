@@ -1,6 +1,5 @@
 import { Schema } from 'effect'
 import type { Project } from './records.ts'
-import type { ProposalValue } from './proposal.ts'
 import type { Partition } from './task-tree.ts'
 import type { Task } from './task.ts'
 import type { Version } from './version.ts'
@@ -28,18 +27,16 @@ export const ContractSubject = Schema.TaggedStruct('Contract', { parent: TaskKey
 
 export type AcceptedContract = Version<ContractValue>
 
-const accepted = (proposal: ProposalValue | undefined): proposal is ContractValue =>
-  proposal?._tag === 'Contract'
-
 // The latest accepted contract for this parent. A replacement keeps the earlier
-// version addressable, so only the newest accepted one applies.
+// version addressable, so only the newest accepted one applies. The Contract subject
+// already carries a ContractValue, so the accepted value is read from it once.
 export const acceptedContract = (project: Project, parent: Of<typeof TaskKey>): AcceptedContract | undefined => {
   let found: AcceptedContract | undefined
   for (const proposal of project.proposals.values()) {
     if (proposal.subject._tag !== 'Contract' || proposal.subject.parent !== parent) continue
-    if (proposal.phase._tag !== 'Accepted' || !accepted(proposal.phase.version.value)) continue
-    const { number, value, acceptedIn } = proposal.phase.version
-    if (!found || acceptedIn > found.acceptedIn) found = { number, value, acceptedIn }
+    if (proposal.phase._tag !== 'Accepted') continue
+    const { number, acceptedIn } = proposal.phase
+    if (!found || acceptedIn > found.acceptedIn) found = { number, value: proposal.subject.value, acceptedIn }
   }
   return found
 }

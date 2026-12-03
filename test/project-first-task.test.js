@@ -250,7 +250,12 @@ exec sleep 90
     expect(live.introduction).toContain(pipeline.responsibility.value.duties[0])
     expect(live.introduction).toContain('Accepted direction ' + drafted.name)
     const project = await state()
-    const accepted = project.proposals.find(({ key }) => key === 'proposal:direction').phase.version
+    const acceptedProposal = project.proposals.find(({ key }) => key === 'proposal:direction')
+    const accepted = {
+      number: acceptedProposal.phase.number,
+      acceptedIn: acceptedProposal.phase.acceptedIn,
+      value: acceptedProposal.subject.value,
+    }
     const prompt = accepted.value.standards[0].rules[1]
     writeFileSync(join(dir, 'sample.md'), 'Local first result\n')
     const task = async (key, name) => {

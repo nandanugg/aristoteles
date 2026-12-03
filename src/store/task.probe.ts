@@ -57,11 +57,16 @@ export const activateTasks = (journal: Journal, project: Project, value?: Direct
 })
 
 export const draftFor = (project: Project, key = taskKey, role = host, reviewer = pipeline) => {
-  const accepted = [...project.proposals.values()].findLast(({ phase }) => phase._tag === 'Accepted' && phase.version.value._tag === 'Direction')
-  if (accepted?.phase._tag !== 'Accepted' || accepted.phase.version.value._tag !== 'Direction') throw new Error('Missing task direction')
+  const accepted = [...project.proposals.values()].findLast(({ phase, subject }) =>
+    phase._tag === 'Accepted' && subject.value._tag === 'Direction')
+  if (accepted?.phase._tag !== 'Accepted' || accepted.subject.value._tag !== 'Direction')
+    throw new Error('Missing task direction')
   return Schema.decodeUnknownSync(Schema.Struct({ key: TaskKey, ...TaskDraft.fields }))({
     key, name: 'First work', goal: 'Supply a result', role: role.key, reviewer: reviewer.key,
-    direction: accepted.phase.version, facts: [],
+    direction: {
+      number: accepted.phase.number, acceptedIn: accepted.phase.acceptedIn, value: accepted.subject.value,
+    },
+    facts: [],
   })
 }
 

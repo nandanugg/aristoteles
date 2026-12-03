@@ -2,7 +2,7 @@ import { Result, Schema } from 'effect'
 import { fixKind, staffForFix } from './raised.ts'
 import { nextHostEntry } from './host-review.ts'
 import { hostRole,
-  ContractSubject, ContractValue, Direction, ProjectProposal, Proposal, ProposalKey, ProposalValue, Rationale, Standard, acceptedContract, raisedReason, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, staffOf, subagentCapacity, taskDepth, taskStandards,
+  ContractSubject, ContractValue, Direction, ProjectProposal, Proposal, ProposalKey, ProposalValue, Rationale, Standard, acceptedContract, acceptedVersion, raisedReason, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, staffOf, subagentCapacity, taskDepth, taskStandards,
   validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, responsibilityOf, roleOf, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, settingsVersion, staffingVersion, staffOfSession, taskRules, proposalSubjectWithValue, type Of, type Task, type Project, type ProposalEvent, type Refusal, type Version, proposalText, versionOf,
 } from '../schema/project.ts'
 
@@ -27,11 +27,13 @@ const roleCollision = (project: Project, key: Of<typeof ProposalKey>, value: Pro
     ? Rationale.make('Choose a proposal key whose role key is not already in the project.')
     : undefined
 const latestDirectionVersion = (project: Project, previous: Version<ProposalValue>) => {
-  const current = [...project.proposals.values()].some(({ phase, basis }) =>
-    phase._tag === 'Accepted' && phase.version.value._tag === 'Direction' &&
+  const current = [...project.proposals.values()].some(({ phase, basis, subject }) =>
+    phase._tag === 'Accepted' && subject.value._tag === 'Direction' &&
     basis._tag === 'Version' && basis.version.acceptedIn === previous.acceptedIn)
-  return !current && [...project.proposals.values()].some(({ phase }) =>
-    phase._tag === 'Accepted' && sameVersion(phase.version, previous))
+  return !current && [...project.proposals.values()].some((proposal) => {
+    const version = acceptedVersion(proposal)
+    return version !== undefined && sameVersion(version, previous)
+  })
 }
 
 const sameSettings = Schema.toEquivalence(settings)
@@ -98,11 +100,13 @@ const writesContract = (project: Project, parent: Task, actor: Of<typeof Proposa
 const directionBasis = (project: Project, task: Task): Version<ProposalValue> => {
   let version: Version<ProposalValue> = task.direction
   for (;;) {
-    const next = [...project.proposals.values()].find(({ phase, basis }) =>
-      phase._tag === 'Accepted' && phase.version.value._tag === 'Direction' &&
+    const next = [...project.proposals.values()].find(({ phase, basis, subject }) =>
+      phase._tag === 'Accepted' && subject.value._tag === 'Direction' &&
       basis._tag === 'Version' && basis.version.acceptedIn === version.acceptedIn)
     if (next?.phase._tag !== 'Accepted') return version
-    version = next.phase.version
+    const accepted = acceptedVersion(next)
+    if (!accepted) return version
+    version = accepted
   }
 }
 
@@ -450,7 +454,7 @@ export const applyProposalMove = (
             basisMatches(stage.subject.value.basis, current) !== 'Same') return stale()
         const versionNumber = (previous?.number ?? 0) + 1
         if (!Schema.is(VersionNumber)(versionNumber)) return wrongMove()
-        return move({ _tag: 'Accepted', version: { number: versionNumber, value: stage.subject.value, acceptedIn: number } })
+        return move({ _tag: 'Accepted', number: versionNumber, acceptedIn: number })
       }
       return move({ _tag: 'WaitingForOwner', queuedIn, facts })
     }
@@ -474,11 +478,11 @@ export const applyProposalMove = (
     const accepted = task && previous ? validFix(project, task, value, previous, 'accept')
       : validateValue(project, value, event.move)
     return Result.flatMap(accepted, () =>
-      move({ _tag: 'Accepted', version: { number: versionNumber, value, acceptedIn: number } }))
+      move({ _tag: 'Accepted', number: versionNumber, acceptedIn: number }))
   }
   const value = stage.subject.value
   const accepted = task && previous ? validFix(project, task, value, previous, 'accept')
     : validateValue(project, value, event.move)
   return Result.flatMap(accepted, () =>
-    move({ _tag: 'Accepted', version: { number: versionNumber, value, acceptedIn: number } }))
+    move({ _tag: 'Accepted', number: versionNumber, acceptedIn: number }))
 }

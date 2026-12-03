@@ -35,12 +35,6 @@ export const ReviewFacts = reviewFactsOf(PromptRule, Quote)
 export type ReviewFacts = Of<typeof ReviewFacts>
 export const TaskReviewFacts = reviewFactsOf(PromptCriterion, Evidence)
 export type TaskReviewFacts = Of<typeof TaskReviewFacts>
-// A promise's contract number and ordinal are display only. Matching compares the promise
-// text, so the same text carried into a newer contract is the same criterion.
-export const criterionContent = (
-  criterion: ReviewCriterion,
-): ReviewCriterion | { readonly _tag: 'Contract'; readonly text: Of<typeof ContractText> } =>
-  criterion._tag === 'Contract' ? { _tag: 'Contract', text: criterion.text } : criterion
 
 export const ReviewMember = Schema.Struct({ task: TaskKey, facts: TaskReviewFacts })
 export type ReviewMember = Of<typeof ReviewMember>

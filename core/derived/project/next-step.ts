@@ -44,9 +44,9 @@ export const questionsFor = (project: Project, authority: LiveSession | Of<typeo
 }
 
 export const acceptedDirections = (project: Project) => {
-  const accepted = [...project.proposals.values()].flatMap(({ phase, basis }) =>
-    phase._tag === 'Accepted' && phase.version.value._tag === 'Direction'
-      ? [{ version: { ...phase.version, value: phase.version.value }, basis }] : [],
+  const accepted = [...project.proposals.values()].flatMap(({ phase, basis, subject }) =>
+    phase._tag === 'Accepted' && subject.value._tag === 'Direction'
+      ? [{ version: { number: phase.number, acceptedIn: phase.acceptedIn, value: subject.value }, basis }] : [],
   )
   const superseded = new Set(accepted.flatMap(({ basis }) => basis._tag === 'Version' ? [basis.version.acceptedIn] : []))
   return accepted.map(({ version }) => version).filter(({ acceptedIn }) => !superseded.has(acceptedIn))

@@ -12,7 +12,7 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { projectReportCommand } from '../../../../adapters/cli/commands/project.ts'
 import { runProjectCli } from '../../../../adapters/cli/project.ts'
 import {
-  Direction, DirectionVersion, ReadPosition, Staff, SubagentCount, TaskKey, taskPromptCriteria,
+  Direction, DirectionVersion, ReadPosition, Staff, SubagentCount, TaskKey, acceptedVersion, taskPromptCriteria,
   type LiveSession, type Of, type Project, type StaffingPlan,
 } from '../../../schema/project.ts'
 import { digest, type Journal } from '../../../services/project.ts'
@@ -122,10 +122,11 @@ const reviewGroup = (
 
 const latestAccepted = (project: Project): Of<typeof DirectionVersion> => {
   let found: Of<typeof DirectionVersion> | undefined
-  for (const { phase } of project.proposals.values()) {
-    if (phase._tag !== 'Accepted' || phase.version.value._tag !== 'Direction') continue
-    if (!found || phase.version.acceptedIn > found.acceptedIn)
-      found = { number: phase.version.number, acceptedIn: phase.version.acceptedIn, value: phase.version.value }
+  for (const proposal of project.proposals.values()) {
+    const version = acceptedVersion(proposal)
+    if (version?.value._tag !== 'Direction') continue
+    if (!found || version.acceptedIn > found.acceptedIn)
+      found = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
   }
   return found ?? project.tasks.get(taskKey)!.direction
 }

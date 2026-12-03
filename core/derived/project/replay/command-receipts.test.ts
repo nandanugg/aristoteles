@@ -6,7 +6,7 @@ import { Deferred, Effect, Fiber, Schema } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import {
-  Direction, DirectionVersion, OptionIndex, Rationale, TaskKey, refuse,
+  Direction, DirectionVersion, OptionIndex, Rationale, TaskKey, acceptedVersion, refuse,
   promptCriteriaIn, taskCommandRules, taskPromptCriteria,
   type LiveSession, type Of, type Project, type Refusal, type Task,
 } from '../../../schema/project.ts'
@@ -53,10 +53,9 @@ const reviewed = (journal: Journal, project: Project, key: Of<typeof TaskKey>, f
 }
 const latestAccepted = (project: Project): Of<typeof DirectionVersion> => {
   let found: Of<typeof DirectionVersion> | undefined
-  for (const { phase } of project.proposals.values()) {
-    if (phase._tag !== 'Accepted') continue
-    const version = phase.version
-    if (version.value._tag !== 'Direction') continue
+  for (const proposal of project.proposals.values()) {
+    const version = acceptedVersion(proposal)
+    if (version?.value._tag !== 'Direction') continue
     if (!found || version.acceptedIn > found.acceptedIn)
       found = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
   }

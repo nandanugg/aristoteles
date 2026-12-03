@@ -1,7 +1,7 @@
 import { DirectionVersion as DirectionVersionSchema } from './direction.ts'
-import type { ProposalValue } from './proposal.ts'
+import { acceptedVersion, type ProposalValue } from './proposal.ts'
 import type { Project } from './records.ts'
-import { criterionContent, type ReviewCriterion } from './review.ts'
+import type { ReviewCriterion } from './review.ts'
 import { taskReviewCriteria, type Task, type TaskOutcome } from './task.ts'
 import type { Version } from './version.ts'
 import { ProposalKey as ProposalKeyValue, type Of } from './values.ts'
@@ -16,8 +16,8 @@ export type GuidanceDiff = Readonly<{
 }>
 
 const successors = (project: Project, version: DirectionVersion, excluded?: ProposalKey) =>
-  [...project.proposals.values()].filter(({ key, phase, basis }) =>
-    key !== excluded && phase._tag === 'Accepted' && phase.version.value._tag === 'Direction' &&
+  [...project.proposals.values()].filter(({ key, phase, basis, subject }) =>
+    key !== excluded && phase._tag === 'Accepted' && subject.value._tag === 'Direction' &&
     basis._tag === 'Version' && basis.version.acceptedIn === version.acceptedIn)
 
 const asDirection = (version: Version<ProposalValue>): DirectionVersion | undefined => {
@@ -34,7 +34,8 @@ export const latestDirection = (
   for (let step = 0; step <= project.proposals.size; step++) {
     const [next] = successors(project, current, excluded)
     if (next?.phase._tag !== 'Accepted') return current
-    const direction = asDirection(next.phase.version)
+    const version = acceptedVersion(next)
+    const direction = version && asDirection(version)
     if (!direction) return current
     current = direction
   }
@@ -54,7 +55,8 @@ export const directionInLineage = (
   for (let step = 0; step <= project.proposals.size; step++) {
     const [next] = successors(project, current, excluded)
     if (next?.phase._tag !== 'Accepted') return 'Outside'
-    const direction = asDirection(next.phase.version)
+    const version = acceptedVersion(next)
+    const direction = version && asDirection(version)
     if (!direction) return 'Outside'
     current = direction
     if (current.acceptedIn === targetAcceptedIn) return 'Inside'
@@ -98,7 +100,7 @@ export const outcomesFor = (
   const kept: TaskOutcome[] = []
   for (const outcome of outcomes) {
     const criterion = outcome.criterion
-    const index = remaining.findIndex((candidate) => JSON.stringify(criterionContent(candidate)) === JSON.stringify(criterionContent(criterion)))
+    const index = remaining.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(criterion))
     if (index < 0) continue
     remaining.splice(index, 1)
     kept.push(outcome)

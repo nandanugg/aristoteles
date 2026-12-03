@@ -84,7 +84,7 @@ test('owner waits list carries the activation row once every proposal is accepte
     // line last changed (the staffing apply).
     const direction = [...ready.proposals.values()].find(({ subject }) => subject.value._tag === 'Direction')
     if (direction?.phase._tag !== 'Accepted') throw new Error('Missing accepted direction')
-    expect(waits[0]?.changedIn).toBe(direction.phase.version.acceptedIn)
+    expect(waits[0]?.changedIn).toBe(direction.phase.acceptedIn)
   })))))
 
 test('an activation row sorts after a question asked before the last acceptance', () =>

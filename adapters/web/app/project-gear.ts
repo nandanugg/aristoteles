@@ -255,7 +255,7 @@ function Settings({ project, submit }: {
 
 const proposalAt = (project: Project, acceptedIn: Of<typeof EventNumber>) =>
   [...project.proposals.values()].find(({ phase }) =>
-    phase._tag === 'Accepted' && phase.version.acceptedIn === acceptedIn)
+    phase._tag === 'Accepted' && phase.acceptedIn === acceptedIn)
 
 function Directions({ project, openDirection }: {
   readonly project: Project

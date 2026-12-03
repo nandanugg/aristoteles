@@ -312,9 +312,10 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
     switch (event.line) {
       case 'Project': {
         if (event.move === 'apply') {
-          const phase = project.proposals.get(event.input.proposal)?.phase
-          if (phase?._tag === 'Accepted') {
-            const { value, number } = phase.version
+          const proposal = project.proposals.get(event.input.proposal)
+          if (proposal?.phase._tag === 'Accepted') {
+            const { value } = proposal.subject
+            const { number } = proposal.phase
             if (value._tag === 'Responsibility')
               return `Applied responsibility for ${roleOf(project, value.role)?.name ?? value.role} (version ${number})\n${value.summary}\n${value.introduction}\n${value.duties.map((duty) => '- ' + duty).join('\n')}`
             if (value._tag === 'Role')
@@ -351,9 +352,10 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
       }
       case 'Proposal': {
         if (event.from === 'WaitingForOwner' && event.move === 'accept') {
-          const phase = project.proposals.get(event.key)?.phase
-          if (phase?._tag === 'Accepted') {
-            const { value, number } = phase.version
+          const proposal = project.proposals.get(event.key)
+          if (proposal?.phase._tag === 'Accepted') {
+            const { value } = proposal.subject
+            const { number } = proposal.phase
             if (value._tag === 'Direction')
               return `Accepted direction ${value.name} (version ${number})\n${JSON.stringify(value, null, 2)}`
           }
@@ -365,9 +367,9 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             ? `Contract proposal ${event.key} submitted for parent ${event.input.subject.parent}.`
             : `Fix proposal ${event.key} submitted for task ${event.input.subject.task}.`
         if (event.from === 'Reviewing' && event.move === 'next') {
-          const phase = project.proposals.get(event.key)?.phase
-          if (phase?._tag === 'Accepted' && phase.version.value._tag === 'Contract')
-            return `Contract ${event.key} accepted (version ${phase.version.number})\n${phase.version.value.promises.map((promise) => '- ' + promise).join('\n')}`
+          const proposal = project.proposals.get(event.key)
+          if (proposal?.phase._tag === 'Accepted' && proposal.subject.value._tag === 'Contract')
+            return `Contract ${event.key} accepted (version ${proposal.phase.number})\n${proposal.subject.value.promises.map((promise) => '- ' + promise).join('\n')}`
         }
         if (event.move === 'accept') return `Proposal ${event.key} accepted.`
         if (event.move === 'release') return `Proposal ${event.key} returned to the review queue.`

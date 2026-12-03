@@ -31,7 +31,7 @@ export const sessionUpdates = (
         if (event.move === 'apply') {
           const proposal = project.proposals.get(event.input.proposal)
           if (proposal?.phase._tag !== 'Accepted') return false
-          const { value } = proposal.phase.version
+          const value = proposal.subject.value
           return value._tag === 'Responsibility' ? staff.roles.includes(value.role)
             : value._tag === 'Role' ? pipeline || boundHost
             : value._tag === 'Settings' ? pipeline || boundHost
@@ -58,7 +58,7 @@ export const sessionUpdates = (
         const proposal = project.proposals.get(event.key)
         if (!proposal) return false
         if (proposal.subject._tag === 'Contract' && proposal.phase._tag === 'Accepted' &&
-            proposal.phase.version.value._tag === 'Contract' && event.from === 'Reviewing' && event.move === 'next') {
+            event.from === 'Reviewing' && event.move === 'next') {
           const parent = project.tasks.get(proposal.subject.parent)
           return !!parent && (staff.roles.includes(parent.role) ||
             (parent.work._tag === 'Parent' && parent.work.partition.parts.some(({ task: part }) => {
@@ -69,7 +69,7 @@ export const sessionUpdates = (
         if (proposal.subject._tag === 'Fix' && pipeline && (event.move === 'submit' || event.move === 'sendBack' ||
             event.move === 'remove' || event.move === 'accept' || event.move === 'release')) return true
         if (event.from === 'WaitingForOwner' && event.move === 'accept')
-          return proposal.phase._tag === 'Accepted' && proposal.phase.version.value._tag === 'Direction'
+          return proposal.phase._tag === 'Accepted' && proposal.subject.value._tag === 'Direction'
         if (event.from === 'Reviewing' && event.move === 'assign')
           return event.actor._tag === 'Session' && event.actor.key === session.key
         return (event.move === 'sendBack' || event.move === 'remove') && addressed(actorFor(project, proposal.proposer))
