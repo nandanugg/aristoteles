@@ -31,7 +31,7 @@ describe('activation step words', () => {
       .toBe('The server restores the approved files and returns the project to onboarding.')
     expect(activationStep(phase({ _tag: 'Active', work: { _tag: 'NotStarted' } })))
       .toBe('Setup is active; work has not started.')
-    expect(activationStep(phase({ _tag: 'Active', work: { _tag: 'Started' } })))
+    expect(activationStep(phase({ _tag: 'Started', work: { _tag: 'Started', startedIn: 1 } })))
       .toBe('Work is open.')
     expect(activationStep(phase({ _tag: 'Ended' }))).toBe('The project ended.')
   })

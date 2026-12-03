@@ -1,10 +1,10 @@
 import { Result } from 'effect'
 import {
-  ActTarget, DirectionVersion, EventNumber, Rationale, parentOf, pendingContract, pendingFix, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskDropRequest, taskMembership,
+  ActTarget, DirectionVersion, EventNumber, Rationale, parentOf, pendingContract, pendingFix, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership,
   type Of, type Project, type ProposalKey, type StoredEvent, type Task, type TaskKey,
 } from '../schema/project.ts'
 import type { History } from './history.ts'
-import { reviewCohort } from './host-review.ts'
+import { reviewCohort, reviewCohortOf } from './host-review.ts'
 import { collectParts, reuseReturn } from './parent-review.ts'
 import { reopenedParent } from './task.ts'
 import { affectedDone, artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan, supersededRecheck } from './guidance-changes.ts'
@@ -45,9 +45,15 @@ export const targetMove = (project: Project, target: Of<typeof ActTarget>): Move
     case 'Start':
       return { line: 'Project', from: 'Active', move: 'start', input: {} }
     case 'End':
-      return { line: 'Project', from: 'Active', move: 'end', input: {} }
-    case 'Drop':
-      return { line: 'Task', key: target.task, from: dropFrom(project.tasks.get(target.task)?.phase._tag), move: 'drop', input: { why: target.why, found: target.found } }
+      return { line: 'Project', from: project.phase._tag === 'Started' ? 'Started' : 'Active',
+        move: 'end', input: {} }
+    case 'Drop': {
+      const phase = project.tasks.get(target.task)?.phase
+      if (phase?._tag === 'Working')
+        return { line: 'Task', key: target.task, from: 'Working', move: 'drop', input: { why: target.why } }
+      return { line: 'Task', key: target.task, from: dropFrom(phase?._tag), move: 'drop',
+        input: { why: target.why, found: target.found } } as MoveInput
+    }
     case 'Accept':
       return { line: 'Proposal', key: target.proposal, from: 'WaitingForOwner', move: 'accept', input: {} }
     case 'Split':
@@ -197,7 +203,7 @@ const recheckFollowing = (
     })
     if (!stale && !supersededRecheck(project, task) && !latestApplicable(project, task)) continue
     if (phase._tag === 'ReadyToReview') {
-      moves.push({ line: 'Task', key: task.key, from: 'ReadyToReview', move: 'back', input: { _tag: 'Recheck' } })
+      moves.push({ line: 'Task', key: task.key, from: 'ReadyToReview', move: 'recheck', input: { _tag: 'Recheck' } })
       continue
     }
     if (phase.assignment._tag === 'Waiting') {
@@ -242,17 +248,19 @@ export const requiredFollowing = (
     const closing = new Map<Of<typeof TaskKey>, Of<typeof Rationale>>()
     for (const task of project.tasks.values()) {
       const { key, phase } = task
-      const pending = taskDropRequest(task)
-      if (phase._tag === 'Working' && phase.attempt.actor.key === event.key) {
-        moves.push({ line: 'Task', key, from: 'Working', move: pending ? 'close' : 'restart', input })
-        if (pending) closing.set(key, pending.why)
+      if (phase._tag === 'Working' && phase.attempt.actor.key === event.key)
+        moves.push({ line: 'Task', key, from: 'Working', move: 'restart', input })
+      if (phase._tag === 'Requested' &&
+          ((phase.target._tag === 'Work' && phase.target.session === event.key) ||
+            (phase.target._tag === 'Review' && phase.target.assignment.actor.key === event.key))) {
+        moves.push({ line: 'Task', key, from: 'Requested', move: 'close', input })
+        closing.set(key, phase.why)
       }
       if (phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' && phase.assignment.actor.key === event.key) {
-        moves.push({ line: 'Task', key, from: 'Reviewing', move: pending ? 'close' : 'release', input })
-        if (pending) closing.set(key, pending.why)
+        moves.push({ line: 'Task', key, from: 'Reviewing', move: 'release', input })
         const superseded = phase.basis._tag === 'Recheck' && supersedePlan(project, task, phase.basis)
-        if (!pending && (staleCollection(project, task) === 'Stale' || supersededRecheck(project, task) ||
-            latestApplicable(project, task) || superseded))
+        if (staleCollection(project, task) === 'Stale' || supersededRecheck(project, task) ||
+            latestApplicable(project, task) || superseded)
           moves.push({ line: 'Task', key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } })
       }
     }
@@ -262,38 +270,24 @@ export const requiredFollowing = (
     }
     return withClosedParents(project, history, [...moves, ...questionDrops(project, closing)])
   }
-  if (event.line === 'Task' && event.move === 'stopped') {
-    const task = project.tasks.get(event.key)
-    const phase = task?.phase
-    const pending = task && taskDropRequest(task)
-    const drops = pending ? questionDrops(project, new Map([[event.key, pending.why]])) : []
-    if (phase?._tag === 'Working')
-      return withClosedParents(project, history, [
-        { line: 'Task', key: event.key, from: 'Working', move: 'close', input: { session: phase.attempt.actor.key } },
-        ...drops,
-      ])
-    if (phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned') {
-      const cohort = reviewCohort(project, event.key)
-      const actor = phase.assignment.actor.key
-      // The head holds the group's one review, so its stop ends the group's assignment: the
-      // remaining members return to the queue as a group at the group's place (B19), in this
-      // append. A later member's stop closes only that member.
-      const released = head === event.key ? cohort.filter(({ key }) => key !== event.key).map(({ key }) => ({
-        line: 'Task' as const, key, from: 'Reviewing' as const, move: 'release' as const,
-        input: { session: actor },
-      })) : []
-      return withClosedParents(project, history, [
-        ...released,
-        { line: 'Task', key: event.key, from: 'Reviewing', move: 'close', input: { session: actor } },
-        ...drops,
-      ])
-    }
-  }
   if (event.line === 'Task') {
     const task = project.tasks.get(event.key)
     if (task?.phase._tag === 'Done' || task?.phase._tag === 'Dropped') {
       const moves: MoveInput[] = []
-      if (task.phase._tag === 'Dropped') moves.push(...questionDrops(project, new Map([[task.key, task.phase.why]])))
+      if (task.phase._tag === 'Dropped') {
+        moves.push(...questionDrops(project, new Map([[task.key, task.phase.why]])))
+        // The group head's confirmed stop ends the group's one assignment: the remaining
+        // members return to the queue at the group's place (B19). A later member's stop
+        // releases nothing.
+        if (event.move === 'stopped' && event.input._tag === 'Review' && event.actor._tag === 'Session') {
+          const queuedIn = event.input.queuedIn
+          if (head === event.key)
+            moves.push(...reviewCohortOf(project, event.actor.key, queuedIn).map(({ key }) => ({
+              line: 'Task' as const, key, from: 'Reviewing' as const, move: 'release' as const,
+              input: { session: event.actor._tag === 'Session' ? event.actor.key : undefined! },
+            })))
+        }
+      }
       const proposal = pendingFix(project, event.key) ?? pendingContract(project, event.key)
       const from = proposal?.phase._tag
       if (proposal && (from === 'Drafting' || from === 'Reviewing' || from === 'WaitingForOwner'))
@@ -303,8 +297,11 @@ export const requiredFollowing = (
     }
     if (event.move === 'open' || event.move === 'split' || event.move === 'joinParts' || event.move === 'redistribute') {
       if (!task || task.work._tag !== 'Parent') return []
-      const opens = task.work.partition.parts.filter(({ task: part }) => !project.tasks.has(part)).map(({ task: part }) => ({
-        line: 'Task', key: part, from: null, move: 'open', input: { _tag: 'Part' },
+      const drafts = event.move === 'open'
+        ? event.input._tag === 'Partition' ? event.input.partition.parts : []
+        : event.input.parts
+      const opens = drafts.filter(({ task: part }) => !project.tasks.has(part)).map((draft) => ({
+        line: 'Task', key: draft.task, from: null, move: 'open', input: { _tag: 'Part', ...draft },
       })) as readonly MoveInput[]
       return [...replacedQuestionDrops(project, task), ...(opens.length ? opens : collectionOf(project, history, task))]
     }
@@ -347,7 +344,7 @@ export const requiredFollowing = (
       if (taskMembership(project, part) !== 'Current') continue
       if (!supersedePlan(project, part, phase.basis)) continue
       if (phase._tag === 'ReadyToReview') {
-        open.push({ line: 'Task', key: part.key, from: 'ReadyToReview', move: 'back', input: { _tag: 'Recheck' } })
+        open.push({ line: 'Task', key: part.key, from: 'ReadyToReview', move: 'recheck', input: { _tag: 'Recheck' } })
         continue
       }
       if (phase.assignment._tag === 'Waiting') {
@@ -396,7 +393,7 @@ export const requiredFollowing = (
           return false
         })
         if (fixed?.work._tag === 'Parent' && touches)
-          moves.push({ line: 'Task', key: fixed.key, from: 'ReadyToReview', move: 'back', input: { _tag: 'Recheck' } })
+          moves.push({ line: 'Task', key: fixed.key, from: 'ReadyToReview', move: 'recheck', input: { _tag: 'Recheck' } })
         else if (fixed?.work._tag === 'Parent' &&
             !taskCommandRules(project, { ...fixed, direction: { ...version, value: version.value } })
               .some(({ verification }) => verification._tag === 'Command'))
@@ -421,7 +418,7 @@ export const companionKind = (event: StoredEvent): 'Required' | 'Independent' =>
     ? (event.from === null && event.input._tag === 'Part') || event.move === 'close' ||
       (event.from === 'Split' && event.move === 'next') ||
       (event.from === 'Done' && event.move === 'back') ||
-      (event.from === 'ReadyToReview' && event.move === 'back') ||
+      (event.from === 'ReadyToReview' && event.move === 'recheck') ||
       (event.from === 'Reviewing' && event.move === 'back' && '_tag' in event.input && event.input._tag === 'Recheck') ||
       (event.from === 'Working' && event.move === 'restart') ||
       (event.from === 'Reviewing' && event.move === 'release')

@@ -165,10 +165,13 @@ export const waitOnTaskReview = (
   if (actor._tag === 'Review' && actor.line === 'Task') {
     const session = yield* staffAuthority(project, actor.session.key)
     const task = project.tasks.get(actor.key)
-    if (task?.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Assigned' &&
-        task.phase.assignment.actor.key === session.key && actor.session.staff === session.staff &&
-        task.phase.assignment.queuedIn === actor.queuedIn) {
-      return { project, task, history }
+    const assigned = task?.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Assigned'
+      ? task.phase.assignment
+      : task?.phase._tag === 'Requested' && task.phase.target._tag === 'Review'
+        ? task.phase.target.assignment : undefined
+    if (assigned && assigned.actor.key === session.key && actor.session.staff === session.staff &&
+        assigned.queuedIn === actor.queuedIn) {
+      return { project, task: task!, history }
     }
   }
   return yield* Effect.fail(projectRefuse('RetiredSession', Rationale.make('Use the current child assigned to review this task.')))

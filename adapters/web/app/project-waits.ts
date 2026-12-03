@@ -1,5 +1,6 @@
 import { html } from 'htm/preact'
 import { Result } from 'effect'
+import { raisedReason } from '../../../core/schema/project.ts'
 import { ownerWaits, taskProblemWords, type OwnerWait } from '../../../core/derived/project/owner-waits.ts'
 import {
   roleOf, taskRole, type ProposalValue, type QuestionEvent, type Refusal, type Submission, type Task,
@@ -19,7 +20,7 @@ const taskKind = (task: Task, duty: OwnerWait['for']): WaitKind => {
   if (task.phase._tag === 'Raised') {
     if (task.phase.fix._tag === 'Assessed')
       return task.phase.fix.assessment.missed === 'Staff' ? 'System' : 'Guidance'
-    switch (task.phase.reason) {
+    switch (raisedReason(task.phase)) {
       case 'NoRule': case 'Misses': case 'ContractWrong': case 'TooBig': case 'WrongTask': return 'Guidance'
       case 'Tries': case 'Interference': case 'RejectedByHuman': return 'System'
     }

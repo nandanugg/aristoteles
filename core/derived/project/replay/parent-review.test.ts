@@ -12,9 +12,10 @@ import { activateTasks, artifactQuote, draftFor, promptDirection, reviewAs, send
 import { Authority, recordObserved, submit } from '../../../actions/project.ts'
 import { observeSession, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
-import { Direction, EventNumber, PartResult, ReadPosition, StaffSessionKey, TaskKey, taskDropRequest, outcomeCriterion, parentOf, taskMembership, taskReviewCriteria, type Project, type Task } from '../../../schema/project.ts'
+import { Direction, EventNumber, PartResult, ReadPosition, StaffSessionKey, StoredEvent, TaskKey, taskDropRequest, outcomeCriterion, parentOf, taskMembership, taskReviewCriteria, type Project, type Task } from '../../../schema/project.ts'
 import type { Committed, Journal } from '../../../services/project.ts'
 import { applyEvent, fold, historyOf } from '../../../state/project.ts'
+import { noHistory } from '../../../state/history.ts'
 import { collectedReview, resolveResult } from '../../../state/parent-review.ts'
 import { readTrace, record } from './driver.ts'
 import { picked } from './itf.probe.ts'
@@ -916,19 +917,19 @@ for (const path of ['confirm', 'end', 'report'] as const) test('assigned parent 
     }
     const actor = reviewAs(assignment, taskLine(taskKey))
     const request = yield* ownerInput(journal, dropInput(assignment, taskKey))
-    expect(request.state.tasks.get(taskKey)?.phase._tag).toBe('Reviewing')
+    expect(request.state.tasks.get(taskKey)?.phase._tag).toBe('Requested')
     expect(taskDropRequest(request.state.tasks.get(taskKey)!)).toMatchObject({ _tag: 'Requested' })
     const blocked = yield* Effect.result(submit(journal, { ...taskLine(taskKey), read: assignment.read,
       move: 'review', input: { facts: reviewed },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) })))
-    expect(blocked).toMatchObject({ _tag: 'Failure', failure: { why: expect.stringContaining('requested a stop') } })
+    expect(blocked).toMatchObject({ _tag: 'Failure', failure: { why: expect.stringContaining('requested a drop') } })
     const closed = path === 'end' ? yield* observeSession(journal, request.state, session.key, 'Ended') :
       yield* submit(journal, { ...taskLine(taskKey), read: request.state.read,
-        move: 'stopped', input: { _tag: 'Review', queuedIn: actor.queuedIn },
+        move: 'stopped', input: { _tag: 'Review', queuedIn: actor.queuedIn,
+          found: { _tag: 'Finished', evidence: [artifactQuote] } },
       }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))
-    expect(closed.following).toMatchObject([{ ...taskLine(taskKey), move: 'close' }])
+    expect(closed.following.map(({ move }) => move)).toEqual(path === 'end' ? ['close'] : [])
     expect(closed.state.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
-    expect(Result.isFailure(fold([closed.event], request.state))).toBe(true)
     expect(Result.getOrThrow(fold([closed.event, ...closed.following], request.state))).toEqual(closed.state)
   })))),
 )
@@ -941,7 +942,7 @@ test('a requested drop counts for the parent only after the session end closes t
     const working = (yield* beginPart(journal, first.state, handoff)).state
     const pending = (yield* staffInput(journal, dropInput(working, handoff))).state
     expect(pending.tasks.get(taskKey)?.phase._tag).toBe('Split')
-    expect(pending.tasks.get(handoff)?.phase._tag).toBe('Working')
+    expect(pending.tasks.get(handoff)?.phase).toMatchObject({ _tag: 'Requested' })
     const ended = yield* observeSession(journal, pending, session.key, 'Ended')
     expect(ended.following.map(({ move }) => move)).toEqual(['close', 'next', 'next'])
     expect(ended.state.tasks.get(taskKey)?.phase).toMatchObject({
@@ -960,8 +961,35 @@ test('shared-checkout interference is presented to the task sender', () =>
     const raised = yield* staffInput(journal, { ...taskLine(direct), read: working.read, move: 'raise', input: {
       attempt: 1, reason: 'Interference', evidence: [quote('shared.txt')],
     } })
-    expect(raised.state.tasks.get(direct)?.phase).toMatchObject({ _tag: 'Raised', reason: 'Interference' })
+    expect(raised.state.tasks.get(direct)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'Interference' } })
     const { step } = yield* waitOnProject(journal, Effect.succeed(session.key), working.read)
     expect(step).toMatchObject({ for: 'Interference', subject: { task: { key: direct } } })
+  })))),
+)
+
+test('a drop request over a stale parent collection is refused', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* finishFixture(journal, [])
+    const first = yield* finishPart(journal, opened, direct, 'left.txt')
+    const second = yield* finishPart(journal, first.state, handoff, 'right.txt')
+    const parentReview = yield* assigned(journal, second.state, taskKey)
+    const part = parentReview.tasks.get(direct)!
+    const stalePhase = part.work._tag === 'Parent'
+      ? { _tag: 'Split' as const, feedback: { _tag: 'None' as const }, lastAttempt: { _tag: 'None' as const } }
+      : { _tag: 'Sent' as const, feedback: { _tag: 'None' as const }, previous: { _tag: 'None' as const },
+        automaticRetry: 'Available' as const, lastAttempt: { _tag: 'None' as const } }
+    const stale: Project = { ...parentReview, tasks: new Map(parentReview.tasks).set(direct, {
+      ...part, phase: stalePhase, changedIn: EventNumber.make(Number(parentReview.read)),
+    } as Task) }
+    const event = Schema.decodeUnknownSync(StoredEvent)({
+      line: 'Task', key: taskKey, from: 'Reviewing', move: 'drop', actor: { _tag: 'Human' },
+      number: EventNumber.make(Number(parentReview.read) + 1), read: parentReview.read,
+      at: new Date().toISOString(),
+      input: { why: 'The collection changed.', found: { _tag: 'None' } },
+    })
+    expect(applyEvent(stale, event, noHistory)).toMatchObject({
+      _tag: 'Failure', failure: { code: 'WrongMove' },
+    })
   })))),
 )

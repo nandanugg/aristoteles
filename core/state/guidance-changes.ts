@@ -36,7 +36,7 @@ const checkList = (outcomes: readonly TaskOutcome[], current: readonly ReviewCri
 
 export const artifactOf = (task: Task): CompletedResult | undefined =>
   task.phase._tag === 'Done'
-    ? { task: task.key, result: task.phase.result, outcomes: task.phase.outcomes, accepted: task.phase.accepted, doneIn: task.changedIn }
+    ? { result: task.phase.result, outcomes: task.phase.outcomes, accepted: task.phase.accepted, doneIn: task.changedIn }
     : undefined
 
 // The criteria the current guidance and contract ask for. A parent carries its accepted

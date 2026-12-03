@@ -1,6 +1,6 @@
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, ReadPosition, Rationale, hostSession, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropRequest,
+  EventNumber, ReadPosition, Rationale, hostSession, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest,
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
@@ -265,7 +265,9 @@ const moveFor = (
   if (request.line === 'Project') {
     if (request.move === 'open') return moved({ ...request, from: null })
     if (request.move === 'next') return moved({ ...request, from: 'Onboarding' })
-    return moved({ ...request, from: 'Active' })
+    if (request.move === 'start') return moved({ ...request, from: 'Active' })
+    if (!project) return Result.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
+    return moved({ ...request, from: project.phase._tag === 'Started' ? 'Started' : 'Active' })
   }
   if (!project) return Result.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
   if (request.line === 'Act') {
@@ -285,7 +287,7 @@ const moveFor = (
       if (request.input._tag === 'Partition')
         return authenticated._tag === 'Human' ? moved({ ...request, from: null }) : Result.fail(wrongActor())
       const activation = project.phase
-      if (authenticated._tag !== 'Host' || activation._tag !== 'Active' ||
+      if (authenticated._tag !== 'Host' || (activation._tag !== 'Active' && activation._tag !== 'Started') ||
           authenticated.session.key !== boundHostSession(project)?.key)
         return Result.fail(retired())
       return moved({ ...request, from: null, input: request.input })
@@ -313,24 +315,35 @@ const moveFor = (
     if (request.move === 'stopped') {
       if (!task) return Result.fail(retired())
       const phase = task.phase
-      if (request.input._tag === 'Work' && authenticated._tag === 'Staff')
-        return moved({ ...request, from: 'Working', input: { attempt: request.input.attempt } })
+      if (request.input._tag === 'Work' && authenticated._tag === 'Staff' &&
+          phase?._tag === 'Requested' && phase.target._tag === 'Work' &&
+          phase.target.attempt === request.input.attempt && phase.target.session === authenticated.session.key)
+        return moved({ ...request, from: 'Requested', input: request.input })
       if (request.input._tag === 'Review' && authenticated._tag === 'Review' &&
           authenticated.line === line && authenticated.queuedIn === request.input.queuedIn &&
-          phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
-          phase.assignment.actor.key === authenticated.session.key &&
-          phase.assignment.queuedIn === authenticated.queuedIn)
-        return moved({ ...request, from: 'Reviewing', input: { queuedIn: request.input.queuedIn } })
+          phase?._tag === 'Requested' && phase.target._tag === 'Review' &&
+          phase.target.assignment.actor.key === authenticated.session.key &&
+          phase.target.assignment.queuedIn === authenticated.queuedIn)
+        return moved({ ...request, from: 'Requested', input: request.input })
       return Result.fail(retired())
     }
     if (request.move === 'review') {
       const group = request.input.members
       const head = project.tasks.get(request.key)
+      const stopping = head ? taskDropRequest(head) : undefined
+      if (stopping) return Result.fail(refuse('WrongMove', taskDropNotice(stopping)))
       const phase = head?.phase
       if (!head || authenticated._tag !== 'Review' || authenticated.line !== 'Task' ||
           phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned' ||
           phase.assignment.actor.key !== current.key ||
           phase.assignment.queuedIn !== authenticated.queuedIn) return Result.fail(retired())
+      // A member whose stop the sender requested is no longer reviewable; name the stop
+      // before the cohort check so the staff sees what it owes instead of a group mismatch.
+      for (const member of group) {
+        const held = project.tasks.get(member.task)
+        const pending = held && taskDropRequest(held)
+        if (pending) return Result.fail(refuse('WrongMove', taskDropNotice(pending)))
+      }
       // The cohort is derived from the state before the report, never from the submitted
       // order: a group report is all or nothing, and every member's facts are required.
       const cohort = reviewCohort(project, head.key)
@@ -355,7 +368,7 @@ const moveFor = (
         if (Result.isFailure(reviewed)) return Result.fail(reviewed.failure)
         switch (reviewed.success._tag) {
           case 'Raised': moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'raise',
-            input: { _tag: 'Review', ...report, reason: reviewed.success.reason } }); break
+            input: { _tag: 'Review', ...report, reason: raisedReason(reviewed.success) } }); break
           case 'Done': moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'next',
             input: report }); break
           default: moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'back',
@@ -431,7 +444,7 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
     const party = request.line === 'Task' && request.move === 'open' && request.input._tag === 'Partition'
       ? 'Owner'
       : request.line === 'Task' && request.move === 'stopped' && request.input._tag === 'Review'
-        ? taskLine.Reviewing.owes : submissionParty(request)
+        ? 'Reviewer' : submissionParty(request)
     // The bound host's pane also serves the work roles assigned to its staff.
     const authenticated: AuthenticatedActor = authority._tag === 'Host' && party !== 'Host'
       ? { _tag: 'Staff', session: authority.session } : authority

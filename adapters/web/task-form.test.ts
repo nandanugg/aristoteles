@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { Result } from 'effect'
-import { dropFindingFromForm } from './app/task.ts'
+import { Effect, Result } from 'effect'
+import { open, withJournal } from '../../src/store/project.probe.ts'
+import { taskKey, toWorking } from '../../src/store/task.probe.ts'
+import { dropFindingFromForm, dropRequiresFinding } from './app/task.ts'
 
 describe('drop finding form', () => {
   test('refuses a decimal line number beyond the shared safe-integer schema', () => {
@@ -18,3 +20,12 @@ describe('drop finding form', () => {
     expect(Result.isFailure(reversed)).toBe(true)
   })
 })
+
+test('a Working stop request does not ask for the finding', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal)
+    const task = working.state.tasks.get(taskKey)!
+    expect(dropRequiresFinding(working.state, task)).toBe(false)
+  })))),
+)

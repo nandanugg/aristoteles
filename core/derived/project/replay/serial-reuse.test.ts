@@ -380,7 +380,9 @@ test('a Done return waits in the queue after a break and resumes on pickup', () 
     expect(laterPhase(picked, second)).toMatchObject({ _tag: 'Working', attempt: { number: 2, actor: { key: workerKey } } })
     const continued = yield* finish(journal, picked, second, file('B2\nFACT\nC1', 1), quote(1, 'B2'), opened.worker)
     expect(laterPhase(continued.state, second)).toMatchObject({ _tag: 'Done' })
-    expect(continued.state.tasks.get(second)!.lastAttempt).toMatchObject({ _tag: 'Attempted', number: 2 })
+    const secondPhase = continued.state.tasks.get(second)!.phase
+    if (secondPhase._tag !== 'Done' || secondPhase.result._tag !== 'Attempt') throw new Error('Expected the second result')
+    expect(Number(secondPhase.result.attempt.number)).toBe(2)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(continued.state)
   })))))
 
@@ -572,7 +574,7 @@ test('a past Done result resolves from the journal after a later Done and a page
     // The earlier Done keeps its own immutable result after the task is Done again.
     const history = yield* historyAt(journal)
     expect(history.get(prepared.firstReference.doneIn)).toMatchObject({
-      task: first, result: { _tag: 'Attempt', files: [{ image: { contents: 'A1\nFACT\nC1' } }] },
+      task: first, result: { result: { _tag: 'Attempt', files: [{ image: { contents: 'A1\nFACT\nC1' } }] } },
     })
     expect(resolveResult(repaired.state, history, prepared.firstReference)?.result).toMatchObject({
       _tag: 'Attempt', files: [{ image: { contents: 'A1\nFACT\nC1' } }],

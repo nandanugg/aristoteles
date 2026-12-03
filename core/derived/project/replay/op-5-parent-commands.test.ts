@@ -254,7 +254,7 @@ test('a parent whose own command fails raises with that capture instead of 400',
         expect(said.status).toBe(200)
         const raised = yield* readOpenProject(journal)
         expect(raised.tasks.get(parent)?.phase).toMatchObject({
-          _tag: 'Raised', reason: 'NoRule', evidence: [own],
+          _tag: 'Raised', cause: { _tag: 'Work', reason: 'NoRule', evidence: [own] },
         })
       } finally { server.stop() }
     } finally { kill() }
@@ -415,7 +415,7 @@ test('a parent’s failing own capture raises instead of returning a named part'
         }))
         expect(said.status).toBe(200)
         const after = yield* readOpenProject(journal)
-        expect(after.tasks.get(parent)?.phase).toMatchObject({ _tag: 'Raised', reason: 'NoRule' })
+        expect(after.tasks.get(parent)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'NoRule' } })
         expect(after.tasks.get(first)?.phase._tag).toBe('Done')
         expect(after.tasks.get(second)?.phase._tag).toBe('Done')
       } finally { server.stop() }

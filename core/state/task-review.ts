@@ -105,8 +105,11 @@ export const reviewTask = (
     retained: R, reason: Of<typeof RaiseReason>, evidence: readonly Of<typeof Evidence>[],
     feedback: Of<typeof ReviewFeedback> = retainedFeedback,
   ) => ({
-    _tag: 'Raised', origin: { _tag: 'Work' }, reason, evidence, fix: { _tag: 'Unassessed' },
+    _tag: 'Raised',
+    attempt: retained._tag === 'Attempt' ? { _tag: 'Attempted' as const, number: retained.attempt.number } : { _tag: 'None' as const },
+    cause: { _tag: 'Work', reason, evidence: [evidence[0]!, ...evidence.slice(1)] }, fix: { _tag: 'Unassessed' },
     found: { _tag: 'None' },
+    automaticRetry: retained._tag === 'Attempt' ? retained.attempt.automaticRetry : 'Available',
     retained: { _tag: 'Retained', result: retained, outcomes, feedback },
   } as const)
   const raise = (
@@ -154,15 +157,16 @@ export const reviewTask = (
     if (breaks.some(({ evidence }) => evidence._tag === 'CommandOutput' && evidence.source._tag === 'None'))
       return raise('NoRule', breaks.map(({ evidence }) => evidence))
     return Result.map(routeBack(project, history, task, result, { _tag: 'Break', breaks }), () =>
-      ({ _tag: 'Split', feedback: { _tag: 'Review', result, breaks } }))
+      ({ _tag: 'Split', feedback: { _tag: 'Review', result, breaks }, lastAttempt: { _tag: 'None' } }))
   }
   const attempt = { ...result.attempt, feedback: { _tag: 'Review', breaks: [first, ...rest, ...earlierBreaks] } as const }
   // A live or paused executor keeps the same attempt and the routed breaks; a paused
   // one holds the work in progress until the reset. An ended or absent executor starts
   // a fresh attempt from Sent, which joins the work queue for the task's role.
   const session = project.sessions.get(result.attempt.actor.key)
-  if (session?._tag !== 'Live' && session?._tag !== 'Paused') return Result.succeed({ _tag: 'Sent', feedback: attempt.feedback, previous: { _tag: 'Present', result } })
-  return Result.succeed({ _tag: 'Working', previous: { _tag: 'None' }, drop: { _tag: 'None' }, attempt })
+  if (session?._tag !== 'Live' && session?._tag !== 'Paused') return Result.succeed({ _tag: 'Sent', feedback: attempt.feedback, previous: { _tag: 'Present', result },
+    automaticRetry: attempt.automaticRetry, lastAttempt: { _tag: 'Attempted', number: attempt.number } })
+  return Result.succeed({ _tag: 'Working', previous: { _tag: 'None' }, attempt })
 }
 
 export const reviewMove = (phase: ReviewedPhase) =>

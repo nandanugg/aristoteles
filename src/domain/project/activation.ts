@@ -14,10 +14,6 @@ export type ApprovedFile = Of<typeof ApprovedFile>
 export const ApprovedFiles = Schema.NonEmptyArray(ApprovedFile).check(
   Schema.makeFilter((files) => new Set(files.map(({ path }) => path)).size === files.length),
 )
-const work = Schema.Union([
-  Schema.TaggedStruct('NotStarted', {}),
-  Schema.TaggedStruct('Started', { startedIn: EventNumber }),
-])
 // The phase keeps only the approval instant and the approved files. The approved proposal
 // versions are derived from the proposals accepted before that instant (L9).
 const approved = { approvedIn: EventNumber, files: ApprovedFiles }
@@ -25,7 +21,8 @@ export const ProjectPhase = Schema.Union([
   Schema.TaggedStruct('Onboarding', {}),
   Schema.TaggedStruct('Activating', approved),
   Schema.TaggedStruct('RollingBack', { ...approved, why: Rationale }),
-  Schema.TaggedStruct('Active', { ...approved, work }),
+  Schema.TaggedStruct('Active', { ...approved, work: Schema.TaggedStruct('NotStarted', {}) }),
+  Schema.TaggedStruct('Started', { ...approved, work: Schema.TaggedStruct('Started', { startedIn: EventNumber }) }),
   Schema.TaggedStruct('Ended', { endedIn: EventNumber }),
 ])
 export type ProjectPhase = Of<typeof ProjectPhase>
@@ -63,7 +60,8 @@ export const hostSession = (project: Project) => {
 
 export const boundHostSession = (project: Project) => {
   const session = hostSession(project)
-  return project.phase._tag === 'Active' && session?._tag === 'Live' ? session : undefined
+  return (project.phase._tag === 'Active' || project.phase._tag === 'Started') && session?._tag === 'Live'
+    ? session : undefined
 }
 
 export const hostReplacement = (project: Project) => {

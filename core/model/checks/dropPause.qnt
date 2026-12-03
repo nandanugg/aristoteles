@@ -32,7 +32,7 @@ module dropPauseCase {
   }
   action confirm = all {
     state.task == Requested, state.session == Live, state.saw.contains(Notice),
-    state' = { ...state, task: Dropped, journal: state.journal.concat([Stop, Close]) }
+    state' = { ...state, task: Dropped, journal: state.journal.append(Stop) }
   }
   action end = all {
     state.task == Requested,
@@ -45,11 +45,12 @@ module dropPauseCase {
     | Working => state.journal == [Pickup]
     | Requested => state.journal == [Pickup, Request]
     | Reported => state.journal == [Pickup, Request, Report] and state.session == Live
-    | Dropped => state.journal == [Pickup, Request, Stop, Close]
+    | Dropped => state.journal == [Pickup, Request, Stop] or state.journal == [Pickup, Request, Stop, Close]
     },
     state.saw.contains(PausedHold) implies (state.task == Requested or state.task == Dropped),
   }
-  val Success = state.task == Dropped and Set(PausedHold, Notice).subseteq(state.saw)
+  val Success = state.task == Dropped and state.journal == [Pickup, Request, Stop] and
+    Set(PausedHold, Notice).subseteq(state.saw)
   // The request waits while the session is paused.
   val Fault = state.task == Requested and state.session == Paused and state.saw.contains(PausedHold)
   val PausedReport = state.task == Reported and state.session == Paused

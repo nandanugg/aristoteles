@@ -2,7 +2,7 @@ import { Result, Schema } from 'effect'
 import { fixKind, staffForFix } from './raised.ts'
 import { nextHostEntry } from './host-review.ts'
 import { hostRole,
-  ContractSubject, ContractValue, Direction, ProjectProposal, Proposal, ProposalKey, ProposalValue, Rationale, Standard, acceptedContract, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, staffOf, subagentCapacity, taskDepth, taskStandards,
+  ContractSubject, ContractValue, Direction, ProjectProposal, Proposal, ProposalKey, ProposalValue, Rationale, Standard, acceptedContract, raisedReason, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, staffOf, subagentCapacity, taskDepth, taskStandards,
   validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, responsibilityOf, roleOf, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, settingsVersion, staffingVersion, staffOfSession, taskRules, proposalSubjectWithValue, type Of, type Task, type Project, type ProposalEvent, type Refusal, type Version, proposalText, versionOf,
 } from '../schema/project.ts'
 
@@ -360,7 +360,7 @@ export const applyProposalMove = (
           parent.work.acceptedIn > stage.changedIn) return stale()
       return Result.flatMap(pinContractDraft(project, subject, subject.value, value), (pinned) => {
         if (parent.phase._tag === 'Raised') {
-          if (!version || parent.phase.reason !== 'ContractWrong' || pendingFix(project, parent.key)?.key !== key)
+          if (!version || parent.phase._tag !== 'Raised' || raisedReason(parent.phase) !== 'ContractWrong' || pendingFix(project, parent.key)?.key !== key)
             return wrongMove()
           return Result.flatMap(validFix(project, parent, pinned, version, 'submit'), (checked) =>
             move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } },
@@ -440,7 +440,7 @@ export const applyProposalMove = (
         if (!parent || parent.work._tag !== 'Parent') return wrongMove()
         if (parent.changedIn > read) return stale()
         if (parent.phase._tag !== 'Split' &&
-            !(parent.phase._tag === 'Raised' && parent.phase.reason === 'ContractWrong')) return wrongMove()
+            !(parent.phase._tag === 'Raised' && raisedReason(parent.phase) === 'ContractWrong')) return wrongMove()
         const previous = acceptedContract(project, parent.key)
         const basis = stage.basis._tag === 'Version' ? stage.basis.version : undefined
         if ((basis?.acceptedIn) !== previous?.acceptedIn || (previous && previous.acceptedIn > read)) return stale()

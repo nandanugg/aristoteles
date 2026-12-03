@@ -108,7 +108,9 @@ test('confirmed crash restarts Working, keeps reviewed output and makes assigned
     expect(after.read).not.toBe(readPosition(sent.state))
     expect(after.sessions.get(session.key)?._tag).toBe('Ended')
     expect(after.tasks.get(ongoing)).toMatchObject({ retryCount: 0, phase: { _tag: 'Sent' } })
-    expect(after.tasks.get(ongoing)?.lastAttempt).toMatchObject({ _tag: 'Attempted', number: 1 })
+    const afterPhase = after.tasks.get(ongoing)?.phase
+    if (afterPhase?._tag !== 'Sent') throw new Error('Expected the restarted queue entry')
+    expect(afterPhase.lastAttempt).toMatchObject({ _tag: 'Attempted', number: 1 })
     const previous = before.tasks.get(taskKey)?.phase
     const released = after.tasks.get(taskKey)?.phase
     if (previous?._tag !== 'Reviewing' || previous.assignment._tag !== 'Assigned') throw new Error('The review must already be assigned')

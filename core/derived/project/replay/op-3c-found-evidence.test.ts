@@ -254,7 +254,7 @@ test('the shipped CLI refuses a Sent raise after an unsettled attempt without fo
   } finally { stop() }
   const after = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
   expect(after.tasks.get(taskKey)?.phase).toMatchObject({
-    _tag: 'Raised', reason: 'TooBig', origin: { _tag: 'Brief' },
+    _tag: 'Raised', cause: { _tag: 'Brief' },
     found: { _tag: 'NotStarted', evidence: [artifactQuote] },
   })
 }))

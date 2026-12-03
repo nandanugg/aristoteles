@@ -79,7 +79,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('a meaning-base
         if (kind === 'mutant' && !stale && duplicate) blocked = true
       } else {
         expect({ stale, duplicate }).toEqual({ stale: false, duplicate: false })
-        expect(result.success.following.map(({ input }) => input)).toEqual([{ _tag: 'Part' }, { _tag: 'Part' }])
+        expect(JSON.stringify(result.success.following.map(({ input }) => input)))
+          .toBe(JSON.stringify(partition.parts.map((draft) => ({ _tag: 'Part', ...draft }))))
         project = result.success.state
         revision += 1
       }
@@ -106,7 +107,7 @@ test('the assignee raises before working and only the sender repairs or retires 
     const report = { reason: 'TooBig', why: 'The brief spans separate changes.' }
     const raised = yield* projectReportCommand(journal, taskKey, sent.state.read, Bun.YAML.stringify(report)).pipe(staffAuthority)
     expect(raised.state.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'Raised', reason: 'TooBig', origin: { _tag: 'Brief', why: report.why }, retained: { _tag: 'NoResult' },
+      _tag: 'Raised', cause: { _tag: 'Brief', why: report.why }, retained: { _tag: 'NoResult' },
     })
     const first = part('first'), third = part('third')
     const second = part('second', [first.task])
@@ -265,7 +266,7 @@ test('a meaning-based partition opens parts by role without a stage range', () =
     const opened = yield* firstSplit(journal, project, plan(first, second))
     const parent = opened.state.tasks.get(taskKey)!
     if (parent.work._tag !== 'Parent') throw new Error('Expected a split parent')
-    expect(parent.work.partition.parts.map(({ task, role }) => [task, role]))
+    expect(parent.work.partition.parts.map(({ task }) => [task, opened.state.tasks.get(task)?.role]))
       .toEqual([[first.task, pipeline.key], [second.task, host.key]])
     const [child, sibling] = taskChildren(opened.state, parent)
     expect(child?.direction).toEqual(parent.direction)
@@ -279,4 +280,20 @@ test('a meaning-based partition opens parts by role without a stage range', () =
     expect(child?.direction.value.stages).toEqual(parent.direction.value.stages)
     const working = (yield* beginPart(journal, opened.state, first.task)).state
     expect(working.tasks.get(first.task)?.phase._tag).toBe('Working')
+  })))))
+
+test('a partition cannot change an existing child’s own fields', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    let project = yield* projectFor(journal)
+    const one = part('one')
+    const two = part('two')
+    project = (yield* firstSplit(journal, project, plan(one, two))).state
+    const changed = { ...one, goal: 'A different goal.' }
+    const reordered = { ...two, order: { _tag: 'Serial' as const, after: [one.task], needs: 'Result' as const } }
+    const refused = yield* Effect.result(ownerInput(journal, { ...rootLine, read: project.read,
+      move: 'redistribute', input: plan(changed, reordered) }))
+    expect(Result.getOrThrow(Result.flip(refused)).code).toBe('InvalidInput')
+    expect(String(project.tasks.get(one.task)?.goal)).toBe('Complete the part.')
+    expect(yield* journal.eventsAfter(project.read)).toEqual([])
   })))))

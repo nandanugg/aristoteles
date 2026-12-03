@@ -55,12 +55,14 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
     return commit({ ...phase, _tag: 'Active', work: { _tag: 'NotStarted' } })
   }
   if (phase._tag === 'RollingBack' && from === 'RollingBack') return commit({ _tag: 'Onboarding' })
-  if (phase._tag !== 'Active' || from !== 'Active') return wrong()
+  if ((phase._tag !== 'Active' && phase._tag !== 'Started') || from !== phase._tag) return wrong()
   if (project.changedIn > read) return stale()
   if (event.move === 'end')
     return [...project.sessions.values()].every((session) => session._tag === 'Ended')
       ? commit({ _tag: 'Ended', endedIn: number }) : wrong()
+  if (phase._tag !== 'Active') return wrong()
   const host = staffOf(project, hostRole(project).key)
   return phase.work._tag === 'NotStarted' && (boundHostSession(project) || [...project.sessions.values()].some((session) =>
-    session.staff === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn)) ? commit({ ...phase, work: { _tag: 'Started', startedIn: number } }) : wrong()
+    session.staff === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn))
+    ? commit({ ...phase, _tag: 'Started', work: { _tag: 'Started', startedIn: number } }) : wrong()
 }

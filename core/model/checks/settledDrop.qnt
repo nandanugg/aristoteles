@@ -1,59 +1,55 @@
-// A Serial Finished successor waits while its predecessor is Working, missing, or dropped
-// without a finding: a started task's drop states what it found, so the drop settles the
-// attempt and only then may the successor start. The settlement lives in the journal, so
-// an engine restart re-reads it either way.
+// A working task's drop asks the staff to stop; the staff's confirmation carries what the
+// attempt found. A session that ends before that confirmation drops the task with no finding,
+// so the drop stays unsettled and a Serial Finished successor waits. The reading lives in the
+// journal, so an engine restart re-reads it either way.
 //
 // `settledBeforeStart` is the readiness guard. The mutant deletes the settlement check and
-// the successor starts on a dropped predecessor before its finding settles it.
+// the successor starts on an unsettled dropped predecessor.
 //
 // Registered check (dependency failure, partial execution).
 module settledDropCase {
   const settledBeforeStart: bool
-  type Phase = Working | Dropped
+  type Phase = Working | Requested | Dropped
   type Found = None | Finished | NotStarted | Partly
 
-  var state: {
-    phase: Phase, present: bool, found: Found, settled: bool, partial: bool,
-    restarted: bool, successor: bool
-  }
+  var state: { phase: Phase, found: Found, settled: bool, restarted: bool, successor: bool }
 
   action init = state' = {
-    phase: Working, present: true, found: None, settled: false, partial: false,
-    restarted: false, successor: false
+    phase: Working, found: None, settled: false, restarted: false, successor: false
   }
-  // A drop may land without its finding (a partial execution); only the finding settles
-  // the attempt on those facts.
-  action drop = {
-    nondet found = Set(None, Finished, NotStarted, Partly).oneOf()
-    all {
-      state.phase == Working, state.present, not(state.successor),
-      state' = { ...state, phase: Dropped, found: found, settled: found != None,
-        partial: found == None }
-    }
+  // The sender asks the working staff to stop. No finding is known yet.
+  action drop = all {
+    state.phase == Working,
+    state' = { ...state, phase: Requested }
   }
-  // A late settlement writes the finding the drop still owes.
-  action settle = all { state.phase == Dropped, state.present, not(state.settled),
-    state' = { ...state, found: Finished, settled: true } }
-  // The predecessor's record is no longer in the map: the successor still waits.
-  action vanish = all { state.present, not(state.successor),
-    state' = { ...state, present: false } }
+  // The staff confirms the stop with what the attempt left; that settles it.
+  action stop = {
+    nondet found = Set(Finished, NotStarted, Partly).oneOf()
+    all { state.phase == Requested,
+      state' = { ...state, phase: Dropped, found: found, settled: true } }
+  }
+  // The session ends before the staff confirms: the drop carries no finding (B13).
+  action end = all {
+    state.phase == Requested,
+    state' = { ...state, phase: Dropped, found: None, settled: false }
+  }
   // An engine restart re-reads the drop and its finding from the journal.
-  action restart = all { state.phase == Dropped, state.present, not(state.successor),
+  action restart = all { state.phase == Dropped, not(state.successor),
     state' = { ...state, restarted: true } }
-  // The successor starts only on a present, dropped predecessor whose finding settled it.
+  // The successor starts only on a dropped predecessor whose finding settled it.
   action start = all {
-    state.present, state.phase == Dropped, not(state.successor),
+    state.phase == Dropped, not(state.successor),
     (state.settled or not(settledBeforeStart)),
     state' = { ...state, successor: true }
   }
-  action step = any { drop, settle, vanish, restart, start, state' = state }
+  action step = any { drop, stop, end, restart, start, state' = state }
 
-  // A started successor's predecessor is present, dropped and settled.
-  val Safety = not(state.successor) or (state.present and state.phase == Dropped and state.settled)
-  // A settled drop survives the restart and its successor starts.
-  val Success = not(state.partial) and state.restarted and state.successor and state.settled
-  // An unsettled drop waits, then settles, then its successor starts after the restart.
-  val Fault = state.partial and state.settled and state.restarted and state.successor
+  // A started successor's predecessor is dropped and settled.
+  val Safety = not(state.successor) or (state.phase == Dropped and state.settled)
+  // A confirmed stop survives the restart and its successor starts.
+  val Success = state.settled and state.restarted and state.successor
+  // A session-end drop stays unsettled after the restart; its successor still waits.
+  val Fault = not(state.settled) and state.found == None and state.restarted
 }
 module settledDrop {
   import settledDropCase(settledBeforeStart = true).* from "./settledDrop"

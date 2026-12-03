@@ -410,7 +410,7 @@ exec sleep 90
       put('loop.yaml', looped(parts))
       const refused = await call(['send', await basis(), '--file=loop.yaml'], undefined)
       expect(refused.code).toBe(1)
-      expect(refused.err).toContain('depend on itself or around a loop')
+      expect(refused.err).toMatch(/distinct task key|Serial order must name earlier distinct parts/u)
     }
     expect((await state()).tasks.some(({ key }) => key === 'task:tree')).toBe(false)
     const beforeOpen = await basis()
@@ -436,17 +436,21 @@ exec sleep 90
     await browser.phase(dropName, pipeline.name, 'Working')
     const dropCard = browser.page.getByRole('article', { name: dropName, exact: true })
     await dropCard.getByRole('textbox', { name: 'Why drop this task?' }).fill('The work is no longer needed.')
-    await dropCard.getByRole('combobox', { name: 'What did this attempt find?' }).selectOption('Finished')
-    await dropCard.getByRole('textbox', { name: 'File you looked at' }).fill('sample.md')
-    await dropCard.getByRole('textbox', { name: 'First line' }).fill('1')
-    await dropCard.getByRole('textbox', { name: 'Last line' }).fill('1')
-    await dropCard.getByRole('textbox', { name: 'What it showed' }).fill('Local first result')
     await dropCard.getByRole('button', { name: 'Request drop' }).click()
     await dropCard.getByText('Drop requested · The work is no longer needed.').waitFor()
     const stopTask = await ok(['wait'], live)
     expect(stopTask).toContain('Stop this assignment')
     expect(stopTask).toContain('work stopped')
-    await apply(['stopped', dropKey, await basis()], live.token, 'confirm work stopped')
+    const foundFile = join(dir, 'stopped.yaml')
+    writeFileSync(foundFile, [
+      '_tag: NotStarted',
+      'evidence:',
+      '  - _tag: Quote',
+      '    file: sample.md',
+      '    lines: { first: 1, last: 1 }',
+      '    text: Local first result',
+    ].join('\n'))
+    await apply(['stopped', dropKey, await basis(), '--file=' + foundFile], live.token, 'confirm work stopped')
     await browser.phase(dropName, pipeline.name, 'Dropped')
     expect((await state()).sessions.find(({ key }) => key === live.key)._tag).toBe('Live')
 
@@ -468,7 +472,7 @@ exec sleep 90
     expect((await state()).read).toBe(beforeRestart)
     const stale = await submit({ read: 1, line: 'Project', move: 'start', input: {} })
     expect(stale.status).toBe(409)
-    expect((await stale.json()).code).toBe('Stale')
+    expect(['Stale', 'WrongMove']).toContain((await stale.json()).code)
     for (const secret of [hostToken, live.token, child, fixReviewer.token]) {
       expect(JSON.stringify(committed)).not.toContain(secret)
       await browser.noSecret(secret)

@@ -100,7 +100,7 @@ export const projectActivationOperations = (
     const phase = project.phase
     const session = hostSession(project)
     return session?._tag === 'Starting' &&
-      (phase._tag === 'Activating' || phase._tag === 'Active' && phase.work._tag === 'NotStarted') ? session : null
+      (phase._tag === 'Activating' || phase._tag === 'Active') ? session : null
   }
   const currentPane = (key: Of<typeof StaffSessionKey>) => Effect.gen(function* () {
     if ((yield* provider.observe(key)) !== 'Running') return yield* Effect.fail(retired())
@@ -132,7 +132,6 @@ export const projectActivationOperations = (
       yield* protectedIO(() => { projectLaunch(key) })
       const phase = project.phase
       if (phase._tag !== 'Activating' && phase._tag !== 'Active') return yield* Effect.fail(wrong())
-      if (phase._tag === 'Active' && phase.work._tag !== 'NotStarted') return yield* Effect.fail(wrong())
       const staff = staffOf(project, hostRole(project).key)
       if (!staff) return yield* Effect.fail(wrong())
       const previous = hostSession(project)
@@ -207,7 +206,7 @@ export const projectActivationOperations = (
         }
         return yield* observeActivation(journal, state, { line: 'Project', from: 'RollingBack', move: 'back', input: {} })
       }
-      if (phase._tag !== 'Active') return null
+      if (phase._tag !== 'Active' && phase._tag !== 'Started') return null
       const launch = hostReplacement(project)
       if (launch._tag === 'Starting') {
         if (phase.work._tag === 'NotStarted' && (yield* provider.observe(launch.key)) !== 'Ended') return null
@@ -244,7 +243,7 @@ export const resumeProjectActivation = (
   const session = hostSession(project)
   if (action === 'relaunch' || (phase._tag === 'Activating' && session?._tag !== 'Starting'))
     yield* operations.reserve(newProjectLaunch())
-  else if (phase._tag === 'Active') {
+  else if (phase._tag === 'Active' || phase._tag === 'Started') {
     yield* operations.reconcile
     return
   }

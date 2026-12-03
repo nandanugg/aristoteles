@@ -1,7 +1,7 @@
 // What waits for the owner: one list derived from the engine's own due steps and phases. No
 // stored list; a journal change changes the list. The rows keep the engine's order: oldest
 // change first, exactly as the single next step's own due list.
-import {
+import { raisedReason,
   approvedProposals, Rationale,
   type Assessment, type EventNumber, type LiveSession, type Of, type Owner, type Project,
   type RaiseReason, type Task,
@@ -35,7 +35,7 @@ export const taskProblemWords = (task: Task): readonly Of<typeof Rationale>[] =>
   const { phase } = task
   if (phase._tag !== 'Raised') return []
   return [
-    Rationale.make(raisedReasonWord(phase.reason)),
+    Rationale.make(raisedReasonWord(raisedReason(phase))),
     ...(phase.fix._tag === 'Assessed'
       ? [Rationale.make(`assessed · ${missedWord(phase.fix.assessment.missed)} · ${phase.fix.assessment.why}`)] : []),
   ]

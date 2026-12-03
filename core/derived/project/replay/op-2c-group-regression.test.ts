@@ -237,12 +237,17 @@ const stopHead = (path: string) => Effect.gen(function* () {
 test('stopping the group head through the installed CLI returns the peer to the queue in the same append', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, live, state, a, b, token, read } = yield* stopHead(path)
+    writeFileSync(join(dirname(path), 'stopped.yaml'), Bun.YAML.stringify({
+      _tag: 'NotStarted',
+      evidence: [{ _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7' }],
+    }))
     realCli(path, journal, live, a, token, (cli) => {
       const wait = cli(['wait'])
       expect(wait).toMatchObject({ code: 0 })
       expect(wait.out).toContain('stopped')
       expect(wait.out).not.toContain('members:')
-      expect(cli(['stopped', a, '--on=' + read])).toMatchObject({ code: 0 })
+      const stopped = cli(['stopped', a, '--on=' + read, '--file=stopped.yaml'])
+      expect(stopped).toMatchObject({ code: 0 })
     })
     const after = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))!
     expect(after.tasks.get(a)?.phase._tag).toBe('Dropped')
@@ -252,10 +257,10 @@ test('stopping the group head through the installed CLI returns the peer to the 
     })
     expect(nextHostReview(after)?.key).toBe(b)
     expect(hostTaskGroups(after).map(({ members }) => members.map(({ key }) => key))).toEqual([[b]])
-    // The release lands in the stop's own append, before the head's close.
+    // The release lands in the stop's own append; the stop itself drops the head.
     const stopped = yield* journal.eventsAfter(state.read)
-    expect(stopped.slice(0, 3).map((event) => [event.line, event.move, event.line === 'Task' ? event.key : undefined]))
-      .toEqual([['Task', 'stopped', a], ['Task', 'release', b], ['Task', 'close', a]])
+    expect(stopped.slice(0, 2).map((event) => [event.line, event.move, event.line === 'Task' ? event.key : undefined]))
+      .toEqual([['Task', 'stopped', a], ['Task', 'release', b]])
     expect(stopped[0]?.actor._tag).toBe('Session')
     expect(stopped[1]?.actor).toEqual({ _tag: 'Human' })
     // A fresh review can still dispatch the peer, so the stop did not strand it.

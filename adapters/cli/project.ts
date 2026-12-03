@@ -75,7 +75,7 @@ const help = [
   'work try-again <token> <task> --on=<read>',
   'work take-as-is <task> --on=<read> --why=<reason>',
   'work drop <task> --on=<read> --why=<reason> [--file=found.yaml]',
-  'work stopped <token> <task> --on=<read>',
+  'work stopped <token> <task> --on=<read> --file=found.yaml',
   'work question [<token>] <recipient> --on=<read> --file=question.yaml',
   'work answer [<token>] <question-address> --on=<read> --file=answer.yaml',
   'work act relay <token> --on=<read> --file=act.yaml',
@@ -148,7 +148,7 @@ export const taskReviewWaitText = (
   const lines = stopping.length ? [
     ...stopping.flatMap((task) => [
       projectTaskWords(view, task, null, history),
-      `After stopping the review, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${read}.`,
+      `After stopping the review, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${read} --file=found.yaml.`,
     ]),
     ...(reviewable ? [
       ...live.flatMap(memberWords),
@@ -512,7 +512,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
         'Opened a fresh task review.', words(committed.event), continuation(committed.state.read)]
     }
     if (step.for === 'Stop') return [...updates, projectTaskWords(view, task, null, history),
-      `After stopping work, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${view.read}.`, follow]
+      `After stopping work, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${view.read} --file=found.yaml.`, follow]
     if (step.for === 'Interference') return [...updates, projectTaskWords(view, task, null, history),
       'Review the reported interference; the sender and app decide how to handle the shared checkout.', follow]
     if (step.for === 'Split') return [...updates, projectTaskWords(view, task, null, history),
@@ -547,20 +547,25 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     }
     return yield* Effect.fail(invalid())
   }
-  if (command === 'stopped' && act && !subject && known(['on'])) {
+  if (command === 'stopped' && act && !subject && known(['on', 'file'])) {
     const key = yield* decode(TaskKey, act)
     const by = yield* actor
     const view = yield* readProject(journal)
     const task = view.tasks.get(key)
-    const phase = task?.phase
+    const pending = task && taskDropRequest(task)
     const target = { read: basis, line: 'Task', key, move: 'stopped' } as const
-    if (!task || !taskDropRequest(task)) return yield* Effect.fail(invalid())
-    if (phase?._tag === 'Working')
-      return commitWords(yield* write({ ...target, input: { _tag: 'Work', attempt: phase.attempt.number } }))
-    if (phase?._tag === 'Reviewing' && by._tag === 'Review' && by.line === 'Task' &&
-        phase.assignment._tag === 'Assigned' && phase.assignment.actor.key === by.session.key &&
-        phase.assignment.queuedIn === by.queuedIn) {
-      const committed = yield* write({ ...target, input: { _tag: 'Review', queuedIn: by.queuedIn } })
+    if (!task || !pending) return yield* Effect.fail(invalid())
+    const found = yield* decode(Found, yield* yaml(yield* file(), parsed.one('file') ?? 'the finding'))
+    if (pending.target._tag === 'Work') {
+      if (by._tag !== 'Staff' || by.session.key !== pending.target.session) return yield* Effect.fail(invalid())
+      return commitWords(yield* write({ ...target,
+        input: { _tag: 'Work', attempt: pending.target.attempt, found } }))
+    }
+    if (by._tag === 'Review' && by.line === 'Task' &&
+        pending.target.assignment.actor.key === by.session.key &&
+        pending.target.assignment.queuedIn === by.queuedIn) {
+      const committed = yield* write({ ...target,
+        input: { _tag: 'Review', queuedIn: by.queuedIn, found } })
       yield* Effect.result(runs.review)
       return commitWords(committed)
     }
@@ -728,7 +733,7 @@ export const plainWorkCommand = async (
     guide(['status'])
     return 0
   }
-  if (project.phase._tag === 'Active') {
+  if (project.phase._tag === 'Active' || project.phase._tag === 'Started') {
     io.out('The project is active. Run `work wait` (with `$ARISTOTELES_TOKEN` in a staff or host pane) for the next step.')
     guide(['wait'])
     return 0

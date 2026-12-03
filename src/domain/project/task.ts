@@ -12,7 +12,7 @@ import type { Project } from './records.ts'
 import { Responsibility, staffOf } from './staff.ts'
 import {
   AttemptNumber, ContractText, EventNumber, FileContents, FilePath, Goal, Name,
-  QuestionKey, Rationale, RetryCount, RetryLimit, RoleKey, StoredActor, Summary, TaskKey, recordsByKey, type Of,
+  QuestionKey, Rationale, RetryCount, RetryLimit, RoleKey, StaffSessionKey, StoredActor, Summary, TaskKey, recordsByKey, type Of,
 } from './values.ts'
 
 export const WholeFile = Schema.Struct({
@@ -95,6 +95,7 @@ export const ContractPin = Schema.Union([
 export const Attempt = Schema.Struct({
   number: AttemptNumber, actor: StoredActor.members[1], where: Schema.Literals(['Session', 'Subagent']), feedback: ReviewFeedback,
   contract: ContractPin, retryLimit: RetryLimit,
+  automaticRetry: Schema.Literals(['Available', 'Used']),
 })
 export const CollectedResults = Schema.TaggedStruct('CollectedResults', {
   reportedIn: EventNumber, results: Schema.NonEmptyArray(PartResult), feedback: ReviewFeedback, retryLimit: RetryLimit,
@@ -115,10 +116,25 @@ const Acceptance = Schema.Union([
   Schema.TaggedStruct('Owner', { why: Rationale }),
 ])
 export const RaiseReason = Schema.Literals(['Tries', 'Misses', 'NoRule', 'TooBig', 'WrongTask', 'Interference', 'ContractWrong', 'RejectedByHuman'])
+// The attempt a task began and has not settled; `Attempted` names it for the next
+// attempt's observation duty.
+export const LastAttempt = Schema.Union([
+  Schema.TaggedStruct('None', {}),
+  Schema.TaggedStruct('Attempted', { number: AttemptNumber }),
+])
+export type LastAttempt = Of<typeof LastAttempt>
+// Why the task left the ordinary work line: the sender cut the brief (TooBig), or the staff
+// found a problem in the work. The cause carries the reason and its evidence together, so
+// the two cannot disagree.
+export const RaisedCause = Schema.Union([
+  Schema.TaggedStruct('Brief', { why: Rationale }),
+  Schema.TaggedStruct('Work', { reason: RaiseReason, evidence: Schema.NonEmptyArray(Evidence) }),
+])
+export type RaisedCause = Of<typeof RaisedCause>
 
 const completion = { outcomes: Schema.Array(TaskOutcome), accepted: Acceptance }
 export const CompletedResult = Schema.Struct({
-  task: TaskKey, ...completion, doneIn: EventNumber, result: Schema.Union([AttemptResult, CollectedResults]),
+  ...completion, doneIn: EventNumber, result: Schema.Union([AttemptResult, CollectedResults]),
 })
 export type CompletedResult = Of<typeof CompletedResult>
 
@@ -137,37 +153,39 @@ export const ReviewBasis = Schema.Union([
 export type ReviewBasis = Of<typeof ReviewBasis>
 export type RecheckBasis = Extract<ReviewBasis, { _tag: 'Recheck' }>
 
-export const DropRequest = Schema.Union([
-  Schema.TaggedStruct('Requested', { why: Rationale, found: FoundField }),
-  Schema.TaggedStruct('Stopped', { why: Rationale, found: FoundField }),
+// A requested stop names what is being stopped, so the staff's confirmation reaches the
+// exact attempt or review assignment without probing a field. `found` arrives with the
+// staff's `stopped`; a session that ends first leaves the drop unsettled (B13).
+export const StopTarget = Schema.Union([
+  Schema.TaggedStruct('Work', { attempt: AttemptNumber, session: StaffSessionKey }),
+  Schema.TaggedStruct('Review', { assignment: ReviewAssignment.members[1] }),
 ])
-const DropStatus = Schema.Union([Schema.TaggedStruct('None', {}), DropRequest])
-const parentAssignment = Schema.Union([
-  ReviewAssignment.members[0],
-  ReviewAssignment.members[1].mapFields((fields) => ({ ...fields, drop: DropStatus })),
-])
+export type StopTarget = Of<typeof StopTarget>
 
 const resultPhases = <const S extends Schema.Constraint, const R extends Schema.Constraint>(result: S, review: R) => [
   Schema.TaggedStruct('ReadyToReview', { result, basis: ReviewBasis }),
   review,
   Schema.TaggedStruct('Done', { result, ...completion }),
   Schema.TaggedStruct('Raised', {
-    reason: RaiseReason, evidence: Schema.Array(Evidence), fix: Fix, found: FoundField,
+    attempt: LastAttempt, cause: RaisedCause, fix: Fix, found: FoundField,
+    automaticRetry: Schema.Literals(['Available', 'Used']),
     retained: Schema.Union([
       Schema.TaggedStruct('NoResult', {}),
       Schema.TaggedStruct('Retained', { result, outcomes: Schema.Array(TaskOutcome), feedback: ReviewFeedback }),
     ]),
-    origin: Schema.Union([Schema.TaggedStruct('Work', {}), Schema.TaggedStruct('Brief', { why: Rationale })]),
-  }).check(Schema.makeFilter(({ origin, reason, evidence }) =>
-    origin._tag === 'Brief' ? reason === 'TooBig' && evidence.length === 0 : evidence.length > 0)),
-  Schema.TaggedStruct('Dropped', { why: Rationale, observed: PreviousResult, found: FoundField }),
+  }),
+  Schema.TaggedStruct('Dropped', { why: Rationale, observed: PreviousResult, found: FoundField, lastAttempt: LastAttempt }),
+  Schema.TaggedStruct('Requested', {
+    why: Rationale, observed: PreviousResult, lastAttempt: LastAttempt, target: StopTarget,
+  }),
 ] as const
 
 const leaf = {
   work: Schema.TaggedStruct('Leaf', {}),
   phase: Schema.Union([
-    Schema.TaggedStruct('Sent', { feedback: ReviewFeedback, previous: PreviousResult }),
-    Schema.TaggedStruct('Working', { attempt: Attempt, previous: PreviousResult, drop: DropStatus }),
+    Schema.TaggedStruct('Sent', { feedback: ReviewFeedback, previous: PreviousResult,
+      automaticRetry: Schema.Literals(['Available', 'Used']), lastAttempt: LastAttempt }),
+    Schema.TaggedStruct('Working', { attempt: Attempt, previous: PreviousResult }),
     ...resultPhases(AttemptResult, reviewing({ result: AttemptResult, outcomes: CommandOutcomes, basis: ReviewBasis })),
   ]),
 }
@@ -175,9 +193,9 @@ const parent = {
   work: Schema.TaggedStruct('Parent', {
     partition: Partition, previous: Schema.Array(TaskKey), acceptedIn: EventNumber,
   }),
-  phase: Schema.Union([Schema.TaggedStruct('Split', { feedback: SplitFeedback }), ...resultPhases(CollectedResults,
+  phase: Schema.Union([Schema.TaggedStruct('Split', { feedback: SplitFeedback, lastAttempt: LastAttempt }), ...resultPhases(CollectedResults,
     Schema.TaggedStruct('Reviewing', {
-      result: CollectedResults, outcomes: CommandOutcomes, basis: ReviewBasis, assignment: parentAssignment,
+      result: CollectedResults, outcomes: CommandOutcomes, basis: ReviewBasis, assignment: ReviewAssignment,
     }))]),
 }
 
@@ -186,11 +204,7 @@ const taskFields = {
   responsibility: versionOf(Responsibility), reviewerResponsibility: versionOf(Responsibility), direction: DirectionVersion,
   facts: Schema.Array(Fact),
   questions: recordsByKey(Question, QuestionKey),
-  retryCount: RetryCount, automaticRetry: Schema.Literals(['Available', 'Used']), changedIn: EventNumber,
-  lastAttempt: Schema.Union([
-    Schema.TaggedStruct('None', {}),
-    Schema.TaggedStruct('Attempted', { number: AttemptNumber }),
-  ]),
+  retryCount: RetryCount, changedIn: EventNumber,
 }
 const LeafTask = Schema.Struct({ ...taskFields, ...leaf })
 const ParentTask = Schema.Struct({ ...taskFields, ...parent })
@@ -198,17 +212,20 @@ export const Task = Schema.Union([LeafTask, ParentTask])
 export type Task = Of<typeof Task>
 export type TaskPhase = Task['phase']
 
-export const taskDropRequest = (task: Task) => {
-  const { phase } = task
-  const status = phase._tag === 'Working' ? phase.drop
-    : phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' && 'drop' in phase.assignment
-      ? phase.assignment.drop : undefined
-  return status?._tag === 'Requested' || status?._tag === 'Stopped' ? status : undefined
-}
+export const taskDropRequest = (task: Task) =>
+  task.phase._tag === 'Requested' ? task.phase : undefined
+
+export const taskDropNotice = ({ why }: Extract<Task['phase'], { _tag: 'Requested' }>) =>
+  Rationale.make('The sender requested a drop. Stop this assignment and confirm the stop. Reason: ' + why)
 
 export type LeafTask = Of<typeof LeafTask>
 export type ParentTask = Of<typeof ParentTask>
 export type TaskState = Pick<LeafTask, 'work' | 'phase'> | Pick<ParentTask, 'work' | 'phase'>
+export type RaisedPhase = Extract<Task['phase'], { _tag: 'Raised' }>
+
+// The everyday reason the brief or the work raised the task; a brief raise is always TooBig.
+export const raisedReason = (phase: RaisedPhase): Of<typeof RaiseReason> =>
+  phase.cause._tag === 'Work' ? phase.cause.reason : 'TooBig'
 
 // The retry limit a review of this result must use: the value pinned when the work began.
 export const reviewRetryLimit = (
@@ -217,22 +234,22 @@ export const reviewRetryLimit = (
 export const isParentTask = (task: Task): task is ParentTask => task.work._tag === 'Parent'
 export type WholeFile = Of<typeof WholeFile>
 
-// UNSETTLED is read from the journal's own record: the task's last attempt began
-// (lastAttempt) and the carried result is older than it (or absent). A later return
-// keeps the earlier result by value, so its attempt number still identifies it.
+// UNSETTLED is read from the journal's own record: a queue entry or a dropped task holds
+// the attempt that began and the carried result is older than it (or absent). A later
+// return keeps the earlier result by value, so its attempt number still identifies it.
 // No agent marker decides it. A started Dropped stays unsettled until an observation
 // is reported: dropping after a result carries that result, dropping from work does not.
 const settled = (previous: Of<typeof PreviousResult> | undefined, attempt: Of<typeof AttemptNumber>) =>
   previous?._tag === 'Present' && Number(previous.result.attempt.number) === Number(attempt)
 export const unsettledAttempt = (task: Task): Of<typeof AttemptNumber> | undefined => {
-  if (task.lastAttempt._tag !== 'Attempted') return undefined
-  if (task.phase._tag === 'Sent')
-    return settled(task.phase.previous, task.lastAttempt.number) ? undefined : task.lastAttempt.number
-  if (task.phase._tag === 'Dropped')
-    // A drop that reported what it found settles the started attempt on those facts.
-    return task.phase.found._tag !== 'None' || settled(task.phase.observed, task.lastAttempt.number)
-      ? undefined : task.lastAttempt.number
-  return undefined
+  const { phase } = task
+  if (phase._tag !== 'Sent' && phase._tag !== 'Dropped') return undefined
+  if (phase.lastAttempt._tag !== 'Attempted') return undefined
+  if (phase._tag === 'Sent')
+    return settled(phase.previous, phase.lastAttempt.number) ? undefined : phase.lastAttempt.number
+  // A drop that reported what it found settles the started attempt on those facts.
+  return phase.found._tag !== 'None' || settled(phase.observed, phase.lastAttempt.number)
+    ? undefined : phase.lastAttempt.number
 }
 
 // A descendant of any split that kept a started attempt inherits that attempt's duty
@@ -242,8 +259,8 @@ export type InheritedAttempt = Readonly<{ task: Task; attempt: Of<typeof Attempt
 export const inheritedAttempt = (project: Project, task: Task): InheritedAttempt | undefined => {
   let node = parentOf(project, task.key)
   for (let level = 0; node && level <= TASK_DEPTH_CAP; level += 1) {
-    if (node.phase._tag === 'Split' && node.lastAttempt._tag === 'Attempted')
-      return { task: node, attempt: node.lastAttempt.number }
+    if (node.phase._tag === 'Split' && node.phase.lastAttempt._tag === 'Attempted')
+      return { task: node, attempt: node.phase.lastAttempt.number }
     node = parentOf(project, node.key)
   }
   return undefined
@@ -253,33 +270,43 @@ export const inheritedAttempt = (project: Project, task: Task): InheritedAttempt
 // the attempt it replaced; a settled earlier result needs no finding.
 export const attemptToObserve = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
   const inherited = inheritedAttempt(project, task)?.attempt
-  if (task.lastAttempt._tag !== 'Attempted') return inherited
-  const attempt = task.lastAttempt.number
   const phase = task.phase
   if (phase._tag === 'Working') {
-    const prior = Number(attempt) - 1
+    const prior = Number(phase.attempt.number) - 1
     return prior >= 1 && !settled(phase.previous, AttemptNumber.make(prior))
       ? AttemptNumber.make(prior) : inherited
   }
   if (phase._tag === 'Sent')
-    return settled(phase.previous, attempt) ? inherited : attempt
-  if (phase._tag === 'Raised')
+    return phase.lastAttempt._tag === 'Attempted' && !settled(phase.previous, phase.lastAttempt.number)
+      ? phase.lastAttempt.number : inherited
+  if (phase._tag === 'Raised') {
+    if (phase.attempt._tag !== 'Attempted') return inherited
     return phase.retained._tag === 'Retained' && phase.retained.result._tag === 'Attempt' &&
-      Number(phase.retained.result.attempt.number) === Number(attempt) ? undefined : attempt
-  if (phase._tag === 'Split') return attempt
+      Number(phase.retained.result.attempt.number) === Number(phase.attempt.number)
+      ? undefined : phase.attempt.number
+  }
+  if (phase._tag === 'Split')
+    return phase.lastAttempt._tag === 'Attempted' ? phase.lastAttempt.number : inherited
   return inherited
 }
 
-// The started attempt a drop must account for. A working, ready or reviewing task began
-// even when an earlier result settles it; a Raised task keeps the attempt it started, and a
-// review that raised it may retain that result. Every such drop states what it found before
-// it settles: no phase exempts a started task from the finding.
+// A started attempt that must be reported when a drop settles it. The droplet's own
+// attempt is the one it began; a parent that collected its parts has no unsettled own
+// attempt, so only an inherited ancestor attempt applies.
 export const attemptToDrop = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
-  if (task.phase._tag === 'Dropped') return undefined
-  if ((task.phase._tag === 'Working' || task.phase._tag === 'ReadyToReview' ||
-      task.phase._tag === 'Reviewing' || task.phase._tag === 'Raised') &&
-      task.lastAttempt._tag === 'Attempted')
-    return task.lastAttempt.number
+  const phase = task.phase
+  if (phase._tag === 'Dropped') return undefined
+  if (phase._tag === 'Working') return phase.attempt.number
+  if (phase._tag === 'Sent') {
+    if (phase.lastAttempt._tag !== 'Attempted') return undefined
+    return settled(phase.previous, phase.lastAttempt.number) ? undefined : phase.lastAttempt.number
+  }
+  if (phase._tag === 'Raised')
+    return phase.attempt._tag === 'Attempted' ? phase.attempt.number : attemptToObserve(project, task)
+  if (phase._tag === 'Split')
+    return phase.lastAttempt._tag === 'Attempted' ? phase.lastAttempt.number : attemptToObserve(project, task)
+  if (phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing')
+    return phase.result._tag === 'Attempt' ? phase.result.attempt.number : attemptToObserve(project, task)
   return attemptToObserve(project, task)
 }
 
@@ -298,11 +325,8 @@ export const observationWaits = (
   })
 }
 
-export const activeWork = ({ phase }: Project) => {
-  if (phase._tag !== 'Active') return null
-  const { work } = phase
-  return work._tag === 'NotStarted' ? null : { ...phase, work }
-}
+export const activeWork = ({ phase }: Project) =>
+  phase._tag === 'Started' ? phase : null
 
 export const taskStandards = (task: Task): readonly Of<typeof Standard>[] =>
   task.direction.value.standards.filter(({ scope }) =>

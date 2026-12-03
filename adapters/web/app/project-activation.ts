@@ -18,21 +18,21 @@ import { Inline } from './markdown.ts'
 // The line's own moves, so a card cannot offer a Project submission the table does not carry.
 const NEXT = projectLine.Onboarding.moves.next.submission
 const START = projectLine.Active.moves.start.submission
-const END = projectLine.Active.moves.end.submission
+const END = projectLine.Started.moves.end.submission
 
 export const activationStep = (phase: ProjectPhase): string => {
   switch (phase._tag) {
     case 'Onboarding': return 'Accept the onboarding proposals, then review the activation files.'
     case 'Activating': return 'The host marks the approved files and acknowledges activation.'
     case 'RollingBack': return 'The server restores the approved files and returns the project to onboarding.'
-    case 'Active': return phase.work._tag === 'NotStarted'
-      ? 'Setup is active; work has not started.' : 'Work is open.'
+    case 'Active': return 'Setup is active; work has not started.'
+    case 'Started': return 'Work is open.'
     case 'Ended': return 'The project ended.'
   }
 }
 
 const phaseWords = (phase: ProjectPhase): string =>
-  phase._tag === 'Active' ? `Active · work ${phase.work._tag}` : phase._tag
+  phase._tag === 'Active' ? 'Active · work NotStarted' : phase._tag
 
 const stepWords = (project: Project): string =>
   project.phase._tag === 'Onboarding' && approvedProposals(project)
@@ -198,11 +198,17 @@ export function ActivationPanel({ project, submit, markerFiles }: {
     </div>` : null}
     ${activation._tag === 'Active' ? html`<div class="activation-actions">
       <p>${hostWords(project)}</p>
-      ${activation.work._tag === 'NotStarted' && hostReadyForStart(project)
+      ${hostReadyForStart(project)
         ? html`<button class="btn primary" disabled=${busy} onClick=${() =>
           void send({ read, line: 'Project', move: START.move, input: {} })}>Start work</button>`
-        : activation.work._tag === 'NotStarted'
-          ? html`<p class="muted">Waiting for a live host session before work can start.</p>` : null}
+        : html`<p class="muted">Waiting for a live host session before work can start.</p>`}
+      <button class="btn" disabled=${busy || !allSessionsEnded(project)} onClick=${() =>
+        void send({ read, line: 'Project', move: END.move, input: {} })}>End project</button>
+      ${allSessionsEnded(project) ? null
+        : html`<p class="muted">End every staff session before ending the project.</p>`}
+    </div>` : null}
+    ${activation._tag === 'Started' ? html`<div class="activation-actions">
+      <p>${hostWords(project)}</p>
       <button class="btn" disabled=${busy || !allSessionsEnded(project)} onClick=${() =>
         void send({ read, line: 'Project', move: END.move, input: {} })}>End project</button>
       ${allSessionsEnded(project) ? null

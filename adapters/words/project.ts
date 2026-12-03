@@ -4,7 +4,7 @@ import { collectedReview, currentCollectedFiles, type CollectedReview, type Curr
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { sessionWaits, staffWaitReason, taskDuty, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, acceptedContract, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, relayedRisk, responsibilityOf, roleOf, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropRequest, taskMembership, taskReviewStaff, taskRole, taskReviewCriteria, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type DropRequest, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, relayedRisk, responsibilityOf, roleOf, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewStaff, taskRole, taskReviewCriteria, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
 export const TaskBriefText = Schema.String
@@ -26,9 +26,6 @@ const taskEvidenceWords = (evidence: Of<typeof Quote> | Of<typeof Evidence>) => 
   : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}` +
     `${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
 
-// The stop the sender asks for, in the words the next attempt reads.
-const taskDropNotice = ({ why }: Of<typeof DropRequest>) =>
-  Rationale.make('The sender requested a drop. Stop this assignment and confirm the stop. Reason: ' + why)
 
 // A contract promise carries its own text; the number and ordinal are display words read from
 // the contract that applies, never stored on the criterion.
@@ -113,8 +110,8 @@ export const projectTaskWords = (
   const collected = result?._tag === 'CollectedResults' ? collectedReview(project, history, result) : undefined
   const current = result?._tag === 'CollectedResults' ? currentCollectedFiles(project, history, result) : undefined
   const unsettled = unsettledAttempt(task)
-  const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && task.lastAttempt._tag === 'Attempted'
-    ? task.lastAttempt.number : undefined
+  const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && phase.lastAttempt._tag === 'Attempted'
+    ? phase.lastAttempt.number : undefined
   const duty = attemptToObserve(project, task)
   const from = inheritedAttempt(project, task)
   // The nearest started ancestor may sit above the direct parent; name that task.
@@ -149,8 +146,10 @@ export const projectTaskWords = (
     ...taskReviewCriteria(project, task).map((rule) => `${taskCriterionWords(project, task, rule)}: ${rule.text}`),
     `Phase: ${phase._tag}`,
     ...(pending ? [taskDropNotice(pending)] : []),
-    ...(pending && phase._tag === 'Working'
-      ? [`Stopping attempt ${phase.attempt.number} leaves it unsettled until an observation is reported.`] : []),
+    ...(pending
+      ? [pending.target._tag === 'Work'
+        ? `Stopping attempt ${pending.target.attempt} needs its finding; without it the drop stays unsettled.`
+        : 'Stopping this review needs its finding.'] : []),
     ...(parent ? [`Parent: ${parent.key}`] : []),
     ...(taskMembership(project, task) === 'Replaced' ? ['This part was replaced.'] : []),
     ...(phase._tag === 'Sent' && taskAdmission(project, task) === 'Predecessor' ? ['Waiting for the preceding part.'] : []),
@@ -161,8 +160,12 @@ export const projectTaskWords = (
       ...(contract.value.basis._tag === 'Present' ? [`Partition basis: ${contractBasisWords(project, contract.value.basis)}`] : []),
     ] : []),
     ...(task.work._tag === 'Parent' ? [task.work.partition.why, task.work.partition.reviewFit,
-      ...task.work.partition.parts.map((part) =>
-        `${part.name} (${part.task}) · ${roleOf(project, part.role)?.name ?? part.role} · ${part.order._tag}${part.order._tag === 'Serial' ? ' · after ' + part.order.after.join(', ') + ' (' + part.order.needs + ')' : ''} · ${part.why}`),
+      ...task.work.partition.parts.map((part) => {
+        const child = project.tasks.get(part.task)
+        const name = child?.name ?? part.task
+        const role = child ? roleOf(project, child.role)?.name ?? child.role : part.task
+        return `${name} (${part.task}) · ${role} · ${part.order._tag}${part.order._tag === 'Serial' ? ' · after ' + part.order.after.join(', ') + ' (' + part.order.needs + ')' : ''} · ${part.why}`
+      }),
     ] : []),
     ...(collected ? Result.isSuccess(collected) ? collectedWords(collected.success) : [collected.failure.why] : []),
     ...(current && Result.isSuccess(current) ? currentWords(current.success) : []),
@@ -181,8 +184,8 @@ export const projectTaskWords = (
     })() : []),
     ...(phase._tag === 'Split' && phase.feedback._tag === 'BrokenPromise' ? brokenPromiseWords(phase.feedback.promises) : []),
     ...(phase._tag === 'Raised' ? [
-      `Reason: ${phase.reason}`,
-      ...(phase.origin._tag === 'Brief' ? [phase.origin.why] : phase.evidence.map(taskEvidenceWords)),
+      `Reason: ${raisedReason(phase)}`,
+      ...(phase.cause._tag === 'Brief' ? [phase.cause.why] : phase.cause.evidence.map(taskEvidenceWords)),
       ...(phase.found._tag === 'None'
         ? [] : [`Found: ${phase.found._tag} · ${phase.found.evidence.map(taskEvidenceWords).join('; ')}`]),
       ...(retained?._tag === 'Attempt' ? [`Finished result: ${retained.summary}`] : []),
@@ -396,7 +399,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             return `Task ${event.key} returned for a broken promise · ${reason.promises.map(({ text }) => text).join('; ')}`
           return `Task ${event.key} returned by its parent’s review · ${reason.breaks.length} break(s).`
         }
-        if (event.from === 'ReadyToReview' && event.move === 'back')
+        if (event.from === 'ReadyToReview' && event.move === 'recheck')
           return `Task ${event.key} recheck basis replaced by newer guidance.`
         if (event.from === 'ReadyToReview') return [`Task ${event.key} ready for review`,
           ...event.input.outcomes.map(({ criterion, _tag, evidence }) => `${criterion.name} · ${_tag} · ${taskEvidenceWords(evidence)}`),

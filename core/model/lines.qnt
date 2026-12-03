@@ -188,7 +188,7 @@ module lines {
 // nobody and has no move. The task and proposal models above are smaller than the engine line,
 // so this table is separate rather than imported from `taskLine`.
 module waitLine {
-  type WaitPhase = Sent | Working | ReadyToReview | Reviewing | Done | Split | Raised | Dropped | Blocked
+  type WaitPhase = Sent | Working | ReadyToReview | Reviewing | Done | Split | Raised | Requested | Dropped | Blocked
   type WaitDuty = Assignee | Reviewer | Sender | Engine | Pipeline | Owner | NoDuty
   type WaitMove = { to: WaitPhase, by: WaitDuty }
   type WaitRow = { owes: WaitDuty, moves: Set[WaitMove] }
@@ -198,30 +198,30 @@ module waitLine {
       { to: Dropped, by: Sender }, { to: Raised, by: Assignee }) },
     Working -> { owes: Assignee, moves: Set(
       { to: ReadyToReview, by: Assignee }, { to: Sent, by: Engine },
-      { to: Working, by: Sender }, { to: Working, by: Assignee },
-      { to: Dropped, by: Engine }, { to: Raised, by: Assignee }) },
+      { to: Requested, by: Sender }, { to: Raised, by: Assignee }) },
     ReadyToReview -> { owes: Engine, moves: Set(
       { to: Reviewing, by: Engine }, { to: Split, by: Engine },
       { to: ReadyToReview, by: Engine }, { to: Dropped, by: Sender }) },
     Reviewing -> { owes: Reviewer, moves: Set(
-      { to: Reviewing, by: Engine }, { to: Reviewing, by: Sender },
-      { to: Reviewing, by: Reviewer }, { to: Done, by: Reviewer },
+      { to: Reviewing, by: Engine }, { to: Requested, by: Sender },
+      { to: Dropped, by: Sender }, { to: Done, by: Reviewer },
       { to: Working, by: Reviewer }, { to: Split, by: Reviewer },
       { to: Sent, by: Reviewer }, { to: ReadyToReview, by: Reviewer },
-      { to: Dropped, by: Sender }, { to: Dropped, by: Engine },
       { to: Raised, by: Reviewer }, { to: Blocked, by: Reviewer }) },
-    Done -> { owes: Engine, moves: Set(
+    Done -> { owes: NoDuty, moves: Set(
       { to: Working, by: Engine }, { to: Sent, by: Engine },
       { to: Split, by: Engine }, { to: ReadyToReview, by: Engine }) },
     Split -> { owes: Sender, moves: Set(
       { to: Dropped, by: Sender }, { to: ReadyToReview, by: Engine },
       { to: Split, by: Sender }) },
-    Raised -> { owes: Sender, moves: Set(
+    Raised -> { owes: NoDuty, moves: Set(
       { to: Split, by: Sender }, { to: Sent, by: Sender },
       { to: Raised, by: Pipeline }, { to: Sent, by: Pipeline },
       { to: Sent, by: Engine }, { to: ReadyToReview, by: Engine },
       { to: Split, by: Engine }, { to: Done, by: Owner },
       { to: Dropped, by: Sender }) },
+    Requested -> { owes: Assignee, moves: Set(
+      { to: Dropped, by: Assignee }, { to: Dropped, by: Engine }) },
     Dropped -> { owes: NoDuty, moves: Set() },
     Blocked -> { owes: NoDuty, moves: Set() }
   )

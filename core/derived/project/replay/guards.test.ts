@@ -192,7 +192,7 @@ test('a parent guidance fix reaches ReadyToReview and a breaking review returns 
       findings: [{ text: Rationale.make('The direction does not cover this result.'), evidence: quote('piece.txt') }],
     })
     const raised = reported.state.tasks.get(chain.root)
-    expect(raised?.phase).toMatchObject({ _tag: 'Raised', reason: 'NoRule', retained: { _tag: 'Retained',
+    expect(raised?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'NoRule' }, retained: { _tag: 'Retained',
       result: { _tag: 'CollectedResults' } } })
     if (raised?.phase._tag !== 'Raised') throw new Error('Expected the parent finding raise')
     expect(fixDuty(reported.state, raised)).toBe('Assess')
@@ -218,7 +218,7 @@ test('a parent guidance fix reaches ReadyToReview and a breaking review returns 
     const accepted = yield* ownerInput(journal, { ...proposalLine, read: reviewed.read, move: 'accept', input: {} })
     expect(accepted.following.map(({ line: eventLine, from, move }) => [eventLine, from, move])).toEqual([
       ['Task', 'Raised', 'applyFix'], ['Task', 'Done', 'back'], ['Task', 'ReadyToReview', 'next'],
-      ['Task', 'ReadyToReview', 'back'],
+      ['Task', 'ReadyToReview', 'recheck'],
     ])
     // The accepted rule reopens the Done part; the fixed parent waits in Split and collects again.
     expect(accepted.state.tasks.get(chain.root)?.phase._tag).toBe('Split')

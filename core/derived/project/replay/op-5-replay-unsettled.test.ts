@@ -13,7 +13,7 @@ import {
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
 import {
   Direction, PartOrder, StaffSessionKey, TaskKey, staffedIn, observationWaits,
-  taskAdmission, type Of, type Project,
+  taskAdmission, unsettledAttempt, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { readTrace, record } from './driver.ts'
@@ -255,13 +255,12 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
     project = (yield* pickup(journal, project, first, live(project))).state
     expect(attemptOf(project, first)).toBe(1)
     let unsettledDrop = false
-    const settleDrop = (tag: 'Finished' | 'NotStarted' | 'Partly') => Effect.gen(function* () {
-      const working = project.tasks.get(first)?.phase
-      if (working?._tag !== 'Working') throw new Error('Expected a working predecessor')
-      project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'drop',
-        input: { why: 'The part is no longer needed.', found: finding(tag) } }, live(project))).state
+    const stop = (tag: 'Finished' | 'NotStarted' | 'Partly') => Effect.gen(function* () {
+      const requested = project.tasks.get(first)?.phase
+      if (requested?._tag !== 'Requested' || requested.target._tag !== 'Work')
+        throw new Error('Expected a requested stop')
       project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'stopped',
-        input: { _tag: 'Work', attempt: working.attempt.number } }, live(project))).state
+        input: { _tag: 'Work', attempt: requested.target.attempt, found: finding(tag) } }, live(project))).state
       expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: tag } })
       expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
       expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Ready')
@@ -271,52 +270,43 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
       switch (step.action) {
         case '': break
         case 'drop': {
-          const found = picked(step.picks.found)
-          if (found !== 'None' && found !== 'Finished' && found !== 'NotStarted' && found !== 'Partly')
-            throw new Error('Unknown finding: ' + found)
-          if (found === 'None') {
-            // The partial-execution boundary: a started drop with no finding is refused,
-            // so the predecessor never becomes a dropped task without a finding.
-            expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: first, read: project.read,
-              move: 'drop', input: { why: 'The part is no longer needed.' } }, live(project))))
-              .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
-            expect(project.tasks.get(first)?.phase._tag).toBe('Working')
-            expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Predecessor')
-            unsettledDrop = true
-          } else {
-            expect(kind).not.toBe('mutant')
-            yield* settleDrop(found)
-          }
+          // The sender asks the working staff to stop; no finding is known yet.
+          project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read,
+            move: 'drop', input: { why: 'The part is no longer needed.' } }, live(project))).state
+          expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Requested' })
+          expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Predecessor')
           break
         }
-        case 'settle': {
-          // A dropped task cannot be re-opened just to add a finding; the runtime's one
-          // settlement path is the drop that carries the finding. Apply that finding now.
-          expect(unsettledDrop).toBe(true)
-          yield* settleDrop('Finished')
+        case 'stop': {
+          const found = picked(step.picks.found)
+          if (found !== 'Finished' && found !== 'NotStarted' && found !== 'Partly')
+            throw new Error('Unknown finding: ' + found)
+          yield* stop(found)
+          break
+        }
+        case 'end': {
+          // The session ends before the staff confirms: the close drops with no finding.
+          project = (yield* observeSession(journal, project, live(project).key, 'Ended')).state
+          expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'None' } })
+          expect(unsettledAttempt(project.tasks.get(first)!)).not.toBeUndefined()
+          expect(observationWaits(project, project.tasks.get(second)!)).toEqual([first])
+          unsettledDrop = true
           break
         }
         case 'restart':
           project = yield* readOpenProject(journal)
           if (unsettledDrop) {
-            // The model's bare drop is a partial execution the runtime refuses; the
-            // predecessor is still Working until the finding arrives on a real drop.
-            expect(project.tasks.get(first)?.phase._tag).toBe('Working')
-            expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Predecessor')
+            expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'None' } })
+            expect(observationWaits(project, project.tasks.get(second)!)).toEqual([first])
           } else {
-            expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'Finished' } })
-            expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
+            expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'Partly' } })
           }
           break
         case 'start': {
           if (unsettledDrop) {
-            // The mutant starts on a dropped-but-unsettled predecessor; production still
-            // holds the predecessor in Working, so admission and the move both refuse.
             expect(kind).toBe('mutant')
-            expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Predecessor')
-            expect(yield* Effect.result(pickup(journal, project, second, live(project))))
-              .toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
-            expect(project.tasks.get(second)?.phase._tag).toBe('Sent')
+            expect(observationWaits(project, project.tasks.get(second)!)).toEqual([first])
+            expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Ready')
             return
           }
           expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Ready')
@@ -327,11 +317,17 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
         default: throw new Error('Unexpected settled-drop action: ' + step.action)
       }
     }
-    expect(final.successor).toBe(true)
-    expect(final.settled).toBe(true)
-    expect(final.partial === true).toBe(kind === 'fault')
-    expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'Finished' } })
-    expect(project.tasks.get(second)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1 } })
+    if (kind === 'success') {
+      expect(final.successor).toBe(true)
+      expect(final.settled).toBe(true)
+      expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'Partly' } })
+      expect(project.tasks.get(second)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1 } })
+    } else {
+      expect(final.successor).toBe(false)
+      expect(final.settled).toBe(false)
+      expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'None' } })
+      expect(project.tasks.get(second)?.phase).toMatchObject({ _tag: 'Sent' })
+    }
   })))),
   30_000,
 )

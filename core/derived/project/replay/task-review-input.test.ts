@@ -107,8 +107,9 @@ for (const kind of kinds) test('review evidence uses the pinned result and comma
             [reviewDirection.name, 'Holds']])
       }
       if (!blockedMutant && actual?._tag === 'Raised') {
-        expect<unknown>(actual.reason).toBe(typeof value === 'string' ? value : record(value!).tag)
-        expect<unknown>(actual.evidence).toEqual([artifactQuote])
+        expect<unknown>(actual.cause._tag === 'Work' ? actual.cause.reason : 'TooBig')
+          .toBe(typeof value === 'string' ? value : record(value!).tag)
+        expect<unknown>(actual.cause._tag === 'Work' ? actual.cause.evidence : []).toEqual([artifactQuote])
       }
       const response = yield* projectEvents(journal, readPosition(page.current()))
       expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => response.json())))).toEqual(state)

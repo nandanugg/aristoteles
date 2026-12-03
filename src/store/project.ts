@@ -13,7 +13,7 @@ import { PROJECT_APPLICATION, PROJECT_EVENTS, PROJECT_FORMAT } from './schema.ts
 const eventJson = Schema.fromJsonString(StoredEvent)
 const decode = Schema.decodeUnknownSync(eventJson, { onExcessProperty: 'error' })
 const encode = Schema.encodeSync(eventJson)
-const origin = ReadPosition.make(0)
+const zero = ReadPosition.make(0)
 const defaultPath = (dir: string) => dbPath(dir, {})
 
 class JournalError extends Error {
@@ -223,7 +223,7 @@ const journal = (db: Database, directory: URL, database: URL): Journal => {
     directory, database,
     eventsAfter: (after) => sql(() => db.transaction(() => eventsAfter(after))()),
     transact: (edit) => sql(() => db.transaction(() => {
-      const events = eventsAfter(origin)
+      const events = eventsAfter(zero)
       const next = (events.at(-1)?.number ?? 0) + 1
       if (!Schema.is(EventNumber)(next)) throw damaged()
       const result = edit(events, next)

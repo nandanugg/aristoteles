@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { Schema } from 'effect'
 import {
   DutyText, EventNumber, FilePath, Found, Goal, Owner, Introduction, LaunchText, LineNumber, Lines, Markdown, ModelName,
-  Name, Part, Partition, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey, Staff,
+  Name, PartDraft, PartitionDraft, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey, Staff,
   StaffKey, StaffSessionKey, Starting, SubagentCount, Subscription, SubscriptionKey, Summary, TaskKey, TaskQuote,
   type ActTarget, type Of,
 } from '../../../core/schema/project.ts'
@@ -11,16 +11,16 @@ import { declinedActWords, dropEffectLines, roleEffectLines, splitEffectLines } 
 
 const why = (text: string) => Rationale.make(text)
 
-const partition = Partition.make({
+const partition = PartitionDraft.make({
   why: why('The brief names two separate chores.'),
   reviewFit: why('Each chore has its own rule to check.'),
   parts: [
-    Part.make({
+    PartDraft.make({
       task: TaskKey.make('task:draft'), name: Name.make('Draft the plan'),
       goal: Goal.make('Write the plan for the change.'), role: RoleKey.make('role:work'),
       order: PartOrder.make({ _tag: 'Independent' }), why: why('It needs no earlier part.'),
     }),
-    Part.make({
+    PartDraft.make({
       task: TaskKey.make('task:check'), name: Name.make('Check the plan'),
       goal: Goal.make('Check the plan against the guide.'), role: RoleKey.make('role:host'),
       order: PartOrder.make({

@@ -43,9 +43,9 @@ can also `work drop <task-key> --on=<read> --why=<reason> [--file=found.yaml]`; 
 holds the checked finding, `{ _tag: Finished | NotStarted | Partly, evidence }`.
 Both are available from the Project page.
 
-A drop of a started task carries the finding its attempt left and the observation it rests
-on, with the same meaning as a report's `found`; the drop settles the attempt on that
-finding; a `Serial` part with
-`needs: Finished` then proceeds (guides/practices/live-work.md). While an attempt is Working,
-the drop is a request: stop the assignment first and run `work stopped` from the read that
-showed the request.
+A direct drop of a started task carries the finding its attempt left and the observation it
+rests on, with the same meaning as a report's `found`; the drop settles the attempt on that
+finding; a `Serial` part with `needs: Finished` then proceeds
+(guides/practices/live-work.md). While an attempt is Working, the drop is a request: stop the
+assignment first and run `work stopped "$ARISTOTELES_TOKEN" <task-key> --on=<read>
+--file=found.yaml` from the read that showed the request; that file carries the finding.

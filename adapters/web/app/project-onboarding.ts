@@ -103,7 +103,7 @@ function renderOnboarding({ project, history, submit, markerFiles, openDirection
     <${ActivationPanel} project=${project} submit=${submit} markerFiles=${markerFiles} />
     ${[...project.tasks.values()].filter(({ key }) => !parentOf(project, key)).map((task) =>
       html`<${TaskTree} key=${task.key} task=${task} project=${project} history=${history}
-        submit=${project.phase._tag === 'Active' ? submit : null} />`)}
+        submit=${project.phase._tag === 'Active' || project.phase._tag === 'Started' ? submit : null} />`)}
     ${[...project.tasks.values()].some((task) => taskMembership(project, task) === 'Replaced') ? html`<details>
       <summary>Replaced task parts</summary>
       ${[...project.tasks.values()].filter((task) => taskMembership(project, task) === 'Replaced')
