@@ -27,7 +27,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | State | `Open`, `Paused`, `Raised`, `ReadyToReview`, `Removed`, `Reviewing`, `RollingBack`, `Sent`, `Split`, `Starting` |
 | State | `WaitingForOwner`, `Working` |
 | Move | `accept`, `answer`, `apply`, `applyFix`, `assess`, `assign`, `back`, `cancel`, `drop`, `end` |
-| Move | `joinParts`, `next`, `open`, `raise`, `redistribute`, `release`, `remove`, `restart`, `review` |
+| Move | `joinParts`, `next`, `open`, `raise`, `redistribute`, `release`, `remove`, `report`, `restart`, `review` |
 | Move | `sendBack`, `split`, `start`, `submit`, `takeAsIs`, `tooBig`, `tryAgain` |
 | Move | `close`, `stopped`, `relay`, `withdraw`, `decline` |
 | Tag | `Accepted`, `Activating`, `Active`, `Answered`, `Anyone`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
@@ -41,7 +41,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `RejectedByHuman`, `Removed`, `Result` |
 | Tag | `Reported`, `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `RollingBack` |
 | Tag | `Role`, `Rule`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `Settings`, `ShortAnswer`, `Split`, `Staff`, `Staffing` |
-| Tag | `StaffingAccepted`, `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Subagent`, `System`, `Task`, `TooBig` |
+| Tag | `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Subagent`, `System`, `Task`, `TooBig` |
 | Tag | `Tries`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
 | Tag | `Work`, `Working`, `WrongActor`, `WrongMove`, `WrongTask` |
 | Tag | `Interference`, `Requested`, `Stopped` |
@@ -55,7 +55,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Field | `outcomes`, `owner`, `pane`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `next`, `promises` |
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `read` |
 | Field | `reason`, `relayedBy`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
-| Field | `risk`, `role`, `roles`, `rows`, `rule`, `rules`, `scope`, `session`, `sessions`, `settings`, `share`, `source` |
+| Field | `risk`, `role`, `roles`, `rows`, `rule`, `rules`, `scope`, `session`, `sessions`, `share`, `source` |
 | Field | `staff`, `staffedIn`, `staffing`, `stages`, `standards`, `startedIn`, `state`, `stderr`, `stdout` |
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `target`, `task`, `tasks`, `text`, `to`, `tokens`, `usage`, `usageWindow` |
 | Field | `value`, `verification`, `version`, `where`, `why`, `words`, `work` |
