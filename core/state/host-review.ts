@@ -2,10 +2,10 @@ import {
   staffOf, taskDepth, taskStandards, type EventNumber, type Project, type Proposal, type Task, type TaskKey, type Of,
 } from '../schema/project.ts'
 
-// The host's review FIFO is derived in one place, from the waiting items themselves: a
-// review's own assignment carries its queue entry, waiting or assigned, and a release keeps
-// that entry. Waiting reviews whose guidance parent is the same form one group; the group
-// takes its oldest member's entry, so its members queue together behind one fresh review.
+// The host's review queue is derived in one place, from the items themselves: a review's own
+// assignment carries its queue entry, waiting or assigned, and a release keeps that entry.
+// Reviews whose guidance parent is the same form one group; the group takes its oldest
+// member's entry, so its members queue together behind one fresh review.
 
 const entryOf = (task: Task): Of<typeof EventNumber> | undefined =>
   task.phase._tag === 'Reviewing' ? task.phase.assignment.queuedIn : undefined
@@ -38,8 +38,7 @@ const groupMembers = (project: Project, task: Task): readonly Task[] => {
 }
 
 const proposalEntry = (proposal: Proposal): Of<typeof EventNumber> | undefined =>
-  proposal.phase._tag === 'Reviewing' && proposal.phase.assignment._tag === 'Waiting'
-    ? proposal.phase.assignment.queuedIn : undefined
+  proposal.phase._tag === 'Reviewing' ? proposal.phase.assignment.queuedIn : undefined
 
 // A running review group is one review: every member one fresh review opened under the
 // same assignment actor and group entry. The cohort comes from the state before any
@@ -100,10 +99,10 @@ export const hostRunningGroups = (project: Project): readonly TaskGroup[] =>
     return [{ position: phase.assignment.queuedIn, head: task, members }]
   })
 
-// The running group a waiting review belongs to, if any. A waiting member of a running group
-// keeps its own queue entry, but `hostTaskGroups` drops the whole group while one member is
-// assigned, so `hostReviewQueue` has no entry for it. Its own group's assigned review is the
-// unit that holds the place.
+// The running group a waiting review belongs to, if any. `hostTaskGroups` drops the whole
+// group while one member is assigned, so `hostReviewQueue` lists that group by its assigned
+// head, not by this waiting member. Its own group's assigned review is the unit that holds the
+// place.
 export const hostRunningGroupFor = (project: Project, task: Task): TaskGroup | undefined => {
   const parent = guidanceParent(project, task)
   return hostRunningGroups(project).find(({ head }) => guidanceParent(project, head) === parent)
@@ -112,31 +111,49 @@ export const hostRunningGroupFor = (project: Project, task: Task): TaskGroup | u
 export const hostTaskQueue = (project: Project): readonly Task[] =>
   hostTaskGroups(project).flatMap(({ members }) => members)
 
-// Task reviews and proposal reviews share one FIFO. A task group keeps one place for all its
-// members, and its head is the unit that opens them.
+// Task reviews and proposal reviews share one ordered list. A task group keeps one place for
+// all its members, and its head is the unit that opens them. A running review keeps its place
+// too: it still occupies the host slot, and a later wait's rank is read from the entries before
+// and after it. Each entry carries those adjacent queue positions (the items' own queuedIn
+// event numbers) so the page and `work wait` can show the order without storing it.
 export type HostReviewEntry =
   | { readonly _tag: 'Task'; readonly task: Task }
   | { readonly _tag: 'Proposal'; readonly proposal: Proposal }
 
-export const hostReviewQueue = (project: Project): readonly HostReviewEntry[] => {
-  const proposals = [...project.proposals.values()].flatMap((proposal) => {
-    const queuedIn = proposalEntry(proposal)
-    return queuedIn === undefined ? [] : [{ queuedIn, proposal }]
-  })
-  const units: ReadonlyArray<{ readonly position: Of<typeof EventNumber>; readonly entries: readonly HostReviewEntry[] }> = [
+export const hostReviewQueue = (project: Project): readonly (HostReviewEntry & {
+  readonly previous: Of<typeof EventNumber> | null
+  readonly next: Of<typeof EventNumber> | null
+})[] => {
+  const units: ReadonlyArray<{ readonly position: Of<typeof EventNumber>; readonly entry: HostReviewEntry }> = [
     ...hostTaskGroups(project).map(({ position, head }) => ({
-      position, entries: [{ _tag: 'Task' as const, task: head }],
+      position, entry: { _tag: 'Task' as const, task: head },
     })),
-    ...proposals.map(({ queuedIn, proposal }) => ({
-      position: queuedIn, entries: [{ _tag: 'Proposal' as const, proposal }],
+    ...hostRunningGroups(project).map(({ position, head }) => ({
+      position, entry: { _tag: 'Task' as const, task: head },
     })),
+    ...[...project.proposals.values()].flatMap((proposal) => {
+      const position = proposalEntry(proposal)
+      return position === undefined ? [] : [{ position, entry: { _tag: 'Proposal' as const, proposal } }]
+    }),
   ]
-  return [...units].sort((left, right) => left.position - right.position).flatMap(({ entries }) => entries)
+  const ordered = [...units].sort((left, right) => left.position - right.position)
+  return ordered.map(({ entry }, index) => ({
+    ...entry,
+    previous: index === 0 ? null : ordered[index - 1]!.position,
+    next: index === ordered.length - 1 ? null : ordered[index + 1]!.position,
+  }))
 }
 
-// Dispatch takes the head of the queue; a host without a free subagent slot is refused
-// before this point, so every waiting entry is ready.
-export const nextHostEntry = (project: Project): HostReviewEntry | undefined => hostReviewQueue(project)[0]
+const waitingEntry = (entry: HostReviewEntry): boolean =>
+  entry._tag === 'Task'
+    ? entry.task.phase._tag === 'Reviewing' && entry.task.phase.assignment._tag === 'Waiting'
+    : entry.proposal.phase._tag === 'Reviewing' && entry.proposal.phase.assignment._tag === 'Waiting'
+
+// Dispatch takes the first waiting entry; a running group or proposal before it keeps its
+// place in the list but no longer waits for a session or slot. A host without a free subagent
+// slot is refused before this point, so every waiting entry is ready.
+export const nextHostEntry = (project: Project): HostReviewEntry | undefined =>
+  hostReviewQueue(project).find(waitingEntry)
 
 export const nextHostReview = (project: Project): Task | undefined => {
   const head = nextHostEntry(project)

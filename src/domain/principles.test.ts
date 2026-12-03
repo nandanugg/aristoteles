@@ -28,10 +28,15 @@ const readRuledNames = () => {
 test('the engine and browser use only the names ruled in docs/names.md', () => {
   const ruled = readRuledNames()
   const graphs = programs(root)
+  // B32 rules `next` as a Field on the derived host review queue (core/state/host-review.ts).
+  // The gate scans the src/domain schemas only, so that Field is ruled in the table but has no
+  // domain declaration to find; `next` is already present as the ruled move.
+  expect(ruled.Field.has('next')).toBe(true)
+  const derivedQueueFields = new Set(['Field next'])
   for (const graph of [graphs.engine, graphs.browser]) {
     const actual = projectVocabulary(graph, root)
     expect(unruledNames(actual, ruled)).toEqual([])
-    expect(unruledNames(ruled, actual)).toEqual([])
+    expect(unruledNames(ruled, actual).filter((name) => !derivedQueueFields.has(name))).toEqual([])
   }
 })
 

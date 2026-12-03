@@ -252,11 +252,11 @@ test('the host queue holds a waiting member at its own entry, and the head is re
         secondPhase?._tag !== 'Reviewing' || secondPhase.assignment._tag !== 'Waiting')
       throw new Error('Missing waiting reviews')
     expect(waitReason(state, state.tasks.get(first)!)).toEqual({ _tag: 'Ready' })
-    expect(waitReason(state, state.tasks.get(second)!)).toEqual({ _tag: 'ReviewQueue', ahead: { _tag: 'Task', task: first } })
+    expect(waitReason(state, state.tasks.get(second)!)).toEqual({ _tag: 'ReviewQueue' })
   })))),
 )
 
-test('a later guidance group queues behind an earlier ready review', () => withJournal((path) =>
+test('a later guidance group waits in the host review queue', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project: base, live } = yield* ready(path)
     const root = TaskKey.make('task:root')
@@ -273,7 +273,7 @@ test('a later guidance group queues behind an earlier ready review', () => withJ
     if (childPhase?._tag !== 'Reviewing' || childPhase.assignment._tag !== 'Waiting')
       throw new Error('Missing child review')
     expect(waitReason(state, state.tasks.get(root)!)).toEqual({ _tag: 'Ready' })
-    expect(waitReason(state, state.tasks.get(child)!)).toEqual({ _tag: 'ReviewQueue', ahead: { _tag: 'Task', task: root } })
+    expect(waitReason(state, state.tasks.get(child)!)).toEqual({ _tag: 'ReviewQueue' })
   })))),
 )
 
@@ -453,7 +453,7 @@ test('a successor waits on the dropped attempt of a returned part', () => withJo
   })))),
 )
 
-test('a waiting member of a running hosted group waits behind its own group', () => withJournal((path) =>
+test('a waiting member of a running hosted group keeps the group’s place without a throw', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project: base, live } = yield* ready(path)
     const first = TaskKey.make('task:first')
@@ -465,30 +465,34 @@ test('a waiting member of a running hosted group waits behind its own group', ()
     state = (yield* startChild(journal, state, first, live, 'Review')).state
     state = (yield* openRoot(journal, state, second)).state
     state = yield* queued(journal, state, second, live)
-    // The excluded group leaves an empty FIFO; this used to dereference `[0]` and throw.
-    expect(hostReviewQueue(state)).toEqual([])
-    expect(waitReason(state, state.tasks.get(second)!))
-      .toEqual({ _tag: 'ReviewQueue', ahead: { _tag: 'Task', task: first } })
-    // Another waiting unit sits alone in the host FIFO because the running group is excluded.
+    // The running group keeps its place in the queue; the waiting member no longer has a
+    // queue lookup to throw on.
+    expect(hostReviewQueue(state).map((entry) => entry._tag === 'Task' ? entry.task.key : entry.proposal.key))
+      .toEqual([first])
+    expect(waitReason(state, state.tasks.get(second)!)).toEqual({ _tag: 'ReviewQueue' })
+    // A later waiting group queues after the running group, so the list still shows the
+    // running group's place before it.
     state = (yield* ownerInput(journal, {
       ...line(parent), read: state.read, move: 'open',
       input: partition(state, parent, [part(child, { _tag: 'Independent' })], maker),
     })).state
     state = yield* queued(journal, state, child, live)
     expect(hostTaskGroups(state).some(({ members }) => members.some(({ key }) => key === first))).toBe(false)
-    // The waiting member must not throw and must not name the unrelated child.
-    expect(waitReason(state, state.tasks.get(second)!))
-      .toEqual({ _tag: 'ReviewQueue', ahead: { _tag: 'Task', task: first } })
+    expect(hostReviewQueue(state).map((entry) => entry._tag === 'Task' ? entry.task.key : entry.proposal.key))
+      .toEqual([first, child])
+    // The waiting member must not throw and its reason stays generic, never naming one entry.
+    expect(waitReason(state, state.tasks.get(second)!)).toEqual({ _tag: 'ReviewQueue' })
     const words = waitReasonWords(state, state.tasks.get(second)!)!
-    expect(words.title).toContain(first)
+    expect(String(words.title)).toBe('Wait for review in the host queue. The host opens the review.')
     expect(words.title).not.toContain(child)
-    expect(words.title).toContain('already running')
-    expect(staffWaitingWords(state, hostStaff).some((row) =>
-      row.includes(second) && row.includes(first) && !row.includes(child))).toBe(true)
+    const waiting = staffWaitingWords(state, hostStaff)
+    expect(waiting.some((row) => row.includes(second) && row.includes('Review queue'))).toBe(true)
+    expect(waiting.some((row) => row.includes('1. Running') && row.includes('First work'))).toBe(true)
+    expect(waiting.some((row) => row.includes('2. Waiting') && row.includes(child))).toBe(true)
   })))),
 )
 
-test('a proposal at the head of the host queue names the proposal', () => withJournal((path) =>
+test('a proposal and a later task keep one host queue order', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project: base, live } = yield* ready(path)
     const plan = {
@@ -504,14 +508,57 @@ test('a proposal at the head of the host queue names the proposal', () => withJo
     const key = TaskKey.make('task:queued')
     state = (yield* openRoot(journal, state, key)).state
     state = yield* queued(journal, state, key, live)
-    expect(waitReason(state, state.tasks.get(key)!))
-      .toEqual({ _tag: 'ReviewQueue', ahead: { _tag: 'Proposal', proposal } })
+    expect(waitReason(state, state.tasks.get(key)!)).toEqual({ _tag: 'ReviewQueue' })
     const words = waitReasonWords(state, state.tasks.get(key)!)!
-    expect(words.title).toContain(proposal)
-    expect(words.title).toContain('Its reviewer opens it first.')
+    expect(words.title).not.toContain(proposal)
+    expect(String(words.title)).toBe('Wait for review in the host queue. The host opens the review.')
+    const queue = hostReviewQueue(state)
+    expect(queue.map((entry) => entry._tag === 'Task' ? entry.task.key : entry.proposal.key))
+      .toEqual([proposal, key])
   })))),
 )
 
+test('the review queue orders two task groups and a proposal oldest first with adjacent positions', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    const root = TaskKey.make('task:root')
+    const parent = TaskKey.make('task:parent')
+    const child = TaskKey.make('task:child')
+    let state = (yield* openRoot(journal, base, root)).state
+    state = yield* queued(journal, state, root, live)
+    const plan = {
+      staff: new Map([[hostStaff.key, hostStaff], [queueStaff.key, queueStaff], [pipelineStaff.key, pipelineStaff]]),
+      subscriptions: new Map([[subscription.key, subscription]]),
+    }
+    const proposal = ProposalKey.make('proposal:queue')
+    state = (yield* proposeStaffing(journal, state, plan, proposal)).state
+    state = (yield* cliProposal(journal, state, {
+      line: 'Proposal', key: proposal, move: 'submit',
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
+    })).state
+    // The child reviews under its own direction, so it is a second task group.
+    state = (yield* ownerInput(journal, {
+      ...line(parent), read: state.read, move: 'open',
+      input: partition(state, parent, [part(child, { _tag: 'Independent' })], maker),
+    })).state
+    state = yield* queued(journal, state, child, live)
+    const queue = hostReviewQueue(state)
+    const keys = queue.map((entry) => entry._tag === 'Task' ? entry.task.key : entry.proposal.key)
+    expect(keys).toEqual([root, proposal, child])
+    const positions = queue.map((entry) => {
+      if (entry._tag === 'Task') {
+        if (entry.task.phase._tag !== 'Reviewing') throw new Error('A task queue entry must be reviewing')
+        return entry.task.phase.assignment.queuedIn
+      }
+      if (entry.proposal.phase._tag !== 'Reviewing') throw new Error('A proposal queue entry must be reviewing')
+      return entry.proposal.phase.assignment.queuedIn
+    })
+    expect(queue.map(({ previous }) => previous)).toEqual([null, positions[0]!, positions[1]!])
+    expect(queue.map(({ next }) => next)).toEqual([positions[1]!, positions[2]!, null])
+    expect(positions[0]!).toBeLessThan(positions[1]!)
+    expect(positions[1]!).toBeLessThan(positions[2]!)
+  })))),
+)
 
 test('a raised predecessor names the moves that end it', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {

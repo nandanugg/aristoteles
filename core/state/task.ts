@@ -434,7 +434,7 @@ export const applyTaskMove = (
           const group = hostTaskGroups(project).find(({ members }) => members.some(({ key }) => key === task.key))
           if (!group || group.head.key !== task.key || group.members.length !== 1 ||
               nextHostReview(project)?.key !== task.key)
-            return Result.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
+            return Result.fail(refuse('WrongMove', Rationale.make('Wait for review in the host queue. The host opens the review.')))
         }
         if (subagentCapacity(project, reviewer).freeSubagents === 0) return noChild()
         return assign({ _tag: 'Assigned', actor, queuedIn: before.assignment.queuedIn })

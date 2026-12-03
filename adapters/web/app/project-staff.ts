@@ -2,7 +2,8 @@ import { html } from 'htm/preact'
 import { staffingRows, subscriptionsOf, type StaffingRow } from '../../../core/derived/project/staff-rows.ts'
 import { estimateWords, usageEstimate } from '../../../core/derived/project/usage.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
-import { capacityWords, paneAddress, rowRoleWords, sessionStatusClass, taskRoleName } from './model.ts'
+import { capacityWords, paneAddress, rowRoleWords, sessionStatusClass } from './model.ts'
+import { reviewQueueDetail, reviewQueueRows, reviewQueueState } from '../../words/project.ts'
 import {
   taskMembership, taskRole, type Project, type Role, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
@@ -90,31 +91,38 @@ function StaffRoleCard({ project, row }: {
   </article>`
 }
 
-// The host's queue is one FIFO of task heads and proposals, in the engine's own order.
-function ReviewQueue({ project }: { readonly project: Project }) {
-  const queue = hostReviewQueue(project)
-  if (!queue.length) return html`<p class="muted">No review waits.</p>`
+const queuePosition = (position: number | null): string => position === null ? 'none' : String(position)
+
+// The host's queue is one ordered list of task groups and proposals, oldest place first, in
+// the engine's own order. The rows are the words adapter's rows, so the page and `work wait`
+// show the same rank, state, name, detail and adjacent positions.
+export function ReviewQueue({ project }: { readonly project: Project }) {
+  const rows = reviewQueueRows(project)
+  if (!rows.length) return html`<p class="muted">No review waits.</p>`
   return html`<ol class="staff-queue" aria-label="Review queue">
-    ${queue.map((entry, index) => entry._tag === 'Task'
-      ? html`<li key=${entry.task.key}>
-          <span class="staff-queue-position">#${index + 1}</span>
-          <span class="staff-task-name" title=${entry.task.goal}>${entry.task.name}</span>
-          <span class="for">${taskRoleName(project, entry.task)}</span>
-        </li>`
-      : html`<li key=${entry.proposal.key}>
-          <span class="staff-queue-position">#${index + 1}</span>
-          <span class="staff-task-name">${entry.proposal.value._tag} proposal</span>
-          <span class="for">${entry.proposal.subject._tag}</span>
-        </li>`)}
+    ${rows.map((row, index) => {
+      const state = reviewQueueState(row)
+      const name = row._tag === 'Task' ? row.task.name : `${row.proposal.value._tag} proposal`
+      const key = row._tag === 'Task' ? row.task.key : row.proposal.key
+      return html`<li key=${key} data-queue-entry=${key}
+        data-rank=${String(index + 1)} data-state=${state}
+        data-previous=${queuePosition(row.previous)} data-next=${queuePosition(row.next)}>
+        <span class="staff-queue-position">#${index + 1}</span>
+        <span class=${`chip state-${state.toLowerCase()}`}>${state}</span>
+        <span class="staff-task-name">${name}</span>
+        <span class="for">${reviewQueueDetail(project, row)}</span>
+        <span class="muted">previous ${queuePosition(row.previous)} · next ${queuePosition(row.next)}</span>
+      </li>`
+    })}
   </ol>`
 }
 
 // hostTaskGroups owns the waiting half; it keeps only tasks whose reviewer staff has no
 // subagents (core/state/host-review's `hosted`). The running half is the same derivation over
 // assigned reviews, each cohort listed once by its head.
-// A waiting group's place in the host's review queue: the same #n the Review queue list
-// prints. The assignment's queuedIn is an event number, not a place, so it stays only in the
-// React key. A running group has already left the queue and has no place.
+// A group's place in the host's review queue: the same #n the Review queue list prints. The
+// assignment's queuedIn is an event number, not a place, so it stays only in the React key.
+// A running group keeps its place because it still holds the host slot.
 const queuePlaces = (project: Project): ReadonlyMap<string, number> =>
   new Map(hostReviewQueue(project).flatMap((entry, index) =>
     entry._tag === 'Task' ? [[entry.task.key, index + 1] as const] : []))
@@ -126,9 +134,11 @@ export function ReviewGroupCards({ project }: { readonly project: Project }) {
     const phase = group.head.phase
     if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return null
     const actor = project.sessions.get(phase.assignment.actor.key)?.staff.name ?? phase.assignment.actor.key
+    const place = places.get(group.head.key)
     return html`<li class="staff-group" data-state="Running"
       key=${actor + '@' + group.position}>
       <div class="staff-group-head">
+        ${place === undefined ? null : html`<span class="staff-group-position">#${place}</span>`}
         <span class="chip state-running">Running</span>
       </div>
       <p class="for" title=${actor}>${actor}</p>

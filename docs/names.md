@@ -17,6 +17,10 @@ An unopened project is represented by a null projection. Project, Task, and Prop
 questions about that subject using the same Question key and record type. Staffing drafts and
 accepted versions carry the same checked staffing map shapes by value.
 
+B32 rules `previous` and `next` on a derived host review queue entry as its adjacent queue
+positions (the items' own `queuedIn` event numbers). `next` is the same everyday word as the
+`next` move.
+
 | Kind | Ruled names |
 | --- | --- |
 | State | `Accepted`, `Activating`, `Active`, `Answered`, `Applied`, `Asked`, `Declined`, `Done`, `Drafting`, `Dropped`, `Ended`, `Live`, `Onboarding` |
@@ -48,7 +52,7 @@ accepted versions carry the same checked staffing map shapes by value.
 | Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `goal`, `hash`, `holds`, `hostWait`, `image`, `in`, `input` |
 | Field | `introduction`, `key`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `limit`, `line`, `lines`, `max` |
 | Field | `members`, `missed`, `model`, `move`, `name`, `needs`, `number`, `observed`, `openedIn`, `options`, `order`, `origin` |
-| Field | `outcomes`, `owner`, `pane`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `promises` |
+| Field | `outcomes`, `owner`, `pane`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `next`, `promises` |
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `read` |
 | Field | `reason`, `relayedBy`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
 | Field | `risk`, `role`, `roles`, `rows`, `rule`, `rules`, `scope`, `session`, `sessions`, `settings`, `share`, `source` |

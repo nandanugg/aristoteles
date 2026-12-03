@@ -39,7 +39,7 @@ export const checkTaskReviewGroup = (
 ): Effect.Effect<Of<typeof EventNumber>, Refusal> => {
   const [group] = hostTaskGroups(project)
   if (!group || group.head.key !== key)
-    return Effect.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
+    return Effect.fail(refuse('WrongMove', Rationale.make('Wait for review in the host queue. The host opens the review.')))
   const allowed = mayAssignTaskReview(project, group.head, session)
   return Result.isFailure(allowed) ? Effect.fail(allowed.failure) : Effect.succeed(group.position)
 }
@@ -61,7 +61,7 @@ export const assignTaskReviewGroup = (
     const group = hostTaskGroups(state)[0]
     if (!group || group.head.key !== keys[0] || group.members.length !== keys.length ||
         keys.some((key) => !group.members.some(({ key: member }) => member === key)))
-      return Result.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
+      return Result.fail(refuse('WrongMove', Rationale.make('Wait for review in the host queue. The host opens the review.')))
     const allowed = mayAssignTaskReview(state, head, session)
     if (Result.isFailure(allowed)) return Result.fail(allowed.failure)
     const written: StoredEvent[] = keys.map((key, index) => ({

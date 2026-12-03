@@ -5,19 +5,11 @@
 // on (see the S5 fix report, D8).
 import { Schema } from 'effect'
 import {
-  AttemptNumber, ProposalKey, TaskKey, attemptToObserve, latestSession, observationWaits, parentOf, senderOf, staffOf,
+  AttemptNumber, TaskKey, attemptToObserve, latestSession, observationWaits, parentOf, senderOf, staffOf,
   subagentCapacity, taskAdmission, taskLine, taskMembership, taskReviewStaff, taskRole,
   type Of, type Party, type Project, type Staff, StaffKey, type Task,
 } from '../../schema/project.ts'
-import { hostReviewQueue, hostRunningGroupFor } from '../../state/host-review.ts'
-
-// The queue entry a task waits behind: a task review (waiting, or running for its group) or a
-// proposal review.
-export const QueueAhead = Schema.Union([
-  Schema.TaggedStruct('Task', { task: TaskKey }),
-  Schema.TaggedStruct('Proposal', { proposal: ProposalKey }),
-])
-export type QueueAhead = Of<typeof QueueAhead>
+import { hostRunningGroupFor, nextHostEntry } from '../../state/host-review.ts'
 
 // The first condition the engine would meet. A task that is Ready has no condition holding
 // it: its next step is due to its own actor. A Predecessor always names the part that blocks
@@ -27,9 +19,9 @@ export const WaitReason = Schema.Union([
   Schema.TaggedStruct('Replaced', {}),
   Schema.TaggedStruct('Predecessor', { task: TaskKey }),
   Schema.TaggedStruct('Contract', { parent: TaskKey }),
-  // The queue condition names the entry ahead, so the page and `work wait` can say who holds
-  // the place; the staff screen's queue list is where a rank is shown.
-  Schema.TaggedStruct('ReviewQueue', { ahead: QueueAhead }),
+  // The queue condition is one generic fact: an earlier review holds the host. The order
+  // itself belongs to the derived queue list the page and `work wait` show (B32).
+  Schema.TaggedStruct('ReviewQueue', {}),
   Schema.TaggedStruct('Capacity', { staff: StaffKey }),
   Schema.TaggedStruct('Paused', { staff: StaffKey }),
   Schema.TaggedStruct('NoSession', {}),
@@ -58,24 +50,19 @@ const nextStaff = (project: Project, task: Task): Staff | undefined => {
   }
 }
 
-// The first part of a Serial order that still holds the task: it is Done, or Dropped when the
-// order needs only the finished state. The task waits for that part, not for a rank.
-// The host's review queue is one FIFO of task groups and proposals. A waiting hosted task is
-// dispatchable only at the head; a waiting member of a running group has no FIFO entry (the
-// whole group is excluded while a member is assigned), so that member waits behind its own
-// group's assigned review instead. A task reviewed by its own staff does not use the host
-// queue. The ahead entry is returned rather than indexing the FIFO, so this cannot assume a
-// head the FIFO does not have.
-const hostQueueAhead = (project: Project, task: Task): QueueAhead | undefined => {
+// Whether an earlier host review holds this waiting hosted task. A waiting member of a running
+// group waits behind its own group's assigned review, which keeps the group's place but is no
+// longer dispatchable. Otherwise the task is held when the first waiting entry is not its own
+// group's head; a running review before that entry does not hold it while the host has a free
+// slot. The queue's order is shown by the derived list, not carried by this reason.
+const hostQueueWait = (project: Project, task: Task): boolean => {
   const phase = task.phase
-  if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting') return undefined
-  if (staffOf(project, task.reviewer)?.subagents !== 0) return undefined
-  const running = hostRunningGroupFor(project, task)
-  if (running) return { _tag: 'Task', task: running.head.key }
-  const head = hostReviewQueue(project)[0]
-  if (head === undefined) return undefined
-  if (head._tag === 'Task') return head.task.key === task.key ? undefined : { _tag: 'Task', task: head.task.key }
-  return { _tag: 'Proposal', proposal: head.proposal.key }
+  if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting') return false
+  if (staffOf(project, task.reviewer)?.subagents !== 0) return false
+  if (hostRunningGroupFor(project, task)) return true
+  const head = nextHostEntry(project)
+  if (head === undefined) return false
+  return head._tag !== 'Task' || head.task.key !== task.key
 }
 
 // A review still waiting for its assignment: only the assign takes a session and a subagent
@@ -127,8 +114,7 @@ export const waitReason = (project: Project, task: Task): WaitReason => {
     if (predecessor !== undefined) return { _tag: 'Predecessor', task: predecessor }
   }
 
-  const ahead = hostQueueAhead(project, task)
-  if (ahead) return { _tag: 'ReviewQueue', ahead }
+  if (hostQueueWait(project, task)) return { _tag: 'ReviewQueue' }
 
   // The engine's own order: a paused session cannot take the move at all, because the move
   // needs a live session; a missing or ended session is refused with RetiredSession before
