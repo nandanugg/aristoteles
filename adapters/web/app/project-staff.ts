@@ -90,21 +90,41 @@ function StaffRoleCard({ project, row }: {
   </article>`
 }
 
-// The host's queue is one FIFO of task heads and proposals, in the engine's own order.
-function ReviewQueue({ project }: { readonly project: Project }) {
+const queueState = (entry: ReturnType<typeof hostReviewQueue>[number]): string => {
+  const assigned = entry._tag === 'Task'
+    ? entry.task.phase._tag === 'Reviewing' && entry.task.phase.assignment._tag === 'Assigned'
+    : entry.proposal.phase._tag === 'Reviewing' && entry.proposal.phase.assignment._tag === 'Assigned'
+  return assigned ? 'Running' : 'Waiting'
+}
+
+const queueLinks = (entry: ReturnType<typeof hostReviewQueue>[number]): string =>
+  `previous ${entry.previous ?? 'none'} · next ${entry.next ?? 'none'}`
+
+// The host's queue is one ordered list of task groups and proposals, oldest place first, in
+// the engine's own order. Each row shows the positions on either side so a rank is read from
+// the queue, not from a task's wait reason.
+export function ReviewQueue({ project }: { readonly project: Project }) {
   const queue = hostReviewQueue(project)
   if (!queue.length) return html`<p class="muted">No review waits.</p>`
   return html`<ol class="staff-queue" aria-label="Review queue">
     ${queue.map((entry, index) => entry._tag === 'Task'
-      ? html`<li key=${entry.task.key}>
+      ? html`<li key=${entry.task.key} data-queue-entry=${entry.task.key}
+          data-previous=${entry.previous === null ? '' : String(entry.previous)}
+          data-next=${entry.next === null ? '' : String(entry.next)}>
           <span class="staff-queue-position">#${index + 1}</span>
+          <span class=${`chip state-${queueState(entry).toLowerCase()}`}>${queueState(entry)}</span>
           <span class="staff-task-name" title=${entry.task.goal}>${entry.task.name}</span>
           <span class="for">${taskRoleName(project, entry.task)}</span>
+          <span class="muted">${queueLinks(entry)}</span>
         </li>`
-      : html`<li key=${entry.proposal.key}>
+      : html`<li key=${entry.proposal.key} data-queue-entry=${entry.proposal.key}
+          data-previous=${entry.previous === null ? '' : String(entry.previous)}
+          data-next=${entry.next === null ? '' : String(entry.next)}>
           <span class="staff-queue-position">#${index + 1}</span>
+          <span class=${`chip state-${queueState(entry).toLowerCase()}`}>${queueState(entry)}</span>
           <span class="staff-task-name">${entry.proposal.value._tag} proposal</span>
           <span class="for">${entry.proposal.subject._tag}</span>
+          <span class="muted">${queueLinks(entry)}</span>
         </li>`)}
   </ol>`
 }
@@ -112,9 +132,9 @@ function ReviewQueue({ project }: { readonly project: Project }) {
 // hostTaskGroups owns the waiting half; it keeps only tasks whose reviewer staff has no
 // subagents (core/state/host-review's `hosted`). The running half is the same derivation over
 // assigned reviews, each cohort listed once by its head.
-// A waiting group's place in the host's review queue: the same #n the Review queue list
-// prints. The assignment's queuedIn is an event number, not a place, so it stays only in the
-// React key. A running group has already left the queue and has no place.
+// A group's place in the host's review queue: the same #n the Review queue list prints. The
+// assignment's queuedIn is an event number, not a place, so it stays only in the React key.
+// A running group keeps its place because it still holds the host slot.
 const queuePlaces = (project: Project): ReadonlyMap<string, number> =>
   new Map(hostReviewQueue(project).flatMap((entry, index) =>
     entry._tag === 'Task' ? [[entry.task.key, index + 1] as const] : []))
@@ -126,9 +146,11 @@ export function ReviewGroupCards({ project }: { readonly project: Project }) {
     const phase = group.head.phase
     if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') return null
     const actor = project.sessions.get(phase.assignment.actor.key)?.staff.name ?? phase.assignment.actor.key
+    const place = places.get(group.head.key)
     return html`<li class="staff-group" data-state="Running"
       key=${actor + '@' + group.position}>
       <div class="staff-group-head">
+        ${place === undefined ? null : html`<span class="staff-group-position">#${place}</span>`}
         <span class="chip state-running">Running</span>
       </div>
       <p class="for" title=${actor}>${actor}</p>

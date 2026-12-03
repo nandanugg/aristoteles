@@ -4,23 +4,24 @@ import { toChildArray, type VNode } from 'preact'
 import { observeSession, startChild } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../../core/actions/task.ts'
 import { staffingRows } from '../../core/derived/project/staff-rows.ts'
-import { hostRunningGroups, hostTaskGroups } from '../../core/state/host-review.ts'
+import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../core/state/host-review.ts'
 import { noHistory } from '../../core/state/history.ts'
 import { paneAddress } from './app/model.ts'
-import { ReviewGroupCards, StaffView } from './app/project-staff.ts'
+import { ReviewGroupCards, ReviewQueue, StaffView } from './app/project-staff.ts'
+import { reviewQueueWords, staffWaitingWords } from '../words/project.ts'
 import { StaffWaitChip } from './app/project-reasons.ts'
 import {
   create, host, open, pipeline, session, staff, staffInput, subscription, withJournal,
 } from '../../src/store/project.probe.ts'
 import { maker } from '../../src/store/staff-session.probe.ts'
-import { acceptStaffing } from '../../src/store/proposal.probe.ts'
+import { acceptStaffing, cliProposal, proposeStaffing } from '../../src/store/proposal.probe.ts'
 import { startWork } from '../../src/store/project-activation.probe.ts'
 import {
   activateTasks, commandOutcomes, promptDirection, resultInput, send, taskKey, toWorking,
 } from '../../src/store/task.probe.ts'
 import type { Journal } from '../../core/services/project.ts'
 import {
-  Direction, Rationale, Staff, TaskKey, refuse, type LiveSession, type Of, type Project,
+  Direction, ProposalKey, Rationale, Staff, StaffingPlan, TaskKey, refuse, type LiveSession, type Of, type Project,
 } from '../../core/schema/project.ts'
 
 test('staff screen derives one row for each project role, including roles sharing staff', () =>
@@ -151,6 +152,52 @@ test('a waiting task group prints its queue rank, never the assignment event num
     expect(group?.position).toBeGreaterThan(1)
     expect(places(state)).toEqual(['#1'])
   })))))
+
+// The queue rows the Review queue card renders, as the entry and its adjacent positions.
+const queueRows = (project: Project): ReadonlyArray<{
+  readonly entry: string
+  readonly previous: string
+  readonly next: string
+}> => {
+  const list = ReviewQueue({ project }) as VNode
+  return (toChildArray(list.props.children) as VNode[]).map((item) => {
+    const props = item.props as Record<string, unknown>
+    return {
+      entry: props['data-queue-entry'] as string,
+      previous: props['data-previous'] as string,
+      next: props['data-next'] as string,
+    }
+  })
+}
+
+test('the page and work wait list one ordered review queue with each entry’s neighbours', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    const plan = {
+      staff: new Map([[hostStaff.key, hostStaff], [queueStaff.key, queueStaff], [pipelineStaff.key, pipelineStaff]]),
+      subscriptions: new Map([[subscription.key, subscription]]),
+    }
+    const key = TaskKey.make('task:queue')
+    const proposal = ProposalKey.make('proposal:queue')
+    let state = yield* queued(journal, base, key, live)
+    state = (yield* proposeStaffing(journal, state, plan, proposal)).state
+    state = (yield* cliProposal(journal, state, {
+      line: 'Proposal', key: proposal, move: 'submit',
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
+    })).state
+    const queue = hostReviewQueue(state)
+    const rows = queueRows(state)
+    expect(rows.map(({ entry }) => entry))
+      .toEqual(queue.map((entry) => entry._tag === 'Task' ? entry.task.key : entry.proposal.key))
+    expect(rows.map(({ previous }) => previous))
+      .toEqual(queue.map(({ previous }) => previous === null ? '' : String(previous)))
+    expect(rows.map(({ next }) => next))
+      .toEqual(queue.map(({ next }) => next === null ? '' : String(next)))
+    // The CLI rows come from the same derivation, in the same order and with the same links.
+    expect(staffWaitingWords(state, hostStaff).filter((row) => row.startsWith('Review queue · ')).map(String))
+      .toEqual(reviewQueueWords(state).map((row) => 'Review queue · ' + row))
+  })))),
+)
 
 // The words the staff chip renders, or an empty string when it shows nothing.
 const chipText = (node: ReturnType<typeof StaffWaitChip>): string =>
