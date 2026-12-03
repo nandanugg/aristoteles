@@ -64,3 +64,6 @@ acceptanceRestart	crash,partial execution	120	600
 stopIntentProposal	crash,partial execution	120	600
 durableLaunch	crash,duplicate	120	600
 relayedAsk	human intervention,duplicate,out of order	120	600
+dependencyCycle	concurrency,corruption,dependency failure	120	600
+holdWhileWaiting	timing,concurrency,partial execution	120	600
+noDeadEnds	human intervention,timing,dependency failure	120	600

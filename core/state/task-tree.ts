@@ -2,7 +2,7 @@ import { Result, Schema } from 'effect'
 import {
   DirectionVersion, Part, Rationale, actorFor, liveSession, parentOf, refuse, roleOf, sameActor,
   senderOf, taskDepth, type Of, type Partition, type Project,
-  type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent,
+  type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent, type TaskKey,
 } from '../schema/project.ts'
 
 const versionsEqual = Schema.toEquivalence(DirectionVersion)
@@ -43,6 +43,38 @@ export const childDraft = (parent: Task, part: Part) => ({
 })
 
 const equalPart = Schema.toEquivalence(Part)
+
+// A partition's dependency graph: each part waits for the parts its Serial order names, and
+// the parent waits for all its parts. An edge that closes a loop makes a task depend on
+// itself, directly or around other parts, so the partition is refused when it is proposed
+// (B30). Returns the key that closes the loop, if any. A contract pins this same partition,
+// so a contract cannot add an edge the partition guard has not read.
+export const dependencyCycle = (
+  parent: Of<typeof TaskKey>, parts: readonly Part[],
+): Of<typeof TaskKey> | undefined => {
+  const edges = new Map<Of<typeof TaskKey>, Of<typeof TaskKey>[]>()
+  const link = (from: Of<typeof TaskKey>, to: Of<typeof TaskKey>) =>
+    edges.set(from, [...edges.get(from) ?? [], to])
+  for (const part of parts) {
+    link(parent, part.task)
+    if (part.order._tag === 'Serial') for (const after of part.order.after) link(part.task, after)
+  }
+  const mark = new Map<Of<typeof TaskKey>, 'Open' | 'Closed'>()
+  const visit = (node: Of<typeof TaskKey>): Of<typeof TaskKey> | undefined => {
+    const seen = mark.get(node)
+    if (seen === 'Open') return node
+    if (seen === 'Closed') return undefined
+    mark.set(node, 'Open')
+    for (const next of edges.get(node) ?? []) {
+      const closed = visit(next)
+      if (closed !== undefined) return closed
+    }
+    mark.set(node, 'Closed')
+    return undefined
+  }
+  return visit(parent)
+}
+
 const replaceable = (task: Task) => task.phase._tag === 'Dropped' ||
   task.phase._tag === 'Sent' ||
   (task.phase._tag === 'Raised' && task.phase.retained._tag === 'NoResult')
@@ -61,6 +93,8 @@ export const validatePartition = (
     return invalid('Redistribute the same number of parts.')
   if (old.length === partition.parts.length && old.every((part, index) => equalPart(part, partition.parts[index]!)))
     return invalid('Change the current partition.')
+  const cycle = dependencyCycle(task.key, partition.parts)
+  if (cycle !== undefined) return invalid('A task cannot depend on itself or around a loop: ' + cycle + ' closes one.')
   const earlier = new Set<Task['key']>()
   for (const part of partition.parts) {
     if (part.task === task.key || earlier.has(part.task))

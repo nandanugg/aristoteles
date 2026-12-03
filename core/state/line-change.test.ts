@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { Effect, Result } from 'effect'
+import { Effect, Result, Schema } from 'effect'
 import { open, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { resultInput, taskKey, toWorking } from '../../src/store/task.probe.ts'
 import {
@@ -39,6 +39,70 @@ test('each stored event belongs to one edge and every declared move has a codec'
     })
     expect(coded.sort()).toEqual(declared.sort())
   }
+})
+
+// B30: no dead ends. A phase that owes a party has at least one move out of it, a phase with
+// no move is one of the ruled terminal states and owes nobody, and every move names the party
+// that takes it. A zero-move phase that is not terminal is a dead end, even when it owes None.
+type LineTable = Readonly<Record<string, {
+  readonly owes: string
+  readonly moves: Readonly<Record<string, { readonly to: readonly string[]; readonly owes?: string }>>
+}>>
+// The states that may legitimately have no move out. `Done` is not here: it keeps its back
+// move to the engine, so it is not a zero-move state.
+const terminalStates: Readonly<Record<string, ReadonlySet<string>>> = {
+  Project: new Set(['Ended']),
+  Task: new Set(['Dropped']),
+  Session: new Set(['Ended']),
+  Question: new Set(['Answered', 'Dropped']),
+  Proposal: new Set(['Accepted', 'Removed']),
+  Act: new Set(['Applied', 'Declined']),
+}
+
+const lineProblems = (line: string, table: LineTable): string[] =>
+  Object.entries(table).flatMap(([phase, state]) => {
+    const moves = Object.entries(state.moves)
+    const terminal = terminalStates[line]?.has(phase) === true
+    const problems: string[] = []
+    if (state.owes !== 'None' && moves.length === 0)
+      problems.push(`${line}.${phase} owes ${state.owes} but has no move`)
+    if (moves.length === 0 && !terminal)
+      problems.push(`${line}.${phase} has no move and is not terminal`)
+    for (const [move, edge] of moves) {
+      const owes = edge.owes ?? state.owes
+      if (owes === 'None') problems.push(`${line}.${phase}.${move} names no party`)
+      if (edge.to.length === 0) problems.push(`${line}.${phase}.${move} has no destination`)
+      if (new Set(edge.to).size !== edge.to.length) problems.push(`${line}.${phase}.${move} repeats a destination`)
+    }
+    return problems
+  })
+
+const tables: Readonly<Record<string, LineTable>> = {
+  Project: projectLine, Task: taskLine, Session: sessionLine, Proposal: proposalLine,
+  Question: questionLine, Act: actLine,
+}
+
+test('every waiting state names its owner and offers a move', () => {
+  for (const [line, table] of Object.entries(tables)) expect(lineProblems(line, table)).toEqual([])
+})
+
+// A proposed state with no owner and no move is a dead end, not a terminal state. The test
+// keeps a permanent probe: adding `Stuck: { owes: 'None', moves: {} }` fails the same static
+// rule the real line tables pass.
+test('a non-terminal zero-move state is refused as a dead end', () => {
+  const stuck = {
+    ...taskLine,
+    Stuck: { from: Schema.Literal('Stuck'), owes: 'None' as const, moves: {} },
+  }
+  expect(lineProblems('Task', taskLine)).toEqual([])
+  expect(lineProblems('Task', stuck)).toEqual(['Task.Stuck has no move and is not terminal'])
+  // Genuine terminal states pass: each has no move, owes nobody, and is listed.
+  for (const [line, terminal] of Object.entries(terminalStates))
+    for (const phase of terminal) {
+      const state = tables[line]![phase]!
+      expect({ line, phase, moves: Object.keys(state.moves), owes: state.owes })
+        .toEqual({ line, phase, moves: [], owes: 'None' })
+    }
 })
 
 test('line guard refuses a cross-line write and a next that never advances', () =>

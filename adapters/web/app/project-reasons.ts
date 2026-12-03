@@ -1,59 +1,18 @@
 import { html } from 'htm/preact'
-import {
-  staffWaitReason, waitReason, type StaffWaitReason, type WaitReason,
-} from '../../../core/derived/project/waits.ts'
-import {
-  Name, Summary, type Of, type Project, type Staff, type Task,
-} from '../../../core/schema/project.ts'
+import { staffWaitReason, waitReason } from '../../../core/derived/project/waits.ts'
+import { staffWaitWords, waitReasonWords } from '../../words/project.ts'
+import type { Project, Staff, Task } from '../../../core/schema/project.ts'
 
 // Why a task row waits: the engine's own admission, queue, capacity, session and attempt
-// facts. W8 owns this card; every staff and board row shows it rather than inventing a reason.
-// The chip's words are the domain's refined word brands, not bare strings. A staff row has its
-// own reason; Ready shows nothing, as a Ready task does.
-type Words = Readonly<{ readonly label: Of<typeof Name>; readonly title: Of<typeof Summary> }>
-
-const words = (label: Of<typeof Name>, title: Of<typeof Summary>): Words => ({ label, title })
-
-const taskWords = (project: Project, reason: WaitReason): Words | null => {
-  switch (reason._tag) {
-    case 'Ready': return null
-    case 'Replaced': return words(Name.make('Replaced'), Summary.make('A later partition replaced this task.'))
-    case 'Predecessor': {
-      const prior = project.tasks.get(reason.task)
-      // The chip carries the blocking part's own key, so the row names what it waits on.
-      return words(Name.make(`Predecessor · ${reason.task}`), Summary.make(prior === undefined
-        ? `Wait for ${reason.task} to finish and be observed.`
-        : `Wait for ${prior.name} (${reason.task}) to finish and be observed.`))
-    }
-    case 'Contract': return words(Name.make('Contract'), Summary.make('Wait for the parent’s accepted contract.'))
-    case 'ReviewQueue': return words(Name.make('Review queue'),
-      Summary.make('Wait for the earlier ready review in the host queue.'))
-    case 'Capacity': return words(Name.make('Capacity'), Summary.make('The staff has no free subagent slot.'))
-    case 'Paused': return words(Name.make('Session paused'),
-      Summary.make('The staff session is paused and holds its work.'))
-    case 'NoSession': return words(Name.make('No live session'),
-      Summary.make('The engine refuses with RetiredSession: use the current live task session.'))
-    case 'Unsettled': return words(Name.make(`Attempt ${reason.attempt} unsettled`),
-      Summary.make(`Observe what attempt ${reason.attempt} left before reporting.`))
-  }
-}
-
-const staffWords = (reason: StaffWaitReason): Words | null => {
-  switch (reason._tag) {
-    case 'Ready': return null
-    case 'NoSession': return words(Name.make('No session'), Summary.make('The staff has no live session.'))
-    case 'Paused': return words(Name.make('Session paused'),
-      Summary.make('The staff session is paused and holds its work.'))
-    case 'Capacity': return words(Name.make('Capacity'), Summary.make('The staff has no free subagent slot.'))
-  }
-}
-
+// facts, in the same words `work wait` prints. The words name who ends the wait and why, so no
+// journal-derived wait is silent. The silent states left are a staff that is not moving (its own
+// staff chip) and a held command guard, which the effects layer refuses rather than waits on.
 export function WaitReasonChip({ project, task }: {
   readonly project: Project
   readonly task: Task
 }) {
   const reason = waitReason(project, task)
-  const shown = taskWords(project, reason)
+  const shown = waitReasonWords(project, task)
   if (shown === null) return null
   return html`<span class=${`chip reason-chip reason-${reason._tag}`} title=${shown.title}>
     ${shown.label}
@@ -67,7 +26,7 @@ export function StaffWaitChip({ project, staff }: {
   readonly staff: Staff
 }) {
   const reason = staffWaitReason(project, staff)
-  const shown = staffWords(reason)
+  const shown = staffWaitWords(project, staff)
   if (shown === null) return null
   return html`<span class=${`chip reason-chip reason-${reason._tag}`} title=${shown.title}>
     ${shown.label}
