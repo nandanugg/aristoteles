@@ -193,7 +193,7 @@ test('two schedulers open only one fresh child and the waiting phase survives a 
       reconcile: () => Effect.sync(() => { if (calls === 1) cleaned = true }),
       launch: () => Effect.succeed(session.pane),
       observe: () => Effect.succeed('Running'),
-      child: (_live, _line, work) => Effect.gen(function* () {
+      child: (_live, _staff, _line, work) => Effect.gen(function* () {
         calls++
         expect(work._tag).toBe('Review')
         if (calls === 1) return yield* Effect.fail(refuse('Unavailable', Rationale.make('The fresh child failed to open.')))

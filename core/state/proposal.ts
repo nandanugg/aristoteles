@@ -2,8 +2,8 @@ import { Result, Schema } from 'effect'
 import { fixKind, staffForFix } from './raised.ts'
 import { nextHostEntry } from './host-review.ts'
 import { hostRole,
-  ContractSubject, ContractValue, Direction, ProjectProposal, ProposalKey, ProposalValue, Rationale, Standard, acceptedContract, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, staffOf, subagentCapacity, taskDepth, taskStandards,
-  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, roleOf, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, taskRules, Proposal, proposalSubjectWithValue, type Of, type Task, type Project, type ProposalEvent, type Refusal, type Version, proposalText, versionOf,
+  ContractSubject, ContractValue, Direction, ProjectProposal, Proposal, ProposalKey, ProposalValue, Rationale, Standard, acceptedContract, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, staffOf, subagentCapacity, taskDepth, taskStandards,
+  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, responsibilityOf, roleOf, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, settingsVersion, staffingVersion, staffOfSession, taskRules, proposalSubjectWithValue, type Of, type Task, type Project, type ProposalEvent, type Refusal, type Version, proposalText, versionOf,
 } from '../schema/project.ts'
 
 const wrongMove = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not apply to the proposal’s phase.')))
@@ -11,13 +11,11 @@ const wrongActor = () => Result.fail(refuse('WrongActor', Rationale.make('Use th
 const stale = () => Result.fail(refuse('Stale', Rationale.make('The proposal or its basis has changed.')))
 
 const effectiveVersion = (project: Project, value: ProposalValue): Version<ProposalValue> | undefined => {
-  if (value._tag === 'Staffing') return project.staffing._tag === 'StaffingAccepted' ? project.staffing.version : undefined
-  if (value._tag === 'Settings') return project.settings._tag === 'Version' ? project.settings.version : undefined
+  if (value._tag === 'Staffing') return staffingVersion(project)
+  if (value._tag === 'Settings') return settingsVersion(project)
   if (value._tag !== 'Responsibility') return undefined
-  const role = roleOf(project, value.role)
-  if (!role) return undefined
-  const { responsibility } = role
-  return { ...responsibility, value: { ...responsibility.value, _tag: 'Responsibility', role: role.key } }
+  const responsibility = responsibilityOf(project, value.role)
+  return responsibility && { ...responsibility, value: { ...responsibility.value, _tag: 'Responsibility', role: value.role } }
 }
 
 const sameVersion = Schema.toEquivalence(versionOf(ProposalValue))
@@ -194,7 +192,7 @@ function validFix(
     if (!staff || !prior || staff.model === prior.model)
       return Result.fail(refuse('InvalidInput', Rationale.make('Propose a stronger model for the role that performed the task.')))
     const session = latestSession(project, staff)
-    if (move === 'accept' && session && session._tag !== 'Ended' && session.staff.model !== staff.model)
+    if (move === 'accept' && session && session._tag !== 'Ended' && staffOfSession(project, session)?.model !== staff.model)
       return Result.fail(refuse('InvalidInput', Rationale.make('End the staff’s previous-model session before accepting the staffing fix.')))
   }
   if (value._tag === 'Contract') {
@@ -245,7 +243,7 @@ export const applyProposalMove = (
       if (event.input.subject._tag !== 'Fix') return wrongMove()
       const { subject, value } = event.input
       if (value._tag === 'Contract') return wrongMove()
-      if (!session || session.staff.key !== pipelineStaff(project)?.key) return wrongActor()
+      if (!session || session.staff !== pipelineStaff(project)?.key) return wrongActor()
       const task = project.tasks.get(subject.task)
       if (!activeWork(project) || task?.phase._tag !== 'Raised' || task.phase.fix._tag !== 'Assessed' ||
           pendingFix(project, task.key)) return wrongMove()
@@ -339,7 +337,7 @@ export const applyProposalMove = (
   if (event.from === 'Drafting') {
     const proposer = actorFor(project, stage.proposer)
     if (stage.subject._tag === 'Fix') {
-      if (!session || session.staff.key !== pipelineStaff(project)?.key || session.startedIn > read) return wrongActor()
+      if (!session || session.staff !== pipelineStaff(project)?.key || session.startedIn > read) return wrongActor()
       if (task?.phase._tag !== 'Raised' || task.phase.fix._tag !== 'Assessed' || pendingFix(project, task.key)?.key !== key) return wrongMove()
       if (task.changedIn > read || (phase._tag === 'Drafting' && phase.feedback._tag === 'Owner' && task.changedIn <= stage.changedIn))
         return stale()
@@ -414,7 +412,7 @@ export const applyProposalMove = (
       return move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: phase.assignment.queuedIn } })
     }
     const reviewer = staffOf(project, hostRole(project).key)
-    if (!session || actor._tag !== 'Session' || !reviewer || reviewer.key !== session.staff.key)
+    if (!session || actor._tag !== 'Session' || !reviewer || reviewer.key !== session.staff)
       return Result.fail(refuse('RetiredSession', Rationale.make('Review from the assigned host’s live session.')))
     if (event.move === 'assign') {
       if (phase.assignment._tag !== 'Waiting') return wrongMove()

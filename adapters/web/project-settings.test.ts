@@ -5,7 +5,7 @@ import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { approvedProposals } from '../../core/schema/project.ts'
 import {
-  ProposalKey, Refusal, settingsOf, type Of, type Project, type Submission,
+  ProposalKey, Refusal, settingsOf, settingsVersion, type Of, type Project, type Submission,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
 import { create, open, session, staff, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
@@ -39,6 +39,9 @@ test('the gear decodes the two settings inputs as a checked Settings value', () 
   expect(Result.isFailure(settingsProposal(form('', '5')))).toBe(true)
   expect(Result.isFailure(settingsProposal(form('-1', '5')))).toBe(true)
   expect(Result.isFailure(settingsProposal(form('many', '5')))).toBe(true)
+  expect(Result.isFailure(settingsProposal(form('2', '0')))).toBe(true)
+  expect(Result.isFailure(settingsProposal(form('2', '1.5')))).toBe(true)
+  expect(Result.isSuccess(settingsProposal(form('2', '1')))).toBe(true)
 })
 
 test('the page opens and submits a settings proposal; nothing changes before the owner accepts it', () => withJournal((path) =>
@@ -60,7 +63,7 @@ test('the page opens and submits a settings proposal; nothing changes before the
     expect(reviewed.proposals.get(key)?.phase._tag).toBe('Reviewing')
     expect(reviewed.proposals.get(key)?.subject.value).toMatchObject({ _tag: 'Settings', retryLimit: 2, hostWait: 5 })
     // A submitted proposal still changes nothing until the owner accepts it.
-    expect(reviewed.settings._tag).toBe('None')
+    expect(settingsVersion(reviewed)).toBeUndefined()
     expect(Number(settingsOf(reviewed).retryLimit)).toBe(1)
   }))),
 ))
@@ -149,9 +152,9 @@ test('the gear re-bases an equal-value settings draft and acceptance stores the 
     const accepted = yield* postProject(journal, { read: waiting.read, ...line(draftKey), move: 'accept', input: {} })
     expect(Result.isSuccess(accepted)).toBe(true)
     const applied = yield* readOpenProject(journal)
-    expect(applied.settings).toMatchObject({ _tag: 'Version', version: {
+    expect(settingsVersion(applied)).toMatchObject({
       number: 3, value: { _tag: 'Settings', retryLimit: 4, hostWait: 5 },
-    } })
+    })
     expect(settingsOf(applied)).toMatchObject({ retryLimit: 4, hostWait: 5 })
     expect(approvedProposals(applied)).not.toBeNull()
   }))),
@@ -212,7 +215,7 @@ test('the gear edits a settings draft the host sent back and activation is no lo
     const accepted = yield* postProject(journal, { read: waiting.read, ...line, move: 'accept', input: {} })
     expect(Result.isSuccess(accepted)).toBe(true)
     const done = yield* readOpenProject(journal)
-    expect(done.settings._tag).toBe('Version')
+    expect(settingsVersion(done)).toBeDefined()
     expect(settingsOf(done)).toMatchObject({ retryLimit: 3, hostWait: 5 })
     // Every proposal is accepted, so onboarding activation is no longer blocked.
     expect(approvedProposals(done)).not.toBeNull()

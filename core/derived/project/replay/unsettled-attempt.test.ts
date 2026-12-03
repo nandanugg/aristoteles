@@ -55,7 +55,7 @@ const endAttempt = (journal: Journal, project: Project, key = taskKey) => Effect
 const replace = (journal: Journal, project: Project) => Effect.gen(function* () {
   const key = StaffSessionKey.make('session:replacement-' + project.read)
   const committed = yield* startSession(journal, project, {
-    key, staff: session.staff.key, pane: session.pane, staffedIn: staffedIn(project),
+    key, staff: session.staff, pane: session.pane, staffedIn: staffedIn(project),
   })
   return { state: committed.state, key }
 })

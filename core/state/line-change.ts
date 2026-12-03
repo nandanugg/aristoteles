@@ -34,7 +34,7 @@ export const lineChange = (before: Projection, after: Project, event: StoredEven
   const { from, number } = event
   if (!before) return event.line === 'Project' && from === null && after.changedIn === number &&
     after.tasks.size === 0 && after.proposals.size === 0 && after.sessions.size === 0 && after.questions.size === 0 &&
-    after.acts.size === 0 && after.settings._tag === 'None' &&
+    after.acts.size === 0 &&
     edge(projectLine, 'null', 'open', after.phase._tag) === 'Allowed' ? 'Allowed' : 'Blocked'
 
   const questionOwner = event.line === 'Question' ? event.owner : undefined
@@ -48,7 +48,7 @@ export const lineChange = (before: Projection, after: Project, event: StoredEven
     return 'Blocked'
 
   if (event.line !== 'Project' && (before.phase !== after.phase || before.changedIn !== after.changedIn ||
-      before.staffing !== after.staffing || before.settings !== after.settings ||
+      before.staffing !== after.staffing ||
       !entriesUnchanged(before.roles, after.roles) ||
       before.owner !== after.owner || before.openedIn !== after.openedIn)) return 'Blocked'
 

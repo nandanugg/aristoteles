@@ -16,7 +16,7 @@ import { cliProposal, direction, evidence } from '../../src/store/proposal.probe
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { acceptDirection, activateTasks, boundHost, draftFor, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { runTaskCommands } from '../effects/project-commands.ts'
-import { Direction, Fact, Goal, ProposalKey, ReadPosition, RoleKey, StaffSessionKey, Summary, TaskKey, taskRole, taskStandards, type Project } from '../schema/project.ts'
+import { Direction, Fact, Goal, ProposalKey, ReadPosition, responsibilityOf, RoleKey, StaffSessionKey, Summary, TaskKey, taskRole, taskStandards, type Project } from '../schema/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
 import { readOpenProject } from './staff-session.ts'
@@ -79,7 +79,7 @@ test('the host sends a checked brief only after work starts and its basis stays 
       ...line, move: 'review', input: { facts: evidence('Holds', 'Responsibility') },
     }, { _tag: 'Review', ...line, session: reviewHost, queuedIn: edits.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
-    expect(edited.state.roles.get(host.key)?.responsibility.value.summary).toBe(value.summary)
+    expect(responsibilityOf(edited.state, host.key)?.value.summary).toBe(value.summary)
     expect(edited.state.tasks.get(draft.key)?.responsibility).toEqual(host.responsibility)
     const revised = yield* acceptDirection(journal, edited.state, {
       ...task.direction.value,

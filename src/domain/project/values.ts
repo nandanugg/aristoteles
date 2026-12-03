@@ -82,7 +82,7 @@ export const SubagentCount = countFrom(0).pipe(Schema.brand('SubagentCount'))
 export const TokenCount = countFrom(0).pipe(Schema.brand('TokenCount'))
 export const SessionCount = countFrom(1).pipe(Schema.brand('SessionCount'))
 export const WindowMinutes = countFrom(1).pipe(Schema.brand('WindowMinutes'))
-export const HostWait = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)).pipe(Schema.brand('HostWait'))
+export const HostWait = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(Schema.brand('HostWait'))
 export const WindowShare = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)).pipe(Schema.brand('WindowShare'))
 export const Timestamp = Schema.DateTimeUtcFromString
 

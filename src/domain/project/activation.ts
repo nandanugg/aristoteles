@@ -1,7 +1,7 @@
 import { hostRole } from './roles.ts'
 import { Schema } from 'effect'
-import { ProposalValue } from './proposal.ts'
-import { versionOf } from './version.ts'
+import { acceptedVersions, type ProposalValue } from './proposal.ts'
+import type { Version } from './version.ts'
 import type { Project } from './records.ts'
 import { latestSession, staffOf } from './staff.ts'
 import { EventNumber, FilePath, Rationale, type Of } from './values.ts'
@@ -18,9 +18,9 @@ const work = Schema.Union([
   Schema.TaggedStruct('NotStarted', {}),
   Schema.TaggedStruct('Started', { startedIn: EventNumber }),
 ])
-const approved = {
-  approvedIn: EventNumber, files: ApprovedFiles, proposals: Schema.NonEmptyArray(versionOf(ProposalValue)),
-}
+// The phase keeps only the approval instant and the approved files. The approved proposal
+// versions are derived from the proposals accepted before that instant (L9).
+const approved = { approvedIn: EventNumber, files: ApprovedFiles }
 export const ProjectPhase = Schema.Union([
   Schema.TaggedStruct('Onboarding', {}),
   Schema.TaggedStruct('Activating', approved),
@@ -30,12 +30,29 @@ export const ProjectPhase = Schema.Union([
 ])
 export type ProjectPhase = Of<typeof ProjectPhase>
 
-export const approvedProposals = (project: Project) => {
-  const proposals = [...project.proposals.values()].filter(({ phase }) => phase._tag !== 'Removed')
-  if (project.staffing._tag !== 'StaffingAccepted' || !proposals.some(({ subject }) => subject.value._tag === 'Direction') ||
-      proposals.some(({ phase }) => phase._tag !== 'Accepted')) return null
-  const [first, ...rest] = proposals.flatMap(({ phase }) => phase._tag === 'Accepted' ? [phase.version] : [])
-  return first ? [first, ...rest] as const : null
+// The accepted set as it stood at an instant. A proposal opened later is not part of that
+// history, so an Active page keeps its approved list when the next draft appears.
+const approvedAt = (
+  project: Project, by: Of<typeof EventNumber>,
+): readonly [Version<ProposalValue>, ...Version<ProposalValue>[]] | null => {
+  const versions = acceptedVersions(project).filter(({ acceptedIn }) => acceptedIn < by)
+    .sort((left, right) => Number(left.acceptedIn) - Number(right.acceptedIn))
+  if (!versions.some(({ value }) => value._tag === 'Direction') ||
+      !versions.some(({ value }) => value._tag === 'Staffing')) return null
+  const [first, ...rest] = versions
+  return first ? [first, ...rest] : null
+}
+
+// With no instant, this is the activation gate: every open proposal must be accepted and the
+// set is the accepted versions the current read can see. With an instant, it is the historical
+// approved set and later proposals are ignored.
+export const approvedProposals = (
+  project: Project, by?: Of<typeof EventNumber>,
+): readonly [Version<ProposalValue>, ...Version<ProposalValue>[]] | null => {
+  if (by !== undefined) return approvedAt(project, by)
+  const proposals = [...project.proposals.values()]
+  if (proposals.some(({ phase }) => phase._tag !== 'Accepted' && phase._tag !== 'Removed')) return null
+  return approvedAt(project, EventNumber.make(Number(project.read) + 1))
 }
 
 export const hostSession = (project: Project) => {

@@ -279,7 +279,7 @@ const moveFor = (
   const current = authenticated._tag === 'Staff' || authenticated._tag === 'Review'
     ? liveSession(project, authenticated.session.key) : null
   if ((authenticated._tag === 'Staff' || authenticated._tag === 'Review') &&
-      current?.staff.key !== authenticated.session.staff.key) return Result.fail(retired())
+      current?.staff !== authenticated.session.staff) return Result.fail(retired())
   if (request.line === 'Task') {
     if (request.move === 'open') {
       if (request.input._tag === 'Partition')

@@ -7,7 +7,7 @@ import type { AuthenticatedActor } from '../../core/actions/project.ts'
 import { observeActivation } from '../../core/actions/project-activation.ts'
 import { acknowledgeSession, cancelSession, observeSession, readOpenProject, readProject, reserveSession } from '../../core/actions/staff-session.ts'
 import { hostRole,
-  Address, ApprovedFiles, Rationale, ReadPosition, StaffSessionKey, hostSession, hostReplacement, staffedIn, staffOf, subscriptionOf, refuse,
+  Address, ApprovedFiles, Rationale, ReadPosition, StaffSessionKey, hostSession, hostReplacement, staffedIn, staffOf, staffOfSession, subscriptionOfSession, refuse,
   type ApprovedFile, type Of, type Pane, type Project, type Refusal, type Staff,
 } from '../../core/schema/project.ts'
 import {
@@ -148,9 +148,11 @@ export const projectActivationOperations = (
           : yield* Effect.gen(function* () {
             const events = yield* journal.eventsAfter(ReadPosition.make(0))
             const since = events.find((event) => event.line === 'Session' && event.key === previous.key)?.at.epochMilliseconds
+            const previousStaff = staffOfSession(project, previous)
+            if (!previousStaff) return yield* Effect.fail(unavailable())
             return yield* observeSession(journal, project, previous.key, 'Ended',
-              readSessionUsage(previous, dir, {
-                since, until: Date.now(), provider: subscriptionOf(project, previous.staff)?.provider,
+              readSessionUsage(previous, previousStaff, dir, {
+                since, until: Date.now(), provider: subscriptionOfSession(project, previous)?.provider,
               }))
           })
         state = retired.state
@@ -176,7 +178,9 @@ export const projectActivationOperations = (
       if (observed === 'Running') return
       if (observed !== 'Ended') return yield* Effect.fail(unavailable())
       const nonce = yield* openHostSession(dir, journal, launch.key)
-      yield* provider.spawn(launch.key, nonce, launch.staff)
+      const launchStaff = staffOfSession(project, launch)
+      if (!launchStaff) return yield* Effect.fail(wrong())
+      yield* provider.spawn(launch.key, nonce, launchStaff)
     })),
     acknowledge: (key, nonce) => locked((project) => Effect.gen(function* () {
       const phase = project.phase
@@ -213,7 +217,7 @@ export const projectActivationOperations = (
       }
       yield* protectedIO(() => {
         for (const previous of project.sessions.values()) {
-          if (previous._tag === 'Ended' && previous.staff.key === staffOf(project, hostRole(project).key)?.key && previous.startedIn > phase.approvedIn)
+          if (previous._tag === 'Ended' && previous.staff === staffOf(project, hostRole(project).key)?.key && previous.startedIn > phase.approvedIn)
             removeProjectSession(dir, journal.directory, previous.key)
         }
       })

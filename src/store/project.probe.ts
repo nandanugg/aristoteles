@@ -35,7 +35,7 @@ export const staff = Schema.decodeUnknownSync(Staff)({
   model: 'test-model', launch: 'agent', why: 'Read the evidence', subscription: { key: subscription.key },
 })
 export const session = Schema.decodeUnknownSync(LiveSession)({
-  _tag: 'Live', key: 'session:' + '1'.repeat(32), staff, startedIn: 1, changedIn: 1, pane: { address: '%2' },
+  _tag: 'Live', key: 'session:' + '1'.repeat(32), staff: staff.key, staffedIn: 1, startedIn: 1, changedIn: 1, pane: { address: '%2' },
 })
 export const ownerInput = (journal: Journal, input: unknown) =>
   submit(journal, input).pipe(Effect.provideService(Authority, {
@@ -54,7 +54,7 @@ export const startFixtureSession = (journal: Journal, state: Projection, live = 
       event.key === live.key && event.from === 'Starting' && event.move === 'next')!,
   }))
   return startSession(journal, state, {
-    key: live.key, staff: live.staff.key, pane: live.pane, staffedIn: staffedIn(state),
+    key: live.key, staff: live.staff, pane: live.pane, staffedIn: staffedIn(state),
   })
 }
 

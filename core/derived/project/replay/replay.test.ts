@@ -201,7 +201,7 @@ for (const kind of kinds) test('staff capacity — ' + kind, () => withJournal((
         return {
           limit: limit.max,
           children,
-          sessions: [...current.sessions.values()].flatMap((live) => live._tag === 'Live' ? [ids.indexOf(live.staff.key)] : []).sort(),
+          sessions: [...current.sessions.values()].flatMap((live) => live._tag === 'Live' ? [ids.indexOf(live.staff)] : []).sort(),
           allowance: cards.map(({ staff }) => staff.subagents),
           assignments: roles.map((role) => cards.findIndex(({ staff }) => staff.roles.includes(role.key))),
         }

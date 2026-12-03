@@ -1,10 +1,10 @@
 import { Effect, Result } from 'effect'
 import { checkTaskReview, checkTaskReviewGroup } from '../../core/actions/task-review.ts'
 import {
-  acknowledgeSession, cancelSession, observeSession, readOpenProject, reserveSession, staffAuthority, startChild,
+  acknowledgeSession, cancelSession, observeSession, readOpenProject, reportSessionUsage, reserveSession, staffAuthority, startChild,
 } from '../../core/actions/staff-session.ts'
 import { hostRole,
-  Rationale, refuse, sessionMayStart, latestSession, staffByKey, staffOf, staffedIn, taskRole, subagentCapacity, activeWork, TokenCount,
+  Rationale, refuse, sessionMayStart, latestSession, staffByKey, staffOf, staffOfSession, staffedIn, taskRole, subagentCapacity, activeWork, TokenCount,
   ReadPosition, type EventNumber, type LiveSession, type StaffSession, type Of, type Pane, type Project, type Refusal,
   type StaffSessionKey, type Staff, type StaffKey, type TaskKey, type Usage,
 } from '../../core/schema/project.ts'
@@ -18,7 +18,7 @@ export interface Sessions {
   readonly launch: (staff: Staff, key: Of<typeof StaffSessionKey>) => Effect.Effect<Of<typeof Pane> | null, Refusal>
   readonly stop: (session: Exclude<StaffSession, { _tag: 'Ended' }>) => Effect.Effect<void, Refusal>
   readonly observe: (session: Exclude<StaffSession, { _tag: 'Ended' }>) => Effect.Effect<'Running' | 'Unknown' | 'Paused' | 'Ended', Refusal>
-  readonly child: (session: LiveSession, taskKey: Of<typeof TaskKey>,
+  readonly child: (session: LiveSession, staff: Staff, taskKey: Of<typeof TaskKey>,
     work: { readonly _tag: 'Work' } | { readonly _tag: 'Review'; readonly queuedIn: Of<typeof EventNumber> }) => Effect.Effect<void, Refusal>
 }
 
@@ -113,10 +113,10 @@ export const staffSessionOperations = (
     }),
     recordUsage: (key, tokens) => locked((project) => {
       const session = project.sessions.get(key)
-      // Only a live or paused session has an Ended observation to carry the report. A
-      // starting session has none, and an ended session cannot take a second observation.
-      if (session?._tag !== 'Live' && session?._tag !== 'Paused') return wrongMove()
-      return end(project, session, { _tag: 'Reported', tokens })
+      // A report corrects a paused or ended observation; a live session must pause or end
+      // first, and the report never stops anything.
+      if (session?._tag !== 'Paused' && session?._tag !== 'Ended') return wrongMove()
+      return reportSessionUsage(journal, project, key, tokens)
     }),
     observe: (key) => locked((project) => Effect.gen(function* () {
       const session = project.sessions.get(key)
@@ -134,9 +134,11 @@ export const staffSessionOperations = (
       if (!activeWork(project)) return yield* wrongMove()
       if (basis !== staffedIn(project)) return yield* stale()
       const session = yield* staffAuthority(project, key)
+      const staff = staffOfSession(project, session)
+      if (!staff) return yield* stale()
       const task = project.tasks.get(taskKey)
-      const open = (child: Parameters<Sessions['child']>[2]) =>
-        changed(Effect.andThen(provider.child(session, taskKey, child), startChild(journal, project, taskKey, session, work)))
+      const open = (child: Parameters<Sessions['child']>[3]) =>
+        changed(Effect.andThen(provider.child(session, staff, taskKey, child), startChild(journal, project, taskKey, session, work)))
       if (work === 'Review') {
         // A role with its own subagents takes the review itself; only a hosted review queues.
         if (!task || staffOf(project, task.reviewer)?.subagents !== 0) {
@@ -148,8 +150,8 @@ export const staffSessionOperations = (
         return yield* open({ _tag: 'Review', queuedIn })
       }
       if (task?.phase._tag !== 'Sent') return yield* wrongMove()
-      const staff = staffOf(project, taskRole(task))
-      if (!staff || staff.key !== session.staff.key)
+      const serving = staffOf(project, taskRole(task))
+      if (!serving || serving.key !== staff.key)
         return yield* Effect.fail(refuse('WrongActor', Rationale.make('This staff does not serve the assigned role.')))
       if (subagentCapacity(project, staff).freeSubagents === 0)
         return yield* Effect.fail(refuse('NoCapacity', Rationale.make('The staff has no free subagent slot.')))

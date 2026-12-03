@@ -390,7 +390,7 @@ test('a working attempt waits to account for the attempt it replaced', () => wit
     state = (yield* observeSession(journal, state, session.key, 'Ended')).state
     const replacement = StaffSessionKey.make('session:second-try')
     const reserved = (yield* startSession(journal, state, {
-      key: replacement, staff: session.staff.key, pane: session.pane, staffedIn: staffedIn(state),
+      key: replacement, staff: session.staff, pane: session.pane, staffedIn: staffedIn(state),
     })).state
     const live = reserved.sessions.get(replacement)
     if (live?._tag !== 'Live') throw new Error('Missing the replacement session')

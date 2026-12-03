@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect'
+import { Schema } from 'effect'
 import type { Project } from './records.ts'
 import { Answer, QuestionOwner } from './question.ts'
 import { Partition } from './task-tree.ts'
@@ -9,7 +9,15 @@ import {
   StaffSessionKey, StoredActor, TaskKey, type Of,
 } from './values.ts'
 
-// The finite target is exactly one existing line move, with its checked input.
+export const Risk = Schema.Union([
+  Schema.TaggedStruct('Direct', {}),
+  Schema.TaggedStruct('Risky', { why: Rationale }),
+])
+export type Risk = Of<typeof Risk>
+
+// The finite target is exactly one existing line move, with its checked input. Only the
+// judged split target carries the host's risk judgement; every other target's destination
+// and risk follow its bucket (B24).
 export const ActTarget = Schema.Union([
   Schema.TaggedStruct('Answer', { owner: QuestionOwner, key: QuestionKey, answer: Answer }),
   Schema.TaggedStruct('SendBack', { proposal: ProposalKey, why: Rationale }),
@@ -20,15 +28,9 @@ export const ActTarget = Schema.Union([
   Schema.TaggedStruct('End', {}),
   Schema.TaggedStruct('Drop', { task: TaskKey, why: Rationale, found: FoundField }),
   Schema.TaggedStruct('Accept', { proposal: ProposalKey }),
-  Schema.TaggedStruct('Split', { task: TaskKey, partition: Partition }),
+  Schema.TaggedStruct('Split', { task: TaskKey, partition: Partition, risk: Risk }),
 ])
 export type ActTarget = Of<typeof ActTarget>
-
-export const Risk = Schema.Union([
-  Schema.TaggedStruct('Direct', {}),
-  Schema.TaggedStruct('Risky', { why: Rationale }),
-])
-export type Risk = Of<typeof Risk>
 
 export const ActPhase = Schema.Union([
   Schema.TaggedStruct('Asked', {}),
@@ -42,7 +44,6 @@ export const RelayedAct = Schema.Struct({
   key: RelayedActKey,
   target: ActTarget,
   words: Markdown,
-  risk: Risk,
   relayedBy: StaffSessionKey,
   askedIn: EventNumber,
   phase: ActPhase,
@@ -51,19 +52,8 @@ export const RelayedAct = Schema.Struct({
 export type RelayedAct = Of<typeof RelayedAct>
 
 const empty = Schema.Record(Schema.String, Schema.Never)
-// The host supplies a risk judgement only for the judged split target; the direct and ask
-// buckets derive their own risk and destination (B24). The shared checked shape carries the
-// dependency on the target: a direct or ask target must omit the judgement and only the
-// judged split must state one, so an impossible pair cannot be decoded at all. The draft
-// spreads the same fields, so it repeats the check on its own struct.
-const judgedRisk = Schema.UndefinedOr(Risk).pipe(
-  Schema.withDecodingDefaultType(Effect.succeed(undefined)))
-const sameBucketRisk = (target: ActTarget, risk: Risk | undefined) =>
-  targetBucket(target) === 'Judged' ? risk !== undefined : risk === undefined
-const judgedPair = () => Schema.makeFilter(({ target, risk }: { target: ActTarget; risk?: Risk }) =>
-  sameBucketRisk(target, risk))
-const relayed = Schema.Struct({ words: Markdown, target: ActTarget, risk: judgedRisk }).check(judgedPair())
-export const RelayedActDraft = Schema.Struct({ key: RelayedActKey, ...relayed.fields }).check(judgedPair())
+const relayed = Schema.Struct({ words: Markdown, target: ActTarget })
+export const RelayedActDraft = Schema.Struct({ key: RelayedActKey, ...relayed.fields })
 export type RelayedActDraft = Of<typeof RelayedActDraft>
 const why = Schema.Struct({ why: Rationale })
 
@@ -94,12 +84,12 @@ export const targetBucket = (target: ActTarget): Bucket => {
 const askedWhy = Rationale.make('This target waits for the owner’s yes.')
 
 // The destination and its risk follow the target's ruling-5 bucket, never the host. Only the
-// judged split target keeps the host's own risk judgement; undefined means the host must state it.
-export const relayedRisk = (target: ActTarget, judged?: Risk): Risk | undefined => {
+// judged split target carries the host's own risk judgement, so it is part of that target.
+export const relayedRisk = (target: ActTarget): Risk => {
   switch (targetBucket(target)) {
     case 'Direct': return { _tag: 'Direct' }
     case 'Ask': return { _tag: 'Risky', why: askedWhy }
-    case 'Judged': return judged
+    case 'Judged': return target._tag === 'Split' ? target.risk : { _tag: 'Direct' }
   }
 }
 

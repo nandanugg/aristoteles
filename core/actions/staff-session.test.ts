@@ -115,7 +115,7 @@ test('confirmed crash restarts Working, keeps reviewed output and makes assigned
     expect(released).toEqual({ ...previous, assignment: { _tag: 'Waiting', queuedIn: previous.assignment.queuedIn } })
     expect(Number(capacity(after, staff)?.usedSubagents)).toBe(0)
     const continued = { ...session, key: StaffSessionKey.make('session:2') }
-    yield* startSession(journal, after, { key: continued.key, staff: continued.staff.key, pane: continued.pane, staffedIn: staffedIn(after) })
+    yield* startSession(journal, after, { key: continued.key, staff: continued.staff, pane: continued.pane, staffedIn: staffedIn(after) })
     const latest = yield* readOpenProject(journal)
     yield* startChild(journal, latest, ongoing, continued, 'Work')
     expect((yield* readOpenProject(journal)).tasks.get(ongoing)).toMatchObject({

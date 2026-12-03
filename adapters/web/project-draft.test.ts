@@ -2,10 +2,10 @@ import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
-import { staffingPlanOf } from '../../core/derived/project/staffing.ts'
+
 import { proposalActions } from '../../core/derived/project/review.ts'
 import {
-  ProposalKey, ReviewFacts, StaffingPlan, hostRole, staffOf, staffedIn, type Project,
+  ProposalKey, ReviewFacts, StaffingPlan, hostRole, staffOf, staffingPlanOf, staffedIn, type Project,
 } from '../../core/schema/project.ts'
 import { create, open, session, startSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, evidence } from '../../src/store/proposal.probe.ts'

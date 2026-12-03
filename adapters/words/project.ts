@@ -4,7 +4,7 @@ import { collectedReview, currentCollectedFiles, type CollectedReview, type Curr
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { sessionWaits, staffWaitReason, taskDuty, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, acceptedContract, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropRequest, taskMembership, taskReviewStaff, taskRole, taskReviewCriteria, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type DropRequest, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, acceptedContract, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, relayedRisk, responsibilityOf, roleOf, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropRequest, taskMembership, taskReviewStaff, taskRole, taskReviewCriteria, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type DropRequest, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
 export const TaskBriefText = Schema.String
@@ -232,21 +232,24 @@ export const actTargetWords = (target: Of<typeof ActTarget>): string => {
 
 const sessionOwnerWords = (project: Project, key: RelayedAct['relayedBy']) => {
   const session = project.sessions.get(key)
-  return session ? `${staffByKey(project, session.staff.key)?.name ?? session.staff.key} (${key})` : key
+  return session ? `${staffOfSession(project, session)?.name ?? session.staff} (${key})` : key
 }
 
-export const relayedActWords = (project: Project, act: RelayedAct): string => [
-  `Relayed act ${act.key} · ${act.phase._tag}`,
-  `Relayed by ${sessionOwnerWords(project, act.relayedBy)}`,
-  `Words: ${act.words}`,
-  `Target: ${actTargetWords(act.target)}`,
-  ...(act.phase._tag === 'Asked' ? [`Risk: ${act.risk._tag === 'Risky' ? act.risk.why : 'direct'}`] : []),
-  ...(act.phase._tag === 'Applied' ? [`Applied in event ${act.phase.in}`] : []),
-  // F6: the same Declined state reads as the owner's refusal or the host's withdrawal.
-  ...(act.phase._tag === 'Declined' ? [act.phase.by._tag === 'Human'
-    ? `Declined: ${act.phase.why}`
-    : `Withdrawn by ${sessionOwnerWords(project, act.phase.by.key)}: ${act.phase.why}`] : []),
-].join('\n')
+export const relayedActWords = (project: Project, act: RelayedAct): string => {
+  const risk = relayedRisk(act.target)
+  return [
+    `Relayed act ${act.key} · ${act.phase._tag}`,
+    `Relayed by ${sessionOwnerWords(project, act.relayedBy)}`,
+    `Words: ${act.words}`,
+    `Target: ${actTargetWords(act.target)}`,
+    ...(act.phase._tag === 'Asked' ? [`Risk: ${risk._tag === 'Risky' ? risk.why : 'direct'}`] : []),
+    ...(act.phase._tag === 'Applied' ? [`Applied in event ${act.phase.in}`] : []),
+    // F6: the same Declined state reads as the owner's refusal or the host's withdrawal.
+    ...(act.phase._tag === 'Declined' ? [act.phase.by._tag === 'Human'
+      ? `Declined: ${act.phase.why}`
+      : `Withdrawn by ${sessionOwnerWords(project, act.phase.by.key)}: ${act.phase.why}`] : []),
+  ].join('\n')
+}
 
 const taskActs = (project: Project, task: Task) =>
   [...project.acts.values()].filter((act) => targetTask(act.target) === task.key).map((act) => relayedActWords(project, act))
@@ -273,16 +276,18 @@ const encodeDirection = Schema.encodeSync(DirectionVersion)
 export const projectIntroductionWords = (
   project: Project, session: LiveSession, read: Of<typeof ReadPosition>,
 ): Of<typeof Introduction> => {
-  const staff = staffByKey(project, session.staff.key) ?? session.staff
+  const staff = staffOfSession(project, session)
+  if (!staff) return Introduction.make('The session’s staffing version is missing.')
   const roles = staff.roles.flatMap((assigned) => {
     const role = roleOf(project, assigned)
     if (!role) return []
-    const { summary, introduction, duties } = role.responsibility.value
+    const responsibility = responsibilityOf(project, role.key) ?? role.responsibility
+    const { summary, introduction, duties } = responsibility.value
     return [`Role ${role.name}`, summary, introduction, ...duties.map((duty) => `- ${duty}`)]
   })
   const directions = acceptedDirections(project)
   return Introduction.make([
-    `Session introduction for ${session.staff.name}`,
+    `Session introduction for ${staff.name}`,
     ...roles,
     ...(directions.length ? directions.flatMap((direction) => [
       `Accepted direction ${direction.value.name} (version ${direction.number})`,
@@ -312,7 +317,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             if (value._tag === 'Role')
               return `Added role ${value.name} (version ${number})\n${value.summary}\n${value.introduction}\n${value.duties.map((duty) => '- ' + duty).join('\n')}`
             if (value._tag === 'Staffing') {
-              const staff = value.staff.get(session.staff.key)
+              const staff = value.staff.get(session.staff)
               return [`Applied staffing (version ${number})`, ...(staff
                 ? [`${staff.name} · ${staff.roles.join(', ')} · ${staff.model}`, staff.why] : [])].join('\n')
             }
@@ -324,11 +329,11 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         return 'Project work started.'
       }
       case 'Session': {
-        const observed = event.from === 'Paused' || event.from === 'Live' ? event.input.observed : undefined
-        const phase = observed?._tag ?? 'Live'
-        const usage = observed && observed._tag !== 'Live' && observed.usage._tag === 'Reported'
-          ? ` · ${observed.usage.tokens} tokens` : ''
-        return `Session ${event.key} · ${phase}${usage}.`
+        const observed = 'observed' in event.input ? event.input.observed : undefined
+        const reported = 'usage' in event.input ? event.input.usage : undefined
+        const phase = observed?._tag ?? (event.from === 'Starting' ? 'Live' : event.from ?? 'Live')
+        const usage = reported ?? (observed && observed._tag !== 'Live' ? observed.usage : undefined)
+        return `Session ${event.key} · ${phase}${usage?._tag === 'Reported' ? ` · ${usage.tokens} tokens` : ''}.`
       }
       case 'Act': {
         const act = project.acts.get(event.key)

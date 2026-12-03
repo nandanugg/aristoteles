@@ -3,7 +3,7 @@
 import { Result, Schema } from 'effect'
 import { html } from 'htm/preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Name, Rationale, type Of, type StaffSessionKey } from '../../../core/schema/project.ts'
+import { Name, Rationale, staffOfSession, type Of, type StaffSessionKey } from '../../../core/schema/project.ts'
 import { ICONS, icon } from './icons.ts'
 import { Modal } from './modal.ts'
 import { hasPane } from './model.ts'
@@ -489,13 +489,13 @@ export function TerminalView({ project, openTerminal }: ScreenProps) {
   const sessions = [...project.sessions.values()]
   return html`<section class="review-stage" aria-label="Terminals">
     ${sessions.length ? html`<div class="review-grid">${sessions.map((session) => {
-      const staff = session.staff
+      const staff = staffOfSession(project, session)
       const pane = hasPane(session) ? session.pane.address : undefined
       return html`<button class="review-card" key=${session.key} data-state=${session._tag}
         disabled=${pane === undefined} onClick=${() => pane !== undefined && openTerminal(session.key)}>
         <span class="review-card-top"><span class="chip review-state">${session._tag}</span></span>
-        <strong>${staff.name}</strong>
-        <span class="review-description">${staff.model}${pane === undefined ? ' · no pane' : ' · pane ' + pane}</span>
+        <strong>${staff?.name ?? session.staff}</strong>
+        <span class="review-description">${staff?.model ?? ''}${pane === undefined ? ' · no pane' : ' · pane ' + pane}</span>
       </button>`
     })}</div>` : html`<p class="muted">No staff session yet.</p>`}
   </section>`
@@ -507,10 +507,11 @@ export function TerminalDialog({ project, sessionKey, onClose }: {
   readonly onClose: () => void
 }) {
   const session = project.sessions.get(sessionKey)
+  const staff = session && staffOfSession(project, session)
   const pane = session === undefined ? undefined : hasPane(session) ? session.pane.address : undefined
-  return html`<${Modal} title=${Name.make('Terminal · ' + (session?.staff.name ?? sessionKey))} kind=${Name.make('term')} headingAside=${null} onClose=${onClose}>
+  return html`<${Modal} title=${Name.make('Terminal · ' + (staff?.name ?? sessionKey))} kind=${Name.make('term')} headingAside=${null} onClose=${onClose}>
     ${session && pane !== undefined
-      ? html`<${PaneTerminal} label=${session.staff.name} pane=${pane} session=${sessionKey}
+      ? html`<${PaneTerminal} label=${staff?.name ?? session.staff} pane=${pane} session=${sessionKey}
         live=${session._tag === 'Live'} />`
       : html`<p class="muted">This staff session has no terminal.</p>`}
   <//>`

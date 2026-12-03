@@ -11,7 +11,7 @@ import { artifactQuote, begin, commandOutcomes, promptDirection, reportReview, r
 import { Authority } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { observeSession, startChild } from '../../../actions/staff-session.ts'
-import { Direction, GuidanceText, ModelName, ProposalKey, Rationale, ReadPosition, StaffingPlan, takeAsIsEligibility, type Project, type TaskPhase } from '../../../schema/project.ts'
+import { Direction, GuidanceText, ModelName, ProposalKey, Rationale, ReadPosition, StaffingPlan, staffingVersion, takeAsIsEligibility, type Project, type TaskPhase } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { nextStep } from '../next-step.ts'
@@ -30,8 +30,9 @@ const fixDirection = (revision: number) => Direction.make({
   })),
 })
 const fixStaffing = (project: Project) => {
-  if (project.staffing._tag !== 'StaffingAccepted') throw new Error('Expected accepted staffing')
-  const plan = project.staffing.version.value
+  const version = staffingVersion(project)
+  if (version?.value._tag !== 'Staffing') throw new Error('Expected accepted staffing')
+  const plan = version.value
   const staff = new Map([...plan.staff].map(([key, row]) => [key, { ...row, model: ModelName.make('stronger-model') }]))
   return { _tag: 'Staffing', ...Schema.encodeSync(StaffingPlan)({ staff, subscriptions: plan.subscriptions }) } as const
 }

@@ -1,12 +1,13 @@
 import { html } from 'htm/preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
-import { staffingPlanOf } from '../../../core/derived/project/staffing.ts'
+
 import { questionAddressText } from '../../words/project.ts'
 import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import {
   DutyText, EventNumber, Introduction, Rationale, Role, RoleKey, ReadPosition, StaffKey, SubscriptionKey,
-  Summary, VersionNumber, projectLine, validateOpening, type Of, type Project, type Submission,
+  Summary, VersionNumber,
+  projectLine, staffingPlanOf, staffingVersion, validateOpening, type Of, type Project, type Submission,
   parentOf, taskMembership,
 } from '../../../core/schema/project.ts'
 import { ActivationPanel } from './project-activation.ts'
@@ -50,7 +51,7 @@ function renderOnboarding({ project, history, submit, markerFiles, openDirection
   const responsibilities = shown.filter(({ subject }) => subject.value._tag === 'Responsibility')
   const other = shown.filter(({ subject }) =>
     subject.value._tag !== 'Direction' && subject.value._tag !== 'Staffing' && subject.value._tag !== 'Responsibility')
-  const acceptedStaffing = project.staffing._tag === 'StaffingAccepted' ? project.staffing : undefined
+  const acceptedStaffing = staffingVersion(project)
   const draftPlan = staffingDraft?.subject.value._tag === 'Staffing' ? staffingDraft.subject.value : undefined
   const [editing, setEditing] = useState(false)
   const card = (proposal: (typeof shown)[number]) => html`<${ProposalCard} key=${proposal.key}
@@ -74,7 +75,7 @@ function renderOnboarding({ project, history, submit, markerFiles, openDirection
       <div class="review-heading"><div><h2 class="col-title">Staffing</h2>
         <p>Every role once, the staff that serves it, its subagents and its subscription estimate.</p></div>
         <span class="review-tags">
-          ${acceptedStaffing ? html`<span class="chip">Accepted · version ${acceptedStaffing.version.number}</span>` : html`<span class="chip">Opening plan</span>`}
+          ${acceptedStaffing ? html`<span class="chip">Accepted · version ${acceptedStaffing.number}</span>` : html`<span class="chip">Opening plan</span>`}
           <button class="btn" disabled=${project.phase._tag === 'Ended' || staffingPending}
             onClick=${() => setEditing(!editing)}>
             ${editing ? 'Close the editor' : 'Edit the staffing'}</button></span></div>

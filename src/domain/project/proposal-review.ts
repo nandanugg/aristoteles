@@ -131,7 +131,7 @@ export const proposalReviewDirection = {
         'The draft doubles the retry limit and gives no review that showed the need.'),
       prompt('G2 The wait is honest', 'Does the host wait leave time for a real pane answer without hiding a pane that never answers?',
         'guides/practices/settings.md',
-        fromSettings(9, '`hostWait` is how many minutes the host waits for a launched pane\'s words before it'),
+        fromSettings(9, '`hostWait` is how many whole minutes (one or more) the host waits for a launched pane\'s words before it'),
         'The draft sets ten minutes and keeps the launch wait reporting a pane that does not answer.',
         'The draft sets a day and the host stops reading the pane’s launch result.'),
     ],

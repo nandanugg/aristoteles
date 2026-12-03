@@ -1,9 +1,10 @@
 /// <reference types="bun-types" />
 import { describe, expect, test } from 'bun:test'
+import { Schema } from 'effect'
 import {
   DutyText, EventNumber, FilePath, Found, Goal, Owner, Introduction, LaunchText, LineNumber, Lines, Markdown, ModelName,
-  Name, Part, Partition, PartOrder, QuoteText, Rationale, RelayedAct, RelayedActKey, RoleKey, Staff,
-  StaffKey, StaffSessionKey, Starting, SubagentCount, SubscriptionKey, Summary, TaskKey, TaskQuote,
+  Name, Part, Partition, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey, Staff,
+  StaffKey, StaffSessionKey, Starting, SubagentCount, Subscription, SubscriptionKey, Summary, TaskKey, TaskQuote,
   type ActTarget, type Of,
 } from '../../../core/schema/project.ts'
 import { declinedActWords, dropEffectLines, roleEffectLines, splitEffectLines } from './project-act.ts'
@@ -83,18 +84,43 @@ const worker = Staff.make({
   subagents: SubagentCount.make(1), roles: [RoleKey.make('role:host')],
   subscription: { key: SubscriptionKey.make('subscription:local') }, why: why('The fixture staff.'),
 })
+const subscription = Schema.decodeUnknownSync(Subscription)({
+  key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed',
+  usageWindow: 300, sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' },
+})
 const workerSession = StaffSessionKey.make('session:worker')
 const sessions = new Map([[workerSession, Starting.make({
-  _tag: 'Starting', key: workerSession, staff: worker,
+  _tag: 'Starting', key: workerSession, staff: worker.key, staffedIn: EventNumber.make(1),
   startedIn: EventNumber.make(1), changedIn: EventNumber.make(1),
 })]])
+const hostRole = Schema.decodeUnknownSync(Role)({
+  key: 'role:host', _tag: 'Host', name: 'Host',
+  responsibility: {
+    number: 1, acceptedIn: 1,
+    value: { summary: 'Review work.', introduction: 'Start with evidence.', duties: ['Check output'] },
+  },
+})
+const pipelineRole = Schema.decodeUnknownSync(Role)({
+  key: 'role:pipeline', _tag: 'Pipeline', name: 'Pipeline',
+  responsibility: {
+    number: 1, acceptedIn: 1,
+    value: { summary: 'Guide work.', introduction: 'Read the evidence.', duties: ['Check output'] },
+  },
+})
+const project = Schema.decodeUnknownSync(Project)({
+  owner, roles: [hostRole, pipelineRole],
+  openedIn: EventNumber.make(1),
+  staffing: { _tag: 'Staffing', staff: [worker], subscriptions: [subscription] },
+  proposals: [], sessions: [...sessions.values()], tasks: [], questions: [], acts: [],
+  phase: { _tag: 'Onboarding' }, changedIn: EventNumber.make(4), read: ReadPosition.make(4),
+})
 const declined = RelayedAct.make({
   key: RelayedActKey.make('act:drop'),
   target: {
     _tag: 'Drop', task: TaskKey.make('task:draft'), why: why('The work moved on.'),
     found: { _tag: 'None' },
   },
-  words: Markdown.make('Drop it, please.'), risk: { _tag: 'Direct' },
+  words: Markdown.make('Drop it, please.'),
   relayedBy: workerSession, askedIn: EventNumber.make(3), changedIn: EventNumber.make(4),
   phase: { _tag: 'Declined', why: why('The work stays.'), by: { _tag: 'Human' } },
 })
@@ -118,11 +144,11 @@ describe('an accepted new role', () => {
 
 describe('a declined act', () => {
   test('names the owner who declined or the staff who withdrew', () => {
-    expect(declinedActWords(owner, sessions, declined, { _tag: 'Human' }))
+    expect(declinedActWords(project, declined, { _tag: 'Human' }))
       .toBe('Declined by Nanda: The work stays.')
-    expect(declinedActWords(owner, sessions, declined, { _tag: 'Session', key: workerSession }))
+    expect(declinedActWords(project, declined, { _tag: 'Session', key: workerSession }))
       .toBe('Withdrawn by Worker: The work stays.')
-    expect(declinedActWords(owner, sessions, declined, undefined))
+    expect(declinedActWords(project, declined, undefined))
       .toBe('Declined: The work stays.')
   })
 })

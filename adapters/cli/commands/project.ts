@@ -119,10 +119,9 @@ export const projectActCommand = (
       catch: () => projectRefuse('InvalidInput', Rationale.make('Load a valid YAML act.')),
     })
     const draft = yield* checkedTaskInput(RelayedActDraft, input)
-    // The file states a risk judgement only for the judged split target (B24).
+    // The split target carries its own risk judgement (B24).
     return yield* submit(journal, { read, line: 'Act', key: draft.key, move: 'relay',
-      input: { words: draft.words, target: draft.target,
-        ...(draft.risk === undefined ? {} : { risk: draft.risk }) } })
+      input: { words: draft.words, target: draft.target } })
   }
   if (!target) return yield* Effect.fail(invalid())
   const key = yield* checkedTaskInput(RelayedActKey, target)
@@ -167,7 +166,7 @@ export const waitOnTaskReview = (
     const session = yield* staffAuthority(project, actor.session.key)
     const task = project.tasks.get(actor.key)
     if (task?.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Assigned' &&
-        task.phase.assignment.actor.key === session.key && actor.session.staff.key === session.staff.key &&
+        task.phase.assignment.actor.key === session.key && actor.session.staff === session.staff &&
         task.phase.assignment.queuedIn === actor.queuedIn) {
       return { project, task, history }
     }

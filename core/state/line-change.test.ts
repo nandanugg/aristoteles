@@ -100,8 +100,10 @@ test('a non-terminal zero-move state is refused as a dead end', () => {
   for (const [line, terminal] of Object.entries(terminalStates))
     for (const phase of terminal) {
       const state = tables[line]![phase]!
+      // Session.Ended keeps the owner's usage correction; it changes a measured fact, not the state.
+      const moves = line === 'Session' && phase === 'Ended' ? ['report'] : []
       expect({ line, phase, moves: Object.keys(state.moves), owes: state.owes })
-        .toEqual({ line, phase, moves: [], owes: 'None' })
+        .toEqual({ line, phase, moves, owes: 'None' })
     }
 })
 
