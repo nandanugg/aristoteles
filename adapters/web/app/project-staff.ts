@@ -120,9 +120,9 @@ export function ReviewQueue({ project }: { readonly project: Project }) {
 // A group's place in the host's review queue: the same #n the Review queue list prints. The
 // assignment's queuedIn is an event number, not a place, so it stays only in the React key.
 // A running group keeps its place because it still holds the host slot.
-const queuePlaces = (project: Project): ReadonlyMap<string, number> =>
+const queuePlaces = (project: Project): ReadonlyMap<string, string> =>
   new Map(hostReviewQueue(project).flatMap((entry, index) =>
-    entry._tag === 'Task' ? [[entry.task.key, index + 1] as const] : []))
+    entry._tag === 'Task' ? [[entry.task.key, queuePosition(index)] as const] : []))
 
 export function ReviewGroupCards({ project }: { readonly project: Project }) {
   const waiting = hostTaskGroups(project)

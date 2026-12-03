@@ -5,7 +5,7 @@ import { staffingPlanOf } from '../../../core/derived/project/staffing.ts'
 import { questionAddressText } from '../../words/project.ts'
 import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import {
-  DutyText, EventNumber, Introduction, Role, RoleKey, ReadPosition, StaffKey, SubscriptionKey,
+  DutyText, EventNumber, Introduction, Rationale, Role, RoleKey, ReadPosition, StaffKey, SubscriptionKey,
   Summary, VersionNumber, projectLine, validateOpening, type Of, type Project, type Submission,
   parentOf, taskMembership,
 } from '../../../core/schema/project.ts'
@@ -126,6 +126,22 @@ const responsibility = (summary: string, introduction: string, duties: [string, 
 const openingRole = (tag: 'Host' | 'Pipeline' | 'Work', name: string, summary: string, introduction: string, duties: [string, ...string[]]) =>
   Schema.decodeUnknownSync(Role)({ key: randomKey('role'), _tag: tag, name, responsibility: responsibility(summary, introduction, duties) })
 
+// Every Work role row is either complete or the form is refused. A row that has only a name
+// must never be dropped while the list still shows it as assigned.
+export const openingRoles = (
+  workRoles: readonly (readonly [string, string])[],
+): Result.Result<Map<Of<typeof RoleKey>, Role>, Of<typeof Rationale>> => {
+  if (workRoles.some(([name, summary]) => !name.trim() !== !summary.trim()))
+    return Result.fail(Rationale.make('Give every Work role both a name and its responsibility.'))
+  const roles = new Map<Of<typeof RoleKey>, Role>()
+  const add = (role: Role) => roles.set(role.key, role)
+  add(openingRole('Host', 'Host', 'Keeps the project moving', 'Coordinates the owner and the staff.', ['Launch the staff', 'Keep the project journal current']))
+  add(openingRole('Pipeline', 'Pipeline', 'Prepares work for staff', 'Turns project guidance into checked work.', ['Assess incoming work', 'Prepare proposals']))
+  for (const [name, summary] of workRoles)
+    add(openingRole('Work', name.trim(), summary.trim(), 'Does this project’s work through its tasks.', [summary.trim()]))
+  return Result.succeed(roles)
+}
+
 // Before the first event there is no Project record to edit. This form prepares the domain's
 // single-staff opening: the owner, the Host and Pipeline roles (plus any Work roles), one staff
 // card that is assigned every role exactly once, and its subscription with an estimate or the
@@ -180,14 +196,12 @@ export function OpeningView({ submit }: {
       setFailure('Name the owner. The project authenticates as this directory’s Git user.')
       return
     }
-    const roles = new Map<Of<typeof RoleKey>, Role>()
-    const add = (role: Role) => roles.set(role.key, role)
-    add(openingRole('Host', 'Host', 'Keeps the project moving', 'Coordinates the owner and the staff.', ['Launch the staff', 'Keep the project journal current']))
-    add(openingRole('Pipeline', 'Pipeline', 'Prepares work for staff', 'Turns project guidance into checked work.', ['Assess incoming work', 'Prepare proposals']))
-    for (const [name, summary] of workRoles) {
-      if (name.trim() && summary.trim())
-        add(openingRole('Work', name.trim(), summary.trim(), 'Does this project’s work through its tasks.', [summary.trim()]))
+    const opened = openingRoles(workRoles)
+    if (Result.isFailure(opened)) {
+      setFailure(String(opened.failure))
+      return
     }
+    const roles = opened.success
     const names = [...roles.values()].map((role) => role.name.toLowerCase())
     if (new Set(names).size !== names.length) {
       setFailure('Give each role a different name.')

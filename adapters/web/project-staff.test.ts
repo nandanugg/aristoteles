@@ -274,7 +274,7 @@ test('the task groups card shows the running group’s queue rank', () =>
     const runningRow = rows[running]
     if (runningRow?._tag !== 'Task') throw new Error('Missing running task queue row')
     expect(reviewQueueState(runningRow)).toBe('Running')
-    expect(runningGroupPlace(state)).toBe('#' + (running + 1))
+    expect(runningGroupPlace(state)).toBe('#' + queuePosition(running))
     const later = rows.findIndex((row) => row._tag === 'Proposal' && row.proposal.key === proposal)
     expect(later).toBe(1)
     const proposalRow = rows[later]
