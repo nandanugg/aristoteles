@@ -9,21 +9,24 @@ import { noHistory } from '../../core/state/history.ts'
 import { paneAddress } from './app/model.ts'
 import { ReviewGroupCards, ReviewQueue, StaffView } from './app/project-staff.ts'
 import {
-  queuePosition, reviewQueueDetail, reviewQueueRows, reviewQueueState, reviewQueueWords, staffWaitingWords,
+  queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState, reviewQueueWords,
+  staffWaitingWords,
 } from '../words/project.ts'
 import { StaffWaitChip } from './app/project-reasons.ts'
 import {
-  create, host, open, pipeline, session, staff, staffInput, subscription, withJournal,
+  create, host, open, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../src/store/project.probe.ts'
 import { maker } from '../../src/store/staff-session.probe.ts'
-import { acceptStaffing, cliProposal, proposeStaffing } from '../../src/store/proposal.probe.ts'
+import { acceptStaffing, cliProposal, proposeStaffing, settingsValue } from '../../src/store/proposal.probe.ts'
+import { staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { startWork } from '../../src/store/project-activation.probe.ts'
 import {
   activateTasks, commandOutcomes, promptDirection, resultInput, send, taskKey, toWorking,
 } from '../../src/store/task.probe.ts'
 import type { Journal } from '../../core/services/project.ts'
 import {
-  Direction, ProposalKey, Rationale, Staff, StaffingPlan, TaskKey, refuse, type LiveSession, type Of, type Project,
+  Direction, ProposalKey, Rationale, Staff, StaffingPlan, StaffSessionKey, TaskKey, refuse, staffedIn,
+  type LiveSession, type Of, type Project,
 } from '../../core/schema/project.ts'
 
 test('staff screen derives one row for each project role, including roles sharing staff', () =>
@@ -173,13 +176,13 @@ const childrenOf = (node: VNode): readonly VNode[] =>
     .filter((item): item is VNode => item !== null && typeof item === 'object')
 
 // The queue rows the Review queue card renders: its data and its visible cells.
-const queueRows = (project: Project): ReadonlyArray<{
+const queueRows = (project: Project, you?: Staff): ReadonlyArray<{
   readonly entry: string
   readonly rank: string
   readonly state: string
   readonly cells: readonly string[]
 }> => {
-  const list = ReviewQueue({ project }) as VNode
+  const list = ReviewQueue({ project, you }) as VNode
   return childrenOf(list).map((item) => {
     const props = item.props as Record<string, unknown>
     return {
@@ -229,26 +232,108 @@ test('the page and work wait list one ordered review queue with each entry’s n
       state: reviewQueueState(row),
       name: row._tag === 'Task' ? String(row.task.name) : row.proposal.subject.value._tag + ' proposal',
       detail: String(reviewQueueDetail(state, row)),
+      own: reviewQueueOwn(state, row, hostStaff),
     }))
-    const rows = queueRows(state)
+    const rows = queueRows(state, hostStaff)
     expect(rows.map(({ entry }) => entry))
       .toEqual(queue.map((entry) => entry._tag === 'Task' ? entry.task.key : entry.proposal.key))
     expect(rows.map(({ rank, state }) => ({ rank, state })))
       .toEqual(expected.map(({ rank, state }) => ({ rank, state })))
-    // The visible page cells carry the same rank, state, name and detail as the rows
-    // `work wait` prints; the proposal row is not just the task-name shape.
-    expect(rows.map(({ cells }) => cells)).toEqual(expected.map(({ rank, state, name, detail }) => [
-      '#' + rank, state, name, detail,
+    // The visible page cells carry the same rank, state, name, detail and own-work marker as
+    // the rows `work wait` prints; the proposal row is not just the task-name shape.
+    expect(rows.map(({ cells }) => cells)).toEqual(expected.map(({ rank, state, name, detail, own }) => [
+      '#' + rank, state, name, detail, ...(own ? ['<- you'] : []),
     ]))
-    expect(rows[0]?.cells).toEqual(['#1', 'Waiting', 'First work', 'host'])
+    expect(rows[0]?.cells).toEqual(['#1', 'Waiting', 'First work', 'host', '<- you'])
     const proposalRow = rows[1]
     expect(proposalRow?.cells).toEqual(['#2', 'Waiting', 'Staffing proposal', 'Onboarding'])
     expect(expected.find(({ entry }) => entry === proposal))
-      .toMatchObject({ state: 'Waiting', name: 'Staffing proposal', detail: 'Onboarding' })
+      .toMatchObject({ state: 'Waiting', name: 'Staffing proposal', detail: 'Onboarding', own: false })
     const cli = staffWaitingWords(state, hostStaff).filter((row) => row.startsWith('Review queue · ')).map(String)
     expect(cli).toEqual(reviewQueueWords(state, hostStaff).map((row) => 'Review queue · ' + row))
     expect(cli.some((row) => row.includes('1. Waiting · First work · host · <- you'))).toBe(true)
-    expect(cli.some((row) => row.includes('2. Waiting · Staffing proposal · Onboarding · <- you'))).toBe(true)
+    // The owner proposed the staffing plan and the host only reviews it, so neither the page
+    // nor `work wait` marks that row for the host.
+    expect(cli.some((row) => row.includes('2. Waiting · Staffing proposal · Onboarding'))).toBe(true)
+    expect(cli.some((row) => row.includes('<- you') && row.includes('Staffing proposal'))).toBe(false)
+    expect(rows.map(({ cells }) => cells.includes('<- you')))
+      .toEqual(reviewQueueWords(state, hostStaff).map((row) => String(row).includes('<- you')))
+  })))),
+)
+
+test('the queue marks the host’s own task and proposal, never the rows it reviews', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    const plan = {
+      staff: new Map([[hostStaff.key, hostStaff], [queueStaff.key, queueStaff], [pipelineStaff.key, pipelineStaff]]),
+      subscriptions: new Map([[subscription.key, subscription]]),
+    }
+    const own = TaskKey.make('task:own')
+    const reviewed = ProposalKey.make('proposal:reviewed')
+    const proposed = ProposalKey.make('proposal:proposed')
+    // The host's own task: its role is the host's, and the maker reviews it.
+    let state = yield* queued(journal, base, own, live)
+    // A reviewer's proposal: the owner proposes the staffing plan the host reviews.
+    state = (yield* proposeStaffing(journal, state, plan, reviewed)).state
+    state = (yield* cliProposal(journal, state, {
+      line: 'Proposal', key: reviewed, move: 'submit',
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
+    })).state
+    // The host's own proposal: it proposes a settings change the host then reviews.
+    const settings = settingsValue(2, 10)
+    state = (yield* cliProposal(journal, state, {
+      line: 'Proposal', key: proposed, move: 'open',
+      input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: settings },
+    }, staffAuthorityOf(live))).state
+    state = (yield* cliProposal(journal, state, {
+      line: 'Proposal', key: proposed, move: 'submit', input: { value: settings },
+    }, staffAuthorityOf(live))).state
+    const rows = reviewQueueRows(state)
+    const ownTask = rows.find((row) => row._tag === 'Task' && row.task.key === own)
+    const reviewedProposal = rows.find((row) => row._tag === 'Proposal' && row.proposal.key === reviewed)
+    const proposedProposal = rows.find((row) => row._tag === 'Proposal' && row.proposal.key === proposed)
+    if (ownTask === undefined || reviewedProposal === undefined || proposedProposal === undefined)
+      throw new Error('Missing queue row')
+    expect(reviewQueueOwn(state, ownTask, hostStaff)).toBe(true)
+    expect(reviewQueueOwn(state, proposedProposal, hostStaff)).toBe(true)
+    expect(reviewQueueOwn(state, reviewedProposal, hostStaff)).toBe(false)
+    // The page and `work wait` mark exactly the same entries for the same caller.
+    const page = new Map(queueRows(state, hostStaff).map(({ entry, cells }) => [entry, cells.includes('<- you')]))
+    const cli = reviewQueueWords(state, hostStaff).map(String)
+    const keyOf = (row: (typeof rows)[number]) => row._tag === 'Task' ? row.task.key : row.proposal.key
+    const words = new Map(rows.map((row, index) => [keyOf(row), cli[index]!.includes('<- you')]))
+    expect(page).toEqual(words)
+    expect(page.get(own)).toBe(true)
+    expect(page.get(proposed)).toBe(true)
+    expect(page.get(reviewed)).toBe(false)
+  })))),
+)
+
+test('a host reviewing another worker’s task sees no <- you', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base } = yield* ready(path)
+    const other = TaskKey.make('task:other')
+    // The maker serves the task's role and works it in its own session; the host only reviews it.
+    const workerSession = yield* startSession(journal, base, {
+      key: StaffSessionKey.make('session:queue-worker'), staff: queueStaff.key,
+      pane: session.pane, staffedIn: staffedIn(base),
+    })
+    let state = workerSession.state
+    const worker = state.sessions.get(StaffSessionKey.make('session:queue-worker'))
+    if (worker?._tag !== 'Live') throw new Error('Missing maker session')
+    state = (yield* send(journal, state.read, other, maker, maker)).state
+    state = (yield* staffInput(journal, { read: state.read, ...line(other), move: 'next', input: {} }, worker)).state
+    state = (yield* staffInput(journal, { read: state.read, ...line(other), move: 'next', input: {
+      attempt: 1, summary: 'Result',
+      files: [{ path: other + '.txt', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+    } }, worker)).state
+    state = (yield* recordTaskCommands(journal, other, state.read, [])).state
+    const [row] = reviewQueueRows(state)
+    if (row?._tag !== 'Task') throw new Error('Missing task queue row')
+    expect(reviewQueueOwn(state, row, hostStaff)).toBe(false)
+    expect(queueRows(state, hostStaff)[0]?.cells).toEqual(['#1', 'Waiting', 'First work', 'maker'])
+    expect(reviewQueueWords(state, hostStaff).map(String)[0]).toBe('1. Waiting · First work · maker')
+    expect(queueRows(state, hostStaff)[0]?.cells).not.toContain('<- you')
   })))),
 )
 
