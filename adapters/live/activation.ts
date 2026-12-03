@@ -7,12 +7,11 @@ import type { AuthenticatedActor } from '../../core/actions/project.ts'
 import { observeActivation } from '../../core/actions/project-activation.ts'
 import { acknowledgeSession, cancelSession, observeSession, readOpenProject, readProject, reserveSession } from '../../core/actions/staff-session.ts'
 import { hostRole,
-  ApprovedFiles, LaunchNonce, PaneAddress, Rationale, ReadPosition, StaffSessionKey, hostSession, hostReplacement, staffedIn, staffOf, subscriptionOf, refuse,
+  Address, ApprovedFiles, Rationale, ReadPosition, StaffSessionKey, hostSession, hostReplacement, staffedIn, staffOf, subscriptionOf, refuse,
   type ApprovedFile, type Of, type Pane, type Project, type Refusal, type Staff,
 } from '../../core/schema/project.ts'
-import { projectLock } from '../../core/services/project.ts'
 import {
-  projectOriginals, removeProjectSession,
+  LaunchNonce, projectLock, projectOriginals, removeProjectSession,
   type Committed, type Journal,
 } from '../../core/services/project.ts'
 import { openHostSession, proveHostSession } from './host-session.ts'
@@ -56,7 +55,7 @@ export const liveProjectBootstrap = (dir: string, db: string | undefined, projec
   }),
   pane: (key) => protectedIO(() => {
     const current = bootstrapPane(dir, projectLaunch(key))
-    return current ? { address: PaneAddress.make(current.pane) } : null
+    return current ? { address: Address.Pane.make(current.pane) } : null
   }),
   spawn: (key, nonce, staff) => protectedIO(() => spawnProjectBootstrap(dir, projectLaunch(key), nonce, db, staff, project)),
   stop: (key) => protectedIO(() => stopBootstrap(dir, projectLaunch(key))),

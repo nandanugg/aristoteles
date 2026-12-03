@@ -264,7 +264,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
         input: { _tag: 'Work', attempt: working.attempt.number } }, live(project))).state
       expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: tag } })
       expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
-      expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Allowed')
+      expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Ready')
       unsettledDrop = false
     })
     for (const step of trace.states.slice(1)) {
@@ -319,7 +319,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
             expect(project.tasks.get(second)?.phase._tag).toBe('Sent')
             return
           }
-          expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Allowed')
+          expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Ready')
           project = (yield* pickup(journal, project, second, live(project))).state
           expect(attemptOf(project, second)).toBe(1)
           break

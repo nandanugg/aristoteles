@@ -207,19 +207,6 @@ export function StaffingEditor({ project, plan, draftKey, submit, onClose }: {
       setFailure('Name every staff, its model and its launch template.')
       return
     }
-    const assignedKeys = new Set<string>(staffKeys)
-    const unassigned = rolesOf(project).filter((role) =>
-      !assignedKeys.has(text(data, `role~${role.key}`)))
-    if (unassigned.length) {
-      setFailure(`Assign every role once. Still unassigned: ${unassigned.map((role) => role.name).join(', ')}.`)
-      return
-    }
-    const idle = staffKeys.filter((key) =>
-      !rolesOf(project).some((role) => text(data, `role~${role.key}`) === key))
-    if (idle.length) {
-      setFailure(`Give every staff at least one role: ${idle.map(nameOf).join(', ')}.`)
-      return
-    }
     const candidate = {
       _tag: 'Staffing',
       staff: staffKeys.map((key) => ({

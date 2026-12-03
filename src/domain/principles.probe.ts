@@ -5,9 +5,12 @@ type Kind = 'State' | 'Move' | 'Tag' | 'Field'
 export const nameKinds = ['State', 'Move', 'Tag', 'Field'] as const
 export type Names = Readonly<Record<Kind, ReadonlySet<string>>>
 
+const namedSources = (path: string): boolean =>
+  path.startsWith('src/domain/') || /^core\/derived\/project\/[^/]+\.ts$/.test(path)
+
 const projectSources = (program: ts.Program, root: string) => program.getSourceFiles().filter((file) => {
   const path = projectPath(root, file.fileName)
-  return production(path) && path.startsWith('src/domain/')
+  return production(path) && namedSources(path)
 })
 
 const declarations = (file: ts.SourceFile) => file.statements.flatMap((statement) =>
@@ -84,10 +87,43 @@ const visitData = (checker: ts.TypeChecker, type: ts.Type, visit: Visit) => {
 const literalNames = (type: ts.Type): readonly string[] =>
   type.isStringLiteral() ? [type.value] : type.isUnion() ? type.types.flatMap(literalNames) : []
 
+// A derived view or a domain helper may declare its vocabulary as a plain type union rather
+// than an Effect schema. Read an exported alias's own string-literals, plus the `_tag` and
+// `for` values of its record members. Deeper fields stay the checked records' concern.
+const aliasLiterals = (checker: ts.TypeChecker, type: ts.Type): readonly string[] => {
+  const found = new Set<string>()
+  const literals = (current: ts.Type): void => {
+    if (current.isStringLiteral()) found.add(current.value)
+    else if (current.isUnion()) for (const member of current.types) literals(member)
+  }
+  const visit = (current: ts.Type): void => {
+    literals(current)
+    if (current.isUnion()) {
+      for (const member of current.types) visit(member)
+      return
+    }
+    if (!(current.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) ||
+        current.getCallSignatures().length || brandNames(checker, current).length) return
+    for (const field of current.getProperties()) {
+      if (field.name !== '_tag' && field.name !== 'for') continue
+      literals(fieldType(checker, field))
+    }
+  }
+  visit(type)
+  return [...found]
+}
+
+const exported = (node: ts.Node): boolean =>
+  ts.canHaveModifiers(node) && ts.getModifiers(node)?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword) === true
+
 export const projectVocabulary = (program: ts.Program, root: string): Names => {
   const names = { State: new Set<string>(), Move: new Set<string>(), Tag: new Set<string>(), Field: new Set<string>() }
   const checker = program.getTypeChecker()
   for (const file of projectSources(program, root)) {
+    for (const statement of file.statements) {
+      if (!ts.isTypeAliasDeclaration(statement) || !statement.name || !exported(statement)) continue
+      for (const name of aliasLiterals(checker, checker.getTypeAtLocation(statement.name))) names.Tag.add(name)
+    }
     for (const declaration of declarations(file)) {
       const type = checker.getTypeAtLocation(declaration.name)
       const output = schemaType(checker, type)

@@ -205,7 +205,7 @@ test('an accepted contract admits a Parallel start while a newer version drafts'
     }, { _tag: 'Staff', session })).state
     expect(project.proposals.get(draft.key)?.phase._tag).toBe('Drafting')
     const part = TaskKey.make('task:draft-first')
-    expect(taskAdmission(project, project.tasks.get(part)!)).toBe('Allowed')
+    expect(taskAdmission(project, project.tasks.get(part)!)).toBe('Ready')
     const started = yield* begin(journal, project, part)
     expect(started.state.tasks.get(part)?.phase).toMatchObject({ _tag: 'Working' })
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin)))).toEqual(started.state)

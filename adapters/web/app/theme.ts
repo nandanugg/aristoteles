@@ -4,6 +4,7 @@ import { html } from 'htm/preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { OwnerWait } from '../../../core/derived/project/owner-waits.ts'
 import { icon } from './icons.ts'
+import { waitKind } from './project-waits.ts'
 
 export type Theme = 'light' | 'dark'
 export type Sound = 'on' | 'off'
@@ -25,7 +26,7 @@ export const waitIdentity = (wait: OwnerWait): string => {
       : subject._tag === 'Proposal' ? [subject._tag, subject.proposal.key]
         : subject._tag === 'Act' ? [subject._tag, subject.act.key]
           : [subject._tag, subject.owner._tag, subject.owner._tag === 'Project' ? null : subject.owner.key, subject.question.key]
-  return JSON.stringify([wait.kind, address, wait.for])
+  return JSON.stringify([waitKind(wait), address, wait.for])
 }
 
 // Ring when any wait identity is new. A same-size replacement is still news; the first read

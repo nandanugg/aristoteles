@@ -6,8 +6,6 @@ import {
   capacity, Markdown, roleOf, taskRole,
   type Of, type Project, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
-import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
-import { staffingPlanOf } from '../../../core/derived/project/staffing.ts'
 import { estimateWords } from '../../../core/derived/project/usage.ts'
 export { estimateWords }
 export { staffingRows, subscriptionsInUse, subscriptionsOf } from '../../../core/derived/project/staff-rows.ts'
@@ -34,12 +32,6 @@ export const hasPane = (session: StaffSession): session is Extract<StaffSession,
 
 export const paneAddress = (session: StaffSession): string | undefined =>
   hasPane(session) ? session.pane.address : undefined
-
-// The plan itself, for the gear's subscription list.
-export const planOf = (project: Project) => staffingPlanOf(project)
-
-// The accepted directions, newest first, as the sidebar's cards.
-export const directionCards = (project: Project) => acceptedDirections(project)
 
 // A staff row's words: the role names it serves.
 export const rowRoleWords = (project: Project, row: StaffingRow): readonly Of<typeof Markdown>[] =>

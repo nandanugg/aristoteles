@@ -6,8 +6,7 @@ import { questionAddressText } from '../../words/project.ts'
 import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import {
   DutyText, EventNumber, Introduction, Role, RoleKey, ReadPosition, StaffKey, SubscriptionKey,
-  SubagentCount, Summary, SessionCount, VersionNumber, WindowMinutes, WindowShare,
-  projectLine, type Of, type Project, type Submission,
+  Summary, VersionNumber, projectLine, validateOpening, type Of, type Project, type Submission,
   parentOf, taskMembership,
 } from '../../../core/schema/project.ts'
 import { ActivationPanel } from './project-activation.ts'
@@ -181,31 +180,6 @@ export function OpeningView({ submit }: {
       setFailure('Name the owner. The project authenticates as this directory’s Git user.')
       return
     }
-    if (!staffName.trim() || !model.trim() || !launch.trim()) {
-      setFailure('Name the staff, its model and its launch template.')
-      return
-    }
-    if (!Schema.is(SubagentCount)(subagentValue) || subagentValue < 1) {
-      setFailure('The Host and Pipeline staff needs at least one allowed subagent.')
-      return
-    }
-    if (!Schema.is(WindowMinutes)(windowValue)) {
-      setFailure('Give the subscription a usage window in whole minutes.')
-      return
-    }
-    if (sessions === 'Limited' && (!Schema.is(SessionCount)(maxValue))) {
-      setFailure('A limited subscription needs a session count of at least one.')
-      return
-    }
-    if (estimateKind === 'Estimated' && (!Schema.is(WindowShare)(estimatedShare) || !why.trim())) {
-      setFailure('An estimate needs a finite nonnegative share and a basis.')
-      return
-    }
-    const incomplete = workRoles.find(([name, summary]) => !name.trim() !== !summary.trim())
-    if (incomplete) {
-      setFailure('Give every Work role both a name and its responsibility.')
-      return
-    }
     const roles = new Map<Of<typeof RoleKey>, Role>()
     const add = (role: Role) => roles.set(role.key, role)
     add(openingRole('Host', 'Host', 'Keeps the project moving', 'Coordinates the owner and the staff.', ['Launch the staff', 'Keep the project journal current']))
@@ -244,11 +218,12 @@ export function OpeningView({ submit }: {
       return
     }
     const configuration = decoded.success
-    const covered = new Set(configuration.staff.roles)
-    if (covered.size !== configuration.staff.roles.length ||
-        covered.size !== configuration.roles.size ||
-        [...configuration.roles.keys()].some((key) => !covered.has(key))) {
-      setFailure('Assign every project role exactly once.')
+    const checked = validateOpening(configuration.roles, {
+      staff: new Map([[configuration.staff.key, configuration.staff]]),
+      subscriptions: new Map([[configuration.subscription.key, configuration.subscription]]),
+    })
+    if (Result.isFailure(checked)) {
+      setFailure(checked.failure.why)
       return
     }
     setBusy(true)

@@ -108,7 +108,7 @@ test('Independent parts start at once without a contract', () => withJournal((pa
     project = yield* openParent(journal, project, plan(part('independent-left'), part('independent-right')))
     const left = TaskKey.make('task:independent-left')
     const right = TaskKey.make('task:independent-right')
-    expect([admissionOf(project, left), admissionOf(project, right)]).toEqual(['Allowed', 'Allowed'])
+    expect([admissionOf(project, left), admissionOf(project, right)]).toEqual(['Ready', 'Ready'])
     project = (yield* beginPart(journal, project, left)).state
     project = (yield* beginPart(journal, project, right)).state
     expect([project.tasks.get(left)?.phase._tag, project.tasks.get(right)?.phase._tag]).toEqual(['Working', 'Working'])
@@ -127,7 +127,7 @@ test('Serial Finished starts after a Done predecessor', () => withJournal((path)
     expect(admissionOf(state, second)).toBe('Predecessor')
     yield* refused(journal, state, second)
     state = yield* finishPart(journal, state, first)
-    expect(admissionOf(state, second)).toBe('Allowed')
+    expect(admissionOf(state, second)).toBe('Ready')
     state = (yield* beginPart(journal, state, second)).state
     expect(state.tasks.get(second)?.phase._tag).toBe('Working')
   })))))
@@ -142,7 +142,7 @@ test('Serial Finished starts after a Dropped predecessor', () => withJournal((pa
       part('first'), part('second', { _tag: 'Serial', after: [first], needs: 'Finished' }),
     ))
     state = (yield* dropPart(journal, state, first)).state
-    expect(admissionOf(state, second)).toBe('Allowed')
+    expect(admissionOf(state, second)).toBe('Ready')
     state = (yield* beginPart(journal, state, second)).state
     expect(state.tasks.get(second)?.phase._tag).toBe('Working')
   })))))
@@ -159,7 +159,7 @@ test('Serial Result waits for a Done predecessor', () => withJournal((path) =>
     expect(admissionOf(state, second)).toBe('Predecessor')
     yield* refused(journal, state, second)
     state = yield* finishPart(journal, state, first)
-    expect(admissionOf(state, second)).toBe('Allowed')
+    expect(admissionOf(state, second)).toBe('Ready')
     state = (yield* beginPart(journal, state, second)).state
     expect(state.tasks.get(second)?.phase._tag).toBe('Working')
   })))))

@@ -29,14 +29,17 @@ test('the engine and browser use only the names ruled in docs/names.md', () => {
   const ruled = readRuledNames()
   const graphs = programs(root)
   // B32 rules `next` as a Field on the derived host review queue (core/state/host-review.ts).
-  // The gate scans the src/domain schemas only, so that Field is ruled in the table but has no
-  // domain declaration to find; `next` is already present as the ruled move.
+  // That Field is ruled in the table but lives outside the scanned trees; `next` is already
+  // present as the ruled move. B34 rules the page's owner-wait badges, two of which only the
+  // page declares.
   expect(ruled.Field.has('next')).toBe(true)
   const derivedQueueFields = new Set(['Field next'])
+  const pageBadges = new Set(['Tag Relay', 'Tag Activation'])
   for (const graph of [graphs.engine, graphs.browser]) {
     const actual = projectVocabulary(graph, root)
     expect(unruledNames(actual, ruled)).toEqual([])
-    expect(unruledNames(ruled, actual).filter((name) => !derivedQueueFields.has(name))).toEqual([])
+    expect(unruledNames(ruled, actual).filter((name) =>
+      !derivedQueueFields.has(name) && !pageBadges.has(name))).toEqual([])
   }
 })
 
@@ -59,6 +62,18 @@ test('ruled-name gate follows computed literal input, line entries and record fi
   ])
 })
 
+test('the derived name gate reads a core/derived/project view alias', () => {
+  const { engine } = programs(root, {
+    'core/derived/project/unruled.ts': `
+      export type UnruledView =
+        | { readonly _tag: 'UnruledViewState' }
+        | { readonly _tag: 'Other'; readonly for: 'UnruledStep' }
+    `,
+  })
+  const unruled = unruledNames(projectVocabulary(engine, root), readRuledNames())
+  expect(unruled).toEqual(expect.arrayContaining(['Tag UnruledViewState', 'Tag UnruledStep']))
+})
+
 test('the project graphs use checked record keys and tagged stored fields without double casts', () => {
   const graphs = programs(root)
   for (const graph of [graphs.engine, graphs.browser]) expect(recordPrincipleViolations(graph, root)).toEqual([])
@@ -71,8 +86,8 @@ test('the record gate detects alias casts, Id brands, nullable fields and missin
       export const OldId = Schema.String.pipe(Schema.brand('OldId'))
       export type LegacyId = string & import('effect').Brand.Brand<'LegacyId'>
     `,
-    [records]: readFileSync(join(root, records), 'utf8').replace('  owner: Human,', `
-      owner: Human,
+    [records]: readFileSync(join(root, records), 'utf8').replace('  owner: Owner,', `
+      owner: Owner,
       nullable: Schema.Union([Schema.String, Schema.Null]),
       encoded: Schema.NullOr(Schema.String),
       spareTasks: recordsByKey(Task, TaskKey),`),

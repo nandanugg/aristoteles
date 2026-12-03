@@ -115,9 +115,9 @@ test('a Standard scopes by the task role and context facts', () => withJournal((
     const scoped = Schema.decodeUnknownSync(Direction)({
       ...direction,
       standards: [
-        { ...direction.standards[0], name: 'Public host', scope: { _tag: 'Where', role: host.key, facts: [{ name: 'Audience', value: 'Public' }] }, rules: [] },
-        { ...direction.standards[0], name: 'Pipeline check', scope: { _tag: 'Where', role: pipeline.key, facts: [] }, rules: [] },
-        { ...direction.standards[0], name: 'Internal work', scope: { _tag: 'Where', role: 'None', facts: [{ name: 'Audience', value: 'Internal' }] }, rules: [] },
+        { ...direction.standards[0], name: 'Public host', scope: { _tag: 'Where', role: { _tag: 'Role', key: host.key }, facts: [{ name: 'Audience', value: 'Public' }] }, rules: [] },
+        { ...direction.standards[0], name: 'Pipeline check', scope: { _tag: 'Where', role: { _tag: 'Role', key: pipeline.key }, facts: [] }, rules: [] },
+        { ...direction.standards[0], name: 'Internal work', scope: { _tag: 'Where', role: { _tag: 'Anyone' }, facts: [{ name: 'Audience', value: 'Internal' }] }, rules: [] },
         { ...direction.standards[0], name: 'Everywhere', scope: { _tag: 'Everywhere' }, rules: [] },
       ],
     })

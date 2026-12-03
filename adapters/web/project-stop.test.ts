@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Effect } from 'effect'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
-import { PaneAddress, ReadPosition, StaffSessionKey, staffedIn } from '../../core/schema/project.ts'
+import { Address, ReadPosition, StaffSessionKey, staffedIn } from '../../core/schema/project.ts'
 import { digest } from '../../core/services/project.ts'
 import { open, session, startSession, withJournal } from '../../src/store/project.probe.ts'
 import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
@@ -201,11 +201,11 @@ test('a stopped child pauses its own session and leaves another staff session li
     const firstStaff = staffed[0]!
     const secondStaff = staffed[1]!
     const first = yield* startSession(journal, project, {
-      key: session.key, staff: firstStaff, pane: { address: PaneAddress.make('%2') },
+      key: session.key, staff: firstStaff, pane: { address: Address.Pane.make('%2') },
       staffedIn: staffedIn(project),
     })
     yield* startSession(journal, first.state, {
-      key: other, staff: secondStaff, pane: { address: PaneAddress.make('%3') },
+      key: other, staff: secondStaff, pane: { address: Address.Pane.make('%3') },
       staffedIn: staffedIn(first.state),
     })
     return projectRunArea(dir, path, journal)

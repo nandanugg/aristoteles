@@ -6,7 +6,8 @@ import { Cause, Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
-import { ProjectCredential, ReadPosition, Refusal, Rationale, Name, Human, StaffSessionKey, refuse, type Of } from '../../core/schema/project.ts'
+import { ReadPosition, Refusal, Rationale, Name, Owner, StaffSessionKey, refuse, type Of } from '../../core/schema/project.ts'
+import { ProjectCredential } from '../../core/services/project.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
 import { projectLock, withProjectEnv } from '../../core/services/project.ts'
 import { openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
@@ -130,7 +131,7 @@ const pageOwner = (journal: Parameters<typeof activationOwner>[0], name: string)
       if (failure.code !== 'WrongMove' || !failure.why.startsWith('Open the project first')) return Effect.fail(failure)
       if (!Schema.is(Name)(name))
         return Effect.fail(refuse('WrongActor', Rationale.make('Set the directory’s Git user name before opening the project.')))
-      return Effect.succeed({ _tag: 'Human' as const, actor: Human.make({ name }) })
+      return Effect.succeed({ _tag: 'Human' as const, actor: Owner.make({ _tag: 'Human', name }) })
     },
     onSuccess: (actor) => Effect.succeed(actor),
   })

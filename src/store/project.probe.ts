@@ -6,7 +6,7 @@ import { Effect, Schema } from 'effect'
 import { acknowledgeSession, reserveSession } from '../../core/actions/staff-session.ts'
 import { Authority, submit } from '../../core/actions/project.ts'
 import { boundHostSession, staffedIn,
-  Human, LiveSession, ReadPosition, Role, Staff, Subscription, Rationale, refuse,
+  LiveSession, Owner, ReadPosition, Role, Staff, Subscription, Rationale, refuse,
   type EventNumber, type Pane, type Refusal, type Project, type StaffKey, type StaffSessionKey,
   staffByKey, type Of, type Projection, type StoredActor,
 } from '../../core/schema/project.ts'
@@ -22,7 +22,7 @@ export const role = (name: 'host' | 'pipeline' | 'maker') => Schema.decodeUnknow
     value: { summary: 'Review work', introduction: 'Start with the evidence', duties: ['Check output'] },
   },
 })
-export const owner = Schema.decodeUnknownSync(Human)({ _tag: 'Human', name: 'Owner' })
+export const owner = Schema.decodeUnknownSync(Owner)({ _tag: 'Human', name: 'Owner' })
 export const human: StoredActor = { _tag: 'Human' }
 export const host = role('host')
 export const pipeline = role('pipeline')

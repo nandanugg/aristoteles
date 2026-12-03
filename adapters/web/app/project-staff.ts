@@ -3,7 +3,7 @@ import { staffingRows, subscriptionsOf, type StaffingRow } from '../../../core/d
 import { estimateWords, usageEstimate } from '../../../core/derived/project/usage.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
 import { capacityWords, paneAddress, rowRoleWords, sessionStatusClass } from './model.ts'
-import { reviewQueueDetail, reviewQueueRows, reviewQueueState } from '../../words/project.ts'
+import { queuePosition, reviewQueueDetail, reviewQueueRows, reviewQueueState } from '../../words/project.ts'
 import {
   taskMembership, taskRole, type Project, type Role, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
@@ -91,11 +91,10 @@ function StaffRoleCard({ project, row }: {
   </article>`
 }
 
-const queuePosition = (position: number | null): string => position === null ? 'none' : String(position)
-
 // The host's queue is one ordered list of task groups and proposals, oldest place first, in
 // the engine's own order. The rows are the words adapter's rows, so the page and `work wait`
-// show the same rank, state, name, detail and adjacent positions.
+// show the same rank, state, name and detail. The rank is the place; raw event numbers stay
+// on the derived rows (B32) and are not shown.
 export function ReviewQueue({ project }: { readonly project: Project }) {
   const rows = reviewQueueRows(project)
   if (!rows.length) return html`<p class="muted">No review waits.</p>`
@@ -105,13 +104,11 @@ export function ReviewQueue({ project }: { readonly project: Project }) {
       const name = row._tag === 'Task' ? row.task.name : `${row.proposal.value._tag} proposal`
       const key = row._tag === 'Task' ? row.task.key : row.proposal.key
       return html`<li key=${key} data-queue-entry=${key}
-        data-rank=${String(index + 1)} data-state=${state}
-        data-previous=${queuePosition(row.previous)} data-next=${queuePosition(row.next)}>
-        <span class="staff-queue-position">#${index + 1}</span>
+        data-rank=${queuePosition(index)} data-state=${state}>
+        <span class="staff-queue-position">#${queuePosition(index)}</span>
         <span class=${`chip state-${state.toLowerCase()}`}>${state}</span>
         <span class="staff-task-name">${name}</span>
         <span class="for">${reviewQueueDetail(project, row)}</span>
-        <span class="muted">previous ${queuePosition(row.previous)} · next ${queuePosition(row.next)}</span>
       </li>`
     })}
   </ol>`

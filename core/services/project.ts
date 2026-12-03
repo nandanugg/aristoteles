@@ -4,12 +4,16 @@ export {
   projectOriginals, readProjectSessionFile, removeProjectSession, retireProjectSessionSecret, writeProjectSessionFile,
 } from '../../src/files/activation.ts'
 export { readCommandCapture, reserveCommandCapture, saveCommandCapture } from '../../src/files/project-commands.ts'
+export {
+  HostCredential, LaunchNonce, LaunchVerifier, ProjectCredential,
+} from '../../src/files/credentials.ts'
 
 import { createHash } from 'node:crypto'
 import { Effect, Schema } from 'effect'
 import { Env } from '../../src/services/io.ts'
 import { activationLock } from '../../src/files/activation.ts'
-import { LaunchVerifier, Rationale, refuse } from '../schema/project.ts'
+import { LaunchVerifier } from '../../src/files/credentials.ts'
+import { Rationale, refuse } from '../schema/project.ts'
 
 export { PROJECT_APPLICATION, PROJECT_FORMAT } from '../../src/store/schema.ts'
 export { dbPath } from '../../src/store/path.ts'

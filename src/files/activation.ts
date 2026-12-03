@@ -6,7 +6,8 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { Effect, Schema } from 'effect'
-import { FilePath, HostCredential, LaunchNonce, LaunchVerifier, Rationale, Refusal, refuse, type EventNumber, type Of, type StaffSessionKey } from '../domain/project/values.ts'
+import { FilePath, Rationale, Refusal, refuse, type EventNumber, type Of, type StaffSessionKey } from '../domain/project/values.ts'
+import { HostCredential, LaunchNonce, LaunchVerifier } from './credentials.ts'
 import { waitForLock } from '../store/locks.ts'
 
 const partition = (directory: URL) => createHash('sha256').update(directory.href).digest('hex')

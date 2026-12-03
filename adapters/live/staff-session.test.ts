@@ -4,13 +4,13 @@ import { dirname } from 'node:path'
 import { Effect } from 'effect'
 import { acceptStaffing, cliProposal } from '../../src/store/proposal.probe.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
-import { hostRole, staffedIn, PaneAddress, ProposalKey, Rationale, StaffSessionKey, TaskKey, TokenCount, refuse, type Of, type Project } from '../../core/schema/project.ts'
+import { hostRole, staffedIn, Address, ProposalKey, Rationale, StaffSessionKey, TaskKey, TokenCount, refuse, type Of, type Project } from '../../core/schema/project.ts'
 import { open, staff, withJournal } from '../../src/store/project.probe.ts'
 import { activateTasks, boundHost, send } from '../../src/store/task.probe.ts'
 import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
 import { staffSessionOperations, type Sessions } from './staff-session.ts'
 
-const pane = { address: PaneAddress.make('%7') }
+const pane = { address: Address.Pane.make('%7') }
 const missing = refuse('Unavailable', Rationale.make('Provider has not confirmed the stop.'))
 
 test('concurrent launches use one lifetime, and unknown observations leave it live', () => withJournal((path) =>

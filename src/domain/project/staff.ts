@@ -1,14 +1,16 @@
 import { Result, Schema } from 'effect'
-import { roleOf, staffedIn } from './roles.ts'
+import { staffedIn } from './roles.ts'
 import { versionOf } from './version.ts'
 import type { Project } from './records.ts'
 import {
-  AccountName, DutyText, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PaneAddress, PlanName, ProviderName, Rationale,
+  AccountName, Address, DutyText, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, ProviderName, Rationale,
   SessionCount, StaffSessionKey, StaffKey, SubagentCount, SubscriptionKey, TokenCount, WindowMinutes, WindowShare,
   recordsByKey, refuse, type Of, type Refusal, RoleKey,
 } from './values.ts'
 
-export const Human = Schema.TaggedStruct('Human', { name: Name })
+// The project's owner identity: one named Human. The journal's actor references stay the
+// name-less Human from values.ts, so an event never copies the owner's name.
+export const Owner = Schema.TaggedStruct('Human', { name: Name })
 export const Responsibility = Schema.Struct({
   summary: Summary, introduction: Introduction, duties: Schema.NonEmptyArray(DutyText),
 })
@@ -39,7 +41,7 @@ export const Staff = Schema.TaggedStruct('Staff', {
 })
 export type Staff = Of<typeof Staff>
 export type Subscription = Of<typeof Subscription>
-export const Pane = Schema.Struct({ address: PaneAddress })
+export const Pane = Schema.Struct({ address: Address.Pane })
 // The usage an observation reports for its session: the provider's measured total, or
 // NotReported when the observation carries no report. The model is the session's staff and
 // the instant is the observation event, so neither is copied here.
@@ -134,40 +136,60 @@ export const capacity = (project: Project, staff: Staff) => {
   return subscription ? { ...providerCapacity(project, subscription), ...subagentCapacity(project, staff) } : null
 }
 
-export const validateStaffing = (
-  project: Project, plan: StaffingPlan, move: 'open' | 'submit' | 'accept',
+// The plan's role coverage and minimum staff: the same checks the opening and every staffing
+// proposal use, so the page never re-implements them.
+const validatePlanRoles = (
+  roles: ReadonlyMap<Of<typeof RoleKey>, Role>, plan: StaffingPlan,
 ): Result.Result<StaffingPlan, Refusal> => {
   const assigned = new Set<Of<typeof RoleKey>>()
   const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))
   for (const staff of plan.staff.values()) {
-    const subscription = plan.subscriptions.get(staff.subscription.key)
-    if (!subscription) return invalid(Rationale.make('Use the listed subscriptions.'))
+    if (!plan.subscriptions.get(staff.subscription.key))
+      return invalid(Rationale.make('Use the listed subscriptions.'))
     for (const key of staff.roles) {
-      const role = roleOf(project, key)
+      const role = roles.get(key)
       if (!role || assigned.has(key)) return invalid(Rationale.make('Assign each project role exactly once.'))
       if (role._tag !== 'Work' && staff.subagents === 0)
         return Result.fail(refuse('StaffingMinimum', Rationale.make('Host and pipeline each need access to a subagent.')))
       assigned.add(key)
     }
+  }
+  if (assigned.size !== roles.size) return invalid(Rationale.make('Cover every project role.'))
+  return Result.succeed(plan)
+}
+
+// The opening has no Project yet; its roles and one-staff plan carry the same check.
+export const validateOpening = (
+  roles: ReadonlyMap<Of<typeof RoleKey>, Role>, plan: StaffingPlan,
+): Result.Result<StaffingPlan, Refusal> => validatePlanRoles(roles, plan)
+
+export const validateStaffing = (
+  project: Project, plan: StaffingPlan, move: 'open' | 'submit' | 'accept',
+): Result.Result<StaffingPlan, Refusal> => {
+  const checked = validatePlanRoles(project.roles, plan)
+  if (Result.isFailure(checked)) return checked
+  const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))
+  for (const staff of plan.staff.values()) {
     if (move !== 'accept') continue
+    const subscription = plan.subscriptions.get(staff.subscription.key)
+    if (!subscription) continue
     const current = staffByKey(project, staff.key)
     const session = current && latestSession(project, current)
     if (current && session && session._tag !== 'Ended') {
       const prior = subscriptionOf(project, current)
       if (prior?.key !== subscription.key || prior.provider !== subscription.provider || prior.account !== subscription.account ||
           current.roles.some((key) => !staff.roles.includes(key)))
-        return invalid(Rationale.make('Run work session end before changing the staff’s subscription or assigned roles.'))
+        return invalid(Rationale.make('End the staff’s running session before changing its subscription or assigned roles.'))
     }
     if (subagentCapacity(project, staff).usedSubagents > staff.subagents) {
       return Result.fail(refuse('NoCapacity', Rationale.make('The staffing plan would remove a subagent slot still in use.')))
     }
   }
-  if (assigned.size !== project.roles.size) return invalid(Rationale.make('Cover every project role.'))
   if (move !== 'accept') return Result.succeed(plan)
   for (const prior of projectStaff(project)) {
     const session = latestSession(project, prior)
     if (!plan.staff.has(prior.key) && session && session._tag !== 'Ended')
-      return invalid(Rationale.make('Run work session end before removing its staff.'))
+      return invalid(Rationale.make('End the running session before removing its staff.'))
   }
   for (const subscription of plan.subscriptions.values()) {
     const { sessions: limit } = subscription

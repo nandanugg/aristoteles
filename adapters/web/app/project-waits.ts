@@ -9,12 +9,45 @@ import { ActCard } from './project-act.ts'
 import { ProposalCard } from './project-proposal.ts'
 import { QuestionCard } from './project-question.ts'
 
-const kindWord = (wait: OwnerWait) => wait.kind === 'system' ? 'system problem'
-  : wait.kind === 'guidance' ? 'guidance problem'
-    : wait.kind === 'relay' ? 'relay to confirm'
-      : wait.kind === 'question' ? 'question'
-        : wait.kind === 'proposal' ? 'proposal'
-          : wait.kind === 'activation' ? 'activation' : 'end of project'
+// The owner-wait badges are the page's grouping of the engine's due steps. A raised task is a
+// guidance problem when the fault is in a rule, a contract, a task brief or the app the
+// guidance describes; a staff failure, an interference or a result the owner rejected is a
+// system problem. The pipeline's own assessment decides when it has one.
+export type WaitKind = 'System' | 'Guidance' | 'Relay' | 'Question' | 'Proposal' | 'Activation' | 'End'
+
+const taskKind = (task: Task, duty: OwnerWait['for']): WaitKind => {
+  if (task.phase._tag === 'Raised') {
+    if (task.phase.fix._tag === 'Assessed')
+      return task.phase.fix.assessment.missed === 'Staff' ? 'System' : 'Guidance'
+    switch (task.phase.reason) {
+      case 'NoRule': case 'Misses': case 'ContractWrong': case 'TooBig': case 'WrongTask': return 'Guidance'
+      case 'Tries': case 'Interference': case 'RejectedByHuman': return 'System'
+    }
+  }
+  switch (duty) {
+    case 'Assess':
+    case 'DraftFix':
+    case 'TryAgain': return 'Guidance'
+    default: return 'System'
+  }
+}
+
+export const waitKind = (wait: OwnerWait): WaitKind => {
+  switch (wait.subject._tag) {
+    case 'Project': return 'Activation'
+    case 'Act': return wait.subject.act.target._tag === 'End' ? 'End' : 'Relay'
+    case 'Question': return 'Question'
+    case 'Proposal': return 'Proposal'
+    case 'Task': return taskKind(wait.subject.task, wait.for)
+  }
+}
+
+const kindWord = (kind: WaitKind) => kind === 'System' ? 'system problem'
+  : kind === 'Guidance' ? 'guidance problem'
+    : kind === 'Relay' ? 'relay to confirm'
+      : kind === 'Question' ? 'question'
+        : kind === 'Proposal' ? 'proposal'
+          : kind === 'Activation' ? 'activation' : 'end of project'
 
 // A row's key is the domain record it shows, not its place in the list.
 const waitKey = (wait: OwnerWait): string =>
@@ -55,7 +88,8 @@ function WaitRow({ project, wait, submit, go }: {
   readonly submit: ScreenProps['submit']
   readonly go: ScreenProps['go']
 }): ReturnType<typeof html> {
-  const badge = html`<span class=${`chip kind-${wait.kind}`}>${kindWord(wait)}</span>`
+  const kind = waitKind(wait)
+  const badge = html`<span class=${`chip kind-${kind.toLowerCase()}`}>${kindWord(kind)}</span>`
   if (wait.subject._tag === 'Project')
     return html`<li class="owed">
       <div class="owed-words">${badge}

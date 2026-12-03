@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { PaneAddress, Refusal, StaffSessionKey, type Of } from './project.ts'
+import { Address, Refusal, StaffSessionKey, type Of } from './project.ts'
 
 export const TerminalInput = Schema.String.check(Schema.makeFilter((value) =>
   value.length > 0 && value.length <= 8192 && !/[\u0000-\u001f\u007f\u001b]/u.test(value)))
@@ -26,7 +26,7 @@ const Key = Schema.TaggedStruct('Key', { session: StaffSessionKey, key })
 const Resize = Schema.TaggedStruct('Resize', { session: StaffSessionKey, cols: TerminalCells, rows: TerminalCells })
 const Capture = Schema.TaggedStruct('Capture', {
   session: StaffSessionKey,
-  pane: PaneAddress,
+  pane: Address.Pane,
   cols: TerminalCells,
   rows: TerminalCells,
   cursor: Schema.Struct({ col: TerminalCellIndex, row: TerminalCellIndex }),

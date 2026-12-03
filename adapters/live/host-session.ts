@@ -2,11 +2,12 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { Effect, Schema } from 'effect'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import {
-  HostCredential, LaunchNonce, LaunchVerifier, Rationale, activeWork, boundHostSession, liveSession, refuse,
+  Rationale, activeWork, boundHostSession, liveSession, refuse,
   type Of, type StaffSessionKey,
 } from '../../core/schema/project.ts'
 import {
-  digest, projectLock, readProjectSessionFile, retireProjectSessionSecret, writeProjectSessionFile, type Journal,
+  digest, HostCredential, LaunchNonce, LaunchVerifier, projectLock, readProjectSessionFile,
+  retireProjectSessionSecret, writeProjectSessionFile, type Journal,
 } from '../../core/services/project.ts'
 import type { ProjectBootstrap } from './activation.ts'
 

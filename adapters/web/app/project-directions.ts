@@ -47,7 +47,7 @@ const stageWhere = (stage: Direction['stages'][number]) => stage.where._tag === 
 
 const scopeWords = (project: Project | undefined, scope: Direction['standards'][number]['scope']) =>
   scope._tag === 'Everywhere' ? 'Everywhere'
-    : [`role ${scope.role === 'None' ? 'none' : roleName(project, scope.role)}`,
+    : [`role ${scope.role._tag === 'Anyone' ? 'anyone' : roleName(project, scope.role.key)}`,
       ...scope.facts.map((fact) => `${fact.name} ${fact.value}`)].join(' · ')
 
 // The old page marked the line that broke inside its sample. The new domain's examples carry

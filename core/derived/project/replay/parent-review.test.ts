@@ -922,7 +922,7 @@ for (const path of ['confirm', 'end', 'report'] as const) test('assigned parent 
     const blocked = yield* Effect.result(submit(journal, { ...taskLine(taskKey), read: assignment.read,
       move: 'review', input: { facts: reviewed },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) })))
-    expect(blocked).toMatchObject({ _tag: 'Failure', failure: { why: expect.stringContaining('requested a drop') } })
+    expect(blocked).toMatchObject({ _tag: 'Failure', failure: { why: expect.stringContaining('requested a stop') } })
     const closed = path === 'end' ? yield* observeSession(journal, request.state, session.key, 'Ended') :
       yield* submit(journal, { ...taskLine(taskKey), read: request.state.read,
         move: 'stopped', input: { _tag: 'Review', queuedIn: actor.queuedIn },

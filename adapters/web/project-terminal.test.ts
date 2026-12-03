@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
-import { PaneAddress, ReadPosition, staffedIn, type Project } from '../../core/schema/project.ts'
+import { Address, ReadPosition, staffedIn, type Project } from '../../core/schema/project.ts'
 import { open, create, session, startSession, withJournal } from '../../src/store/project.probe.ts'
 import { bootstrapSocket } from '../live/bootstrap.ts'
 import { TerminalCells, TerminalInput, TerminalTransport } from '../../core/schema/terminal.ts'
@@ -61,7 +61,7 @@ test('the checked terminal transport reads, types and navigates without journali
     const journal = yield* open(path)
     const opened = yield* create(journal)
     yield* startSession(journal, opened.state, {
-      key: session.key, staff: session.staff.key, pane: { address: PaneAddress.make(pane) },
+      key: session.key, staff: session.staff.key, pane: { address: Address.Pane.make(pane) },
       staffedIn: staffedIn(opened.state),
     })
     return yield* readOpenProject(journal)
@@ -185,7 +185,7 @@ test('the served page reads and types into a staff pane without journaling', () 
     const journal = yield* open(path)
     const opened = yield* create(journal)
     yield* startSession(journal, opened.state, {
-      key: session.key, staff: session.staff.key, pane: { address: PaneAddress.make(pane) },
+      key: session.key, staff: session.staff.key, pane: { address: Address.Pane.make(pane) },
       staffedIn: staffedIn(opened.state),
     })
   })))

@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 import type { Project } from './records.ts'
 import type { Proposal } from './proposal.ts'
 import {
-  EventNumber, Markdown, OptionIndex, OptionText, ProposalKey, QuestionKey, Rationale, ShortAnswer,
+  EventNumber, Human, Markdown, OptionIndex, OptionText, ProposalKey, QuestionKey, Rationale, ShortAnswer,
   StaffKey, StoredActor, TaskKey, type Of,
 } from './values.ts'
 
@@ -55,15 +55,19 @@ export const answerFor = (expects: AnswerKind, answer: Answer): Answer | null =>
   }
 }
 
-export const QuestionRecipient = Schema.Union([StoredActor.members[0], Schema.TaggedStruct('Staff', { key: StaffKey })])
+// A question is asked by, addressed to, and answered by the same recipient union: the owner
+// or a staff. The asking session is resolved to its staff when the question opens, so the
+// record holds the recipient, not a session key.
+export const QuestionRecipient = Schema.Union([Human, Schema.TaggedStruct('Staff', { key: StaffKey })])
+export type QuestionRecipient = Of<typeof QuestionRecipient>
 const open = Schema.TaggedStruct('Open', {})
 // A replaced or dropped task drops its open questions with it; the reason stays in the
 // journal and in the task's history.
 const dropped = Schema.TaggedStruct('Dropped', { why: Rationale })
 const questionOf = <K extends keyof typeof kinds>(kind: K) => Schema.Struct({
-  key: QuestionKey, from: StoredActor, to: QuestionRecipient, text: Markdown,
+  key: QuestionKey, from: QuestionRecipient, to: QuestionRecipient, text: Markdown,
   expects: kinds[kind], changedIn: EventNumber,
-  state: Schema.Union([open, Schema.TaggedStruct('Answered', { by: StoredActor, answer: answers[kind] }), dropped]),
+  state: Schema.Union([open, Schema.TaggedStruct('Answered', { by: QuestionRecipient, answer: answers[kind] }), dropped]),
 })
 export const Question = Schema.Union([
   questionOf('ShortAnswer'), questionOf('Markdown'), questionOf('OneChoice'), questionOf('ManyChoices'), questionOf('Matrix'),
@@ -73,11 +77,11 @@ export type Question<K extends AnswerKind = AnswerKind> = Extract<Of<typeof Ques
 export const currentQuestion = (proposal: Proposal, question: Question) =>
   proposal.phase._tag === 'Drafting' && question.changedIn > proposal.changedIn ? question : undefined
 
-export const actorFor = (project: Project, actor: StoredActor): Question['to'] | undefined => {
+export const actorFor = (project: Project, actor: StoredActor): QuestionRecipient | undefined => {
   if (actor._tag === 'Human') return actor
   const session = project.sessions.get(actor.key)
   return session && { _tag: 'Staff', key: session.staff.key }
 }
 
-export const sameActor = (left: Question['to'], right: Question['to']) =>
+export const sameActor = (left: QuestionRecipient, right: QuestionRecipient) =>
   (left._tag === 'Human' ? right._tag === 'Human' : right._tag === 'Staff' && left.key === right.key) ? left : undefined

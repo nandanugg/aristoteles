@@ -27,8 +27,10 @@ export const StaffSessionKey = keyWithPrefix('session').pipe(Schema.brand('Staff
 export const RoleKey = keyWithPrefix('role').pipe(Schema.brand('RoleKey'))
 export const SubscriptionKey = keyWithPrefix('subscription').pipe(Schema.brand('SubscriptionKey'))
 
+export const Human = Schema.TaggedStruct('Human', {})
+export type Human = Of<typeof Human>
 export const StoredActor = Schema.Union([
-  Schema.TaggedStruct('Human', {}),
+  Human,
   Schema.TaggedStruct('Session', { key: StaffSessionKey }),
 ])
 export type StoredActor = Of<typeof StoredActor>
@@ -45,22 +47,26 @@ export const ExampleText = Words.pipe(Schema.brand('ExampleText'))
 export const QuoteText = Words.pipe(Schema.brand('QuoteText'))
 export const CommandText = Words.pipe(Schema.brand('CommandText'))
 export const ContextValue = Words.pipe(Schema.brand('ContextValue'))
-export const RepositoryAddress = Words.pipe(Schema.brand('RepositoryAddress'))
 export const GitCommit = Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u)).pipe(Schema.brand('GitCommit'))
 export const Name = Words.pipe(Schema.brand('Name'))
 export const Goal = Words.pipe(Schema.brand('Goal'))
 export const Summary = Words.pipe(Schema.brand('Summary'))
 export const Introduction = Words.pipe(Schema.brand('Introduction'))
-export const DutyText = Words.pipe(Schema.brand('Duty'))
+export const DutyText = Words.pipe(Schema.brand('DutyText'))
 export const Rationale = Words.pipe(Schema.brand('Rationale'))
 export const ModelName = Words.pipe(Schema.brand('ModelName'))
 export const ProviderName = Words.pipe(Schema.brand('ProviderName'))
 export const AccountName = Words.pipe(Schema.brand('AccountName'))
 export const PlanName = Words.pipe(Schema.brand('PlanName'))
 export const LaunchText = Words.pipe(Schema.brand('LaunchText'))
-export const TaskBriefText = Words.pipe(Schema.brand('TaskBriefText'))
-export const ResultSummary = Words.pipe(Schema.brand('ResultSummary'))
-export const PaneAddress = Words.pipe(Schema.brand('PaneAddress'))
+
+// One address for each transport kind. Each handler keeps its own checked word; a pane
+// address and a repository address never pass as each other.
+export type AddressKind = 'Pane' | 'Repository'
+const paneAddress = Words.pipe(Schema.brand('AddressPane'))
+const repositoryAddress = Words.pipe(Schema.brand('AddressRepository'))
+export const Address = { Pane: paneAddress, Repository: repositoryAddress } as const
+export type Address<Kind extends AddressKind> = Of<(typeof Address)[Kind]>
 
 const countFrom = (minimum: 0 | 1) =>
   Schema.Int.check(Schema.isBetween({ minimum, maximum: Number.MAX_SAFE_INTEGER }))
@@ -83,7 +89,7 @@ export const Timestamp = Schema.DateTimeUtcFromString
 export const FilePath = Schema.String.check(Schema.makeFilter((value) =>
   !/[\0\r\n\\]/u.test(value) && !/^[A-Za-z]:/u.test(value) &&
   value.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..'),
-)).pipe(Schema.brand('ProjectFilePath'))
+)).pipe(Schema.brand('FilePath'))
 export const FileContents = Schema.String.check(Schema.makeFilter((value) => !value.includes('\0')))
   .pipe(Schema.brand('FileContents'))
 
@@ -94,15 +100,6 @@ export const RefusalCode = Schema.Literals([
 export const Refusal = Schema.TaggedStruct('Refusal', { code: RefusalCode, why: Rationale })
 export type Refusal = Of<typeof Refusal>
 export const refuse = (code: Of<typeof RefusalCode>, why: Of<typeof Rationale>): Refusal => Refusal.make({ code, why })
-
-export const LaunchNonce = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)).pipe(Schema.brand('LaunchNonce'))
-export const LaunchVerifier = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)).pipe(Schema.brand('LaunchVerifier'))
-export const HostCredential = Schema.String.check(Schema.isPattern(/^host\.[a-f0-9]{64}$/u))
-  .pipe(Schema.brand('HostCredential'))
-
-const RunCredential = Schema.String.check(Schema.isPattern(/^run\.[a-f0-9]{32}\.[a-f0-9]{64}$/u))
-  .pipe(Schema.brand('RunCredential'))
-export const ProjectCredential = Schema.Union([HostCredential, RunCredential])
 
 export const CommandExit = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 })).pipe(Schema.brand('CommandExit'))
 export const CommandTextOutput = Schema.String.check(Schema.isMaxLength(1_000_000)).pipe(Schema.brand('CommandTextOutput'))

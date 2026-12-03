@@ -7,7 +7,7 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, attemptToDrop, attemptToObserve, edge, liveSession, observationWaits, parentOf, refuse, relayedTarget, reviewRetryLimit, settingsOf, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, attemptToDrop, attemptToObserve, edge, liveSession, observationWaits, parentOf, refuse, relayedTarget, reviewRetryLimit, settingsOf, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
@@ -79,7 +79,8 @@ export const applyTaskMove = (
   const assigned = before._tag === 'Working' ? before.attempt.actor.key
     : before._tag === 'Reviewing' && before.assignment._tag === 'Assigned' ? before.assignment.actor.key : undefined
   if (pending && move !== 'stopped' && move !== 'close' && move !== 'drop') {
-    if (session?.key === assigned) return Result.fail(refuse('WrongMove', taskDropNotice(pending)))
+    if (session?.key === assigned) return Result.fail(refuse('WrongMove', Rationale.make(
+      'The sender requested a stop. Confirm the stop before dropping the task.')))
     return wrongMove()
   }
   if (task.changedIn > read) return stale()
@@ -284,7 +285,7 @@ export const applyTaskMove = (
       const { where, staffedIn: basis } = event.input
       if (basis !== staffedIn(project) || read < basis) return stale()
       const admission = taskAdmission(project, task, read)
-      if (admission !== 'Allowed') return Result.fail(refuse('WrongMove', Rationale.make(
+      if (admission !== 'Ready') return Result.fail(refuse('WrongMove', Rationale.make(
         admission === 'Contract' ? 'Wait for the parent’s accepted contract.'
           : 'Wait for the preceding part to finish and read the current partition.',
       )))

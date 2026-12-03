@@ -3,6 +3,7 @@ import { Effect } from 'effect'
 import { Authority, submit } from '../../actions/project.ts'
 import { ownerWaits, taskProblemWords } from './owner-waits.ts'
 import { availableSteps, nextStep } from './next-step.ts'
+import { waitKind } from '../../../adapters/web/app/project-waits.ts'
 import {
   boundHostSession, Markdown, Rationale, RelayedActKey, staffedIn, StaffSessionKey,
   QuestionKey, type Project,
@@ -77,7 +78,8 @@ test('owner waits list carries the activation row once every proposal is accepte
     expect(ready.phase._tag).toBe('Onboarding')
     const waits = ownerWaits(ready as Project, ready.owner)
     expect(waits).toHaveLength(1)
-    expect(waits[0]).toMatchObject({ kind: 'activation', subject: { _tag: 'Project' } })
+    expect(waits[0]).toMatchObject({ subject: { _tag: 'Project' } })
+    expect(waitKind(waits[0]!)).toBe('Activation')
     // Activation becomes due when its last gating proposal was accepted, not when the project
     // line last changed (the staffing apply).
     const direction = [...ready.proposals.values()].find(({ value }) => value._tag === 'Direction')
@@ -106,11 +108,11 @@ test('an activation row sorts after a question asked before the last acceptance'
     const waits = ownerWaits(ready as Project, ready.owner)
     // The question became due before the direction was accepted, so it stays ahead of the
     // activation row rather than being overtaken by the project line's older event number.
-    expect(waits.map(({ kind }) => kind)).toEqual(['question', 'activation'])
+    expect(waits.map(({ subject }) => subject._tag)).toEqual(['Question', 'Project'])
     expect(waits[0]?.changedIn).toBeLessThan(waits[1]!.changedIn)
   })))))
 
-for (const [missed, kind] of [['Guidance', 'guidance'], ['Staff', 'system']] as const)
+for (const [missed, kind] of [['Guidance', 'Guidance'], ['Staff', 'System']] as const)
   test('a raised task is a ' + kind + ' problem when the pipeline says ' + missed, () =>
     withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       const journal = yield* open(path)
@@ -126,7 +128,8 @@ for (const [missed, kind] of [['Guidance', 'guidance'], ['Staff', 'system']] as 
       })
       const waits = ownerWaits(assessed.state, assessed.state.owner)
       const task = waits.find(({ subject }) => subject._tag === 'Task')
-      expect(task?.kind).toBe(kind)
+      expect(task).toBeDefined()
+      expect(task && waitKind(task)).toBe(kind)
       const problem = task?.subject._tag === 'Task' ? task.subject.task : undefined
       expect(problem ? taskProblemWords(problem) : []).toEqual(problem?.phase._tag === 'Raised'
         ? [Rationale.make('the tries ran out'),

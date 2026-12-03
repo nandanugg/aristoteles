@@ -5,10 +5,12 @@ import { Effect, Result, Schema } from 'effect'
 import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '../../core/actions/project.ts'
 import { acknowledgeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import {
-  EventNumber, FilePath, HostCredential, LaunchNonce, LaunchVerifier, boundHostSession, PaneAddress, ProjectCredential, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
+  Address, EventNumber, FilePath, boundHostSession, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
   pendingContract, pendingFix, refuse, subscriptionOf, type Of, type Project, type Refusal, type Staff, type StoredEvent,
 } from '../../core/schema/project.ts'
-import { dbPath, digest, projectLock, removeProjectSession } from '../../core/services/project.ts'
+import {
+  dbPath, digest, HostCredential, LaunchNonce, LaunchVerifier, projectLock, ProjectCredential, removeProjectSession,
+} from '../../core/services/project.ts'
 import type { Journal } from '../../core/services/project.ts'
 import { reviewCohort } from '../../core/state/host-review.ts'
 import { liveProjectBootstrap } from './activation.ts'
@@ -441,7 +443,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
         return bootstrapPane(dir, suffix(key))
       }), retired)
       if (!pane) return yield* Effect.fail(retired())
-      return yield* acknowledgeSession(journal, project, key, { address: PaneAddress.make(pane.pane) })
+      return yield* acknowledgeSession(journal, project, key, { address: Address.Pane.make(pane.pane) })
     })),
     authenticate: (token: Of<typeof ProjectCredential>): Effect.Effect<AuthenticatedActor, Refusal> => Effect.gen(function* () {
       const project = yield* readOpenProject(journal)

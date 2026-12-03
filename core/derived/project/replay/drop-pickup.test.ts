@@ -41,7 +41,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('picked-up drop
     expect(step.step).toMatchObject({ _tag: 'Available', for: 'Stop' })
     expect(projectTaskWords(step.project, step.project.tasks.get(taskKey)!)).toContain('Stop this assignment')
     expect(yield* Effect.result(report(journal, working))).toMatchObject({
-      _tag: 'Failure', failure: { why: expect.stringContaining('requested a drop') },
+      _tag: 'Failure', failure: { why: expect.stringContaining('requested a stop') },
     })
     expect(yield* Effect.result(drop(journal, requested))).toMatchObject({ _tag: 'Failure' })
     expect(yield* Effect.result(confirm(journal, requested, 2))).toMatchObject({ _tag: 'Failure' })

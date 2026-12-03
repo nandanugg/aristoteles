@@ -12,7 +12,7 @@ import type { Project } from './records.ts'
 import { Responsibility, staffOf } from './staff.ts'
 import {
   AttemptNumber, ContractText, EventNumber, FileContents, FilePath, Goal, Name,
-  QuestionKey, Rationale, ResultSummary, RetryCount, RetryLimit, RoleKey, StoredActor, TaskKey, recordsByKey, type Of,
+  QuestionKey, Rationale, RetryCount, RetryLimit, RoleKey, StoredActor, Summary, TaskKey, recordsByKey, type Of,
 } from './values.ts'
 
 export const WholeFile = Schema.Struct({
@@ -47,7 +47,7 @@ export type Found = Of<typeof Found>
 const FoundObservation = Schema.Union([Schema.TaggedStruct('None', {}), Found])
 export const FoundField = FoundObservation.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const })))
 export const WorkResult = Schema.Struct({
-  attempt: AttemptNumber, summary: ResultSummary,
+  attempt: AttemptNumber, summary: Summary,
   files: WholeFiles.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   found: FoundField,
 })
@@ -85,7 +85,7 @@ export const CollectedResults = Schema.TaggedStruct('CollectedResults', {
   reportedIn: EventNumber, results: Schema.NonEmptyArray(PartResult), feedback: ReviewFeedback, retryLimit: RetryLimit,
 })
 const AttemptResult = Schema.TaggedStruct('Attempt', {
-  summary: ResultSummary, files: WholeFiles, reportedIn: EventNumber, attempt: Attempt,
+  summary: Summary, files: WholeFiles, reportedIn: EventNumber, attempt: Attempt,
   found: FoundField,
 })
 export const PreviousResult = Schema.Union([
@@ -197,10 +197,6 @@ export const taskDropRequest = (task: Task) => {
   return status?._tag === 'Requested' || status?._tag === 'Stopped' ? status : undefined
 }
 
-export const taskDropNotice = ({ why }: Of<typeof DropRequest>) =>
-  Rationale.make('The sender requested a drop. Stop this assignment and confirm the stop. Reason: ' + why)
-
-
 export type LeafTask = Of<typeof LeafTask>
 export type ParentTask = Of<typeof ParentTask>
 export type TaskState = Pick<LeafTask, 'work' | 'phase'> | Pick<ParentTask, 'work' | 'phase'>
@@ -302,7 +298,7 @@ export const activeWork = ({ phase }: Project) => {
 export const taskStandards = (task: Task): readonly Of<typeof Standard>[] =>
   task.direction.value.standards.filter(({ scope }) =>
     scope._tag === 'Everywhere' ||
-    (scope.role === 'None' || scope.role === task.role) &&
+    (scope.role._tag === 'Anyone' || scope.role.key === task.role) &&
     scope.facts.every((required) => task.facts.some((fact) => fact.name === required.name && fact.value === required.value)),
   )
 

@@ -9,10 +9,12 @@ import {
   type EventNumber, type Of, type Project, type Proposal as ProjectProposal,
   type Refusal as ProjectRefusal, type StaffSession, type StoredEvent,
 } from '../../../core/schema/project.ts'
+import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
+import { staffingPlanOf } from '../../../core/derived/project/staffing.ts'
 import { usageEstimate } from '../../../core/derived/project/usage.ts'
 import { ActivationPanel } from './project-activation.ts'
 import {
-  capacityWords, directionCards, estimateWords, planOf, staffingRows, subscriptionsInUse,
+  capacityWords, estimateWords, staffingRows, subscriptionsInUse,
   type StaffSessionRow, type StaffingRow,
 } from './model.ts'
 import { Inline, Markdown } from './markdown.ts'
@@ -85,7 +87,7 @@ function Roles({ project }: { readonly project: Project }) {
 }
 
 function Subscriptions({ project, events }: { readonly project: Project; readonly events: readonly StoredEvent[] }) {
-  const plan = planOf(project)
+  const plan = staffingPlanOf(project)
   const inUse = new Set(subscriptionsInUse(project).map(({ key }) => key))
   return html`<section class="gear-section" aria-label="Subscriptions">
     <h3 class="section-title">Subscriptions</h3>
@@ -259,7 +261,7 @@ function Directions({ project, openDirection }: {
   readonly project: Project
   readonly openDirection: ScreenProps['openDirection']
 }) {
-  const directions = directionCards(project)
+  const directions = acceptedDirections(project)
   return html`<section class="gear-section" aria-label="Current directions">
     <h3 class="section-title">${icon(ICONS.review, 14)} Directions</h3>
     ${directions.length ? html`<ul class="gear-list">${directions.map((version) => {

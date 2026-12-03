@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect'
 import { bootstrapPane, bootstrapSocket } from '../live/bootstrap.ts'
 import {
-  PaneAddress, Rationale, StaffSessionKey, refuse, type Of, type Project, type Refusal as RefusalType,
+  Address, Rationale, StaffSessionKey, refuse, type Of, type Project, type Refusal as RefusalType,
 } from '../../core/schema/project.ts'
 import {
   TerminalCellIndex, TerminalCells, TerminalScreen, TerminalTransport,
@@ -122,7 +122,7 @@ export const terminalRequest = (
       const history = split === 0 ? '' : historyText(lines.slice(0, split))
       const screen = split === 0 ? capturedText : lines.slice(split).join('\n') + '\n'
       return respond({
-        _tag: 'Capture', session: message.session, pane: PaneAddress.make(pane),
+        _tag: 'Capture', session: message.session, pane: Address.Pane.make(pane),
         cols: TerminalCells.make(cols), rows: TerminalCells.make(rows),
         cursor: { col: TerminalCellIndex.make(col), row: TerminalCellIndex.make(row) },
         history: TerminalScreen.make(history),

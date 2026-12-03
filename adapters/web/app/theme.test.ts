@@ -44,14 +44,12 @@ describe('chimeFor', () => {
 })
 
 describe('waitIdentity', () => {
-  const wait = (key: string, kind: OwnerWait['kind'] = 'system', step: OwnerWait['for'] = 'Stop'): OwnerWait => ({
-    kind, for: step, subject: { _tag: 'Task', task: { key } },
-  } as unknown as OwnerWait)
+  const wait = (step: OwnerWait['for'] = 'Choose'): OwnerWait => ({
+    for: step, subject: { _tag: 'Project' }, changedIn: 1 as OwnerWait['changedIn'],
+  })
 
   test('includes the wait kind, subject address and owed step', () => {
-    expect(waitIdentity(wait('task:one'))).toBe('["system",["Task","task:one"],"Stop"]')
-    expect(waitIdentity(wait('task:two'))).not.toBe(waitIdentity(wait('task:one')))
-    expect(waitIdentity(wait('task:one', 'guidance'))).not.toBe(waitIdentity(wait('task:one')))
-    expect(waitIdentity(wait('task:one', 'system', 'Report'))).not.toBe(waitIdentity(wait('task:one')))
+    expect(waitIdentity(wait())).toBe('["Activation",["Project"],"Choose"]')
+    expect(waitIdentity(wait('Stop'))).not.toBe(waitIdentity(wait()))
   })
 })

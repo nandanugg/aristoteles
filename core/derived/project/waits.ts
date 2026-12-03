@@ -3,31 +3,12 @@
 // journal-derived reason names the subject that owes the ending move (its key), so no such wait
 // is silent (B30); a held command guard is an effects-layer transient and is refused, not waited
 // on (see the S5 fix report, D8).
-import { Schema } from 'effect'
 import {
-  AttemptNumber, TaskKey, attemptToObserve, latestSession, observationWaits, parentOf, senderOf, staffOf,
+  TaskKey, attemptToObserve, latestSession, observationWaits, parentOf, senderOf, staffOf,
   subagentCapacity, taskAdmission, taskLine, taskMembership, taskReviewStaff, taskRole,
-  type Of, type Party, type Project, type Staff, StaffKey, type Task,
+  type Of, type Party, type Project, type Staff, type Task, type WaitReason,
 } from '../../schema/project.ts'
 import { hostRunningGroupFor, nextHostEntry } from '../../state/host-review.ts'
-
-// The first condition the engine would meet. A task that is Ready has no condition holding
-// it: its next step is due to its own actor. A Predecessor always names the part that blocks
-// this one, so the reason can be read as a contract.
-export const WaitReason = Schema.Union([
-  Schema.TaggedStruct('Ready', {}),
-  Schema.TaggedStruct('Replaced', {}),
-  Schema.TaggedStruct('Predecessor', { task: TaskKey }),
-  Schema.TaggedStruct('Contract', { parent: TaskKey }),
-  // The queue condition is one generic fact: an earlier review holds the host. The order
-  // itself belongs to the derived queue list the page and `work wait` show (B32).
-  Schema.TaggedStruct('ReviewQueue', {}),
-  Schema.TaggedStruct('Capacity', { staff: StaffKey }),
-  Schema.TaggedStruct('Paused', { staff: StaffKey }),
-  Schema.TaggedStruct('NoSession', {}),
-  Schema.TaggedStruct('Unsettled', { task: TaskKey, attempt: AttemptNumber }),
-])
-export type WaitReason = Of<typeof WaitReason>
 
 // A staff row's own wait: its session must be live before its staff can work, and a paused
 // session holds its work. Capacity is the last condition because a full staff can still show
@@ -109,7 +90,7 @@ export const waitReason = (project: Project, task: Task): WaitReason => {
     if (admission === 'Predecessor') return { _tag: 'Predecessor', task: blockingPredecessor(project, task) }
     if (admission === 'Contract') return { _tag: 'Contract', parent: parentOf(project, task.key)!.key }
     // A Finished serial part also waits on a predecessor whose started attempt was never
-    // observed: its admission is Allowed, but the engine refuses the start until it is reported.
+    // observed: its admission is Ready, but the engine refuses the start until it is reported.
     const [predecessor] = observationWaits(project, task)
     if (predecessor !== undefined) return { _tag: 'Predecessor', task: predecessor }
   }
@@ -126,8 +107,12 @@ export const waitReason = (project: Project, task: Task): WaitReason => {
   // A start from Sent and a waiting review run in their staff's session; the engine refuses
   // either with RetiredSession when the latest one is missing, still Starting, or ended.
   if ((task.phase._tag === 'Sent' || waitingReview(task)) &&
-      (session === undefined || session._tag !== 'Live'))
-    return { _tag: 'NoSession' }
+      (session === undefined || session._tag !== 'Live')) {
+    // Staffing covers every project role, so the sent task or its review always names the
+    // staff whose session the owner launches.
+    if (!staff) throw new Error(`A NoSession wait without a staff: ${task.key}`)
+    return { _tag: 'NoSession', staff: staff.key }
+  }
 
   // A waiting review takes a subagent slot: the assign is refused with NoCapacity when the
   // staff has none (core/state/task.ts, case 'Reviewing', move 'assign'). A start from Sent

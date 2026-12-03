@@ -157,7 +157,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
       if (existing) return stale()
       const { to: recipient, text, expects } = event.input
       if (recipient._tag === 'Staff' && !staffByKey(project, recipient.key)) return wrongActor()
-      const question = { key, from: event.actor, to: recipient, text, state: { _tag: 'Open' }, changedIn: number } as const
+      const question = { key, from: actor, to: recipient, text, state: { _tag: 'Open' }, changedIn: number } as const
       switch (expects._tag) {
         case 'ShortAnswer': return store({ ...question, expects })
         case 'Markdown': return store({ ...question, expects })
@@ -182,7 +182,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
     if (!answerFor(expects, answer))
       return Result.fail(refuse('InvalidInput', Rationale.make('The answer does not match what the question expects.')))
     const question = { ...existing, changedIn: number }
-    const state = { _tag: 'Answered', by: event.actor } as const
+    const state = { _tag: 'Answered', by: actor } as const
     switch (expects._tag) {
       case 'ShortAnswer':
         if (answer._tag === 'ShortAnswer') return store({ ...question, expects, state: { ...state, answer: { text: answer.text } } })

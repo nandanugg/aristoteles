@@ -508,7 +508,7 @@ test('a newly scoped standard reopens its Done part and returns the Done parent 
       ...promptDirection,
       standards: promptDirection.standards.map((standard) => ({
         ...standard,
-        scope: { _tag: 'Where', role: 'None', facts: [{ name: 'System', value: 'Missing' }] },
+        scope: { _tag: 'Where', role: { _tag: 'Anyone' }, facts: [{ name: 'System', value: 'Missing' }] },
       })),
     })
     const broad = Schema.decodeUnknownSync(Direction)({

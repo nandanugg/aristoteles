@@ -329,7 +329,7 @@ test('a started drop requires its finding and settles the Finished successor', (
     expect(dropped?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'NotStarted' } })
     expect(unsettledAttempt(dropped!)).toBeUndefined()
     expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
-    expect(taskAdmission(project, project.tasks.get(second)!, project.read)).toBe('Allowed')
+    expect(taskAdmission(project, project.tasks.get(second)!, project.read)).toBe('Ready')
     const started = yield* pickup(journal, project, second, live(project))
     expect(started.state.tasks.get(second)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1 } })
   })))),

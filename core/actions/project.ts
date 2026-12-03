@@ -1,6 +1,6 @@
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, ReadPosition, Rationale, hostSession, reviewRetryLimit, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest,
+  EventNumber, ReadPosition, Rationale, hostSession, reviewRetryLimit, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropRequest,
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
@@ -348,7 +348,8 @@ const moveFor = (
       for (const task of cohort) {
         const facts = group.find(({ task: key }) => key === task.key)!.facts
         const stopping = taskDropRequest(task)
-        if (stopping) return Result.fail(refuse('WrongMove', taskDropNotice(stopping)))
+        if (stopping) return Result.fail(refuse('WrongMove', Rationale.make(
+          'The sender requested a stop. Confirm the stop before dropping the task.')))
         const reviewing = task.phase
         if (reviewing?._tag !== 'Reviewing' || reviewing.assignment._tag !== 'Assigned' ||
             reviewing.assignment.actor.key !== current.key ||

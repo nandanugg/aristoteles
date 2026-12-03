@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 import { Command, Lines, Quote } from './evidence.ts'
 import {
   ContextValue, ExampleText, FilePath, GitCommit, Goal, GuidanceText,
-  Name, QuestionText, RepositoryAddress, RoleKey, Summary, type Of,
+  Address, Name, QuestionText, RoleKey, Summary, type Of,
 } from './values.ts'
 
 export const Stage = Schema.Struct({
@@ -17,11 +17,13 @@ export const Stage = Schema.Struct({
 export const Fact = Schema.Struct({
   name: Schema.Literals(['System', 'Field', 'Language', 'Repository', 'Audience', 'Output']), value: ContextValue,
 })
+export const ScopeRole = Schema.Union([
+  Schema.TaggedStruct('Anyone', {}),
+  Schema.TaggedStruct('Role', { key: RoleKey }),
+])
 const Scope = Schema.Union([
   Schema.TaggedStruct('Everywhere', {}),
-  Schema.TaggedStruct('Where', {
-    role: Schema.Union([Schema.Literal('None'), RoleKey]), facts: Schema.Array(Fact),
-  }),
+  Schema.TaggedStruct('Where', { role: ScopeRole, facts: Schema.Array(Fact) }),
 ])
 const RuleExample = Schema.Union([Quote, Schema.TaggedStruct('MadeUp', { text: ExampleText })])
 export const Rule = Schema.TaggedStruct('Rule', {
@@ -42,7 +44,7 @@ export const Standard = Schema.TaggedStruct('Standard', {
 export const Direction = Schema.TaggedStruct('Direction', {
   source: Schema.Union([
     Schema.TaggedStruct('Local', {}),
-    Schema.TaggedStruct('Company', { repository: RepositoryAddress, commit: GitCommit, folder: FilePath }),
+    Schema.TaggedStruct('Company', { repository: Address.Repository, commit: GitCommit, folder: FilePath }),
   ]),
   name: Name, summary: Summary, text: GuidanceText, stages: Schema.NonEmptyArray(Stage), standards: Schema.Array(Standard),
 })

@@ -2,9 +2,15 @@ import { Result, Schema } from 'effect'
 import { noHistory, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
-import { sessionWaits, staffWaitReason, taskDuty, waitReason, type StaffWaitReason, type WaitReason } from '../../core/derived/project/waits.ts'
+import { sessionWaits, staffWaitReason, taskDuty, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, RoleKey, Summary, acceptedContract, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ActTarget, type ContractText, type PreviousResult, type RelayedAct, type TaskEvidence, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, Rationale, RoleKey, Summary, acceptedContract, attemptToObserve, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropRequest, taskMembership, taskReviewStaff, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type ActTarget, type ContractText, type DropRequest, type PreviousResult, type RelayedAct, type TaskEvidence, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+
+// The task brief is the adapter's own checked text: the engine never stores it.
+export const TaskBriefText = Schema.String
+  .check(Schema.isPattern(/[^\s\0]/u), Schema.makeFilter((value) => !value.includes('\0')))
+  .pipe(Schema.brand('TaskBriefText'))
+export type TaskBriefText = Of<typeof TaskBriefText>
 
 // Every next attempt opens by observing what the earlier attempt left. The three
 // outcomes keep a partly applied change from being redone as fresh work.
@@ -19,6 +25,10 @@ const taskEvidenceWords = (evidence: Of<typeof TaskEvidence>) => evidence._tag =
   ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${'source' in evidence ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
   : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}` +
     `${'source' in evidence ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
+
+// The stop the sender asks for, in the words the next attempt reads.
+const taskDropNotice = ({ why }: Of<typeof DropRequest>) =>
+  Rationale.make('The sender requested a drop. Stop this assignment and confirm the stop. Reason: ' + why)
 
 const brokenPromiseWords = (
   promises: readonly { readonly text: Of<typeof ContractText>; readonly evidence: Of<typeof TaskEvidence> }[],
@@ -478,7 +488,7 @@ const reasonWords = (project: Project, task: Task, reason: WaitReason): WaitWord
     case 'Paused': return waitWords('Session paused',
       `The session of ${staffName(project, reason.staff)} is paused. A resume or an end moves it.`)
     case 'NoSession': return waitWords('No live session',
-      'The engine refuses with RetiredSession: use the current live task session.')
+      `The owner launches ${staffName(project, reason.staff)}’s session.`)
     case 'Unsettled': return waitWords(`Attempt ${reason.attempt} unsettled`,
       `Attempt ${reason.attempt} of ${task.name} (${reason.task}) has no reported result. ` +
       'Its next assignee observes and reports it.')
@@ -489,10 +499,10 @@ const reasonWords = (project: Project, task: Task, reason: WaitReason): WaitWord
 export const waitReasonWords = (project: Project, task: Task): WaitWords | null =>
   reasonWords(project, task, waitReason(project, task))
 
-const staffReasonWords = (reason: StaffWaitReason): string => {
+const staffReasonWords = (project: Project, staff: Staff, reason: StaffWaitReason): string => {
   switch (reason._tag) {
     case 'Ready': return ''
-    case 'NoSession': return 'No live session takes its work. Launch the session.'
+    case 'NoSession': return `The owner launches ${staffName(project, staff.key)}’s session.`
     case 'Paused': return 'Its session is paused and holds its work. A resume or an end moves it.'
     case 'Capacity': return 'Its subagent slots are full. Its running attempts and reviews end them.'
   }
@@ -503,13 +513,22 @@ export const staffWaitWords = (project: Project, staff: Staff): WaitWords | null
   const reason = staffWaitReason(project, staff)
   switch (reason._tag) {
     case 'Ready': return null
-    case 'NoSession': return waitWords('No session', staffReasonWords(reason))
-    case 'Paused': return waitWords('Session paused', staffReasonWords(reason))
-    case 'Capacity': return waitWords('Capacity', staffReasonWords(reason))
+    case 'NoSession': return waitWords('No session', staffReasonWords(project, staff, reason))
+    case 'Paused': return waitWords('Session paused', staffReasonWords(project, staff, reason))
+    case 'Capacity': return waitWords('Capacity', staffReasonWords(project, staff, reason))
   }
 }
 
-const queuePosition = (position: number | null): string => position === null ? 'none' : String(position)
+// A queue entry's place is its rank in the derived queue, never the raw event number that
+// carries the order. The page and `work wait` both print this one place.
+export const queuePosition = (index: number): string => String(index + 1)
+
+// The caller's own entry is the review they would open: a task's review staff, or the host
+// for a proposal.
+const queueMine = (project: Project, row: ReturnType<typeof reviewQueueRows>[number], you: Staff | undefined) =>
+  you !== undefined && (row._tag === 'Task'
+    ? taskReviewStaff(project, row.task)?.key === you.key
+    : staffOf(project, hostRole(project).key)?.key === you.key)
 
 // The host's ordered review queue as one row per entry, carrying only ruled fields: the task
 // with its role, or the proposal with its subject, plus the adjacent positions. The state and
@@ -552,12 +571,13 @@ export const reviewQueueDetail = (
   ? roleOf(project, row.role)?.name ?? Name.make(row.role)
   : Name.make(row.subject._tag)
 
-// The same rows as one line each for `work wait`.
-export const reviewQueueWords = (project: Project): readonly Of<typeof Markdown>[] =>
+// The same rows as one line each for `work wait`. The adjacent queue positions stay on the
+// derived rows (B32), but the words show the rank and mark the caller's own entry.
+export const reviewQueueWords = (project: Project, you?: Staff): readonly Of<typeof Markdown>[] =>
   reviewQueueRows(project).map((row, index) => {
     const name = row._tag === 'Task' ? row.task.name : Name.make(`${row.proposal.value._tag} proposal`)
-    return Markdown.make(`${index + 1}. ${reviewQueueState(row)} · ${name} · ${reviewQueueDetail(project, row)} · ` +
-      `previous ${queuePosition(row.previous)} · next ${queuePosition(row.next)}`)
+    return Markdown.make(`${queuePosition(index)}. ${reviewQueueState(row)} · ${name} · ${reviewQueueDetail(project, row)}` +
+      (queueMine(project, row, you) ? ' · <- you' : ''))
   })
 
 // The rows `work wait` prints when nothing is due for the session: every waiting task it owes
@@ -568,8 +588,8 @@ export const staffWaitingWords = (project: Project, staff: Staff): readonly Of<t
     const words = reasonWords(project, task, reason)
     return words === null ? [] : [`Waiting · ${task.name} (${task.key}) · ${words.label} · ${words.title}`]
   })
-  const queue = reviewQueueWords(project).map((row) => Markdown.make('Review queue · ' + row))
+  const queue = reviewQueueWords(project, staff).map((row) => Markdown.make('Review queue · ' + row))
   const own = staffWaitReason(project, staff)
-  return [...rows, ...queue, ...(own._tag === 'Ready' ? [] : [`This session · ${own._tag} · ${staffReasonWords(own)}`])]
+  return [...rows, ...queue, ...(own._tag === 'Ready' ? [] : [`This session · ${own._tag} · ${staffReasonWords(project, staff, own)}`])]
     .map((line) => Markdown.make(line))
 }

@@ -72,7 +72,7 @@ test('CLI and page see the same owed question, enforce the recipient, and append
     expect(response.status).toBe(200)
     const updated = Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => response.json())))
     expect(updated?.questions.get(questionKey)?.state).toMatchObject({
-      _tag: 'Answered', by: { key: session.key }, answer: { text: 'Accepted' },
+      _tag: 'Answered', by: { _tag: 'Staff', key: session.staff.key }, answer: { text: 'Accepted' },
     })
     expect(yield* Effect.result(cliQuestion(journal, staffAuthorityOf(), 'answer', projectAddress,
       readPosition(updated), answerYaml('duplicate')))).toMatchObject(failure('WrongMove'))

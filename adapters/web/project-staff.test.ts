@@ -9,7 +9,7 @@ import { noHistory } from '../../core/state/history.ts'
 import { paneAddress } from './app/model.ts'
 import { ReviewGroupCards, ReviewQueue, StaffView } from './app/project-staff.ts'
 import {
-  reviewQueueDetail, reviewQueueRows, reviewQueueState, reviewQueueWords, staffWaitingWords,
+  queuePosition, reviewQueueDetail, reviewQueueRows, reviewQueueState, reviewQueueWords, staffWaitingWords,
 } from '../words/project.ts'
 import { StaffWaitChip } from './app/project-reasons.ts'
 import {
@@ -177,8 +177,6 @@ const queueRows = (project: Project): ReadonlyArray<{
   readonly entry: string
   readonly rank: string
   readonly state: string
-  readonly previous: string
-  readonly next: string
   readonly cells: readonly string[]
 }> => {
   const list = ReviewQueue({ project }) as VNode
@@ -188,8 +186,6 @@ const queueRows = (project: Project): ReadonlyArray<{
       entry: props['data-queue-entry'] as string,
       rank: props['data-rank'] as string,
       state: props['data-state'] as string,
-      previous: props['data-previous'] as string,
-      next: props['data-next'] as string,
       cells: childrenOf(item).map(renderedText),
     }
   })
@@ -224,38 +220,35 @@ test('the page and work wait list one ordered review queue with each entry’s n
       input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
     })).state
     const queue = hostReviewQueue(state)
-    const position = (value: number | null) => value === null ? 'none' : String(value)
     const rawRows = reviewQueueRows(state)
     expect(Object.keys(rawRows[0]!).sort()).toEqual(['_tag', 'next', 'previous', 'role', 'task'])
     expect(Object.keys(rawRows[1]!).sort()).toEqual(['_tag', 'next', 'previous', 'proposal', 'subject'])
     const expected = rawRows.map((row, index) => ({
       entry: row._tag === 'Task' ? row.task.key : row.proposal.key,
-      rank: String(index + 1),
+      rank: queuePosition(index),
       state: reviewQueueState(row),
       name: row._tag === 'Task' ? String(row.task.name) : row.proposal.value._tag + ' proposal',
       detail: String(reviewQueueDetail(state, row)),
-      previous: position(row.previous),
-      next: position(row.next),
     }))
     const rows = queueRows(state)
     expect(rows.map(({ entry }) => entry))
       .toEqual(queue.map((entry) => entry._tag === 'Task' ? entry.task.key : entry.proposal.key))
-    expect(rows.map(({ rank, state, previous, next }) => ({ rank, state, previous, next })))
-      .toEqual(expected.map(({ rank, state, previous, next }) => ({ rank, state, previous, next })))
-    // The visible page cells carry the same rank, state, name, detail and links as the rows
+    expect(rows.map(({ rank, state }) => ({ rank, state })))
+      .toEqual(expected.map(({ rank, state }) => ({ rank, state })))
+    // The visible page cells carry the same rank, state, name and detail as the rows
     // `work wait` prints; the proposal row is not just the task-name shape.
-    expect(rows.map(({ cells }) => cells)).toEqual(expected.map(({ rank, state, name, detail, previous, next }) => [
-      '#' + rank, state, name, detail, `previous ${previous} · next ${next}`,
+    expect(rows.map(({ cells }) => cells)).toEqual(expected.map(({ rank, state, name, detail }) => [
+      '#' + rank, state, name, detail,
     ]))
-    expect(rows[0]?.cells.slice(0, 4)).toEqual(['#1', 'Waiting', 'First work', 'host'])
+    expect(rows[0]?.cells).toEqual(['#1', 'Waiting', 'First work', 'host'])
     const proposalRow = rows[1]
-    expect(proposalRow?.cells.slice(0, 4)).toEqual(['#2', 'Waiting', 'Staffing proposal', 'Onboarding'])
+    expect(proposalRow?.cells).toEqual(['#2', 'Waiting', 'Staffing proposal', 'Onboarding'])
     expect(expected.find(({ entry }) => entry === proposal))
       .toMatchObject({ state: 'Waiting', name: 'Staffing proposal', detail: 'Onboarding' })
     const cli = staffWaitingWords(state, hostStaff).filter((row) => row.startsWith('Review queue · ')).map(String)
-    expect(cli).toEqual(reviewQueueWords(state).map((row) => 'Review queue · ' + row))
-    expect(cli.some((row) => row.includes('1. Waiting · First work · host'))).toBe(true)
-    expect(cli.some((row) => row.includes('2. Waiting · Staffing proposal · Onboarding'))).toBe(true)
+    expect(cli).toEqual(reviewQueueWords(state, hostStaff).map((row) => 'Review queue · ' + row))
+    expect(cli.some((row) => row.includes('1. Waiting · First work · host · <- you'))).toBe(true)
+    expect(cli.some((row) => row.includes('2. Waiting · Staffing proposal · Onboarding · <- you'))).toBe(true)
   })))),
 )
 

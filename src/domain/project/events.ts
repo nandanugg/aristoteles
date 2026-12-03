@@ -11,14 +11,14 @@ import { Evidence, PartResult } from './evidence.ts'
 import { DirectionVersion, Fact } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
 import { actLine } from './act.ts'
-import { Human, Pane, Roles, Staff, Subscription, Usage } from './staff.ts'
+import { Owner, Pane, Roles, Staff, Subscription, Usage } from './staff.ts'
 import {
   AttemptNumber, ContractText, EventNumber, Goal, Name, ProposalKey, QuestionKey, Markdown, Rationale,
   RelayedActKey, RetryLimit, RoleKey, StaffSessionKey, TaskKey, type Of,
 } from './values.ts'
 import { TaskEvidence } from './evidence.ts'
 
-const configuration = Schema.Struct({ owner: Human, roles: Roles, staff: Staff, subscription: Subscription })
+const configuration = Schema.Struct({ owner: Owner, roles: Roles, staff: Staff, subscription: Subscription })
 export const TaskDraft = Schema.Struct({
   name: Name, goal: Goal, role: RoleKey, reviewer: RoleKey, direction: DirectionVersion,
   facts: Schema.Array(Fact).check(Schema.makeFilter((facts) => new Set(facts.map(({ name }) => name)).size === facts.length)),

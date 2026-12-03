@@ -51,7 +51,7 @@ export const sessionUpdates = (
         const questions = owner._tag === 'Project' ? project.questions : owner._tag === 'Proposal'
           ? project.proposals.get(owner.key)?.questions : project.tasks.get(owner.key)?.questions
         const question = questions?.get(key)
-        return !!question && addressed(actorFor(project, question.from))
+        return !!question && addressed(question.from)
       }
       case 'Proposal': {
         const proposal = project.proposals.get(event.key)

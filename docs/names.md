@@ -13,9 +13,10 @@ types.
 - **Meaning** is the everyday meaning of the word. Names are sacred: reuse an existing word for an
   existing idea, and never bring back a removed name.
 
-An unopened project is represented by a null projection. Project, Task, and Proposal each own
-questions about that subject using the same Question key and record type. Staffing drafts and
-accepted versions carry the same checked staffing map shapes by value.
+A `null` projection is a journal with no project event; otherwise the projection is the
+`Project` record. Project, Task, and Proposal each own questions about that subject using the
+same Question key and record type. Staffing drafts and accepted versions carry the same checked
+staffing map shapes by value.
 
 B32 rules `previous` and `next` on a derived host review queue entry as its adjacent queue
 positions (the items' own `queuedIn` event numbers). `next` is the same everyday word as the
@@ -45,6 +46,11 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Tries`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
 | Tag | `Work`, `Working`, `WrongActor`, `WrongMove`, `WrongTask` |
 | Tag | `Interference`, `Requested`, `Stopped` |
+| Tag | `Ready`, `Replaced`, `Predecessor`, `ReviewQueue`, `Capacity`, `NoSession`, `Unsettled` |
+| Tag | `Awaiting`, `Introduction`, `Report`, `Choose`, `Assign`, `Assess`, `DraftFix`, `Stop` |
+| Tag | `Pane` |
+| Tag | `Ask`, `Judged`, `Unstaffed`, `Staffed`, `Inside`, `Outside` |
+| Tag | `Relay`, `Activation` |
 | Field | `_tag`, `accepted`, `acceptedIn`, `account`, `actor`, `acts`, `address`, `after`, `answer`, `approvedIn`, `askedIn`, `assessment`, `assignment` |
 | Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `by`, `cells`, `changed` |
 | Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `contract`, `direction`, `duties` |
@@ -76,3 +82,5 @@ table above only.
 | Token count | `TokenCount` = a non-negative integer count of measured tokens |
 | Session usage | `Usage` = `NotReported | Reported { tokens }` |
 | Live session | `LiveSession` = the `Live` session record with its pane |
+| Wait reason | `WaitReason` = `Ready | Replaced | Predecessor { task } | Contract { parent } | ReviewQueue | Capacity { staff } | Paused { staff } | NoSession { staff } | Unsettled { task, attempt }`; admission answers are its `Ready`, `Predecessor`, `Contract` and `Replaced` tags |
+| Owner-wait badge | `WaitKind` = `System | Guidance | Relay | Question | Proposal | Activation | End` |

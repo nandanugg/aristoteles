@@ -226,7 +226,7 @@ test('a missing, wrong-parent or stale promise set does not admit a dependent pa
     project = yield* acceptContract(journal, project, otherKey, ProposalKey.make('proposal:contract-other'), 'other')
     expect(admissionOf(project, dependent)).toBe('Contract')
     project = yield* acceptContract(journal, project, parentKey, ProposalKey.make('proposal:contract-v1'), 'v1')
-    expect(admissionOf(project, dependent)).toBe('Allowed')
+    expect(admissionOf(project, dependent)).toBe('Ready')
     project = (yield* ownerInput(journal, {
       line: 'Task', key: parentKey, read: project.read, move: 'redistribute',
       input: plan(part('revision-left'), part('revision-right')),
@@ -235,7 +235,7 @@ test('a missing, wrong-parent or stale promise set does not admit a dependent pa
     expect(admissionOf(project, revised)).toBe('Contract')
     expect(applicableContract(project, project.tasks.get(parentKey)!, project.read)).toBeUndefined()
     project = yield* acceptContract(journal, project, parentKey, ProposalKey.make('proposal:contract-v2'), 'v2')
-    expect(admissionOf(project, revised)).toBe('Allowed')
+    expect(admissionOf(project, revised)).toBe('Ready')
     expect(Number(acceptedContract(project, parentKey)?.number)).toBe(2)
   })))))
 
@@ -245,8 +245,8 @@ test('independent parts start together without a contract', () => withJournal((p
     let project = yield* projectFor(journal)
     project = yield* openParent(journal, project, parentKey,
       plan(independent('free-left'), independent('free-right')))
-    expect(admissionOf(project, TaskKey.make('task:free-left'))).toBe('Allowed')
-    expect(admissionOf(project, TaskKey.make('task:free-right'))).toBe('Allowed')
+    expect(admissionOf(project, TaskKey.make('task:free-left'))).toBe('Ready')
+    expect(admissionOf(project, TaskKey.make('task:free-right'))).toBe('Ready')
     expect(acceptedContract(project, parentKey)).toBeUndefined()
     project = (yield* beginPart(journal, project, TaskKey.make('task:free-left'))).state
     project = (yield* beginPart(journal, project, TaskKey.make('task:free-right'))).state
@@ -267,7 +267,7 @@ test('a serial part waits for its predecessor', () => withJournal((path) =>
     const refused = yield* Effect.result(beginPart(journal, project, waiting))
     expect(Result.getOrThrow(Result.flip(refused)).code).toBe('WrongMove')
     project = yield* finishPart(journal, project, TaskKey.make('task:waiting-left'), 'waiting-left.txt')
-    expect(admissionOf(project, waiting)).toBe('Allowed')
+    expect(admissionOf(project, waiting)).toBe('Ready')
     project = (yield* beginPart(journal, project, waiting)).state
     expect(project.tasks.get(waiting)?.phase._tag).toBe('Working')
   })))))

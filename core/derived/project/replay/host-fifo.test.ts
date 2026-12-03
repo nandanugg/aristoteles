@@ -683,7 +683,7 @@ test('a non-head group member stops under the group credential', () =>
     const refused = yield* submitHttp({ ...line(a), read: asked.state.read, move: 'review',
       input: { members: [{ task: a, facts: facts(asked.state, a, childA + '.txt') }, { task: b, facts: facts(asked.state, b, childB + '.txt') }] } })
     expect(refused.status).toBe(409)
-    expect(JSON.stringify(yield* Effect.promise(() => refused.json()))).toContain('Stop this assignment')
+    expect(JSON.stringify(yield* Effect.promise(() => refused.json()))).toContain('Confirm the stop')
     // The group credential acknowledges the non-head stop through the shipped HTTP route.
     const stopped = yield* submitHttp({ ...line(b), read: asked.state.read, move: 'stopped',
       input: { _tag: 'Review', queuedIn: token } })

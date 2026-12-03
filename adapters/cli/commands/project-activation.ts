@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect'
-import { HostCredential, LaunchNonce, Rationale, StaffSessionKey, refuse as refuseProject,
+import { Rationale, StaffSessionKey, refuse as refuseProject,
   type Of, type Refusal as ProjectRefusal } from '../../../core/schema/project.ts'
-import type { Committed } from '../../../core/services/project.ts'
+import { HostCredential, LaunchNonce, type Committed } from '../../../core/services/project.ts'
 import type { hostSessionCredentials } from '../../live/host-session.ts'
 import type { ActivationOperations } from '../../live/activation.ts'
 

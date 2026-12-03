@@ -6,8 +6,9 @@ import { hostSessionCredentials } from '../../adapters/live/host-session.ts'
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession } from '../../core/actions/staff-session.ts'
 import {
-  ApprovedFiles, PaneAddress, ProposalKey, StaffSessionKey, type LaunchNonce, type Of, type Project,
+  Address, ApprovedFiles, ProposalKey, StaffSessionKey, type Of, type Project,
 } from '../../core/schema/project.ts'
+import type { LaunchNonce } from '../files/credentials.ts'
 import type { Journal } from '../../core/services/project.ts'
 import { create, open, ownerInput, session, staff, subscription, startFixtureSession } from './project.probe.ts'
 import { acceptStaffing, cliProposal, direction, evidence } from './proposal.probe.ts'
@@ -51,7 +52,7 @@ export const fakeBootstrap = () => {
   const nonces = new Map<Of<typeof StaffSessionKey>, Of<typeof LaunchNonce>>()
   const provider: ProjectBootstrap = {
     observe: (key) => Effect.sync(() => running.has(key) ? 'Running' : 'Ended'),
-    pane: (key) => Effect.sync(() => running.has(key) ? { address: PaneAddress.make('%' + Number.parseInt(key.slice(8), 16)) } : null),
+    pane: (key) => Effect.sync(() => running.has(key) ? { address: Address.Pane.make('%' + Number.parseInt(key.slice(8), 16)) } : null),
     spawn: (key, nonce) => Effect.sync(() => { nonces.set(key, nonce); running.add(key) }),
     stop: (key) => Effect.sync(() => { running.delete(key) }),
   }

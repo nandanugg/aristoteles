@@ -19,7 +19,7 @@ import { activateTasks, begin, commandOutcomes, resultInput, send, taskKey, task
 import {
   answerYaml, cliQuestion, ownerAuthority, pageQuestion, questionKey, readRefusal, staffAuthorityOf, shortAnswer,
 } from '../../../../src/store/question.probe.ts'
-import { hostRole, capacity, staffedIn, projectStaff, actorFor, taskRole, ShortAnswer, CommandOutcome, EventNumber, ProposalKey, ReadPosition, StaffSessionKey, TaskKey, type Of, type Projection, type Submission } from '../../../schema/project.ts'
+import { hostRole, capacity, staffedIn, projectStaff, taskRole, ShortAnswer, CommandOutcome, EventNumber, ProposalKey, ReadPosition, StaffSessionKey, TaskKey, type Of, type Projection, type Submission } from '../../../schema/project.ts'
 import { fold, readPosition } from '../../../state/project.ts'
 import { readTrace, registeredChecks, replayReportRace } from './driver.ts'
 
@@ -394,7 +394,7 @@ for (const surface of ['CLI', 'page'] as const) for (const kind of kinds) {
           if (actual._tag === 'Dropped') throw new Error('The answer replay saw a dropped question')
           const events = await Effect.runPromise(journal.eventsAfter(opened.state.read))
           const accepted = events.filter((event) => event.line === 'Question' && event.move === 'answer').length
-          const by = actual._tag === 'Open' ? question.to : actorFor(current, actual.by)
+          const by = actual._tag === 'Open' ? question.to : actual.by
           const recipient = by?._tag === 'Staff' && by.key === staff.key ? 2 : 1
           if (actual._tag === 'Answered' && !('text' in actual.answer)) throw new Error('Expected a textual answer')
           const currentSession = current.sessions.get(holder.key)

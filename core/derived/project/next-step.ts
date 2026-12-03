@@ -1,7 +1,7 @@
 import { Result } from 'effect'
 import {
   actorFor, type ReadPosition, currentQuestion, observationWaits, parentOf, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork,
-  fixDuty, pendingFix, pipelineStaff, senderOf, takeAsIsEligibility, taskAdmission, taskDropRequest, taskMembership, taskRole, type Human, type LiveSession, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent,
+  fixDuty, pendingFix, pipelineStaff, senderOf, takeAsIsEligibility, taskAdmission, taskDropRequest, taskMembership, taskRole, type LiveSession, type Owner, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent,
 } from '../../schema/project.ts'
 import { lastSessionAct } from './session-read.ts'
 import { mayAssignTaskReview } from './review.ts'
@@ -23,7 +23,7 @@ const currentSession = (project: Project, authority: LiveSession): LiveSession |
   return session?.staff.key === authority.staff.key ? session : undefined
 }
 
-export const questionsFor = (project: Project, authority: LiveSession | Of<typeof Human>) => {
+export const questionsFor = (project: Project, authority: LiveSession | Of<typeof Owner>) => {
   if (project.phase._tag === 'Ended') return []
   const current = authority._tag === 'Live' ? currentSession(project, authority) : undefined
   const actor = authority._tag === 'Human' ? { _tag: 'Human' } as const : current && actorFor(project, { _tag: 'Session', key: current.key })
@@ -62,7 +62,7 @@ export type AvailableStep = Extract<Selection, { _tag: 'Available' }>
 // Every step that is due for the authority, oldest change first, is the same derivation the
 // single next step takes its head from: the owner's list is not a second model.
 export const availableSteps = (
-  project: Project, authority: LiveSession | Of<typeof Human>,
+  project: Project, authority: LiveSession | Of<typeof Owner>,
 ): readonly AvailableStep[] => {
   if (project.phase._tag === 'Ended') return []
   const current = authority._tag === 'Live' ? currentSession(project, authority) : undefined
@@ -73,7 +73,7 @@ export const availableSteps = (
     switch (taskLine[phase._tag].owes) {
       case 'Assignee':
         if (phase._tag === 'Working') return phase.attempt.actor.key === current.key
-        return taskAdmission(project, task) === 'Allowed' && observationWaits(project, task).length === 0 &&
+        return taskAdmission(project, task) === 'Ready' && observationWaits(project, task).length === 0 &&
           staffOf(project, taskRole(task))?.key === current.staff.key
       default:
         return false
@@ -128,7 +128,7 @@ export const availableSteps = (
 }
 
 export const nextStep = (
-  project: Project, authority: LiveSession | Of<typeof Human>, events: readonly StoredEvent[], on?: Of<typeof ReadPosition>,
+  project: Project, authority: LiveSession | Of<typeof Owner>, events: readonly StoredEvent[], on?: Of<typeof ReadPosition>,
 ): Selection => {
   if (project.phase._tag === 'Ended') return { _tag: 'Awaiting' }
   const current = authority._tag === 'Live' ? currentSession(project, authority) : undefined

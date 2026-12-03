@@ -46,7 +46,9 @@ export const pendingContract = (project: Project, task: Of<typeof TaskKey>) =>
     phase._tag !== 'Accepted' && phase._tag !== 'Removed' &&
     subject._tag === 'Contract' && subject.parent === task)
 
-export const fixDuty = (project: Project, task: Task) => {
+export type FixDuty = 'Assess' | 'DraftFix' | 'TryAgain'
+
+export const fixDuty = (project: Project, task: Task): FixDuty | undefined => {
   const { phase } = task
   if (phase._tag !== 'Raised' || assessmentEligibility(phase) !== 'Allowed') return undefined
   if (phase.fix._tag === 'Unassessed') return 'Assess'

@@ -325,7 +325,9 @@ test('a sent start waits for the role staff’s live session', () => withJournal
     const key = TaskKey.make('task:unserved')
     // The maker staff holds no session, so the engine answers RetiredSession for the start.
     const state = (yield* send(journal, base.read, key, maker, pipeline)).state
-    expect(waitReason(state, state.tasks.get(key)!)).toEqual({ _tag: 'NoSession' })
+    expect(waitReason(state, state.tasks.get(key)!)).toEqual({ _tag: 'NoSession', staff: queueStaff.key })
+    expect(String(waitReasonWords(state, state.tasks.get(key)!)?.title))
+      .toBe(`The owner launches ${queueStaff.name}’s session.`)
   })))),
 )
 
@@ -337,6 +339,8 @@ test('a paused session holds working work, and a staff without one says so', () 
     state = (yield* staffInput(journal, { read: state.read, ...line(key), move: 'next', input: {} }, live)).state
     expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Ready' })
     expect(staffWaitReason(state, queueStaff)).toEqual({ _tag: 'NoSession' })
+    expect(String(staffWaitWords(state, queueStaff)?.title))
+      .toBe(`The owner launches ${queueStaff.name}’s session.`)
     state = (yield* observeSession(journal, state, live.key, 'Paused')).state
     expect(waitReason(state, state.tasks.get(key)!)).toEqual({ _tag: 'Paused', staff: hostStaff.key })
     expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Paused' })
@@ -370,7 +374,7 @@ test('a restarted task waits for a live session while its started attempt stays 
     expect(ended.tasks.get(key)?.phase._tag).toBe('Sent')
     expect(unsettledAttempt(ended.tasks.get(key)!)).toBe(AttemptNumber.make(1))
     // A new session is the first thing the restarted part needs; the report waits after it.
-    expect(waitReason(ended, ended.tasks.get(key)!)).toEqual({ _tag: 'NoSession' })
+    expect(waitReason(ended, ended.tasks.get(key)!)).toEqual({ _tag: 'NoSession', staff: staff.key })
   })))),
 )
 
