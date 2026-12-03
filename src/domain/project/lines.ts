@@ -2,6 +2,10 @@ import { Schema } from 'effect'
 import { EventNumber, ReadPosition, StoredActor, Timestamp } from './values.ts'
 
 export type Party = 'Anyone' | 'Assignee' | 'Pipeline' | 'Reviewer' | 'Owner' | 'Recipient' | 'Proposer' | 'Engine' | 'Host' | 'Sender' | 'None'
+// A move's party is fixed unless its checked input names the target: a Requested stop is the
+// assignee's for a Work target and the reviewer's for a Review target. The literal keys are
+// the ruled target tags, so the static duty stays in the line table without a new name.
+type TargetDuty = { readonly Work: Party; readonly Review: Party }
 type Edges<Table> = {
   readonly [Phase in keyof Table]: {
     readonly from: Schema.Top
@@ -11,12 +15,14 @@ type Edges<Table> = {
         {
           readonly to: readonly (keyof Table)[]
           readonly input: Schema.Top
-          readonly owes?: Party
+          readonly owes?: Party | TargetDuty
           readonly submission?: { readonly input: Schema.Top; readonly move: string }
         }
     }
   }
 }
+export const partyFor = (duty: Party | TargetDuty, tag: 'Work' | 'Review' | undefined): Party | undefined =>
+  typeof duty === 'string' ? duty : tag === undefined ? undefined : duty[tag]
 export const line = <const Table extends Edges<Table>>(states: Table & {
   readonly [Phase in keyof Table]: { readonly from: Phase extends 'null' ? typeof Schema.Null : Schema.Literal<Phase & string> }
 }): Table => states

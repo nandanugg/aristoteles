@@ -3,7 +3,9 @@
 // guard; without it a task can move into a state nobody owes a move for.
 //
 // A stuck staff (limited, crashed, paused) must be shown with its task and reason; that
-// claim is `stuckShown`, which keeps `owedMove` faithful. The wait line is `lines.waitLine`.
+// claim is `stuckShown`, which keeps `owedMove` faithful. The wait line is `lines.waitLine`;
+// its Dropped row now carries the sender's settle edge, so a drop that ended with a missing
+// finding still names who ends the wait. The behavioural settle path is `settledDrop`.
 module noDeadEndsCase {
   import waitLine.* from "../lines"
   const owedMove: bool

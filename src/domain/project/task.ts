@@ -95,7 +95,6 @@ export const ContractPin = Schema.Union([
 export const Attempt = Schema.Struct({
   number: AttemptNumber, actor: StoredActor.members[1], where: Schema.Literals(['Session', 'Subagent']), feedback: ReviewFeedback,
   contract: ContractPin, retryLimit: RetryLimit,
-  automaticRetry: Schema.Literals(['Available', 'Used']),
 })
 export const CollectedResults = Schema.TaggedStruct('CollectedResults', {
   reportedIn: EventNumber, results: Schema.NonEmptyArray(PartResult), feedback: ReviewFeedback, retryLimit: RetryLimit,
@@ -168,23 +167,19 @@ const resultPhases = <const S extends Schema.Constraint, const R extends Schema.
   Schema.TaggedStruct('Done', { result, ...completion }),
   Schema.TaggedStruct('Raised', {
     attempt: LastAttempt, cause: RaisedCause, fix: Fix, found: FoundField,
-    automaticRetry: Schema.Literals(['Available', 'Used']),
     retained: Schema.Union([
       Schema.TaggedStruct('NoResult', {}),
       Schema.TaggedStruct('Retained', { result, outcomes: Schema.Array(TaskOutcome), feedback: ReviewFeedback }),
     ]),
   }),
   Schema.TaggedStruct('Dropped', { why: Rationale, observed: PreviousResult, found: FoundField, lastAttempt: LastAttempt }),
-  Schema.TaggedStruct('Requested', {
-    why: Rationale, observed: PreviousResult, lastAttempt: LastAttempt, target: StopTarget,
-  }),
+  Schema.TaggedStruct('Requested', { why: Rationale, observed: PreviousResult, target: StopTarget }),
 ] as const
 
 const leaf = {
   work: Schema.TaggedStruct('Leaf', {}),
   phase: Schema.Union([
-    Schema.TaggedStruct('Sent', { feedback: ReviewFeedback, previous: PreviousResult,
-      automaticRetry: Schema.Literals(['Available', 'Used']), lastAttempt: LastAttempt }),
+    Schema.TaggedStruct('Sent', { feedback: ReviewFeedback, previous: PreviousResult, lastAttempt: LastAttempt }),
     Schema.TaggedStruct('Working', { attempt: Attempt, previous: PreviousResult }),
     ...resultPhases(AttemptResult, reviewing({ result: AttemptResult, outcomes: CommandOutcomes, basis: ReviewBasis })),
   ]),
@@ -204,7 +199,7 @@ const taskFields = {
   responsibility: versionOf(Responsibility), reviewerResponsibility: versionOf(Responsibility), direction: DirectionVersion,
   facts: Schema.Array(Fact),
   questions: recordsByKey(Question, QuestionKey),
-  retryCount: RetryCount, changedIn: EventNumber,
+  retryCount: RetryCount, automaticRetry: Schema.Literals(['Available', 'Used']), changedIn: EventNumber,
 }
 const LeafTask = Schema.Struct({ ...taskFields, ...leaf })
 const ParentTask = Schema.Struct({ ...taskFields, ...parent })

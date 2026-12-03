@@ -49,6 +49,7 @@ unsettledAttempt	crash,partial execution	120	600
 unsettledFinding	partial execution,human intervention	120	600
 restartUnsettled	crash,partial execution	120	600
 settledDrop	dependency failure,partial execution	120	600
+settledSent	dependency failure,partial execution	120	600
 commandRecovery	concurrency,crash,partial execution	120	600
 commandCapture	crash,partial execution	120	600
 commandOrdering	crash,partial execution	120	600

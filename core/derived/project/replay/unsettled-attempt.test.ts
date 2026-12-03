@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { waitOnProject } from '../../../../adapters/cli/commands/project.ts'
 import { projectTaskWords } from '../../../../adapters/words/project.ts'
+import { dropRequiresFinding } from '../../../../adapters/web/app/task.ts'
+import { taskDuty, waitReason } from '../../../derived/project/waits.ts'
 import { create, host, open, ownerInput, session, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
 import { direction, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
@@ -248,6 +250,39 @@ test('try again keeps its result and still opens with the observation duty', () 
     expect(words.startsWith('Observe what attempt 1 left and report it.')).toBe(true)
     expect(words).toContain('Previous result: Result')
     expect(words).not.toContain('has no reported result')
+  })))),
+)
+
+// D1: the tryAgain state is Sent with a retained previous result; its attempt is already
+// settled. Dropping it needs no finding, and the dropped record must not look unsettled.
+test('a dropped Sent task with a retained result is already settled', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal, promptDirection, settingsValue(0))).state
+    const reported = (yield* staffInput(journal, resultInput(working.read))).state
+    const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
+    const assigned = (yield* startChild(journal, ready, taskKey, live(ready), 'Review')).state
+    const raised = (yield* reportReview(journal, assigned, 'Breaks')).state
+    const assessed = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: raised.read, move: 'assess',
+      input: { missed: 'MovingTarget', why: 'The target changed after the attempt.' } })).state
+    const retried = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: assessed.read, move: 'tryAgain', input: {} })).state
+    const sent = retried.tasks.get(taskKey)
+    expect(sent?.phase).toMatchObject({ _tag: 'Sent', previous: { _tag: 'Present' } })
+    expect(unsettledAttempt(sent!)).toBeUndefined()
+    expect(attemptToDrop(retried, sent!)).toBeUndefined()
+    const dropped = (yield* ownerInput(journal, { line: 'Task', key: taskKey, read: retried.read, move: 'drop',
+      input: { why: 'The retried brief is no longer needed.' } })).state
+    const task = dropped.tasks.get(taskKey)!
+    expect(task.phase).toMatchObject({ _tag: 'Dropped', observed: { _tag: 'Present' }, found: { _tag: 'None' } })
+    expect(unsettledAttempt(task)).toBeUndefined()
+    expect(taskDuty(task)).toBe('None')
+    expect(waitReason(dropped, task)).toEqual({ _tag: 'Ready' })
+    expect(dropRequiresFinding(dropped, task)).toBe(false)
+    const words = projectTaskWords(dropped, task)
+    expect(words).not.toContain('settles the drop')
+    expect(words).not.toContain('has no reported result')
+    const wait = yield* waitOnProject(journal, Effect.succeed(session.key), dropped.read)
+    expect(wait.step).toEqual({ _tag: 'Awaiting' })
   })))),
 )
 

@@ -392,7 +392,9 @@ test('the relayed acceptance of a staffing fix applies the plan and the task fix
     const firstAssess = (yield* assess(journal, firstRaise, 'Staff')).state
     // One staff miss earns the automatic retry; the second miss needs a stronger model.
     const retried = (yield* relay(journal, firstAssess, actKey('retry'), { _tag: 'TryAgain', task: taskKey })).state
-    expect(retried.tasks.get(taskKey)).toMatchObject({ phase: { _tag: 'Sent', automaticRetry: 'Used' } })
+    expect(retried.tasks.get(taskKey)).toMatchObject({ automaticRetry: 'Used', phase: { _tag: 'Sent' } })
+    // One task-level bit; the Sent phase does not copy it.
+    expect('automaticRetry' in retried.tasks.get(taskKey)!.phase).toBe(false)
     const secondRaise = yield* raiseAgain(journal, retried)
     const assessed = (yield* assess(journal, secondRaise, 'Staff')).state
     const value = staffingFix(assessed)
@@ -568,7 +570,8 @@ test('a relayed try again keeps every pipeline fact', () => withJournal((path) =
     const raised = yield* raiseAfterReview(journal, (yield* working(journal)).state)
     const assessed = (yield* assess(journal, raised, 'Staff')).state
     const committed = yield* relay(journal, assessed, actKey('again'), { _tag: 'TryAgain', task: taskKey })
-    expect(committed.state.tasks.get(taskKey)).toMatchObject({ phase: { _tag: 'Sent', automaticRetry: 'Used' } })
+    expect(committed.state.tasks.get(taskKey)).toMatchObject({ automaticRetry: 'Used', phase: { _tag: 'Sent' } })
+    expect('automaticRetry' in committed.state.tasks.get(taskKey)!.phase).toBe(false)
     expect(committed.event.actor).toEqual({ _tag: 'Session', key: binding(assessed).key })
     expect(committed.following[0]?.actor).toEqual({ _tag: 'Human' })
   }))),

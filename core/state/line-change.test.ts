@@ -4,7 +4,7 @@ import { open, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { resultInput, taskKey, toWorking } from '../../src/store/task.probe.ts'
 import {
   ActEvent, ProjectEvent, ProposalEvent, QuestionEvent, ReadPosition, SessionEvent, StoredEvent, TaskEvent,
-  actLine, projectLine, proposalLine, questionLine, sessionLine, taskLine, type Task,
+  actLine, partyFor, projectLine, proposalLine, questionLine, sessionLine, taskLine, type Task,
 } from '../schema/project.ts'
 import { lineChange } from './line-change.ts'
 import { applyEvent, fold } from './project.ts'
@@ -46,13 +46,17 @@ test('each stored event belongs to one edge and every declared move has a codec'
 // that takes it. A zero-move phase that is not terminal is a dead end, even when it owes None.
 type LineTable = Readonly<Record<string, {
   readonly owes: string
-  readonly moves: Readonly<Record<string, { readonly to: readonly string[]; readonly owes?: string }>>
+  readonly moves: Readonly<Record<string, {
+    readonly to: readonly string[]
+    readonly owes?: string | Readonly<Record<string, string>>
+  }>>
 }>>
 // The states that may legitimately have no move out. `Done` is not here: it keeps its back
-// move to the engine, so it is not a zero-move state.
+// move to the engine, so it is not a zero-move state. `Dropped` is not here either: while
+// its attempt's finding is missing it keeps the sender's settle move.
 const terminalStates: Readonly<Record<string, ReadonlySet<string>>> = {
   Project: new Set(['Ended']),
-  Task: new Set(['Dropped']),
+  Task: new Set(),
   Session: new Set(['Ended']),
   Question: new Set(['Answered', 'Dropped']),
   Proposal: new Set(['Accepted', 'Removed']),
@@ -70,7 +74,10 @@ const lineProblems = (line: string, table: LineTable): string[] =>
       problems.push(`${line}.${phase} has no move and is not terminal`)
     for (const [move, edge] of moves) {
       const owes = edge.owes ?? state.owes
-      if (owes === 'None') problems.push(`${line}.${phase}.${move} names no party`)
+      const noParty = typeof owes === 'string'
+        ? owes === 'None'
+        : Object.keys(owes).length === 0 || Object.values(owes).some((party) => party === 'None')
+      if (noParty) problems.push(`${line}.${phase}.${move} names no party`)
       if (edge.to.length === 0) problems.push(`${line}.${phase}.${move} has no destination`)
       if (new Set(edge.to).size !== edge.to.length) problems.push(`${line}.${phase}.${move} repeats a destination`)
     }
@@ -96,6 +103,11 @@ test('a non-terminal zero-move state is refused as a dead end', () => {
   }
   expect(lineProblems('Task', taskLine)).toEqual([])
   expect(lineProblems('Task', stuck)).toEqual(['Task.Stuck has no move and is not terminal'])
+  // A dropped task's one move is the sender's settle; a settled drop simply never takes it.
+  expect(Object.entries(taskLine.Dropped.moves).map(([move, edge]) => [move, edge.owes])).toEqual([['drop', 'Sender']])
+  // A Requested stop's static duty follows the target the checked input names.
+  expect(partyFor(taskLine.Requested.moves.stopped.owes!, 'Work')).toBe('Assignee')
+  expect(partyFor(taskLine.Requested.moves.stopped.owes!, 'Review')).toBe('Reviewer')
   // Genuine terminal states pass: each has no move, owes nobody, and is listed.
   for (const [line, terminal] of Object.entries(terminalStates))
     for (const phase of terminal) {

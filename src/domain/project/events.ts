@@ -181,11 +181,19 @@ export const taskLine = line({
     takeAsIs: { to: ['Done'], input: why, owes: 'Owner', submission: { move: 'takeAsIs', input: why } },
     drop: { to: ['Dropped'], input: taskDrop, owes: 'Sender', submission: { move: 'drop', input: taskDrop } },
   } },
-  Requested: { from: Schema.Literal('Requested'), owes: 'Assignee', moves: {
-    stopped: { to: ['Dropped'], input: stopped, submission: { move: 'stopped', input: stopped } },
+  // The stop's duty follows its target: the working assignee confirms a Work stop, the
+  // reviewer an assigned Review stop. The phase itself owes neither until the target says.
+  Requested: { from: Schema.Literal('Requested'), owes: 'None', moves: {
+    stopped: { to: ['Dropped'], input: stopped, owes: { Work: 'Assignee', Review: 'Reviewer' },
+      submission: { move: 'stopped', input: stopped } },
     close: { to: ['Dropped'], input: session, owes: 'Engine' },
   } },
-  Dropped: { from: Schema.Literal('Dropped'), owes: 'None', moves: {} },
+  // A dropped task whose attempt was never settled still owes its sender the finding. The
+  // sender reports it with the same observation evidence a drop requires.
+  Dropped: { from: Schema.Literal('Dropped'), owes: 'None', moves: {
+    drop: { to: ['Dropped'], input: taskDrop, owes: 'Sender',
+      submission: { move: 'drop', input: taskDrop } },
+  } },
 }) satisfies Readonly<Record<TaskPhase['_tag'], object>>
 export const sessionLine = line({
   null: { from: Schema.Null, owes: 'Engine', moves: { open: {
@@ -282,6 +290,7 @@ export const TaskEvent = Schema.Union([
   taskProtocol.event('Reviewing', 'drop'),
   taskProtocol.event('Requested', 'stopped'),
   taskProtocol.event('Requested', 'close'),
+  taskProtocol.event('Dropped', 'drop'),
   taskProtocol.event('Sent', 'raise'),
   taskProtocol.event('Raised', 'split'),
   taskProtocol.event('Raised', 'back'),
@@ -320,6 +329,7 @@ const taskRequests = [
   taskProtocol.request('Working', taskLine.Working.moves.raise),
   taskProtocol.request('Reviewing', taskLine.Reviewing.moves.next),
   taskProtocol.request('Requested', taskLine.Requested.moves.stopped),
+  taskProtocol.request('Dropped', taskLine.Dropped.moves.drop),
   taskProtocol.request('Raised', taskLine.Raised.moves.assess),
   taskProtocol.request('Raised', taskLine.Raised.moves.tryAgain),
   taskProtocol.request('Raised', taskLine.Raised.moves.takeAsIs),

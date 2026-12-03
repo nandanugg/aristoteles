@@ -65,7 +65,7 @@ export const fixDuty = (project: Project, task: Task): FixDuty | undefined => {
     case 'Staff':
     case 'MovingTarget':
       // A parent has no Sent attempt to retry; the guidance fix is its only fix path.
-      return task.work._tag === 'Leaf' && phase.automaticRetry === 'Available' ? 'TryAgain' : 'DraftFix'
+      return task.work._tag === 'Leaf' && task.automaticRetry === 'Available' ? 'TryAgain' : 'DraftFix'
     case 'Guidance': return 'DraftFix'
   }
 }

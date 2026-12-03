@@ -19,7 +19,7 @@ import {
 import { hostReviewQueue, hostTaskGroups } from '../../state/host-review.ts'
 import { staffWaitWords, staffWaitingWords, waitReasonWords } from '../../../adapters/words/project.ts'
 import type { Journal } from '../../services/project.ts'
-import { staffWaitReason, waitReason } from './waits.ts'
+import { staffWaitReason, taskDuty, waitReason } from './waits.ts'
 
 const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
 const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
@@ -401,7 +401,7 @@ test('a working attempt waits to account for the attempt it replaced', () => wit
   })))),
 )
 
-test('a successor waits on the dropped attempt of a returned part', () => withJournal((path) =>
+test('a dropped returned part is already settled for its successor', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project: base, live } = yield* ready(path)
     const parent = TaskKey.make('task:parent')
@@ -441,7 +441,8 @@ test('a successor waits on the dropped attempt of a returned part', () => withJo
     const reported = yield* submit(journal, { read: state.read, ...line(first), move: 'review', input: { facts } })
       .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(state, line(first), reviewer)) }))
     state = reported.state
-    // The sender drops the returned part without a finding: the started attempt stays unsettled.
+    // The sender drops the returned part without a finding: its retained result is the
+    // observation, so the attempt is already settled and the successor may start.
     const returning = StaffSessionKey.make('session:sender-fixture')
     yield* startSession(journal, state, {
       key: returning, staff: hostStaff.key, pane: session.pane, staffedIn: staffedIn(state),
@@ -451,9 +452,12 @@ test('a successor waits on the dropped attempt of a returned part', () => withJo
     if (sender?._tag !== 'Live') throw new Error('Missing the sender session')
     state = (yield* staffInput(journal, { read: sending.read, ...line(first), move: 'drop',
       input: { why: 'No longer needed.', found: { _tag: 'None' } } }, sender)).state
-    expect(unsettledAttempt(state.tasks.get(first)!)).toBe(AttemptNumber.make(1))
-    expect(observationWaits(state, state.tasks.get(second)!)).toEqual([first])
-    expect(waitReason(state, state.tasks.get(second)!)).toEqual({ _tag: 'Predecessor', task: first })
+    expect(state.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', observed: { _tag: 'Present' } })
+    expect(unsettledAttempt(state.tasks.get(first)!)).toBeUndefined()
+    expect(observationWaits(state, state.tasks.get(second)!)).toEqual([])
+    expect(waitReason(state, state.tasks.get(second)!)).toEqual({ _tag: 'Ready' })
+    state = (yield* staffInput(journal, { read: state.read, ...line(second), move: 'next', input: {} }, sender)).state
+    expect(state.tasks.get(second)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1 } })
   })))),
 )
 
@@ -627,8 +631,6 @@ test('a dropped unobserved predecessor names the observation duty', () => withJo
     const parent = TaskKey.make('task:parent')
     const first = TaskKey.make('task:first')
     const second = TaskKey.make('task:second')
-    const standard = promptDirection.standards[0]!
-    const rule = standard.rules[0]!
     let state = (yield* ownerInput(journal, {
       ...line(parent), read: base.read, move: 'open',
       input: partition(base, parent, [
@@ -636,37 +638,13 @@ test('a dropped unobserved predecessor names the observation duty', () => withJo
         part(second, { _tag: 'Serial', after: [first], needs: 'Finished' }),
       ], maker),
     })).state
-    // Work first in the host session, then end that session before the review opens: a break
-    // then returns the part to Sent with its earlier result carried by value.
+    // Work first, request its drop, and end the session before the staff confirms: the close
+    // leaves the attempt genuinely unobserved for the Finished successor.
     state = (yield* staffInput(journal, { read: state.read, ...line(first), move: 'next', input: {} }, live)).state
-    state = (yield* staffInput(journal, { read: state.read, ...line(first), move: 'next', input: {
-      attempt: 1, summary: 'Result',
-      files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
-    } }, live)).state
-    state = (yield* recordTaskCommands(journal, first, state.read, [])).state
-    const nextKey = StaffSessionKey.make('session:next')
-    state = (yield* observeSession(journal, state, live.key, 'Ended')).state
-    state = (yield* startSession(journal, state, {
-      key: nextKey, staff: hostStaff.key, pane: session.pane, staffedIn: staffedIn(state),
-    })).state
-    const next = state.sessions.get(nextKey)
-    if (next?._tag !== 'Live') throw new Error('Missing next host session')
-    state = (yield* startChild(journal, state, first, next, 'Review')).state
-    state = (yield* submit(journal, {
-      read: state.read, ...line(first), move: 'review',
-      input: { facts: { outcomes: [
-        { _tag: 'Holds', criterion: standard, evidence: artifactQuote },
-        { _tag: 'Breaks', criterion: rule, evidence: artifactQuote },
-      ], findings: [] } },
-    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(state, line(first), next)) }))).state
-    // A returned part waits in Sent with its earlier result carried by value; that result
-    // settles the drop's finding requirement, but the drop's empty observation leaves the
-    // attempt unsettled for the Finished successor.
-    expect(state.tasks.get(first)?.phase).toMatchObject({ _tag: 'Sent', previous: { _tag: 'Present' } })
-    expect(state.tasks.get(second)?.phase._tag).toBe('Sent')
     state = (yield* staffInput(journal, {
-      read: state.read, ...line(first), move: 'drop', input: { why: 'Drop after the return.' },
-    }, next)).state
+      read: state.read, ...line(first), move: 'drop', input: { why: 'Drop after the request.' },
+    }, live)).state
+    state = (yield* observeSession(journal, state, live.key, 'Ended')).state
     expect(state.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: 'None' } })
     expect(unsettledAttempt(state.tasks.get(first)!)).toBe(AttemptNumber.make(1))
     expect(observationWaits(state, state.tasks.get(second)!)).toEqual([first])
@@ -674,7 +652,11 @@ test('a dropped unobserved predecessor names the observation duty', () => withJo
     const words = waitReasonWords(state, state.tasks.get(second)!)!
     expect(words.title).not.toContain('Nobody')
     expect(words.title).toContain('never observed')
-    expect(words.title).toContain('observes and reports it')
+    expect(words.title).toContain('Its sender reports what it found and settles the drop.')
+    // The dropped task itself owes its sender the settle move while the finding is missing.
+    expect(waitReason(state, state.tasks.get(first)!))
+      .toEqual({ _tag: 'Unsettled', task: first, attempt: AttemptNumber.make(1) })
+    expect(taskDuty(state.tasks.get(first)!)).toBe('Sender')
   })))),
 )
 

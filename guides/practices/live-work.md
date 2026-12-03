@@ -91,3 +91,7 @@ attempt or parent review, stop that assignment and run
 showed the request. The file carries what the stopped attempt left (`Finished`, `NotStarted`
 or `Partly`) with the observation evidence. The task remains active until the stop is confirmed. A paused session keeps the
 assignment until it resumes or its process is confirmed stopped.
+
+If the session ends before that confirmation, the task is dropped with no finding and its
+sender settles it with `work drop <task-key> --on=<read> --file=found.yaml`; the recorded drop
+reason stands. A `Serial` part with `needs: Finished` waits until that finding arrives.

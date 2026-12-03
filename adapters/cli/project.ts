@@ -74,7 +74,7 @@ const help = [
   'work assess <token> <task> --on=<read> --file=assessment.yaml',
   'work try-again <token> <task> --on=<read>',
   'work take-as-is <task> --on=<read> --why=<reason>',
-  'work drop <task> --on=<read> --why=<reason> [--file=found.yaml]',
+  'work drop <task> --on=<read> [--why=<reason>] [--file=found.yaml]',
   'work stopped <token> <task> --on=<read> --file=found.yaml',
   'work question [<token>] <recipient> --on=<read> --file=question.yaml',
   'work answer [<token>] <question-address> --on=<read> --file=answer.yaml',
@@ -511,8 +511,15 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       return [...updates, ...changed.map((event) => sessionUpdateWords(committed.state, session, event)),
         'Opened a fresh task review.', words(committed.event), continuation(committed.state.read)]
     }
-    if (step.for === 'Stop') return [...updates, projectTaskWords(view, task, null, history),
-      `After stopping work, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${view.read} --file=found.yaml.`, follow]
+    if (step.for === 'Stop') {
+      // A requested stop is confirmed by the staff whose attempt runs; a dropped task's
+      // missing finding is settled by its sender with the drop's own move.
+      const settle = task.phase._tag === 'Dropped'
+      return [...updates, projectTaskWords(view, task, null, history),
+        settle
+          ? `Report what the stopped attempt found: work drop "$ARISTOTELES_TOKEN" ${task.key} --on=${view.read} --file=found.yaml.`
+          : `After stopping work, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${view.read} --file=found.yaml.`, follow]
+    }
     if (step.for === 'Interference') return [...updates, projectTaskWords(view, task, null, history),
       'Review the reported interference; the sender and app decide how to handle the shared checkout.', follow]
     if (step.for === 'Split') return [...updates, projectTaskWords(view, task, null, history),
@@ -611,8 +618,15 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     }
     if (command === 'drop' && known(['on', 'why', 'file'])) {
       if (ownerShell() && !io.isTTY) return yield* Effect.fail(ownerProblem())
-      const why = yield* decode(Rationale, parsed.one('why'))
       const named = parsed.one('file')
+      // A dropped task's drop is the settle move: the sender reports the missing finding.
+      const settled = project.tasks.get(key)?.phase
+      if (settled?._tag === 'Dropped') {
+        if (named === undefined) return yield* Effect.fail(invalid())
+        const found = yield* decode(Found, yield* yaml(yield* file(), named))
+        return commitWords(yield* write({ ...target, move: 'drop', input: { why: settled.why, found } }))
+      }
+      const why = yield* decode(Rationale, parsed.one('why'))
       // A started drop reads the whole finding, evidence included, from its checked file.
       const found = named === undefined ? { _tag: 'None' as const }
         : yield* decode(Found, yield* yaml(yield* file(), named))

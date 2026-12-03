@@ -5,7 +5,7 @@
 // on (see the S5 fix report, D8).
 import {
   TaskKey, attemptToObserve, latestSession, observationWaits, parentOf, senderOf, staffOf,
-  subagentCapacity, taskAdmission, taskLine, taskMembership, taskReviewStaff, taskRole,
+  subagentCapacity, taskAdmission, taskLine, taskMembership, taskReviewStaff, taskRole, unsettledAttempt,
   type Of, type Party, type Project, type Staff, type Task, type WaitReason,
 } from '../../schema/project.ts'
 import { hostRunningGroupFor, nextHostEntry } from '../../state/host-review.ts'
@@ -79,6 +79,12 @@ const blockingPredecessor = (project: Project, task: Task): Of<typeof TaskKey> =
 export const waitReason = (project: Project, task: Task): WaitReason => {
   const admission = taskAdmission(project, task)
   if (admission === 'Replaced') return { _tag: 'Replaced' }
+  // A dropped task is no longer on the work line. It still waits on its sender while the
+  // started attempt's finding is missing, because a Serial Finished successor may not start.
+  if (task.phase._tag === 'Dropped') {
+    const attempt = unsettledAttempt(task)
+    return attempt === undefined ? { _tag: 'Ready' } : { _tag: 'Unsettled', task: task.key, attempt }
+  }
   // Admission is the start gate: the engine checks it on the move out of Sent, so only a
   // Sent part waits on a predecessor or a contract here.
   if (task.phase._tag === 'Sent') {
@@ -147,11 +153,21 @@ export const sessionWaits = (
     const reason = waitReason(project, task)
     if (reason._tag === 'Ready' || reason._tag === 'Replaced') return []
     const sender = senderOf(project, task)
-    const serves = staffOf(project, taskRole(task))?.key === staff.key ||
-      taskReviewStaff(project, task)?.key === staff.key ||
-      (sender?._tag === 'Staff' && sender.key === staff.key)
+    // A dropped task is off the work and review lines; only its sender still owes the settle.
+    const serves = task.phase._tag === 'Dropped'
+      ? sender?._tag === 'Staff' && sender.key === staff.key
+      : staffOf(project, taskRole(task))?.key === staff.key ||
+        taskReviewStaff(project, task)?.key === staff.key ||
+        (sender?._tag === 'Staff' && sender.key === staff.key)
     return serves ? [{ task, reason }] : []
   })
 
-// The duty the line names for a phase; the words use it to say who ends the wait.
-export const taskDuty = (task: Task): Party => taskLine[task.phase._tag].owes
+// The duty the line names for a phase; the words use it to say who ends the wait. A
+// Requested stop follows its target: a working attempt is the assignee's, a review is the
+// reviewer's. A dropped task whose attempt is unsettled owes its sender the finding; once
+// settled it owes nobody. The phase rows name no default where the phase's own data decides.
+export const taskDuty = (task: Task): Party => task.phase._tag === 'Requested'
+  ? task.phase.target._tag === 'Review' ? 'Reviewer' : 'Assignee'
+  : task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined
+    ? 'Sender'
+    : taskLine[task.phase._tag].owes
