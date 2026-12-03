@@ -176,4 +176,25 @@ module lines {
       else proposal
     | _ => proposal
   }
+
+}
+
+// The wait line: every state a task waits in names the party that owes the move ending it
+// and the destinations that move can reach. `Blocked` is the proposed dead end, with no
+// owner and no move, so a check can refuse it. These names are model-local.
+module waitLine {
+  type WaitPhase = Sent | Working | WaitingReview | Blocked | Done
+  type WaitParty = Assignee | Reviewer | Sender | Engine | Owner | NoDuty
+  type WaitRow = { owes: WaitParty, moves: Set[WaitPhase] }
+  pure val waitLine: WaitPhase -> WaitRow = Map(
+    Sent -> { owes: Assignee, moves: Set(Working) },
+    Working -> { owes: Assignee, moves: Set(WaitingReview) },
+    WaitingReview -> { owes: Reviewer, moves: Set(Working, Done, Blocked) },
+    Blocked -> { owes: NoDuty, moves: Set() },
+    Done -> { owes: NoDuty, moves: Set() }
+  )
+  pure def waitingIn(phase: WaitPhase): bool = phase != Done
+  pure def waitOwed(phase: WaitPhase): WaitParty = waitLine.get(phase).owes
+  pure def waitMoves(phase: WaitPhase): Set[WaitPhase] = waitLine.get(phase).moves
+  pure def waitOwned(phase: WaitPhase): bool = waitOwed(phase) != NoDuty and waitMoves(phase).size() > 0
 }
