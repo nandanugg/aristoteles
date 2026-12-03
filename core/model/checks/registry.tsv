@@ -66,5 +66,8 @@ durableLaunch	crash,duplicate	120	600
 relayedAsk	human intervention,duplicate,out of order	120	600
 settingsProposal	config changes,human intervention	120	600
 dependencyCycle	concurrency,corruption,dependency failure	120	600
+dependencyLoop	concurrency,corruption,dependency failure	120	600
 holdWhileWaiting	timing,concurrency,partial execution	120	600
+holdCrashRelease	crash,partial execution	120	600
 noDeadEnds	human intervention,timing,dependency failure	120	600
+stuckShown	human intervention,timing,dependency failure	120	600

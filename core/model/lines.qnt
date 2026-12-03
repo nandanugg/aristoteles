@@ -176,4 +176,59 @@ module lines {
       else proposal
     | _ => proposal
   }
+
+}
+
+// The wait line: the real task phases and the party that owes each move ending a wait.
+// It mirrors `src/domain/project/events.ts`: `ReadyToReview` is the Engine step before
+// `Reviewing`, `Done` keeps its Engine back moves, and `Split`/`Raised`/`Dropped` are real.
+// `owes` is the row's default/effective party; every edge also carries its own `by` duty, so
+// a state with several actors (`Raised`) names each one. `Blocked` is a model-local overlay
+// for the dead-end probe: the edge into it names its proposer, while `Blocked` itself owes
+// nobody and has no move. The task and proposal models above are smaller than the engine line,
+// so this table is separate rather than imported from `taskLine`.
+module waitLine {
+  type WaitPhase = Sent | Working | ReadyToReview | Reviewing | Done | Split | Raised | Dropped | Blocked
+  type WaitDuty = Assignee | Reviewer | Sender | Engine | Pipeline | Owner | NoDuty
+  type WaitMove = { to: WaitPhase, by: WaitDuty }
+  type WaitRow = { owes: WaitDuty, moves: Set[WaitMove] }
+  pure val waitLine: WaitPhase -> WaitRow = Map(
+    Sent -> { owes: Assignee, moves: Set(
+      { to: Working, by: Assignee }, { to: Split, by: Sender },
+      { to: Dropped, by: Sender }, { to: Raised, by: Assignee }) },
+    Working -> { owes: Assignee, moves: Set(
+      { to: ReadyToReview, by: Assignee }, { to: Sent, by: Engine },
+      { to: Working, by: Sender }, { to: Working, by: Assignee },
+      { to: Dropped, by: Engine }, { to: Raised, by: Assignee }) },
+    ReadyToReview -> { owes: Engine, moves: Set(
+      { to: Reviewing, by: Engine }, { to: Split, by: Engine },
+      { to: ReadyToReview, by: Engine }, { to: Dropped, by: Sender }) },
+    Reviewing -> { owes: Reviewer, moves: Set(
+      { to: Reviewing, by: Engine }, { to: Reviewing, by: Sender },
+      { to: Reviewing, by: Reviewer }, { to: Done, by: Reviewer },
+      { to: Working, by: Reviewer }, { to: Split, by: Reviewer },
+      { to: Sent, by: Reviewer }, { to: ReadyToReview, by: Reviewer },
+      { to: Dropped, by: Sender }, { to: Dropped, by: Engine },
+      { to: Raised, by: Reviewer }, { to: Blocked, by: Reviewer }) },
+    Done -> { owes: Engine, moves: Set(
+      { to: Working, by: Engine }, { to: Sent, by: Engine },
+      { to: Split, by: Engine }, { to: ReadyToReview, by: Engine }) },
+    Split -> { owes: Sender, moves: Set(
+      { to: Dropped, by: Sender }, { to: ReadyToReview, by: Engine },
+      { to: Split, by: Sender }) },
+    Raised -> { owes: Sender, moves: Set(
+      { to: Split, by: Sender }, { to: Sent, by: Sender },
+      { to: Raised, by: Pipeline }, { to: Sent, by: Pipeline },
+      { to: Sent, by: Engine }, { to: ReadyToReview, by: Engine },
+      { to: Split, by: Engine }, { to: Done, by: Owner },
+      { to: Dropped, by: Sender }) },
+    Dropped -> { owes: NoDuty, moves: Set() },
+    Blocked -> { owes: NoDuty, moves: Set() }
+  )
+  pure def waitingIn(phase: WaitPhase): bool = phase != Dropped
+  pure def waitOwed(phase: WaitPhase): WaitDuty = waitLine.get(phase).owes
+  pure def waitMoves(phase: WaitPhase): Set[WaitPhase] = waitLine.get(phase).moves.map(move => move.to)
+  pure def waitOwned(phase: WaitPhase): bool =
+    waitLine.get(phase).moves.size() > 0 and
+      waitLine.get(phase).moves.forall(move => move.by != NoDuty)
 }
