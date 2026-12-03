@@ -1464,6 +1464,7 @@ blockquote.breaking { border-left-color: var(--reject); background: var(--reject
   font: 12px var(--mono); color: var(--muted); flex: none;
 }
 .staff-queue .for, .staff-tasks .for { margin-left: auto; flex: none; }
+.staff-queue .you { font-size: 12px; color: var(--muted); flex: none; }
 .staff-sessions li {
   display: flex; align-items: center; gap: 8px; font-size: 13px;
   border-top: 1px solid var(--line); padding-top: 6px;

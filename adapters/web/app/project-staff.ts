@@ -3,9 +3,9 @@ import { staffingRows, subscriptionsOf, type StaffingRow } from '../../../core/d
 import { estimateWords, usageEstimate } from '../../../core/derived/project/usage.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
 import { capacityWords, paneAddress, rowRoleWords, sessionStatusClass } from './model.ts'
-import { queuePosition, reviewQueueDetail, reviewQueueRows, reviewQueueState } from '../../words/project.ts'
+import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState } from '../../words/project.ts'
 import {
-  staffOfSession, taskMembership, taskRole, type Project, type Role, type StaffSession, type Task,
+  hostRole, staffOf, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { StaffWaitChip, WaitReasonChip } from './project-reasons.ts'
@@ -94,9 +94,10 @@ function StaffRoleCard({ project, row }: {
 
 // The host's queue is one ordered list of task groups and proposals, oldest place first, in
 // the engine's own order. The rows are the words adapter's rows, so the page and `work wait`
-// show the same rank, state, name and detail. The rank is the place; raw event numbers stay
-// on the derived rows (B32) and are not shown.
-export function ReviewQueue({ project }: { readonly project: Project }) {
+// show the same rank, state, name, detail and own-work marker. The rank is the place; raw
+// event numbers stay on the derived rows (B32) and are not shown. The queue belongs to the
+// host, so the page names the host as the caller: a row the host only reviews is not marked.
+export function ReviewQueue({ project, you }: { readonly project: Project; readonly you?: Staff }) {
   const rows = reviewQueueRows(project)
   if (!rows.length) return html`<p class="muted">No review waits.</p>`
   return html`<ol class="staff-queue" aria-label="Review queue">
@@ -110,6 +111,7 @@ export function ReviewQueue({ project }: { readonly project: Project }) {
         <span class=${`chip state-${state.toLowerCase()}`}>${state}</span>
         <span class="staff-task-name">${name}</span>
         <span class="for">${reviewQueueDetail(project, row)}</span>
+        ${reviewQueueOwn(project, row, you) ? html`<span class="you">${'<- you'}</span>` : null}
       </li>`
     })}
   </ol>`
@@ -169,6 +171,7 @@ export function ReviewGroupCards({ project }: { readonly project: Project }) {
 export function StaffView({ project, events, openTerminal }: ScreenProps) {
   const rows = staffingRows(project, events)
   const subscriptions = subscriptionsOf(project)
+  const host = staffOf(project, hostRole(project).key)
   return html`<div class="staff-stage">
     <section class="staff-grid" aria-label="Roles">
       ${rows.map((row) => html`<${StaffRoleCard} key=${row.role.key} project=${project} row=${row} />`)}
@@ -182,7 +185,7 @@ export function StaffView({ project, events, openTerminal }: ScreenProps) {
       </section>
       <section aria-label="Review queue">
         <h2 class="col-title">Review queue</h2>
-        <article class="card"><div class="card-body"><${ReviewQueue} project=${project} /></div></article>
+        <article class="card"><div class="card-body"><${ReviewQueue} project=${project} you=${host} /></div></article>
       </section>
       <section aria-label="Task groups">
         <h2 class="col-title">Task groups</h2>

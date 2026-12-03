@@ -4,7 +4,7 @@ import { collectedReview, currentCollectedFiles, type CollectedReview, type Curr
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { sessionWaits, staffWaitReason, taskDuty, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, attemptToObserve, basisPartition, hostRole, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, relayedRisk, responsibilityOf, roleOf, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewStaff, taskRole, taskReviewCriteria, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
 export const TaskBriefText = Schema.String
@@ -562,12 +562,17 @@ export const staffWaitWords = (project: Project, staff: Staff): WaitWords | null
 // carries the order. The page and `work wait` both print this one place.
 export const queuePosition = (index: number): string => String(index + 1)
 
-// The caller's own entry is the review they would open: a task's review staff, or the host
-// for a proposal.
-const queueMine = (project: Project, row: ReturnType<typeof reviewQueueRows>[number], you: Staff | undefined) =>
-  you !== undefined && (row._tag === 'Task'
-    ? taskReviewStaff(project, row.task)?.key === you.key
-    : staffOf(project, hostRole(project).key)?.key === you.key)
+// The caller's own work in the queue: a task whose role the caller serves, or a proposal the
+// caller proposed. A row the caller only reviews is not its own work. The page and `work wait`
+// share this one rule.
+export const reviewQueueOwn = (
+  project: Project, row: ReturnType<typeof reviewQueueRows>[number], you?: Staff,
+): boolean => {
+  if (you === undefined) return false
+  if (row._tag === 'Task') return staffOf(project, taskRole(row.task))?.key === you.key
+  const proposer = actorFor(project, row.proposal.proposer)
+  return proposer !== undefined && sameActor(proposer, { _tag: 'Staff', key: you.key }) !== undefined
+}
 
 // The host's ordered review queue as one row per entry, carrying only ruled fields: the task
 // with its role, or the proposal with its subject, plus the adjacent positions. The state and
@@ -611,12 +616,12 @@ export const reviewQueueDetail = (
   : Name.make(row.subject._tag)
 
 // The same rows as one line each for `work wait`. The adjacent queue positions stay on the
-// derived rows (B32), but the words show the rank and mark the caller's own entry.
+// derived rows (B32), but the words show the rank and mark the caller's own work.
 export const reviewQueueWords = (project: Project, you?: Staff): readonly Of<typeof Markdown>[] =>
   reviewQueueRows(project).map((row, index) => {
     const name = row._tag === 'Task' ? row.task.name : Name.make(`${row.proposal.subject.value._tag} proposal`)
     return Markdown.make(`${queuePosition(index)}. ${reviewQueueState(row)} · ${name} · ${reviewQueueDetail(project, row)}` +
-      (queueMine(project, row, you) ? ' · <- you' : ''))
+      (reviewQueueOwn(project, row, you) ? ' · <- you' : ''))
   })
 
 // The rows `work wait` prints when nothing is due for the session: every waiting task it owes
