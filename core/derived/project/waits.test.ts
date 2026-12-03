@@ -293,7 +293,7 @@ test('a full staff holds its waiting review at capacity while a sent start is no
     state = yield* queued(journal, state, third, live)
     // The waiting review does take a slot: the assign is refused until one frees.
     expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Capacity', staff: hostStaff.key })
-    expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Capacity' })
+    expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Capacity', staff: hostStaff.key })
   })))),
 )
 
@@ -315,7 +315,7 @@ test('a paused staff is the reason before a full subagent slot', () => withJourn
     // though its slots are still full.
     state = (yield* observeSession(journal, state, live.key, 'Paused')).state
     expect(waitReason(state, state.tasks.get(third)!)).toEqual({ _tag: 'Paused', staff: hostStaff.key })
-    expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Paused' })
+    expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Paused', staff: hostStaff.key })
   })))),
 )
 
@@ -339,7 +339,7 @@ test('a paused session holds working work, and a staff without one says so', () 
     expect(staffWaitReason(state, queueStaff)).toEqual({ _tag: 'NoSession' })
     state = (yield* observeSession(journal, state, live.key, 'Paused')).state
     expect(waitReason(state, state.tasks.get(key)!)).toEqual({ _tag: 'Paused', staff: hostStaff.key })
-    expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Paused' })
+    expect(staffWaitReason(state, hostStaff)).toEqual({ _tag: 'Paused', staff: hostStaff.key })
   })))),
 )
 
@@ -430,7 +430,7 @@ test('a successor waits on the dropped attempt of a returned part', () => withJo
     const prompts = taskPromptCriteria(state, state.tasks.get(first)!)
     const facts = {
       outcomes: prompts.map((criterion) => criterion._tag === 'Rule'
-        ? { _tag: 'Breaks' as const, rule: criterion, evidence: artifactQuote }
+        ? { _tag: 'Breaks' as const, criterion, evidence: artifactQuote }
         : { _tag: 'Holds' as const, criterion, evidence: artifactQuote }),
       findings: [],
     }
@@ -652,7 +652,7 @@ test('a dropped unobserved predecessor names the observation duty', () => withJo
       read: state.read, ...line(first), move: 'review',
       input: { facts: { outcomes: [
         { _tag: 'Holds', criterion: standard, evidence: artifactQuote },
-        { _tag: 'Breaks', rule, evidence: artifactQuote },
+        { _tag: 'Breaks', criterion: rule, evidence: artifactQuote },
       ], findings: [] } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(state, line(first), next)) }))).state
     // A returned part waits in Sent with its earlier result carried by value; that result

@@ -119,7 +119,7 @@ test('B4/B8: each broken promise keeps its own text on the part’s Done.back', 
 
     const parentLine = { line: 'Task', key: parentKey } as const
     const assigned = yield* startChild(journal, project, parentKey, session, 'Review')
-    const quote = { _tag: 'Quote', file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7' } as const
+    const quote = { _tag: 'Quote', file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
     const broken = promises('v1')[0]!
     const other = { ...quote, file: 'break-first.txt' }
     const raised = yield* submit(journal, {
@@ -133,7 +133,7 @@ test('B4/B8: each broken promise keeps its own text on the part’s Done.back', 
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, parentLine)) }))
     expect(raised.state.tasks.get(parentKey)?.phase).toMatchObject({
       _tag: 'Raised', reason: 'ContractWrong',
-      retained: { _tag: 'Retained', feedback: { _tag: 'BrokenPromise', text: broken } },
+      retained: { _tag: 'Retained', feedback: { _tag: 'BrokenPromise' } },
     })
 
     const assessed = yield* staffInput(journal, {
@@ -161,12 +161,12 @@ test('B4/B8: each broken promise keeps its own text on the part’s Done.back', 
     expect(Result.getOrThrow(Result.flip(fold([accepted.event], review.state))))
       .toMatchObject({ code: 'WrongMove' })
     const parent = accepted.state.tasks.get(parentKey)!
-    expect(parent.phase).toMatchObject({ _tag: 'Split', feedback: { _tag: 'BrokenPromise', text: broken } })
+    expect(parent.phase).toMatchObject({ _tag: 'Split', feedback: { _tag: 'BrokenPromise' } })
     expect(accepted.state.tasks.get(secondPart)?.phase).toMatchObject({
-      _tag: 'Sent', feedback: { _tag: 'BrokenPromise', text: broken },
+      _tag: 'Sent', feedback: { _tag: 'BrokenPromise', promises: [{ text: broken }] },
     })
     expect(accepted.state.tasks.get(firstPart)?.phase).toMatchObject({
-      _tag: 'Sent', feedback: { _tag: 'BrokenPromise', text: promises('v1')[1] },
+      _tag: 'Sent', feedback: { _tag: 'BrokenPromise', promises: [{ text: promises('v1')[1] }] },
     })
     // Each citation keeps the promise text it was raised under.
     expect(accepted.following).toContainEqual(expect.objectContaining({

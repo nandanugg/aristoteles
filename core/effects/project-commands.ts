@@ -38,7 +38,7 @@ const occurrences = (rules: readonly Of<typeof Rule>[]) => {
 }
 
 const receiptOf = (
-  journal: Journal, reportedIn: Of<typeof EventNumber>, occurrence: number, rule: CommandOutcome['rule'],
+  journal: Journal, reportedIn: Of<typeof EventNumber>, occurrence: number, rule: CommandOutcome['criterion'],
 ): CommandRecord => ({
   directory: journal.directory, database: journal.database, reportedIn, slot: OptionIndex.make(occurrence), rule,
 })
@@ -123,7 +123,8 @@ export const runTaskCommands = (
           if (Result.isFailure(current)) return yield* Effect.fail(current.failure)
           const evidence = yield* commands.run(command)
           yield* commands.files(files)
-          const captured = { _tag: evidence.exit === 0 ? 'Holds' : 'Breaks', evidence, rule } as const
+          const captured = { _tag: evidence.exit === 0 ? 'Holds' : 'Breaks',
+            evidence: { ...evidence, source: { _tag: 'None' as const } }, criterion: rule } as const
           if (!Schema.is(CommandOutcome)(captured)) return yield* Effect.fail(invalid())
           // Keep the captured outcome even when the basis is replaced mid-run: the receipt
           // belongs to its observation moment, while the append below is refused.
@@ -137,7 +138,7 @@ export const runTaskCommands = (
     }
     // A capture is a receipt of the image it observed; a changed image is not that basis.
     yield* commands.files(files)
-    if (!Schema.is(CommandOutcome)(outcome) || JSON.stringify(outcome.rule) !== JSON.stringify(rule))
+    if (!Schema.is(CommandOutcome)(outcome) || JSON.stringify(outcome.criterion) !== JSON.stringify(rule))
       return yield* Effect.fail(invalid())
     outcomes.push(outcome)
   }

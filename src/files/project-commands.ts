@@ -106,7 +106,7 @@ export const reserveCommandCapture = (directory: string, receipt: CommandRecord)
 })
 
 export const saveCommandCapture = (directory: string, receipt: CommandRecord, outcome: CommandOutcome): Effect.Effect<void, Refusal> => io(() => {
-  if (JSON.stringify(receipt.rule) !== JSON.stringify(outcome.rule)) throw new Error('The captured result must match the pinned command rule')
+  if (JSON.stringify(receipt.rule) !== JSON.stringify(outcome.criterion)) throw new Error('The captured result must match the pinned command rule')
   const db = store(receipt.database, true)
   try {
     const identity = identityOf(receipt)

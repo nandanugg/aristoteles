@@ -9,7 +9,7 @@ import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { availableSteps, type AvailableStep } from '../../../core/derived/project/next-step.ts'
 import { ReviewEvidence } from './project-evidence.ts'
 import { WaitReasonChip } from './project-reasons.ts'
-import { Rationale, LineNumber, Found, refuse, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskLine, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type ContractText, type ContractValue, type Party, type Project, type Refusal, type Submission, type Task, type TaskEvidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, refuse, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskLine, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, type ContractText, type ContractValue, type Party, type Project, type Refusal, type Submission, type Task, type Evidence, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
 // due, from the task line's owed party. The card never picks a move the line table does not owe.
@@ -66,7 +66,7 @@ export const dropFindingFromForm = (
     evidence: [{
       _tag: 'Quote', file: file.trim(),
       lines: { first: Number(first), last: Number(last) },
-      text: text.trim(),
+      text: text.trim(), source: { _tag: 'None' },
     }],
   }
   return Schema.is(Found)(value) ? Result.succeed(value) : refusal()
@@ -100,8 +100,8 @@ export function PreviousResultView({ previous }: { readonly previous: Of<typeof 
 
 // Every broken promise of a return is shown with its own evidence, not only the first.
 export function BrokenPromisesView({ promises, current }: {
-  readonly promises: readonly { readonly text: Of<typeof ContractText>; readonly evidence: Of<typeof TaskEvidence> }[]
-  readonly current: (evidence: Of<typeof TaskEvidence>) => CurrentFile | undefined
+  readonly promises: readonly { readonly text: Of<typeof ContractText>; readonly evidence: Of<typeof Evidence> }[]
+  readonly current: (evidence: Of<typeof Evidence>) => CurrentFile | undefined
 }) {
   return html`<section aria-label="Review feedback">
     <h4>Broken promises</h4>
@@ -111,7 +111,7 @@ export function BrokenPromisesView({ promises, current }: {
   </section>`
 }
 
-const evidenceCurrent = (current: CurrentCollection | undefined, evidence: Of<typeof TaskEvidence>) =>
+const evidenceCurrent = (current: CurrentCollection | undefined, evidence: Of<typeof Evidence>) =>
   current && evidence._tag === 'Quote' ? current.get(evidence.file) : undefined
 
 function CollectedInputs({ inputs, current }: {
@@ -239,7 +239,7 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
   const collected = result?._tag === 'CollectedResults' ? collectedReview(project, history, result) : undefined
   const currentView = result?._tag === 'CollectedResults' ? currentCollectedFiles(project, history, result) : undefined
   const currentFiles = currentView && Result.isSuccess(currentView) ? currentView.success : undefined
-  const currentFor = (evidence: Of<typeof TaskEvidence>): CurrentFile | undefined =>
+  const currentFor = (evidence: Of<typeof Evidence>): CurrentFile | undefined =>
     evidenceCurrent(currentFiles, evidence)
   const feedback = phase._tag === 'Working' ? phase.attempt.feedback : phase._tag === 'Sent' ? phase.feedback : null
   const previous = phase._tag === 'Working' || phase._tag === 'Sent' ? phase.previous : null

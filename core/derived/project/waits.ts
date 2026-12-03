@@ -31,12 +31,9 @@ export type WaitReason = Of<typeof WaitReason>
 
 // A staff row's own wait: its session must be live before its staff can work, and a paused
 // session holds its work. Capacity is the last condition because a full staff can still show
-// its paused or missing session.
-export type StaffWaitReason =
-  | { readonly _tag: 'Ready' }
-  | { readonly _tag: 'NoSession' }
-  | { readonly _tag: 'Paused' }
-  | { readonly _tag: 'Capacity' }
+// its paused or missing session. The staff row reuses the task wait shapes, so a new field on
+// one can never drift from the other.
+export type StaffWaitReason = Extract<WaitReason, { _tag: 'Ready' | 'NoSession' | 'Paused' | 'Capacity' }>
 
 // The staff whose session takes the task's next move. A hosted review runs in the host's
 // session; every other task runs in its role's staff. A ReadyToReview task's next move is the
@@ -149,8 +146,8 @@ export const staffWaitReason = (project: Project, staff: Staff): StaffWaitReason
   // Only a Live session takes a move (the engine refuses RetiredSession otherwise), so a
   // missing, still Starting, or ended latest session leaves the staff without one.
   if (!session || session._tag === 'Starting' || session._tag === 'Ended') return { _tag: 'NoSession' }
-  if (session._tag === 'Paused') return { _tag: 'Paused' }
-  if (subagentCapacity(project, staff).freeSubagents === 0) return { _tag: 'Capacity' }
+  if (session._tag === 'Paused') return { _tag: 'Paused', staff: staff.key }
+  if (subagentCapacity(project, staff).freeSubagents === 0) return { _tag: 'Capacity', staff: staff.key }
   return { _tag: 'Ready' }
 }
 

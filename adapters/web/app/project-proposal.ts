@@ -35,8 +35,8 @@ function ReviewFactsView({ facts }: { readonly facts: ReviewFacts }) {
   return html`<section aria-label="Review facts">
     <h4>Review facts</h4>
     <ul>${facts.outcomes.map((outcome, index) => html`<li key=${index}>
-      <strong>${outcome.rule.name} · ${outcome._tag}</strong>
-      <p>${outcome.rule.text}</p>
+      <strong>${outcome.criterion.name} · ${outcome._tag}</strong>
+      <p>${outcome.criterion.text}</p>
       <${ReviewEvidence} evidence=${outcome.evidence} /></li>`)}</ul>
     ${facts.findings.length ? html`<ul aria-label="Findings">${facts.findings.map((finding, index) => html`<li key=${index}>
       <p>${finding.text}</p><${ReviewEvidence} evidence=${finding.evidence} /></li>`)}</ul>` : null}

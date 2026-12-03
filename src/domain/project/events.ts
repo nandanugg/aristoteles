@@ -6,17 +6,16 @@ import { ProposalSubject, ProposalValue } from './proposal.ts'
 import { versionOf } from './version.ts'
 import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol } from './lines.ts'
-import { Attempt, CommandOutcomes, FoundField, RaiseReason, TaskOutcome, WorkResult, type TaskPhase } from './task.ts'
-import { Evidence, PartResult } from './evidence.ts'
+import { Attempt, CommandOutcomes, Feedback, FoundField, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
+import { PartResult, Evidence } from './evidence.ts'
 import { DirectionVersion, Fact } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
 import { actLine } from './act.ts'
 import { Human, Pane, Roles, Staff, Subscription, Usage } from './staff.ts'
 import {
-  AttemptNumber, ContractText, EventNumber, Goal, Name, ProposalKey, QuestionKey, Markdown, Rationale,
-  RelayedActKey, RetryLimit, RoleKey, StaffSessionKey, TaskKey, type Of,
+  AttemptNumber, EventNumber, Goal, Name, ProposalKey, QuestionKey, Markdown, Rationale,
+  RelayedActKey, RoleKey, StaffSessionKey, TaskKey, type Of,
 } from './values.ts'
-import { TaskEvidence } from './evidence.ts'
 
 const configuration = Schema.Struct({ owner: Human, roles: Roles, staff: Staff, subscription: Subscription })
 export const TaskDraft = Schema.Struct({
@@ -88,22 +87,17 @@ const stopped = Schema.Union([
   Schema.TaggedStruct('Review', { queuedIn: EventNumber }),
 ])
 const taskReviewReport = Schema.Struct({
-  facts: TaskReviewFacts, queuedIn: EventNumber, limit: RetryLimit,
+  facts: TaskReviewFacts, queuedIn: EventNumber,
 })
 const recheck = Schema.TaggedStruct('Recheck', {})
 const reviewReport = Schema.TaggedStruct('Review', taskReviewReport.fields)
 const reviewRaise = Schema.TaggedStruct('Review', { ...taskReviewReport.fields, reason: RaiseReason })
 const reviewReturn = Schema.Union([reviewReport, recheck])
-const brokenPromise = Schema.Struct({ text: ContractText, evidence: TaskEvidence })
-const breakingOutcome = TaskOutcome.pipe(Schema.refine(
-  (outcome): outcome is Extract<Of<typeof TaskOutcome>, { _tag: 'Breaks' }> => outcome._tag === 'Breaks',
-))
 // Done -> back carries why. One move, one act: the return's own event states the
 // breaks, the repaired predecessor or the broken promises it hands to the part.
 export const ReturnReason = Schema.Union([
-  Schema.TaggedStruct('Break', { breaks: Schema.NonEmptyArray(breakingOutcome) }),
+  Feedback({}, 'Break'),
   Schema.TaggedStruct('Reuse', { repaired: TaskKey, doneIn: EventNumber }),
-  Schema.TaggedStruct('BrokenPromise', { promises: Schema.NonEmptyArray(brokenPromise) }),
   recheck,
 ])
 export type ReturnReason = Of<typeof ReturnReason>

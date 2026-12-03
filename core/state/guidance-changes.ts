@@ -1,5 +1,5 @@
 import {
-  Direction, DirectionVersion, Name, acceptedContract, criterionContent, criterionMultiset, criterionOfOutcome, directionInLineage, guidanceDiff,
+  Direction, DirectionVersion, Name, acceptedContract, criterionContent, criterionMultiset, directionInLineage, guidanceDiff,
   latestDirection, outcomesFor, ProposalKey, parentOf, taskCriteria, taskDepth, taskMembership,
   type AcceptedContract, type CompletedResult, type Of, type Project, type RecheckBasis, type ReviewCriterion, type Task, type TaskOutcome,
 } from '../schema/project.ts'
@@ -23,8 +23,8 @@ const isPromptCriterion = (criterion: ReviewCriterion): boolean =>
   criterion._tag !== 'Rule' || criterion.verification._tag !== 'Command'
 const checkList = (outcomes: readonly TaskOutcome[], current: readonly ReviewCriterion[]) => {
   const kept = reusedOutcomes(outcomesFor(outcomes, current))
-  const actual = criterionMultiset(outcomes.map(criterionOfOutcome), current)
-  const required = criterionMultiset(kept.map(criterionOfOutcome), current).changed
+  const actual = criterionMultiset(outcomes.map((outcome) => outcome.criterion), current)
+  const required = criterionMultiset(kept.map((outcome) => outcome.criterion), current).changed
   return {
     kept,
     changed: required.filter((criterion) => isPromptCriterion(criterion) ||

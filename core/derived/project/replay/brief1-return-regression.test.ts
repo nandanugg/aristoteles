@@ -79,13 +79,13 @@ const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, 
 
 const quoted = (project: Project, key: typeof TaskKey.Type, evidence: unknown) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
-    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, rule: criterion, evidence }
+    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, criterion, evidence }
       : { _tag: 'Holds' as const, criterion, evidence }),
   findings: [],
 })
 const rootFacts = (project: Project, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(taskKey)!).map((criterion) => ({
-    _tag: verdict, ...(criterion._tag === 'Rule' ? { rule: criterion } : { criterion }), evidence,
+    _tag: verdict, ...(criterion._tag === 'Rule' ? { criterion } : { criterion }), evidence,
   })),
   findings: [],
 })
@@ -136,7 +136,7 @@ const prepare = (journal: Journal, splitState: Project, live = session) => Effec
   const laterReference = { task: second, doneIn: doneLater.event.number }
   const reviewer = yield* assigned(journal, doneLater.state, taskKey)
   const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(
-    reviewer, { ...quote(3, 'C1'), source: firstReference }, 'Breaks'))
+    reviewer, { ...quote(3, 'C1'), source: { _tag: 'Part', ...firstReference } }, 'Breaks'))
   return { state: returned.state, following: returned.following, firstReference, laterReference }
 })
 
@@ -192,7 +192,7 @@ test('B6: a partial overlap refuses instead of dropping the earlier part’s oth
     const collection = collectionOf(reviewer.tasks.get(taskKey)!.phase)!
     const whole = currentCollectedFiles(reviewer, yield* historyAt(journal), collection)
     expect(whole).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
-    const evidence = { ...quote(1, 'NEW'), source: { task: second, doneIn: b.event.number } }
+    const evidence = { ...quote(1, 'NEW'), source: { _tag: 'Part', task: second, doneIn: b.event.number } }
     const refused = yield* Effect.result(reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence)))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(reviewer.tasks.get(taskKey)?.phase._tag).toBe('Reviewing')
@@ -209,7 +209,7 @@ test('B6: two Independent writers that change one line differently are refused i
     const whole = currentCollectedFiles(reviewer, yield* historyAt(journal), collection)
     expect(whole).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     if (whole._tag === 'Failure') expect(whole.failure.why).toContain('Write each changed line by one part')
-    const evidence = { ...quote(1, 'NEW'), source: { task: second, doneIn: b.event.number } }
+    const evidence = { ...quote(1, 'NEW'), source: { _tag: 'Part', task: second, doneIn: b.event.number } }
     const refused = yield* Effect.result(reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence)))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(reviewer.read)).toEqual([])
@@ -242,7 +242,7 @@ test('B8: a sourced superseded break returns the current line owner', () =>
     const collection = collectionOf(reviewer.tasks.get(taskKey)!.phase)!
     const whole = Result.getOrThrow(currentCollectedFiles(reviewer, yield* historyAt(journal), collection))
     expect([...whole.values()][0]!.writers.values().next().value).toEqual([{ task: second, doneIn: b.event.number }])
-    const evidence = { ...quote(1, 'OLD'), source: { task: first, doneIn: a.event.number } }
+    const evidence = { ...quote(1, 'OLD'), source: { _tag: 'Part', task: first, doneIn: a.event.number } }
     const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence, 'Breaks'))
     expect(returned.following).toMatchObject([{ line: 'Task', key: second, move: 'back', input: { _tag: 'Break' } }])
     expect(returned.state.tasks.get(first)?.phase._tag).toBe('Done')
@@ -284,7 +284,7 @@ test('B5: a Done return joins the queue and a full staff refuses the pickup', ()
     expect(Number(subagentCapacity(busy.state, opened.worker.staff).freeSubagents)).toBe(0)
     const paused = yield* observeSession(journal, busy.state, opened.worker.key, 'Paused')
     const review = yield* assigned(journal, paused.state, taskKey)
-    const evidence = { ...quote(1, 'B1'), source: { task: second, doneIn: b.event.number } }
+    const evidence = { ...quote(1, 'B1'), source: { _tag: 'Part', task: second, doneIn: b.event.number } }
     const returned = yield* reviewed(journal, review, taskKey, rootFacts(review, evidence, 'Breaks'))
     expect(returned.state.tasks.get(second)?.phase).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'Review' } })
     expect(Number(subagentCapacity(returned.state, opened.worker.staff).usedSubagents)).toBe(1)
@@ -304,7 +304,7 @@ test('B8: an unsourced quote owned by a nested serial part returns the direct pa
     const c = yield* finish(journal, nested.state, piece, file('NEW\nFACT', 1), quote(1, 'NEW'))
     const middleReview = yield* assigned(journal, c.state, second)
     const middle = yield* reviewed(journal, middleReview, second, quoted(middleReview, second,
-      { ...quote(1, 'NEW'), source: { task: piece, doneIn: c.event.number } }))
+      { ...quote(1, 'NEW'), source: { _tag: 'Part', task: piece, doneIn: c.event.number } }))
     const reviewer = yield* assigned(journal, middle.state, taskKey)
     const collection = collectionOf(reviewer.tasks.get(taskKey)!.phase)!
     const whole = Result.getOrThrow(currentCollectedFiles(reviewer, yield* historyAt(journal), collection))

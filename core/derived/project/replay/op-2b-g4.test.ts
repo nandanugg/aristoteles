@@ -71,13 +71,13 @@ const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, 
   )
 const quoted = (project: Project, key: typeof TaskKey.Type, cited: unknown) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
-    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, rule: criterion, evidence: cited }
+    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, criterion, evidence: cited }
       : { _tag: 'Holds' as const, criterion, evidence: cited }),
   findings: [],
 })
 const rootFacts = (project: Project, cited: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(taskKey)!).map((criterion) => ({
-    _tag: verdict, ...(criterion._tag === 'Rule' ? { rule: criterion } : { criterion }), evidence: cited,
+    _tag: verdict, ...(criterion._tag === 'Rule' ? { criterion } : { criterion }), evidence: cited,
   })),
   findings: [],
 })
@@ -129,7 +129,7 @@ test('B10: a returned result shows in the brief and wait words and survives pick
       quote(1, 'B1', 'b.txt'))
     const reviewer = yield* assigned(journal, b.state, taskKey)
     const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(reviewer,
-      { ...quote(1, 'B1', 'b.txt'), source: { task: second, doneIn: b.event.number } }, 'Breaks'))
+      { ...quote(1, 'B1', 'b.txt'), source: { _tag: 'Part', task: second, doneIn: b.event.number } }, 'Breaks'))
 
     const sent = returned.state.tasks.get(second)!
     if (sent.phase._tag !== 'Sent') throw new Error('Expected the returned task to wait in Sent')
@@ -246,7 +246,7 @@ test('a single returned part keeps every broken promise in its event, feedback a
 
     const parentLine = { line: 'Task', key: parentKey } as const
     const assignedReview = yield* startChild(journal, project, parentKey, session, 'Review')
-    const cite = { _tag: 'Quote' as const, file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7' }
+    const cite = { _tag: 'Quote' as const, file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }
     const [firstPromise, secondPromise] = promises('v1') as [Of<typeof ContractText>, Of<typeof ContractText>]
     const raised = yield* submit(journal, {
       ...parentLine, read: assignedReview.state.read, move: 'review', input: { facts: {
@@ -260,7 +260,7 @@ test('a single returned part keeps every broken promise in its event, feedback a
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assignedReview.state, parentLine)) }))
     expect(raised.state.tasks.get(parentKey)?.phase).toMatchObject({
       _tag: 'Raised', reason: 'ContractWrong',
-      retained: { feedback: { _tag: 'BrokenPromise', text: firstPromise,
+      retained: { feedback: { _tag: 'BrokenPromise',
         promises: [{ text: firstPromise }, { text: secondPromise }] } },
     })
 
@@ -294,7 +294,7 @@ test('a single returned part keeps every broken promise in its event, feedback a
     const sent = accepted.state.tasks.get(secondPart)!
     expect(sent.phase).toMatchObject({
       _tag: 'Sent',
-      feedback: { _tag: 'BrokenPromise', text: firstPromise, promises: [
+      feedback: { _tag: 'BrokenPromise', promises: [
         { text: firstPromise, evidence: cite }, { text: secondPromise, evidence: cite },
       ] },
       previous: { _tag: 'Present' },
@@ -311,7 +311,7 @@ test('a single returned part keeps every broken promise in its event, feedback a
     expect(page).toContain(secondPromise)
     expect(accepted.state.tasks.get(parentKey)?.phase).toMatchObject({
       _tag: 'Split',
-      feedback: { _tag: 'BrokenPromise', text: firstPromise,
+      feedback: { _tag: 'BrokenPromise',
         promises: [{ text: firstPromise }, { text: secondPromise }] },
     })
 
@@ -336,11 +336,11 @@ test('a superseded quote is returned as the current owner’s text', () =>
     const reviewer = yield* assigned(journal, b.state, taskKey)
     const collection = collectionOf(reviewer.tasks.get(taskKey)!.phase)!
     expect(collection).toBeDefined()
-    const evidence = { ...quote(1, 'OLD-TEXT'), source: { task: first, doneIn: a.event.number } }
+    const evidence = { ...quote(1, 'OLD-TEXT'), source: { _tag: 'Part', task: first, doneIn: a.event.number } }
     const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence, 'Breaks'))
 
     const current = { _tag: 'Quote' as const, file: shared, lines: { first: 1, last: 1 }, text: 'NEW-TEXT',
-      source: { task: second, doneIn: b.event.number } }
+      source: { _tag: 'Part', task: second, doneIn: b.event.number } }
     expect(returned.following).toContainEqual(expect.objectContaining({
       key: second, from: 'Done', move: 'back',
       input: expect.objectContaining({

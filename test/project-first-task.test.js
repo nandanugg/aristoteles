@@ -200,7 +200,7 @@ exec sleep 90
       expect(reviewPrompt).toContain('Draft for review (proposal.json)')
       const checks = JSON.parse(await ok(['onboard', 'rules', '--noguide'])).rules[value._tag]
       for (const rule of checks) expect(reviewPrompt).toContain(rule.name)
-      put('facts.yaml', { outcomes: checks.map((rule) => ({ _tag: 'Holds', rule,
+      put('facts.yaml', { outcomes: checks.map((criterion) => ({ _tag: 'Holds', criterion,
         evidence: { _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify(value._tag) } })), findings: [] })
       await apply(['review', key, await basis(), '--file=facts.yaml'], review.token, key + ' review')
       const start = Date.now()
@@ -282,7 +282,7 @@ exec sleep 90
       const { name: directionName, text } = accepted.value
       put('facts.yaml', { outcomes: [
         { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionName, text }, evidence: excerpt(result) },
-        { _tag: outcome, rule: prompt, evidence: excerpt(result) },
+        { _tag: outcome, criterion: prompt, evidence: excerpt(result) },
       ], findings: [] })
       await apply(['review', key, await basis(), '--file=facts.yaml'], child.token, 'task review')
       if (outcome === 'Breaks' && expectingReturn) {

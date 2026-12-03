@@ -2,9 +2,9 @@ import { Result } from 'effect'
 import { completionBefore, resolveResult, type History } from './history.ts'
 export { resolveResult } from './history.ts'
 import {
-  EventNumber, FileContents, LineNumber, QuoteText, Rationale, finishedParts, parentOf, quoteIn, refuse, sameObservation, settingsOf, taskMembership,
+  EventNumber, FileContents, LineNumber, Quote, QuoteText, Rationale, finishedParts, parentOf, quoteIn, refuse, sameObservation, settingsOf, taskMembership,
   type BreakingOutcome, type CollectedResults, type CompletedResult, type ContractText, type Lines, type Of, type PartResult,
-  type Project, type Refusal, type ReturnReason, type StoredEvent, type Task, type TaskEvidence, type TaskQuote, type WholeFile,
+  type Project, type Refusal, type ReturnReason, type StoredEvent, type Task, type Evidence, type TaskQuote, type WholeFile,
 } from '../schema/project.ts'
 
 const currentResult = (task: Task): Of<typeof PartResult> | undefined =>
@@ -39,7 +39,7 @@ export const reviewFiles = (input: CollectedReview): readonly { source: Of<typeo
     ? input.completion.result.files.map((file) => ({ source: input.reference, file }))
     : input.inputs.flatMap(reviewFiles)
 
-export const quoteAt = (file: WholeFile, quote: Of<typeof TaskQuote>): 'Found' | 'Missing' =>
+export const quoteAt = (file: WholeFile, quote: Of<typeof Quote>): 'Found' | 'Missing' =>
   file.path === quote.file
     ? quoteIn(quote, file.image._tag === 'Present' ? file.image.contents : file.image.previousContents)
     : 'Missing'
@@ -48,7 +48,7 @@ export const findQuotedFile = <Source extends ReturnType<typeof reviewFiles>[num
   sources: readonly Source[], quote: Of<typeof TaskQuote>,
 ): Source | undefined => {
   const matches = sources.filter(({ file, source }) =>
-    (!('source' in quote) || sameResult(source, quote.source)) && quoteAt(file, quote) === 'Found')
+    (quote.source._tag === 'None' || sameResult(source, quote.source)) && quoteAt(file, quote) === 'Found')
   return matches.length === 1 ? matches[0] : undefined
 }
 
@@ -284,7 +284,7 @@ export const currentCollectedFiles = (
   return Result.succeed(files)
 }
 
-export const currentQuoteAt = (file: CurrentFile, quote: Of<typeof TaskQuote>) => {
+export const currentQuoteAt = (file: CurrentFile, quote: Of<typeof Quote>) => {
   const text = linesAt(fileText(file.file), quote.lines)
   if (!text || text.join('\n') !== quote.text) return undefined
   const owners: Of<typeof PartResult>[] = []
@@ -313,7 +313,7 @@ export const findCurrentQuote = <Source extends { readonly source: Of<typeof Par
       (file.writers.get(line) ?? []).some((writer) => sameResult(writer, source)) ||
       (file.owners.get(line) ?? []).some((owner) => sameResult(owner, source)))
   const matches = sources.filter(({ source, file: own }) =>
-    (!('source' in quote) || sameResult(source, quote.source)) && quoteAt(own, quote) === 'Found')
+    (quote.source._tag === 'None' || sameResult(source, quote.source)) && quoteAt(own, quote) === 'Found')
     .filter(({ source }) => written(source))
   return matches.length === 1 ? { file, source: matches[0]!, ...view } : undefined
 }
@@ -385,7 +385,7 @@ const factsHold = (
   for (const outcome of own.completion.outcomes) {
     const { evidence } = outcome
     if (evidence._tag !== 'Quote') continue
-    if ('source' in evidence) {
+    if (evidence.source._tag === 'Part') {
       const source = project.tasks.get(evidence.source.task)
       const reference = source?.phase._tag === 'Done' && source.changedIn > evidence.source.doneIn
         ? { task: source.key, doneIn: source.changedIn } : evidence.source
@@ -492,7 +492,7 @@ export const collectParts = (
 // A returned part carries the reason its own Done -> back event states.
 export type PartReturn = Readonly<{ key: Task['key']; reason: Of<typeof ReturnReason> }>
 
-type PromiseCitation = Readonly<{ text: Of<typeof ContractText>; evidence: Of<typeof TaskEvidence> }>
+type PromiseCitation = Readonly<{ text: Of<typeof ContractText>; evidence: Of<typeof Evidence> }>
 type Scoped = { readonly breaks: BreakingOutcome[]; readonly promises: PromiseCitation[] }
 
 // The direct part whose result contains a reference at any depth. A nested owner is
@@ -521,25 +521,27 @@ const directReview = (reviews: readonly CollectedReview[], reference: Of<typeof 
 // belongs to the review that captured it, so the name resolves a part and never chooses
 // one by bytes; the review's own capture is checked where the facts are admitted.
 export const namedPart = (
-  reviews: readonly CollectedReview[], evidence: Of<typeof TaskEvidence>,
+  reviews: readonly CollectedReview[], evidence: Of<typeof Evidence>,
 ): Of<typeof PartResult> | undefined => {
-  if (evidence._tag !== 'CommandOutput' || !('source' in evidence)) return undefined
+  if (evidence._tag !== 'CommandOutput' || evidence.source._tag === 'None') return undefined
   return exactReview(reviews, evidence.source) ? directReview(reviews, evidence.source)?.reference : undefined
 }
 
 // A part's own review captured this exact observation. A parent's whole-only capture is bound
 // to the parts that observed the same bytes at their own review; another sibling's Done
 // reference never obtains a return from genuine output (C7).
-const capturedBy = (review: CollectedReview, evidence: Of<typeof TaskEvidence>): boolean =>
+const capturedBy = (review: CollectedReview, evidence: Of<typeof Evidence>): boolean =>
   review.completion.outcomes.some((outcome) =>
-    !('source' in outcome.evidence) && sameObservation(outcome.evidence, evidence) === 'Same')
+    outcome.evidence._tag === 'CommandOutput' &&
+    (!('source' in outcome.evidence) || outcome.evidence.source._tag === 'None') &&
+    sameObservation(outcome.evidence, evidence) === 'Same')
 
 // The part a routed command break returns: the named exact result and the observation it
 // captured. A name that resolves to a sibling which never saw these bytes routes nowhere.
 export const boundPart = (
-  reviews: readonly CollectedReview[], evidence: Of<typeof TaskEvidence>,
+  reviews: readonly CollectedReview[], evidence: Of<typeof Evidence>,
 ): Of<typeof PartResult> | undefined => {
-  if (evidence._tag !== 'CommandOutput' || !('source' in evidence)) return undefined
+  if (evidence._tag !== 'CommandOutput' || evidence.source._tag === 'None') return undefined
   const review = exactReview(reviews, evidence.source)
   return review && capturedBy(review, evidence) ? directReview(reviews, evidence.source)?.reference : undefined
 }
@@ -552,7 +554,7 @@ export const boundPart = (
 const citedOwner = (
   project: Project, files: CurrentCollection, reviews: readonly CollectedReview[],
   sources: readonly { readonly direct: Of<typeof PartResult>; readonly source: Of<typeof PartResult>; readonly file: WholeFile }[],
-  evidence: Of<typeof TaskEvidence>,
+  evidence: Of<typeof Evidence>,
 ): Of<typeof PartResult> | undefined => {
   if (evidence._tag === 'CommandOutput') return boundPart(reviews, evidence)
   if (evidence._tag !== 'Quote') return undefined
@@ -566,11 +568,11 @@ const citedOwner = (
   // The quoted text no longer stands. The current owner of those lines decides, so a
   // pinned historical quote cannot return the part whose edit was replaced.
   const found = sources.filter(({ source, file: own }) =>
-    (!('source' in evidence) || sameResult(source, evidence.source)) && quoteAt(own, evidence) === 'Found')
+    (evidence.source._tag === 'None' || sameResult(source, evidence.source)) && quoteAt(own, evidence) === 'Found')
   const covers = ({ file: own }: { readonly file: WholeFile }) =>
     own.changed.some(({ first, last }) => first <= evidence.lines.first && last >= evidence.lines.last)
   if (!found.length) return undefined
-  if ('source' in evidence ? !found.some(covers) : found.length !== 1 || !covers(found[0]!)) return undefined
+  if (evidence.source._tag === 'Part' ? !found.some(covers) : found.length !== 1 || !covers(found[0]!)) return undefined
   const owners = lineRange(evidence.lines).flatMap((line) => file.owners.get(line) ?? [])
     .filter((owner, index, all) => all.findIndex((other) => samePart(other, owner)) === index)
   const directs = owners.flatMap((owner) => {
@@ -584,12 +586,12 @@ const citedOwner = (
 // current text. A passage whose exact text still stands is cited as written; a passage
 // the current whole replaced is re-anchored to the text and result of its current owner,
 // never to the superseded writer’s quote.
-type Citation = Readonly<{ direct: Of<typeof PartResult>; evidence: Of<typeof TaskEvidence> }>
+type Citation = Readonly<{ direct: Of<typeof PartResult>; evidence: Of<typeof Evidence> }>
 
 const currentCitation = (
   project: Project, files: CurrentCollection, reviews: readonly CollectedReview[],
   sources: readonly { readonly direct: Of<typeof PartResult>; readonly source: Of<typeof PartResult>; readonly file: WholeFile }[],
-  evidence: Of<typeof TaskEvidence>,
+  evidence: Of<typeof Evidence>,
 ): Citation | undefined => {
   const direct = citedOwner(project, files, reviews, sources, evidence)
   if (!direct || evidence._tag !== 'Quote') return direct ? { direct, evidence } : undefined
@@ -602,7 +604,7 @@ const currentCitation = (
   const owner = sources.find(({ direct: part, file: own }) =>
     samePart(part, direct) && quoteAt(own, current) === 'Found' &&
     own.changed.some(({ first, last }) => first <= evidence.lines.first && evidence.lines.last <= last))
-  return owner ? { direct, evidence: { ...current, source: owner.source } } : undefined
+  return owner ? { direct, evidence: { ...current, source: { _tag: 'Part', ...owner.source } } } : undefined
 }
 
 // One generic routeBack for any feedback that cites lines. Breaks and broken promises

@@ -4,7 +4,7 @@ import { collectedReview, currentCollectedFiles, type CollectedReview, type Curr
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { sessionWaits, staffWaitReason, taskDuty, waitReason, type StaffWaitReason, type WaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, RoleKey, Summary, acceptedContract, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ActTarget, type ContractText, type PreviousResult, type RelayedAct, type TaskEvidence, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, RoleKey, Summary, acceptedContract, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, Quote, type ActTarget, type ContractText, type PreviousResult, type RelayedAct, type Evidence, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey } from '../../core/schema/project.ts'
 
 // Every next attempt opens by observing what the earlier attempt left. The three
 // outcomes keep a partly applied change from being redone as fresh work.
@@ -15,13 +15,13 @@ const observationWords = (attempt: Of<typeof AttemptNumber>, subject = ''): read
   '  Partly done: report what stands first, then finish it.',
 ]
 
-const taskEvidenceWords = (evidence: Of<typeof TaskEvidence>) => evidence._tag === 'Quote'
-  ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${'source' in evidence ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
+const taskEvidenceWords = (evidence: Of<typeof Quote> | Of<typeof Evidence>) => evidence._tag === 'Quote'
+  ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
   : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}` +
-    `${'source' in evidence ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
+    `${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
 
 const brokenPromiseWords = (
-  promises: readonly { readonly text: Of<typeof ContractText>; readonly evidence: Of<typeof TaskEvidence> }[],
+  promises: readonly { readonly text: Of<typeof ContractText>; readonly evidence: Of<typeof Evidence> }[],
 ): readonly string[] => promises.map(({ text, evidence }) =>
   `Broken promise: ${text} · ${taskEvidenceWords(evidence)}`)
 
@@ -140,8 +140,8 @@ export const projectTaskWords = (
       const feedback = phase._tag === 'Working' ? phase.attempt.feedback : phase.feedback
       return feedback._tag === 'Review' ? feedback.breaks.map((outcome) => {
         const criterion = outcomeCriterion(outcome)
-        const guide = 'rule' in outcome && outcome.rule.verification._tag === 'Prompt'
-          ? ` · reread ${outcome.rule.verification.source.file}` : ''
+        const guide = outcome.criterion._tag === 'Rule' && outcome.criterion.verification._tag === 'Prompt'
+          ? ` · reread ${outcome.criterion.verification.source.file}` : ''
         return `Review feedback for ${criterion.name}: ${taskEvidenceWords(outcome.evidence)}${guide}`
       })
         : feedback._tag === 'BrokenPromise' ? brokenPromiseWords(feedback.promises) : []
@@ -260,8 +260,8 @@ export const projectIntroductionWords = (
   ].join('\n'))
 }
 
-const reviewFactsWords = (facts: TaskReviewFacts) => [
-  ...facts.outcomes.map((outcome) => `${outcomeCriterion(outcome).name} · ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`),
+const reviewFactsWords = (facts: ReviewFacts | TaskReviewFacts) => [
+  ...facts.outcomes.map((outcome) => `${outcome.criterion.name} · ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}`),
   ...facts.findings.map(({ text, evidence }) => `${text} · ${taskEvidenceWords(evidence)}`),
 ]
 
@@ -361,7 +361,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         if (event.from === 'ReadyToReview' && event.move === 'back')
           return `Task ${event.key} recheck basis replaced by newer guidance.`
         if (event.from === 'ReadyToReview') return [`Task ${event.key} ready for review`,
-          ...event.input.outcomes.map(({ rule, _tag, evidence }) => `${rule.name} · ${_tag} · ${taskEvidenceWords(evidence)}`),
+          ...event.input.outcomes.map(({ criterion, _tag, evidence }) => `${criterion.name} · ${_tag} · ${taskEvidenceWords(evidence)}`),
         ].join('\n')
         if (event.from === 'Raised') {
           switch (event.move) {

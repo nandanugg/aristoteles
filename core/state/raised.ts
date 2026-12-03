@@ -47,18 +47,17 @@ export const applyRaisedMove = (
         proposal.changedIn <= task.changedIn || proposal.changedIn > read) return wrong()
     const { version } = proposal.phase
     if (version.value._tag === 'Contract') {
-      const [evidence, ...rest] = raised.evidence
+      const [evidence] = raised.evidence
       if (!isParentTask(task) || retained._tag !== 'Retained' || retained.result._tag !== 'CollectedResults' ||
           retained.feedback._tag !== 'BrokenPromise' || !evidence) return wrong()
       const cited = retained.outcomes.flatMap((outcome) =>
-        outcome._tag === 'Breaks' && 'criterion' in outcome && outcome.criterion._tag === 'Contract'
+        outcome._tag === 'Breaks' && outcome.criterion._tag === 'Contract'
           ? [{ text: outcome.criterion.text, evidence: outcome.evidence }] : [])
       return enterParent({
         _tag: 'Split',
-        feedback: { _tag: 'BrokenPromise', text: retained.feedback.text, evidence: [evidence, ...rest],
-          promises: cited.length
-            ? [cited[0]!, ...cited.slice(1)]
-            : [{ text: retained.feedback.text, evidence }] },
+        feedback: { _tag: 'BrokenPromise', promises: cited.length
+          ? [cited[0]!, ...cited.slice(1)]
+          : [{ text: retained.feedback.promises[0]!.text, evidence }] },
       }, { retryCount: RetryCount.make(task.retryCount + 1) })
     }
     if (version.value._tag === 'Direction') {

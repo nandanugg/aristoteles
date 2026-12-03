@@ -78,7 +78,7 @@ const workPart = (journal: Journal, project: Project, key: Key) => Effect.gen(fu
 })
 const factsFor = (project: Project, key: Key, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskPromptCriteria(project, project.tasks.get(key)!).map((criterion) => ({
-    _tag: verdict, ...(criterion._tag === 'Rule' ? { rule: criterion } : { criterion }), evidence,
+    _tag: verdict, ...(criterion._tag === 'Rule' ? { criterion } : { criterion }), evidence,
   })),
   findings: [],
 })
@@ -278,7 +278,7 @@ test('unnamed, forged and wrong-part command citations are still refused', () =>
           // The bytes must be this review's own capture, never an invented output.
           factsFor(state, parent, { ...own, stdout: 'forged', source }),
           // A named part must hold the exact Done this citation names.
-          factsFor(state, parent, { ...own, source: wrongDone }, 'Breaks'),
+          factsFor(state, parent, { ...own, source: { _tag: 'Part', ...wrongDone } }, 'Breaks'),
           // A part's older capture cannot stand for the parent's own observation.
           factsFor(state, parent, { ...older, source }, 'Breaks'),
         ]
@@ -318,7 +318,7 @@ test('a named part break of the parent’s own capture still routes', () => with
       const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
       try {
         const facts = factsFor(state, parent, {
-          ...own, source: { task: first, doneIn: state.tasks.get(first)!.changedIn },
+          ...own, source: { _tag: 'Part', task: first, doneIn: state.tasks.get(first)!.changedIn },
         }, 'Breaks')
         const said = yield* Effect.promise(() => post(server, token(reviewKey), {
           read: state.read, ...line(parent), move: 'review', input: { facts },
@@ -354,7 +354,7 @@ test('a parent capture relabelled with a sibling’s Done reference returns no p
       const before = state.read
       try {
         const facts = factsFor(state, parent, {
-          ...own, source: { task: second, doneIn: state.tasks.get(second)!.changedIn },
+          ...own, source: { _tag: 'Part', task: second, doneIn: state.tasks.get(second)!.changedIn },
         }, 'Breaks')
         const said = yield* Effect.promise(() => post(server, token(reviewKey), {
           read: before, ...line(parent), move: 'review', input: { facts },
@@ -398,7 +398,7 @@ test('a parent’s failing own capture raises instead of returning a named part'
       const before = state.read
       try {
         const facts = factsFor(state, parent, {
-          ...own, source: { task: first, doneIn: state.tasks.get(first)!.changedIn },
+          ...own, source: { _tag: 'Part', task: first, doneIn: state.tasks.get(first)!.changedIn },
         }, 'Breaks')
         const said = yield* Effect.promise(() => post(server, token(reviewKey), {
           read: before, ...line(parent), move: 'review', input: { facts },

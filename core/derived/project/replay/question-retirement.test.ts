@@ -36,7 +36,7 @@ const result = { path: 'artifact', image: { _tag: 'Present' as const, contents: 
 
 const heldFacts = (project: Project, key: typeof TaskKey.Type) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
-    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, rule: criterion, evidence }
+    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, criterion, evidence }
       : { _tag: 'Holds' as const, criterion, evidence }),
   findings: [],
 })

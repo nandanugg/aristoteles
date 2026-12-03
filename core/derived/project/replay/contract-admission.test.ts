@@ -335,7 +335,7 @@ test('a broken promise raises ContractWrong and the accepted replacement returns
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, parentLine)) }))
     expect(raised.state.tasks.get(parentKey)?.phase).toMatchObject({
       _tag: 'Raised', reason: 'ContractWrong',
-      retained: { _tag: 'Retained', feedback: { _tag: 'BrokenPromise', text: broken } },
+      retained: { _tag: 'Retained', feedback: { _tag: 'BrokenPromise', promises: [{ text: broken }] } },
     })
 
     const assessed = yield* staffInput(journal, {
@@ -364,9 +364,9 @@ test('a broken promise raises ContractWrong and the accepted replacement returns
     expect(Result.getOrThrow(Result.flip(fold([accepted.event], review.state))))
       .toMatchObject({ code: 'WrongMove' })
     const parent = accepted.state.tasks.get(parentKey)!
-    expect(parent.phase).toMatchObject({ _tag: 'Split', feedback: { _tag: 'BrokenPromise', text: broken } })
+    expect(parent.phase).toMatchObject({ _tag: 'Split', feedback: { _tag: 'BrokenPromise', promises: [{ text: broken }] } })
     expect(accepted.state.tasks.get(secondPart)?.phase).toMatchObject({
-      _tag: 'Sent', feedback: { _tag: 'BrokenPromise', text: broken },
+      _tag: 'Sent', feedback: { _tag: 'BrokenPromise', promises: [{ text: broken }] },
     })
     expect(accepted.state.tasks.get(firstPart)?.phase._tag).toBe('Done')
     expect(Number(acceptedContract(accepted.state, parentKey)?.number)).toBe(2)

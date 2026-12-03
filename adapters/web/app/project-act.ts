@@ -5,7 +5,7 @@ import {
   Markdown, Rationale, RoleKey, StoredEvents, TaskKey, proposalText, roleOf,
   type ActTarget, type Of, type Partition, type Project, type ProposalValue, type ReadPosition,
   type Refusal as ProjectRefusal, type RelayedAct, type StoredActor, type StoredEvent,
-  type Submission, type TaskEvidence,
+  type Submission, type Evidence,
 } from '../../../core/schema/project.ts'
 import { relayedActWords } from '../../words/project.ts'
 import type { ProposalReply } from './project-api.ts'
@@ -13,8 +13,8 @@ import type { ProposalReply } from './project-api.ts'
 const taskLabel = (project: Project, key: Of<typeof TaskKey>) => project.tasks.get(key)?.name ?? key
 const roleLabel = (project: Project, key: Of<typeof RoleKey>) => roleOf(project, key)?.name ?? key
 
-const evidenceWords = (evidence: Of<typeof TaskEvidence>): string => {
-  const source = 'source' in evidence ? ` (from ${evidence.source.task} at ${evidence.source.doneIn})` : ''
+const evidenceWords = (evidence: Of<typeof Evidence>): string => {
+  const source = evidence.source._tag === 'Part' ? ` (from ${evidence.source.task} at ${evidence.source.doneIn})` : ''
   const words = evidence._tag === 'CommandOutput'
     ? `${evidence.command.text} · exit ${evidence.exit} · ${evidence.stdout}${evidence.stderr ? ' · ' + evidence.stderr : ''}${source}`
     : `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} · ${evidence.text}${source}`

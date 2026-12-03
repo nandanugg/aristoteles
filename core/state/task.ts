@@ -7,7 +7,7 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, attemptToDrop, attemptToObserve, edge, liveSession, observationWaits, parentOf, refuse, relayedTarget, reviewRetryLimit, settingsOf, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, attemptToDrop, attemptToObserve, edge, liveSession, observationWaits, parentOf, refuse, relayedTarget, settingsOf, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
@@ -222,14 +222,9 @@ export const applyTaskMove = (
       if (event.input._tag === 'BrokenPromise') {
         const [promise] = event.input.promises
         if (!parent || !promise) return wrongMove()
-        const feedback = { _tag: 'BrokenPromise', text: promise.text, promises: event.input.promises } as const
+        const feedback = { _tag: 'BrokenPromise', promises: event.input.promises } as const
         if (before.result._tag === 'CollectedResults')
-          return enterParent({
-            _tag: 'Split',
-            feedback: { _tag: 'BrokenPromise', text: promise.text,
-              evidence: [event.input.promises[0]!.evidence, ...event.input.promises.slice(1).map(({ evidence }) => evidence)],
-              promises: event.input.promises },
-          }, { direction: parent.direction })
+          return enterParent({ _tag: 'Split', feedback }, { direction: parent.direction })
         return leave(feedback)
       }
       const fields = {
@@ -366,7 +361,7 @@ export const applyTaskMove = (
       const applicable = taskCommandRules(project, task).filter(({ verification }) => verification._tag === 'Command')
       const { outcomes } = event.input
       if (applicable.length !== outcomes.length || applicable.some((rule, index) =>
-        JSON.stringify(rule) !== JSON.stringify(outcomes[index]?.rule)))
+        JSON.stringify(rule) !== JSON.stringify(outcomes[index]?.criterion)))
         return Result.fail(refuse('InvalidEvidence', Rationale.make('Record one outcome for each pinned command rule in order.')))
       const { result } = before
       const reviewing = { _tag: 'Reviewing', outcomes, basis: before.basis, assignment: { _tag: 'Waiting', queuedIn: number } } as const
@@ -442,11 +437,10 @@ export const applyTaskMove = (
       const { assignment } = before
       const submittedReason = 'reason' in event.input ? event.input.reason : undefined
       if (!('facts' in event.input)) return wrongMove()
-      const { queuedIn, facts, limit } = event.input
+      const { queuedIn, facts } = event.input
       if (assignment._tag !== 'Assigned' || queuedIn !== assignment.queuedIn) return retired()
       if (!session || read < session.startedIn || session.key !== assignment.actor.key) return retired()
-      // The event carries the value the review used; it must be the value the work started under.
-      if (limit !== reviewRetryLimit(before)) return stale()
+      // The review reads the limit the work pinned when its attempt began.
       return Result.flatMap(reviewTask(project, task, before, facts, history), (phase) => {
         if (reviewMove(phase) !== event.move || (event.move === 'raise' && (phase._tag !== 'Raised' || phase.reason !== submittedReason)))
           return wrongMove()

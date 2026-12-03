@@ -62,13 +62,13 @@ const reviewed = (journal: Journal, project: Project, key: Of<typeof TaskKey>, f
   )
 const quoted = (project: Project, key: Of<typeof TaskKey>, evidence: unknown) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
-    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, rule: criterion, evidence }
+    criterion._tag === 'Rule' ? { _tag: 'Holds' as const, criterion, evidence }
       : { _tag: 'Holds' as const, criterion, evidence }),
   findings: [],
 })
 const rootFacts = (project: Project, evidence: unknown, verdict: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(taskKey)!).map((criterion) => ({
-    _tag: verdict, ...(criterion._tag === 'Rule' ? { rule: criterion } : { criterion }), evidence,
+    _tag: verdict, ...(criterion._tag === 'Rule' ? { criterion } : { criterion }), evidence,
   })),
   findings: [],
 })
@@ -132,7 +132,7 @@ test('a Done return queues and pickup checks the one free slot', () =>
     expect(Number(subagentCapacity(busy.state, opened.worker.staff).freeSubagents)).toBe(0)
     const paused = yield* observeSession(journal, busy.state, opened.worker.key, 'Paused')
     const review = yield* assigned(journal, paused.state, taskKey)
-    const cited = { ...quote(1, 'B1'), source: { task: second, doneIn: b.event.number } }
+    const cited = { ...quote(1, 'B1'), source: { _tag: 'Part', task: second, doneIn: b.event.number } }
     const returned = yield* reviewed(journal, review, taskKey, rootFacts(review, cited, 'Breaks'))
     // The returned part waits for its role; only the other working part holds the slot.
     expect(returned.state.tasks.get(second)?.phase).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'Review' } })
