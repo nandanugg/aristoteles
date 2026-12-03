@@ -100,5 +100,5 @@ export const startChild = (
   const group = hostTaskGroups(project).find(({ members }) => members.some(({ key: member }) => member === key))
   return group && group.head.key === key
     ? assignTaskReviewGroup(journal, project, group.members.map(({ key: member }) => member), session)
-    : Effect.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
+    : Effect.fail(refuse('WrongMove', Rationale.make('Wait for review in the host queue. The host opens the review.')))
 }

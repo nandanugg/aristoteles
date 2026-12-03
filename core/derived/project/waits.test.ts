@@ -256,7 +256,7 @@ test('the host queue holds a waiting member at its own entry, and the head is re
   })))),
 )
 
-test('a later guidance group queues behind an earlier ready review', () => withJournal((path) =>
+test('a later guidance group waits in the host review queue', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project: base, live } = yield* ready(path)
     const root = TaskKey.make('task:root')
@@ -483,12 +483,12 @@ test('a waiting member of a running hosted group keeps the group’s place witho
     // The waiting member must not throw and its reason stays generic, never naming one entry.
     expect(waitReason(state, state.tasks.get(second)!)).toEqual({ _tag: 'ReviewQueue' })
     const words = waitReasonWords(state, state.tasks.get(second)!)!
-    expect(words.title).toContain('earlier ready review in the host queue')
+    expect(String(words.title)).toBe('Wait for review in the host queue. The host opens the review.')
     expect(words.title).not.toContain(child)
     const waiting = staffWaitingWords(state, hostStaff)
     expect(waiting.some((row) => row.includes(second) && row.includes('Review queue'))).toBe(true)
-    expect(waiting.some((row) => row.includes('1. Running · task') && row.includes(first))).toBe(true)
-    expect(waiting.some((row) => row.includes('2. Waiting · task') && row.includes(child))).toBe(true)
+    expect(waiting.some((row) => row.includes('1. Running') && row.includes('First work'))).toBe(true)
+    expect(waiting.some((row) => row.includes('2. Waiting') && row.includes(child))).toBe(true)
   })))),
 )
 
@@ -511,7 +511,7 @@ test('a proposal and a later task keep one host queue order', () => withJournal(
     expect(waitReason(state, state.tasks.get(key)!)).toEqual({ _tag: 'ReviewQueue' })
     const words = waitReasonWords(state, state.tasks.get(key)!)!
     expect(words.title).not.toContain(proposal)
-    expect(words.title).toContain('earlier ready review in the host queue')
+    expect(String(words.title)).toBe('Wait for review in the host queue. The host opens the review.')
     const queue = hostReviewQueue(state)
     expect(queue.map((entry) => entry._tag === 'Task' ? entry.task.key : entry.proposal.key))
       .toEqual([proposal, key])

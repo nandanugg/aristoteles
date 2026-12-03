@@ -8,7 +8,7 @@ import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../core/s
 import { noHistory } from '../../core/state/history.ts'
 import { paneAddress } from './app/model.ts'
 import { ReviewGroupCards, ReviewQueue, StaffView } from './app/project-staff.ts'
-import { reviewQueueWords, staffWaitingWords } from '../words/project.ts'
+import { reviewQueueRows, reviewQueueWords, staffWaitingWords } from '../words/project.ts'
 import { StaffWaitChip } from './app/project-reasons.ts'
 import {
   create, host, open, pipeline, session, staff, staffInput, subscription, withJournal,
@@ -153,21 +153,57 @@ test('a waiting task group prints its queue rank, never the assignment event num
     expect(places(state)).toEqual(['#1'])
   })))))
 
-// The queue rows the Review queue card renders, as the entry and its adjacent positions.
+// The text a VNode tree renders, including function components.
+const renderedText = (node: unknown): string => {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(renderedText).join('')
+  if (node !== null && typeof node === 'object') {
+    const vnode = node as VNode<Record<string, unknown>>
+    if (typeof vnode.type === 'function')
+      return renderedText((vnode.type as (props: Record<string, unknown>) => unknown)(vnode.props))
+    return renderedText(vnode.props?.children ?? '')
+  }
+  return ''
+}
+
+const childrenOf = (node: VNode): readonly VNode[] =>
+  (toChildArray((node.props as Record<string, unknown>).children ?? []) as unknown[])
+    .filter((item): item is VNode => item !== null && typeof item === 'object')
+
+// The queue rows the Review queue card renders: its data and its visible cells.
 const queueRows = (project: Project): ReadonlyArray<{
   readonly entry: string
+  readonly rank: string
+  readonly state: string
   readonly previous: string
   readonly next: string
+  readonly cells: readonly string[]
 }> => {
   const list = ReviewQueue({ project }) as VNode
-  return (toChildArray(list.props.children) as VNode[]).map((item) => {
+  return childrenOf(list).map((item) => {
     const props = item.props as Record<string, unknown>
     return {
       entry: props['data-queue-entry'] as string,
+      rank: props['data-rank'] as string,
+      state: props['data-state'] as string,
       previous: props['data-previous'] as string,
       next: props['data-next'] as string,
+      cells: childrenOf(item).map(renderedText),
     }
   })
+}
+
+// The place span the Task groups card renders for its running group.
+const runningGroupPlace = (project: Project): string => {
+  const card = ReviewGroupCards({ project }) as VNode
+  const groups = (toChildArray(card.props.children) as unknown[])
+    .filter((item): item is VNode => item !== null && typeof item === 'object')
+  const running = groups.find((item) => (item.props as Record<string, unknown>)['data-state'] === 'Running')
+  if (running === undefined) return ''
+  const head = childrenOf(running)[0]
+  if (head === undefined) return ''
+  const place = childrenOf(head)[0]
+  return place === undefined ? '' : renderedText(place)
 }
 
 test('the page and work wait list one ordered review queue with each entry’s neighbours', () =>
@@ -186,16 +222,58 @@ test('the page and work wait list one ordered review queue with each entry’s n
       input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
     })).state
     const queue = hostReviewQueue(state)
+    const expected = reviewQueueRows(state)
     const rows = queueRows(state)
+    const position = (value: number | null) => value === null ? 'none' : String(value)
     expect(rows.map(({ entry }) => entry))
       .toEqual(queue.map((entry) => entry._tag === 'Task' ? entry.task.key : entry.proposal.key))
-    expect(rows.map(({ previous }) => previous))
-      .toEqual(queue.map(({ previous }) => previous === null ? '' : String(previous)))
-    expect(rows.map(({ next }) => next))
-      .toEqual(queue.map(({ next }) => next === null ? '' : String(next)))
-    // The CLI rows come from the same derivation, in the same order and with the same links.
-    expect(staffWaitingWords(state, hostStaff).filter((row) => row.startsWith('Review queue · ')).map(String))
-      .toEqual(reviewQueueWords(state).map((row) => 'Review queue · ' + row))
+    expect(rows.map(({ rank, state, previous, next }) => ({ rank, state, previous, next })))
+      .toEqual(expected.map((row, index) => ({
+        rank: String(index + 1), state: row.state,
+        previous: position(row.previous), next: position(row.next),
+      })))
+    // The visible page cells carry the same rank, state, name, detail and links as the rows
+    // `work wait` prints; the proposal row is not just the task-name shape.
+    expect(rows.map(({ cells }) => cells)).toEqual(expected.map((row, index) => [
+      '#' + (index + 1), row.state, String(row.name), String(row.detail),
+      `previous ${position(row.previous)} · next ${position(row.next)}`,
+    ]))
+    expect(rows[0]?.cells.slice(0, 4)).toEqual(['#1', 'Waiting', 'First work', 'host'])
+    const proposalRow = rows[1]
+    expect(proposalRow?.cells.slice(0, 4)).toEqual(['#2', 'Waiting', 'Staffing proposal', 'Onboarding'])
+    expect(expected.find(({ entry }) => entry === proposal))
+      .toMatchObject({ state: 'Waiting', name: 'Staffing proposal', detail: 'Onboarding' })
+    const cli = staffWaitingWords(state, hostStaff).filter((row) => row.startsWith('Review queue · ')).map(String)
+    expect(cli).toEqual(reviewQueueWords(state).map((row) => 'Review queue · ' + row))
+    expect(cli.some((row) => row.includes('1. Waiting · First work · host'))).toBe(true)
+    expect(cli.some((row) => row.includes('2. Waiting · Staffing proposal · Onboarding'))).toBe(true)
+  })))),
+)
+
+test('the task groups card shows the running group’s queue rank', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    const plan = {
+      staff: new Map([[hostStaff.key, hostStaff], [queueStaff.key, queueStaff], [pipelineStaff.key, pipelineStaff]]),
+      subscriptions: new Map([[subscription.key, subscription]]),
+    }
+    const key = TaskKey.make('task:running')
+    const proposal = ProposalKey.make('proposal:after-running')
+    let state = yield* queued(journal, base, key, live)
+    state = (yield* startChild(journal, state, key, live, 'Review')).state
+    state = (yield* proposeStaffing(journal, state, plan, proposal)).state
+    state = (yield* cliProposal(journal, state, {
+      line: 'Proposal', key: proposal, move: 'submit',
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
+    })).state
+    const rows = reviewQueueRows(state)
+    const running = rows.findIndex(({ entry }) => entry === key)
+    expect(running).toBe(0)
+    expect(rows[running]?.state).toBe('Running')
+    expect(runningGroupPlace(state)).toBe('#' + (running + 1))
+    const later = rows.findIndex(({ entry }) => entry === proposal)
+    expect(later).toBe(1)
+    expect(rows[later]).toMatchObject({ state: 'Waiting', name: 'Staffing proposal', detail: 'Onboarding' })
   })))),
 )
 

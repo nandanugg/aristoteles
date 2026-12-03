@@ -4,7 +4,7 @@ import { collectedReview, currentCollectedFiles, type CollectedReview, type Curr
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { sessionWaits, staffWaitReason, taskDuty, waitReason, type StaffWaitReason, type WaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, Introduction, LineNumber, Markdown, Name, Summary, acceptedContract, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ActTarget, type ContractText, type PreviousResult, type RelayedAct, type TaskEvidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalKey, Summary, TaskKey, acceptedContract, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, roleOf, staffByKey, staffOf, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, outcomeCriterion, unsettledAttempt, TaskBriefText, type ActTarget, type ContractText, type PreviousResult, type RelayedAct, type TaskEvidence, type LiveSession, type Of, type Project, type Question, type QuestionEvent, type ReadPosition, type Refusal, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey } from '../../core/schema/project.ts'
 
 // Every next attempt opens by observing what the earlier attempt left. The three
 // outcomes keep a partly applied change from being redone as fresh work.
@@ -472,7 +472,7 @@ const reasonWords = (project: Project, task: Task, reason: WaitReason): WaitWord
           (writer === undefined ? 'No staff serves its role.' : `${writer.name} writes it.`))
     }
     case 'ReviewQueue': return waitWords('Review queue',
-      'Wait for the earlier ready review in the host queue. The host opens it first.')
+      'Wait for review in the host queue. The host opens the review.')
     case 'Capacity': return waitWords('Capacity',
       `${staffName(project, reason.staff)} has no free subagent slot. Its running attempts and reviews end it.`)
     case 'Paused': return waitWords('Session paused',
@@ -509,7 +509,7 @@ export const staffWaitWords = (project: Project, staff: Staff): WaitWords | null
   }
 }
 
-const queueState = (entry: ReturnType<typeof hostReviewQueue>[number]): string => {
+const queueState = (entry: ReturnType<typeof hostReviewQueue>[number]): 'Running' | 'Waiting' => {
   const assigned = entry._tag === 'Task'
     ? entry.task.phase._tag === 'Reviewing' && entry.task.phase.assignment._tag === 'Assigned'
     : entry.proposal.phase._tag === 'Reviewing' && entry.proposal.phase.assignment._tag === 'Assigned'
@@ -518,16 +518,35 @@ const queueState = (entry: ReturnType<typeof hostReviewQueue>[number]): string =
 
 const queuePosition = (position: number | null): string => position === null ? 'none' : String(position)
 
-// The host's ordered review queue, oldest place first, with the positions on either side so a
-// waiting task's rank is read from the queue itself. The page lists the same entries.
+// The host's ordered review queue as one row per entry: state, entry name, its role or subject,
+// and the positions on either side. The page and `work wait` render these same rows, so neither
+// invents its own label or order. The rank is the row's index, not a stored number.
+export const reviewQueueRows = (project: Project): readonly Readonly<{
+  readonly entry: Of<typeof TaskKey> | Of<typeof ProposalKey>
+  readonly state: 'Running' | 'Waiting'
+  readonly name: Of<typeof Name>
+  readonly detail: Of<typeof Name>
+  readonly previous: Of<typeof EventNumber> | null
+  readonly next: Of<typeof EventNumber> | null
+}>[] => hostReviewQueue(project).map((entry) => {
+  const state = queueState(entry)
+  return entry._tag === 'Task'
+    ? {
+      entry: entry.task.key, state, name: entry.task.name,
+      detail: roleOf(project, taskRole(entry.task))?.name ?? Name.make(taskRole(entry.task)),
+      previous: entry.previous, next: entry.next,
+    }
+    : {
+      entry: entry.proposal.key, state, name: Name.make(`${entry.proposal.value._tag} proposal`),
+      detail: Name.make(entry.proposal.subject._tag), previous: entry.previous, next: entry.next,
+    }
+})
+
+// The same rows as one line each for `work wait`.
 export const reviewQueueWords = (project: Project): readonly Of<typeof Markdown>[] =>
-  hostReviewQueue(project).map((entry, index) => {
-    const name = entry._tag === 'Task'
-      ? `task ${entry.task.name} (${entry.task.key})`
-      : `proposal ${entry.proposal.key}`
-    return Markdown.make(`${index + 1}. ${queueState(entry)} · ${name} · ` +
-      `previous ${queuePosition(entry.previous)} · next ${queuePosition(entry.next)}`)
-  })
+  reviewQueueRows(project).map((row, index) => Markdown.make(
+    `${index + 1}. ${row.state} · ${row.name} · ${row.detail} · ` +
+    `previous ${queuePosition(row.previous)} · next ${queuePosition(row.next)}`))
 
 // The rows `work wait` prints when nothing is due for the session: every waiting task it owes
 // or serves, then the host's ordered review queue and its own session condition. The page

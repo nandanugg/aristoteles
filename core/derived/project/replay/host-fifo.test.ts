@@ -106,7 +106,7 @@ test('the host FIFO witnesses are registered and share a model revision', () => 
   }
 })
 
-test('a ready review cannot jump an earlier ready review', () =>
+test('a ready review cannot jump the host queue', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project, live } = yield* ready(path)
     const first = TaskKey.make('task:first')

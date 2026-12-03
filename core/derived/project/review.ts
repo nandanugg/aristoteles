@@ -76,7 +76,7 @@ export const mayAssignTaskReview = (
   if (staffOf(project, task.reviewer)?.subagents === 0) {
     const head = nextHostEntry(project)
     if (head?._tag !== 'Task' || head.task.key !== task.key)
-      return Result.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
+      return Result.fail(refuse('WrongMove', Rationale.make('Wait for review in the host queue. The host opens the review.')))
   }
   return Result.succeed(true)
 }

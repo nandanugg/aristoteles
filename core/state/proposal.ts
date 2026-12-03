@@ -372,7 +372,7 @@ export const applyProposalMove = (
         return Result.fail(refuse('NoCapacity', Rationale.make('The onboarding host has no free subagent slot.')))
       const head = nextHostEntry(project)
       if (head?._tag !== 'Proposal' || head.proposal.key !== key)
-        return Result.fail(refuse('WrongMove', Rationale.make('Wait for the earlier ready review in the host queue.')))
+        return Result.fail(refuse('WrongMove', Rationale.make('Wait for review in the host queue. The host opens the review.')))
       return move({ _tag: 'Reviewing', assignment: { _tag: 'Assigned', actor, queuedIn: phase.assignment.queuedIn } })
     }
     const { queuedIn, facts } = event.input
