@@ -43,8 +43,9 @@ const valueTitle = (project: Project, value: ProposalValue): string =>
   value._tag === 'Direction' ? value.name
     : value._tag === 'Staffing' ? 'Staffing arrangement'
       : value._tag === 'Contract' ? 'Contract'
-        : value._tag === 'Role' ? `${value.name} role`
-        : `${roleOf(project, value.role)?.name ?? value.role} responsibility`
+        : value._tag === 'Settings' ? 'Project settings'
+          : value._tag === 'Role' ? `${value.name} role`
+            : `${roleOf(project, value.role)?.name ?? value.role} responsibility`
 
 const proposalTitle = (project: Project, proposal: Proposal): string =>
   valueTitle(project, proposal.value)
@@ -66,6 +67,8 @@ export const valueDetail = (value: ProposalValue) => {
       return Markdown.make(`${count(value.staff.size, 'staff', 'staff')} · ${count(value.subscriptions.size, 'subscription')}`)
     case 'Contract':
       return Markdown.make(value.promises.join(' · '))
+    case 'Settings':
+      return Markdown.make(`Retry limit ${value.retryLimit} · host wait ${value.hostWait} minutes`)
   }
 }
 

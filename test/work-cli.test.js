@@ -238,22 +238,24 @@ sleep 30
   } finally { killServer(dir); rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('session observe reports a starting pane', () => {
+test('a pane that exits before it acknowledges is reported', () => {
   const dir = project()
   const db = join(dir, 'journal.db')
   try {
     put(dir, 'project.yaml', opening('sleep 5 # {prompt}'))
     const env = { ARISTOTELES_DB: db }
     expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+    // The launch waits for the pane's words up to the project's host wait. This pane never
+    // acknowledges and exits, so the wait reports the exit instead of claiming it is starting.
     const launch = run(['session', 'launch', 'staff:host'], { dir, tty: true, env })
     expect(launch.code).toBe(0)
-    expect(launch.out).toContain('The session is starting in its pane.')
+    expect(launch.out).toContain('The session was created, but its pane exited.')
     expect(launch.out).not.toContain('The session is live.')
     const key = /Staff session (session:[a-f0-9]{32})/u.exec(launch.out)?.[1]
     expect(key).toBeDefined()
     const observe = run(['session', 'observe', key], { dir, tty: true, env })
     expect(observe.code).toBe(0)
-    expect(observe.out).toContain('The session is starting.')
+    expect(observe.out).toContain('The session has ended.')
   } finally { killServer(dir); rmSync(dir, { recursive: true, force: true }) }
 })
 

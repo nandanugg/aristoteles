@@ -7,11 +7,12 @@ import { staffSessionOperations, type Sessions } from '../../adapters/live/staff
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot, projectSubmission } from '../../adapters/web/project.ts'
 import { open, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
+import { settingsValue } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { artifactQuote, commandOutcomes, directionOutcome, promptDirection, reportReview, resultInput, reviewAs, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
-import { CommandOutcome, Direction, Rationale, RetryCount, RetryLimit as RetryLimitValue, refuse, StaffSessionKey, staffedIn } from '../schema/project.ts'
+import { CommandOutcome, Direction, Rationale, RetryCount, refuse, StaffSessionKey, staffedIn } from '../schema/project.ts'
 import { readPosition } from '../state/project.ts'
-import { Authority, RetryLimit, type AuthenticatedActor } from './project.ts'
+import { Authority, type AuthenticatedActor } from './project.ts'
 import { readOpenProject, startChild } from './staff-session.ts'
 import { recordTaskCommands } from './task.ts'
 
@@ -21,8 +22,8 @@ const rule = promptDirection.standards[0]!.rules[0]!
 const report = (tag: 'Holds' | 'Breaks' = 'Holds') => ({
   outcomes: [directionOutcome(promptDirection), { _tag: tag, rule, evidence: artifactQuote }], findings: [],
 })
-const assigned = (journal: Parameters<typeof toWorking>[0]) => Effect.gen(function* () {
-  const working = yield* toWorking(journal, promptDirection)
+const assigned = (journal: Parameters<typeof toWorking>[0], retryLimit = 1) => Effect.gen(function* () {
+  const working = yield* toWorking(journal, promptDirection, retryLimit === 1 ? undefined : settingsValue(retryLimit))
   const result = yield* staffInput(journal, resultInput(working.state.read))
   const entered = yield* commandOutcomes(journal, result.state.read)
   return yield* startChild(journal, entered.state, taskLine.key, session, 'Review')
@@ -119,12 +120,13 @@ for (const sample of ['known', 'changed', 'new'] as const) test('breaks in the r
 for (const reason of ['Tries', 'NoRule'] as const) test('review may raise ' + reason + ' with checked evidence', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const project = (yield* assigned(journal)).state
+    // A zero retry limit accepted before the attempt is the value that attempt keeps.
+    const project = (yield* assigned(journal, 0)).state
     const facts = { ...report('Breaks'),
       findings: reason === 'NoRule' ? [{ text: 'The material is missing context.', evidence: artifactQuote }] : [],
     }
     const result = yield* projectReviewCommand(journal, taskKey, project.read, Bun.YAML.stringify(facts))
-      .pipe(auth(reviewAs(project)), Effect.provideService(RetryLimit, RetryLimitValue.make(0)))
+      .pipe(auth(reviewAs(project)))
     expect(result.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', reason, evidence: [artifactQuote] })
   })))))
 

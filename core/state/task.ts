@@ -7,7 +7,7 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, attemptToDrop, attemptToObserve, edge, liveSession, observationWaits, parentOf, refuse, relayedTarget, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, attemptToDrop, attemptToObserve, edge, liveSession, observationWaits, parentOf, refuse, relayedTarget, reviewRetryLimit, settingsOf, staffByKey, staffOf, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
@@ -300,9 +300,11 @@ export const applyTaskMove = (
       const next = task.lastAttempt._tag === 'None' ? 1 : task.lastAttempt.number + 1
       if (!Schema.is(AttemptNumber)(next)) return wrongMove()
       const latest = latestApplicable(project, task)
+      // The attempt pins the project's accepted retry limit when it begins; a later acceptance
+      // never moves it under this work.
       return enterLeaf({ _tag: 'Working', attempt: {
         number: next, actor, where, feedback: before.feedback,
-        contract: contractFor(project, task, read),
+        contract: contractFor(project, task, read), retryLimit: settingsOf(project).retryLimit,
       }, previous: before.previous, drop: { _tag: 'None' } }, {
         lastAttempt: { _tag: 'Attempted', number: next },
         ...(latest ? { direction: latest } : {}),
@@ -443,7 +445,9 @@ export const applyTaskMove = (
       const { queuedIn, facts, limit } = event.input
       if (assignment._tag !== 'Assigned' || queuedIn !== assignment.queuedIn) return retired()
       if (!session || read < session.startedIn || session.key !== assignment.actor.key) return retired()
-      return Result.flatMap(reviewTask(project, task, before, facts, limit, history), (phase) => {
+      // The event carries the value the review used; it must be the value the work started under.
+      if (limit !== reviewRetryLimit(before)) return stale()
+      return Result.flatMap(reviewTask(project, task, before, facts, history), (phase) => {
         if (reviewMove(phase) !== event.move || (event.move === 'raise' && (phase._tag !== 'Raised' || phase.reason !== submittedReason)))
           return wrongMove()
         if (phase._tag === 'Working') {

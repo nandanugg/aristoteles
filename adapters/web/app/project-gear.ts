@@ -1,10 +1,13 @@
 // The gear: the old page's three tabs (Settings, Directions, Agents) over the project the journal
-// folded. There is no settings file: the facts are read from the domain, staffing/roles/directions
-// change through proposals, and theme and sound are this browser's preferences.
+// folded. There is no settings file: the facts are read from the domain, settings/staffing/roles/
+// directions change through proposals, and theme and sound are this browser's preferences.
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
+import { Result, Schema } from 'effect'
 import {
-  Name, roleOf, subscriptionOf, type EventNumber, type Of, type Project, type StaffSession,
+  Name, ProposalKey, ProposalValue, Rationale, refuse, roleOf, settingsOf, subscriptionOf,
+  type EventNumber, type Of, type Project, type Proposal as ProjectProposal,
+  type Refusal as ProjectRefusal, type StaffSession,
 } from '../../../core/schema/project.ts'
 import { ActivationPanel } from './project-activation.ts'
 import {
@@ -111,9 +114,139 @@ function SettingsTab({ project, submit, markerFiles, theme, flipTheme, sound, fl
     <section class="gear-section">
       <${ActivationPanel} project=${project} submit=${submit} markerFiles=${markerFiles} />
     </section>
+    <${Settings} project=${project} submit=${submit} />
     <${Roles} project=${project} />
     <${Subscriptions} project=${project} />
   </div>`
+}
+
+const decodeProposal = Schema.decodeUnknownResult(ProposalValue, { onExcessProperty: 'error' })
+const countIn = (fields: FormData, name: string) => {
+  const text = String(fields.get(name) ?? '').trim()
+  return text === '' ? Number.NaN : Number(text)
+}
+
+// A settings change is one checked Settings proposal: open (Anyone), then submit (the
+// Proposer). The host reviews it and the owner accepts the exact version on the page.
+export const settingsProposal = (fields: FormData) => decodeProposal({
+  _tag: 'Settings', retryLimit: countIn(fields, 'retryLimit'), hostWait: countIn(fields, 'hostWait'),
+})
+
+const settingsVersion = (project: Project) =>
+  project.settings._tag === 'Version' ? project.settings.version : undefined
+
+const pendingSettings = (project: Project) =>
+  [...project.proposals.values()].filter(({ value, phase }) =>
+    value._tag === 'Settings' && phase._tag !== 'Accepted' && phase._tag !== 'Removed')
+
+// A Drafting Settings proposal is the line the gear edits. It submits new values into that line
+// (the engine's Drafting.submit carries them) instead of opening a second proposal; only the
+// proposer may send it again, so a staff's draft is named and left with its proposer.
+export const settingsDraft = (project: Project) =>
+  pendingSettings(project).find(({ phase, subject }) =>
+    phase._tag === 'Drafting' && subject._tag === 'Onboarding')
+
+// The gear's one submission: edit the draft when one exists, otherwise open and submit a new
+// Settings proposal. A value equal to the current settings is refused by the engine.
+export const settingsSubmit = async (
+  project: Project, fields: FormData, submit: ScreenProps['submit'],
+): Promise<ProjectRefusal | null> => {
+  const value = settingsProposal(fields)
+  if (Result.isFailure(value))
+    return refuse('InvalidInput', Rationale.make('Use a retry limit and a host wait of zero or more.'))
+  const draft = settingsDraft(project)
+  if (draft) {
+    const sent = await submit({ read: project.read, line: 'Proposal', key: draft.key,
+      move: 'submit', input: { value: value.success } })
+    return Result.isFailure(sent) ? sent.failure : null
+  }
+  const key = ProposalKey.make('proposal:' + crypto.randomUUID())
+  const opened = await submit({ read: project.read, line: 'Proposal', key,
+    move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: value.success } })
+  if (Result.isFailure(opened)) return opened.failure
+  const sent = await submit({ read: opened.success.read, line: 'Proposal', key,
+    move: 'submit', input: { value: value.success } })
+  return Result.isFailure(sent) ? sent.failure : null
+}
+
+// The owner can remove a Drafting Settings draft whose proposer cannot send it again (the staff
+// session may be gone). The checked Proposal remove is the existing move; a Human owner only.
+export const settingsRemove = async (
+  project: Project, submit: ScreenProps['submit'],
+): Promise<ProjectRefusal | null> => {
+  const draft = settingsDraft(project)
+  if (!draft || draft.proposer._tag === 'Human')
+    return refuse('WrongMove', Rationale.make('Remove a settings draft the owner does not own.'))
+  const removed = await submit({ read: project.read, line: 'Proposal', key: draft.key,
+    move: 'remove', input: {} })
+  return Result.isFailure(removed) ? removed.failure : null
+}
+
+const pendingWords = (phase: ProjectProposal['phase']): string => {
+  switch (phase._tag) {
+    case 'Drafting': return 'A settings change is a draft. The form edits it.'
+    case 'Reviewing': return 'A settings change is with the host for review.'
+    case 'WaitingForOwner': return 'A settings change waits for your acceptance.'
+    default: return ''
+  }
+}
+
+function Settings({ project, submit }: {
+  readonly project: Project
+  readonly submit: ScreenProps['submit']
+}) {
+  const current = settingsOf(project)
+  const accepted = settingsVersion(project)
+  const pending = pendingSettings(project)
+  const draft = settingsDraft(project)
+  // Editing the draft starts from the draft's own value, not from the accepted one.
+  const shown = draft?.value._tag === 'Settings' ? draft.value : current
+  const mine = draft?.proposer._tag === 'Human'
+  const [failure, setFailure] = useState<ProjectRefusal | null>(null)
+  const [busy, setBusy] = useState(false)
+  const removeDraft = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      setFailure(await settingsRemove(project, submit))
+    } finally { setBusy(false) }
+  }
+  return html`<section class="gear-section" aria-label="Project settings">
+    <h3 class="section-title">${icon(ICONS.check, 14)} Project settings</h3>
+    <div class="kv"><span class="k">Version</span><span class="v">${accepted
+      ? `v${accepted.number} · accepted in ${accepted.acceptedIn}`
+      : 'Built-in defaults'}</span></div>
+    <div class="kv"><span class="k">Retry limit</span><span class="v">${current.retryLimit}</span></div>
+    <div class="kv"><span class="k">Host wait</span><span class="v">${current.hostWait} minutes</span></div>
+    <p class="muted">A setting changes only by an accepted proposal. An attempt keeps the retry
+      limit it began under.</p>
+    ${draft ? html`<p class="muted" role="status">${mine
+      ? 'The form edits the draft; sending it returns it to the host for review.'
+      : 'This draft waits for its proposer. Remove it to unblock a new settings change.'}</p>` : null}
+    ${draft && !mine ? html`<div class="review-actions">
+      <button class="btn" type="button" disabled=${busy} onClick=${() => void removeDraft()}>Remove draft</button>
+    </div>` : null}
+    <form onSubmit=${async (event: SubmitEvent) => {
+      event.preventDefault()
+      const form = event.currentTarget
+      if (!(form instanceof HTMLFormElement) || busy || (draft !== undefined && !mine)) return
+      setBusy(true)
+      try {
+        setFailure(await settingsSubmit(project, new FormData(form), submit))
+      } finally { setBusy(false) }
+    }}>
+      <label class="field">Retry limit<input name="retryLimit" type="number" min="0" step="1"
+        value=${shown.retryLimit} disabled=${draft !== undefined && !mine} required /></label>
+      <label class="field">Host wait in minutes<input name="hostWait" type="number" min="0" step="any"
+        value=${shown.hostWait} disabled=${draft !== undefined && !mine} required /></label>
+      <button class="btn primary" disabled=${busy || (draft !== undefined && !mine)}>${draft
+        ? 'Send the draft for review' : 'Send for review'}</button>
+    </form>
+    ${pending.some(({ phase }) => phase._tag !== 'Drafting')
+      ? html`<p class="muted" role="status">${pending.filter(({ phase }) => phase._tag !== 'Drafting')
+        .map(({ phase }) => pendingWords(phase)).join(' ')}</p>` : null}
+    ${failure ? html`<p role="alert">${failure.why}</p>` : null}
+  </section>`
 }
 
 const proposalAt = (project: Project, acceptedIn: Of<typeof EventNumber>) =>
@@ -189,14 +322,16 @@ export function Gear({ project, submit, markerFiles, theme, flipTheme, sound, fl
   const [tab, setTab] = useState<Tab>('settings')
   return html`<${Modal} title=${Name.make('Settings')} kind=${Name.make('gear wide')} onClose=${onClose}
     headingAside=${html`<span class="heading-mark" aria-hidden="true">${icon(ICONS.gear, 18)}</span>`}>
-    <p class="modal-note">The project's own facts, read from the journal. There is no settings file: a
-      staff's launch command and subscription are on the Agents tab, and staffing, roles and directions
-      change through proposals. Theme and sound are this browser's preferences.</p>
+    <p class="modal-note">The project's own facts, read from the journal. There is no settings file:
+      the retry limit and host wait change through a reviewed settings proposal, a staff's launch
+      command and subscription are on the Agents tab, and staffing, roles and directions change
+      through proposals. Theme and sound are this browser's preferences.</p>
     <div class="gear-facts" aria-label="Project facts">
       <div class="kv"><span class="k">Owner</span><span class="v">${project.owner.name}</span></div>
       <div class="kv"><span class="k">Phase</span><span class="v">${phaseWords(project.phase)}</span></div>
       <div class="kv"><span class="k">Read</span><span class="v">${project.read}</span></div>
       <div class="kv"><span class="k">Staffing</span><span class="v">${project.staffing._tag}</span></div>
+      <div class="kv"><span class="k">Settings</span><span class="v">${settingsVersion(project)?.number ?? 'defaults'}</span></div>
     </div>
     <div class="tabs" role="tablist" aria-label="Settings sections">
       ${TABS.map(({ id, label, mark }) => html`<button class="tab" role="tab" key=${id}

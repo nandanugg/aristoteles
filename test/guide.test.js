@@ -54,7 +54,7 @@ test('five commands are dispatched before the project CLI and still need their g
   expect(main).toEqual(['doctor', 'hook', 'start', 'stop', 'version'])
 })
 
-test('every practice and onboarding guide ships with the CLI and is mapped by a command', () => {  expect(practiceFiles.length).toBe(12)
+test('every practice and onboarding guide ships with the CLI and is mapped by a command', () => {  expect(practiceFiles.length).toBe(13)
   const printed = specs.map((path) => textOf(path)).join('\n')
   for (const { guide, file } of practiceFiles) {
     expect(existsSync(join(ROOT, 'guides', file)), guide).toBe(true)

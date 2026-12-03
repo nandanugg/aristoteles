@@ -4,7 +4,8 @@ import { Authority, type AuthenticatedActor } from '../../core/actions/project.t
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { staffedIn,
-  Direction, ProposalKey, ReviewFacts, proposalReviewRules, type ProposalValue, StaffSessionKey, type Of, type Project, StaffingPlan,
+  Direction, hostRole, ProposalKey, ReviewFacts, proposalReviewRules, settings, staffOf,
+  type ProposalValue, type Refusal, StaffSessionKey, type Of, type Project, StaffingPlan,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
 import { startSession, host, session, staff } from './project.probe.ts'
@@ -38,6 +39,40 @@ export const cliProposal = (
 export const proposeStaffing = (
   journal: Journal, project: Project, plan: StaffingPlan, key: Of<typeof ProposalKey>,
 ) => cliProposal(journal, project, { line: 'Proposal', key, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } } })
+
+export const settingsValue = (retryLimit: number, hostWait = 10): Of<typeof settings> =>
+  Schema.decodeUnknownSync(settings)({ _tag: 'Settings', retryLimit, hostWait })
+
+// A fixture drafts, submits and reviews a Settings proposal through the same checked path the
+// page and CLI use, and leaves it waiting for the owner.
+export const proposeSettings = (
+  journal: Journal, project: Project, value: Of<typeof settings>, key = ProposalKey.make('proposal:settings-' + project.read),
+): Effect.Effect<{ readonly state: Project; readonly key: Of<typeof ProposalKey> }, Refusal> => Effect.gen(function* () {
+  const reviewer = staffOf(project, hostRole(project).key)
+  const live = [...project.sessions.values()].find((item) => item._tag === 'Live' && item.staff.key === reviewer?.key)
+  if (live?._tag !== 'Live') throw new Error('Missing host session for the settings review')
+  const line = { line: 'Proposal', key } as const
+  const opened = yield* cliProposal(journal, project, { ...line, move: 'open', input: {
+    subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
+  } })
+  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value } })
+  const proposal = submitted.state.proposals.get(key)
+  if (!proposal) throw new Error('Missing settings proposal')
+  const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
+  const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
+    input: { facts: evidence('Holds', 'Settings') } },
+    { _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn })
+  return { state: reviewed.state, key }
+})
+
+export const acceptSettings = (
+  journal: Journal, project: Project, value: Of<typeof settings>,
+): Effect.Effect<Project, Refusal> => Effect.gen(function* () {
+  const proposed = yield* proposeSettings(journal, project, value)
+  const line = { line: 'Proposal', key: proposed.key } as const
+  yield* cliProposal(journal, proposed.state, { ...line, move: 'accept', input: {} })
+  return yield* readOpenProject(journal)
+})
 
 // Earlier capacity fixtures now install staffing through the same reviewed proposal flow.
 export const acceptStaffing = (journal: Journal, project: Project, plan: StaffingPlan) => Effect.gen(function* () {

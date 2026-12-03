@@ -1,7 +1,7 @@
 # Project model
 
 The model covers the task and review lines, staff sessions and capacity, questions,
-owner acceptance, and activation. The checks in [the registry](checks/registry.tsv)
+owner acceptance, project settings, and activation. The checks in [the registry](checks/registry.tsv)
 exercise those paths with a matching mutant for each safety property. A file that
 carries two independent claims names each claim in its own registry row, so the
 registered `<name>Mutant` falsifies exactly the row's claim. Each check imports its

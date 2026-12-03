@@ -11,11 +11,13 @@ import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/p
 import { ownerProposals } from '../derived/project/review.ts'
 import { startSession, create, open, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
-import { cliProposal, direction, evidence } from '../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, settingsValue } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
-import { hostRole, boundHostSession, FileContents, ProposalValue, Rule, proposalReviewDirection, quoteIn, staffByKey, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, type Project, type Submission } from '../schema/project.ts'
+import { applyProposalMove } from '../state/proposal.ts'
+import { hostRole, boundHostSession, ContractValue, FileContents, Name, ProposalEvent, ProposalSubject, ProposalValue, TaskKey, Rule, proposalReviewDirection, quoteIn, settingsOf, staffByKey, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
 import { applyEvent, readPosition } from '../state/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
+import { assignProposalReview } from './proposal.ts'
 import { observeSession, readOpenProject } from './staff-session.ts'
 
 const first = { line: 'Proposal', key: ProposalKey.make('proposal:first') } as const
@@ -28,8 +30,8 @@ const send = (line = first) => ({ ...line, move: 'submit', input: { value: direc
 
 test('every built-in proposal rule quotes its shipped skill and requires both example outcomes', () => {
   const { rules } = proposalReviewDirection
-  expect([rules.Direction.length, rules.Responsibility.length, rules.Role.length, rules.Staffing.length, rules.Contract.length])
-    .toEqual([10, 3, 3, 2, 3])
+  expect([rules.Direction.length, rules.Responsibility.length, rules.Role.length, rules.Staffing.length,
+    rules.Contract.length, rules.Settings.length]).toEqual([10, 3, 3, 2, 3, 2])
   expect(Schema.is(ProposalValue)(proposalReviewDirection)).toBe(false)
   for (const rule of Object.values(rules).flat()) {
     if (rule.verification._tag !== 'Prompt') throw new Error('Expected a built-in prompt rule')
@@ -382,3 +384,150 @@ test('staffing stays effective while a replacement is reviewed, sent back, or re
     expect(removed.state.staffing).toEqual(prior)
   }))),
 ))
+
+
+test('a settings proposal is the only way a setting changes and acceptance pins the version', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const live = yield* startFixtureSession(journal, opened.state)
+    const value = settingsValue(2, 5)
+    const key = ProposalKey.make('proposal:settings')
+    const line = { line: 'Proposal', key } as const
+    const draft = yield* cliProposal(journal, live.state, { ...line, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
+    } })
+    // A draft changes nothing.
+    expect(settingsOf(draft.state)).toMatchObject({ retryLimit: 1, hostWait: 10 })
+    expect(draft.state.settings._tag).toBe('None')
+    // The built-in defaults are not a change.
+    const noop = { line: 'Proposal', key: ProposalKey.make('proposal:settings-noop') } as const
+    expect(yield* Effect.result(cliProposal(journal, draft.state, { ...noop, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: settingsValue(1, 10),
+    } }))).toMatchObject(missing('InvalidInput'))
+    const submitted = yield* cliProposal(journal, draft.state, { ...line, move: 'submit', input: { value } })
+    const proposal = submitted.state.proposals.get(key)
+    if (!proposal) throw new Error('Missing settings proposal')
+    const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
+    const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
+      input: { facts: evidence('Holds', 'Settings') } },
+      { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
+    // A reviewed proposal still changes nothing until the owner accepts it.
+    expect(reviewed.state.settings._tag).toBe('None')
+    const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
+    expect(accepted.state.settings).toMatchObject({ _tag: 'Version', version: {
+      number: 1, acceptedIn: expect.any(Number), value: { _tag: 'Settings', retryLimit: 2, hostWait: 5 },
+    } })
+    // A later acceptance counts one version forward from the accepted one.
+    const secondValue = settingsValue(3, 4)
+    const second = { line: 'Proposal', key: ProposalKey.make('proposal:settings-2') } as const
+    const secondDraft = yield* cliProposal(journal, accepted.state, { ...second, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: secondValue,
+    } })
+    const secondSubmitted = yield* cliProposal(journal, secondDraft.state, { ...second, move: 'submit', input: { value: secondValue } })
+    const secondProposal = secondSubmitted.state.proposals.get(second.key)
+    if (!secondProposal) throw new Error('Missing second settings proposal')
+    const secondAssigned = yield* assignProposalReview(journal, secondProposal, session, secondSubmitted.state.read)
+    const secondReviewed = yield* cliProposal(journal, secondAssigned.state, { ...second, move: 'review',
+      input: { facts: evidence('Holds', 'Settings') } },
+      { _tag: 'Review', session, ...second, queuedIn: secondProposal.changedIn })
+    const secondAccepted = yield* cliProposal(journal, secondReviewed.state, { ...second, move: 'accept', input: {} })
+    expect(secondAccepted.state.settings).toMatchObject({ _tag: 'Version', version: {
+      number: 2, value: { retryLimit: 3, hostWait: 4 },
+    } })
+  }))),
+))
+
+// The Settings re-base is Settings-only. A Direction draft keeps the basis it was opened with;
+// after another direction version is accepted, resubmitting the draft still waits for the owner
+// and its acceptance is refused Stale.
+test('a moved-basis direction draft still refuses acceptance after resubmission', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const live = yield* startFixtureSession(journal, opened.state)
+    const line = (key: Of<typeof ProposalKey>) => ({ line: 'Proposal', key } as const)
+    const keys = {
+      first: ProposalKey.make('proposal:direction-first'),
+      draft: ProposalKey.make('proposal:direction-draft'),
+      second: ProposalKey.make('proposal:direction-second'),
+    }
+    const value = (name: string) => ({ ...direction, name: Name.make(name) })
+    const openProposal = (state: Project, key: Of<typeof ProposalKey>, directionValue: typeof direction,
+      previous: { readonly _tag: 'None' } | { readonly _tag: 'Version'; readonly version: Version<ProposalValue> }) =>
+      cliProposal(journal, state, { ...line(key), move: 'open', input: {
+        subject: { _tag: 'Onboarding' }, previous, value: directionValue,
+      } })
+    const submit = (state: Project, key: Of<typeof ProposalKey>, directionValue: typeof direction) =>
+      cliProposal(journal, state, { ...line(key), move: 'submit', input: { value: directionValue } })
+    const review = (state: Project, key: Of<typeof ProposalKey>, verdict: 'Holds' | 'Breaks') => Effect.gen(function* () {
+      const proposal = state.proposals.get(key)
+      if (!proposal) return yield* Effect.die('missing direction proposal')
+      const assigned = yield* assignProposalReview(journal, proposal, session, state.read)
+      return yield* cliProposal(journal, assigned.state, { ...line(key), move: 'review',
+        input: { facts: evidence(verdict, 'Direction') } },
+        { _tag: 'Review', session, ...line(key), queuedIn: proposal.changedIn })
+    })
+    const firstValue = value('First direction')
+    const firstOpen = yield* openProposal(live.state, keys.first, firstValue, { _tag: 'None' })
+    const firstSubmit = yield* submit(firstOpen.state, keys.first, firstValue)
+    const firstReview = yield* review(firstSubmit.state, keys.first, 'Holds')
+    const firstAccept = yield* cliProposal(journal, firstReview.state, { ...line(keys.first), move: 'accept', input: {} })
+    const firstPhase = firstAccept.state.proposals.get(keys.first)?.phase
+    if (firstPhase?._tag !== 'Accepted') return yield* Effect.die('the first direction must be accepted')
+    const previous = { _tag: 'Version' as const, version: firstPhase.version }
+    // The draft is sent back while another direction based on the same version is accepted.
+    const draftValue = value('Draft direction')
+    const draftOpen = yield* openProposal(firstAccept.state, keys.draft, draftValue, previous)
+    const draftSubmit = yield* submit(draftOpen.state, keys.draft, draftValue)
+    const draftReview = yield* review(draftSubmit.state, keys.draft, 'Breaks')
+    expect(draftReview.state.proposals.get(keys.draft)?.phase._tag).toBe('Drafting')
+    const secondValue = value('Second direction')
+    const secondOpen = yield* openProposal(draftReview.state, keys.second, secondValue, previous)
+    const secondSubmit = yield* submit(secondOpen.state, keys.second, secondValue)
+    const secondReview = yield* review(secondSubmit.state, keys.second, 'Holds')
+    const secondAccept = yield* cliProposal(journal, secondReview.state, { ...line(keys.second), move: 'accept', input: {} })
+    // Resubmitting the draft keeps its moved basis, so the owner cannot accept it.
+    const again = yield* submit(secondAccept.state, keys.draft, draftValue)
+    expect(again.state.proposals.get(keys.draft)?.basis).toEqual(previous)
+    expect(again.state.proposals.get(keys.draft)?.phase._tag).toBe('Reviewing')
+    const againReview = yield* review(again.state, keys.draft, 'Holds')
+    expect(againReview.state.proposals.get(keys.draft)?.phase._tag).toBe('WaitingForOwner')
+    expect(yield* Effect.result(cliProposal(journal, againReview.state,
+      { ...line(keys.draft), move: 'accept', input: {} }))).toMatchObject(missing('Stale'))
+  }))),
+), 30_000)
+
+// The new Drafting Onboarding removal is guarded: a Contract draft still goes through the
+// linked-task rules, and its subject cannot be removed with an Onboarding input.
+test('a Drafting remove still follows the linked Contract rules', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const live = yield* startFixtureSession(journal, opened.state)
+    const baseKey = ProposalKey.make('proposal:settings-base')
+    const base = yield* cliProposal(journal, live.state, { line: 'Proposal', key: baseKey, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: settingsValue(2, 5),
+    } })
+    const baseStage = base.state.proposals.get(baseKey)
+    if (!baseStage) return yield* Effect.die('missing base draft')
+    const parent = TaskKey.make('task:missing-contract-parent')
+    const contractKey = ProposalKey.make('proposal:contract-draft')
+    const contract = Schema.decodeUnknownSync(ContractValue)({
+      _tag: 'Contract', promises: ['One promise'], basis: { _tag: 'None' },
+    })
+    const state: Project = { ...base.state, proposals: new Map(base.state.proposals).set(contractKey, {
+      ...baseStage, key: contractKey, value: contract, subject: { _tag: 'Contract', parent },
+      phase: { _tag: 'Drafting', feedback: { _tag: 'None' } },
+    }) }
+    const remove = (input: Of<typeof ProposalSubject>) => applyProposalMove(state,
+      Schema.decodeUnknownSync(ProposalEvent)({
+        line: 'Proposal', key: contractKey, from: 'Drafting', move: 'remove', input,
+        actor: { _tag: 'Human' }, number: state.read + 1, read: state.read, at: new Date().toISOString(),
+      }))
+    // No linked parent task: the old linked-removal rule refuses it.
+    expect(remove({ _tag: 'Contract', parent })).toMatchObject(missing('WrongActor'))
+    // The Onboarding allowance cannot remove a non-Onboarding draft.
+    expect(remove({ _tag: 'Onboarding' })).toMatchObject(missing('WrongMove'))
+  }))),
+), 30_000)

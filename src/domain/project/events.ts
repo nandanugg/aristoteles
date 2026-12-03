@@ -212,7 +212,7 @@ export const proposalLine = line({
   } },
   Drafting: { from: Schema.Literal('Drafting'), owes: 'Proposer', moves: {
     submit: { to: ['Reviewing'], input: proposalDraft, submission: { move: 'submit', input: proposalDraft } },
-    remove: { to: ['Removed'], input: Schema.Union([ProposalSubject.members[1], ProposalSubject.members[2]]), owes: 'Engine' },
+    remove: { to: ['Removed'], input: ProposalSubject, owes: 'Engine' },
   } },
   Reviewing: { from: Schema.Literal('Reviewing'), owes: 'Reviewer', moves: {
     assign: { to: ['Reviewing'], input: empty, owes: 'Engine' },

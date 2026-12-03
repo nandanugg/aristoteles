@@ -21,7 +21,7 @@ const successors = (project: Project, version: DirectionVersion, excluded?: Prop
 type VersionLike = {
   readonly number: DirectionVersion['number']
   readonly acceptedIn: DirectionVersion['acceptedIn']
-  readonly value: { readonly _tag: 'Direction' | 'Staffing' | 'Responsibility' | 'Role' | 'Contract' }
+  readonly value: { readonly _tag: 'Direction' | 'Staffing' | 'Responsibility' | 'Role' | 'Contract' | 'Settings' }
 }
 
 const asDirection = (version: VersionLike): DirectionVersion | undefined => version.value._tag === 'Direction'

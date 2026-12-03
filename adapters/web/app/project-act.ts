@@ -141,6 +141,11 @@ export const acceptEffectLines = (
       ...[...value.staff.values()].map((staff) => Markdown.make(
         `${staff.name} · ${staff.model} · ${staff.roles.map((key) => roleLabel(project, key)).join(', ')}`)),
     ]
+    case 'Settings': return [
+      Markdown.make('Accept the project settings'),
+      Markdown.make(`Retry limit · ${value.retryLimit}`),
+      Markdown.make(`Host wait · ${value.hostWait} minutes`),
+    ]
   }
   return [Markdown.make(`Accept proposal ${proposal.key} · ${tag}`)]
 }

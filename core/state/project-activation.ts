@@ -27,6 +27,10 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
       ...project, changedIn: number,
       staffing: { _tag: 'StaffingAccepted', version: { number: version, value, acceptedIn } },
     })
+    if (value._tag === 'Settings') return Result.succeed({
+      ...project, changedIn: number,
+      settings: { _tag: 'Version', version: { number: version, value, acceptedIn } },
+    })
     if (value._tag === 'Role') {
       const key = roleKeyFor(event.input.proposal)
       if (project.roles.has(key))

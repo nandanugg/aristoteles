@@ -6,12 +6,12 @@ import { openPageProject, receiveProjectPayload } from '../../../../adapters/web
 import { projectEvents, projectSnapshot, projectSubmission } from '../../../../adapters/web/project.ts'
 import { open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { ownerAuthority } from '../../../../src/store/question.probe.ts'
-import { cliProposal, evidence } from '../../../../src/store/proposal.probe.ts'
+import { cliProposal, evidence, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { artifactQuote, begin, commandOutcomes, promptDirection, reportReview, resultInput, taskKey, taskLine, toWorking } from '../../../../src/store/task.probe.ts'
-import { Authority, RetryLimit } from '../../../actions/project.ts'
+import { Authority } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { observeSession, startChild } from '../../../actions/staff-session.ts'
-import { Direction, GuidanceText, ModelName, ProposalKey, Rationale, ReadPosition, RetryLimit as Limit, StaffingPlan, takeAsIsEligibility, type Project, type TaskPhase } from '../../../schema/project.ts'
+import { Direction, GuidanceText, ModelName, ProposalKey, Rationale, ReadPosition, StaffingPlan, takeAsIsEligibility, type Project, type TaskPhase } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { nextStep } from '../next-step.ts'
@@ -42,9 +42,7 @@ const raiseAfterReview = (journal: Journal, project: Project) => Effect.gen(func
   const reported = yield* staffInput(journal, resultInput(project.read, 7, task.phase.attempt.number))
   const { state: queued } = yield* commandOutcomes(journal, reported.state.read)
   const { state: assigned } = yield* startChild(journal, queued, taskKey, session, 'Review')
-  return (yield* reportReview(journal, assigned, 'Breaks').pipe(
-    Effect.provideService(RetryLimit, Limit.make(0)),
-  )).state
+  return (yield* reportReview(journal, assigned, 'Breaks')).state
 })
 const assess = (journal: Journal, read: Project['read'], missed: 'Staff' | 'Guidance' | 'MovingTarget') =>
   staffInput(journal, { ...taskLine, move: 'assess', read, input: { missed, why } })
@@ -70,7 +68,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const trace = readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
     const journal = yield* open(path)
-    const { state: working } = yield* toWorking(journal, promptDirection)
+    const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
     expect(trace.states[0]!.state.retained).toBe(true)
     let state = yield* raiseAfterReview(journal, working)
     const response = yield* projectSnapshot(journal)
@@ -195,7 +193,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
 test('task closure and pending fix withdrawal share one append', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const { state: working } = yield* toWorking(journal, promptDirection)
+    const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
     const raised = yield* raiseAfterReview(journal, working)
     const { state: assessed } = yield* assess(journal, raised.read, 'Guidance')
     const proposed = (value: unknown) => cliProposal(journal, assessed, {
@@ -228,7 +226,7 @@ test('task closure and pending fix withdrawal share one append', () =>
 for (const retained of [false, true]) test('page take as is requires an actual finished result — ' + retained, () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const { state: working } = yield* toWorking(journal, promptDirection)
+    const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
     const state = retained ? yield* raiseAfterReview(journal, working)
       : (yield* staffInput(journal, { ...taskLine, move: 'raise', read: working.read,
         input: { attempt: 1, reason: 'WrongTask', evidence: [artifactQuote] },
@@ -251,7 +249,7 @@ for (const retained of [false, true]) test('page take as is requires an actual f
 test('a moving-target reassessment leaves the policy with the app and keeps the owner choice', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const { state: working } = yield* toWorking(journal, promptDirection)
+    const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
     const raised = yield* raiseAfterReview(journal, working)
     const phase = raised.tasks.get(taskKey)?.phase
     if (phase?._tag !== 'Raised') throw new Error('Expected raised evidence')

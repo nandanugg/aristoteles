@@ -2,7 +2,7 @@ import { Result, Schema } from 'effect'
 import { fixKind, staffForFix } from './raised.ts'
 import { nextHostEntry } from './host-review.ts'
 import { hostRole,
-  ContractValue, Direction, ProposalKey, ProposalValue, ProposalSubject, Rationale, Standard, acceptedContract, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, staffOf, subagentCapacity, taskDepth, taskStandards,
+  ContractValue, Direction, ProposalKey, ProposalValue, ProposalSubject, Rationale, Standard, acceptedContract, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, staffOf, subagentCapacity, taskDepth, taskStandards,
   validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, roleOf, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, taskRules, type Of, type Task, type Project, type Proposal, type ProposalEvent, type Refusal, type Version, proposalText, versionOf,
 } from '../schema/project.ts'
 
@@ -12,6 +12,7 @@ const stale = () => Result.fail(refuse('Stale', Rationale.make('The proposal or 
 
 const effectiveVersion = (project: Project, value: ProposalValue): Version<ProposalValue> | undefined => {
   if (value._tag === 'Staffing') return project.staffing._tag === 'StaffingAccepted' ? project.staffing.version : undefined
+  if (value._tag === 'Settings') return project.settings._tag === 'Version' ? project.settings.version : undefined
   if (value._tag !== 'Responsibility') return undefined
   const role = roleOf(project, value.role)
   if (!role) return undefined
@@ -35,9 +36,15 @@ const latestDirectionVersion = (project: Project, previous: Version<ProposalValu
     phase._tag === 'Accepted' && sameVersion(phase.version, previous))
 }
 
+const sameSettings = Schema.toEquivalence(settings)
+
 const validateValue = (
   project: Project, value: ProposalValue, move: 'open' | 'submit' | 'accept',
 ): Result.Result<ProposalValue, Refusal> => {
+  if (value._tag === 'Settings')
+    return sameSettings(settingsOf(project), value)
+      ? Result.fail(refuse('InvalidInput', Rationale.make('Change at least one setting.')))
+      : Result.succeed(value)
   if (value._tag === 'Staffing') return Result.map(validateStaffing(project, value, move), (plan) => ({ ...plan, _tag: 'Staffing' }))
   if (value._tag === 'Responsibility') {
     const role = roleOf(project, value.role)
@@ -281,7 +288,8 @@ export const applyProposalMove = (
     return wrongMove()
   }
   if (event.move === 'remove')
-    return event.from === 'WaitingForOwner' && actor._tag === 'Human' && stage.subject._tag === 'Onboarding'
+    return (event.from === 'Drafting' || event.from === 'WaitingForOwner') &&
+      actor._tag === 'Human' && stage.subject._tag === 'Onboarding'
       ? move({ _tag: 'Removed' }) : wrongMove()
   if (event.from === 'Drafting') {
     const proposer = actorFor(project, stage.proposer)
@@ -331,8 +339,16 @@ export const applyProposalMove = (
     }
     const collision = roleCollision(project, key, value)
     if (collision) return Result.fail(refuse('InvalidInput', collision))
+    // A Settings draft carries a complete value. Submitting it again re-bases it on the current
+    // accepted settings, so an edited draft still applies after another version was accepted; an
+    // equal value is still refused below. Other drafts keep the basis they were opened with.
+    const settingsBasis = value._tag === 'Settings' ? effectiveVersion(project, value) : undefined
     return Result.flatMap(validateValue(project, value, event.move), (checked) =>
-      move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } }, { value: checked }))
+      move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } },
+        value._tag === 'Settings'
+          ? { value: checked,
+              basis: settingsBasis ? { _tag: 'Version', version: settingsBasis } : { _tag: 'None' } }
+          : { value: checked }))
   }
   if (event.from === 'Reviewing' && phase._tag === 'Reviewing') {
     if (event.move === 'release') {

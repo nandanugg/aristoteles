@@ -28,8 +28,9 @@ const proposalTitle = (project: ScreenProps['project'], value: ProposalValue): s
   value._tag === 'Direction' ? `Direction · ${value.name}`
     : value._tag === 'Staffing' ? 'Staffing arrangement'
       : value._tag === 'Contract' ? 'Contract'
-        : value._tag === 'Role' ? `Role · ${value.name}`
-          : `Role · ${roleOf(project, value.role)?.name ?? value.role}`
+        : value._tag === 'Settings' ? 'Project settings'
+          : value._tag === 'Role' ? `Role · ${value.name}`
+            : `Role · ${roleOf(project, value.role)?.name ?? value.role}`
 
 // The question's owner is the subject it was asked on, not the person who must answer.
 const questionOwnerWords = (

@@ -4,16 +4,15 @@ import { Effect, Schema } from 'effect'
 import { waitOnProject } from '../../../../adapters/cli/commands/project.ts'
 import { projectTaskWords } from '../../../../adapters/words/project.ts'
 import { create, host, open, ownerInput, session, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
-import { direction } from '../../../../src/store/proposal.probe.ts'
+import { direction, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
   activateTasks, artifactQuote, draftFor, promptDirection, reportReview, resultInput, taskKey, toWorking,
 } from '../../../../src/store/task.probe.ts'
-import { RetryLimit } from '../../../actions/project.ts'
 import { observeSession, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  AttemptNumber, Direction, PartOrder, RetryLimit as Limit, StaffSessionKey, TaskKey, attemptToDrop, attemptToObserve,
+  AttemptNumber, Direction, PartOrder, StaffSessionKey, TaskKey, attemptToDrop, attemptToObserve,
   inheritedAttempt, observationWaits, staffedIn, taskAdmission, unsettledAttempt, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -233,13 +232,11 @@ test('a raise after an unsettled attempt accepts its finding', () =>
 test('try again keeps its result and still opens with the observation duty', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const working = (yield* toWorking(journal, promptDirection)).state
+    const working = (yield* toWorking(journal, promptDirection, settingsValue(0))).state
     const reported = (yield* staffInput(journal, resultInput(working.read))).state
     const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
     const assigned = (yield* startChild(journal, ready, taskKey, live(ready), 'Review')).state
-    const raised = (yield* reportReview(journal, assigned, 'Breaks').pipe(
-      Effect.provideService(RetryLimit, Limit.make(0)),
-    )).state
+    const raised = (yield* reportReview(journal, assigned, 'Breaks')).state
     expect(raised.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', reason: 'Tries' })
     const assessed = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: raised.read, move: 'assess',
       input: { missed: 'MovingTarget', why: 'The target changed after the attempt.' } })).state

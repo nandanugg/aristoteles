@@ -46,7 +46,7 @@ test('the submission wire refuses the impossible pair before the fold', () => {
     wire({ words: 'End the project.', target: { _tag: 'End' } })))).toBe(true)
 })
 
-test('a valid act keeps its format 48 wire shape', () => {
+test('a valid act keeps its checked wire shape', () => {
   const encodedDirect = Result.getOrThrow(decode(direct))
   const encodedAsk = Result.getOrThrow(decode(ask))
   const encodedJudged = Result.getOrThrow(decode({ ...judged, risk }))
