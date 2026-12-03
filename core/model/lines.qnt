@@ -221,7 +221,8 @@ module waitLine {
       { to: Split, by: Engine }, { to: Done, by: Owner },
       { to: Dropped, by: Sender }) },
     Requested -> { owes: NoDuty, moves: Set(
-      { to: Dropped, by: Assignee }, { to: Dropped, by: Engine }) },
+      { to: Dropped, by: Assignee }, { to: Dropped, by: Reviewer },
+      { to: Dropped, by: Engine }) },
     Dropped -> { owes: NoDuty, moves: Set({ to: Dropped, by: Sender }) },
     Blocked -> { owes: NoDuty, moves: Set() }
   )

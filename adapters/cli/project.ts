@@ -74,7 +74,7 @@ const help = [
   'work assess <token> <task> --on=<read> --file=assessment.yaml',
   'work try-again <token> <task> --on=<read>',
   'work take-as-is <task> --on=<read> --why=<reason>',
-  'work drop <task> --on=<read> --why=<reason> [--file=found.yaml]',
+  'work drop <task> --on=<read> [--why=<reason>] [--file=found.yaml]',
   'work stopped <token> <task> --on=<read> --file=found.yaml',
   'work question [<token>] <recipient> --on=<read> --file=question.yaml',
   'work answer [<token>] <question-address> --on=<read> --file=answer.yaml',

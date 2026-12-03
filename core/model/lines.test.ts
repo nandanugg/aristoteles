@@ -35,12 +35,17 @@ const waitRows = (): ReadonlyMap<string, Row> => {
   return rows
 }
 
+const moveParties = (
+  owes: string | Readonly<Record<string, string>> | undefined, fallback: string,
+): readonly string[] => owes === undefined ? [fallback] : typeof owes === 'string' ? [owes] : Object.values(owes)
+
 const engineRows = (): ReadonlyMap<string, Row> => {
   const rows = new Map<string, Row>()
   for (const [phase, row] of Object.entries(taskLine)) {
     if (phase === 'null') continue
     const moves = Object.entries(row.moves).flatMap(([, move]) =>
-      (move.to as readonly string[]).map((to) => ({ to, by: move.owes ?? row.owes })))
+      moveParties(move.owes, row.owes).flatMap((by) =>
+        (move.to as readonly string[]).map((to) => ({ to, by }))))
     const unique = moves.filter((move, index) =>
       moves.findIndex((other) => other.to === move.to && other.by === move.by) === index)
     rows.set(phase, { owes: row.owes, moves: unique })

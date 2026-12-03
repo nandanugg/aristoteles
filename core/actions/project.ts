@@ -1,6 +1,6 @@
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, ReadPosition, Rationale, hostSession, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest,
+  EventNumber, ReadPosition, Rationale, hostSession, partyFor, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest,
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
@@ -443,10 +443,14 @@ export const submit = (journal: Journal, input: unknown): Effect.Effect<Committe
 export const submitChecked = (journal: Journal, request: Submission): Effect.Effect<Committed, Refusal, Authority> =>
   Effect.gen(function* () {
     const authority = yield* (yield* Authority).actor
-    const party = request.line === 'Task' && request.move === 'open' && request.input._tag === 'Partition'
-      ? 'Owner'
-      : request.line === 'Task' && request.move === 'stopped' && request.input._tag === 'Review'
-        ? 'Reviewer' : submissionParty(request)
+    const duty = request.line === 'Task' && request.move === 'open' && request.input._tag === 'Partition'
+      ? 'Owner' : submissionParty(request)
+    // A move whose checked input names its target carries that target's party (the Requested
+    // stop is the assignee's for Work and the reviewer's for Review).
+    const inputTag = request.line === 'Task' && request.move === 'stopped'
+      ? request.input._tag === 'Work' || request.input._tag === 'Review' ? request.input._tag : undefined
+      : undefined
+    const party = duty === undefined ? undefined : partyFor(duty, inputTag)
     // The bound host's pane also serves the work roles assigned to its staff.
     const authenticated: AuthenticatedActor = authority._tag === 'Host' && party !== 'Host'
       ? { _tag: 'Staff', session: authority.session } : authority

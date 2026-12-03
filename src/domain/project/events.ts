@@ -184,7 +184,7 @@ export const taskLine = line({
   // The stop's duty follows its target: the working assignee confirms a Work stop, the
   // reviewer an assigned Review stop. The phase itself owes neither until the target says.
   Requested: { from: Schema.Literal('Requested'), owes: 'None', moves: {
-    stopped: { to: ['Dropped'], input: stopped, owes: 'Assignee',
+    stopped: { to: ['Dropped'], input: stopped, owes: { Work: 'Assignee', Review: 'Reviewer' },
       submission: { move: 'stopped', input: stopped } },
     close: { to: ['Dropped'], input: session, owes: 'Engine' },
   } },

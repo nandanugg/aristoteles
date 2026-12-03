@@ -79,10 +79,16 @@ export const applyTaskMove = (
   if (before._tag !== event.from) return wrongMove()
   const drop = (why: typeof Rationale.Type, found: Of<typeof FoundField>) => {
     // The dropped result is its observation: reporting before the drop settles the attempt.
-    const observed = before._tag === 'ReadyToReview' || before._tag === 'Reviewing'
-      ? before.result._tag === 'Attempt' ? { _tag: 'Present' as const, result: before.result } : { _tag: 'None' as const }
-      : before._tag === 'Raised' && before.retained._tag === 'Retained' && before.retained.result._tag === 'Attempt'
-        ? { _tag: 'Present' as const, result: before.retained.result } : { _tag: 'None' as const }
+    // A Sent task's retained result (the tryAgain state) is that settled observation; carrying
+    // None here would report an already-settled attempt as unsettled.
+    const observed = before._tag === 'Sent'
+      ? before.lastAttempt._tag === 'Attempted' && before.previous._tag === 'Present' &&
+        Number(before.previous.result.attempt.number) === Number(before.lastAttempt.number)
+        ? before.previous : { _tag: 'None' as const }
+      : before._tag === 'ReadyToReview' || before._tag === 'Reviewing'
+        ? before.result._tag === 'Attempt' ? { _tag: 'Present' as const, result: before.result } : { _tag: 'None' as const }
+        : before._tag === 'Raised' && before.retained._tag === 'Retained' && before.retained.result._tag === 'Attempt'
+          ? { _tag: 'Present' as const, result: before.retained.result } : { _tag: 'None' as const }
     const lastAttempt = before._tag === 'Sent' || before._tag === 'Split' ? before.lastAttempt
       : before._tag === 'Working' ? { _tag: 'Attempted' as const, number: before.attempt.number }
         : before._tag === 'Raised' ? before.attempt

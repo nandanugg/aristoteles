@@ -2,6 +2,7 @@
 // never observed owes its sender the finding that settles it. Both go through the shipped
 // proposal, task and page paths.
 import { expect, test } from 'bun:test'
+import { join, resolve } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { waitOnProject } from '../../../../adapters/cli/commands/project.ts'
 import { projectTaskWords, waitReasonWords } from '../../../../adapters/words/project.ts'
@@ -23,6 +24,7 @@ import {
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { taskDuty, waitReason } from '../../../derived/project/waits.ts'
+import { readTrace, record, registeredChecks } from './driver.ts'
 
 const finding = (tag: 'Finished' | 'NotStarted' | 'Partly') => ({ _tag: tag, evidence: [artifactQuote] }) as const
 
@@ -172,3 +174,22 @@ test('a dropped unsettled task owes its sender the finding, and the successor st
   })))),
   30_000,
 )
+
+// D1's model case: a Sent task with a retained result drops settled; the mutant forgets the
+// retained observation and leaves the drop unsettled, so the trace shows the false duty.
+test('the settled Sent witnesses carry the retained observation', () => {
+  const check = 'settledSent'
+  const root = resolve(import.meta.dir, '../../../..')
+  expect(registeredChecks(root)).toContain(check)
+  const kinds = ['success', 'fault', 'mutant'] as const
+  const traces = kinds.map((kind) =>
+    readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind))
+  expect(new Set(traces.map(({ modelRevision }) => modelRevision)).size).toBe(1)
+  const final = (index: number) => record(traces[index]!.states.at(-1)!.state)
+  expect(final(0)).toMatchObject({ retained: true, phase: 'Dropped', settled: true, successor: true })
+  expect(final(1)).toMatchObject({ retained: false, phase: 'Dropped', settled: true, successor: true })
+  expect(traces[2]!.states.some(({ state }) => {
+    const row = record(state)
+    return row.retained === true && row.phase === 'Dropped' && row.settled === false
+  })).toBe(true)
+})

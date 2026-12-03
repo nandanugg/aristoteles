@@ -40,7 +40,8 @@ const actionsFrom = (
     // their literal type, so the key is taken back at the submission's move type.
     ? [{
       move: move as Of<typeof ProposalSubmission>['move'],
-      party: 'owes' in entry && entry.owes !== undefined ? entry.owes : table.owes,
+      // Proposal moves name one party; a target-dependent duty (a Requested stop) is not one.
+      party: 'owes' in entry && typeof entry.owes === 'string' ? entry.owes : table.owes,
     }]
     : [])
 
