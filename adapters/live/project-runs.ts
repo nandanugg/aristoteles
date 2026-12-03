@@ -377,7 +377,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
   return {
     sessions: staffSessionOperations(dir, journal, sessions, launchNextReview(dir, journal, reviews),
       (session, project, startedAt) => readSessionUsage(session, dir, {
-        since: startedAt, provider: subscriptionOf(project, session.staff)?.provider,
+        since: startedAt, until: Date.now(), provider: subscriptionOf(project, session.staff)?.provider,
       })),
     review: launchNextReview(dir, journal, reviews),
     commitSubmission: ((_request, _actor, commit, preview) => Effect.scoped(Effect.gen(function* () {

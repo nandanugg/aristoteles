@@ -32,3 +32,10 @@ export const providerSessionUuid = (key: string) => {
   const tail = `${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`
   return ProviderSessionUuid.make(`${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${tail}`)
 }
+
+// The launcher substitutes `{session}` from the 32-hex suffix of the journal key. Readers
+// must hash exactly that string; `providerSessionUuid(session:<hex>)` is a different UUID.
+export const providerSessionLaunchUuid = (key: string) => {
+  const suffix = key.startsWith('session:') ? key.slice('session:'.length) : key
+  return providerSessionUuid(suffix)
+}

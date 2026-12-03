@@ -170,9 +170,12 @@ describe('the staffing view’s usage derivation', () => {
       expect(words).toContain(`  Estimate ${estimateWords(estimate!)}`)
     })))))
 
-  test('an automatic report feeds the same derivation the page and CLI read', () => withJournal((path) =>
+  test('an automatic pause report survives a resume and feeds the page and CLI derivation', () => withJournal((path) =>
     Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-      const plan = subscription({ _tag: 'Limited', max: 2 }, { _tag: 'NoEstimate' })
+      const plan = subscription(
+        { _tag: 'Limited', max: 2 },
+        { _tag: 'Estimated', share: 0.375, why: 'The plan author’s own guess.' },
+      )
       const { journal, project, staffedIn: basis } = yield* opened(path, plan)
       yield* withLiveSession(journal, project, basis)
       let fact: 'Running' | 'Paused' | 'Ended' = 'Paused'
@@ -183,27 +186,42 @@ describe('the staffing view’s usage derivation', () => {
         observe: () => Effect.sync(() => fact),
         child: () => Effect.void,
       }
+      let reads = 0
       const operations = staffSessionOperations(dirname(path), journal, provider, undefined,
-        () => ({ _tag: 'Reported', tokens: TokenCount.make(640) }))
+        () => ({ _tag: 'Reported', tokens: TokenCount.make(reads++ === 0 ? 640 : 700) }))
       const paused = yield* operations.observe(session.key)
       expect(paused?.state.sessions.get(session.key)).toMatchObject({
         _tag: 'Paused', usage: { _tag: 'Reported', tokens: TokenCount.make(640) },
       })
+      const atPause = usageOf(paused!.state, yield* journal.eventsAfter(ReadPosition.make(0)))
+      expect(atPause[0]?.models).toEqual([{ model: staff.model, tokens: TokenCount.make(640) }])
+      // A resume drops the usage field from the session record; the event report must keep
+      // the measured total in the derivation instead of reviving the plan's guess.
+      fact = 'Running'
+      const resumed = yield* operations.observe(session.key)
+      expect(resumed?.state.sessions.get(session.key)?._tag).toBe('Live')
+      const resumedEvents = yield* journal.eventsAfter(ReadPosition.make(0))
+      const resumedRow = usageOf(resumed!.state, resumedEvents)[0]
+      expect(resumedRow?.models).toEqual([{ model: staff.model, tokens: TokenCount.make(640) }])
+      const resumedEstimate = usageEstimate(resumed!.state, plan, resumedEvents)
+      expect(resumedEstimate).not.toEqual(plan.estimate)
+      expect(String(estimateWords(resumedEstimate))).toContain('640 tokens')
+      expect(String(estimateWords(resumedEstimate))).not.toContain('plan author')
       fact = 'Ended'
       const ended = yield* operations.observe(session.key)
       expect(ended?.state.sessions.get(session.key)).toMatchObject({
-        _tag: 'Ended', usage: { _tag: 'Reported', tokens: TokenCount.make(640) },
+        _tag: 'Ended', usage: { _tag: 'Reported', tokens: TokenCount.make(700) },
       })
       const view = yield* readOpenProject(journal)
       const events = yield* journal.eventsAfter(ReadPosition.make(0))
       const [row] = usageOf(view, events)
-      expect(row?.models).toEqual([{ model: staff.model, tokens: TokenCount.make(640) }])
+      expect(row?.models).toEqual([{ model: staff.model, tokens: TokenCount.make(700) }])
       const estimate = usageEstimate(view, plan, events)
-      expect(String(estimateWords(estimate))).toContain('640 tokens')
+      expect(String(estimateWords(estimate))).toContain('700 tokens')
       const staffed = staffingRows(view, events).find((candidate) => candidate._tag === 'Staffed')
       expect(staffed?._tag === 'Staffed' ? String(estimateWords(staffed.estimate)) : undefined)
         .toBe(String(estimateWords(estimate)))
-      expect(projectUsageWords(view, events).map(String)).toContain(`  ${staff.model} · 640 tokens`)
+      expect(projectUsageWords(view, events).map(String)).toContain(`  ${staff.model} · 700 tokens`)
     })))))
 
   test('a reported span entirely before the window measures 0%, never the plan estimate', () => withJournal((path) =>

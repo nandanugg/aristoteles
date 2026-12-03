@@ -7,7 +7,7 @@ import type { AuthenticatedActor } from '../../core/actions/project.ts'
 import { observeActivation } from '../../core/actions/project-activation.ts'
 import { acknowledgeSession, cancelSession, observeSession, readOpenProject, readProject, reserveSession } from '../../core/actions/staff-session.ts'
 import { hostRole,
-  ApprovedFiles, LaunchNonce, PaneAddress, Rationale, ReadPosition, StaffSessionKey, hostSession, hostReplacement, staffedIn, staffOf, refuse,
+  ApprovedFiles, LaunchNonce, PaneAddress, Rationale, ReadPosition, StaffSessionKey, hostSession, hostReplacement, staffedIn, staffOf, subscriptionOf, refuse,
   type ApprovedFile, type Of, type Pane, type Project, type Refusal, type Staff,
 } from '../../core/schema/project.ts'
 import { projectLock } from '../../core/services/project.ts'
@@ -150,7 +150,9 @@ export const projectActivationOperations = (
             const events = yield* journal.eventsAfter(ReadPosition.make(0))
             const since = events.find((event) => event.line === 'Session' && event.key === previous.key)?.at.epochMilliseconds
             return yield* observeSession(journal, project, previous.key, 'Ended',
-              readSessionUsage(previous, dir, { since }))
+              readSessionUsage(previous, dir, {
+                since, until: Date.now(), provider: subscriptionOf(project, previous.staff)?.provider,
+              }))
           })
         state = retired.state
       }
