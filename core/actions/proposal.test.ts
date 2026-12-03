@@ -13,7 +13,8 @@ import { startSession, create, open, session, staff, startFixtureSession, withJo
 import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
 import { cliProposal, direction, evidence, settingsValue } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
-import { hostRole, boundHostSession, FileContents, Name, ProposalValue, Rule, proposalReviewDirection, quoteIn, settingsOf, staffByKey, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
+import { applyProposalMove } from '../state/proposal.ts'
+import { hostRole, boundHostSession, ContractValue, FileContents, Name, ProposalEvent, ProposalSubject, ProposalValue, TaskKey, Rule, proposalReviewDirection, quoteIn, settingsOf, staffByKey, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
 import { applyEvent, readPosition } from '../state/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
@@ -494,5 +495,39 @@ test('a moved-basis direction draft still refuses acceptance after resubmission'
     expect(againReview.state.proposals.get(keys.draft)?.phase._tag).toBe('WaitingForOwner')
     expect(yield* Effect.result(cliProposal(journal, againReview.state,
       { ...line(keys.draft), move: 'accept', input: {} }))).toMatchObject(missing('Stale'))
+  }))),
+), 30_000)
+
+// The new Drafting Onboarding removal is guarded: a Contract draft still goes through the
+// linked-task rules, and its subject cannot be removed with an Onboarding input.
+test('a Drafting remove still follows the linked Contract rules', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const live = yield* startFixtureSession(journal, opened.state)
+    const baseKey = ProposalKey.make('proposal:settings-base')
+    const base = yield* cliProposal(journal, live.state, { line: 'Proposal', key: baseKey, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: settingsValue(2, 5),
+    } })
+    const baseStage = base.state.proposals.get(baseKey)
+    if (!baseStage) return yield* Effect.die('missing base draft')
+    const parent = TaskKey.make('task:missing-contract-parent')
+    const contractKey = ProposalKey.make('proposal:contract-draft')
+    const contract = Schema.decodeUnknownSync(ContractValue)({
+      _tag: 'Contract', promises: ['One promise'], basis: { _tag: 'None' },
+    })
+    const state: Project = { ...base.state, proposals: new Map(base.state.proposals).set(contractKey, {
+      ...baseStage, key: contractKey, value: contract, subject: { _tag: 'Contract', parent },
+      phase: { _tag: 'Drafting', feedback: { _tag: 'None' } },
+    }) }
+    const remove = (input: Of<typeof ProposalSubject>) => applyProposalMove(state,
+      Schema.decodeUnknownSync(ProposalEvent)({
+        line: 'Proposal', key: contractKey, from: 'Drafting', move: 'remove', input,
+        actor: { _tag: 'Human' }, number: state.read + 1, read: state.read, at: new Date().toISOString(),
+      }))
+    // No linked parent task: the old linked-removal rule refuses it.
+    expect(remove({ _tag: 'Contract', parent })).toMatchObject(missing('WrongActor'))
+    // The Onboarding allowance cannot remove a non-Onboarding draft.
+    expect(remove({ _tag: 'Onboarding' })).toMatchObject(missing('WrongMove'))
   }))),
 ), 30_000)

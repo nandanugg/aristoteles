@@ -169,6 +169,19 @@ export const settingsSubmit = async (
   return Result.isFailure(sent) ? sent.failure : null
 }
 
+// The owner can remove a Drafting Settings draft whose proposer cannot send it again (the staff
+// session may be gone). The checked Proposal remove is the existing move; a Human owner only.
+export const settingsRemove = async (
+  project: Project, submit: ScreenProps['submit'],
+): Promise<ProjectRefusal | null> => {
+  const draft = settingsDraft(project)
+  if (!draft || draft.proposer._tag === 'Human')
+    return refuse('WrongMove', Rationale.make('Remove a settings draft the owner does not own.'))
+  const removed = await submit({ read: project.read, line: 'Proposal', key: draft.key,
+    move: 'remove', input: {} })
+  return Result.isFailure(removed) ? removed.failure : null
+}
+
 const pendingWords = (phase: ProjectProposal['phase']): string => {
   switch (phase._tag) {
     case 'Drafting': return 'A settings change is a draft. The form edits it.'
@@ -191,6 +204,13 @@ function Settings({ project, submit }: {
   const mine = draft?.proposer._tag === 'Human'
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   const [busy, setBusy] = useState(false)
+  const removeDraft = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      setFailure(await settingsRemove(project, submit))
+    } finally { setBusy(false) }
+  }
   return html`<section class="gear-section" aria-label="Project settings">
     <h3 class="section-title">${icon(ICONS.check, 14)} Project settings</h3>
     <div class="kv"><span class="k">Version</span><span class="v">${accepted
@@ -202,7 +222,10 @@ function Settings({ project, submit }: {
       limit it began under.</p>
     ${draft ? html`<p class="muted" role="status">${mine
       ? 'The form edits the draft; sending it returns it to the host for review.'
-      : 'A settings draft waits for its proposer to send it again; the owner cannot change it.'}</p>` : null}
+      : 'This draft waits for its proposer. Remove it to unblock a new settings change.'}</p>` : null}
+    ${draft && !mine ? html`<div class="review-actions">
+      <button class="btn" type="button" disabled=${busy} onClick=${() => void removeDraft()}>Remove draft</button>
+    </div>` : null}
     <form onSubmit=${async (event: SubmitEvent) => {
       event.preventDefault()
       const form = event.currentTarget
@@ -213,9 +236,9 @@ function Settings({ project, submit }: {
       } finally { setBusy(false) }
     }}>
       <label class="field">Retry limit<input name="retryLimit" type="number" min="0" step="1"
-        value=${shown.retryLimit} required /></label>
+        value=${shown.retryLimit} disabled=${draft !== undefined && !mine} required /></label>
       <label class="field">Host wait in minutes<input name="hostWait" type="number" min="0" step="any"
-        value=${shown.hostWait} required /></label>
+        value=${shown.hostWait} disabled=${draft !== undefined && !mine} required /></label>
       <button class="btn primary" disabled=${busy || (draft !== undefined && !mine)}>${draft
         ? 'Send the draft for review' : 'Send for review'}</button>
     </form>

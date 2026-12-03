@@ -288,7 +288,8 @@ export const applyProposalMove = (
     return wrongMove()
   }
   if (event.move === 'remove')
-    return event.from === 'WaitingForOwner' && actor._tag === 'Human' && stage.subject._tag === 'Onboarding'
+    return (event.from === 'Drafting' || event.from === 'WaitingForOwner') &&
+      actor._tag === 'Human' && stage.subject._tag === 'Onboarding'
       ? move({ _tag: 'Removed' }) : wrongMove()
   if (event.from === 'Drafting') {
     const proposer = actorFor(project, stage.proposer)

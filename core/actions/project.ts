@@ -387,7 +387,14 @@ const moveFor = (
     case 'submit': return Schema.is(proposalLine.null.moves.submit.input)(request.input)
       ? moved({ ...request, input: request.input, from: null })
       : moved({ ...request, input: request.input, from: 'Drafting' })
-    case 'remove': return moved({ ...request, from: 'WaitingForOwner', input: { _tag: 'Onboarding' } })
+    case 'remove': {
+      // The owner removes a Drafting Onboarding draft when its proposer cannot send it again; a
+      // Fix or Contract draft keeps its linked-task rules and is removed by its subject.
+      const stage = project.proposals.get(request.key)
+      if (stage?.phase._tag === 'Drafting')
+        return moved({ ...request, from: 'Drafting', input: stage.subject })
+      return moved({ ...request, from: 'WaitingForOwner', input: { _tag: 'Onboarding' } })
+    }
     case 'accept':
     case 'sendBack': return moved({ ...request, from: 'WaitingForOwner' })
     case 'review': {

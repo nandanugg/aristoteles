@@ -11,9 +11,9 @@ import type { Journal } from '../../core/services/project.ts'
 import { create, open, session, staff, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
 import { acceptStaffing, cliProposal, evidence, settingsValue } from '../../src/store/proposal.probe.ts'
 import { acceptDirection, promptDirection } from '../../src/store/task.probe.ts'
-import { ownerAuthority } from '../../src/store/question.probe.ts'
+import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { projectSubmission } from './project.ts'
-import { settingsDraft, settingsProposal, settingsSubmit } from './app/project-gear.ts'
+import { settingsDraft, settingsProposal, settingsRemove, settingsSubmit } from './app/project-gear.ts'
 
 const form = (retryLimit: string, hostWait: string) => {
   const fields = new FormData()
@@ -216,5 +216,52 @@ test('the gear edits a settings draft the host sent back and activation is no lo
     expect(settingsOf(done)).toMatchObject({ retryLimit: 3, hostWait: 5 })
     // Every proposal is accepted, so onboarding activation is no longer blocked.
     expect(approvedProposals(done)).not.toBeNull()
+  }))),
+))
+
+// A staff session can propose a Settings draft and then disappear. The owner cannot edit it
+// (Drafting.submit requires the proposer), so the gear removes the draft with the existing
+// Proposal remove. The draft clears, activation unblocks, and the owner's form is usable again.
+test('the owner removes a staff-proposed settings draft and the gear form is usable again', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const staffed = yield* acceptStaffing(journal, opened.state, {
+      staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]),
+    })
+    const directed = yield* acceptDirection(journal, staffed, promptDirection)
+    const live = yield* startFixtureSession(journal, directed)
+    const key = ProposalKey.make('proposal:settings-staff-draft')
+    const line = { line: 'Proposal', key } as const
+    const staffAuth = staffAuthorityOf(session)
+    yield* cliProposal(journal, live.state, { ...line, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: settingsValue(2, 5),
+    } }, staffAuth)
+    const blocked = yield* readOpenProject(journal)
+    expect(blocked.proposals.get(key)?.phase._tag).toBe('Drafting')
+    expect(blocked.proposals.get(key)?.proposer._tag).toBe('Session')
+    expect(settingsDraft(blocked)?.key).toBe(key)
+    expect(approvedProposals(blocked)).toBeNull()
+    // A staff actor cannot remove the draft.
+    const refused = yield* Effect.result(cliProposal(journal, blocked,
+      { ...line, move: 'remove', input: {} }, staffAuth))
+    expect(Result.isFailure(refused) && refused.failure.code).toBe('WrongActor')
+    expect((yield* readOpenProject(journal)).proposals.get(key)?.phase._tag).toBe('Drafting')
+    // The owner removes it from the gear.
+    const failure = yield* Effect.promise(() => settingsRemove(blocked, pageSubmit(journal)))
+    expect(failure).toBeNull()
+    const removed = yield* readOpenProject(journal)
+    expect(removed.proposals.get(key)?.phase._tag).toBe('Removed')
+    expect(settingsDraft(removed)).toBeUndefined()
+    expect(approvedProposals(removed)).not.toBeNull()
+    // The form is usable again: it opens a new Settings proposal.
+    const again = yield* Effect.promise(() => settingsSubmit(removed, form('2', '5'), pageSubmit(journal)))
+    expect(again).toBeNull()
+    const sent = yield* readOpenProject(journal)
+    const settingsLines = [...sent.proposals.values()].filter(({ value }) => value._tag === 'Settings')
+    const pending = settingsLines.filter(({ phase }) => phase._tag !== 'Removed')
+    expect(pending).toHaveLength(1)
+    expect(pending[0]?.phase._tag).toBe('Reviewing')
+    expect(pending[0]?.value).toMatchObject({ _tag: 'Settings', retryLimit: 2, hostWait: 5 })
   }))),
 ))
