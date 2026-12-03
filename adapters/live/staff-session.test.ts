@@ -4,7 +4,7 @@ import { dirname } from 'node:path'
 import { Effect } from 'effect'
 import { acceptStaffing, cliProposal } from '../../src/store/proposal.probe.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
-import { hostRole, staffedIn, PaneAddress, ProposalKey, Rationale, StaffSessionKey, TaskKey, refuse, type Of, type Project } from '../../core/schema/project.ts'
+import { hostRole, staffedIn, PaneAddress, ProposalKey, Rationale, StaffSessionKey, TaskKey, TokenCount, refuse, type Of, type Project } from '../../core/schema/project.ts'
 import { open, staff, withJournal } from '../../src/store/project.probe.ts'
 import { activateTasks, boundHost, send } from '../../src/store/task.probe.ts'
 import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
@@ -42,6 +42,40 @@ test('concurrent launches use one lifetime, and unknown observations leave it li
     observed = 'Ended'
     yield* first.observe(address)
     expect((yield* readOpenProject(journal)).sessions.get(address)?._tag).toBe('Ended')
+  }))),
+))
+
+test('an observation reads usage automatically, and an explicit total wins as the override', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = yield* sharedStaffing(journal)
+    const key = StaffSessionKey.make('session:auto')
+    const other = StaffSessionKey.make('session:override')
+    let fact: 'Running' | 'Paused' | 'Ended' = 'Running'
+    const read: Of<typeof StaffSessionKey>[] = []
+    const operations = staffSessionOperations(dirname(path), journal, {
+      reconcile: () => Effect.void,
+      launch: () => Effect.sync(() => { fact = 'Running'; return pane }),
+      stop: () => Effect.sync(() => { fact = 'Ended' }),
+      observe: () => Effect.sync(() => fact),
+      child: () => Effect.void,
+    }, undefined, (session, _project, startedAt) => {
+      expect(typeof startedAt).toBe('number')
+      read.push(session.key)
+      return { _tag: 'Reported', tokens: TokenCount.make(4321) }
+    })
+    yield* operations.launch(staff.key, key, staffedIn(project))
+    fact = 'Paused'
+    const paused = yield* operations.observe(key)
+    expect(paused?.state.sessions.get(key)).toMatchObject({ _tag: 'Paused', usage: { _tag: 'Reported', tokens: 4321 } })
+    fact = 'Ended'
+    const ended = yield* operations.observe(key)
+    expect(ended?.state.sessions.get(key)).toMatchObject({ _tag: 'Ended', usage: { _tag: 'Reported', tokens: 4321 } })
+    expect(read).toEqual([key, key])
+    yield* operations.launch(staff.key, other, staffedIn(project))
+    const overridden = yield* operations.recordUsage(other, TokenCount.make(1200))
+    expect(overridden?.state.sessions.get(other)).toMatchObject({ _tag: 'Ended', usage: { _tag: 'Reported', tokens: 1200 } })
+    expect(read).toEqual([key, key])
   }))),
 ))
 

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { dirname } from 'node:path'
 import { DateTime, Effect, Result, Schema } from 'effect'
 import { recordSessionUsage, observeSession, readOpenProject } from '../../actions/staff-session.ts'
 import {
@@ -12,6 +13,7 @@ import {
   host, open, owner, ownerInput, pipeline, session, staff, startSession, withJournal,
 } from '../../../src/store/project.probe.ts'
 import { projectUsageWords } from '../../../adapters/cli/commands/project.ts'
+import { staffSessionOperations, type Sessions } from '../../../adapters/live/staff-session.ts'
 import { sessionUpdateWords } from '../../../adapters/words/project.ts'
 import { staffingRows } from './staff-rows.ts'
 import { estimateWords, usageEstimate, usageOf } from './usage.ts'
@@ -166,6 +168,42 @@ describe('the staffing view’s usage derivation', () => {
       const words = projectUsageWords(view, events).map(String)
       expect(words).toContain(`  ${staff.model} · 1200 tokens`)
       expect(words).toContain(`  Estimate ${estimateWords(estimate!)}`)
+    })))))
+
+  test('an automatic report feeds the same derivation the page and CLI read', () => withJournal((path) =>
+    Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const plan = subscription({ _tag: 'Limited', max: 2 }, { _tag: 'NoEstimate' })
+      const { journal, project, staffedIn: basis } = yield* opened(path, plan)
+      yield* withLiveSession(journal, project, basis)
+      let fact: 'Running' | 'Paused' | 'Ended' = 'Paused'
+      const provider: Sessions = {
+        reconcile: () => Effect.void,
+        launch: () => Effect.succeed(null),
+        stop: () => Effect.void,
+        observe: () => Effect.sync(() => fact),
+        child: () => Effect.void,
+      }
+      const operations = staffSessionOperations(dirname(path), journal, provider, undefined,
+        () => ({ _tag: 'Reported', tokens: TokenCount.make(640) }))
+      const paused = yield* operations.observe(session.key)
+      expect(paused?.state.sessions.get(session.key)).toMatchObject({
+        _tag: 'Paused', usage: { _tag: 'Reported', tokens: TokenCount.make(640) },
+      })
+      fact = 'Ended'
+      const ended = yield* operations.observe(session.key)
+      expect(ended?.state.sessions.get(session.key)).toMatchObject({
+        _tag: 'Ended', usage: { _tag: 'Reported', tokens: TokenCount.make(640) },
+      })
+      const view = yield* readOpenProject(journal)
+      const events = yield* journal.eventsAfter(ReadPosition.make(0))
+      const [row] = usageOf(view, events)
+      expect(row?.models).toEqual([{ model: staff.model, tokens: TokenCount.make(640) }])
+      const estimate = usageEstimate(view, plan, events)
+      expect(String(estimateWords(estimate))).toContain('640 tokens')
+      const staffed = staffingRows(view, events).find((candidate) => candidate._tag === 'Staffed')
+      expect(staffed?._tag === 'Staffed' ? String(estimateWords(staffed.estimate)) : undefined)
+        .toBe(String(estimateWords(estimate)))
+      expect(projectUsageWords(view, events).map(String)).toContain(`  ${staff.model} · 640 tokens`)
     })))))
 
   test('a reported span entirely before the window measures 0%, never the plan estimate', () => withJournal((path) =>

@@ -5,7 +5,7 @@ import {
 } from '../../core/actions/staff-session.ts'
 import { hostRole,
   Rationale, refuse, sessionMayStart, latestSession, staffByKey, staffOf, staffedIn, taskRole, subagentCapacity, activeWork, TokenCount,
-  type EventNumber, type LiveSession, type StaffSession, type Of, type Pane, type Project, type Refusal,
+  ReadPosition, type EventNumber, type LiveSession, type StaffSession, type Of, type Pane, type Project, type Refusal,
   type StaffSessionKey, type Staff, type StaffKey, type TaskKey, type Usage,
 } from '../../core/schema/project.ts'
 import { projectLock } from '../../core/services/project.ts'
@@ -36,6 +36,9 @@ export interface StaffSessionOperations {
 
 export const staffSessionOperations = (
   directory: string, journal: Journal, provider: Sessions, review?: Effect.Effect<Committed | null, Refusal>,
+  usage?: (
+    session: Exclude<StaffSession, { _tag: 'Ended' }>, project: Project, startedAt: number | undefined,
+  ) => Usage,
 ): StaffSessionOperations => {
   const locked = <A>(run: (project: Project) => Effect.Effect<A, Refusal>) =>
     Effect.scoped(Effect.gen(function* () {
@@ -51,15 +54,33 @@ export const staffSessionOperations = (
     ))
   const stale = () => Effect.fail(refuse('Stale', Rationale.make('Staffing or the addressed session has changed.')))
   const wrongMove = () => Effect.fail(refuse('WrongMove', Rationale.make('The addressed task or session cannot take that move.')))
-  const end = (project: Project, session: Exclude<StaffSession, { _tag: 'Ended' }>, usage: Usage = { _tag: 'NotReported' }) =>
+  // The session's first journal event is the start of the window its provider store must fall
+  // in. Only Codex needs it (its launch template carries no UUID); the other readers match by
+  // the launched id alone.
+  const startedAt = (session: Exclude<StaffSession, { _tag: 'Ended' }>) =>
+    Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) =>
+      events.find((event) => event.line === 'Session' && event.key === session.key)?.at.epochMilliseconds)
+  // An explicit report (the owner's `--tokens` override) wins; otherwise ask the injected
+  // reader. A reader that throws is NotReported, exactly like an unreadable store.
+  const measured = (project: Project, session: Exclude<StaffSession, { _tag: 'Ended' }>): Effect.Effect<Usage, Refusal> =>
     Effect.gen(function* () {
-      yield* provider.stop(session)
-      if ((yield* provider.observe(session)) !== 'Ended')
-        return yield* Effect.fail(refuse('Unavailable', Rationale.make('Could not confirm the session process stopped.')))
-      return session._tag === 'Starting'
-        ? yield* cancelSession(journal, project, session.key)
-        : yield* observeSession(journal, project, session.key, 'Ended', usage)
+      if (!usage) return { _tag: 'NotReported' } as const
+      const since = yield* startedAt(session)
+      return yield* Effect.catch(
+        Effect.try({ try: () => usage(session, project, since), catch: () => ({ _tag: 'NotReported' }) as const }),
+        () => Effect.succeed({ _tag: 'NotReported' } as const),
+      )
     })
+  const end = (
+    project: Project, session: Exclude<StaffSession, { _tag: 'Ended' }>, explicit?: Usage,
+  ) => Effect.gen(function* () {
+    yield* provider.stop(session)
+    if ((yield* provider.observe(session)) !== 'Ended')
+      return yield* Effect.fail(refuse('Unavailable', Rationale.make('Could not confirm the session process stopped.')))
+    if (session._tag === 'Starting') return yield* cancelSession(journal, project, session.key)
+    const report = explicit ?? (yield* measured(project, session))
+    return yield* observeSession(journal, project, session.key, 'Ended', report)
+  })
   return {
     launch: (staff, key, basis) => locked((project) => Effect.gen(function* () {
       if (project.sessions.has(key)) return yield* stale()
@@ -102,7 +123,10 @@ export const staffSessionOperations = (
       if (!session || session._tag === 'Ended') return null
       const fact = yield* provider.observe(session)
       if (fact === 'Ended') return yield* end(project, session)
-      if (session._tag === 'Live' && fact === 'Paused') return yield* observeSession(journal, project, key, 'Paused')
+      if (session._tag === 'Live' && fact === 'Paused') {
+        const report = yield* measured(project, session)
+        return yield* observeSession(journal, project, key, 'Paused', report)
+      }
       if (session._tag === 'Paused' && fact === 'Running') return yield* observeSession(journal, project, key, 'Live')
       return null
     })),

@@ -7,7 +7,7 @@ import type { AuthenticatedActor } from '../../core/actions/project.ts'
 import { observeActivation } from '../../core/actions/project-activation.ts'
 import { acknowledgeSession, cancelSession, observeSession, readOpenProject, readProject, reserveSession } from '../../core/actions/staff-session.ts'
 import { hostRole,
-  ApprovedFiles, LaunchNonce, PaneAddress, Rationale, StaffSessionKey, hostSession, hostReplacement, staffedIn, staffOf, refuse,
+  ApprovedFiles, LaunchNonce, PaneAddress, Rationale, ReadPosition, StaffSessionKey, hostSession, hostReplacement, staffedIn, staffOf, refuse,
   type ApprovedFile, type Of, type Pane, type Project, type Refusal, type Staff,
 } from '../../core/schema/project.ts'
 import { projectLock } from '../../core/services/project.ts'
@@ -18,6 +18,7 @@ import {
 import { openHostSession, proveHostSession } from './host-session.ts'
 import { bootstrapPane, observeBootstrap, spawnProjectBootstrap, stopBootstrap } from './bootstrap.ts'
 import { codexFallbackNames, contentOf, inventoryOf, manifestOf, markFile, preflight, restoreFile, safeEntry } from './markers.ts'
+import { readSessionUsage } from './usage-store.ts'
 
 export const projectDirectoryAt = (directory: string) => pathToFileURL(resolve(directory))
 
@@ -145,7 +146,12 @@ export const projectActivationOperations = (
         yield* protectedIO(() => removeProjectSession(dir, journal.directory, previous.key))
         const retired = previous._tag === 'Starting'
           ? yield* cancelSession(journal, project, previous.key)
-          : yield* observeSession(journal, project, previous.key, 'Ended')
+          : yield* Effect.gen(function* () {
+            const events = yield* journal.eventsAfter(ReadPosition.make(0))
+            const since = events.find((event) => event.line === 'Session' && event.key === previous.key)?.at.epochMilliseconds
+            return yield* observeSession(journal, project, previous.key, 'Ended',
+              readSessionUsage(previous, dir, { since }))
+          })
         state = retired.state
       }
       return yield* reserveSession(journal, state, key, staff, staffedIn(state))
