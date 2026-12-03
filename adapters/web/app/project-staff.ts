@@ -3,7 +3,7 @@ import { staffingRows, subscriptionsOf, type StaffingRow } from '../../../core/d
 import { estimateWords, usageEstimate } from '../../../core/derived/project/usage.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
 import { capacityWords, paneAddress, rowRoleWords, sessionStatusClass } from './model.ts'
-import { reviewQueueRows } from '../../words/project.ts'
+import { reviewQueueDetail, reviewQueueRows, reviewQueueState } from '../../words/project.ts'
 import {
   taskMembership, taskRole, type Project, type Role, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
@@ -100,15 +100,20 @@ export function ReviewQueue({ project }: { readonly project: Project }) {
   const rows = reviewQueueRows(project)
   if (!rows.length) return html`<p class="muted">No review waits.</p>`
   return html`<ol class="staff-queue" aria-label="Review queue">
-    ${rows.map((row, index) => html`<li key=${row.entry} data-queue-entry=${row.entry}
-        data-rank=${String(index + 1)} data-state=${row.state}
+    ${rows.map((row, index) => {
+      const state = reviewQueueState(row)
+      const name = row._tag === 'Task' ? row.task.name : `${row.proposal.value._tag} proposal`
+      const key = row._tag === 'Task' ? row.task.key : row.proposal.key
+      return html`<li key=${key} data-queue-entry=${key}
+        data-rank=${String(index + 1)} data-state=${state}
         data-previous=${queuePosition(row.previous)} data-next=${queuePosition(row.next)}>
         <span class="staff-queue-position">#${index + 1}</span>
-        <span class=${`chip state-${row.state.toLowerCase()}`}>${row.state}</span>
-        <span class="staff-task-name">${row.name}</span>
-        <span class="for">${row.detail}</span>
+        <span class=${`chip state-${state.toLowerCase()}`}>${state}</span>
+        <span class="staff-task-name">${name}</span>
+        <span class="for">${reviewQueueDetail(project, row)}</span>
         <span class="muted">previous ${queuePosition(row.previous)} · next ${queuePosition(row.next)}</span>
-      </li>`)}
+      </li>`
+    })}
   </ol>`
 }
 

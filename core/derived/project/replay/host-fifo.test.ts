@@ -39,6 +39,7 @@ const staged = Schema.decodeUnknownSync(Direction)({
   stages: [1, 2, 3, 4].map((index) => ({ ...promptDirection.stages[0], name: 'Stage ' + index, role: host.key })),
 })
 const line = (key: Of<typeof TaskKey>) => ({ line: 'Task', key } as const)
+const queueWait = 'Wait for review in the host queue. The host opens the review.'
 
 const ready = (path: string) => Effect.gen(function* () {
   const journal = yield* open(path)
@@ -122,14 +123,14 @@ test('a ready review cannot jump the host queue', () =>
     expect(nextHostReview(state)?.key).toBe(first)
     const refused = yield* Effect.result(assignTaskReview(journal, state, second, live))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
-    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('host queue')
+    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toBe(queueWait)
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
     // A journal record that bypasses the scheduler still meets the fold's own FIFO rule.
     const forced = yield* Effect.result(recordObserved(journal, { _tag: 'Session', key: live.key }, state.read, {
       line: 'Task', key: second, from: 'Reviewing', move: 'assign', input: { staffedIn: staffedIn(state) },
     }))
     expect(forced).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
-    if (Result.isFailure(forced)) expect(String(forced.failure.why)).toContain('host queue')
+    if (Result.isFailure(forced)) expect(String(forced.failure.why)).toBe(queueWait)
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
     state = (yield* assignTaskReview(journal, state, first, live)).state
     expect(state.tasks.get(first)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
@@ -238,6 +239,7 @@ test('replay refuses a journal cut inside a grouped dispatch and no lone assign 
       line: 'Task', key: ra1, from: 'Reviewing', move: 'assign', input: { staffedIn: staffedIn(state) },
     }))
     expect(forced).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    if (Result.isFailure(forced)) expect(String(forced.failure.why)).toBe(queueWait)
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
     // The real dispatch writes both assigns; a cut after the head is not a project.
     const dispatched = yield* startChild(journal, state, ra1, live, 'Review')
@@ -250,7 +252,7 @@ test('replay refuses a journal cut inside a grouped dispatch and no lone assign 
 test('hosted dispatch refuses a FIFO jump before launching a provider child', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project: base, live } = yield* ready(path)
-    const { ra1, rb, state: opened } = yield* openGroup(journal, base)
+    const { ra1, ra2, rb, state: opened } = yield* openGroup(journal, base)
     let state = (yield* openRoot(journal, opened, rb)).state
     state = yield* queued(journal, state, rb, live)
     state = yield* queued(journal, state, ra1, live)
@@ -264,6 +266,11 @@ test('hosted dispatch refuses a FIFO jump before launching a provider child', ()
     const operations = staffSessionOperations(dirname(path), journal, provider)
     const refused = yield* Effect.result(operations.child(live.key, ra1, 'Review', staffedIn(state)))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toBe(queueWait)
+    // The direct child action, not only the provider-backed operation, names the same wait.
+    const direct = yield* Effect.result(startChild(journal, state, ra2, live, 'Review'))
+    expect(direct).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    if (Result.isFailure(direct)) expect(String(direct.failure.why)).toBe(queueWait)
     expect(launches).toBe(0)
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
   })))))
@@ -352,6 +359,7 @@ test('a released review returns at its original queue entry', () =>
     expect(nextHostReview(state)?.key).toBe(first)
     const refused = yield* Effect.result(assignTaskReview(journal, state, second, current))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toBe(queueWait)
     state = (yield* assignTaskReview(journal, state, first, current)).state
     expect(state.tasks.get(first)?.phase).toMatchObject({
       _tag: 'Reviewing', assignment: { _tag: 'Assigned', actor: { key: replacement.key } },
@@ -396,7 +404,7 @@ test('an earlier contract review blocks a later task review in the shared host F
     state = yield* queued(journal, state, task, live)
     const refused = yield* Effect.result(assignTaskReview(journal, state, task, live))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
-    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('host queue')
+    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toBe(queueWait)
     const assigned = yield* assignProposalReview(journal, record, session, state.read)
     const phase = assigned.state.proposals.get(contract.key)?.phase
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing contract review')
@@ -427,7 +435,7 @@ test('an earlier task review blocks a later contract review in the shared host F
     if (!record) throw new Error('Missing contract proposal')
     const refused = yield* Effect.result(assignProposalReview(journal, record, session, submitted.state.read))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
-    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('host queue')
+    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toBe(queueWait)
     const taskAssigned = yield* assignTaskReview(journal, submitted.state, task, live)
     const assigned = yield* assignProposalReview(journal, record, session, taskAssigned.state.read)
     expect(assigned.state.proposals.get(contract.key)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })

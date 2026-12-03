@@ -8,7 +8,9 @@ import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../core/s
 import { noHistory } from '../../core/state/history.ts'
 import { paneAddress } from './app/model.ts'
 import { ReviewGroupCards, ReviewQueue, StaffView } from './app/project-staff.ts'
-import { reviewQueueRows, reviewQueueWords, staffWaitingWords } from '../words/project.ts'
+import {
+  reviewQueueDetail, reviewQueueRows, reviewQueueState, reviewQueueWords, staffWaitingWords,
+} from '../words/project.ts'
 import { StaffWaitChip } from './app/project-reasons.ts'
 import {
   create, host, open, pipeline, session, staff, staffInput, subscription, withJournal,
@@ -222,21 +224,28 @@ test('the page and work wait list one ordered review queue with each entry’s n
       input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
     })).state
     const queue = hostReviewQueue(state)
-    const expected = reviewQueueRows(state)
-    const rows = queueRows(state)
     const position = (value: number | null) => value === null ? 'none' : String(value)
+    const rawRows = reviewQueueRows(state)
+    expect(Object.keys(rawRows[0]!).sort()).toEqual(['_tag', 'next', 'previous', 'role', 'task'])
+    expect(Object.keys(rawRows[1]!).sort()).toEqual(['_tag', 'next', 'previous', 'proposal', 'subject'])
+    const expected = rawRows.map((row, index) => ({
+      entry: row._tag === 'Task' ? row.task.key : row.proposal.key,
+      rank: String(index + 1),
+      state: reviewQueueState(row),
+      name: row._tag === 'Task' ? String(row.task.name) : row.proposal.value._tag + ' proposal',
+      detail: String(reviewQueueDetail(state, row)),
+      previous: position(row.previous),
+      next: position(row.next),
+    }))
+    const rows = queueRows(state)
     expect(rows.map(({ entry }) => entry))
       .toEqual(queue.map((entry) => entry._tag === 'Task' ? entry.task.key : entry.proposal.key))
     expect(rows.map(({ rank, state, previous, next }) => ({ rank, state, previous, next })))
-      .toEqual(expected.map((row, index) => ({
-        rank: String(index + 1), state: row.state,
-        previous: position(row.previous), next: position(row.next),
-      })))
+      .toEqual(expected.map(({ rank, state, previous, next }) => ({ rank, state, previous, next })))
     // The visible page cells carry the same rank, state, name, detail and links as the rows
     // `work wait` prints; the proposal row is not just the task-name shape.
-    expect(rows.map(({ cells }) => cells)).toEqual(expected.map((row, index) => [
-      '#' + (index + 1), row.state, String(row.name), String(row.detail),
-      `previous ${position(row.previous)} · next ${position(row.next)}`,
+    expect(rows.map(({ cells }) => cells)).toEqual(expected.map(({ rank, state, name, detail, previous, next }) => [
+      '#' + rank, state, name, detail, `previous ${previous} · next ${next}`,
     ]))
     expect(rows[0]?.cells.slice(0, 4)).toEqual(['#1', 'Waiting', 'First work', 'host'])
     const proposalRow = rows[1]
@@ -267,13 +276,19 @@ test('the task groups card shows the running group’s queue rank', () =>
       input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
     })).state
     const rows = reviewQueueRows(state)
-    const running = rows.findIndex(({ entry }) => entry === key)
+    const running = rows.findIndex((row) => row._tag === 'Task' && row.task.key === key)
     expect(running).toBe(0)
-    expect(rows[running]?.state).toBe('Running')
+    const runningRow = rows[running]
+    if (runningRow?._tag !== 'Task') throw new Error('Missing running task queue row')
+    expect(reviewQueueState(runningRow)).toBe('Running')
     expect(runningGroupPlace(state)).toBe('#' + (running + 1))
-    const later = rows.findIndex(({ entry }) => entry === proposal)
+    const later = rows.findIndex((row) => row._tag === 'Proposal' && row.proposal.key === proposal)
     expect(later).toBe(1)
-    expect(rows[later]).toMatchObject({ state: 'Waiting', name: 'Staffing proposal', detail: 'Onboarding' })
+    const proposalRow = rows[later]
+    if (proposalRow?._tag !== 'Proposal') throw new Error('Missing proposal queue row')
+    expect(reviewQueueState(proposalRow)).toBe('Waiting')
+    expect(proposalRow.proposal.value._tag).toBe('Staffing')
+    expect(String(reviewQueueDetail(state, proposalRow))).toBe('Onboarding')
   })))),
 )
 
