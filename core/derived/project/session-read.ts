@@ -91,7 +91,7 @@ export const sessionUpdates = (
         if (event.from === 'Done' && event.move === 'back') return assignee || sentBy || boundHost
         if (event.from === 'ReadyToReview' && event.move === 'recheck')
           return assignee || sentBy || boundHost || taskReviewStaff(project, task)?.key === staff.key
-        if (event.from === 'Reviewing' && event.move === 'back' && '_tag' in event.input && event.input._tag === 'Recheck')
+        if (event.from === 'Reviewing' && event.move === 'recheck')
           return assignee || sentBy || boundHost || taskReviewStaff(project, task)?.key === staff.key
         if (event.from === 'Split' && event.move === 'next')
           return assignee || sentBy || boundHost || taskReviewStaff(project, task)?.key === staff.key

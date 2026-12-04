@@ -208,7 +208,7 @@ const recheckFollowing = (
       continue
     }
     if (phase.assignment._tag === 'Waiting') {
-      moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } })
+      moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'recheck', input: { _tag: 'Recheck' } })
       continue
     }
     // The acceptance stops the group's one fresh child (the app confirms the process stop)
@@ -227,7 +227,7 @@ const recheckFollowing = (
         input: { session: assigned.assignment.actor.key },
       })
     }
-    moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } })
+    moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'recheck', input: { _tag: 'Recheck' } })
   }
   return moves
 }
@@ -262,7 +262,7 @@ export const requiredFollowing = (
         const superseded = phase.basis._tag === 'Recheck' && supersedePlan(project, task, phase.basis)
         if (staleCollection(project, task) === 'Stale' || supersededRecheck(project, task) ||
             latestApplicable(project, task) || superseded)
-          moves.push({ line: 'Task', key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } })
+          moves.push({ line: 'Task', key, from: 'Reviewing', move: 'recheck', input: { _tag: 'Recheck' } })
       }
     }
     for (const { key, phase } of project.proposals.values()) {
@@ -345,7 +345,7 @@ export const requiredFollowing = (
         continue
       }
       if (phase.assignment._tag === 'Waiting') {
-        open.push({ line: 'Task', key: part.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } })
+        open.push({ line: 'Task', key: part.key, from: 'Reviewing', move: 'recheck', input: { _tag: 'Recheck' } })
         continue
       }
       for (const member of reviewCohort(project, part.key)) {
@@ -358,7 +358,7 @@ export const requiredFollowing = (
           input: { session: assigned.assignment.actor.key },
         })
       }
-      open.push({ line: 'Task', key: part.key, from: 'Reviewing', move: 'back', input: { _tag: 'Recheck' } })
+      open.push({ line: 'Task', key: part.key, from: 'Reviewing', move: 'recheck', input: { _tag: 'Recheck' } })
     }
     return [...done, ...open]
   }
@@ -418,7 +418,7 @@ export const companionKind = (event: StoredEvent): 'Required' | 'Independent' =>
       (event.from === 'Split' && event.move === 'next') ||
       (event.from === 'Done' && event.move === 'back') ||
       (event.from === 'ReadyToReview' && event.move === 'recheck') ||
-      (event.from === 'Reviewing' && event.move === 'back' && '_tag' in event.input && event.input._tag === 'Recheck') ||
+      (event.from === 'Reviewing' && event.move === 'recheck') ||
       (event.from === 'Working' && event.move === 'restart') ||
       (event.from === 'Reviewing' && event.move === 'release')
     : event.line === 'Proposal' && event.from === 'Reviewing' && event.move === 'release' &&

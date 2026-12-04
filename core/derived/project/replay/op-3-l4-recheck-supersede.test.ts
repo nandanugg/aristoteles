@@ -199,7 +199,7 @@ test('an acceptance releases the assigned recheck on the newest basis in its own
     expect(basisOf(state).changed.map(({ text }) => text).join()).toContain('Use the clearest wording.')
     // The release and the one new recheck land with the acceptance, never after a separate stop.
     expect((yield* journal.eventsAfter(before)).slice(-3).map((event) => [event.line, event.move])).toEqual([
-      ['Proposal', 'accept'], ['Task', 'release'], ['Task', 'back'],
+      ['Proposal', 'accept'], ['Task', 'release'], ['Task', 'recheck'],
     ])
     // The released child's late report is refused, never merged into the new basis.
     const late = yield* Effect.result(submit(journal, {

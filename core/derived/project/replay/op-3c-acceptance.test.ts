@@ -305,7 +305,7 @@ test('a valid real HTTP acceptance stops the recheck child and releases it in on
         _tag: 'Reviewing', basis: { _tag: 'Recheck' }, assignment: { _tag: 'Waiting' },
       })
       expect((yield* journal.eventsAfter(before)).slice(-4).map((event) => [event.line, event.move])).toEqual([
-        ['Proposal', 'next'], ['Task', 'release'], ['Task', 'back'], ['Task', 'next'],
+        ['Proposal', 'next'], ['Task', 'release'], ['Task', 'recheck'], ['Task', 'next'],
       ])
       // The waiting review is the reviewer staff's next dispatchable duty.
       expect(Result.isSuccess(mayAssignTaskReview(view, view.tasks.get(first)!, session))).toBe(true)

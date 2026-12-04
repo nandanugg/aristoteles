@@ -94,7 +94,6 @@ const taskReviewReport = Schema.Struct({
 const recheck = Schema.TaggedStruct('Recheck', {})
 const reviewReport = Schema.TaggedStruct('Review', taskReviewReport.fields)
 const reviewRaise = Schema.TaggedStruct('Review', { ...taskReviewReport.fields, reason: RaiseReason })
-const reviewReturn = Schema.Union([reviewReport, recheck])
 // Done -> back carries why. One move, one act: the return's own event states the
 // breaks, the repaired predecessor or the broken promises it hands to the part.
 export const ReturnReason = Schema.Union([
@@ -159,7 +158,10 @@ export const taskLine = line({
     drop: { to: ['Requested', 'Dropped'], input: taskDrop, owes: 'Sender' },
     next: { to: ['Done'], input: taskReviewReport,
       submission: { move: 'review', input: ReviewSubmission } },
-    back: { to: ['Working', 'Split', 'Sent', 'ReadyToReview'], input: reviewReturn },
+    // The reviewer's own return keeps the review facts; a newer basis is the engine's
+    // recheck, the same move ReadyToReview takes.
+    back: { to: ['Working', 'Split', 'Sent'], input: reviewReport },
+    recheck: { to: ['Split', 'ReadyToReview'], input: recheck, owes: 'Engine' },
     raise: { to: ['Raised'], input: reviewRaise },
   } },
   Done: { from: Schema.Literal('Done'), owes: 'None', moves: {
@@ -307,6 +309,7 @@ export const TaskEvent = Schema.Union([
   taskProtocol.event('Reviewing', 'release'),
   taskProtocol.event('Reviewing', 'next'),
   taskProtocol.event('Reviewing', 'back'),
+  taskProtocol.event('Reviewing', 'recheck'),
   taskProtocol.event('Reviewing', 'raise'),
   taskProtocol.event('ReadyToReview', 'recheck'),
   taskProtocol.event('Done', 'back'),
