@@ -173,7 +173,7 @@ const resultPhases = <const S extends Schema.Constraint, const R extends Schema.
     ]),
   }),
   Schema.TaggedStruct('Dropped', { why: Rationale, observed: PreviousResult, found: FoundField, lastAttempt: LastAttempt }),
-  Schema.TaggedStruct('Requested', { why: Rationale, observed: PreviousResult, target: StopTarget }),
+  Schema.TaggedStruct('Requested', { why: Rationale, target: StopTarget }),
 ] as const
 
 const leaf = {
@@ -261,48 +261,50 @@ export const inheritedAttempt = (project: Project, task: Task): InheritedAttempt
   return undefined
 }
 
-// The earlier attempt a result or raise must account for. A working attempt reports on
-// the attempt it replaced; a settled earlier result needs no finding.
-export const attemptToObserve = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
-  const inherited = inheritedAttempt(project, task)?.attempt
+// The one rule for an attempt the task's own record still holds as started and unreported.
+// A carried result or a raise's carried finding settles the attempt it reports; when the
+// record holds none, the nearest split ancestor's attempt is inherited until collected or
+// dropped. A report and a drop read the same record; a working attempt differs only in the
+// number it names, because a report accounts for the attempt it replaced while a drop
+// accounts for the attempt it ends.
+const recordAttempt = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
   const phase = task.phase
-  if (phase._tag === 'Working') {
-    const prior = Number(phase.attempt.number) - 1
-    return prior >= 1 && !settled(phase.previous, AttemptNumber.make(prior))
-      ? AttemptNumber.make(prior) : inherited
-  }
+  const inherited = inheritedAttempt(project, task)?.attempt
   if (phase._tag === 'Sent')
     return phase.lastAttempt._tag === 'Attempted' && !settled(phase.previous, phase.lastAttempt.number)
       ? phase.lastAttempt.number : inherited
   if (phase._tag === 'Raised') {
+    // A raise already carried the finding for the attempt it reports; the drop does not ask again.
+    if (phase.found._tag !== 'None') return undefined
     if (phase.attempt._tag !== 'Attempted') return inherited
     return phase.retained._tag === 'Retained' && phase.retained.result._tag === 'Attempt' &&
       Number(phase.retained.result.attempt.number) === Number(phase.attempt.number)
-      ? undefined : phase.attempt.number
+      ? inherited : phase.attempt.number
   }
   if (phase._tag === 'Split')
     return phase.lastAttempt._tag === 'Attempted' ? phase.lastAttempt.number : inherited
   return inherited
 }
 
-// A started attempt that must be reported when a drop settles it. The droplet's own
-// attempt is the one it began; a parent that collected its parts has no unsettled own
-// attempt, so only an inherited ancestor attempt applies.
+// The earlier attempt a result or raise must account for.
+export const attemptToObserve = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
+  const phase = task.phase
+  if (phase._tag === 'Working') {
+    const prior = Number(phase.attempt.number) - 1
+    return prior >= 1 && !settled(phase.previous, AttemptNumber.make(prior))
+      ? AttemptNumber.make(prior) : inheritedAttempt(project, task)?.attempt
+  }
+  return recordAttempt(project, task)
+}
+
+// A started attempt that must be reported when a drop settles it.
 export const attemptToDrop = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
   const phase = task.phase
   if (phase._tag === 'Dropped') return undefined
   if (phase._tag === 'Working') return phase.attempt.number
-  if (phase._tag === 'Sent') {
-    if (phase.lastAttempt._tag !== 'Attempted') return undefined
-    return settled(phase.previous, phase.lastAttempt.number) ? undefined : phase.lastAttempt.number
-  }
-  if (phase._tag === 'Raised')
-    return phase.attempt._tag === 'Attempted' ? phase.attempt.number : attemptToObserve(project, task)
-  if (phase._tag === 'Split')
-    return phase.lastAttempt._tag === 'Attempted' ? phase.lastAttempt.number : attemptToObserve(project, task)
   if (phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing')
-    return phase.result._tag === 'Attempt' ? phase.result.attempt.number : attemptToObserve(project, task)
-  return attemptToObserve(project, task)
+    return phase.result._tag === 'Attempt' ? phase.result.attempt.number : inheritedAttempt(project, task)?.attempt
+  return recordAttempt(project, task)
 }
 
 // A Serial Finished part waits while a predecessor it follows was started and dropped.

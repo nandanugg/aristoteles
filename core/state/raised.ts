@@ -25,7 +25,9 @@ export const applyRaisedMove = (
     const { retained } = raised
     const observed = retained._tag === 'Retained' && retained.result._tag === 'Attempt'
       ? { _tag: 'Present' as const, result: retained.result } : { _tag: 'None' as const }
-    const dropped = { _tag: 'Dropped', why: event.input.why, observed, found: event.input.found,
+    // The raise already carried the finding for the attempt it reported; the drop keeps it.
+    const found = raised.found._tag === 'None' ? event.input.found : raised.found
+    const dropped = { _tag: 'Dropped', why: event.input.why, observed, found,
       lastAttempt: raised.attempt } as const
     return isParentTask(task) ? enterParent(dropped) : enterLeaf(dropped)
   })

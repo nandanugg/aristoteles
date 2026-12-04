@@ -123,7 +123,7 @@ export const applyTaskMove = (
       // The staff is still working: the sender asks it to stop. The finding arrives with
       // the staff's own `stopped`; a crash before it leaves the drop unsettled.
       return enterLeaf({
-        _tag: 'Requested', why: event.input.why, observed: { _tag: 'None' },
+        _tag: 'Requested', why: event.input.why,
         target: { _tag: 'Work', attempt: before.attempt.number, session: before.attempt.actor.key },
       })
     }
@@ -133,7 +133,7 @@ export const applyTaskMove = (
       if (taskDropDisposition(project, task, read) !== 'Request')
         return Result.fail(refuse('WrongMove', Rationale.make('The collected parts changed; read the current partition before dropping.')))
       return enterParent({
-        _tag: 'Requested', why: event.input.why, observed: { _tag: 'None' },
+        _tag: 'Requested', why: event.input.why,
         target: { _tag: 'Review', assignment: before.assignment },
       })
     }
@@ -158,7 +158,8 @@ export const applyTaskMove = (
       ? { _tag: 'Attempted' as const, number: target.attempt } : { _tag: 'None' as const }
     if (lastAttempt._tag === 'Attempted' && event.input.found._tag === 'None')
       return missingFound(lastAttempt.number)
-    const phase = { _tag: 'Dropped', why: before.why, observed: before.observed,
+    // The stopped attempt had no report of its own: the finding arrives with this move.
+    const phase = { _tag: 'Dropped', why: before.why, observed: { _tag: 'None' as const },
       found: event.input.found, lastAttempt } as const
     return task.work._tag === 'Parent' ? enterParent(phase) : enterLeaf(phase)
   }
@@ -171,7 +172,7 @@ export const applyTaskMove = (
     // target still names the started attempt, so the sender can settle it later.
     const lastAttempt = before.target._tag === 'Work'
       ? { _tag: 'Attempted' as const, number: before.target.attempt } : { _tag: 'None' as const }
-    const phase = { _tag: 'Dropped', why: before.why, observed: before.observed,
+    const phase = { _tag: 'Dropped', why: before.why, observed: { _tag: 'None' as const },
       found: { _tag: 'None' }, lastAttempt } as const
     return task.work._tag === 'Parent' ? enterParent(phase) : enterLeaf(phase)
   }
