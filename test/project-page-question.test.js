@@ -218,7 +218,6 @@ test('a render error is named on the page and the next poll draws it again', asy
   try {
     const token = await project.start()
     const { browser, ok, put } = project
-    const before = await browser.readNow()
 
     // Break the next render's element creation without touching the journal or the poll.
     await browser.page.evaluate(() => {
@@ -238,10 +237,27 @@ test('a render error is named on the page and the next poll draws it again', asy
     await ok(['question', 'owner', '--on=' + (await project.snapshot()).project.read, '--file=question.yaml'], token)
     const after = (await project.snapshot()).project.read
 
-    // The draw threw: the page names the problem and does not claim the undrawn read.
+    // The draw threw. A later poll may already have reused the partial tree and drawn the
+    // question before this sample, so read the read, card and status together in one page
+    // task and assert the invariant for whichever state is current: a page never claims a
+    // read whose card it did not draw. A failed draw leaves the read behind with the error
+    // named; a successful retry advances it with the card present and the error cleared.
+    // Another event (a session observation) can land between the setup and the question, so
+    // a read behind `after` is a successfully drawn earlier state, not necessarily the first.
     await browser.page.waitForFunction(() => document.querySelector('.page-status')?.textContent?.includes('could not draw'))
-    expect(await browser.readNow()).toBe(before)
-    expect(await browser.page.getByRole('form', { name: text }).count()).toBe(0)
+    const observed = await browser.page.evaluate((text) => ({
+      read: Number(document.querySelector('#app')?.getAttribute('data-read') ?? 0),
+      status: document.querySelector('.page-status')?.textContent ?? '',
+      card: [...document.querySelectorAll('form')].some((form) => form.getAttribute('aria-label') === text),
+    }), text)
+    if (observed.read >= after) {
+      expect(observed.card).toBe(true)
+      expect(observed.status).toBe('')
+    } else {
+      expect(observed.read).toBeLessThan(after)
+      expect(observed.card).toBe(false)
+      expect(observed.status).toContain('could not draw')
+    }
 
     // The next poll retries the same fold; once the draw succeeds the read and the card arrive.
     await browser.page.evaluate(() => { window.__breakDraw = false })
