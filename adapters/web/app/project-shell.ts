@@ -41,24 +41,18 @@ const screenOf = (): Screen => {
   return SCREENS.find(({ id }) => id === hash)?.id ?? 'onboarding'
 }
 
-export interface CountProps {
-  readonly n: number
-  readonly key?: string | number
-}
-const Count = ({ n }: CountProps) =>
+const Count = ({ n }: { readonly n: number }) =>
   n > 0 ? html`<span class="badge" aria-label=${`${n} waiting`}>${n > 9 ? '9+' : n}</span>` : null
-export const count = (props: CountProps): ReturnType<typeof html> =>
-  html`<${Count} ...${props} />`
+export const count = (props: Parameters<typeof Count>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${Count} ...${props} key=${key} />`
 
-export interface AppShellProps {
+function AppShell({ project, history, events, submit, markerFiles }: {
   readonly project: Project
   readonly history: ProjectHistory
   readonly events: readonly StoredEvent[]
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
-  readonly key?: string | number
-}
-function AppShell({ project, history, events, submit, markerFiles }: AppShellProps) {
+}) {
   const [screen, setScreen] = useState<Screen>(screenOf())
   const [terminal, setTerminal] = useState<Of<typeof StaffSessionKey> | null>(null)
   const [direction, setDirection] = useState<{ readonly key: Of<typeof ProposalKey> } | null>(null)
@@ -141,5 +135,5 @@ function AppShell({ project, history, events, submit, markerFiles }: AppShellPro
       onClose: () => setGear(false) }) : null}
   </div>`
 }
-export const appShell = (props: AppShellProps): ReturnType<typeof html> =>
-  html`<${AppShell} ...${props} />`
+export const appShell = (props: Parameters<typeof AppShell>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${AppShell} ...${props} key=${key} />`

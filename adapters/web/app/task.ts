@@ -78,11 +78,9 @@ export const dropFindingFromForm = (
   return Schema.is(Found)(value) ? Result.succeed(value) : refusal()
 }
 
-export interface FileResultProps {
+function FileResult({ file }: {
   readonly file: WholeFile
-  readonly key?: string | number
-}
-function FileResult({ file }: FileResultProps) {
+}) {
   const { image } = file
   const contents = image._tag === 'Present' ? image.contents : image.previousContents
   const lines = contents.split('\n')
@@ -96,33 +94,29 @@ function FileResult({ file }: FileResultProps) {
     })}</code></pre>
   </details>`
 }
-export const fileResult = (props: FileResultProps): ReturnType<typeof html> =>
-  html`<${FileResult} ...${props} />`
+export const fileResult = (props: Parameters<typeof FileResult>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${FileResult} ...${props} key=${key} />`
 
-export interface PreviousResultViewProps {
-  readonly previous: Of<typeof PreviousResult>
-  readonly key?: string | number
-}
 // A returned task shows the result the return cites, so a replacement staff reads
 // the prior work from the brief instead of the old writer’s session.
-function PreviousResultView({ previous }: PreviousResultViewProps) {
+function PreviousResultView({ previous }: {
+  readonly previous: Of<typeof PreviousResult>
+}) {
   if (previous._tag !== 'Present') return null
   return html`<section aria-label="Previous result">
     <h4>Previous result</h4>
     <p>${previous.result.summary}</p>
-    ${previous.result.files.map((file) => fileResult({ key: file.path, file }))}
+    ${previous.result.files.map((file) => fileResult({ file }, file.path))}
   </section>`
 }
-export const previousResult = (props: PreviousResultViewProps): ReturnType<typeof html> =>
-  html`<${PreviousResultView} ...${props} />`
+export const previousResult = (props: Parameters<typeof PreviousResultView>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${PreviousResultView} ...${props} key=${key} />`
 
-export interface BrokenPromisesViewProps {
+// Every broken promise of a return is shown with its own evidence, not only the first.
+function BrokenPromisesView({ promises, current }: {
   readonly promises: readonly { readonly text: Of<typeof ContractText>; readonly evidence: Of<typeof Evidence> }[]
   readonly current: (evidence: Of<typeof Evidence>) => CurrentFile | undefined
-  readonly key?: string | number
-}
-// Every broken promise of a return is shown with its own evidence, not only the first.
-function BrokenPromisesView({ promises, current }: BrokenPromisesViewProps) {
+}) {
   return html`<section aria-label="Review feedback">
     <h4>Broken promises</h4>
     ${promises.map((promise, index) => html`<div key=${index}>
@@ -130,8 +124,8 @@ function BrokenPromisesView({ promises, current }: BrokenPromisesViewProps) {
     </div>`)}
   </section>`
 }
-export const brokenPromises = (props: BrokenPromisesViewProps): ReturnType<typeof html> =>
-  html`<${BrokenPromisesView} ...${props} />`
+export const brokenPromises = (props: Parameters<typeof BrokenPromisesView>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${BrokenPromisesView} ...${props} key=${key} />`
 
 // A destination drop of a started attempt needs its finding; a stop request does not.
 export const dropRequiresFinding = (project: Project, task: Task): boolean =>
@@ -142,18 +136,16 @@ export const dropRequiresFinding = (project: Project, task: Task): boolean =>
 const evidenceCurrent = (current: CurrentCollection | undefined, evidence: Of<typeof Evidence>) =>
   current && evidence._tag === 'Quote' ? current.get(evidence.file) : undefined
 
-export interface CollectedInputsProps {
+function CollectedInputs({ inputs, current }: {
   readonly inputs: readonly CollectedReview[]
   readonly current: CurrentCollection | undefined
-  readonly key?: string | number
-}
-function CollectedInputs({ inputs, current }: CollectedInputsProps) {
+}) {
   return html`<ol aria-label="Collected results">${inputs.map(({ reference, completion, inputs: nested }) => html`
     <li key=${reference.doneIn}>
       <details>
         <summary>${reference.task} · reported at ${completion.result.reportedIn} · Done at ${reference.doneIn}</summary>
         ${completion.result._tag === 'Attempt'
-          ? completion.result.files.map((file) => fileResult({ key: file.path, file })) : null}
+          ? completion.result.files.map((file) => fileResult({ file }, file.path)) : null}
         ${completion.outcomes.map((outcome, index) => html`<div key=${index}>
           <p>${criterionWords(outcome.criterion)} · ${outcome._tag}</p>${reviewEvidence({ evidence: outcome.evidence,
             current: evidenceCurrent(current, outcome.evidence) })}
@@ -163,14 +155,12 @@ function CollectedInputs({ inputs, current }: CollectedInputsProps) {
     </li>`)}
   </ol>`
 }
-export const collectedInputs = (props: CollectedInputsProps): ReturnType<typeof html> =>
-  html`<${CollectedInputs} ...${props} />`
+export const collectedInputs = (props: Parameters<typeof CollectedInputs>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${CollectedInputs} ...${props} key=${key} />`
 
-export interface CurrentImagesProps {
+function CurrentImages({ files }: {
   readonly files: CurrentCollection
-  readonly key?: string | number
-}
-function CurrentImages({ files }: CurrentImagesProps) {
+}) {
   return html`<section aria-label="Current composed results">
     <h4>Current serial whole</h4>
     ${[...files.values()].map((file) => {
@@ -187,20 +177,18 @@ function CurrentImages({ files }: CurrentImagesProps) {
     })}
   </section>`
 }
-export const currentImages = (props: CurrentImagesProps): ReturnType<typeof html> =>
-  html`<${CurrentImages} ...${props} />`
+export const currentImages = (props: Parameters<typeof CurrentImages>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${CurrentImages} ...${props} key=${key} />`
 
-export interface DropInputProps {
+// Dropping a started task reports what its attempt left, so the drop input carries
+// the same finding a later result would, with the observation that proves it: the
+// file and line the sender looked at, and what they saw there.
+function DropInput({ requiresFound, requireWhy = true, action, onSubmit }: {
   readonly requiresFound: boolean
   readonly requireWhy?: boolean
   readonly action: 'Drop task' | 'Request drop' | 'Report the finding'
   readonly onSubmit: (why: string, found?: Of<typeof Found>) => Promise<void>
-  readonly key?: string | number
-}
-// Dropping a started task reports what its attempt left, so the drop input carries
-// the same finding a later result would, with the observation that proves it: the
-// file and line the sender looked at, and what they saw there.
-function DropInput({ requiresFound, requireWhy = true, action, onSubmit }: DropInputProps) {
+}) {
   const [why, setWhy] = useState('')
   const [found, setFound] = useState<Of<typeof Found>['_tag'] | ''>('')
   const [file, setFile] = useState('')
@@ -248,18 +236,16 @@ function DropInput({ requiresFound, requireWhy = true, action, onSubmit }: DropI
     <button class="btn primary" disabled=${saving || !ready}>${action}</button>
   </form>`
 }
-export const dropInput = (props: DropInputProps): ReturnType<typeof html> =>
-  html`<${DropInput} ...${props} />`
+export const dropInput = (props: Parameters<typeof DropInput>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${DropInput} ...${props} key=${key} />`
 
-export interface TaskPanelProps {
+
+function TaskPanel({ task, project, history, submit }: {
   readonly task: Task
   readonly project: Project
   readonly history: History
   readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
-  readonly key?: string | number
-}
-
-function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
+}) {
   const { phase } = task
   const [failure, setFailure] = useState<Refusal | null>(null)
   const choose = async (move: 'takeAsIs' | 'drop', why: string, found?: Of<typeof Found>) => {
@@ -404,7 +390,7 @@ function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
       ${priorCompletions.map((completion) => html`<section key=${completion.doneIn} aria-label=${`Result completed at ${completion.doneIn}`}>
         <h4>Done at ${completion.doneIn} · reported at ${completion.result.reportedIn}</h4>
         ${completion.result._tag === 'Attempt' ? html`<p>${completion.result.summary}</p>
-          ${completion.result.files.map((file) => fileResult({ key: file.path, file }))}` : null}
+          ${completion.result.files.map((file) => fileResult({ file }, file.path))}` : null}
         ${completion.outcomes.map((outcome, index) => html`<details key=${index}>
           <summary>${taskCriterionWords(project, task, outcome.criterion)} · ${outcome._tag}</summary>
           ${reviewEvidence({ evidence: outcome.evidence })}
@@ -422,8 +408,8 @@ function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
       <h4>${raised ? 'Retained result' : 'Result'}</h4>
       <p>${result.summary}</p>
       ${result.found._tag === 'None' ? null : html`<p>Found: ${result.found._tag}</p>
-        ${result.found.evidence.map((evidence, index) => reviewEvidence({ key: index, evidence }))}`}
-      ${result.files.map((file) => fileResult({ key: file.path, file }))}
+        ${result.found.evidence.map((evidence, index) => reviewEvidence({ evidence }, index))}`}
+      ${result.files.map((file) => fileResult({ file }, file.path))}
     </section>` : null}
     ${phase._tag === 'ReadyToReview' ? html`<p role="status">Waiting for committed command outcomes.</p>` : null}
     ${outcomes?.map((outcome, index) => html`<details key=${index}>
@@ -448,7 +434,7 @@ function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
         ? 'The brief is too big: ' + raised.cause.why
         : 'Reported by the work with its evidence.'}</p>
       ${raised.found._tag === 'None' ? null : html`<p>Found: ${raised.found._tag}</p>
-        ${raised.found.evidence.map((evidence, index) => reviewEvidence({ key: index, evidence }))}`}
+        ${raised.found.evidence.map((evidence, index) => reviewEvidence({ evidence }, index))}`}
       ${raised.cause._tag === 'Work'
         ? raised.cause.evidence.map((evidence) => reviewEvidence({ evidence })) : null}
       ${raised.fix._tag === 'Unassessed'
@@ -487,13 +473,12 @@ function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
     ${phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? html`<p>Taken as is · ${phase.accepted.why}</p>` : null}
     ${phase._tag === 'Dropped' ? html`<p>${phase.why}</p>
       ${phase.found._tag === 'None' ? null : html`<p>Found: ${phase.found._tag}</p>
-        ${phase.found.evidence.map((evidence, index) => reviewEvidence({ key: index, evidence }))}`}` : null}
+        ${phase.found.evidence.map((evidence, index) => reviewEvidence({ evidence }, index))}`}` : null}
     </div>
   </article>`
 }
 
-export type TaskTreeProps = TaskPanelProps
-function TaskTree(props: TaskTreeProps): ReturnType<typeof html> {
+function TaskTree(props: Parameters<typeof TaskPanel>[0]): ReturnType<typeof html> {
   const children = taskChildren(props.project, props.task)
   return html`<section class="task-tree">
     ${taskPanel(props)}
@@ -501,7 +486,7 @@ function TaskTree(props: TaskTreeProps): ReturnType<typeof html> {
       html`<li key=${task.key}>${taskTree({ ...props, task })}</li>`)} </ol>` : null}
   </section>`
 }
-export const taskPanel = (props: TaskPanelProps): ReturnType<typeof html> =>
-  html`<${TaskPanel} ...${props} />`
-export const taskTree = (props: TaskTreeProps): ReturnType<typeof html> =>
-  html`<${TaskTree} ...${props} />`
+export const taskPanel = (props: Parameters<typeof TaskPanel>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${TaskPanel} ...${props} key=${key} />`
+export const taskTree = (props: Parameters<typeof TaskTree>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${TaskTree} ...${props} key=${key} />`

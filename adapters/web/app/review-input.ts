@@ -1,14 +1,12 @@
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 
-export interface ReviewInputProps {
+function ReviewInput({ label, action, onSubmit, compact = false }: {
   readonly label: string
   readonly action: string
   readonly compact?: boolean
   readonly onSubmit: (words: string) => Promise<void>
-  readonly key?: string | number
-}
-function ReviewInput({ label, action, onSubmit, compact = false }: ReviewInputProps) {
+}) {
   const [words, setWords] = useState('')
   const [saving, setSaving] = useState(false)
   return html`<form class=${compact ? 'review-input review-input-compact' : 'review-input'} onSubmit=${async (event: Event) => {
@@ -23,5 +21,5 @@ function ReviewInput({ label, action, onSubmit, compact = false }: ReviewInputPr
     <button class="btn primary" disabled=${saving || !words.trim()}>${action}</button>
   </form>`
 }
-export const reviewInput = (props: ReviewInputProps): ReturnType<typeof html> =>
-  html`<${ReviewInput} ...${props} />`
+export const reviewInput = (props: Parameters<typeof ReviewInput>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${ReviewInput} ...${props} key=${key} />`

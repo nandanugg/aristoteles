@@ -7,12 +7,10 @@ import type { Project, Staff, Task } from '../../../core/schema/project.ts'
 // facts, in the same words `work wait` prints. The words name who ends the wait and why, so no
 // journal-derived wait is silent. The silent states left are a staff that is not moving (its own
 // staff chip) and a held command guard, which the effects layer refuses rather than waits on.
-export interface WaitReasonChipProps {
+function WaitReasonChip({ project, task }: {
   readonly project: Project
   readonly task: Task
-  readonly key?: string | number
-}
-function WaitReasonChip({ project, task }: WaitReasonChipProps) {
+}) {
   const reason = waitReason(project, task)
   const shown = waitReasonWords(project, task)
   if (shown === null) return null
@@ -20,17 +18,15 @@ function WaitReasonChip({ project, task }: WaitReasonChipProps) {
     ${shown.label}
   </span>`
 }
-export const waitReasonChip = (props: WaitReasonChipProps): ReturnType<typeof html> =>
-  html`<${WaitReasonChip} ...${props} />`
+export const waitReasonChip = (props: Parameters<typeof WaitReasonChip>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${WaitReasonChip} ...${props} key=${key} />`
 
-export interface StaffWaitChipProps {
-  readonly project: Project
-  readonly staff: Staff
-  readonly key?: string | number
-}
 // A staff row's own reason. An unstaffed role has no session to derive from and keeps its own
 // "no staff" words; a staffed row names its session or slot condition here.
-function StaffWaitChip({ project, staff }: StaffWaitChipProps) {
+function StaffWaitChip({ project, staff }: {
+  readonly project: Project
+  readonly staff: Staff
+}) {
   const reason = staffWaitReason(project, staff)
   const shown = staffWaitWords(project, staff)
   if (shown === null) return null
@@ -38,5 +34,5 @@ function StaffWaitChip({ project, staff }: StaffWaitChipProps) {
     ${shown.label}
   </span>`
 }
-export const staffWaitChip = (props: StaffWaitChipProps): ReturnType<typeof html> =>
-  html`<${StaffWaitChip} ...${props} />`
+export const staffWaitChip = (props: Parameters<typeof StaffWaitChip>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${StaffWaitChip} ...${props} key=${key} />`

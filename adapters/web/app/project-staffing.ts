@@ -17,15 +17,13 @@ const windowWords = (subscription: Subscription) =>
   `${subscription.usageWindow} min window · ${subscription.sessions._tag === 'Limited'
     ? `${subscription.sessions.max} sessions` : 'Unlimited sessions'}`
 
-export interface StaffingViewProps {
-  readonly plan: ProjectStaffing
-  readonly project: Project
-  readonly key?: string | number
-}
 // The staffing arrangement as Nanda's sketch: every project role once on the left, the staff
 // card that serves it on the right, the allowed subagents and the subscription's estimate.
 // The plan is the domain's plan (an accepted version or the opening), never a page copy.
-function StaffingView({ plan, project }: StaffingViewProps): ReturnType<typeof html> {
+function StaffingView({ plan, project }: {
+  readonly plan: ProjectStaffing
+  readonly project: Project
+}): ReturnType<typeof html> {
   const staff = [...plan.staff.values()]
   const pairs = staff.map((member) => ({
     staff: member,
@@ -147,8 +145,8 @@ function StaffingView({ plan, project }: StaffingViewProps): ReturnType<typeof h
     </div>
   </section>`
 }
-export const staffingView = (props: StaffingViewProps): ReturnType<typeof html> =>
-  html`<${StaffingView} ...${props} />`
+export const staffingView = (props: Parameters<typeof StaffingView>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${StaffingView} ...${props} key=${key} />`
 
 const text = (data: FormData, name: string): string => {
   const value = data.get(name)
@@ -156,16 +154,14 @@ const text = (data: FormData, name: string): string => {
 }
 const count = (data: FormData, name: string): number => Number(text(data, name))
 
-export interface InitialSelectProps {
+// A select whose starting value is set once. Adding a subscription or a staff re-renders the
+// form; a controlled `value` would reset every other choice the owner already made.
+function InitialSelect({ name, value, required = false, children }: {
   readonly name: string
   readonly value: string
   readonly required?: boolean
   readonly children: ComponentChildren
-  readonly key?: string | number
-}
-// A select whose starting value is set once. Adding a subscription or a staff re-renders the
-// form; a controlled `value` would reset every other choice the owner already made.
-function InitialSelect({ name, value, required = false, children }: InitialSelectProps) {
+}) {
   const ref = useRef<HTMLSelectElement>(null)
   useLayoutEffect(() => {
     if (ref.current && ref.current.dataset.initial === undefined) {
@@ -175,22 +171,20 @@ function InitialSelect({ name, value, required = false, children }: InitialSelec
   }, [value])
   return html`<select ref=${ref} name=${name} required=${required}>${children}</select>`
 }
-export const initialSelect = (props: InitialSelectProps): ReturnType<typeof html> =>
-  html`<${InitialSelect} ...${props} />`
+export const initialSelect = (props: Parameters<typeof InitialSelect>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${InitialSelect} ...${props} key=${key} />`
 
 // The owner edits the arrangement and sends it as a Staffing proposal. Without a draft it opens
 // (Anyone) and submits (the Proposer) in two moves; a draft the host sent back is submitted on
 // its own key, so editing it cannot leave the old draft beside a second proposal. Every field is
 // decode-checked with the domain's ProposalValue and the plan is checked with validateStaffing.
-export interface StaffingEditorProps {
+function StaffingEditor({ project, plan, draftKey, submit, onClose }: {
   readonly project: Project
   readonly plan: ProjectStaffing
   readonly draftKey: Of<typeof ProposalKey> | undefined
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly onClose: () => void
-  readonly key?: string | number
-}
-function StaffingEditor({ project, plan, draftKey, submit, onClose }: StaffingEditorProps): ReturnType<typeof html> {
+}): ReturnType<typeof html> {
   const [failure, setFailure] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [extraStaff, setExtraStaff] = useState<readonly Of<typeof StaffKey>[]>([])
@@ -374,5 +368,5 @@ function StaffingEditor({ project, plan, draftKey, submit, onClose }: StaffingEd
     </div>
   </form>`
 }
-export const staffingEditor = (props: StaffingEditorProps): ReturnType<typeof html> =>
-  html`<${StaffingEditor} ...${props} />`
+export const staffingEditor = (props: Parameters<typeof StaffingEditor>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${StaffingEditor} ...${props} key=${key} />`

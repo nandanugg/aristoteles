@@ -120,13 +120,11 @@ const hostWords = (project: Project): string => {
 const allSessionsEnded = (project: Project): boolean =>
   [...project.sessions.values()].every((session) => session._tag === 'Ended')
 
-export interface ActivationPanelProps {
+function ActivationPanel({ project, submit, markerFiles }: {
   readonly project: Project
   readonly submit: (submission: Submission) => Promise<Result.Result<Project, Refusal>>
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
-  readonly key?: string | number
-}
-function ActivationPanel({ project, submit, markerFiles }: ActivationPanelProps): ReturnType<typeof html> {
+}): ReturnType<typeof html> {
   const [reviewed, setReviewed] = useState<Of<typeof ApprovedFiles> | null>(null)
   const [failure, setFailure] = useState<Refusal['why'] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -220,5 +218,5 @@ function ActivationPanel({ project, submit, markerFiles }: ActivationPanelProps)
     ${failure ? html`<p role="alert">${failure}</p>` : null}
   </section>`
 }
-export const activationPanel = (props: ActivationPanelProps): ReturnType<typeof html> =>
-  html`<${ActivationPanel} ...${props} />`
+export const activationPanel = (props: Parameters<typeof ActivationPanel>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${ActivationPanel} ...${props} key=${key} />`

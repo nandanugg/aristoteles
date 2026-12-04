@@ -29,14 +29,12 @@ export const proposalTitle = (project: Project, value: ProposalValue): string =>
   return nameIn(value) ?? 'Proposal'
 }
 
-export interface ReviewFactsViewProps {
-  readonly facts: ReviewFacts
-  readonly key?: string | number
-}
 // The review facts the host sends back stay on the proposal's card: every outcome and every
 // finding, with the evidence that proves it. A card that waits for the owner and a card the host
 // sent back read the same facts, so a finding is never dropped with the phase that carried it.
-function ReviewFactsView({ facts }: ReviewFactsViewProps) {
+function ReviewFactsView({ facts }: {
+  readonly facts: ReviewFacts
+}) {
   return html`<section aria-label="Review facts">
     <h4>Review facts</h4>
     <ul>${facts.outcomes.map((outcome, index) => html`<li key=${index}>
@@ -47,8 +45,8 @@ function ReviewFactsView({ facts }: ReviewFactsViewProps) {
       <p>${finding.text}</p>${reviewEvidence({ evidence: finding.evidence })}</li>`)}</ul>` : null}
   </section>`
 }
-export const reviewFactsView = (props: ReviewFactsViewProps): ReturnType<typeof html> =>
-  html`<${ReviewFactsView} ...${props} />`
+export const reviewFactsView = (props: Parameters<typeof ReviewFactsView>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${ReviewFactsView} ...${props} key=${key} />`
 
 const chipWords = (phase: ProjectProposal['phase']): string =>
   phase._tag === 'WaitingForOwner' ? 'Waiting for you'
@@ -63,15 +61,13 @@ const chipWords = (phase: ProjectProposal['phase']): string =>
 // shared full-width modal, and the review facts are shown with the evidence that proves them.
 // A draft is shown too: the host's review facts stay readable and its proposer can send it again,
 // so a review that breaks loses neither its findings nor the owner's way back to the host.
-export interface ProposalCardProps {
+function ProposalCard({ proposal, project, read, submit, openDirection }: {
   readonly proposal: ProjectProposal
   readonly project: Project
   readonly read: Of<typeof ReadPosition>
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly openDirection: (key: Of<typeof ProposalKey>) => void
-  readonly key?: string | number
-}
-function ProposalCard({ proposal, project, read, submit, openDirection }: ProposalCardProps): ReturnType<typeof html> | null {
+}): ReturnType<typeof html> | null {
   const { phase } = proposal
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
@@ -140,5 +136,5 @@ function ProposalCard({ proposal, project, read, submit, openDirection }: Propos
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
   </article>`
 }
-export const proposalCard = (props: ProposalCardProps): ReturnType<typeof html> =>
-  html`<${ProposalCard} ...${props} />`
+export const proposalCard = (props: Parameters<typeof ProposalCard>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${ProposalCard} ...${props} key=${key} />`

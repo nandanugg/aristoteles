@@ -260,24 +260,20 @@ const blockNode = (b: Block): VNode => {
   }
 }
 
-export interface MarkdownProps {
-  readonly text: string
-  readonly key?: string | number
-}
 // A text of many lines, as blocks.
-function Markdown({ text }: MarkdownProps): ReturnType<typeof html> {
+function Markdown({ text }: {
+  readonly text: string
+}): ReturnType<typeof html> {
   return html`<div class="md">${blocksOf(text).map(blockNode)}</div>`
 }
-export const markdown = (props: MarkdownProps): ReturnType<typeof html> =>
-  html`<${Markdown} ...${props} />`
+export const markdown = (props: Parameters<typeof Markdown>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${Markdown} ...${props} key=${key} />`
 
-export interface InlineProps {
-  readonly text: string
-  readonly key?: string | number
-}
 // A text of one line (the summary of a card, a question): its inline marks only.
-function Inline({ text }: InlineProps): ReturnType<typeof html> {
+function Inline({ text }: {
+  readonly text: string
+}): ReturnType<typeof html> {
   return html`<span class="md-inline">${inlineOf(text).map(inlineNode)}</span>`
 }
-export const inline = (props: InlineProps): ReturnType<typeof html> =>
-  html`<${Inline} ...${props} />`
+export const inline = (props: Parameters<typeof Inline>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${Inline} ...${props} key=${key} />`
