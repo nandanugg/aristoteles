@@ -90,6 +90,16 @@ const taskEvent = (
   line: 'Task', key: task.key, from, move, input,
 }) as Exclude<Of<typeof TaskEvent>, { from: null }>
 
+// A leaf's broken promise is fixed by its parent role's replacement contract, not by a
+// leaf Fix proposal. The Contract step is that fix when the leaf is raised ContractWrong
+// with an assessed Guidance miss.
+const leafContractWrong = (task: Task): boolean => {
+  const { phase } = task
+  return task.work._tag === 'Leaf' && phase._tag === 'Raised' &&
+    raisedReason(phase) === 'ContractWrong' && phase.fix._tag === 'Assessed' &&
+    phase.fix.assessment.missed === 'Guidance'
+}
+
 const finding = { _tag: 'Finished', evidence: [{
   _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' },
 }] } as const
@@ -171,9 +181,9 @@ export const drive = (
     case 'DraftFix':
       return { step, result: driveContract(project, task, true) }
     case 'Contract':
-      // The parent role drafts the contract the dependent part waits for. This is a
-      // proposal-line step, not a task move; only the draft is the shown move.
-      return { step, result: driveContract(project, task, false) }
+      // The parent role drafts the contract the dependent part waits for. A plain contract
+      // wait needs only the draft; a leaf's ContractWrong fix also submits the replacement.
+      return { step, result: driveContract(project, task, leafContractWrong(task)) }
     default:
       return { step, result: Result.fail(refuse('WrongMove', Rationale.make('Not a task move: ' + step.for))) }
   }
@@ -185,7 +195,7 @@ export const drive = (
 const driveContract = (
   project: Project, task: Task, submit: boolean,
 ): Result.Result<Project, Refusal> => {
-  if (submit && fixKind(task) !== 'Contract')
+  if (submit && !leafContractWrong(task) && fixKind(task) !== 'Contract')
     return Result.fail(refuse('WrongMove', Rationale.make('No proposal fix here.')))
   const parent = parentOf(project, task.key)
   if (!parent || parent.work._tag !== 'Parent')
@@ -212,7 +222,7 @@ const driveContract = (
   if (Result.isFailure(submitted)) return submitted
   // M2: a leaf's ContractWrong fix belongs to the raised leaf, not only to its parent's
   // contract line. The submitted contract must be the leaf's pending fix; otherwise the
-  // shown DraftFix step is a dead end that leaves the same step due.
+  // shown Contract/DraftFix step is a dead end that leaves the same step due.
   if (pendingFix(submitted.success, task.key) === undefined)
     return Result.fail(refuse('WrongMove', Rationale.make('The submitted contract is not the raised leaf’s fix.')))
   return submitted

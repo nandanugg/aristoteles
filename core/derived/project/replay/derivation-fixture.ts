@@ -31,6 +31,7 @@ export type Facts = {
   readonly fixPending: boolean
   readonly fixDue: boolean
   readonly fixGuidance: boolean
+  readonly contractFixDue: boolean
   readonly ownerEligible: boolean
   readonly reviewWaiting: boolean
   readonly reviewReturn: boolean
@@ -78,7 +79,8 @@ export const decodeFacts = (value: Plain): Facts => {
     outer: number(facts.outer!), order: text(facts.order!), prior: text(facts.prior!),
     contract: bool(facts.contract!), target: text(facts.target!), reason: text(facts.reason!),
     cause: text(facts.cause!), fixPending: bool(facts.fixPending!), fixDue: bool(facts.fixDue!),
-    fixGuidance: bool(facts.fixGuidance!), ownerEligible: bool(facts.ownerEligible!),
+    fixGuidance: bool(facts.fixGuidance!), contractFixDue: bool(facts.contractFixDue!),
+    ownerEligible: bool(facts.ownerEligible!),
     reviewWaiting: bool(facts.reviewWaiting!), reviewReturn: bool(facts.reviewReturn!),
     collected: bool(facts.collected!), nested: bool(facts.nested!),
     assigneeSession: text(facts.assigneeSession!), reviewerSession: text(facts.reviewerSession!),
@@ -135,7 +137,14 @@ export const fixtureFor = (project: ProjectType) => {
     ? { _tag: 'None' } : { _tag: 'Present', result: result(value.value) }
   const retained = (facts: Facts, value: Carried) => value === 'NoCarry'
     ? { _tag: 'NoResult' }
-    : { _tag: 'Retained', result: anyResult(facts, value.value), outcomes: [], feedback: { _tag: 'None' } }
+    : { _tag: 'Retained', result: anyResult(facts, value.value), outcomes: [],
+      // A leaf raised for a broken promise retains the review's BrokenPromise; the parent
+      // role's replacement contract is its fix.
+      feedback: facts.contractFixDue
+        ? { _tag: 'BrokenPromise', promises: [{
+          text: 'The parts keep their promise.', evidence: artifactQuote,
+        }] }
+        : { _tag: 'None' } }
   const lastAttempt = (value: Attempt) => value === 'NoAttempt'
     ? { _tag: 'None' } : { _tag: 'Attempted', number: value.value }
   const found = (value: boolean) => value

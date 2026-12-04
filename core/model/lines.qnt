@@ -286,7 +286,7 @@ module derivation {
     found: bool, inherited: DAttempt, outer: int,
     order: DOrder, prior: DPrior, contract: bool,
     target: DTarget, reason: DReason, cause: DCause, fixPending: bool, fixDue: bool,
-    fixGuidance: bool, ownerEligible: bool,
+    fixGuidance: bool, contractFixDue: bool, ownerEligible: bool,
     reviewWaiting: bool, reviewReturn: bool, collected: bool, nested: bool,
     assigneeSession: DSession, reviewerSession: DSession,
     capacity: bool, queue: bool, senderHuman: bool, senderLive: bool,
@@ -463,6 +463,10 @@ module derivation {
     (facts.phase == DRaised and
       (facts.reason == RTooBig or facts.reason == RWrongTask or facts.reason == RInterference) and
       facts.senderLive) or
+    // A leaf raised for a broken promise names the parent role that drafts the replacement
+    // contract; the fix is not the pipeline's DraftFix, so it has its own fact.
+    (facts.phase == DRaised and facts.work == DLeaf and facts.reason == RContractWrong and
+      facts.contractFixDue and facts.senderLive) or
     (facts.phase == DDropped and ownUnsettled(facts) != NoAttempt and facts.senderLive)
   pure def ownerPossible(facts: Facts): bool =
     // The owner chooses a raised result as is. A root's human owner is also the sender and
@@ -530,7 +534,7 @@ module derivation {
     found: false, inherited: NoAttempt, outer: 0,
     order: Independent, prior: NoPrior, contract: false,
     target: WorkTarget, reason: RNoRule, cause: CWork, fixPending: false, fixDue: false,
-    fixGuidance: false, ownerEligible: false,
+    fixGuidance: false, contractFixDue: false, ownerEligible: false,
     reviewWaiting: false, reviewReturn: false, collected: false, nested: false,
     assigneeSession: SessionLive, reviewerSession: SessionLive,
     capacity: true, queue: false, senderHuman: true, senderLive: true,
