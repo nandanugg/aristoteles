@@ -13,7 +13,7 @@ import { readOpenProject } from '../../../actions/staff-session.ts'
 import { runTaskCommands, type TaskCommands } from '../../../effects/project-commands.ts'
 import { Direction, Goal, Name, PartDraft, Rationale, RoleKey, TaskKey, type Of } from '../../../schema/project.ts'
 import { readTrace, registeredChecks } from './driver.ts'
-import { expectConsistent } from './derivation.ts'
+import { expectConsistent } from './derivation.probe.ts'
 
 const root = resolve(import.meta.dir, '../../../..')
 const kinds = ['success', 'fault', 'mutant'] as const

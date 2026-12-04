@@ -14,7 +14,7 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { Direction, TaskKey, type Of, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { readTrace } from './driver.ts'
-import { expectConsistent } from './derivation.ts'
+import { expectConsistent } from './derivation.probe.ts'
 import { picked } from './itf.probe.ts'
 
 const check = 'parentDrop'

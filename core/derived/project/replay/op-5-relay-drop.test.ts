@@ -17,7 +17,7 @@ import {
   boundHostSession, relayedRisk, relayedTarget, staffedIn, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
-import { expectConsistent } from './derivation.ts'
+import { expectConsistent } from './derivation.probe.ts'
 
 // Review 1 defect D3: the Raised drop branch's early sender check ignored the applied
 // relayed act, so the owner's accepted drop of a Raised part was refused WrongActor.

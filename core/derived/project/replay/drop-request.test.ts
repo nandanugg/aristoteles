@@ -11,7 +11,7 @@ import { activateTasks, resultInput, send } from '../../../../src/store/task.pro
 import { readOpenProject } from '../../../actions/staff-session.ts'
 import { Direction, ReadPosition, TaskKey } from '../../../schema/project.ts'
 import { readTrace } from './driver.ts'
-import { expectConsistent } from './derivation.ts'
+import { expectConsistent } from './derivation.probe.ts'
 import { picked } from './itf.probe.ts'
 
 const check = 'dropRequest'

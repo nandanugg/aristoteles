@@ -12,12 +12,12 @@ import { toWorking } from '../../../../src/store/task.probe.ts'
 import {
   observationWaits, taskAdmission, taskDutyOf, taskMembership, unsettledAttempt, attemptToObserve, attemptToDrop,
   dropRequiresFinding, ownerWaits, waitReasonWords,
-} from './imports.ts'
+} from './imports.probe.ts'
 import { taskDropDisposition } from '../../../schema/project.ts'
 import { waitReason } from '../waits.ts'
 import { readTrace, record, registeredChecks } from './driver.ts'
 import { decodeFacts, fixtureFor, BLOCKER, PARENT, SUBJECT, type Facts } from './derivation-fixture.ts'
-import { codeParties, codePossible } from './derivation.ts'
+import { codeParties, codePossible } from './derivation.probe.ts'
 import type { Plain } from './itf.probe.ts'
 
 const root = resolve(import.meta.dir, '../../../..')

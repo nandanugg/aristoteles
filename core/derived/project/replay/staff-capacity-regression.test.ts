@@ -11,7 +11,7 @@ import { startChild } from '../../../actions/staff-session.ts'
 import { ReadPosition, Staff, TaskKey, staffOfSession, staffedIn, subagentCapacity, type Of, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
-import { expectConsistent } from './derivation.ts'
+import { expectConsistent } from './derivation.probe.ts'
 
 const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
 const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:capacity-queue', roles: [maker.key], subagents: 0 })

@@ -10,7 +10,7 @@ import { artifactQuote, resultInput, toWorking } from '../../../../src/store/tas
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
 import { ReadPosition, type Project } from '../../../schema/project.ts'
 import { readTrace } from './driver.ts'
-import { expectConsistent } from './derivation.ts'
+import { expectConsistent } from './derivation.probe.ts'
 
 const check = 'dropPause'
 const taskKeyOf = (project: Project) => [...project.tasks.keys()][0]!

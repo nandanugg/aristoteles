@@ -14,7 +14,7 @@ import { Projection, ReadPosition, StoredEvents, TaskKey, QuestionKey, taskDropR
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { readTrace } from './driver.ts'
-import { expectConsistent } from './derivation.ts'
+import { expectConsistent } from './derivation.probe.ts'
 
 const drop = (journal: Journal, state: Project) => ownerInput(journal, {
   ...taskLine, read: state.read, move: 'drop',
