@@ -24,7 +24,9 @@ import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { activateTasks, artifactQuote, draftFor, reviewAs } from '../../../../src/store/task.probe.ts'
+import {
+  activateTasks, artifactQuote, draftFor, resultInput, reviewAs, taskKey, toWorking,
+} from '../../../../src/store/task.probe.ts'
 
 const finding = (tag: 'Finished' | 'NotStarted' | 'Partly') => ({ _tag: tag, evidence: [artifactQuote] }) as const
 const part = (
@@ -72,22 +74,38 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
 
 // A live session's own credential, authenticated by the run record the live adapter writes.
 // One bootstrap pane serves both the run and the session, as the adapter requires.
-const tokenFor = (key: Of<typeof StaffSessionKey>) => 'run.' + key.slice('session:'.length) + '.' + '5'.repeat(64)
+const runToken = (runKey: string) => 'run.' + runKey + '.' + '5'.repeat(64)
+const tokenFor = (key: Of<typeof StaffSessionKey>) => runToken(key.slice('session:'.length))
+const runArea = (journal: Journal, path: string) =>
+  join(dirname(path), '.work', 'project-runs', digest(journal.directory.href + '\0' + path))
+const writeRun = (journal: Journal, path: string, runKey: string, record: unknown) => {
+  const area = runArea(journal, path)
+  mkdirSync(area, { recursive: true })
+  writeFileSync(join(area, runKey + '.json'), JSON.stringify(record))
+}
 const runRecord = (journal: Journal, path: string, key: Of<typeof StaffSessionKey>) => {
   const runKey = key.slice('session:'.length)
-  const area = join(dirname(path), '.work', 'project-runs', digest(journal.directory.href + '\0' + path))
-  mkdirSync(area, { recursive: true })
-  writeFileSync(join(area, runKey + '.json'), JSON.stringify({
+  writeRun(journal, path, runKey, {
     _tag: 'Staff', session: { _tag: 'Session', key },
-    verifier: digest(tokenFor(key)), proof: digest('test'),
-  }))
+    verifier: digest(runToken(runKey)), proof: digest('test'),
+  })
   return runKey
 }
-const boot = (dir: string, runKey: string) => {
+// The assigned review child's own credential; it names the exact task and queue position.
+const reviewRecord = (
+  journal: Journal, path: string, runKey: string, key: Of<typeof StaffSessionKey>,
+  queuedIn: number, task: Of<typeof TaskKey>,
+) => writeRun(journal, path, runKey, {
+  _tag: 'Review', session: { _tag: 'Session', key },
+  verifier: digest(runToken(runKey)),
+  queuedIn, line: { _tag: 'Task', key: task },
+})
+const bootMany = (dir: string, keys: readonly string[]) => {
   const mux = (...args: string[]) => Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
-  expect(mux('new-session', '-d', '-s', 'boot-' + runKey, 'sleep 60').exitCode).toBe(0)
+  for (const key of keys) expect(mux('new-session', '-d', '-s', 'boot-' + key, 'sleep 60').exitCode).toBe(0)
   return () => { mux('kill-server') }
 }
+const boot = (dir: string, runKey: string) => bootMany(dir, [runKey])
 const cli = (dir: string, db: string, token: string | undefined, args: readonly string[]) => {
   const printed: string[] = []
   return Effect.runPromise(Effect.promise(() => runProjectCli(args, {
@@ -178,6 +196,10 @@ test('a parent review drop is shown as a request, through HTTP and the session w
     if (collected.assignment._tag !== 'Assigned')
       project = (yield* startChild(journal, project, parentKey, bound, 'Review')).state
     expect(project.tasks.get(parentKey)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
+    const assigned = project.tasks.get(parentKey)?.phase
+    if (assigned?._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned')
+      throw new Error('Expected the assigned parent review')
+    const queuedIn = Number(assigned.assignment.queuedIn)
     const before = project.read
 
     const dir = dirname(path)
@@ -208,13 +230,55 @@ test('a parent review drop is shown as a request, through HTTP and the session w
     expect(words).toContain('drop requested')
     expect(words).not.toContain('drop recorded')
 
-    // The same update reaches the staff session through the shipped wait command.
-    const stopBoot = boot(dir, runRecord(journal, path, live.key))
+    // The reviewer's stop lands in the same batch the staff wait reads: the drop event is now
+    // rendered from the final Dropped phase, but it still entered Requested.
+    const reviewRunKey = '9'.repeat(32)
+    reviewRecord(journal, path, reviewRunKey, live.key, queuedIn, parentKey)
+    writeFileSync(join(dir, 'found.yaml'), Bun.YAML.stringify(finding('Finished')))
+    const stopBoot = bootMany(dir, [runRecord(journal, path, live.key), reviewRunKey])
     try {
+      const stopped = yield* Effect.promise(() => cli(dir, path, runToken(reviewRunKey), [
+        'stopped', parentKey, '--on=' + project.read, '--file=found.yaml',
+      ]))
+      expect(stopped.printed).toContain('Committed')
+      expect(stopped.status).toBe(0)
+      const final = yield* readOpenProject(journal)
+      expect(final.tasks.get(parentKey)?.phase).toMatchObject({ _tag: 'Dropped' })
+      const finalWords = String(sessionUpdateWords(final, live, drop))
+      expect(finalWords).toContain('drop requested')
+      expect(finalWords).not.toContain('drop recorded')
+
+      // The shipped wait reads the drop and the stop in one batch; the request keeps its word.
       const waited = yield* Effect.promise(() => cli(dir, path, tokenFor(live.key), ['wait', '--on=' + before]))
       expect(waited.status).toBe(0)
       expect(waited.printed).toContain('drop requested')
+      expect(waited.printed).not.toContain('drop recorded')
     } finally { stopBoot() }
+  })))),
+)
+
+// The same reading must not turn a leaf's direct Reviewing drop into a request: it records
+// the drop in the event that changes the task, so its change number is the event's own.
+test('a leaf Reviewing drop still records the drop', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal)).state
+    const live = working.sessions.get(session.key)
+    if (live?._tag !== 'Live') throw new Error('Expected the bound session')
+    const reported = (yield* staffInput(journal, resultInput(working.read))).state
+    const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
+    const assigned = (yield* startChild(journal, ready, taskKey, live, 'Review')).state
+    expect(assigned.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
+    const before = assigned.read
+    const dropped = (yield* ownerInput(journal, { line: 'Task', key: taskKey, read: before, move: 'drop',
+      input: { why: 'The leaf review is no longer needed.', found: finding('Finished') } })).state
+    expect(dropped.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Dropped' })
+    const drop = (yield* journal.eventsAfter(before)).find((event) =>
+      event.line === 'Task' && event.key === taskKey && event.move === 'drop')
+    if (drop === undefined) throw new Error('Missing the leaf drop event')
+    const words = String(sessionUpdateWords(dropped, live, drop))
+    expect(words).toContain('drop recorded')
+    expect(words).not.toContain('drop requested')
   })))),
 )
 
