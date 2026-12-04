@@ -16,6 +16,7 @@ import { ContractText, Direction, ProposalKey, ReadPosition, RoleKey, TaskKey, a
 import type { Journal } from '../../../services/project.ts'
 import { fold, readPosition } from '../../../state/project.ts'
 import { readTrace, record } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 import { picked } from './itf.probe.ts'
 
 const check = 'contractAdmission'
@@ -166,6 +167,7 @@ const replayWitness = (kind: 'success' | 'fault' | 'mutant') => withJournal((pat
         default: throw new Error('Unexpected contract witness action: ' + step.action)
       }
       if (blocked) break
+      expectConsistent(project)
       const events = yield* projectEvents(journal, readPosition(page.current()))
       expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => events.json())))).toEqual(project)
       expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin)))).toEqual(project)

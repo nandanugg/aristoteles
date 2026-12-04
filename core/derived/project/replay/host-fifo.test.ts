@@ -23,6 +23,7 @@ import { reviewMembers, taskReviewWaitText } from '../../../../adapters/cli/proj
 import { projectSubmission } from '../../../../adapters/web/project.ts'
 import { staffSessionOperations, type Sessions } from '../../../../adapters/live/staff-session.ts'
 import { integer, readTrace, record, registeredChecks } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 import { picked } from './itf.probe.ts'
 
 const checks = ['hostFifoOrder', 'hostFifoGrouping', 'hostFifoQueueOrder', 'hostFifoSlotRelease'] as const
@@ -118,7 +119,9 @@ test('a ready review cannot jump the host queue', () =>
     state = (yield* ownerInput(journal, { read: state.read, ...line(parent), move: 'open',
       input: partition([second], state, parent) })).state
     state = yield* queued(journal, state, first, live)
+    expectConsistent(state)
     state = yield* queued(journal, state, second, live)
+    expectConsistent(state)
     expect(yield* queueOf(journal, state)).toEqual([first, second])
     expect(nextHostReview(state)?.key).toBe(first)
     const refused = yield* Effect.result(assignTaskReview(journal, state, second, live))
@@ -133,10 +136,13 @@ test('a ready review cannot jump the host queue', () =>
     if (Result.isFailure(forced)) expect(String(forced.failure.why)).toBe(queueWait)
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
     state = (yield* assignTaskReview(journal, state, first, live)).state
+    expectConsistent(state)
     expect(state.tasks.get(first)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
     expect(nextHostReview(state)?.key).toBe(second)
     state = (yield* assignTaskReview(journal, state, second, live)).state
+    expectConsistent(state)
     expect(state.tasks.get(second)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )
@@ -169,8 +175,11 @@ test('one fresh review serves a waiting group and every member gets its own fact
     const { ra1, ra2, rb, state: opened } = yield* openGroup(journal, base)
     let state = yield* queued(journal, opened, ra1, live)
     state = (yield* openRoot(journal, state, rb)).state
+    expectConsistent(state)
     state = yield* queued(journal, state, rb, live)
+    expectConsistent(state)
     state = yield* queued(journal, state, ra2, live)
+    expectConsistent(state)
     // The group takes its oldest member's entry, ahead of the unrelated review that
     // arrived between its two members.
     expect(hostTaskGroups(state).map(({ members }) => members.map(({ key }) => key)))
@@ -181,6 +190,7 @@ test('one fresh review serves a waiting group and every member gets its own fact
     // One child opens the whole group: one append, both assignments, one group token.
     const dispatched = yield* startChild(journal, state, ra1, live, 'Review')
     state = dispatched.state
+    expectConsistent(state)
     const assignment = state.tasks.get(ra1)?.phase
     if (assignment?._tag !== 'Reviewing' || assignment.assignment._tag !== 'Assigned') throw new Error('Missing group head')
     const token = assignment.assignment.queuedIn
@@ -195,14 +205,17 @@ test('one fresh review serves a waiting group and every member gets its own fact
     // The group occupies one host slot; the unrelated review takes the other.
     expect(Number(subagentCapacity(state, staffOfSession(state, live)!).usedSubagents)).toBe(1)
     state = (yield* assignTaskReview(journal, state, rb, live)).state
+    expectConsistent(state)
     expect(state.tasks.get(rb)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
 
     // One submission carries one fact set per member; each task decides its own move.
     state = yield* groupReview(journal, state, ra1, live, [
       { task: ra1, facts: facts(state, ra1) }, { task: ra2, facts: facts(state, ra2) },
     ])
+    expectConsistent(state)
     expect(state.tasks.get(ra1)?.phase._tag).toBe('Done')
     expect(state.tasks.get(ra2)?.phase._tag).toBe('Done')
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )
@@ -213,16 +226,20 @@ test('a group review lands a break only on its own member', () =>
     const { ra1, ra2, state: opened } = yield* openGroup(journal, base)
     let state = yield* queued(journal, opened, ra1, live)
     state = yield* queued(journal, state, ra2, live)
+    expectConsistent(state)
     state = (yield* startChild(journal, state, ra1, live, 'Review')).state
+    expectConsistent(state)
     const broken = { ...facts(state, ra2), outcomes: facts(state, ra2).outcomes.map((outcome) => ({
       ...outcome, _tag: 'Breaks' as const,
     })) }
     state = yield* groupReview(journal, state, ra1, live, [
       { task: ra1, facts: facts(state, ra1) }, { task: ra2, facts: broken },
     ])
+    expectConsistent(state)
     expect(state.tasks.get(ra1)?.phase._tag).toBe('Done')
     expect(state.tasks.get(ra2)?.phase).toMatchObject({ _tag: 'Working', attempt: { feedback: { _tag: 'Review' } } })
     expect(state.tasks.get(ra1)?.phase._tag).toBe('Done')
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )
@@ -233,6 +250,7 @@ test('replay refuses a journal cut inside a grouped dispatch and no lone assign 
     const { ra1, ra2, state: opened } = yield* openGroup(journal, base)
     let state = yield* queued(journal, opened, ra1, live)
     state = yield* queued(journal, state, ra2, live)
+    expectConsistent(state)
     // A single hosted assign cannot claim the group its projection suggests: the cohort
     // must arrive in the same batch.
     const forced = yield* Effect.result(recordObserved(journal, { _tag: 'Session', key: live.key }, state.read, {
@@ -255,7 +273,9 @@ test('hosted dispatch refuses a FIFO jump before launching a provider child', ()
     const { ra1, ra2, rb, state: opened } = yield* openGroup(journal, base)
     let state = (yield* openRoot(journal, opened, rb)).state
     state = yield* queued(journal, state, rb, live)
+    expectConsistent(state)
     state = yield* queued(journal, state, ra1, live)
+    expectConsistent(state)
     expect(nextHostReview(state)?.key).toBe(rb)
     let launches = 0
     const provider: Sessions = {
@@ -281,7 +301,9 @@ test('the CLI files a full review group and wait prints every member', () =>
     const { ra1, ra2, state: opened } = yield* openGroup(journal, base)
     let state = yield* queued(journal, opened, ra1, live)
     state = yield* queued(journal, state, ra2, live)
+    expectConsistent(state)
     state = (yield* startChild(journal, state, ra1, live, 'Review')).state
+    expectConsistent(state)
     const phase = state.tasks.get(ra1)?.phase
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing group head')
     const token = phase.assignment.queuedIn
@@ -308,6 +330,7 @@ test('the CLI files a full review group and wait prints every member', () =>
     const after = yield* readOpenProject(journal)
     expect(after.tasks.get(ra1)?.phase._tag).toBe('Done')
     expect(after.tasks.get(ra2)?.phase._tag).toBe('Done')
+    expectConsistent(after)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(after)
   })))))
 
@@ -341,11 +364,15 @@ test('a released review returns at its original queue entry', () =>
     state = (yield* ownerInput(journal, { read: state.read, ...line(parent), move: 'open',
       input: partition([second], state, parent) })).state
     state = yield* queued(journal, state, first, live)
+    expectConsistent(state)
     state = yield* queued(journal, state, second, live)
+    expectConsistent(state)
     const entry = state.tasks.get(first)?.phase
     if (entry?._tag !== 'Reviewing' || entry.assignment._tag !== 'Waiting') throw new Error('Missing first queue entry')
     state = (yield* assignTaskReview(journal, state, first, live)).state
+    expectConsistent(state)
     state = (yield* observeSession(journal, state, live.key, 'Ended')).state
+    expectConsistent(state)
     expect(state.tasks.get(first)?.phase).toMatchObject({
       _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: entry.assignment.queuedIn },
     })
@@ -360,9 +387,11 @@ test('a released review returns at its original queue entry', () =>
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
     if (Result.isFailure(refused)) expect(String(refused.failure.why)).toBe(queueWait)
     state = (yield* assignTaskReview(journal, state, first, current)).state
+    expectConsistent(state)
     expect(state.tasks.get(first)?.phase).toMatchObject({
       _tag: 'Reviewing', assignment: { _tag: 'Assigned', actor: { key: replacement.key } },
     })
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )
@@ -401,6 +430,7 @@ test('an earlier contract review blocks a later task review in the shared host F
     const task = TaskKey.make('task:fifo-later-root')
     let state = (yield* openRoot(journal, submitted.state, task)).state
     state = yield* queued(journal, state, task, live)
+    expectConsistent(state)
     const refused = yield* Effect.result(assignTaskReview(journal, state, task, live))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
     if (Result.isFailure(refused)) expect(String(refused.failure.why)).toBe(queueWait)
@@ -427,6 +457,7 @@ test('an earlier task review blocks a later contract review in the shared host F
     const task = TaskKey.make('task:fifo-earlier-root')
     let state = (yield* openRoot(journal, opened, task)).state
     state = yield* queued(journal, state, task, live)
+    expectConsistent(state)
     const contract = contractLine('proposal:fifo-contract-later')
     const drafted = yield* draftContract(journal, state, contract, parent, live, 'The first part supplies the second.')
     const submitted = yield* submitContract(journal, drafted.state, contract, 'The first part supplies the second.', live)
@@ -473,12 +504,15 @@ type Cast = Readonly<{
 }>
 
 const reviewPhase = (task: Task, review: string): Task['phase'] => {
-  const entry = task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Waiting'
-    ? task.phase.assignment.queuedIn : EventNumber.make(0)
-  if (review === 'Waiting') return { _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: entry } } as unknown as Task['phase']
+  if (task.phase._tag !== 'Reviewing') throw new Error('The FIFO cast needs a reviewing task')
+  const current = task.phase
+  const entry = current.assignment._tag === 'Waiting' ? current.assignment.queuedIn : EventNumber.make(0)
+  if (review === 'Waiting') return { ...current, assignment: { _tag: 'Waiting', queuedIn: entry } }
   if (review === 'Running')
-    return { _tag: 'Reviewing', assignment: { _tag: 'Assigned', actor: { _tag: 'Review', session, key: task.key }, queuedIn: entry } } as unknown as Task['phase']
-  return { _tag: 'Done' } as unknown as Task['phase']
+    return { ...current, assignment: {
+      _tag: 'Assigned', actor: { _tag: 'Session', key: session.key }, queuedIn: entry } }
+  return { _tag: 'Done', result: current.result, outcomes: current.outcomes,
+    accepted: { _tag: 'Reviewed' } } as unknown as Task['phase']
 }
 
 const view = (cast: Cast, review: ReadonlyMap<number, string>): Project => {
@@ -512,6 +546,7 @@ test('the host FIFO traces replay the derived queue and its dispatch guard', () 
         parts: [{ task: nestedPart, name: nestedPart, goal: 'Complete the part.', role: host.key,
           order: { _tag: 'Independent' }, why: 'This part fits one attempt.' }] } })).state
     state = (yield* openRoot(journal, state, rootTask)).state
+    expectConsistent(state)
     for (const key of [rootTask, directPart, nestedPart]) state = yield* queued(journal, state, key, live)
     const orderCast = castOf(state, new Map([[1, rootTask], [2, directPart], [3, nestedPart]]))
     const releaseCast = castOf(state, new Map([[1, rootTask], [2, directPart]]))
@@ -523,9 +558,13 @@ test('the host FIFO traces replay the derived queue and its dispatch guard', () 
     let grouped = (yield* ownerInput(journal, { read: state.read, ...line(parent), move: 'open',
       input: partition([part1, part2], state, parent) })).state
     grouped = yield* queued(journal, grouped, part1, live)
+    expectConsistent(grouped)
     grouped = (yield* openRoot(journal, grouped, other)).state
+    expectConsistent(grouped)
     grouped = yield* queued(journal, grouped, other, live)
+    expectConsistent(grouped)
     grouped = yield* queued(journal, grouped, part2, live)
+    expectConsistent(grouped)
     const groupingTasks = new Map([...grouped.tasks].filter(([key]) => [parent, part1, part2, other].includes(key)))
     const groupingCast = { ...castOf(grouped, new Map([[1, part1], [2, other], [3, part2]])), project: { ...grouped, tasks: groupingTasks } }
     const casts = { hostFifoOrder: orderCast, hostFifoGrouping: groupingCast, hostFifoQueueOrder: groupingCast,
@@ -543,6 +582,7 @@ test('the host FIFO traces replay the derived queue and its dispatch guard', () 
           // A model whose reviews are all present from init carries no arrival set.
           const arrived = (modeled.arrived as readonly number[] | undefined) ?? [...cast.keys.keys()]
           const current = view(cast, review)
+          expectConsistent(current)
           const waiting = arrived.flatMap((id) => {
             const key = cast.keys.get(id)
             return key ? [key] : []
@@ -590,10 +630,15 @@ test('the scheduler and the replay derive the same host FIFO on the same journal
     let state = (yield* ownerInput(journal, { read: base.read, ...line(parent), move: 'open',
       input: partition([ra1, ra2], base, parent) })).state
     state = yield* queued(journal, state, ra1, live)
+    expectConsistent(state)
     state = (yield* openRoot(journal, state, rb)).state
+    expectConsistent(state)
     state = yield* queued(journal, state, rb, live)
+    expectConsistent(state)
     state = yield* queued(journal, state, ra2, live)
+    expectConsistent(state)
     state = (yield* startChild(journal, state, ra1, live, 'Review')).state
+    expectConsistent(state)
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
     // The replay folds the journal from its start; the live state is what the scheduler
     // dispatched. Both read the same waiting entries, so both name the same FIFO.
@@ -622,8 +667,11 @@ test('a released group returns to the queue at the group’s place', () =>
     const { ra1, ra2, rb, state: opened } = yield* openGroup(journal, base)
     let state = yield* queued(journal, opened, ra1, live)
     state = (yield* openRoot(journal, state, rb)).state
+    expectConsistent(state)
     state = yield* queued(journal, state, rb, live)
+    expectConsistent(state)
     state = yield* queued(journal, state, ra2, live)
+    expectConsistent(state)
     const groupPlace = state.tasks.get(ra1)?.phase
     if (groupPlace?._tag !== 'Reviewing' || groupPlace.assignment._tag !== 'Waiting')
       throw new Error('Missing group head entry')
@@ -660,12 +708,16 @@ test('a non-head group member stops under the group credential', () =>
     const pb = yield* ownerInput(journal, { ...line(b), read: pa.state.read, move: 'open', input: partition([childB], pa.state, b) })
     let state = yield* queued(journal, pb.state, childA, live)
     state = yield* queued(journal, state, childB, live)
+    expectConsistent(state)
     state = (yield* startChild(journal, state, childA, live, 'Review')).state
+    expectConsistent(state)
     state = yield* groupReview(journal, state, childA, live, [
       { task: childA, facts: facts(state, childA) }, { task: childB, facts: facts(state, childB) },
     ])
+    expectConsistent(state)
     // Both parent reviews form one group; the head's credential serves both.
     state = (yield* startChild(journal, state, a, live, 'Review')).state
+    expectConsistent(state)
     const head = state.tasks.get(a)?.phase
     if (head?._tag !== 'Reviewing' || head.assignment._tag !== 'Assigned') throw new Error('Missing group head')
     expect(state.tasks.get(b)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })

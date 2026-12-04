@@ -24,5 +24,19 @@ expression to select registry rows, and `OUT` to choose the log directory.
 The target is 120 seconds per row, with a 600-second cutoff. The shared model
 stays under about 500 lines and each check stays under about 80.
 
+The four shared task answers live once in the `derivation` module of [lines](lines.qnt):
+which attempt is unsettled and which one a report or a drop must account for (`ownUnsettled`,
+`observe`, `drop`, with one `settled` predicate), who owes the next move and whether a move is
+possible (`defaultOwed`, `parties`, `possible`), whether a Sent part may start (`admission`,
+`observationWait`, `mayStart`), and why it waits (`wait`). The `derivationUnsettled`,
+`derivationOwes`, `derivationAdmission` and `derivationWait` checks import that module and walk
+their case tables; each has one mutant that flips one mechanism flag (`settlesFound`,
+`settlesRetained`, `requestedOwesNone`, `resultNeedsDone`, `queueBlocks`). `core/derived/project/replay/
+derivation-conformance.test.ts` replays every state of those 12 witnesses against the code,
+and the high-risk transition replays call the same `expectConsistent` helper after each move.
+`partOrder`, `contractAdmission`, `settledDrop`, `settledSent`, `unsettledAttempt`,
+`restartUnsettled` and `unsettledFinding` import the same module; only their named mechanism
+guards remain. `WReady` means no staff-session block, not that nobody owes a move.
+
 The task line accepts `WrongTask` and `TooBig` as raises from Working. Raised
 ends the modeled task. The sender decides how to re-split the work.

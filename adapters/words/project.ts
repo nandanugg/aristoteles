@@ -2,7 +2,7 @@ import { Result, Schema } from 'effect'
 import { noHistory, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
-import { sessionWaits, staffWaitReason, taskDuty, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
+import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
 import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 
@@ -503,7 +503,7 @@ const predecessorEnding = (project: Project, task: Task, prior: Task): string =>
         `Its sender drops or splits this task${parent === undefined ? '' : `, or re-splits ${parent.key}`}.`
     }
     default: {
-      const duty = taskDuty(prior)
+      const duty = taskDutyOf(project, prior)
       // No phase-level duty may surface as "Nobody": a Done or otherwise duty-free holder is
       // ended from the waiting task's own line or by the engine returning it.
       return duty === 'None'

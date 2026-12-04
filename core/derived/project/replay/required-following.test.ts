@@ -14,6 +14,7 @@ import { Direction, EventNumber, Projection, ProposalKey, ReadPosition, StoredEv
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { readTrace } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 import { picked } from './itf.probe.ts'
 
 const partition = (journal: Journal) => Effect.gen(function* () {
@@ -28,6 +29,7 @@ const partition = (journal: Journal) => Effect.gen(function* () {
   const committed = yield* ownerInput(journal, { line: 'Task', key, read: before.read, move: 'open', input: {
     ...draft, _tag: 'Partition', partition: { why: 'Split by purpose.', reviewFit: 'Fits one review.', parts },
   } })
+  expectConsistent(committed.state)
   expect(committed.following.map(({ move }) => move)).toEqual(['open', 'open'])
   return { before, committed }
 })
@@ -40,6 +42,7 @@ const retirement = (journal: Journal) => Effect.gen(function* () {
   const reported = yield* staffInput(journal, { ...resultInput(started.state.read), key: task })
   const ready = yield* recordTaskCommands(journal, task, reported.state.read, [])
   const reviewed = yield* startChild(journal, ready.state, task, session, 'Review')
+  expectConsistent(reviewed.state)
   const line = { line: 'Proposal', key: ProposalKey.make('proposal:release') } as const
   const drafted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'open', input: {
     subject: { _tag: 'Onboarding' },
@@ -50,6 +53,7 @@ const retirement = (journal: Journal) => Effect.gen(function* () {
   if (!proposal) throw new Error('Expected a queued proposal')
   const before = (yield* assignProposalReview(journal, proposal, session, queued.state.read)).state
   const committed = yield* observeSession(journal, before, session.key, 'Ended')
+  expectConsistent(committed.state)
   expect(committed.following.map(({ line, move }) => [line, move])).toEqual([
     ['Task', 'restart'], ['Task', 'release'], ['Proposal', 'release'],
   ])
@@ -100,24 +104,32 @@ const finish = (journal: Journal, state: Project, key: typeof TaskKey.Type, file
 })
 const lastPart = (journal: Journal) => Effect.gen(function* () {
   const parent = yield* openParent(journal, staged('First', 'Second'), [part('left'), part('right')])
+  expectConsistent(parent)
   const first = yield* finish(journal, parent, part('left').task, 'left.txt')
+  expectConsistent(first.committed.state)
   const committed = yield* finish(journal, first.committed.state, part('right').task, 'right.txt')
+  expectConsistent(committed.committed.state)
   return { before: committed.before, committed: committed.committed }
 })
 const confirmedClose = (journal: Journal) => Effect.gen(function* () {
   const parent = yield* openParent(journal, staged('First', 'Second'), [part('left'), part('right')])
+  expectConsistent(parent)
   const first = yield* finish(journal, parent, part('left').task, 'left.txt')
+  expectConsistent(first.committed.state)
   const working = (yield* staffInput(journal, {
     ...line(part('right').task), read: first.committed.state.read, move: 'next', input: {},
   })).state
+  expectConsistent(working)
   const requested = (yield* staffInput(journal, {
     ...line(part('right').task), read: working.read, move: 'drop',
     input: { why: 'The remaining part has no work.' },
   })).state
+  expectConsistent(requested)
   const committed = yield* staffInput(journal, {
     ...line(part('right').task), read: requested.read, move: 'stopped',
     input: { _tag: 'Work', attempt: 1, found: { _tag: 'NotStarted', evidence: [artifactQuote] } },
   })
+  expectConsistent(committed.state)
   return { before: requested, committed }
 })
 
@@ -152,10 +164,12 @@ const replayWitness = (setup: Setup, kind: 'success' | 'fault' | 'mutant') =>
       if (delivery === 'Full') {
         expect(Result.getOrThrow(replayed)).toEqual(state)
         expect(Result.getOrThrow(browser)).toEqual(state)
+        expectConsistent(Result.getOrThrow(replayed)!)
       } else {
         expect(replayed).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
         expect(browser).toEqual(replayed)
         expect(page.current()).toEqual(before)
+        expectConsistent(before)
         observed.add(delivery)
       }
       if (kind === 'mutant' && step.state.accepted === true) expect(delivery).toBe('Short')

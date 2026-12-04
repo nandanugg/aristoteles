@@ -2,23 +2,32 @@
 // replacement pickup is handed the observation brief, and neither a second session end nor
 // an engine restart clears the duty. A partial execution leaves the same reading.
 //
-// `started` and `results` are the journal facts. `duty` is the reading the restart derives;
-// the mutant drops it at the restart, so the replacement is handed fresh work.
+// `started`/`results` are the journal facts; `restartKeepsDuty` is the restart mechanism.
+// The duty is the shared `ownUnsettled`. The mutant drops the reading at the restart, so the
+// replacement is handed fresh work.
 //
 // Registered check (crash, partial execution).
 module restartUnsettledCase {
   const restartKeepsDuty: bool
+  import derivation(
+    settlesFound = true, settlesRetained = true, requestedOwesNone = false,
+    resultNeedsDone = true, queueBlocks = true).* from "../lines"
   type Phase = Sent | Working
   type Brief = None | Fresh | Observe
 
+  pure def facts: Facts = { ...baseFacts, phase: DSent,
+    own: if (state.started > state.results and (not(state.crashed) or restartKeepsDuty))
+      Attempted(1) else NoAttempt }
+  pure def duty: bool = ownUnsettled(facts) != NoAttempt
+
   var state: {
-    phase: Phase, session: int, started: int, results: int, duty: bool, crashed: bool,
+    phase: Phase, session: int, started: int, results: int, crashed: bool,
     partial: bool, secondEnd: bool, recovered: bool, done: bool, firstBrief: Brief, secondBrief: Brief,
     freshOnBegan: bool
   }
 
   action init = state' = {
-    phase: Sent, session: 0, started: 0, results: 0, duty: false, crashed: false,
+    phase: Sent, session: 0, started: 0, results: 0, crashed: false,
     partial: false, secondEnd: false, recovered: false, done: false, firstBrief: None, secondBrief: None,
     freshOnBegan: false
   }
@@ -28,17 +37,16 @@ module restartUnsettledCase {
   // The session is observed Ended and the task restarts to Sent with the attempt
   // unresolved. The guard decides whether the reading survives the restart.
   action crash = all { state.phase == Working, state.session == 1,
-    state' = { ...state, phase: Sent, session: 0, duty: restartKeepsDuty, crashed: true } }
+    state' = { ...state, phase: Sent, session: 0, crashed: true } }
   action partial = all { state.phase == Working, state.session == 1,
-    state' = { ...state, phase: Sent, session: 0, duty: restartKeepsDuty, crashed: true,
-      partial: true } }
-  // The replacement pickup reads the duty: it is handed the observation, never fresh work.
-  // A second session end or an engine restart leaves the reading in place.
+    state' = { ...state, phase: Sent, session: 0, crashed: true, partial: true } }
+  // The replacement pickup reads the shared duty: it is handed the observation, never fresh
+  // work. A second session end or an engine restart leaves the reading in place.
   action pickup = {
     nondet brief = Set(Fresh, Observe).oneOf()
     all {
       state.phase == Sent, state.session == 0, state.crashed, not(state.done),
-      not(state.duty and brief == Fresh),
+      not(duty and brief == Fresh),
       state' = { ...state, phase: Working, session: 2, started: state.started + 1,
         done: state.recovered,
         firstBrief: if (state.secondEnd) state.firstBrief else brief,

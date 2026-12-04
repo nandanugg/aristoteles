@@ -13,6 +13,7 @@ import { readOpenProject } from '../../../actions/staff-session.ts'
 import { runTaskCommands, type TaskCommands } from '../../../effects/project-commands.ts'
 import { Direction, Goal, Name, PartDraft, Rationale, RoleKey, TaskKey, type Of } from '../../../schema/project.ts'
 import { readTrace, registeredChecks } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 
 const root = resolve(import.meta.dir, '../../../..')
 const kinds = ['success', 'fault', 'mutant'] as const
@@ -140,6 +141,7 @@ test('the Serial earlier-parts rule refuses a self part and a loop when the part
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const working = yield* toWorking(journal)
+    expectConsistent(working.state)
     const project = yield* readOpenProject(journal)
     const role = [...project.roles.values()][0]!.key
     const parent = TaskKey.make('task:tree')
@@ -197,12 +199,15 @@ test('a held command guard is refused, and the released receipt runs once', () =
       save: () => Effect.void,
       run: () => Effect.die(new Error('A held guard must not run the command.')),
     }
+    expectConsistent(ready)
     const held = yield* Effect.result(runTaskCommands(journal, taskKey, commands))
     expect(held).toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
     expect(yield* journal.eventsAfter(ready.read)).toEqual([])
     const once = yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))
+    expectConsistent(once.state)
     expect(once.event.from).toBe('ReadyToReview')
     const twice = yield* readOpenProject(journal)
+    expectConsistent(twice)
     expect(twice.tasks.get(taskKey)?.phase._tag).toBe('Reviewing')
     yield* Effect.result(runTaskCommands(journal, taskKey, liveTaskCommands(directory)))
     expect((yield* readOpenProject(journal)).read).toBe(twice.read)

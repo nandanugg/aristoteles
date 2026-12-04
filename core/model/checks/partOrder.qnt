@@ -8,10 +8,12 @@
 //
 // Registered check (dependency failure, corruption).
 module partOrderCase {
+  const resultNeedsDoneOn: bool
+  import derivation(
+    settlesFound = true, settlesRetained = true, requestedOwesNone = false,
+    resultNeedsDone = resultNeedsDoneOn, queueBlocks = true).* from "../lines"
   type Phase = Sent | Working | Done | Dropped
   type Need = Finished | Result
-
-  const resultNeedsDone: bool
 
   var state: { first: Phase, second: Phase, need: Need, refused: bool }
 
@@ -26,11 +28,14 @@ module partOrderCase {
   }
 
   action finish = all { state.first == Sent, state' = { ...state, first: Done } }
-  action drop = all { state.first == Sent, state' = { ...state, first: Dropped } }
+  action dropPart = all { state.first == Sent, state' = { ...state, first: Dropped } }
 
-  pure def ready: bool =
-    state.first == Done or
-      (state.first == Dropped and (state.need == Finished or not(resultNeedsDone)))
+  // The start gate is the shared admission definition, not a second copy of the rule.
+  pure def facts: Facts = { ...baseFacts, phase: DSent, parent: SplitParent,
+    order: if (state.need == Finished) SerialFinished else SerialResult,
+    prior: if (state.first == Done) PriorDone
+      else if (state.first == Dropped) PriorDroppedSettled else PriorOpen }
+  pure def ready: bool = admission(facts) == AReady
 
   action start = all {
     state.second == Sent,
@@ -47,7 +52,7 @@ module partOrderCase {
     state' = { ...state, refused: true }
   }
 
-  action step = any { choose, finish, drop, start, refuse, state' = state }
+  action step = any { choose, finish, dropPart, start, refuse, state' = state }
 
   // Whatever started, its predecessor satisfied the declared need.
   val Safety = state.second == Working implies
@@ -59,9 +64,9 @@ module partOrderCase {
 }
 
 module partOrder {
-  import partOrderCase(resultNeedsDone = true).* from "./partOrder"
+  import partOrderCase(resultNeedsDoneOn = true).* from "./partOrder"
 }
 
 module partOrderMutant {
-  import partOrderCase(resultNeedsDone = false).* from "./partOrder"
+  import partOrderCase(resultNeedsDoneOn = false).* from "./partOrder"
 }

@@ -14,6 +14,7 @@ import { Projection, ReadPosition, StoredEvents, TaskKey, QuestionKey, taskDropR
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { readTrace } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 
 const drop = (journal: Journal, state: Project) => ownerInput(journal, {
   ...taskLine, read: state.read, move: 'drop',
@@ -37,6 +38,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('picked-up drop
     const before = yield* projectSnapshot(journal)
     const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => before.json()), () => {}))
     const requested = (yield* drop(journal, working)).state
+    expectConsistent(requested)
     expect(requested.tasks.get(taskKey)?.phase._tag).toBe('Requested')
     // The target names the attempt; the phase does not store the same number twice.
     const requestedPhase = requested.tasks.get(taskKey)!.phase
@@ -55,11 +57,13 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('picked-up drop
     expect(yield* Effect.result(confirm(journal, requested, 2))).toMatchObject({ _tag: 'Failure' })
     expect(yield* journal.eventsAfter(requested.read)).toEqual([])
     const paused = (yield* observeSession(journal, requested, session.key, 'Paused')).state
+    expectConsistent(paused)
     expect(taskDropRequest(paused.tasks.get(taskKey)!)).toMatchObject({ _tag: 'Requested' })
     expect(yield* Effect.result(confirm(journal, paused))).toMatchObject({ _tag: 'Failure' })
     expect(yield* journal.eventsAfter(paused.read)).toEqual([])
     const resumed = (yield* observeSession(journal, paused, session.key, 'Live')).state
     const stopped = yield* confirm(journal, resumed)
+    expectConsistent(stopped.state)
     expect(stopped.following).toEqual([])
     expect(stopped.state.tasks.get(taskKey)?.phase).toMatchObject({
       _tag: 'Dropped', observed: { _tag: 'None' }, found: { _tag: 'NotStarted' },
@@ -80,6 +84,7 @@ test('sender and work report each win their respective drop races', () =>
     const first = (yield* toWorking(journal)).state
     const cancelled = (yield* drop(journal, first)).state
     const settled = (yield* confirm(journal, cancelled)).state
+    expectConsistent(settled)
     const later = TaskKey.make('task:before-pickup')
     const sent = (yield* send(journal, settled.read, later)).state
     const dropped = yield* ownerInput(journal, { line: 'Task', key: later,
@@ -100,6 +105,7 @@ test('sender and work report each win their respective drop races', () =>
         found: { _tag: 'Finished', evidence: [artifactQuote] } },
     })
     expect(after.state.tasks.get(other)?.phase).toMatchObject({ _tag: 'Dropped', observed: { _tag: 'Present' } })
+    expectConsistent(after.state)
   })))),
 )
 

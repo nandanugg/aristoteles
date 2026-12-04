@@ -11,6 +11,7 @@ import { startChild } from '../../../actions/staff-session.ts'
 import { ReadPosition, Staff, TaskKey, staffOfSession, staffedIn, subagentCapacity, type Of, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
+import { expectConsistent } from './derivation.ts'
 
 const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
 const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:capacity-queue', roles: [maker.key], subagents: 0 })
@@ -41,16 +42,20 @@ test('two separate first work attempts fill both slots, and the third is refused
     let state = base
     for (const key of keys.slice(0, 2)) {
       state = (yield* openRoot(journal, state, key)).state
+      expectConsistent(state)
       state = (yield* startChild(journal, state, key, live, 'Work')).state
+      expectConsistent(state)
       expect(state.tasks.get(key)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1, where: 'Subagent' } })
     }
     expect(Number(subagentCapacity(state, staffOfSession(state, live)!).usedSubagents)).toBe(2)
     expect(Number(subagentCapacity(state, staffOfSession(state, live)!).freeSubagents)).toBe(0)
 
     state = (yield* openRoot(journal, state, keys[2]!)).state
+      expectConsistent(state)
     const refused = yield* Effect.result(startChild(journal, state, keys[2]!, live, 'Work'))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'NoCapacity' } })
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))))
 
@@ -71,12 +76,14 @@ test('the live work-child port refuses the third first attempt before launching 
     for (const key of keys.slice(0, 2)) {
       const started = yield* operations.child(live.key, key, 'Work', staffedIn(state))
       state = started.state
+      expectConsistent(state)
       expect(state.tasks.get(key)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1, where: 'Subagent' } })
     }
     expect(launches).toBe(2)
     expect(Number(subagentCapacity(state, staffOfSession(state, live)!).usedSubagents)).toBe(2)
 
     state = (yield* openRoot(journal, state, keys[2]!)).state
+      expectConsistent(state)
     const before = state.read
     const refused = yield* Effect.result(operations.child(live.key, keys[2]!, 'Work', staffedIn(state)))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'NoCapacity' } })

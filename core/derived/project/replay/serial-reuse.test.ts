@@ -18,6 +18,7 @@ import { activateTasks, draftFor, promptDirection, reviewAs, send, taskKey } fro
 import { openPageProject } from '../../../../adapters/web/app/project-state.ts'
 import { projectSnapshot } from '../../../../adapters/web/project.ts'
 import { readTrace, record } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 
 const historyAt = (journal: Journal) =>
   Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events)))
@@ -300,22 +301,27 @@ test('a later parent part returns to Split and collects its own parts again', ()
     const doneFirst = yield* finish(journal, state, first, file('A1\nFACT\nC1', 3), quote(3, 'C1'))
     const firstReference = { task: first, doneIn: doneFirst.event.number }
     state = doneFirst.state
+    expectConsistent(state)
     const donePiece = yield* finish(journal, state, piece, file('P\nFACT\nC1', 1), quote(2, 'FACT'), opened.worker)
     const pieceReference = { task: piece, doneIn: donePiece.event.number }
     state = donePiece.state
+    expectConsistent(state)
     const doneOther = yield* finish(journal, state, otherPiece, file('O\nFACT', 1, 'other.txt'), quote(2, 'FACT', 'other.txt'), opened.worker)
     const otherReference = { task: otherPiece, doneIn: doneOther.event.number }
     state = doneOther.state
+    expectConsistent(state)
     // The later parent part finishes its own segment, then the root collects and returns the first part.
     const segment = yield* assigned(journal, state, second)
     const segmentEvidence = { ...quote(1, 'P'), source: { _tag: 'Part', ...pieceReference } }
     const segmentDone = yield* reviewed(journal, segment, second, quoted(segment, second, segmentEvidence))
     state = segmentDone.state
+    expectConsistent(state)
     expect(laterPhase(state, second)?._tag).toBe('Done')
     const rootReviewer = yield* assigned(journal, state, taskKey)
     const returned = yield* reviewed(journal, rootReviewer, taskKey, rootFacts(
       rootReviewer, { ...quote(3, 'C1'), source: { _tag: 'Part', ...firstReference } }, 'Breaks'))
     state = returned.state
+    expectConsistent(state)
     expect(laterPhase(state, second)).toMatchObject({ _tag: 'Done', result: { _tag: 'CollectedResults' } })
 
     // The first part repairs the line the piece also wrote. The later parent part is returned.
@@ -405,6 +411,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('return executo
     if (slot === 'Full') {
       const sentPiece = yield* send(journal, state.read, piece, maker)
       state = (yield* startChild(journal, sentPiece.state, piece, opened.worker, 'Work')).state
+      expectConsistent(state)
     }
     if (session !== 'Live') state = (yield* observeSession(journal, state, workerKey, session as 'Paused' | 'Ended')).state
     const reviewer = yield* assigned(journal, state, taskKey)
@@ -496,6 +503,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
       if (step.action === 'back') {
         expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Split' })
         expect(laterPhase(state, first)).toMatchObject({ _tag: 'Sent' })
+        expectConsistent(state)
         continue
       }
       if (step.action === 'repair') {
@@ -505,11 +513,13 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
         firstRepaired = repeated.event.number
         repairFollowing = repeated.following
         state = repeated.state
+        expectConsistent(state)
         continue
       }
       if (step.action === 'collect') {
         const collection = collectionOf(state.tasks.get(taskKey)!.phase)!
         expect(collection.results).toEqual([prepared.firstReference, prepared.laterReference])
+        expectConsistent(state)
         continue
       }
       if (step.action === 'reuse') {
@@ -522,6 +532,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
           expect(returned).toBe(false)
           expect(phase).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'None' } })
           expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Split' })
+          expectConsistent(state)
           blocked = true
           break
         }
@@ -539,6 +550,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
             modelReference(value, firstDone, firstRepaired, laterDone, laterReviewed))
           expect([...collectionOf(state.tasks.get(taskKey)!.phase)!.results]).toEqual(references)
         }
+        expectConsistent(state)
         continue
       }
       if (step.action === 'review') {
@@ -546,6 +558,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
         const fresh = yield* finish(journal, state, second, reworked[repair], reworkedEvidence[repair])
         laterReviewed = fresh.event.number
         state = fresh.state
+        expectConsistent(state)
         continue
       }
       if (step.action === 'again') {
@@ -553,12 +566,15 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
           { task: first, doneIn: firstRepaired },
           { task: second, doneIn: laterReviewed },
         ])
+        expectConsistent(state)
         continue
       }
+      expectConsistent(state)
       throw new Error('Unexpected action from the model: ' + step.action)
     }
     expect(decisions).toBe(1)
     expect(blocked).toBe(kind === 'mutant')
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))))
 

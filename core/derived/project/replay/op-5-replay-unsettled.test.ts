@@ -17,6 +17,7 @@ import {
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { readTrace, record } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 import { picked } from './itf.probe.ts'
 
 const part = (key: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }) => ({
@@ -104,7 +105,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('unsettled find
           break
         }
         case 'raise':
-        case 'drop': {
+        case 'dropSent': {
           const found = picked(step.picks.found)
           const evidence = picked(step.picks.evidence)
           if (found !== 'Finished' && found !== 'NotStarted' && found !== 'Partly')
@@ -148,6 +149,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('unsettled find
         }
         default: throw new Error('Unexpected finding action: ' + step.action)
       }
+      expectConsistent(project)
     }
     expect(restarted).toBe(true)
     expect(final.unfounded).toBe(false)
@@ -177,6 +179,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('restart unsett
       if (project.sessions.get(actor.key)?._tag === 'Live') return
       const replaced = yield* replace(journal, project)
       project = replaced.state
+      expectConsistent(project)
       actor = live(project, replaced.key)
     })
     for (const step of trace.states.slice(1)) {
@@ -218,6 +221,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('restart unsett
           break
         default: throw new Error('Unexpected restart action: ' + step.action)
       }
+      expectConsistent(project)
     }
     expect(handoffs.length).toBe(2)
     for (const handoff of handoffs) expect(handoff.startsWith('Observe what attempt ')).toBe(true)
@@ -264,12 +268,13 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
       expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: tag } })
       expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
       expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Ready')
+      expectConsistent(project)
       unsettledDrop = false
     })
     for (const step of trace.states.slice(1)) {
       switch (step.action) {
         case '': break
-        case 'drop': {
+        case 'requestStop': {
           // The sender asks the working staff to stop; no finding is known yet.
           project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read,
             move: 'drop', input: { why: 'The part is no longer needed.' } }, sender)).state
@@ -337,6 +342,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
         }
         default: throw new Error('Unexpected settled-drop action: ' + step.action)
       }
+      expectConsistent(project)
     }
     if (kind === 'mutant') {
       expect(final.successor).toBe(false)
