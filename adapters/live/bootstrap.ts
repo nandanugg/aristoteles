@@ -26,14 +26,17 @@ export const bootstrapPane = (dir: string, launch: string) => {
 }
 const bootstrapAlive = (dir: string, launch: string): boolean =>
   bootstrapPane(dir, launch) !== null
+// A private server exits with its last pane. tmux answers a probe that lands during that
+// teardown with "server exited unexpectedly" or, while the server still lists no session,
+// "no current target"; both mean the session is gone, not that the probe failed.
+const bootstrapGone = /can't find (session|window|pane)|no server running|No such file or directory|server exited unexpectedly|no current target/u
 export const observeBootstrap = (dir: string, launch: string): 'live' | 'ended' | 'unknown' => {
   try {
     const result = tmux(dir, [
       'list-panes', '-t', `=${bootstrapSession(launch)}`, '-F', '#{pane_dead}',
     ])
     if (result.exitCode === 0) return /^0$/m.test(result.stdout.toString()) ? 'live' : 'ended'
-    return /can't find (session|window|pane)|no server running|No such file or directory/.test(result.stderr.toString())
-      ? 'ended' : 'unknown'
+    return bootstrapGone.test(result.stderr.toString()) ? 'ended' : 'unknown'
   } catch {
     return 'unknown'
   }
