@@ -382,7 +382,9 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         if (event.move === 'drop' && event.from === 'Dropped')
           return `Task ${event.key} drop settled · found ${event.input.found._tag}`
         if (event.move === 'drop' && event.from !== 'Raised') {
-          const requested = project.tasks.get(event.key)?.phase._tag === 'Requested'
+          // A working drop always asks the staff to stop; a parent review drop asks its
+          // assigned reviewer to stop, so it is a request while the task waits in Requested.
+          const requested = event.from === 'Working' || project.tasks.get(event.key)?.phase._tag === 'Requested'
           return `Task ${event.key} ${requested ? 'drop requested' : 'drop recorded'} · ${event.input.why}`
         }
         if (event.move === 'stopped') return `Task ${event.key} stop confirmed.`
