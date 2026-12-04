@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
@@ -120,6 +121,43 @@ const dropInput = (read: number) => ({
   read, line: 'Task', key: taskKey, move: 'drop',
   input: { why, found: { _tag: 'Partly' as const, evidence: [artifactQuote] } },
 })
+// A child the probe cannot classify is still a possibly serving child. The fake keeps the
+// stopped record's probe unreadable until the test asks it to read the dead child.
+const unreadableRun = '9'.repeat(32)
+const withFakeTmux = async <A>(run: (mode: (text: string) => void) => Promise<A>): Promise<A> => {
+  const root = mkdtempSync(join(tmpdir(), 'stop-unreadable-'))
+  const bin = join(root, 'bin')
+  const mode = join(root, 'mode')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'tmux'), `#!/bin/sh
+key=
+for arg in "$@"; do
+  case "$arg" in
+    =boot-*) key=\${arg#=boot-};;
+    boot-*) key=\${arg#boot-};;
+  esac
+done
+case " $* " in
+  *" list-panes "*)
+    if [ "$key" = '${unreadableRun}' ]; then
+      case "$(cat '${mode}')" in
+        unknown) echo 'error connecting to the server (Permission denied)' >&2; exit 1;;
+        ended) echo 'no server running on the socket' >&2; exit 1;;
+      esac
+    fi
+    printf '0\\n'; exit 0;;
+esac
+exit 0
+`, { mode: 0o700 })
+  const previous = process.env.PATH
+  process.env.PATH = bin + ':' + (previous ?? '')
+  try {
+    return await run((text) => writeFileSync(mode, text))
+  } finally {
+    process.env.PATH = previous
+    rmSync(root, { recursive: true, force: true })
+  }
+}
 
 test('stopIntentProposal keeps the intent and restores the proposal review after a failed stop', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -166,3 +204,36 @@ test('stopIntentProposal keeps the intent and restores the proposal review after
       expect(observeBootstrap(directory, recovered[0]!.key)).not.toBe('live')
     } finally { chmodSync(area, 0o700); mux('kill-server') }
   })))), 60_000)
+
+test('an unreadable child keeps the stop intent and recovers when the probe reads it', () => withJournal((path) =>
+  withFakeTmux((mode) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const directory = dirname(path)
+    const journal = yield* open(path)
+    const fixture = yield* pendingFixReview(journal)
+    const area = runArea(directory, journal, path)
+    mkdirSync(area, { recursive: true })
+    writeFileSync(join(area, unreadableRun + '.json'),
+      JSON.stringify(reviewRecord(unreadableRun, fixture.queuedIn)))
+    // The stop ends the pane, but the probe cannot read the result: the intent must stay,
+    // and a poll must neither launch a duplicate nor drop the only recovery record.
+    mode('unknown')
+    const failed = yield* Effect.result(submitThrough(journal, projectRuns(directory, path, journal),
+      dropInput(fixture.state.read)))
+    expect(failed._tag).toBe('Failure')
+    expect(existsSync(join(area, unreadableRun + '.json'))).toBe(true)
+    expect(yield* journal.eventsAfter(fixture.state.read)).toEqual([])
+    expect(readdirSync(stopArea(directory, journal, path))).toHaveLength(1)
+    yield* projectRuns(directory, path, journal).review
+    expect(readdirSync(stopArea(directory, journal, path))).toHaveLength(1)
+    expect(records(directory, journal, path)).toHaveLength(1)
+    // Once the probe reads the dead child, the next poll stops it and launches one replacement.
+    mode('ended')
+    yield* projectRuns(directory, path, journal).review
+    expect(readdirSync(stopArea(directory, journal, path))).toEqual([])
+    const recovered = records(directory, journal, path)
+    expect(recovered).toHaveLength(1)
+    expect(recovered[0]!.key).not.toBe(unreadableRun)
+    expect((yield* readOpenProject(journal)).proposals.get(proposalKey)?.phase).toMatchObject({
+      _tag: 'Reviewing', assignment: { _tag: 'Assigned', queuedIn: fixture.queuedIn },
+    })
+  }))))), 60_000)

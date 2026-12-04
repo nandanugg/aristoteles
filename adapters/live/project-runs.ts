@@ -205,6 +205,8 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
     }
     if (existsSync(file(key))) unlinkSync(file(key))
   }
+  // A child the probe cannot classify may still serve the assignment. It is running for the
+  // purpose of not starting a duplicate, but only a live observation may clear an intent.
   const reviewIsRunning = (proposal: Of<typeof ProposalKey>, queuedIn: Of<typeof EventNumber>) => keys().some((key) => {
     const run = read(key)
     return run._tag === 'Review' && run.line._tag === 'Proposal' && run.line.key === proposal &&
@@ -215,6 +217,17 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
       const run = read(key)
       return run._tag === 'Review' && run.line._tag === 'Task' && run.queuedIn === queuedIn &&
         run.session.key === session && observeBootstrap(dir, key) !== 'ended'
+    })
+  const reviewIsLive = (proposal: Of<typeof ProposalKey>, queuedIn: Of<typeof EventNumber>) => keys().some((key) => {
+    const run = read(key)
+    return run._tag === 'Review' && run.line._tag === 'Proposal' && run.line.key === proposal &&
+      run.queuedIn === queuedIn && observeBootstrap(dir, key) === 'live'
+  })
+  const taskReviewIsLive = (queuedIn: Of<typeof EventNumber>, session: Of<typeof StaffSessionKey>) =>
+    keys().some((key) => {
+      const run = read(key)
+      return run._tag === 'Review' && run.line._tag === 'Task' && run.queuedIn === queuedIn &&
+        run.session.key === session && observeBootstrap(dir, key) === 'live'
     })
   const reconcile = (project: Project) => Effect.gen(function* () {
     // Stopping an orphan is best effort: one ended record that cannot be removed must not
@@ -248,9 +261,13 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
         proposalPhase.assignment.actor.key === intent.session.key &&
         proposalPhase.assignment.queuedIn === intent.queuedIn
       // A live child already serves this intent: clear it instead of starting a second one.
+      // An unreadable child may still serve it, so keep the intent for the next poll rather
+      // than starting a duplicate or clearing the only record that can restore it.
       if (yield* perform(() => taskReviewIsRunning(intent.queuedIn, intent.session.key) ||
           (proposalHeld && proposal !== undefined && reviewIsRunning(proposal.key, intent.queuedIn)))) {
-        yield* perform(() => clearStop(key))
+        if (yield* perform(() => taskReviewIsLive(intent.queuedIn, intent.session.key) ||
+            (proposalHeld && proposal !== undefined && reviewIsLive(proposal.key, intent.queuedIn))))
+          yield* perform(() => clearStop(key))
         continue
       }
       // The assignment is gone (the append landed or another flow released it): nothing to
@@ -291,9 +308,11 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
   const stopReview = (reviewStop: ReviewStop) => {
     for (const key of stopRuns(reviewStop)) if (observeBootstrap(dir, key) !== 'ended') stop(key)
   }
-  // A live child already serves the stopped assignment, so its intent can be cleared.
+  // A child the probe reads as live already serves the stopped assignment, so its intent can
+  // be cleared. An unreadable child keeps the intent for reconciliation: the probe cannot
+  // prove a serving child, and clearing it would drop the only path to a replacement.
   const stopIsRunning = (reviewStop: ReviewStop) =>
-    stopRuns(reviewStop).some((key) => observeBootstrap(dir, key) !== 'ended')
+    stopRuns(reviewStop).some((key) => observeBootstrap(dir, key) === 'live')
   // A confirmed stop whose append failed leaves the review assigned with no child to report
   // it. Give the same assignment a fresh child: no member stays Assigned under a dead credential.
   const relaunch = (project: Project, stopped: StoppedReview) =>
