@@ -18,6 +18,7 @@ export type MoveInput = Moves[keyof Moves]
 const dropFrom = (phase: Of<typeof Task>['phase']['_tag'] | undefined) => {
   switch (phase) {
     case 'Sent': case 'Working': case 'ReadyToReview': case 'Reviewing': case 'Split': case 'Raised':
+    case 'Dropped':
       return phase
     default: return 'Sent' as const
   }

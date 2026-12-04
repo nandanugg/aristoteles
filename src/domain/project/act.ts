@@ -1,8 +1,8 @@
 import { Schema } from 'effect'
 import type { Project } from './records.ts'
 import { Answer, QuestionOwner } from './question.ts'
-import { PartitionDraft, taskDropDisposition } from './task-tree.ts'
-import { FoundField, attemptToDrop, raisedReason } from './task.ts'
+import { PartitionDraft, taskDropDisposition, taskMembership } from './task-tree.ts'
+import { FoundField, attemptToDrop, raisedReason, unsettledAttempt } from './task.ts'
 import { line } from './lines.ts'
 import {
   EventNumber, Goal, Markdown, ProposalKey, QuestionKey, Rationale, RelayedActKey,
@@ -171,11 +171,16 @@ export const targetProblem = (project: Project, target: ActTarget): Of<typeof Ra
     case 'Drop': {
       const task = project.tasks.get(target.task)
       if (!task) return invalid('The task does not exist.')
-      const disposition = taskDropDisposition(project, task)
+      // A dropped task whose started attempt was never observed still accepts the sender's
+      // settle move; it is the same drop, not a second one (B24/B26).
+      const settling = taskMembership(project, task) === 'Current' &&
+        task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined
+      const disposition = settling ? 'Immediate' : taskDropDisposition(project, task)
       if (disposition === 'Unavailable')
         return invalid(`The task is ${task.phase._tag}; it cannot be dropped from its current state.`)
       // A request asks the assigned staff to stop; its finding arrives with `stopped`.
-      if (disposition === 'Immediate' && attemptToDrop(project, task) !== undefined &&
+      const observation = settling ? unsettledAttempt(task) : attemptToDrop(project, task)
+      if (disposition === 'Immediate' && observation !== undefined &&
           target.found._tag === 'None')
         return invalid('Report what the active attempt found before dropping it.')
       return undefined
