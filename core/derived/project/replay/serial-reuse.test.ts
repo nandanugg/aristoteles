@@ -503,6 +503,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
       if (step.action === 'back') {
         expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Split' })
         expect(laterPhase(state, first)).toMatchObject({ _tag: 'Sent' })
+        expectConsistent(state)
         continue
       }
       if (step.action === 'repair') {
@@ -518,6 +519,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
       if (step.action === 'collect') {
         const collection = collectionOf(state.tasks.get(taskKey)!.phase)!
         expect(collection.results).toEqual([prepared.firstReference, prepared.laterReference])
+        expectConsistent(state)
         continue
       }
       if (step.action === 'reuse') {
@@ -530,6 +532,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
           expect(returned).toBe(false)
           expect(phase).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'None' } })
           expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Split' })
+          expectConsistent(state)
           blocked = true
           break
         }
@@ -547,6 +550,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
             modelReference(value, firstDone, firstRepaired, laterDone, laterReviewed))
           expect([...collectionOf(state.tasks.get(taskKey)!.phase)!.results]).toEqual(references)
         }
+        expectConsistent(state)
         continue
       }
       if (step.action === 'review') {
@@ -562,10 +566,11 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
           { task: first, doneIn: firstRepaired },
           { task: second, doneIn: laterReviewed },
         ])
+        expectConsistent(state)
         continue
       }
-      throw new Error('Unexpected action from the model: ' + step.action)
       expectConsistent(state)
+      throw new Error('Unexpected action from the model: ' + step.action)
     }
     expect(decisions).toBe(1)
     expect(blocked).toBe(kind === 'mutant')

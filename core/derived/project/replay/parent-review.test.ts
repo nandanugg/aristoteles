@@ -834,7 +834,6 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
       }
       state = returned
       expectConsistent(state)
-      expectConsistent(state)
     }
     if (kind === 'fault') {
       expect(observed).toEqual(new Set(['Ambiguous', 'Stale', 'Short', 'Reversed']))

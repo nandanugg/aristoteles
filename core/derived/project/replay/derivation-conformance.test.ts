@@ -304,6 +304,54 @@ test('every check that carries a shared task answer imports the one definition',
 // The registry audit: every row is in exactly one class, a derivation row imports the shared
 // module, and every high-risk row's file actually calls the consistency comparator. A row
 // cannot be silently classified as high-risk without the call.
+// Brace-match each trace loop, ignoring braces inside strings, templates and comments. A line
+// window is not enough: a call moved just past the closing brace would still be near.
+const traceLoops = (source: string): ReadonlyArray<{ readonly indent: number; readonly body: string }> => {
+  const loops: { indent: number; body: string }[] = []
+  const pattern = /^(\s*)for \(const step of trace\.states\.slice\(1\)\) \{/gmu
+  for (const match of source.matchAll(pattern)) {
+    const open = source.indexOf('{', match.index! + match[0].length - 1)
+    let index = open + 1
+    let depth = 1
+    let state: 'code' | 'single' | 'double' | 'template' | 'line' | 'block' = 'code'
+    for (; index < source.length && depth > 0; index += 1) {
+      const char = source[index]!
+      const next = source[index + 1]
+      if (state === 'line') {
+        if (char === '\n') state = 'code'
+        continue
+      }
+      if (state === 'block') {
+        if (char === '*' && next === '/') { state = 'code'; index += 1 }
+        continue
+      }
+      if (state === 'single' || state === 'double') {
+        if (char === '\\') index += 1
+        else if ((state === 'single' && char === "'") || (state === 'double' && char === '"'))
+          state = 'code'
+        continue
+      }
+      if (state === 'template') {
+        if (char === '\\') index += 1
+        else if (char === '`') state = 'code'
+        continue
+      }
+      if (char === '/' && next === '/') { state = 'line'; index += 1; continue }
+      if (char === '/' && next === '*') { state = 'block'; index += 1; continue }
+      if (char === "'") { state = 'single'; continue }
+      if (char === '"') { state = 'double'; continue }
+      if (char === '`') { state = 'template'; continue }
+      if (char === '{') depth += 1
+      else if (char === '}') {
+        depth -= 1
+        if (depth === 0) break
+      }
+    }
+    loops.push({ indent: match[1]!.length, body: source.slice(open + 1, index) })
+  }
+  return loops
+}
+
 const highRisk: Readonly<Record<string, string>> = {
   staffCapacity: 'staff-capacity-regression.test.ts',
   splitDependency: 'split-dependency.test.ts',
@@ -339,8 +387,10 @@ const highRisk: Readonly<Record<string, string>> = {
 test('every registered check says which derivation it witnesses or why it has none', () => {
   const rows = registeredChecks(root)
   const shared = new Set<string>(sharedChecks)
-  // Every high-risk row names a replay that really calls the comparator; a trace loop must
-  // call it inside the loop body (the mapped state), not merely somewhere in the file.
+  // Every high-risk row names a replay that really calls the comparator. A trace loop must
+  // call it inside the loop body (the mapped state), not merely somewhere in the file, and
+  // before any top-level throw that ends the iteration. This is a brace match, not a line
+  // window, so moving the call just outside the loop fails.
   const loopCall: Readonly<Record<string, string>> = {
     'host-fifo.test.ts': 'expectConsistent(current)',
     'op-5-replay-unsettled.test.ts': 'expectConsistent(project)',
@@ -349,17 +399,29 @@ test('every registered check says which derivation it witnesses or why it has no
     expect(rows).toContain(row)
     const source = readFileSync(join(import.meta.dir, file), 'utf8')
     expect(source).toContain('expectConsistent')
-    const lines = source.split('\n')
-    const loops = lines.flatMap((line, index) =>
-      line.includes('for (const step of trace.states.slice(1))') ? [index] : [])
+    const loops = traceLoops(source)
     if (loops.length === 0) {
       expect((source.match(/expectConsistent\(/gu) ?? []).length).toBeGreaterThanOrEqual(2)
       continue
     }
-    for (const [index, start] of loops.entries()) {
-      const next = loops[index + 1] ?? lines.length
-      const body = lines.slice(start + 1, Math.min(next, start + 120)).join('\n')
-      expect(body).toContain(loopCall[file] ?? 'expectConsistent(')
+    for (const loop of loops) {
+      expect(loop.body).toContain(loopCall[file] ?? 'expectConsistent(')
+      const callAt = loop.body.indexOf(loopCall[file] ?? 'expectConsistent(')
+      const lines = loop.body.split('\n')
+      const inner = loop.indent + 2
+      for (const [index, line] of lines.entries()) {
+        if (!/^\s*throw\b/u.test(line)) continue
+        const indent = (line.match(/^\s*/u)?.[0] ?? '').length
+        if (indent !== inner) continue
+        // An unconditional top-level throw ends the iteration; the comparator must run first
+        // (the nearest statement before it), and nothing after it can be reached.
+        const before = lines.slice(0, index).join('\n')
+        expect(before).toContain(loopCall[file] ?? 'expectConsistent(')
+        const previous = [...lines.slice(0, index)].reverse().find((line) => line.trim() !== '') ?? ''
+        expect(previous).toContain(loopCall[file] ?? 'expectConsistent(')
+        expect(lines.slice(index + 1).join('\n')).not.toContain(loopCall[file] ?? 'expectConsistent(')
+        expect(callAt).toBeGreaterThanOrEqual(0)
+      }
     }
   }
   const table = rows.map((row) => {
