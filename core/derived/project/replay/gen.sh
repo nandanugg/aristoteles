@@ -30,6 +30,10 @@ witness() {
   if [ "$check:$kind" = 'activationCommit:success' ]; then seed=38; fi
   # The feedback chain witness keeps its piece executor live so a cited leaf resumes Working.
   if [ "$check" = 'feedbackChain' ]; then seed=1; fi
+  # The page witnesses carry the reconnect and gap-recovery claims: a dropped connection
+  # then a newer snapshot, and a refused gap then the authoritative snapshot.
+  if [ "$check:$kind" = 'pageCatchUp:success' ]; then seed=11; fi
+  if [ "$check:$kind" = 'pageCatchUp:fault' ]; then seed=36; fi
   "$root/node_modules/.bin/quint" run "$file" --main="$instance" \
     --backend=typescript --seed="$seed" --max-samples=5000 --max-steps=45 --n-threads=1 \
     --mbt --verbosity=1 --invariant="$invariant" --out-itf="$tmp/$kind-{seq}.itf.json" \

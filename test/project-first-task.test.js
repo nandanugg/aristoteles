@@ -238,11 +238,13 @@ exec sleep 90
       return route.continue()
     })
     let heldSnapshot = false
+    let heldRead = 0
     await browser.page.route(/\/api\/project\/snapshot$/u, async (route) => {
       if (heldSnapshot) return route.continue()
       heldSnapshot = true
       const response = await route.fetch()
       const body = await response.text()
+      heldRead = Number(JSON.parse(body).project?.read ?? 0)
       snapshotRequested()
       await snapshotHeld
       return route.fulfill({ response, body })
@@ -253,11 +255,14 @@ exec sleep 90
     await card.waitFor({ state: 'hidden' })
     const answered = await browser.readNow()
     expect(answered).toBeGreaterThan(asked.number)
+    expect(answered).toBeGreaterThan(heldRead)
     measures.push(['answer', Date.now() - started])
     holdEvents = true
     releaseSnapshot()
     await heldEvent
-    // The snapshot is older than the answer; the page keeps the newer read.
+    // The snapshot is older than the answer; the page says the connection failed and
+    // keeps the newer read.
+    await browser.page.getByText('Project connection unavailable. Reconnecting…', { exact: true }).waitFor()
     expect(await browser.readNow()).toBe(answered)
     holdEvents = false
     releaseEvents()
