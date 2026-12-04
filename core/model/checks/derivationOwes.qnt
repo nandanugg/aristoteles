@@ -32,6 +32,7 @@ module derivationOwesCase {
     { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: false },
     { ...baseFacts, phase: DDone },
     splitParent,
+    { ...raised, retained: Carried(1), fixDue: true },
     { ...raised, retained: Carried(1), ownerEligible: true, fixDue: true },
     { ...raised, reason: RTooBig },
     { ...raised, reason: RTooBig, retained: Carried(1), fixPending: true, fixDue: false },

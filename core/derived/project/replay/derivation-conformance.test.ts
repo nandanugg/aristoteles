@@ -318,6 +318,117 @@ for (const check of checks) for (const kind of kinds)
     expect(mismatches).toEqual([])
   })
 
+// The post-fold answers. A move does not change membership, the parent partition or the
+// session facts, so admission/observation/mayStart are the pre-state model answers; the
+// Owes answers are looked up in the derivationOwes witness for the target's phase and
+// possible-relevant facts. The lookup is a model answer, not a second derivation.
+const phaseKey = (tag: string): string => tag === 'Sent' ? 'DSent' : tag === 'Working' ? 'DWorking'
+  : tag === 'ReadyToReview' ? 'DReadyToReview' : tag === 'Reviewing' ? 'DReviewing'
+    : tag === 'Done' ? 'DDone' : tag === 'Split' ? 'DSplit' : tag === 'Raised' ? 'DRaised'
+      : tag === 'Requested' ? 'DRequested' : 'DDropped'
+const targetSettled = (task: Parameters<typeof taskDutyOf>[1]): boolean => {
+  const { phase } = task
+  if (phase._tag !== 'Dropped') return false
+  if (phase.found._tag !== 'None') return true
+  return phase.observed._tag === 'Present' && phase.lastAttempt._tag === 'Attempted' &&
+    Number(phase.observed.result.attempt.number) === Number(phase.lastAttempt.number)
+}
+const owesFactKey = (
+  facts: Facts, phase: string, membership: string, target: string,
+  reviewWaiting: boolean, settled: boolean,
+): string => {
+  const key: Record<string, unknown> = { phase, membership }
+  if (phase === 'DSent') Object.assign(key, {
+    parent: facts.parent, order: facts.order, prior: facts.prior, contract: facts.contract,
+    assigneeSession: facts.assigneeSession, senderLive: facts.senderLive,
+  })
+  if (phase === 'DWorking') key.assigneeSession = facts.assigneeSession
+  if (phase === 'DReviewing') Object.assign(key, {
+    reviewWaiting, reviewerSession: facts.reviewerSession, capacity: facts.capacity, queue: facts.queue,
+  })
+  if (phase === 'DRaised') Object.assign(key, {
+    reason: facts.reason, work: facts.work, fixPending: facts.fixPending, fixDue: facts.fixDue,
+    contractFixDue: facts.contractFixDue, ownerEligible: facts.ownerEligible,
+    senderHuman: facts.senderHuman, senderLive: facts.senderLive,
+  })
+  if (phase === 'DRequested') Object.assign(key, {
+    target, assigneeSession: facts.assigneeSession, reviewerSession: facts.reviewerSession,
+  })
+  if (phase === 'DDropped') key.settled = settled
+  return JSON.stringify(key)
+}
+const oracleOwesKey = (facts: Facts): string => owesFactKey(
+  facts, facts.phase, facts.membership, facts.target, facts.reviewWaiting,
+  facts.found || (facts.observed !== 'NoCarry' && facts.own !== 'NoAttempt' &&
+    Number(facts.observed.value) === Number(facts.own.value)),
+)
+const targetOwesKey = (
+  facts: Facts, task: Parameters<typeof taskDutyOf>[1], membership: string,
+): string => {
+  const { phase } = task
+  return owesFactKey(
+    facts, phaseKey(phase._tag), membership,
+    phase._tag === 'Requested' ? (phase.target._tag === 'Work' ? 'WorkTarget' : 'ReviewTarget') : facts.target,
+    phase._tag === 'Reviewing' && phase.assignment._tag === 'Waiting', targetSettled(task),
+  )
+}
+const admissionFactKey = (facts: Facts, membership: string): string => JSON.stringify({
+  membership, parent: facts.parent, order: facts.order, prior: facts.prior,
+  contract: facts.order === 'Parallel' ? facts.contract : false,
+})
+
+const postFoldMismatch = (
+  check: Check, step: { readonly action: string }, index: number, facts: Facts,
+  folded: Parameters<typeof taskDutyOf>[0], task: Parameters<typeof taskDutyOf>[1],
+  shown: AvailableStep,
+  owesOracle: ReadonlyArray<{ readonly facts: Facts; readonly answers: Readonly<Record<string, Plain>> }>,
+  admissionOracle: ReadonlyArray<{ readonly facts: Facts; readonly answers: Readonly<Record<string, Plain>> }>,
+): string | null => {
+  const membership = taskMembership(folded, task) === 'Current' ? 'CurrentMember' : 'ReplacedMember'
+  const owesKey = targetOwesKey(facts, task, membership)
+  const owes = owesOracle.find((row) => oracleOwesKey(row.facts) === owesKey)
+  if (owes === undefined)
+    return `Derivation differs after ${check}/success state ${index} (${step.action}) ${shown.for}: ` +
+      `owes.possible no model case (post-fold owes) facts ${owesKey}`
+  const modelOwes = {
+    owed: owes.answers.owed,
+    parties: [...(owes.answers.parties as readonly string[])].sort(),
+    possible: [...(owes.answers.possible as readonly string[])].sort(),
+  }
+  const codeOwes = {
+    owed: party(taskDutyOf(folded, task)),
+    parties: codeParties(folded, task).map(party).sort(),
+    possible: codePossible(folded, task).map(party).sort(),
+  }
+  for (const field of ['owed', 'parties', 'possible'] as const)
+    if (canon(modelOwes[field]) !== canon(codeOwes[field]))
+      return `Derivation differs after ${check}/success state ${index} (${step.action}) ${shown.for}: ` +
+        `owes.${field} model ${JSON.stringify(modelOwes[field])} code ${JSON.stringify(codeOwes[field])} ` +
+        `(post-fold owes) facts ${owesKey}`
+  const admissionKey = admissionFactKey(facts, membership)
+  const admission = admissionOracle.find((row) => admissionFactKey(row.facts, row.facts.membership) === admissionKey)
+  if (admission === undefined)
+    return `Derivation differs after ${check}/success state ${index} (${step.action}) ${shown.for}: ` +
+      `admission.mayStart no model case (post-fold admission) facts ${admissionKey}`
+  const start = taskStart(folded, task)
+  const modelAdmission = {
+    admission: admission.answers.admission,
+    observationWait: [...(admission.answers.observationWait as readonly string[])].sort(),
+    mayStart: admission.answers.mayStart,
+  }
+  const codeAdmission = {
+    admission: 'A' + start.admission,
+    observationWait: start.observation.map(ref).sort(),
+    mayStart: start.mayStart,
+  }
+  for (const field of ['admission', 'observationWait', 'mayStart'] as const)
+    if (canon(modelAdmission[field]) !== canon(codeAdmission[field]))
+      return `Derivation differs after ${check}/success state ${index} (${step.action}) ${shown.for}: ` +
+        `admission.${field} model ${JSON.stringify(modelAdmission[field])} code ${JSON.stringify(codeAdmission[field])} ` +
+        `(post-fold admission) facts ${admissionKey}`
+  return null
+}
+
 // The FV gap: the witness state is not only decoded from facts; every move its own due-step
 // list shows is actually run through the engine and must be accepted. A task move is folded
 // back and the four answers are re-derived at the resulting state; a contract/fix step runs
@@ -330,6 +441,16 @@ for (const check of checks)
       const build = fixtureFor(project)
       const trace = traceOf(check, 'success')
       expect(trace.modelRevision).toBe(modelRevision(check))
+      const owesTrace = traceOf('derivationOwes', 'success')
+      const admissionTrace = traceOf('derivationAdmission', 'success')
+      expect(owesTrace.modelRevision).toBe(modelRevision('derivationOwes'))
+      expect(admissionTrace.modelRevision).toBe(modelRevision('derivationAdmission'))
+      const owesOracle = owesTrace.states.map((row) => ({
+        facts: decodeFacts(record(row.state.facts!)), answers: record(row.state.answers!),
+      }))
+      const admissionOracle = admissionTrace.states.map((row) => ({
+        facts: decodeFacts(record(row.state.facts!)), answers: record(row.state.answers!),
+      }))
       const found: string[] = []
       for (const [index, step] of trace.states.entries()) {
         const facts = decodeFacts(record(step.state.facts!))
@@ -352,6 +473,9 @@ for (const check of checks)
             } catch (error) {
               found.push(`${check} state ${index} (${step.action}) ${shown.for} folded: ${String(error)}`)
             }
+            const post = postFoldMismatch(check, step, index, facts, folded, driven.result.success,
+              shown, owesOracle, admissionOracle)
+            if (post !== null) found.push(post)
           }
         }
       }

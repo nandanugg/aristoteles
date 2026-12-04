@@ -11,7 +11,7 @@ import { taskDuty } from '../../../core/derived/project/waits.ts'
 import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type ContractText, type Evidence, type Party, type Project, type Refusal, type Submission, type Task, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type Submission, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
 // due, from the task line's owed party. The card never picks a move the line table does not owe.
@@ -242,6 +242,29 @@ export const dropInput = (props: Parameters<typeof DropInput>[0], key?: string |
   html`<${DropInput} ...${props} key=${key} />`
 
 
+// The page's observation duty is the one M1 derivation, not the raw lastAttempt: a
+// settled Sent attempt is not announced again. The inherited notice names the nearest
+// started ancestor; the wait notices name the predecessor's unsettled attempt.
+export type TaskObservation = Readonly<{
+  readonly ownNotice?: Of<typeof AttemptNumber>
+  readonly inherited?: { readonly task: Task; readonly attempt: Of<typeof AttemptNumber> }
+  readonly waits: readonly Of<typeof TaskKey>[]
+}>
+export const taskObservation = (project: Project, task: Task): TaskObservation => {
+  const { phase } = task
+  const duty = attemptToObserve(project, task)
+  const from = inheritedAttempt(project, task)
+  const inherited = (phase._tag === 'Sent' || phase._tag === 'Split' || phase._tag === 'Working') &&
+    from !== undefined && Number(from.attempt) === Number(duty) ? from : undefined
+  const ownNotice = (phase._tag === 'Working' || phase._tag === 'Sent' || phase._tag === 'Split') &&
+    duty !== undefined && inherited === undefined ? duty : undefined
+  return {
+    ...(ownNotice === undefined ? {} : { ownNotice }),
+    ...(inherited === undefined ? {} : { inherited }),
+    waits: observationWaits(project, task),
+  }
+}
+
 function TaskPanel({ task, project, history, submit }: {
   readonly task: Task
   readonly project: Project
@@ -297,15 +320,7 @@ function TaskPanel({ task, project, history, submit }: {
   const contracts = taskReviewCriteria(project, task).filter((criterion) => criterion._tag === 'Contract')
   const earlierContracts = pinnedContracts(project, task)
   const unsettled = unsettledAttempt(task)
-  const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && phase.lastAttempt._tag === 'Attempted'
-    ? phase.lastAttempt.number : undefined
-  const duty = attemptToObserve(project, task)
-  const from = inheritedAttempt(project, task)
-  // The nearest started ancestor may sit above the direct parent; name that task.
-  const inherited = nextAttempt === undefined && (phase._tag === 'Sent' || phase._tag === 'Split' || phase._tag === 'Working') &&
-    from !== undefined && Number(from.attempt) === Number(duty) ? from : undefined
-  const ownNotice = phase._tag === 'Working' && duty !== undefined && inherited === undefined ? duty : undefined
-  const waits = observationWaits(project, task)
+  const { ownNotice, inherited, waits } = taskObservation(project, task)
   const priorCompletions = [...history.values()].filter((completion) => completion.task === task.key)
     .map((completion) => completion.result)
     .sort((left, right) => left.doneIn - right.doneIn)
@@ -314,17 +329,13 @@ function TaskPanel({ task, project, history, submit }: {
       <span class=${`state ${phase._tag.toLowerCase()}`}>${phase._tag === 'ReadyToReview' ? 'Ready to review' : phase._tag}</span>
     </div>
     <div class="card-body">
-    ${nextAttempt === undefined ? null : html`<section aria-label="Next attempt">
-      <p>Observe what attempt ${nextAttempt} left and report it.</p>
+    ${ownNotice === undefined ? null : html`<section aria-label="Observation due">
+      <p>Observe what attempt ${ownNotice} left and report it.</p>
       <p>Already done: that is the result; do not redo it. Not done: do it. Partly done: report what stands first, then finish it.</p>
       ${unsettled === undefined ? null : html`<p>Attempt ${unsettled} has no reported result; it stays unsettled.</p>`}
     </section>`}
     ${inherited === undefined ? null : html`<section aria-label="Inherited attempt">
       <p>Observe what attempt ${inherited.attempt} of ${inherited.task.key} left and report it.</p>
-      <p>Already done: that is the result; do not redo it. Not done: do it. Partly done: report what stands first, then finish it.</p>
-    </section>`}
-    ${ownNotice === undefined ? null : html`<section aria-label="Observation due">
-      <p>Observe what attempt ${ownNotice} left and report it.</p>
       <p>Already done: that is the result; do not redo it. Not done: do it. Partly done: report what stands first, then finish it.</p>
     </section>`}
     ${waits.flatMap((key) => {
