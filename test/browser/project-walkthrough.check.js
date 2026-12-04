@@ -47,7 +47,7 @@ export const openWalkthrough = async (url) => {
   }
   page.on('pageerror', (error) => add({ kind: 'pageerror', detail: error.message }))
   page.on('console', (message) => {
-    if (message.type() === 'error') add({ kind: 'console', detail: message.text() })
+    if (message.type() === 'error') add({ kind: 'console', detail: message.text(), url: message.location().url })
   })
   page.on('requestfailed', (request) => add({
     kind: 'requestfailed',
@@ -82,6 +82,9 @@ export const openWalkthrough = async (url) => {
   }
   const step = async (name, run, options = {}) => {
     if (closed) throw new Error('the browser is closed')
+    // An error that arrived after the previous step is this step's first failure: it must not
+    // disappear when the per-step list is cleared.
+    const before = errors.slice()
     stepName = name
     errors = []
     allowed = options.allow ?? []
@@ -90,6 +93,7 @@ export const openWalkthrough = async (url) => {
       timer = setTimeout(() => reject(new Error('timeout')), STEP_TIMEOUT)
     })
     try {
+      if (before.length) throw new Error('unexpected before this step: ' + before.map(format).join(' | '))
       await Promise.race([Promise.resolve().then(run), timeout])
       if (errors.length) throw new Error('unexpected ' + errors.map(format).join(' | '))
     } catch (error) {
@@ -98,8 +102,9 @@ export const openWalkthrough = async (url) => {
         read: await timed(() => page.evaluate(() => document.querySelector('[data-read]')?.dataset.read ?? 'none'), '?'),
       }
       const why = error instanceof Error && error.message === 'timeout' ? 'froze' : 'failed'
-      const shown = errors.length ? errors.map(format).join(' | ') : 'none'
-      throw new Error(`step ${name} ${why}; url=${info.hash}; screen=${lastScreen}; read=${info.read}; errors=${shown}; ${
+      const shown = [...before, ...errors]
+      throw new Error(`step ${name} ${why}; url=${info.hash}; screen=${lastScreen}; read=${info.read}; errors=${
+        shown.length ? shown.map(format).join(' | ') : 'none'}; ${
         error instanceof Error ? error.message : String(error)}`)
     } finally {
       clearTimeout(timer)

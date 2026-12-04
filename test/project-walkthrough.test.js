@@ -353,7 +353,6 @@ exec sleep 900
       const card = page.locator('[id="proposal:direction"]')
       await card.getByRole('heading', { name: 'Local walkthrough direction', exact: true }).waitFor()
       await card.getByText('Waiting for you', { exact: true }).waitFor()
-      await card.getByText('The review holds for this direction.', { exact: false }).count()
     })
 
     await browser.step('W12 direction-modal', async () => {
@@ -750,19 +749,26 @@ exec sleep 900
 
     await browser.step('W33b first-review', async () => {
       const child = await assignReview()
+      await phase('Local first result', writer.name, 'Reviewing')
       await reviewTask({ key: 'task:first' }, child, 'Holds')
+      await phase('Local first result', writer.name, 'Done')
     })
 
     await browser.step('W33c first-done', async () => {
-      await phase('Local first result', writer.name, 'Done')
+      const card = page.locator('article.card.task[aria-label="Local first result"]')
       const cardText = await page.evaluate(() => {
-        const card = document.querySelector('article.card.task[aria-label="Local first result"]')
-        const result = card?.querySelector('section[aria-label="Result"]')
+        const task = document.querySelector('article.card.task[aria-label="Local first result"]')
+        const result = task?.querySelector('section[aria-label="Result"]')
         const board = document.querySelector('.board-page')
-        return { card: card?.innerText ?? '', result: result?.innerText ?? '', board: board?.innerText ?? '' }
+        return { card: task?.innerText ?? '', result: result?.innerText ?? '', board: board?.innerText ?? '' }
       })
+      expect(cardText.card).toContain('Done')
       expect(cardText.result).toContain('Local first result')
       expect(cardText.card).toContain('File exists · Holds')
+      expect(cardText.card).toContain('Local walkthrough direction · Holds')
+      expect(cardText.card).toContain('Clear wording · Holds')
+      await card.getByText('Earlier results from the journal · 1', { exact: true }).click()
+      await card.getByText('Accepted · Reviewed', { exact: true }).waitFor()
       expect(cardText.board).toContain('No question waits for you.')
     })
 
@@ -969,7 +975,7 @@ exec sleep 900
       await phase('Prepare', writer.name, 'Done')
       await phase('Stage partition', writer.name, 'Split')
       const second = page.getByRole('article', { name: 'Write and check', exact: true })
-      await second.getByText('Waiting for the preceding part.', { exact: true }).count()
+      expect(await second.getByText('Waiting for the preceding part.', { exact: true }).count()).toBe(0)
     })
 
     await browser.step('W42b second-part', async () => {
@@ -1134,10 +1140,13 @@ exec sleep 900
       await screen.waits.getByText(externalQuestion, { exact: true }).waitFor()
       expect(await page.evaluate(() => window.__walkthroughNoReload)).toBe(true)
     }, { allow: [
+      // Only the page's event poll may fail while the server is down. A failed snapshot request
+      // or any other /api/project request is still an unexpected failure.
       (failure) => failure.kind === 'requestfailed' && failure.url !== undefined &&
-        new URL(failure.url).pathname.startsWith('/api/project/'),
+        new URL(failure.url).pathname === '/api/project/events',
       (failure) => failure.kind === 'console' &&
-        /(ERR_CONNECTION_REFUSED|Failed to fetch|net::ERR_FAILED)/iu.test(failure.detail),
+        /(ERR_CONNECTION_REFUSED|Failed to fetch|net::ERR_FAILED)/iu.test(failure.detail) &&
+        failure.url !== undefined && new URL(failure.url).pathname === '/api/project/events',
     ] })
 
     await browser.step('W55 live-update', async () => {
@@ -1222,6 +1231,12 @@ exec sleep 900
         expect([...browser.visited]).toContain(required)
       console.log('Walkthrough screens', [...browser.visited].join(', '))
       console.log('Walkthrough reads', reads.length, 'events', (await state()).read)
+    })
+
+    await browser.step('W58 settle', async () => {
+      // Let the 50 ms poll and any last request settle before the final clean assertion.
+      await Bun.sleep(300)
+      await browser.assertClean()
     })
   } finally {
     await browser?.close().catch(() => {})
