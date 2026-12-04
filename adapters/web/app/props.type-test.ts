@@ -7,6 +7,7 @@ import {
   EventNumber, type Of, type Project, type Question as ProjectQuestion, type QuestionEvent,
   type ReadPosition, type Refusal, type StoredEvent, type Submission, type Task,
 } from '../../../core/schema/project.ts'
+import { directionBody } from './project-directions.ts'
 import { questionCard, type QuestionCardProps } from './project-question.ts'
 import { staffView } from './project-staff.ts'
 import { taskTree } from './task.ts'
@@ -20,11 +21,13 @@ declare const events: readonly StoredEvent[]
 declare const history: History
 declare const task: Task
 declare const submit: (submission: Submission) => Promise<never>
+declare const direction: Parameters<typeof directionBody>[0]['direction']
 
 // Positive: every required field is present.
 questionCard({ key: EventNumber.make(1), question, owner, project, read, submit: answer })
 staffView({ project, events, openTerminal: () => {} })
 taskTree({ task, project, history, submit })
+directionBody({ direction, project })
 
 // @ts-expect-error QuestionCard reads project.tasks/proposals; a missing project must not compile.
 questionCard({ key: EventNumber.make(1), question, owner, read, submit: answer })
@@ -42,3 +45,7 @@ taskTree(withoutHistory)
 
 // @ts-expect-error TaskTree needs the history its collected results read.
 taskTree({ task, project, submit })
+
+declare const withoutProjectRoleNames: Omit<Parameters<typeof directionBody>[0], 'project'>
+// @ts-expect-error DirectionBody reads the project for its role names; a missing project must not compile.
+directionBody(withoutProjectRoleNames)

@@ -4,8 +4,26 @@
 import { expect } from 'bun:test'
 import { chromium } from 'playwright'
 
-const STEP_TIMEOUT = 5000
+export const STEP_TIMEOUT = 5000
 const READ_TIMEOUT = 5000
+
+// A step's own budget. The default keeps a page freeze quick to detect; a CLI-heavy,
+// activation or reconnect step declares a longer one for its subprocesses and 10 s waits.
+export const stepTimeout = (options = {}) => options.timeout ?? STEP_TIMEOUT
+
+// The submission's deliberate stale answer is the one console error W57 may show. Chromium
+// reports it as a resource load failure on the submission URL; an app console error must not
+// match, even when its own words contain `409` or `Conflict`.
+export const submissionConflict = (failure) => {
+  if (failure.kind !== 'console' ||
+      failure.detail !== 'Failed to load resource: the server responded with a status of 409 (Conflict)') return false
+  if (failure.url === undefined) return false
+  try {
+    return new URL(failure.url).pathname === '/api/project/submissions'
+  } catch {
+    return false
+  }
+}
 
 const format = (failure) => `${failure.kind}: ${failure.detail}`
 
@@ -90,7 +108,7 @@ export const openWalkthrough = async (url) => {
     allowed = options.allow ?? []
     let timer
     const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('timeout')), STEP_TIMEOUT)
+      timer = setTimeout(() => reject(new Error('timeout')), stepTimeout(options))
     })
     try {
       if (before.length) throw new Error('unexpected before this step: ' + before.map(format).join(' | '))

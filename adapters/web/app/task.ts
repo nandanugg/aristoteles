@@ -11,7 +11,7 @@ import { taskDuty } from '../../../core/derived/project/waits.ts'
 import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type Submission, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type Submission, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
 // due, from the task line's owed party. The card never picks a move the line table does not owe.
@@ -321,6 +321,14 @@ function TaskPanel({ task, project, history, submit }: {
   const earlierContracts = pinnedContracts(project, task)
   const unsettled = unsettledAttempt(task)
   const { ownNotice, inherited, waits } = taskObservation(project, task)
+  const sender = senderOf(project, task)
+  // Only the task's sender may drop it or report the finding that settles a drop. A root
+  // task's sender is the owner; a child's sender is the parent role's staff, so the owner must
+  // not be offered a form their submission would refuse as WrongActor.
+  const ownerMayAct = current && sender?._tag === 'Human'
+  const senderStaff = current && sender?._tag === 'Staff' ? staffByKey(project, sender.key) : undefined
+  const senderAction = phase._tag === 'Dropped' ? 'report the finding'
+    : drop === 'Request' ? 'request the drop' : 'drop this task'
   const priorCompletions = [...history.values()].filter((completion) => completion.task === task.key)
     .map((completion) => completion.result)
     .sort((left, right) => left.doneIn - right.doneIn)
@@ -475,13 +483,15 @@ function TaskPanel({ task, project, history, submit }: {
       ` : null}
     </section>` : null}
     ${pending ? html`<p role="status">Drop requested · ${pending.why}</p>` : null}
-    ${submit && drop !== 'Unavailable' ? html`
+    ${submit && drop !== 'Unavailable' && ownerMayAct ? html`
       ${dropInput({ requiresFound: dropRequiresFinding(project, task),
         requireWhy: phase._tag !== 'Dropped',
         action: phase._tag === 'Dropped' ? 'Report the finding'
           : drop === 'Request' ? 'Request drop' : 'Drop task',
         onSubmit: (why: string, found?: Of<typeof Found>) => choose('drop', why, found) })}
     ` : null}
+    ${submit && drop !== 'Unavailable' && !ownerMayAct && senderStaff
+      ? html`<p class="muted" role="status">Only the sender, ${senderStaff.name}, can ${senderAction}.</p>` : null}
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
     ${phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? html`<p>Taken as is · ${phase.accepted.why}</p>` : null}
     ${phase._tag === 'Dropped' ? html`<p>${phase.why}</p>
