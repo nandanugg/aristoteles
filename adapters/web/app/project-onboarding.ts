@@ -9,13 +9,13 @@ import {
   projectLine, staffingPlanOf, staffingVersion, validateOpening, type Of, type Project, type Submission,
   parentOf, taskMembership,
 } from '../../../core/schema/project.ts'
-import { ActivationPanel } from './project-activation.ts'
-import { ProposalCard } from './project-proposal.ts'
-import { StaffingEditor, StaffingView } from './project-staffing.ts'
-import { ActCard } from './project-act.ts'
-import { RoleCard } from './project-roles.ts'
+import { activationPanel } from './project-activation.ts'
+import { proposalCard } from './project-proposal.ts'
+import { staffingEditor, staffingView } from './project-staffing.ts'
+import { actCard } from './project-act.ts'
+import { roleCard } from './project-roles.ts'
 import { questionCard } from './project-question.ts'
-import { TaskPanel, TaskTree } from './task.ts'
+import { taskPanel, taskTree } from './task.ts'
 import type { ProposalReply } from './project-api.ts'
 import type { ScreenProps } from './project-shell.ts'
 
@@ -31,10 +31,14 @@ export function onboardingProposals(project: Project) {
       (phase._tag === 'Drafting' && proposer._tag === 'Human')))
 }
 
+export type OnboardingViewProps = Pick<ScreenProps,
+  'project' | 'history' | 'submit' | 'markerFiles' | 'openDirection'> & {
+  readonly key?: string | number
+}
 // The onboarding screen: the proposals the host sends the owner, each with its own moves,
 // the roles and their responsibilities as proposals, and the staffing sketch. A card reads
 // the domain's proposal; the moves it offers are the proposal line's own submissions.
-function renderOnboarding({ project, history, submit, markerFiles, openDirection }: ScreenProps): ReturnType<typeof html> {
+function OnboardingView({ project, history, submit, markerFiles, openDirection }: OnboardingViewProps): ReturnType<typeof html> {
   const proposals = [...project.proposals.values()]
   const shown = onboardingProposals(project)
   const directions = shown.filter(({ subject }) => subject.value._tag === 'Direction')
@@ -53,14 +57,14 @@ function renderOnboarding({ project, history, submit, markerFiles, openDirection
   const acceptedStaffing = staffingVersion(project)
   const draftPlan = staffingDraft?.subject.value._tag === 'Staffing' ? staffingDraft.subject.value : undefined
   const [editing, setEditing] = useState(false)
-  const card = (proposal: (typeof shown)[number]) => html`<${ProposalCard} key=${proposal.key}
-    proposal=${proposal} project=${project} read=${project.read} submit=${submit} openDirection=${openDirection} />`
+  const card = (proposal: (typeof shown)[number]) => proposalCard({ key: proposal.key,
+    proposal, project, read: project.read, submit, openDirection })
   return html`<section class="review-stage" aria-label="Onboarding">
     <header class="review-heading"><div><h2>Review the onboarding</h2>
       <p>The host prepares the directions, roles and staffing; you accept, send back or remove them.</p></div>
       <span class="chip">${project.phase._tag}</span></header>
     ${[...project.acts.values()].filter(({ phase }) => phase._tag === 'Asked').map((act) =>
-      html`<${ActCard} key=${act.key} act=${act} project=${project} read=${project.read} submit=${submit} />`)}
+      actCard({ key: act.key, act, project, read: project.read, submit }))}
     <section aria-label="Directions">
       <h2 class="col-title">Directions</h2>
       ${directions.length ? html`<div>${directions.map(card)}</div>`
@@ -68,7 +72,7 @@ function renderOnboarding({ project, history, submit, markerFiles, openDirection
     </section>
     <section aria-label="Roles">
       ${responsibilities.length ? html`<div>${responsibilities.map(card)}</div>` : null}
-      <${RoleCard} project=${project} submit=${submit} />
+      ${roleCard({ project, submit })}
     </section>
     <section aria-label="Staffing">
       <div class="review-heading"><div><h2 class="col-title">Staffing</h2>
@@ -78,9 +82,9 @@ function renderOnboarding({ project, history, submit, markerFiles, openDirection
           <button class="btn" disabled=${project.phase._tag === 'Ended' || staffingPending}
             onClick=${() => setEditing(!editing)}>
             ${editing ? 'Close the editor' : 'Edit the staffing'}</button></span></div>
-      ${editing ? html`<${StaffingEditor} project=${project} plan=${draftPlan ?? staffingPlanOf(project)}
-        draftKey=${staffingDraft?.key} submit=${submit} onClose=${() => setEditing(false)} />`
-        : html`<${StaffingView} plan=${staffingPlanOf(project)} project=${project} />`}
+      ${editing ? staffingEditor({ project, plan: draftPlan ?? staffingPlanOf(project),
+        draftKey: staffingDraft?.key, submit, onClose: () => setEditing(false) })
+        : staffingView({ plan: staffingPlanOf(project), project })}
       ${staffing.length ? html`<div>${staffing.map(card)}</div>` : null}
       ${staffingReviewing.length ? html`<p class="muted" role="status">A staffing change is with the host for review.</p>` : null}
       ${staffingWaiting.length ? html`<p class="muted" role="status">The host sent a staffing change; accept, send back or remove it.</p>` : null}
@@ -93,7 +97,7 @@ function renderOnboarding({ project, history, submit, markerFiles, openDirection
       <div>${other.map(card)}</div>
     </section>` : null}
     ${[...project.acts.values()].filter(({ phase }) => phase._tag === 'Applied').map((act) =>
-      html`<${ActCard} key=${act.key} act=${act} project=${project} read=${project.read} submit=${submit} />`)}
+      actCard({ key: act.key, act, project, read: project.read, submit }))}
     ${questionsFor(project, project.owner).map(({ question, owner }) => questionCard({
       key: question.changedIn,
       question, owner, project, read: project.read, submit: async (submission: Submission) => {
@@ -101,19 +105,19 @@ function renderOnboarding({ project, history, submit, markerFiles, openDirection
         return Result.isFailure(result) ? result.failure : null
       },
     }))}
-    <${ActivationPanel} project=${project} submit=${submit} markerFiles=${markerFiles} />
+    ${activationPanel({ project, submit, markerFiles })}
     ${[...project.tasks.values()].filter(({ key }) => !parentOf(project, key)).map((task) =>
-      html`<${TaskTree} key=${task.key} task=${task} project=${project} history=${history}
-        submit=${project.phase._tag === 'Active' || project.phase._tag === 'Started' ? submit : null} />`)}
+      taskTree({ key: task.key, task, project, history,
+        submit: project.phase._tag === 'Active' || project.phase._tag === 'Started' ? submit : null }))}
     ${[...project.tasks.values()].some((task) => taskMembership(project, task) === 'Replaced') ? html`<details>
       <summary>Replaced task parts</summary>
       ${[...project.tasks.values()].filter((task) => taskMembership(project, task) === 'Replaced')
-        .map((task) => html`<${TaskPanel} key=${task.key} task=${task} project=${project} history=${history} submit=${null} />`)}
+        .map((task) => taskPanel({ key: task.key, task, project, history, submit: null }))}
     </details>` : null}
   </section>`
 }
-
-export { renderOnboarding as OnboardingView }
+export const onboardingView = (props: OnboardingViewProps): ReturnType<typeof html> =>
+  html`<${OnboardingView} ...${props} />`
 
 const shortName = () => ['Sora', 'Mika', 'Rin', 'Ayu', 'Kai', 'Nara'][Math.floor(Math.random() * 6)]!
 const randomKey = (prefix: string) => `${prefix}:${crypto.randomUUID()}`
@@ -146,13 +150,15 @@ export const openingRoles = (
   return Result.succeed(roles)
 }
 
+export interface OpeningViewProps {
+  readonly submit: (submission: Submission) => Promise<ProposalReply>
+  readonly key?: string | number
+}
 // Before the first event there is no Project record to edit. This form prepares the domain's
 // single-staff opening: the owner, the Host and Pipeline roles (plus any Work roles), one staff
 // card that is assigned every role exactly once, and its subscription with an estimate or the
 // words No estimate. The page checks role coverage; the engine still decides.
-export function OpeningView({ submit }: {
-  readonly submit: (submission: Submission) => Promise<ProposalReply>
-}): ReturnType<typeof html> {
+function OpeningView({ submit }: OpeningViewProps): ReturnType<typeof html> {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [owner, setOwner] = useState('')
@@ -335,3 +341,5 @@ export function OpeningView({ submit }: {
     </form>
   </section>`
 }
+export const openingView = (props: OpeningViewProps): ReturnType<typeof html> =>
+  html`<${OpeningView} ...${props} />`

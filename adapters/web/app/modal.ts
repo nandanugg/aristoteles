@@ -3,16 +3,17 @@ import type { VNode } from 'preact'
 import { html } from 'htm/preact'
 import { useLayoutEffect } from 'preact/hooks'
 import { Name, type Of } from '../../../core/schema/project.ts'
-import { ICONS, icon } from './icons.ts'
+import { icons, icon } from './icons.ts'
 
-interface ModalProps {
+export interface ModalProps {
   readonly title: Of<typeof Name>
   readonly kind: Of<typeof Name>
   readonly headingAside: VNode | null
   readonly onClose: () => void
   readonly children: VNode | readonly VNode[]
+  readonly key?: string | number
 }
-export function Modal({ title, kind, headingAside, onClose, children }: ModalProps) {
+function Modal({ title, kind, headingAside, onClose, children }: ModalProps) {
   // The listener is attached before paint, so an Escape pressed as soon as the dialog appears
   // is never lost to the passive effect's later flush.
   useLayoutEffect(() => {
@@ -27,8 +28,10 @@ export function Modal({ title, kind, headingAside, onClose, children }: ModalPro
         ? html`<div class="modal-heading"><h2>${title}</h2>${headingAside}</div>`
         : html`<h2>${title}</h2>`}
         <button class="icon-button" aria-label="Close"
-          onClick=${onClose}>${icon(ICONS.close)}</button></div>
+          onClick=${onClose}>${icon(icons.close)}</button></div>
       ${children}
     </div>
   </div>`
 }
+export const modal = (props: ModalProps): ReturnType<typeof html> =>
+  html`<${Modal} ...${props} />`

@@ -4,15 +4,15 @@ import type { History as ProjectHistory } from '../../../core/state/history.ts'
 import type { ApprovedFiles, Of, Project, ProposalKey, StaffSessionKey, StoredEvent, Submission } from '../../../core/schema/project.ts'
 import { ownerWaits } from '../../../core/derived/project/owner-waits.ts'
 import type { ProposalReply } from './project-api.ts'
-import { OnboardingView } from './project-onboarding.ts'
-import { BoardView } from './project-board.ts'
-import { StaffView } from './project-staff.ts'
-import { DirectionsView, DirectionModal } from './project-directions.ts'
-import { TerminalView, TerminalDialog } from './project-terminal.ts'
-import { Gear } from './project-gear.ts'
-import { WaitsView } from './project-waits.ts'
+import { onboardingView } from './project-onboarding.ts'
+import { boardView } from './project-board.ts'
+import { staffView } from './project-staff.ts'
+import { directionsView, directionModal } from './project-directions.ts'
+import { terminalView, terminalDialog } from './project-terminal.ts'
+import { gear as gearPanel } from './project-gear.ts'
+import { waitsView } from './project-waits.ts'
 import { useTheme, useSound, useChime, themeMark, soundMark } from './theme.ts'
-import { ICONS, icon } from './icons.ts'
+import { icons, icon } from './icons.ts'
 
 export type Screen = 'onboarding' | 'board' | 'staff' | 'directions' | 'waits' | 'terminal'
 
@@ -28,12 +28,12 @@ export interface ScreenProps {
 }
 
 const SCREENS: ReadonlyArray<{ readonly id: Screen; readonly label: string; readonly mark: ReturnType<typeof icon> }> = [
-  { id: 'onboarding', label: 'Onboarding', mark: icon(ICONS.folder, 15) },
-  { id: 'board', label: 'Board', mark: icon(ICONS.work, 15) },
-  { id: 'staff', label: 'Staff', mark: icon(ICONS.bot, 15) },
-  { id: 'directions', label: 'Directions', mark: icon(ICONS.review, 15) },
-  { id: 'waits', label: 'Waits for you', mark: icon(ICONS.decide, 15) },
-  { id: 'terminal', label: 'Terminals', mark: icon(ICONS.play, 15) },
+  { id: 'onboarding', label: 'Onboarding', mark: icon(icons.folder, 15) },
+  { id: 'board', label: 'Board', mark: icon(icons.work, 15) },
+  { id: 'staff', label: 'Staff', mark: icon(icons.bot, 15) },
+  { id: 'directions', label: 'Directions', mark: icon(icons.review, 15) },
+  { id: 'waits', label: 'Waits for you', mark: icon(icons.decide, 15) },
+  { id: 'terminal', label: 'Terminals', mark: icon(icons.play, 15) },
 ]
 
 const screenOf = (): Screen => {
@@ -41,16 +41,24 @@ const screenOf = (): Screen => {
   return SCREENS.find(({ id }) => id === hash)?.id ?? 'onboarding'
 }
 
-const Count = ({ n }: { readonly n: number }) =>
+export interface CountProps {
+  readonly n: number
+  readonly key?: string | number
+}
+const Count = ({ n }: CountProps) =>
   n > 0 ? html`<span class="badge" aria-label=${`${n} waiting`}>${n > 9 ? '9+' : n}</span>` : null
+export const count = (props: CountProps): ReturnType<typeof html> =>
+  html`<${Count} ...${props} />`
 
-export const AppShell = ({ project, history, events, submit, markerFiles }: {
+export interface AppShellProps {
   readonly project: Project
   readonly history: ProjectHistory
   readonly events: readonly StoredEvent[]
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
-}) => {
+  readonly key?: string | number
+}
+function AppShell({ project, history, events, submit, markerFiles }: AppShellProps) {
   const [screen, setScreen] = useState<Screen>(screenOf())
   const [terminal, setTerminal] = useState<Of<typeof StaffSessionKey> | null>(null)
   const [direction, setDirection] = useState<{ readonly key: Of<typeof ProposalKey> } | null>(null)
@@ -75,12 +83,12 @@ export const AppShell = ({ project, history, events, submit, markerFiles }: {
     openDirection: (key) => setDirection({ key }),
     go,
   }
-  const body = screen === 'board' ? html`<${BoardView} ...${props} />`
-    : screen === 'staff' ? html`<${StaffView} ...${props} />`
-      : screen === 'directions' ? html`<${DirectionsView} ...${props} />`
-        : screen === 'waits' ? html`<${WaitsView} ...${props} />`
-          : screen === 'terminal' ? html`<${TerminalView} ...${props} />`
-            : html`<${OnboardingView} ...${props} />`
+  const body = screen === 'board' ? boardView(props)
+    : screen === 'staff' ? staffView(props)
+      : screen === 'directions' ? directionsView(props)
+        : screen === 'waits' ? waitsView(props)
+          : screen === 'terminal' ? terminalView(props)
+            : onboardingView(props)
   const title = screen === 'waits' ? 'Waits for you' : screen === 'onboarding' ? 'Set up the project'
     : screen === 'board' ? `${project.owner.name} / board` : screen === 'staff' ? 'Staff'
       : screen === 'directions' ? 'Directions' : 'Terminals'
@@ -89,8 +97,8 @@ export const AppShell = ({ project, history, events, submit, markerFiles }: {
       <div class="sidebar-head">
         <button class="icon-button fold" aria-expanded=${sidebar}
           aria-label=${sidebar ? 'Hide the sidebar' : 'Show the sidebar'}
-          onClick=${() => setSidebar(!sidebar)}>${icon(ICONS.panel, 18)}</button>
-        <div class="crumb">${icon(ICONS.folder)}<strong>${project.owner.name}</strong></div>
+          onClick=${() => setSidebar(!sidebar)}>${icon(icons.panel, 18)}</button>
+        <div class="crumb">${icon(icons.folder)}<strong>${project.owner.name}</strong></div>
       </div>
       <div class="sidebar-list">
         <ul class="picker" aria-label="Screens">
@@ -99,14 +107,14 @@ export const AppShell = ({ project, history, events, submit, markerFiles }: {
               onClick=${() => go(id)}>
               <span class="role-mark">${mark}</span>
               <span class="title">${label}</span>
-              ${id === 'waits' ? html`<${Count} n=${waits.length} />` : null}
+              ${id === 'waits' ? count({ n: waits.length }) : null}
             </button>
           </li>`)}
         </ul>
         <p class="muted sidebar-note">${project.phase._tag}</p>
       </div>
       <div class="sidebar-foot">
-        <button class="icon-button" aria-label="Settings" onClick=${() => setGear(true)}>${icon(ICONS.gear, 18)}</button>
+        <button class="icon-button" aria-label="Settings" onClick=${() => setGear(true)}>${icon(icons.gear, 18)}</button>
         <button class="icon-button preference theme" type="button"
           aria-label=${theme === 'dark' ? 'Switch to the light theme' : 'Switch to the dark theme'}
           aria-pressed=${theme === 'dark'}
@@ -123,13 +131,15 @@ export const AppShell = ({ project, history, events, submit, markerFiles }: {
       <header class="dash-head"><h1>${title}</h1></header>
       ${body}
     </main>
-    ${terminal ? html`<${TerminalDialog} project=${project} sessionKey=${terminal}
-      onClose=${() => setTerminal(null)} />` : null}
-    ${direction ? html`<${DirectionModal} project=${project} proposalKey=${direction.key}
-      submit=${submit} onClose=${() => setDirection(null)} />` : null}
-    ${gear ? html`<${Gear} project=${project} events=${events} submit=${submit} markerFiles=${markerFiles}
-      theme=${theme} flipTheme=${flipTheme} sound=${sound} flipSound=${flipSound}
-      openDirection=${(key: Parameters<ScreenProps['openDirection']>[0]) => { setGear(false); setDirection({ key }) }}
-      onClose=${() => setGear(false)} />` : null}
+    ${terminal ? terminalDialog({ project, sessionKey: terminal,
+      onClose: () => setTerminal(null) }) : null}
+    ${direction ? directionModal({ project, proposalKey: direction.key,
+      submit, onClose: () => setDirection(null) }) : null}
+    ${gear ? gearPanel({ project, events, submit, markerFiles,
+      theme, flipTheme, sound, flipSound,
+      openDirection: (key: Parameters<ScreenProps['openDirection']>[0]) => { setGear(false); setDirection({ key }) },
+      onClose: () => setGear(false) }) : null}
   </div>`
 }
+export const appShell = (props: AppShellProps): ReturnType<typeof html> =>
+  html`<${AppShell} ...${props} />`

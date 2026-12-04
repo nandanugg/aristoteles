@@ -4,15 +4,18 @@ import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import { acceptedTaskContracts, rootTasks } from '../../../core/derived/project/task-tree.ts'
 import type { Refusal } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
-import { ActCard } from './project-act.ts'
+import { actCard } from './project-act.ts'
 import { questionCard } from './project-question.ts'
 import { contractBasisWords } from '../../words/project.ts'
-import { TaskTree } from './task.ts'
+import { taskTree } from './task.ts'
 
+export type BoardViewProps = Pick<ScreenProps, 'project' | 'history' | 'submit'> & {
+  readonly key?: string | number
+}
 // The board: the task queue as a tree of parents and parts, the owner's questions on their
 // owners, the accepted contracts as their own promises, and every relayed act with its real
 // effect. A task keeps the engine's own phase and the reason it waits.
-export function BoardView({ project, history, submit }: ScreenProps) {
+function BoardView({ project, history, submit }: BoardViewProps) {
   const tasks = rootTasks(project)
   const contracts = acceptedTaskContracts(project)
   const questions = questionsFor(project, project.owner)
@@ -25,8 +28,8 @@ export function BoardView({ project, history, submit }: ScreenProps) {
     <div class="board">
       <section class="col board-tasks" aria-label="Task queue">
         <h2 class="col-title">Task queue</h2>
-        ${tasks.length ? tasks.map((task) => html`<${TaskTree} key=${task.key} task=${task}
-          project=${project} history=${history} submit=${project.phase._tag === 'Active' || project.phase._tag === 'Started' ? submit : null} />`)
+        ${tasks.length ? tasks.map((task) => taskTree({ key: task.key, task,
+          project, history, submit: project.phase._tag === 'Active' || project.phase._tag === 'Started' ? submit : null }))
           : html`<p class="muted">No task yet.</p>`}
       </section>
       <section class="col" aria-label="Questions on you">
@@ -50,9 +53,11 @@ export function BoardView({ project, history, submit }: ScreenProps) {
     </div>
     <section class="board-acts" aria-label="Relayed acts">
       <h2 class="col-title">Relayed acts</h2>
-      ${acts.length ? html`<div class="act-list">${acts.map((act) => html`<${ActCard} key=${act.key}
-        act=${act} project=${project} read=${project.read} submit=${submit} />`)}</div>`
+      ${acts.length ? html`<div class="act-list">${acts.map((act) => actCard({ key: act.key,
+        act, project, read: project.read, submit }))}</div>`
         : html`<p class="muted">No relayed act yet.</p>`}
     </section>
   </div>`
 }
+export const boardView = (props: BoardViewProps): ReturnType<typeof html> =>
+  html`<${BoardView} ...${props} />`

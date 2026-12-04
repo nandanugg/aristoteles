@@ -8,15 +8,26 @@ import {
   hostRole, staffOf, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
-import { StaffWaitChip, WaitReasonChip } from './project-reasons.ts'
+import { staffWaitChip, waitReasonChip } from './project-reasons.ts'
 
-function SessionStatus({ session }: { readonly session: StaffSession }) {
+export interface SessionStatusProps {
+  readonly session: StaffSession
+  readonly key?: string | number
+}
+function SessionStatus({ session }: SessionStatusProps) {
   const pane = paneAddress(session)
   return html`<span class=${`status ${sessionStatusClass(session)}`}>
     ${session._tag}${pane === undefined ? '' : ` · pane ${pane}`}</span>`
 }
+export const sessionStatus = (props: SessionStatusProps): ReturnType<typeof html> =>
+  html`<${SessionStatus} ...${props} />`
 
-function SessionList({ project, openTerminal }: { readonly project: Project; readonly openTerminal: ScreenProps['openTerminal'] }) {
+export interface SessionListProps {
+  readonly project: Project
+  readonly openTerminal: ScreenProps['openTerminal']
+  readonly key?: string | number
+}
+function SessionList({ project, openTerminal }: SessionListProps) {
   const sessions = [...project.sessions.values()].sort((left, right) => Number(right.startedIn) - Number(left.startedIn))
   if (!sessions.length) return html`<p class="muted">No staff session yet.</p>`
   return html`<ul class="staff-sessions">${sessions.map((session) => {
@@ -24,12 +35,14 @@ function SessionList({ project, openTerminal }: { readonly project: Project; rea
     const staff = staffOfSession(project, session)
     return html`<li key=${session.key}>
       <div><strong>${staff?.name ?? session.staff}</strong><span class="muted"> · ${(staff?.roles ?? []).map((key) => project.roles.get(key)?.name ?? key).join(', ')}</span></div>
-      <${SessionStatus} session=${session} />
+      ${sessionStatus({ session })}
       ${pane === undefined ? null : html`<button class="btn small" data-terminal-for=${session.key}
         onClick=${() => openTerminal(session.key)}>Open the terminal</button>`}
     </li>`
   })}</ul>`
 }
+export const sessionList = (props: SessionListProps): ReturnType<typeof html> =>
+  html`<${SessionList} ...${props} />`
 
 // The tasks the role is assigned to work now; an unstaffed role still owns them and shows why
 // they wait, so a role without staff cannot hide its queue. A replaced task is history and does
@@ -38,25 +51,34 @@ const tasksOf = (project: Project, role: Role): readonly Task[] =>
   [...project.tasks.values()].filter((task) =>
     taskRole(task) === role.key && taskMembership(project, task) === 'Current')
 
-function RoleTasks({ project, role }: { readonly project: Project; readonly role: Role }) {
+export interface RoleTasksProps {
+  readonly project: Project
+  readonly role: Role
+  readonly key?: string | number
+}
+function RoleTasks({ project, role }: RoleTasksProps) {
   const tasks = tasksOf(project, role)
   if (!tasks.length) return html`<p class="muted">No task yet.</p>`
   return html`<ul class="staff-tasks" aria-label=${`Tasks of ${role.name}`}>
     ${tasks.map((task) => html`<li key=${task.key}>
       <span class="staff-task-name" title=${task.goal}>${task.name}</span>
-      <${WaitReasonChip} project=${project} task=${task} />
+      ${waitReasonChip({ project, task })}
     </li>`)}
   </ul>`
 }
+export const roleTasks = (props: RoleTasksProps): ReturnType<typeof html> =>
+  html`<${RoleTasks} ...${props} />`
 
 // One role, once: its staff and that staff's model, launch and assigned roles, the subscription's
 // estimate (or No estimate), its capacity, its current session and pane, and its tasks. W8's staff
 // chip names the condition that holds the staff's work (no session, paused, or a full slot); the
 // task rows keep their own reason chips.
-function StaffRoleCard({ project, row }: {
+export interface StaffRoleCardProps {
   readonly project: Project
   readonly row: StaffingRow
-}) {
+  readonly key?: string | number
+}
+function StaffRoleCard({ project, row }: StaffRoleCardProps) {
   const { role } = row
   const session = row._tag === 'Staffed' && row.session._tag === 'Session' ? row.session.session : undefined
   const pane = session === undefined ? undefined : paneAddress(session)
@@ -81,23 +103,30 @@ function StaffRoleCard({ project, row }: {
         <div class="kv"><span class="k">Capacity</span><span class="v">${capacityWords(row.capacity).join(' · ')}</span></div>
         <div class="kv"><span class="k">Session</span><span class="v">
           ${session === undefined ? html`<span class="muted">No session yet</span>`
-            : html`<${SessionStatus} session=${session} />`}</span></div>
+            : sessionStatus({ session })}</span></div>
         ${pane === undefined ? null : html`<div class="kv"><span class="k">Pane</span>
           <span class="v" title=${pane}>${pane}</span></div>`}
-        <${StaffWaitChip} project=${project} staff=${row.staff} />
+        ${staffWaitChip({ project, staff: row.staff })}
       `}
       <div class="staff-label">Tasks</div>
-      <${RoleTasks} project=${project} role=${role} />
+      ${roleTasks({ project, role })}
     </div>
   </article>`
 }
+export const staffRoleCard = (props: StaffRoleCardProps): ReturnType<typeof html> =>
+  html`<${StaffRoleCard} ...${props} />`
 
 // The host's queue is one ordered list of task groups and proposals, oldest place first, in
 // the engine's own order. The rows are the words adapter's rows, so the page and `work wait`
 // show the same rank, state, name, detail and own-work marker. The rank is the place; raw
 // event numbers stay on the derived rows (B32) and are not shown. The queue belongs to the
 // host, so the page names the host as the caller: a row the host only reviews is not marked.
-export function ReviewQueue({ project, you }: { readonly project: Project; readonly you?: Staff }) {
+export interface ReviewQueueProps {
+  readonly project: Project
+  readonly you: Staff | undefined
+  readonly key?: string | number
+}
+function ReviewQueue({ project, you }: ReviewQueueProps) {
   const rows = reviewQueueRows(project)
   if (!rows.length) return html`<p class="muted">No review waits.</p>`
   return html`<ol class="staff-queue" aria-label="Review queue">
@@ -116,6 +145,8 @@ export function ReviewQueue({ project, you }: { readonly project: Project; reado
     })}
   </ol>`
 }
+export const reviewQueue = (props: ReviewQueueProps): ReturnType<typeof html> =>
+  html`<${ReviewQueue} ...${props} />`
 
 // hostTaskGroups owns the waiting half; it keeps only tasks whose reviewer staff has no
 // subagents (core/state/host-review's `hosted`). The running half is the same derivation over
@@ -127,7 +158,11 @@ const queuePlaces = (project: Project): ReadonlyMap<string, string> =>
   new Map(hostReviewQueue(project).flatMap((entry, index) =>
     entry._tag === 'Task' ? [[entry.task.key, queuePosition(index)] as const] : []))
 
-export function ReviewGroupCards({ project }: { readonly project: Project }) {
+export interface ReviewGroupCardsProps {
+  readonly project: Project
+  readonly key?: string | number
+}
+function ReviewGroupCards({ project }: ReviewGroupCardsProps) {
   const waiting = hostTaskGroups(project)
   const places = queuePlaces(project)
   const running = hostRunningGroups(project).map((group) => {
@@ -165,31 +200,36 @@ export function ReviewGroupCards({ project }: { readonly project: Project }) {
     ${running}
   </ul>`
 }
+export const reviewGroupCards = (props: ReviewGroupCardsProps): ReturnType<typeof html> =>
+  html`<${ReviewGroupCards} ...${props} />`
 
+export type StaffViewProps = Pick<ScreenProps, 'project' | 'events' | 'openTerminal'> & {
+  readonly key?: string | number
+}
 // Every project role once, its staff and subscription estimate, its session, the host's review
 // queue and task groups, every session the journal holds, and the plan's subscriptions.
-export function StaffView({ project, events, openTerminal }: ScreenProps) {
+function StaffView({ project, events, openTerminal }: StaffViewProps) {
   const rows = staffingRows(project, events)
   const subscriptions = subscriptionsOf(project)
   const host = staffOf(project, hostRole(project).key)
   return html`<div class="staff-stage">
     <section class="staff-grid" aria-label="Roles">
-      ${rows.map((row) => html`<${StaffRoleCard} key=${row.role.key} project=${project} row=${row} />`)}
+      ${rows.map((row) => staffRoleCard({ key: row.role.key, project, row }))}
     </section>
     <aside class="staff-side">
       <section aria-label="Sessions">
         <h2 class="col-title">Sessions</h2>
         <article class="card"><div class="card-body">
-          <${SessionList} project=${project} openTerminal=${openTerminal} />
+          ${sessionList({ project, openTerminal })}
         </div></article>
       </section>
       <section aria-label="Review queue">
         <h2 class="col-title">Review queue</h2>
-        <article class="card"><div class="card-body"><${ReviewQueue} project=${project} you=${host} /></div></article>
+        <article class="card"><div class="card-body">${reviewQueue({ project, you: host })}</div></article>
       </section>
       <section aria-label="Task groups">
         <h2 class="col-title">Task groups</h2>
-        <article class="card"><div class="card-body"><${ReviewGroupCards} project=${project} /></div></article>
+        <article class="card"><div class="card-body">${reviewGroupCards({ project })}</div></article>
       </section>
       <section aria-label="Subscriptions">
         <h2 class="col-title">Subscriptions</h2>
@@ -203,3 +243,5 @@ export function StaffView({ project, events, openTerminal }: ScreenProps) {
     </aside>
   </div>`
 }
+export const staffView = (props: StaffViewProps): ReturnType<typeof html> =>
+  html`<${StaffView} ...${props} />`

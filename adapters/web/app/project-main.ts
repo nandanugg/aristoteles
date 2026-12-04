@@ -1,11 +1,11 @@
 import { Result, Schema } from 'effect'
-import { h, render } from 'preact'
+import { render } from 'preact'
 import { ApprovedFiles, type Projection, type Refusal, type StoredEvent, type Submission } from '../../../core/schema/project.ts'
 import type { History } from '../../../core/state/history.ts'
 import { readPosition } from '../../../core/state/project.ts'
 import { openProjectSnapshot, postProjectSubmission } from './project-api.ts'
-import { OpeningView } from './project-onboarding.ts'
-import { AppShell } from './project-shell.ts'
+import { openingView } from './project-onboarding.ts'
+import { appShell } from './project-shell.ts'
 import { receiveProjectPayload, replaceProjectSnapshot, type PageProject } from './project-state.ts'
 
 const url = (path: string) => new URL('/api/project/' + path, location.origin)
@@ -48,8 +48,8 @@ let drawn: ReturnType<typeof readPosition> | null = null
 const draw = (project: Projection, history: History, events: readonly StoredEvent[]) => {
   try {
     render(project
-      ? h(AppShell, { project, history, events, submit, markerFiles })
-      : h(OpeningView, { submit }), root)
+      ? appShell({ project, history, events, submit, markerFiles })
+      : openingView({ submit }), root)
   } catch {
     renderProblem = 'The page could not draw the project. It will try again on the next check.'
     showStatus()

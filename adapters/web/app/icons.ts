@@ -10,7 +10,7 @@ export const icon = (paths: VNode, size = 16): VNode =>
 // A long path of an icon, in parts of one line each.
 const d = (...parts: string[]): string => parts.join('')
 
-export const ICONS = {
+export const icons = {
   work: html`
     <path d="M12 20h9"></path>
     <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path>
