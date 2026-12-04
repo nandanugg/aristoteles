@@ -11,7 +11,7 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { Direction, PartOrder, TaskKey, taskAdmission, type Of, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { readTrace } from './driver.ts'
-import { expectConsistent } from './derivation.ts'
+import { expectConsistent } from './derivation.probe.ts'
 
 const check = 'partOrder'
 const stages = ['Plan the change', 'Make the change', 'Check the result'] as const

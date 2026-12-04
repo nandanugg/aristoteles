@@ -16,7 +16,7 @@ import { ContractText, Direction, ProposalKey, ReadPosition, RoleKey, TaskKey, a
 import type { Journal } from '../../../services/project.ts'
 import { fold, readPosition } from '../../../state/project.ts'
 import { readTrace, record } from './driver.ts'
-import { expectConsistent } from './derivation.ts'
+import { expectConsistent } from './derivation.probe.ts'
 import { picked } from './itf.probe.ts'
 
 const check = 'contractAdmission'

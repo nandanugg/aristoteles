@@ -14,7 +14,7 @@ import { Direction, EventNumber, Projection, ProposalKey, ReadPosition, StoredEv
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { readTrace } from './driver.ts'
-import { expectConsistent } from './derivation.ts'
+import { expectConsistent } from './derivation.probe.ts'
 import { picked } from './itf.probe.ts'
 
 const partition = (journal: Journal) => Effect.gen(function* () {

@@ -18,7 +18,7 @@ import { activateTasks, draftFor, promptDirection, reviewAs, send, taskKey } fro
 import { openPageProject } from '../../../../adapters/web/app/project-state.ts'
 import { projectSnapshot } from '../../../../adapters/web/project.ts'
 import { readTrace, record } from './driver.ts'
-import { expectConsistent } from './derivation.ts'
+import { expectConsistent } from './derivation.probe.ts'
 
 const historyAt = (journal: Journal) =>
   Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events)))

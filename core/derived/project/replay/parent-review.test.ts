@@ -18,7 +18,7 @@ import { applyEvent, fold, historyOf } from '../../../state/project.ts'
 import { noHistory } from '../../../state/history.ts'
 import { collectedReview, resolveResult } from '../../../state/parent-review.ts'
 import { readTrace, record } from './driver.ts'
-import { expectConsistent } from './derivation.ts'
+import { expectConsistent } from './derivation.probe.ts'
 import { taskDuty } from '../../../derived/project/waits.ts'
 import { picked } from './itf.probe.ts'
 

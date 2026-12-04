@@ -23,7 +23,7 @@ import { reviewMembers, taskReviewWaitText } from '../../../../adapters/cli/proj
 import { projectSubmission } from '../../../../adapters/web/project.ts'
 import { staffSessionOperations, type Sessions } from '../../../../adapters/live/staff-session.ts'
 import { integer, readTrace, record, registeredChecks } from './driver.ts'
-import { expectConsistent } from './derivation.ts'
+import { expectConsistent } from './derivation.probe.ts'
 import { picked } from './itf.probe.ts'
 
 const checks = ['hostFifoOrder', 'hostFifoGrouping', 'hostFifoQueueOrder', 'hostFifoSlotRelease'] as const

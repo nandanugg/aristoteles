@@ -16,7 +16,7 @@ import { fold, readPosition } from '../../../state/project.ts'
 import { nextStep, questionsFor } from '../next-step.ts'
 import { taskChildren } from '../task-tree.ts'
 import { integer, readTrace } from './driver.ts'
-import { expectConsistent } from './derivation.ts'
+import { expectConsistent } from './derivation.probe.ts'
 import { picked } from './itf.probe.ts'
 
 const check = 'splitDependency'
