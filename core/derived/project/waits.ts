@@ -171,3 +171,8 @@ export const taskDuty = (task: Task): Party => task.phase._tag === 'Requested'
   : task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined
     ? 'Sender'
     : taskLine[task.phase._tag].owes
+
+// The effective duty a current task owes: a replaced part is off the line, so its phase's
+// row duty is history, not a move. `taskDuty` keeps the raw row answer for that history.
+export const taskDutyOf = (project: Project, task: Task): Party =>
+  taskMembership(project, task) === 'Current' ? taskDuty(task) : 'None'

@@ -16,6 +16,7 @@ import { fold, readPosition } from '../../../state/project.ts'
 import { nextStep, questionsFor } from '../next-step.ts'
 import { taskChildren } from '../task-tree.ts'
 import { integer, readTrace } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 import { picked } from './itf.probe.ts'
 
 const check = 'splitDependency'
@@ -84,6 +85,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('a meaning-base
         project = result.success.state
         revision += 1
       }
+      expectConsistent(project)
       const events = yield* projectEvents(journal, readPosition(page.current()))
       expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => events.json())))).toEqual(project)
       expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin)))).toEqual(project)

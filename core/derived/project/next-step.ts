@@ -57,7 +57,8 @@ const pendingStop = (project: Project, current: LiveSession | undefined): Task |
   if (current === undefined) return undefined
   return [...project.tasks.values()].find((task) => {
     const phase = task.phase
-    if (phase._tag !== 'Requested') return false
+    // A replaced part is off the line; a pending stop on it owes nobody.
+    if (phase._tag !== 'Requested' || taskMembership(project, task) !== 'Current') return false
     return phase.target._tag === 'Work' ? phase.target.session === current.key
       : phase.target.assignment.actor.key === current.key
   })

@@ -11,6 +11,7 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { Direction, PartOrder, TaskKey, taskAdmission, type Of, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { readTrace } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 
 const check = 'partOrder'
 const stages = ['Plan the change', 'Make the change', 'Check the result'] as const
@@ -78,7 +79,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('serial part or
       switch (step.action) {
         case 'choose': break
         case 'finish': project = yield* finishPart(journal, project, first); break
-        case 'drop': project = (yield* dropPart(journal, project, first)).state; break
+        case 'dropPart': project = (yield* dropPart(journal, project, first)).state; break
         case 'start': {
           const result = yield* Effect.result(beginPart(journal, project, second))
           if (Result.isFailure(result)) {
@@ -93,6 +94,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('serial part or
         default: throw new Error('Unexpected part-order witness action: ' + step.action)
       }
       if (blocked) break
+      expectConsistent(project)
     }
     if (kind === 'success') {
       expect(blocked).toBe(false)
@@ -108,6 +110,7 @@ test('Independent parts start at once without a contract', () => withJournal((pa
     project = yield* openParent(journal, project, plan(part('independent-left'), part('independent-right')))
     const left = TaskKey.make('task:independent-left')
     const right = TaskKey.make('task:independent-right')
+    expectConsistent(project)
     expect([admissionOf(project, left), admissionOf(project, right)]).toEqual(['Ready', 'Ready'])
     project = (yield* beginPart(journal, project, left)).state
     project = (yield* beginPart(journal, project, right)).state

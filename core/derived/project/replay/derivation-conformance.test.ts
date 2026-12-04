@@ -1,0 +1,301 @@
+// Brief 10 S3: the model defines each shared task answer once (`core/model/lines.qnt`,
+// `derivation`); every state of every derivation witness is replayed against every code
+// derivation for that answer. A mismatch names the check/kind, state, action, question,
+// model answer, code answer, code derivation and the state's case facts. The four model
+// mutants and the four code-side mutations prove the comparison catches a changed answer.
+import { expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { Effect } from 'effect'
+import { open, withJournal } from '../../../../src/store/project.probe.ts'
+import { toWorking } from '../../../../src/store/task.probe.ts'
+import {
+  observationWaits, taskAdmission, taskDutyOf, unsettledAttempt, attemptToObserve, attemptToDrop,
+  dropRequiresFinding, ownerWaits, waitReasonWords,
+} from './imports.ts'
+import { taskDropDisposition } from '../../../schema/project.ts'
+import { waitReason } from '../waits.ts'
+import { readTrace, record, registeredChecks } from './driver.ts'
+import { decodeFacts, fixtureFor, BLOCKER, PARENT, SUBJECT, type Facts } from './derivation-fixture.ts'
+import { codeParties, codePossible } from './derivation.ts'
+import type { Plain } from './itf.probe.ts'
+
+const root = resolve(import.meta.dir, '../../../..')
+const checks = ['derivationUnsettled', 'derivationOwes', 'derivationAdmission', 'derivationWait'] as const
+type Check = (typeof checks)[number]
+const kinds = ['success', 'fault', 'mutant'] as const
+type Kind = (typeof kinds)[number]
+const modelFile = (check: Check) => join(root, 'core/model/checks', check + '.qnt')
+const modelRevision = (check: Check) => {
+  const revision = Bun.spawnSync(
+    [process.execPath, join(import.meta.dir, 'model-revision.ts'), modelFile(check)], { cwd: root },
+  )
+  if (revision.exitCode !== 0) throw new Error(revision.stderr.toString())
+  return revision.stdout.toString().trim()
+}
+const traceOf = (check: Check, kind: Kind) =>
+  readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
+
+const party = (value: string): string => value === 'None' ? 'PartyNone' : 'Party' + value
+const admission = (value: string): string => 'A' + value
+const ref = (key: unknown): string =>
+  String(key) === BLOCKER ? 'Blocker' : String(key) === SUBJECT ? 'Subject'
+    : String(key) === PARENT ? 'Parent' : 'Other'
+const attempt = (value: number | undefined) => value === undefined
+  ? 'NoAttempt' : { tag: 'Attempted' as const, value: Number(value) }
+const wait = (value: ReturnType<typeof waitReasonOf>): unknown => {
+  switch (value._tag) {
+    case 'Ready': return 'WReady'
+    case 'Replaced': return 'WReplaced'
+    case 'Predecessor': return { tag: 'WPredecessor', value: ref(value.task) }
+    case 'Contract': return { tag: 'WContract', value: ref(value.parent) }
+    case 'ReviewQueue': return 'WReviewQueue'
+    case 'Capacity': return 'WCapacity'
+    case 'Paused': return 'WPaused'
+    case 'NoSession': return 'WNoSession'
+    case 'Unsettled': return { tag: 'WUnsettled', value: Number(value.attempt) }
+  }
+}
+const waitReasonOf = (project: Parameters<typeof taskDutyOf>[0], task: Parameters<typeof taskDutyOf>[1]) =>
+  waitReason(project, task)
+
+export type CodeAnswers = Readonly<Record<string, unknown>>
+export type Mutation = 'None' | 'unsettledNone' | 'owesNone' | 'admissionReady' | 'waitReady'
+
+const codeAnswer = (
+  check: Check, project: Parameters<typeof taskDutyOf>[0], task: Parameters<typeof taskDutyOf>[1],
+  mutation: Mutation = 'None',
+): CodeAnswers => {
+  if (check === 'derivationUnsettled') {
+    const answer = {
+      own: attempt(unsettledAttempt(task)),
+      observe: attempt(attemptToObserve(project, task)),
+      drop: attempt(attemptToDrop(project, task)),
+    }
+    if (mutation === 'unsettledNone') return { ...answer, own: 'NoAttempt' }
+    return answer
+  }
+  if (check === 'derivationOwes') {
+    const answer = {
+      owed: party(taskDutyOf(project, task)),
+      parties: codeParties(project, task).map(party).sort(),
+      possible: codePossible(project, task).map(party).sort(),
+    }
+    if (mutation === 'owesNone') return { ...answer, owed: 'PartyNone' }
+    return answer
+  }
+  if (check === 'derivationAdmission') {
+    const value = taskAdmission(project, task)
+    const explicit = taskAdmission(project, task, project.read)
+    if (value !== explicit) throw new Error('taskAdmission differs from its explicit read')
+    const observation = observationWaits(project, task).map(ref).sort()
+    const answer = {
+      admission: admission(value), observationWait: observation,
+      mayStart: value === 'Ready' && observation.length === 0,
+    }
+    if (mutation === 'admissionReady') return { ...answer, admission: 'AReady' }
+    return answer
+  }
+  const answer = { reason: wait(waitReasonOf(project, task)) }
+  if (mutation === 'waitReady') return { reason: 'WReady' }
+  return answer
+}
+
+const canon = (value: unknown): string => {
+  if (Array.isArray(value)) return JSON.stringify([...value].map(canon).sort())
+  if (typeof value === 'object' && value !== null)
+    return JSON.stringify(Object.fromEntries(Object.keys(value).sort().map((key) =>
+      [key, canon((value as Record<string, unknown>)[key])])))
+  return JSON.stringify(value)
+}
+
+const derivations: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  derivationUnsettled: { own: 'unsettledAttempt', observe: 'attemptToObserve', drop: 'attemptToDrop' },
+  derivationOwes: { owed: 'taskDutyOf', parties: 'taskLine by-duty set', possible: 'availableSteps' },
+  derivationAdmission: {
+    admission: 'taskAdmission', observationWait: 'observationWaits', mayStart: 'taskAdmission + observationWaits',
+  },
+  derivationWait: { reason: 'waitReason' },
+}
+
+// The code's second derivations of the same model answer. A primary field can agree while
+// these disagree; that is how observe-vs-drop or a stale duty would be caught.
+type Secondary = readonly [question: string, model: unknown, code: unknown, derivation: string]
+const secondary = (
+  check: Check, membership: string, answers: Readonly<Record<string, Plain>>,
+  project: Parameters<typeof taskDutyOf>[0], task: Parameters<typeof taskDutyOf>[1],
+): Secondary | null => {
+  if (check === 'derivationUnsettled') {
+    const phase = task.phase._tag
+    if (phase === 'Dropped') {
+      const expected = answers.own === 'NoAttempt'
+        ? { _tag: 'Ready' as const }
+        : { _tag: 'Unsettled' as const, task: task.key, attempt: (answers.own as { value: number }).value }
+      const actual = waitReasonOf(project, task)
+      if (canon(expected) !== canon(actual)) return ['unsettled.dropWait', expected, actual, 'waitReason Dropped branch']
+      if (dropRequiresFinding(project, task) !== (answers.own !== 'NoAttempt'))
+        return ['unsettled.dropRequiresFinding', answers.own !== 'NoAttempt', dropRequiresFinding(project, task), 'dropRequiresFinding Dropped branch']
+    }
+    if (membership === 'CurrentMember' &&
+        (phase === 'Sent' || phase === 'Raised' || phase === 'Split')) {
+      const expected = answers.drop !== 'NoAttempt'
+      const actual = dropRequiresFinding(project, task)
+      // A Split parent's collection guard can make the drop unavailable rather than
+      // immediate; only an immediate drop asks its finding here.
+      const asks = phase !== 'Split' || taskDropDisposition(project, task) === 'Immediate'
+      if (asks && expected !== actual)
+        return ['unsettled.dropRequiresFinding', expected, actual, 'dropRequiresFinding immediate drop']
+    }
+  }
+  if (check === 'derivationOwes') {
+    const expected = (answers.possible as readonly string[]).includes('PartyOwner')
+    const actual = ownerWaits(project, project.owner).some((row) =>
+      row.subject._tag === 'Task' && row.subject.task.key === task.key)
+    if (expected !== actual) return ['owes.ownerWaits', expected, actual, 'ownerWaits']
+  }
+  if (check === 'derivationAdmission') {
+    const admission = answers.admission as string
+    const expected = admission === 'AReplaced' ? 'Replaced'
+      : admission === 'AContract' ? 'Contract'
+        : admission === 'APredecessor' ? 'Predecessor'
+          : (answers.observationWait as readonly string[]).length > 0 ? 'Predecessor' : 'Ready'
+    const actual = waitReasonOf(project, task)._tag
+    if (expected !== actual) return ['admission.waitBranch', expected, actual, 'waitReason admission branch']
+  }
+  if (check === 'derivationWait') {
+    const expected = answers.reason !== 'WReady'
+    const actual = waitReasonWords(project, task) !== null
+    if (expected !== actual) return ['wait.words', expected, actual, 'waitReasonWords']
+  }
+  return null
+}
+
+const firstMismatch = (
+  check: Check, kind: Kind, step: { readonly action: string }, index: number, facts: Facts,
+  answers: Readonly<Record<string, Plain>>, project: Parameters<typeof taskDutyOf>[0],
+  task: Parameters<typeof taskDutyOf>[1], mutation: Mutation = 'None',
+): string | null => {
+  const code = codeAnswer(check, project, task, mutation)
+  for (const [question, model] of Object.entries(answers)) {
+    const actual = code[question]
+    if (canon(model) === canon(actual)) continue
+    return `Derivation differs at ${check}/${kind} state ${index} (${step.action}): ` +
+      `${check === 'derivationWait' ? 'wait' : check.slice('derivation'.length).toLowerCase()}.${question} ` +
+      `model ${JSON.stringify(model)} code ${JSON.stringify(actual)} ` +
+      `(${derivations[check]![question]}) facts ${JSON.stringify(facts)}`
+  }
+  const derived = secondary(check, facts.membership, answers, project, task)
+  if (derived !== null)
+    return `Derivation differs at ${check}/${kind} state ${index} (${step.action}): ` +
+      `${derived[0]} model ${JSON.stringify(derived[1])} code ${JSON.stringify(derived[2])} ` +
+      `(${derived[3]}) facts ${JSON.stringify(facts)}`
+  return null
+}
+
+const replay = (check: Check, kind: Kind, mutation: Mutation = 'None') =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = (yield* toWorking(journal)).state
+    const build = fixtureFor(project)
+    const trace = traceOf(check, kind)
+    expect(trace.modelRevision).toBe(modelRevision(check))
+    const mismatches: string[] = []
+    for (const [index, step] of trace.states.entries()) {
+      const facts = decodeFacts(record(step.state.facts!))
+      const answers = record(step.state.answers!)
+      const { project: state, task } = build(facts)
+      const mismatch = firstMismatch(check, kind, step, index, facts, answers, state, task, mutation)
+      if (mismatch !== null) mismatches.push(mismatch)
+      if (kind !== 'mutant' && mismatch !== null) throw new Error(mismatch)
+      if (kind === 'mutant' && mismatch !== null) break
+    }
+    return mismatches
+  }))))
+
+for (const check of checks) for (const kind of kinds)
+  test(`${check} ${kind} witness matches the code`, async () => {
+    const mismatches = await replay(check, kind)
+    if (kind === 'mutant') {
+      expect(mismatches.length).toBeGreaterThan(0)
+      const prefix = check === 'derivationUnsettled' ? 'unsettled.'
+        : check === 'derivationOwes' ? 'owes.'
+          : check === 'derivationAdmission' ? 'admission.' : 'wait.reason'
+      expect(mismatches[0]).toContain(prefix)
+      return
+    }
+    expect(mismatches).toEqual([])
+  })
+
+// The code-side mutations: change one answer at the first state where it is non-default and
+// prove the comparator names it. This is the literal proof a changed code answer is caught.
+const codeMutations: ReadonlyArray<readonly [Check, Mutation, string]> = [
+  ['derivationUnsettled', 'unsettledNone', 'unsettled.own'],
+  ['derivationOwes', 'owesNone', 'owes.owed'],
+  ['derivationAdmission', 'admissionReady', 'admission.admission'],
+  ['derivationWait', 'waitReady', 'wait.reason'],
+]
+for (const [check, mutation, question] of codeMutations)
+  test(`a changed code answer is caught: ${question}`, async () => {
+    const caught = await withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const journal = yield* open(path)
+      const project = (yield* toWorking(journal)).state
+      const build = fixtureFor(project)
+      const trace = traceOf(check, 'success')
+      expect(trace.modelRevision).toBe(modelRevision(check))
+      for (const [index, step] of trace.states.entries()) {
+        const facts = decodeFacts(record(step.state.facts!))
+        const answers = record(step.state.answers!)
+        const { project: state, task } = build(facts)
+        const plain = codeAnswer(check, state, task)
+        const field = question.split('.').at(-1)!
+        const value = plain[field]
+        const isDefault = field === 'own' ? canon(value) === canon('NoAttempt')
+          : field === 'owed' ? canon(value) === canon('PartyNone')
+            : field === 'admission' ? canon(value) === canon('AReady')
+              : canon(value) === canon('WReady')
+        if (isDefault) continue
+        const mismatch = firstMismatch(check, 'success', step, index, facts, answers, state, task, mutation)
+        expect(mismatch).not.toBeNull()
+        expect(mismatch!).toContain(question)
+        return true
+      }
+      return false
+    }))))
+    expect(caught).toBe(true)
+  })
+
+// The model defines each answer once: the check files import `derivation` and do not carry
+// their own admission/settlement/wait predicate.
+test('the four answers are defined once in lines.qnt and imported by every check', () => {
+  const source = readFileSync(join(root, 'core/model/lines.qnt'), 'utf8')
+  for (const name of ['ownUnsettled', 'observe', 'drop', 'admission', 'wait(', 'defaultOwed', 'possible', 'parties'])
+    expect(source).toContain('pure def ' + name)
+  for (const check of checks) {
+    const file = readFileSync(modelFile(check), 'utf8')
+    expect(file).toContain('import derivation(')
+    for (const local of ['pure def admission', 'pure def settled', 'pure def wait', 'pure def ownUnsettled'])
+      expect(file).not.toContain(local)
+  }
+})
+
+// The registry audit: every row is accounted for; a row with no shared task derivation says
+// why. The table is printed for the report and never silently drops a check.
+test('every registered check says which derivation it witnesses or why it has none', () => {
+  const highRisk = new Set([
+    'unsettledAttempt', 'restartUnsettled', 'dropPickup', 'dropRequest', 'dropPause', 'partOrder',
+    'contractAdmission', 'noDeadEnds', 'stuckShown', 'holdWhileWaiting', 'holdCrashRelease',
+    'hostFifoOrder', 'hostFifoGrouping', 'hostFifoReport', 'hostFifoAttribution',
+    'hostFifoQueueOrder', 'hostFifoSlotRelease', 'staffCapacity', 'serialReuse', 'serialReuseFacts',
+    'parentReturns', 'parentFinish', 'collectResults', 'feedbackChain', 'parentDrop',
+    'splitDependency', 'requiredFollowing', 'relayedAct', 'relayedAsk',
+  ])
+  const rows = registeredChecks(root)
+  const table = rows.map((row) => {
+    if ((checks as readonly string[]).includes(row)) return `${row}\tderivation witness`
+    if (highRisk.has(row)) return `${row}\thigh-risk transition replay calls expectConsistent`
+    return `${row}\tmove/effect witness: local guards are mechanism; the shared answers are compared by the derivation checks`
+  })
+  console.log(table.join('\n'))
+  expect(table.length).toBe(rows.length)
+  expect(new Set(rows).size).toBe(rows.length)
+})

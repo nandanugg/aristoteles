@@ -17,6 +17,7 @@ import {
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { readTrace, record } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 import { picked } from './itf.probe.ts'
 
 const part = (key: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }) => ({
@@ -264,6 +265,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
       expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: tag } })
       expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
       expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Ready')
+      expectConsistent(project)
       unsettledDrop = false
     })
     for (const step of trace.states.slice(1)) {
@@ -337,6 +339,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
         }
         default: throw new Error('Unexpected settled-drop action: ' + step.action)
       }
+      expectConsistent(project)
     }
     if (kind === 'mutant') {
       expect(final.successor).toBe(false)

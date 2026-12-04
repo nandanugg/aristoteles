@@ -14,6 +14,7 @@ import { Direction, EventNumber, Projection, ProposalKey, ReadPosition, StoredEv
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { readTrace } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 import { picked } from './itf.probe.ts'
 
 const partition = (journal: Journal) => Effect.gen(function* () {
@@ -28,6 +29,7 @@ const partition = (journal: Journal) => Effect.gen(function* () {
   const committed = yield* ownerInput(journal, { line: 'Task', key, read: before.read, move: 'open', input: {
     ...draft, _tag: 'Partition', partition: { why: 'Split by purpose.', reviewFit: 'Fits one review.', parts },
   } })
+  expectConsistent(committed.state)
   expect(committed.following.map(({ move }) => move)).toEqual(['open', 'open'])
   return { before, committed }
 })
@@ -50,6 +52,7 @@ const retirement = (journal: Journal) => Effect.gen(function* () {
   if (!proposal) throw new Error('Expected a queued proposal')
   const before = (yield* assignProposalReview(journal, proposal, session, queued.state.read)).state
   const committed = yield* observeSession(journal, before, session.key, 'Ended')
+  expectConsistent(committed.state)
   expect(committed.following.map(({ line, move }) => [line, move])).toEqual([
     ['Task', 'restart'], ['Task', 'release'], ['Proposal', 'release'],
   ])

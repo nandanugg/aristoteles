@@ -17,6 +17,7 @@ import {
   boundHostSession, relayedRisk, relayedTarget, staffedIn, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
+import { expectConsistent } from './derivation.ts'
 
 // Review 1 defect D3: the Raised drop branch's early sender check ignored the applied
 // relayed act, so the owner's accepted drop of a Raised part was refused WrongActor.
@@ -150,6 +151,7 @@ test('the owner’s relayed drop of a Raised part is applied as the owner’s ow
     expect(accepted.out).toContain('Committed event')
 
     const after = yield* readOpenProject(journal)
+    expectConsistent(after)
     expect(after.tasks.get(first)?.phase._tag).toBe('Dropped')
     const event = dropOf((yield* journal.eventsAfter(ReadPosition.make(0))), first)
     if (!event) throw new Error('Expected the target drop event')
@@ -172,6 +174,7 @@ test('the owner’s relayed drop of a Raised root still drops it', () => withJou
     expect(accepted.err).toBe('')
 
     const after = yield* readOpenProject(journal)
+    expectConsistent(after)
     expect(after.tasks.get(rootKey)?.phase._tag).toBe('Dropped')
     const event = dropOf((yield* journal.eventsAfter(ReadPosition.make(0))), rootKey)
     if (!event) throw new Error('Expected the target drop event')

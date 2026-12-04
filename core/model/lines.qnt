@@ -235,3 +235,277 @@ module waitLine {
     waitLine.get(phase).moves.size() > 0 and
       waitLine.get(phase).moves.forall(move => move.by != NoDuty)
 }
+
+// The one derivation of the four task answers the engine, the page and the replay share:
+// which attempt is unsettled (and which one a report or a drop must account for), who owes
+// the next move (and whether a move is possible for each authority), whether a Sent part may
+// start, and why it waits. The checks import this module; none restates a rule. The flags
+// are mechanism parameters (a finding settles, a requested stop follows its target, a Serial
+// Result needs Done, the host queue blocks); a check passes the true rules and its mutant
+// flips exactly one. `wait = WReady` means no staff-session block, not that nobody owes a
+// move: Raised, Split and Done keep line parties but no staff wait.
+module derivation {
+  import waitLine.* from "./lines"
+
+  const settlesFound: bool
+  const requestedOwesNone: bool
+  const resultNeedsDone: bool
+  const queueBlocks: bool
+
+  type DPhase =
+    | DSent | DWorking | DReadyToReview | DReviewing | DDone | DSplit | DRaised | DRequested | DDropped
+  type DWork = DLeaf | DParent
+  type DAttempt = NoAttempt | Attempted(int)
+  type DCarried = NoCarry | Carried(int)
+  type DTarget = WorkTarget | ReviewTarget
+  type DMembership = CurrentMember | ReplacedMember
+  type DParentKind = NoParent | SplitParent | StaleParent | OtherParent | PreviousParent
+  type DOrder = Independent | SerialFinished | SerialResult | Parallel
+  type DPrior =
+    | NoPrior | PriorDone | PriorDroppedSettled | PriorDroppedUnsettled
+    | PriorOpen | PriorMissing | PriorUnread
+  type DSession = SessionLive | SessionPaused | SessionStarting | SessionEnded | SessionMissing
+  type DReason =
+    | RTries | RMisses | RNoRule | RTooBig | RWrongTask | RInterference | RContractWrong | RRejected
+  type DParty = PartyAssignee | PartyReviewer | PartySender | PartyEngine | PartyPipeline | PartyOwner | PartyNone
+  type DAdmission = AReady | APredecessor | AContract | AReplaced
+  type TaskRef = Subject | Blocker | Parent
+  type DWait =
+    | WReady | WReplaced | WPredecessor(TaskRef) | WContract(TaskRef) | WReviewQueue
+    | WCapacity | WPaused | WNoSession | WUnsettled(int)
+
+  // What the four questions read. The fixture builds a real Project/Task from these fields;
+  // the model never reads the fixture. `outer` names a second Split ancestor's attempt for
+  // the depth witness; `previous`/`observed`/`retained` are the carried results the journal
+  // keeps by value.
+  type Facts = {
+    phase: DPhase, work: DWork, membership: DMembership, parent: DParentKind,
+    attempt: int, own: DAttempt, previous: DCarried, observed: DCarried, retained: DCarried,
+    found: bool, inherited: DAttempt, outer: int,
+    order: DOrder, prior: DPrior, contract: bool,
+    target: DTarget, reason: DReason, fixPending: bool, fixDue: bool, ownerEligible: bool,
+    reviewWaiting: bool, assigneeSession: DSession, reviewerSession: DSession,
+    capacity: bool, queue: bool, senderHuman: bool, senderLive: bool,
+  }
+
+  pure def waitPhase(phase: DPhase): WaitPhase = match phase {
+    | DSent => Sent | DWorking => Working | DReadyToReview => ReadyToReview
+    | DReviewing => Reviewing | DDone => Done | DSplit => Split
+    | DRaised => Raised | DRequested => Requested | DDropped => Dropped
+  }
+
+  // The one settlement predicate: a carried result or finding names the exact attempt it
+  // reports, never a later or earlier one. A finding settles only when the mechanism says a
+  // raise's or drop's finding counts (9B M1); the mutant forgets that.
+  pure def carried(value: DCarried, attempt: int): bool = value == Carried(attempt)
+  pure def settled(facts: Facts, attempt: int): bool = match facts.phase {
+    | DDropped => (settlesFound and facts.found) or carried(facts.observed, attempt)
+    | DRaised => (settlesFound and facts.found) or carried(facts.retained, attempt)
+    | _ => carried(facts.previous, attempt)
+  }
+  pure def ownSettles(facts: Facts, n: int): DAttempt =
+    if (settled(facts, n)) NoAttempt else Attempted(n)
+  pure def ownUnsettled(facts: Facts): DAttempt =
+    if (facts.phase == DSent or facts.phase == DDropped)
+      (match facts.own {
+        | NoAttempt => NoAttempt
+        | Attempted(n) => ownSettles(facts, n)
+      })
+    else NoAttempt
+
+  // The earlier attempt a result or a raise must account for. A Working report names the
+  // attempt it replaced; otherwise the own record is read and the nearest Split ancestor's
+  // attempt is inherited at any depth.
+  pure def ownOrInherited(facts: Facts, n: int, settledOwn: bool): DAttempt =
+    if (settledOwn) facts.inherited else Attempted(n)
+  pure def observe(facts: Facts): DAttempt = match facts.phase {
+    | DWorking => {
+        val prior = facts.attempt - 1
+        if (prior >= 1 and not(carried(facts.previous, prior))) Attempted(prior) else facts.inherited
+      }
+    | DSent => match facts.own {
+        | NoAttempt => facts.inherited
+        | Attempted(n) => ownOrInherited(facts, n, settled(facts, n))
+      }
+    | DRaised =>
+        if (settlesFound and facts.found) NoAttempt
+        else (match facts.own {
+          | NoAttempt => facts.inherited
+          | Attempted(n) => ownOrInherited(facts, n, carried(facts.retained, n))
+        })
+    | DSplit => match facts.own {
+        | NoAttempt => facts.inherited
+        | Attempted(_) => facts.own
+      }
+    | _ => facts.inherited
+  }
+
+  // The attempt a drop settles. A Working drop ends the current attempt; a report accounts
+  // for the one it replaced. An already dropped task does not ask again; a started result
+  // being dropped asks what it found. Every other phase reads the same record as observe.
+  pure def drop(facts: Facts): DAttempt = match facts.phase {
+    | DDropped => NoAttempt
+    | DWorking => if (facts.attempt >= 1) Attempted(facts.attempt) else NoAttempt
+    | DReadyToReview => if (facts.attempt >= 1) Attempted(facts.attempt) else facts.inherited
+    | DReviewing => if (facts.attempt >= 1) Attempted(facts.attempt) else facts.inherited
+    | _ => observe(facts)
+  }
+
+  // Membership, parent partition, read, order and contract: the exact gate the engine checks
+  // on the move out of Sent. Observation waits are a separate start refusal below.
+  pure def serialFinishedReady(prior: DPrior): bool = match prior {
+    | NoPrior => true | PriorDone => true | PriorDroppedSettled => true
+    | PriorDroppedUnsettled => true | PriorOpen => false | PriorMissing => false | PriorUnread => false
+  }
+  pure def serialResultReady(prior: DPrior): bool = match prior {
+    | PriorDone => true
+    | PriorDroppedSettled => not(resultNeedsDone)
+    | PriorDroppedUnsettled => not(resultNeedsDone)
+    | _ => false
+  }
+  pure def splitAdmission(facts: Facts): DAdmission = match facts.order {
+    | Independent => AReady
+    | Parallel => if (facts.contract) AReady else AContract
+    | SerialFinished => if (serialFinishedReady(facts.prior)) AReady else APredecessor
+    | SerialResult => if (serialResultReady(facts.prior)) AReady else APredecessor
+  }
+  pure def admission(facts: Facts): DAdmission =
+    if (facts.membership == ReplacedMember) AReplaced
+    else (match facts.parent {
+      | NoParent => AReady
+      | OtherParent => APredecessor
+      | StaleParent => APredecessor
+      | PreviousParent => AReplaced
+      | SplitParent => splitAdmission(facts)
+    })
+  pure def observationWait(facts: Facts): Set[TaskRef] =
+    if (facts.membership == CurrentMember and facts.parent == SplitParent and
+      facts.order == SerialFinished and facts.prior == PriorDroppedUnsettled)
+    (Set(Blocker)) else Set()
+  pure def mayStart(facts: Facts): bool =
+    admission(facts) == AReady and observationWait(facts).size() == 0
+
+  pure def nextSession(facts: Facts): DSession =
+    if (facts.phase == DSent or facts.phase == DWorking) facts.assigneeSession
+    else if (facts.phase == DReviewing) facts.reviewerSession
+    else SessionLive
+
+  pure def workingWait(facts: Facts): DWait = match observe(facts) {
+    | NoAttempt => WReady
+    | Attempted(n) => WUnsettled(n)
+  }
+  pure def waitAfterAdmission(facts: Facts): DWait =
+    if (queueBlocks and facts.queue and facts.phase == DReviewing and facts.reviewWaiting) WReviewQueue
+    else if (nextSession(facts) == SessionPaused) WPaused
+    else if ((facts.phase == DSent or (facts.phase == DReviewing and facts.reviewWaiting)) and
+      nextSession(facts) != SessionLive) WNoSession
+    else if (facts.phase == DReviewing and facts.reviewWaiting and not(facts.capacity)) WCapacity
+    else if (facts.phase == DWorking and observe(facts) != NoAttempt) workingWait(facts)
+    else WReady
+
+  // The code's WaitReason order: admission, Dropped, Sent predecessor/contract/observation,
+  // host queue, paused, no session, capacity, working observation, ready.
+  pure def wait(facts: Facts): DWait =
+    if (admission(facts) == AReplaced) WReplaced
+    else if (facts.phase == DDropped) (match ownUnsettled(facts) {
+      | NoAttempt => WReady
+      | Attempted(n) => WUnsettled(n)
+    })
+    else if (facts.phase == DSent)
+      (if (admission(facts) == APredecessor) WPredecessor(Blocker)
+      else if (admission(facts) == AContract) WContract(Parent)
+      else if (observationWait(facts).size() > 0) WPredecessor(Blocker)
+      else waitAfterAdmission(facts))
+    else waitAfterAdmission(facts)
+
+  pure def engineEdge(facts: Facts): bool = match facts.phase {
+    | DWorking => true | DReadyToReview => true | DReviewing => true
+    | DDone => true | DSplit => true | DRaised => true | DRequested => true
+    | _ => false
+  }
+  pure def assigneePossible(facts: Facts): bool =
+    (facts.phase == DSent and admission(facts) == AReady and observationWait(facts).size() == 0 and
+      facts.assigneeSession == SessionLive) or
+    (facts.phase == DWorking and facts.assigneeSession == SessionLive) or
+    (facts.phase == DRequested and facts.target == WorkTarget and facts.assigneeSession == SessionLive)
+  pure def reviewerPossible(facts: Facts): bool =
+    (facts.phase == DReviewing and facts.reviewWaiting and facts.reviewerSession == SessionLive and
+      facts.capacity and (not(queueBlocks) or not(facts.queue))) or
+    (facts.phase == DRequested and facts.target == ReviewTarget and facts.reviewerSession == SessionLive)
+  pure def senderPossible(facts: Facts): bool =
+    (facts.phase == DSent and admission(facts) == AContract and facts.senderLive) or
+    (facts.phase == DRaised and
+      (facts.reason == RTooBig or facts.reason == RWrongTask or facts.reason == RInterference) and
+      facts.senderLive) or
+    (facts.phase == DDropped and ownUnsettled(facts) != NoAttempt and facts.senderLive)
+  pure def ownerPossible(facts: Facts): bool =
+    (facts.phase == DRaised and not(facts.fixPending) and (facts.senderHuman or facts.ownerEligible)) or
+    (facts.phase == DDropped and ownUnsettled(facts) != NoAttempt and facts.senderHuman)
+  pure def possible(facts: Facts, party: DParty): bool =
+    if (facts.membership == ReplacedMember) false
+    else if (party == PartyEngine) engineEdge(facts)
+    else if (party == PartyOwner) ownerPossible(facts)
+    else if (party == PartyAssignee) assigneePossible(facts)
+    else if (party == PartyReviewer) reviewerPossible(facts)
+    else if (party == PartySender) senderPossible(facts)
+    else if (party == PartyPipeline) facts.fixDue
+    else false
+  pure val authorities = Set(PartyOwner, PartyAssignee, PartyReviewer, PartySender, PartyPipeline, PartyEngine)
+  pure def possibleParties(facts: Facts): Set[DParty] =
+    authorities.filter(party => possible(facts, party))
+
+  // The by-duty set of the wait line, narrowed by the target of a requested stop and by a
+  // Dropped task's own finding; a Replaced task owes nobody.
+  pure def parties(facts: Facts): Set[DParty] =
+    if (facts.membership == ReplacedMember) Set()
+    else if (facts.phase == DDropped)
+      (if (ownUnsettled(facts) != NoAttempt) Set(PartySender) else Set())
+    else if (facts.phase == DRequested)
+      (if (facts.target == WorkTarget) Set(PartyAssignee, PartyEngine) else Set(PartyReviewer, PartyEngine))
+    else waitLine.get(waitPhase(facts.phase)).moves.map(move => party(move.by))
+
+  pure def party(duty: WaitDuty): DParty = match duty {
+    | Assignee => PartyAssignee | Reviewer => PartyReviewer | Sender => PartySender
+    | Engine => PartyEngine | Pipeline => PartyPipeline | Owner => PartyOwner | NoDuty => PartyNone
+  }
+  pure def requestedDuty(facts: Facts): DParty =
+    if (facts.target == WorkTarget) PartyAssignee else PartyReviewer
+  pure def defaultOwed(facts: Facts): DParty =
+    if (facts.membership == ReplacedMember) PartyNone
+    else if (facts.phase == DRequested)
+      (if (requestedOwesNone) PartyNone else requestedDuty(facts))
+    else if (facts.phase == DDropped)
+      (if (ownUnsettled(facts) != NoAttempt) PartySender else PartyNone)
+    else party(waitLine.get(waitPhase(facts.phase)).owes)
+
+  type UnsettledAnswers = { own: DAttempt, observe: DAttempt, drop: DAttempt }
+  type OwesAnswers = { owed: DParty, parties: Set[DParty], possible: Set[DParty] }
+  type AdmissionAnswers = { admission: DAdmission, observationWait: Set[TaskRef], mayStart: bool }
+  type WaitAnswers = { reason: DWait }
+
+  pure def unsettledAnswers(facts: Facts): UnsettledAnswers =
+    { own: ownUnsettled(facts), observe: observe(facts), drop: drop(facts) }
+  pure def owesAnswers(facts: Facts): OwesAnswers =
+    { owed: defaultOwed(facts), parties: parties(facts), possible: possibleParties(facts) }
+  pure def admissionAnswers(facts: Facts): AdmissionAnswers =
+    { admission: admission(facts), observationWait: observationWait(facts), mayStart: mayStart(facts) }
+  pure def waitAnswers(facts: Facts): WaitAnswers = { reason: wait(facts) }
+
+  pure val baseFacts: Facts = {
+    phase: DSent, work: DLeaf, membership: CurrentMember, parent: NoParent,
+    attempt: 0, own: NoAttempt, previous: NoCarry, observed: NoCarry, retained: NoCarry,
+    found: false, inherited: NoAttempt, outer: 0,
+    order: Independent, prior: NoPrior, contract: false,
+    target: WorkTarget, reason: RNoRule, fixPending: false, fixDue: false, ownerEligible: false,
+    reviewWaiting: false, assigneeSession: SessionLive, reviewerSession: SessionLive,
+    capacity: true, queue: false, senderHuman: true, senderLive: true,
+  }
+
+  // A child's sender is the parent role's staff; a root's sender is the human owner.
+  pure val childFacts: Facts = { ...baseFacts, senderHuman: false, senderLive: true }
+  pure val working: Facts = { ...baseFacts, phase: DWorking, attempt: 1 }
+  pure val droppedOpen: Facts = { ...baseFacts, phase: DDropped }
+  pure val raised: Facts = { ...baseFacts, phase: DRaised, own: Attempted(1) }
+  pure val splitParent: Facts = { ...baseFacts, phase: DSplit, work: DParent, own: Attempted(1) }
+
+}

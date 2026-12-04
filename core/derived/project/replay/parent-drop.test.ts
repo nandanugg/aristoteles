@@ -14,6 +14,7 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { Direction, TaskKey, type Of, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { readTrace } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 import { picked } from './itf.probe.ts'
 
 const check = 'parentDrop'
@@ -106,6 +107,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('parent drop wi
         expect(observe()).toEqual({ ...expected, parent: 'Waiting', refused: true })
         return
       }
+      expectConsistent(current)
       expect(observe()).toEqual(expected)
     }
     if (kind === 'success') expect(observe().parent).toBe('ParentDropped')

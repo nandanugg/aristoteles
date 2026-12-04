@@ -10,6 +10,7 @@ import { artifactQuote, resultInput, toWorking } from '../../../../src/store/tas
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
 import { ReadPosition, type Project } from '../../../schema/project.ts'
 import { readTrace } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 
 const check = 'dropPause'
 const taskKeyOf = (project: Project) => [...project.tasks.keys()][0]!
@@ -31,6 +32,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop pause wit
     const working = (yield* toWorking(journal)).state
     const baseline = ReadPosition.make(working.read)
     let current = working
+    expectConsistent(current)
     const saw = new Set<string>()
     const observe = () => Effect.promise(async (): Promise<Shot> => {
       const project = await Effect.runPromise(readOpenProject(journal))
@@ -86,6 +88,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop pause wit
           break
         default: throw new Error('Unknown drop pause action: ' + step.action)
       }
+      expectConsistent(current)
       expect(yield* observe()).toEqual(expected)
     }
     if (kind === 'success') expect(yield* observe()).toMatchObject({ task: 'Dropped', session: 'Live' })

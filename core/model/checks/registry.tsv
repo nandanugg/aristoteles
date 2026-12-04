@@ -73,3 +73,7 @@ holdCrashRelease	crash,partial execution	120	600
 noDeadEnds	human intervention,timing,dependency failure	120	600
 stuckShown	human intervention,timing,dependency failure	120	600
 pageCatchUp	network,out of order,data loss	120	600
+derivationUnsettled	crash,partial execution	120	600
+derivationOwes	human intervention,out of order	120	600
+derivationAdmission	dependency failure,config changes	120	600
+derivationWait	timing,crash	120	600

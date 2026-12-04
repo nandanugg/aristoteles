@@ -11,6 +11,7 @@ import { activateTasks, resultInput, send } from '../../../../src/store/task.pro
 import { readOpenProject } from '../../../actions/staff-session.ts'
 import { Direction, ReadPosition, TaskKey } from '../../../schema/project.ts'
 import { readTrace } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 import { picked } from './itf.probe.ts'
 
 const check = 'dropRequest'
@@ -39,6 +40,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop request w
     const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state, selected))).state
     const baseline = ReadPosition.make(active.read)
     let current = (yield* send(journal, active.read)).state
+    expectConsistent(current)
     const saw = new Set<string>()
     const observe = () => Effect.promise(async (): Promise<Shot> => {
       const project = await Effect.runPromise(readOpenProject(journal))
@@ -85,6 +87,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop request w
         }
         default: throw new Error('Unknown drop request action: ' + step.action)
       }
+      expectConsistent(current)
       expect(yield* observe()).toEqual(expected)
     }
     if (kind === 'success') expect((yield* observe()).saw).toContain('RepeatRequest')

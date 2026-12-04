@@ -19,6 +19,7 @@ import {
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { integer, readTrace, record } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 import { picked } from './itf.probe.ts'
 
 const part = (key: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }) => ({
@@ -140,6 +141,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('unsettled atte
         }
         default: throw new Error('Unexpected witness action: ' + step.action)
       }
+      expectConsistent(project)
     }
     expect(Number(final.depth)).toBe(2)
     if (kind === 'mutant') {

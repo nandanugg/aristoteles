@@ -23,6 +23,7 @@ import { reviewMembers, taskReviewWaitText } from '../../../../adapters/cli/proj
 import { projectSubmission } from '../../../../adapters/web/project.ts'
 import { staffSessionOperations, type Sessions } from '../../../../adapters/live/staff-session.ts'
 import { integer, readTrace, record, registeredChecks } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 import { picked } from './itf.probe.ts'
 
 const checks = ['hostFifoOrder', 'hostFifoGrouping', 'hostFifoQueueOrder', 'hostFifoSlotRelease'] as const
@@ -137,6 +138,7 @@ test('a ready review cannot jump the host queue', () =>
     expect(nextHostReview(state)?.key).toBe(second)
     state = (yield* assignTaskReview(journal, state, second, live)).state
     expect(state.tasks.get(second)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )
@@ -203,6 +205,7 @@ test('one fresh review serves a waiting group and every member gets its own fact
     ])
     expect(state.tasks.get(ra1)?.phase._tag).toBe('Done')
     expect(state.tasks.get(ra2)?.phase._tag).toBe('Done')
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )
@@ -223,6 +226,7 @@ test('a group review lands a break only on its own member', () =>
     expect(state.tasks.get(ra1)?.phase._tag).toBe('Done')
     expect(state.tasks.get(ra2)?.phase).toMatchObject({ _tag: 'Working', attempt: { feedback: { _tag: 'Review' } } })
     expect(state.tasks.get(ra1)?.phase._tag).toBe('Done')
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )
@@ -308,6 +312,7 @@ test('the CLI files a full review group and wait prints every member', () =>
     const after = yield* readOpenProject(journal)
     expect(after.tasks.get(ra1)?.phase._tag).toBe('Done')
     expect(after.tasks.get(ra2)?.phase._tag).toBe('Done')
+    expectConsistent(after)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(after)
   })))))
 
@@ -363,6 +368,7 @@ test('a released review returns at its original queue entry', () =>
     expect(state.tasks.get(first)?.phase).toMatchObject({
       _tag: 'Reviewing', assignment: { _tag: 'Assigned', actor: { key: replacement.key } },
     })
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )

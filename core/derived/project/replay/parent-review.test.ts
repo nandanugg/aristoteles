@@ -18,6 +18,7 @@ import { applyEvent, fold, historyOf } from '../../../state/project.ts'
 import { noHistory } from '../../../state/history.ts'
 import { collectedReview, resolveResult } from '../../../state/parent-review.ts'
 import { readTrace, record } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 import { taskDuty } from '../../../derived/project/waits.ts'
 import { picked } from './itf.probe.ts'
 
@@ -362,6 +363,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('uneven review 
       } else throw new Error('Unexpected action from the model')
     }
     expect(blocked).toBe(kind === 'mutant')
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )
@@ -519,6 +521,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('result collect
       expect(resolveResult(state, yield* historyAt(journal), original)).toEqual(originalMaterial)
     }
     expect(blocked).toBe(kind === 'mutant')
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )
@@ -811,6 +814,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
     if (kind === 'success') expect(Number(state.read)).toBe(before.read + 3)
     expect(observed.has('BlockedMutant')).toBe(kind === 'mutant')
     for (const key of [taskKey, direct, spare]) expect(state.tasks.get(key)).toEqual(before.tasks.get(key))
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))),
 )

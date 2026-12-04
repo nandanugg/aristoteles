@@ -18,6 +18,7 @@ import { activateTasks, draftFor, promptDirection, reviewAs, send, taskKey } fro
 import { openPageProject } from '../../../../adapters/web/app/project-state.ts'
 import { projectSnapshot } from '../../../../adapters/web/project.ts'
 import { readTrace, record } from './driver.ts'
+import { expectConsistent } from './derivation.ts'
 
 const historyAt = (journal: Journal) =>
   Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events)))
@@ -559,6 +560,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
     }
     expect(decisions).toBe(1)
     expect(blocked).toBe(kind === 'mutant')
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))))
 

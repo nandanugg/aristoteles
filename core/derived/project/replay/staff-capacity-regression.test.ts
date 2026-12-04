@@ -11,6 +11,7 @@ import { startChild } from '../../../actions/staff-session.ts'
 import { ReadPosition, Staff, TaskKey, staffOfSession, staffedIn, subagentCapacity, type Of, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
+import { expectConsistent } from './derivation.ts'
 
 const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
 const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:capacity-queue', roles: [maker.key], subagents: 0 })
@@ -51,6 +52,7 @@ test('two separate first work attempts fill both slots, and the third is refused
     const refused = yield* Effect.result(startChild(journal, state, keys[2]!, live, 'Work'))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'NoCapacity' } })
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
+    expectConsistent(state)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
   })))))
 
