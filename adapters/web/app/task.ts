@@ -11,7 +11,7 @@ import { taskDuty } from '../../../core/derived/project/waits.ts'
 import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type ContractText, type Evidence, type Party, type Project, type Refusal, type Submission, type Task, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type ContractText, type Evidence, type Party, type Project, type Refusal, type Submission, type Task, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
 // due, from the task line's owed party. The card never picks a move the line table does not owe.
@@ -295,6 +295,14 @@ function TaskPanel({ task, project, history, submit }: {
   const contracts = taskReviewCriteria(project, task).filter((criterion) => criterion._tag === 'Contract')
   const earlierContracts = pinnedContracts(project, task)
   const unsettled = unsettledAttempt(task)
+  const sender = senderOf(project, task)
+  const droppedSettle = phase._tag === 'Dropped' && unsettled !== undefined
+  // Only the task's sender may report the finding that settles a drop. A root task's sender is
+  // the owner; a child's sender is the parent role's staff, so the owner must not be offered a
+  // form their submission would refuse as WrongActor.
+  const ownerMaySettle = !droppedSettle || (current && sender?._tag === 'Human')
+  const settleSender = droppedSettle && current && sender?._tag === 'Staff'
+    ? staffByKey(project, sender.key) : undefined
   const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && phase.lastAttempt._tag === 'Attempted'
     ? phase.lastAttempt.number : undefined
   const duty = attemptToObserve(project, task)
@@ -462,13 +470,14 @@ function TaskPanel({ task, project, history, submit }: {
       ` : null}
     </section>` : null}
     ${pending ? html`<p role="status">Drop requested · ${pending.why}</p>` : null}
-    ${submit && drop !== 'Unavailable' ? html`
+    ${submit && drop !== 'Unavailable' && ownerMaySettle ? html`
       ${dropInput({ requiresFound: dropRequiresFinding(project, task),
         requireWhy: phase._tag !== 'Dropped',
         action: phase._tag === 'Dropped' ? 'Report the finding'
           : drop === 'Request' ? 'Request drop' : 'Drop task',
         onSubmit: (why: string, found?: Of<typeof Found>) => choose('drop', why, found) })}
     ` : null}
+    ${settleSender ? html`<p class="muted" role="status">Only the sender, ${settleSender.name}, can report the finding.</p>` : null}
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
     ${phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? html`<p>Taken as is · ${phase.accepted.why}</p>` : null}
     ${phase._tag === 'Dropped' ? html`<p>${phase.why}</p>

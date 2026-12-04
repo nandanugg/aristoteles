@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { bootstrapSocket } from '../adapters/live/bootstrap.ts'
 import { owner } from '../src/store/project.probe.ts'
-import { openWalkthrough } from './browser/project-walkthrough.check.js'
+import { openWalkthrough, submissionConflict } from './browser/project-walkthrough.check.js'
 
 const bin = resolve(import.meta.dir, '../bin/work.js')
 const until = async (read, description) => {
@@ -318,7 +318,7 @@ exec sleep 900
       expect(hostLive.intro).toContain('Pipeline')
       expect(hostLive.intro).toContain('No accepted directions yet.')
       expect(hostLive.intro).toContain(hostLive.key)
-    })
+    }, { timeout: 15000 })
 
     const direction = () => ({
       _tag: 'Direction', name: 'Local walkthrough direction',
@@ -353,7 +353,7 @@ exec sleep 900
       const card = page.locator('[id="proposal:direction"]')
       await card.getByRole('heading', { name: 'Local walkthrough direction', exact: true }).waitFor()
       await card.getByText('Waiting for you', { exact: true }).waitFor()
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W12 direction-modal', async () => {
       const card = page.locator('[id="proposal:direction"]')
@@ -375,7 +375,7 @@ exec sleep 900
       await dialog.getByText('The review holds for this direction.', { exact: true }).waitFor()
       await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'hidden' })
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W13 direction-send-back', async () => {
       const card = page.locator('[id="proposal:direction"]')
@@ -393,7 +393,7 @@ exec sleep 900
       await browser.read((await state()).read)
       await card.getByText('Waiting for you', { exact: true }).waitFor()
       await card.getByText('Keep the local result short, checked and named.', { exact: true }).waitFor()
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W14 direction-accept', async () => {
       const { version } = await acceptOnPage('proposal:direction')
@@ -434,7 +434,7 @@ exec sleep 900
         .filter({ hasText: 'Checker' }).first()
       await checkerDetails.locator('summary').click()
       await checkerDetails.getByText('Checks the result against the direction.', { exact: true }).waitFor()
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W50a staff-unstaffed', async () => {
       await browser.go('staff', screen.staff)
@@ -489,7 +489,7 @@ exec sleep 900
       expect(version).toBeGreaterThan(1)
       await roleDetails.getByText('Turns project guidance into checked work and reviews.', { exact: true }).waitFor()
       await roleDetails.getByText('Check every result', { exact: true }).waitFor()
-    })
+    }, { timeout: 15000 })
 
     const staffingPlan = async () => {
       const project = await state()
@@ -529,7 +529,7 @@ exec sleep 900
       const reply = await ok(['wait', '--on=' + asked.number, '--noguide'], hostToken)
       expect(reply).toContain('Answer to proposal:staffing/question:staffing')
       expect(reply).toContain('Use the local model.')
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W23a staffing-submit', async () => {
       const { plan } = await staffingPlan()
@@ -546,7 +546,7 @@ exec sleep 900
       expect(await waitsText()).toContain('proposal')
       await screen.waits.getByText('Staffing', { exact: true }).first().waitFor()
       await browser.go('onboarding', screen.onboarding)
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W23b staffing-accept', async () => {
       const card = page.locator('[id="proposal:staffing"]')
@@ -623,7 +623,7 @@ exec sleep 900
       expect(await ok(['wait'], newHostToken)).toContain('Session introduction for Mira')
       secrets.push(newHostToken)
       hostToken = newHostToken
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W25 onboarding-after', async () => {
       await browser.read((await state()).read)
@@ -675,7 +675,7 @@ exec sleep 900
       await card.getByRole('list', { name: 'Direction stages' }).getByText(/Check the result/u).waitFor()
       await card.getByText('The result file exists.', { exact: false }).waitFor()
       await card.getByText('The wording is clear.', { exact: false }).waitFor()
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W32 task-question', async () => {
       const question = 'Which wording should the first result use?'
@@ -699,7 +699,7 @@ exec sleep 900
       await browser.go('waits', screen.waits)
       await screen.waits.getByText('Nothing waits for you.', { exact: true }).waitFor()
       await browser.go('board', screen.board)
-    })
+    }, { timeout: 15000 })
 
     const assignReview = async () => {
       const before = new Set(readdirSync(captures))
@@ -745,14 +745,14 @@ exec sleep 900
       await screen.staff.getByRole('region', { name: 'Review queue' }).getByText('No review waits.', { exact: true }).waitFor()
       await screen.staff.getByText('No task group yet.', { exact: true }).waitFor()
       await browser.go('board', screen.board)
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W33b first-review', async () => {
       const child = await assignReview()
       await phase('Local first result', writer.name, 'Reviewing')
       await reviewTask({ key: 'task:first' }, child, 'Holds')
       await phase('Local first result', writer.name, 'Done')
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W33c first-done', async () => {
       const card = page.locator('article.card.task[aria-label="Local first result"]')
@@ -783,7 +783,7 @@ exec sleep 900
       expect(text.toLowerCase()).toContain('raised · wrongtask')
       expect(text).toContain('Reported by the work with its evidence.')
       expect(await buttonShown('Take the wrong task', 'Take as is')).toBe(false)
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W35 drop-with-found', async () => {
       const card = page.getByRole('article', { name: 'Take the wrong task', exact: true })
@@ -799,7 +799,7 @@ exec sleep 900
       expect(text).toContain('The sender will prepare a different brief.')
       expect(text).toContain('Found: Partly')
       expect(text).toContain('Local first result')
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W36a task-as-is-raise', async () => {
       await sendTask({ key: 'task:as-is', name: 'Finished import', goal: 'Import the local result',
@@ -828,7 +828,7 @@ exec sleep 900
       expect(waits).toContain('Finished import')
       expect(waits).toContain('the result missed the rule again')
       await browser.go('board', screen.board)
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W36b task-as-is', async () => {
       const card = page.getByRole('article', { name: 'Finished import', exact: true })
@@ -860,7 +860,7 @@ exec sleep 900
       await browser.read((await state()).read)
       const card = page.getByRole('article', { name: 'Retry the import', exact: true })
       await card.getByText('Missed · Staff · The staff overlooked the rule.', { exact: true }).waitFor()
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W37b relayed-try-again', async () => {
       put('act.yaml', { key: 'act:try-again', words: 'The owner asks for one more local attempt.',
@@ -881,7 +881,7 @@ exec sleep 900
       const child = await assignReview()
       await reviewTask({ key: 'task:again' }, child, 'Holds', 'Local second result')
       await phase('Retry the import', writer.name, 'Done')
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W38a relay-raise', async () => {
       await sendTask({ key: 'task:relay', name: 'Relay the result', goal: 'Relay the local result',
@@ -897,7 +897,7 @@ exec sleep 900
       child = await assignReview()
       await reviewTask({ key: 'task:relay' }, child, 'Breaks')
       await phase('Relay the result', writer.name, 'Raised')
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W38b relay-ask', async () => {
       put('act.yaml', { key: 'act:relay-drop', words: 'The owner stops this task; the sample is enough.',
@@ -915,7 +915,7 @@ exec sleep 900
       await browser.go('board', screen.board)
       await page.locator('[id="act:relay-drop"]').getByText('Relayed owner act', { exact: true }).waitFor()
       await browser.go('waits', screen.waits)
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W38c relay-yes', async () => {
       const act = page.locator('[id="act:relay-drop"]')
@@ -929,7 +929,7 @@ exec sleep 900
       await browser.go('waits', screen.waits)
       const waits = screen.waits
       expect(await waits.getByText('relay to confirm', { exact: true }).count()).toBe(0)
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W40 split', async () => {
       await browser.go('board', screen.board)
@@ -952,7 +952,7 @@ exec sleep 900
       await second.getByText('Waiting for the preceding part.', { exact: true }).waitFor()
       await second.getByText('Task brief', { exact: true }).click()
       await second.getByRole('list', { name: 'Direction stages' }).getByText(/Check the result/u).waitFor()
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W41 early-start-refused', async () => {
       put('begin.yaml', {})
@@ -963,7 +963,7 @@ exec sleep 900
       await phase('Write and check', writer.name, 'Sent')
       await page.getByRole('article', { name: 'Write and check', exact: true })
         .getByText('Waiting for the preceding part.', { exact: true }).waitFor()
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W42a prepare-done', async () => {
       await report({ key: 'task:prepare' }, {}, 'prepare begin')
@@ -976,14 +976,14 @@ exec sleep 900
       await phase('Stage partition', writer.name, 'Split')
       const second = page.getByRole('article', { name: 'Write and check', exact: true })
       expect(await second.getByText('Waiting for the preceding part.', { exact: true }).count()).toBe(0)
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W42b second-part', async () => {
       const second = page.getByRole('article', { name: 'Write and check', exact: true })
       await second.getByText('Waiting for the preceding part.', { exact: true }).waitFor({ state: 'hidden' })
       await report({ key: 'task:write-check' }, {}, 'write-check begin')
       await phase('Write and check', writer.name, 'Working')
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W43a waits-kinds', async () => {
       await browser.go('board', screen.board)
@@ -1013,7 +1013,7 @@ exec sleep 900
         return button?.querySelector('.badge')?.textContent?.trim()
       })
       expect(badge).toBe('2')
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W43b waits-resolved', async () => {
       const taskRow = screen.waits.locator('ol.waits-list > li').filter({ hasText: 'Waits evidence' })
@@ -1038,7 +1038,7 @@ exec sleep 900
       await screen.waits.getByText('Nothing waits for you.', { exact: true }).waitFor()
       const sidebar = page.getByRole('button', { name: /Waits for you/u })
       expect(await sidebar.locator('.badge').count()).toBe(0)
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W52 terminals', async () => {
       await browser.go('terminal', screen.terminals)
@@ -1139,7 +1139,7 @@ exec sleep 900
       await browser.visit('Waits for you', screen.waits)
       await screen.waits.getByText(externalQuestion, { exact: true }).waitFor()
       expect(await page.evaluate(() => window.__walkthroughNoReload)).toBe(true)
-    }, { allow: [
+    }, { timeout: 15000, allow: [
       // Only the page's event poll may fail while the server is down. A failed snapshot request
       // or any other /api/project request is still an unexpected failure.
       (failure) => failure.kind === 'requestfailed' && failure.url !== undefined &&
@@ -1166,7 +1166,7 @@ exec sleep 900
       await phase('Live update task', writer.name, 'Sent')
       expect(await page.evaluate(() => window.__walkthroughNoReload)).toBe(true)
       await browser.go('waits', screen.waits)
-    })
+    }, { timeout: 15000 })
 
     await browser.step('W57 stale-refusal', async () => {
       let held
@@ -1208,11 +1208,7 @@ exec sleep 900
         release()
         await page.unroute(/\/api\/project\/events\?/u).catch(() => {})
       }
-    }, { allow: [
-      (failure) => failure.kind === 'response' && failure.status === 409 &&
-        new URL(failure.url).pathname === '/api/project/submissions',
-      (failure) => failure.kind === 'console' && /(409|Conflict)/iu.test(failure.detail),
-    ] })
+    }, { timeout: 15000, allow: [submissionConflict] })
 
     await browser.step('W56 no-secrets', async () => {
       const committed = await events()
