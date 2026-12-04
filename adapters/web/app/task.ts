@@ -296,13 +296,13 @@ function TaskPanel({ task, project, history, submit }: {
   const earlierContracts = pinnedContracts(project, task)
   const unsettled = unsettledAttempt(task)
   const sender = senderOf(project, task)
-  const droppedSettle = phase._tag === 'Dropped' && unsettled !== undefined
-  // Only the task's sender may report the finding that settles a drop. A root task's sender is
-  // the owner; a child's sender is the parent role's staff, so the owner must not be offered a
-  // form their submission would refuse as WrongActor.
-  const ownerMaySettle = !droppedSettle || (current && sender?._tag === 'Human')
-  const settleSender = droppedSettle && current && sender?._tag === 'Staff'
-    ? staffByKey(project, sender.key) : undefined
+  // Only the task's sender may drop it or report the finding that settles a drop. A root
+  // task's sender is the owner; a child's sender is the parent role's staff, so the owner must
+  // not be offered a form their submission would refuse as WrongActor.
+  const ownerMayAct = current && sender?._tag === 'Human'
+  const senderStaff = current && sender?._tag === 'Staff' ? staffByKey(project, sender.key) : undefined
+  const senderAction = phase._tag === 'Dropped' ? 'report the finding'
+    : drop === 'Request' ? 'request the drop' : 'drop this task'
   const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && phase.lastAttempt._tag === 'Attempted'
     ? phase.lastAttempt.number : undefined
   const duty = attemptToObserve(project, task)
@@ -470,14 +470,15 @@ function TaskPanel({ task, project, history, submit }: {
       ` : null}
     </section>` : null}
     ${pending ? html`<p role="status">Drop requested · ${pending.why}</p>` : null}
-    ${submit && drop !== 'Unavailable' && ownerMaySettle ? html`
+    ${submit && drop !== 'Unavailable' && ownerMayAct ? html`
       ${dropInput({ requiresFound: dropRequiresFinding(project, task),
         requireWhy: phase._tag !== 'Dropped',
         action: phase._tag === 'Dropped' ? 'Report the finding'
           : drop === 'Request' ? 'Request drop' : 'Drop task',
         onSubmit: (why: string, found?: Of<typeof Found>) => choose('drop', why, found) })}
     ` : null}
-    ${settleSender ? html`<p class="muted" role="status">Only the sender, ${settleSender.name}, can report the finding.</p>` : null}
+    ${submit && drop !== 'Unavailable' && !ownerMayAct && senderStaff
+      ? html`<p class="muted" role="status">Only the sender, ${senderStaff.name}, can ${senderAction}.</p>` : null}
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
     ${phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? html`<p>Taken as is · ${phase.accepted.why}</p>` : null}
     ${phase._tag === 'Dropped' ? html`<p>${phase.why}</p>

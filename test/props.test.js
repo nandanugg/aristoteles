@@ -56,10 +56,42 @@ const factoryTemplate = (declaration) => {
   return initializer.body
 }
 
+// The factory's parameter must be the component's props type, not any or a look-alike. htm types
+// every interpolation as any, so a mismatched factory compiles; only the type checker can tie the
+// two together. A class is not a function component: a checked factory always takes the props its
+// function component declares.
+const factoryTypeProblem = (checker, declaration, template) => {
+  const initializer = declaration.initializer
+  if (!ts.isArrowFunction(initializer)) return 'factory is not an arrow'
+  const factoryParameter = initializer.parameters[0]
+  if (!factoryParameter) return 'factory has no props parameter'
+  const props = checker.getTypeAtLocation(factoryParameter)
+  if ((props.flags & ts.TypeFlags.Any) !== 0) return 'props parameter is any'
+  const component = template.template.templateSpans[0].expression
+  if (!ts.isIdentifier(component)) return 'component is not an identifier'
+  const componentType = checker.getTypeAtLocation(component)
+  const signatures = componentType.getCallSignatures()
+  if (signatures.length === 0)
+    return componentType.getConstructSignatures().length > 0 ? 'class component' : 'component is not a function'
+  const componentParameter = signatures[0].parameters[0]
+  if (!componentParameter) return 'component has no props parameter'
+  const componentParameterNode = componentParameter.valueDeclaration
+  const componentProps = componentParameterNode
+    ? checker.getTypeAtLocation(componentParameterNode)
+    : checker.getTypeOfSymbolAtLocation(componentParameter, component)
+  if ((componentProps.flags & ts.TypeFlags.Any) !== 0) return 'component props are any'
+  if (!checker.isTypeAssignableTo(props, componentProps) ||
+      !checker.isTypeAssignableTo(componentProps, props))
+    return `props type ${checker.typeToString(props)} does not match ${component.text}`
+  return undefined
+}
+
 const factories = () => {
   const program = pageProgram()
+  const checker = program.getTypeChecker()
   const found = []
   const templates = new Set()
+  const typeProblems = []
   for (const path of pageSources()) {
     const source = program.getSourceFile(path)
     if (!source) continue
@@ -71,19 +103,22 @@ const factories = () => {
         if (template === undefined) continue
         found.push({ declaration, template })
         templates.add(template)
+        const problem = factoryTypeProblem(checker, declaration, template)
+        if (problem) typeProblems.push(`${declaration.name.text}: ${problem}`)
       }
     }
   }
-  return { found, templates }
+  return { found, templates, typeProblems }
 }
 
-// Interpolated components are functions. An upper-case constant (CSS text, a VNode fragment)
-// is not a bypass; comments are trivia to the parser and cannot hide or invent one.
+// Interpolated components are functions or classes. An upper-case constant (CSS text, a VNode
+// fragment) is not a bypass; comments are trivia to the parser and cannot hide or invent one.
 const callable = (checker, source, expression) => {
   if (checker === undefined) return true
   const symbol = checker.getSymbolAtLocation(expression)
   if (symbol === undefined) return true
-  return checker.getTypeOfSymbolAtLocation(symbol, expression).getCallSignatures().length > 0
+  const type = checker.getTypeOfSymbolAtLocation(symbol, expression)
+  return type.getCallSignatures().length > 0 || type.getConstructSignatures().length > 0
 }
 
 const bypassesOf = (source, allowedTemplates, checker) => {
@@ -121,7 +156,7 @@ test('components are only drawn through their checked factory, never interpolate
   expect(bypassesOf(synthetic, new Set(), undefined).map(({ what }) => what))
     .toEqual(['component interpolation', 'h() call'])
 
-  const { templates } = factories()
+  const { templates, typeProblems } = factories()
   const checker = pageProgram().getTypeChecker()
   const found = []
   for (const path of pageSources()) {
@@ -130,6 +165,7 @@ test('components are only drawn through their checked factory, never interpolate
       found.push(...bypassesOf(source, templates, checker).map(({ line, what }) => `${path}:${line} ${what}`))
   }
   expect(found).toEqual([])
+  expect(typeProblems).toEqual([])
 }, 30000)
 
 // Every props field is required unless it is one of the documented defaults/flags above. A

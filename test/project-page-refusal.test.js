@@ -54,9 +54,10 @@ test('a stale direction action keeps its refusal in the dialog', () =>
     expect(project.read).toBeGreaterThan(activeProject.read)
 
     const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
-    const browser = yield* Effect.promise(() => openProjectPage(server.url.href))
+    let browser
     let release
     try {
+      browser = yield* Effect.promise(() => openProjectPage(server.url.href))
       yield* Effect.promise(() => browser.page.evaluate(() => { location.hash = '#onboarding' }))
       yield* Effect.promise(() => browser.read(Number(project.read)))
       const card = browser.page.locator(`[id=${JSON.stringify(key)}]`)
@@ -90,8 +91,10 @@ test('a stale direction action keeps its refusal in the dialog', () =>
       yield* Effect.promise(() => dialog.getByRole('heading', { name: direction.name, exact: true }).waitFor())
     } finally {
       release?.()
-      yield* Effect.promise(() => browser.page.unroute(/\/api\/project\/events\?/u).catch(() => {}))
-      yield* Effect.promise(() => browser.close())
+      if (browser) {
+        yield* Effect.promise(() => browser.page.unroute(/\/api\/project\/events\?/u).catch(() => {}))
+        yield* Effect.promise(() => browser.close())
+      }
       server.stop()
     }
   })))))
