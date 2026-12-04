@@ -5,12 +5,12 @@ import { ownerWaits, taskProblemWords } from './owner-waits.ts'
 import { availableSteps, nextStep } from './next-step.ts'
 import { waitKind } from '../../../adapters/web/app/project-waits.ts'
 import {
-  boundHostSession, Markdown, Rationale, RelayedActKey, staffedIn, StaffSessionKey,
-  QuestionKey, type Project,
+  AttemptNumber, boundHostSession, Markdown, Rationale, RelayedActKey, staffedIn, StaffSessionKey,
+  QuestionKey, unsettledAttempt, type Project,
 } from '../../schema/project.ts'
-import { startChild } from '../../actions/staff-session.ts'
+import { observeSession, startChild } from '../../actions/staff-session.ts'
 import {
-  create, open, session, staff, staffInput, startSession, subscription, withJournal,
+  create, open, ownerInput, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../../src/store/project.probe.ts'
 import { cliQuestion, staffAuthorityOf } from '../../../src/store/question.probe.ts'
 import { startWork } from '../../../src/store/project-activation.probe.ts'
@@ -110,6 +110,26 @@ test('an activation row sorts after a question asked before the last acceptance'
     // activation row rather than being overtaken by the project line's older event number.
     expect(waits.map(({ subject }) => subject._tag)).toEqual(['Question', 'Project'])
     expect(waits[0]?.changedIn).toBeLessThan(waits[1]!.changedIn)
+  })))))
+
+test('an owner-sent unsettled dropped task waits with the finding reason', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal)
+    const requested = (yield* ownerInput(journal, {
+      read: working.state.read, line: 'Task', key: taskKey, move: 'drop',
+      input: { why: Rationale.make('The owner stopped it.'), found: { _tag: 'None' } },
+    })).state
+    const dropped = (yield* observeSession(journal, requested, session.key, 'Ended')).state
+    const task = dropped.tasks.get(taskKey)!
+    expect(unsettledAttempt(task)).toBe(AttemptNumber.make(1))
+    expect(taskProblemWords(task)).toEqual([
+      Rationale.make('Attempt 1 has no reported result; its sender reports what it found to settle the drop.'),
+    ])
+    expect(ownerWaits(dropped, dropped.owner)).toContainEqual(expect.objectContaining({
+      subject: { _tag: 'Task', task: expect.objectContaining({ key: taskKey }) },
+      for: 'Stop',
+    }))
   })))))
 
 for (const [missed, kind] of [['Guidance', 'Guidance'], ['Staff', 'System']] as const)

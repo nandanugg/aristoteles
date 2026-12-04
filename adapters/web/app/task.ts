@@ -45,7 +45,10 @@ const OWES_WORDS: Readonly<Record<Party, string>> = {
 export const taskNextWords = (project: Project, task: Task): string => {
   const step = availableSteps(project, project.owner).find((candidate) =>
     candidate.subject._tag === 'Task' && candidate.subject.task.key === task.key)
-  if (step) return 'you ' + NEXT_WORDS[step.for]
+  // A dropped task's Stop step is the sender's settle, not a live stop to confirm.
+  if (step) return task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined
+    ? 'you report what was found'
+    : 'you ' + NEXT_WORDS[step.for]
   // A requested stop names its own target's duty; a dropped task owes nobody once settled.
   if (task.phase._tag === 'Requested') return task.phase.target._tag === 'Review'
     ? 'the reviewer confirms the stop' : 'the assignee confirms the stop'

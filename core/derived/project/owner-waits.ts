@@ -2,7 +2,7 @@
 // stored list; a journal change changes the list. The rows keep the engine's order: oldest
 // change first, exactly as the single next step's own due list.
 import { raisedReason,
-  approvedProposals, Rationale,
+  approvedProposals, Rationale, unsettledAttempt,
   type Assessment, type EventNumber, type LiveSession, type Of, type Owner, type Project,
   type RaiseReason, type Task,
 } from '../../schema/project.ts'
@@ -30,9 +30,15 @@ const missedWord = (missed: Assessment['missed']): string => {
 }
 
 // The reason a raised task asks for the owner: what happened, and the pipeline's assessment
-// when it has one. The same words serve the page and the CLI.
+// when it has one. A dropped task whose attempt was never observed still asks its sender for
+// the finding that settles it; that reason is the same one the task brief prints.
 export const taskProblemWords = (task: Task): readonly Of<typeof Rationale>[] => {
   const { phase } = task
+  if (phase._tag === 'Dropped') {
+    const attempt = unsettledAttempt(task)
+    return attempt === undefined ? [] : [Rationale.make(
+      `Attempt ${attempt} has no reported result; its sender reports what it found to settle the drop.`)]
+  }
   if (phase._tag !== 'Raised') return []
   return [
     Rationale.make(raisedReasonWord(raisedReason(phase))),
