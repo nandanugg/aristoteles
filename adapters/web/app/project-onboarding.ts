@@ -2,7 +2,6 @@ import { html } from 'htm/preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 
-import { questionAddressText } from '../../words/project.ts'
 import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import {
   DutyText, EventNumber, Introduction, Rationale, Role, RoleKey, ReadPosition, StaffKey, SubscriptionKey,
@@ -15,7 +14,7 @@ import { ProposalCard } from './project-proposal.ts'
 import { StaffingEditor, StaffingView } from './project-staffing.ts'
 import { ActCard } from './project-act.ts'
 import { RoleCard } from './project-roles.ts'
-import { QuestionCard } from './project-question.ts'
+import { questionCard } from './project-question.ts'
 import { TaskPanel, TaskTree } from './task.ts'
 import type { ProposalReply } from './project-api.ts'
 import type { ScreenProps } from './project-shell.ts'
@@ -95,11 +94,13 @@ function renderOnboarding({ project, history, submit, markerFiles, openDirection
     </section>` : null}
     ${[...project.acts.values()].filter(({ phase }) => phase._tag === 'Applied').map((act) =>
       html`<${ActCard} key=${act.key} act=${act} project=${project} read=${project.read} submit=${submit} />`)}
-    ${questionsFor(project, project.owner).map(({ question, owner }) => html`<${QuestionCard} key=${questionAddressText({ owner, key: question.key })}
-      question=${question} owner=${owner} read=${project.read} submit=${async (submission: Submission) => {
+    ${questionsFor(project, project.owner).map(({ question, owner }) => questionCard({
+      key: question.changedIn,
+      question, owner, project, read: project.read, submit: async (submission: Submission) => {
         const result = await submit(submission)
         return Result.isFailure(result) ? result.failure : null
-      }} />`)}
+      },
+    }))}
     <${ActivationPanel} project=${project} submit=${submit} markerFiles=${markerFiles} />
     ${[...project.tasks.values()].filter(({ key }) => !parentOf(project, key)).map((task) =>
       html`<${TaskTree} key=${task.key} task=${task} project=${project} history=${history}

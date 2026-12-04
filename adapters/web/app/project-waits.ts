@@ -8,7 +8,7 @@ import {
 import type { ScreenProps } from './project-shell.ts'
 import { ActCard } from './project-act.ts'
 import { ProposalCard } from './project-proposal.ts'
-import { QuestionCard } from './project-question.ts'
+import { questionCard } from './project-question.ts'
 
 // The owner-wait badges are the page's grouping of the engine's due steps. A raised task is a
 // guidance problem when the fault is in a rule, a contract, a task brief or the app the
@@ -107,7 +107,7 @@ function WaitRow({ project, wait, submit, go }: {
     }
     return html`<li class="owed">
       <div class="owed-head">${badge}<span class="muted">${questionOwnerWords(project, owner)}</span></div>
-      <${QuestionCard} question=${question} owner=${owner} read=${project.read} submit=${answer} />
+      ${questionCard({ key: question.changedIn, question, owner, project, read: project.read, submit: answer })}
     </li>`
   }
   if (wait.subject._tag === 'Proposal')

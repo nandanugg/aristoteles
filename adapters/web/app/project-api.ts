@@ -32,6 +32,13 @@ export const postProjectSubmission = async (
   endpoint: URL, snapshot: URL, page: PageProject, submission: Submission,
 ): Promise<ProposalReply> => {
   const failed = () => Result.fail(refuseProject('Unavailable', Rationale.make('Could not read the project’s committed response.')))
+  // A refusal means the page acted on a record that moved. Read the journal's own snapshot
+  // before returning the refusal, so the page shows the current state even while its event
+  // poll is held. A failed refresh does not replace the refusal: the next poll still retries.
+  const refresh = async () => {
+    const current = await fetch(snapshot)
+    if (current.ok) replaceProjectSnapshot(page, await current.json())
+  }
   try {
     const response = await fetch(endpoint, {
       method: 'POST', body: JSON.stringify(encodeSubmission(submission)), headers: { 'content-type': 'application/json' },
@@ -39,6 +46,7 @@ export const postProjectSubmission = async (
     const body: unknown = await response.json()
     if (!response.ok) {
       const refusal = Schema.decodeUnknownResult(ProjectRefusal, { onExcessProperty: 'error' })(body)
+      try { await refresh() } catch { /* the refusal is still the answer */ }
       return Result.isSuccess(refusal) ? Result.fail(refusal.success) : failed()
     }
     const applied = receiveProjectPayload(page, body)

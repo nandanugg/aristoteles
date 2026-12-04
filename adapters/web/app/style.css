@@ -1214,6 +1214,10 @@ button.card { text-align: left; width: 100%; padding: 0; cursor: pointer; }
 /* Brief 4c: the restored screen surfaces. The old tokens and card shapes stay; these are the
    containers the new page derives from the domain. */
 .page-status { margin: 0; padding: 6px 18px; font-size: 13px; color: var(--amber); }
+.page-refusal { display: flex; align-items: center; gap: 12px; margin: 0; padding: 8px 18px; font-size: 13px; color: var(--amber); background: var(--amber-tint); }
+.page-refusal[hidden] { display: none; }
+.page-refusal-text { flex: 1; overflow-wrap: anywhere; }
+.page-refusal .btn { margin-left: auto; }
 .dash-head { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; }
 .dash-head .btn { margin-left: auto; }
 .board-columns { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(280px, 1fr) minmax(240px, 0.8fr); gap: 18px; align-items: start; }
