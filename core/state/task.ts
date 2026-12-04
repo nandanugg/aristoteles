@@ -436,7 +436,8 @@ export const applyTaskMove = (
     case 'Reviewing': {
       if (before._tag !== event.from) return wrongMove()
       const { result } = before
-      if (event.move === 'back' && '_tag' in event.input && event.input._tag === 'Recheck') {
+      if (event.move === 'recheck') {
+        if (event.input._tag !== 'Recheck') return wrongMove()
         if (actor._tag !== 'Human' || before.assignment._tag === 'Assigned') return wrongMove()
         if (task.work._tag === 'Parent' && staleCollection(project, task) === 'Stale')
           return enterParent({ _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' } })

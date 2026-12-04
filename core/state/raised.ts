@@ -122,7 +122,11 @@ export const applyRaisedMove = (
 export const fixKind = (task: Task) => {
   if (task.phase._tag !== 'Raised' || task.phase.fix._tag === 'Unassessed') return undefined
   switch (task.phase.fix.assessment.missed) {
-    case 'Guidance': return raisedReason(task.phase) === 'ContractWrong' ? 'Contract' : 'Direction'
+    // A leaf has no contract of its own: its broken promise is fixed by the parent’s
+    // role drafting a replacement contract, never by a Fix proposal on the leaf.
+    case 'Guidance': return raisedReason(task.phase) === 'ContractWrong'
+      ? task.work._tag === 'Leaf' ? undefined : 'Contract'
+      : 'Direction'
     case 'Staff':
     case 'MovingTarget': return task.work._tag === 'Leaf' && task.automaticRetry === 'Used' ? 'Staffing' : undefined
   }

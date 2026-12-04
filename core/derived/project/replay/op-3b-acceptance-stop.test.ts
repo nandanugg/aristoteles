@@ -160,7 +160,7 @@ test('a contract acceptance stops the assigned recheck child and releases it in 
         digest(journal.directory.href + '\0' + path), childRun + '.json'))).toBe(false)
       // The acceptance then released the review and dispatched the newest list in one append.
       expect((yield* journal.eventsAfter(before)).slice(-3).map((event) => [event.line, event.move])).toEqual([
-        ['Proposal', 'next'], ['Task', 'release'], ['Task', 'back'],
+        ['Proposal', 'next'], ['Task', 'release'], ['Task', 'recheck'],
       ])
       const phase = accepted.state.tasks.get(first)?.phase
       if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck')

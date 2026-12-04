@@ -19,7 +19,7 @@ module lines {
     ReviewInput, { result: Result, outcomes: List[Outcome] }, RaiseReason]
   type TaskKey = TaskPhase[PhaseKey, PhaseKey, PhaseKey, PhaseKey, PhaseKey, PhaseKey]
 
-  type TaskMove = Next | Back | Raise(RaiseReason) | Restart | ReleaseTaskReview
+  type TaskMove = Next | Back | Raise(RaiseReason) | Restart | ReleaseTaskReview | Recheck
   pure val raises: Set[(TaskMove, TaskKey)] =
     Set(Tries, Misses, NoRule, TooBig, WrongTask, ContractWrong, RejectedByHuman).map(reason => (Raise(reason), Raised(NoPayload)))
   pure val taskLine: Line[TaskKey, TaskMove] = Map(
@@ -28,7 +28,8 @@ module lines {
       moves: Set((Next, ReadyToReview(NoPayload)), (Restart, Sent(NoPayload))).union(raises) },
     ReadyToReview(NoPayload) -> { owes: Engine, moves: Set((Next, Reviewing(NoPayload))) },
     Reviewing(NoPayload) -> { owes: Reviewer,
-      moves: Set((Next, Reviewing(NoPayload)), (ReleaseTaskReview, Reviewing(NoPayload)), (Next, Done(NoPayload)), (Back, Working(NoPayload))).union(raises) },
+      moves: Set((Next, Reviewing(NoPayload)), (ReleaseTaskReview, Reviewing(NoPayload)), (Next, Done(NoPayload)), (Back, Working(NoPayload)),
+        (Recheck, ReadyToReview(NoPayload))).union(raises) },
     Done(NoPayload) -> { owes: NoDuty, moves: Set() },
     Raised(NoPayload) -> { owes: NoDuty, moves: Set() }
   )
@@ -104,6 +105,7 @@ module lines {
           | Raise(reason) => taskMove(task, derived, Raised(reason))
           | Restart => task
           | ReleaseTaskReview => task
+          | Recheck => task
         }
       }
     | _ => task
@@ -182,6 +184,8 @@ module lines {
 // The wait line: the real task phases and the party that owes each move ending a wait.
 // It mirrors `src/domain/project/events.ts`: `ReadyToReview` is the Engine step before
 // `Reviewing`, `Done` keeps its Engine back moves, and `Split`/`Raised`/`Dropped` are real.
+// `Reviewing.back` carries the reviewer's return; `Reviewing.recheck` is the engine's
+// newer-basis move, so that row names Engine for both recheck destinations.
 // `owes` is the row's default/effective party; every edge also carries its own `by` duty, so
 // a state with several actors (`Raised`) names each one. `Blocked` is a model-local overlay
 // for the dead-end probe: the edge into it names its proposer, while `Blocked` itself owes
@@ -206,7 +210,8 @@ module waitLine {
       { to: Reviewing, by: Engine }, { to: Requested, by: Sender },
       { to: Dropped, by: Sender }, { to: Done, by: Reviewer },
       { to: Working, by: Reviewer }, { to: Split, by: Reviewer },
-      { to: Sent, by: Reviewer }, { to: ReadyToReview, by: Reviewer },
+      { to: Sent, by: Reviewer }, { to: Split, by: Engine },
+      { to: ReadyToReview, by: Engine },
       { to: Raised, by: Reviewer }, { to: Blocked, by: Reviewer }) },
     Done -> { owes: NoDuty, moves: Set(
       { to: Sent, by: Engine }, { to: Split, by: Engine },

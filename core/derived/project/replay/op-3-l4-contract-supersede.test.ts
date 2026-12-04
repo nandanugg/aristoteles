@@ -162,7 +162,7 @@ test('a live recheck child cannot report the old list; its stop rechecks the new
     if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck') throw new Error('Expected the released recheck')
     expect(phase.basis.changed.map(({ text }) => text)).toEqual([...promises('v3')])
     expect((yield* journal.eventsAfter(before)).slice(-3).map((event) => [event.line, event.move])).toEqual([
-      ['Proposal', 'next'], ['Task', 'release'], ['Task', 'back'],
+      ['Proposal', 'next'], ['Task', 'release'], ['Task', 'recheck'],
     ])
     // The released child's late report is refused, never merged into the new basis.
     const late = yield* Effect.result(submit(journal, {

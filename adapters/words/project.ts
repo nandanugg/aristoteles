@@ -418,6 +418,8 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         }
         if (event.from === 'ReadyToReview' && event.move === 'recheck')
           return `Task ${event.key} recheck basis replaced by newer guidance.`
+        if (event.from === 'Reviewing' && event.move === 'recheck')
+          return `Task ${event.key} review replaced by newer guidance.`
         if (event.from === 'ReadyToReview') return [`Task ${event.key} ready for review`,
           ...event.input.outcomes.map(({ criterion, _tag, evidence }) => `${criterion.name} · ${_tag} · ${taskEvidenceWords(evidence)}`),
         ].join('\n')

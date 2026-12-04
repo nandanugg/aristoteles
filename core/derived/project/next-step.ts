@@ -1,7 +1,7 @@
 import { Result } from 'effect'
 import {
   actorFor, type ReadPosition, currentQuestion, parentOf, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork, unsettledAttempt,
-  fixDuty, pendingFix, pipelineStaff, raisedReason, senderOf, takeAsIsEligibility, taskMembership, taskRole, taskStart, type LiveSession, type Owner, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent,
+  contractFixParent, fixDuty, pendingContract, pendingFix, pipelineStaff, raisedReason, senderOf, takeAsIsEligibility, taskMembership, taskRole, taskStart, type LiveSession, type Owner, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent,
 } from '../../schema/project.ts'
 import { lastSessionAct } from './session-read.ts'
 import { mayAssignTaskReview } from './review.ts'
@@ -109,7 +109,19 @@ export const availableSteps = (
       ? parentOf(project, task.key) : undefined
     // The staff serving the parent's role writes the promises the dependent part waits for.
     const contract = current && waitingParent && staffOf(project, waitingParent.role)?.key === current.staff
+    // A leaf raised for a broken promise names the parent contract its role must replace;
+    // one open replacement is the proposal step, not a second request.
+    const contractFixWork = task.work._tag === 'Parent' && task.phase._tag === 'Split' ? task.work : undefined
+    const contractFixPart = current && contractFixWork !== undefined &&
+      staffOf(project, task.role)?.key === current.staff && pendingContract(project, task.key) === undefined
+      ? contractFixWork.partition.parts.map(({ task: key }) => project.tasks.get(key)).find((part) =>
+        part !== undefined && taskMembership(project, part) === 'Current' &&
+        contractFixParent(project, part)?.key === task.key)
+      : undefined
     if (contract) due.push({ _tag: 'Available', subject, for: 'Contract', read: project.read })
+    else if (contractFixPart) due.push({
+      _tag: 'Available', subject: { _tag: 'Task', task: contractFixPart }, for: 'Contract', read: project.read,
+    })
     else if (task.phase._tag === 'Raised' && raisedReason(task.phase) === 'Interference' && actor && sender && sameActor(sender, actor))
       due.push({ _tag: 'Available', subject, for: 'Interference', read: project.read })
     else if (split) due.push({ _tag: 'Available', subject, for: 'Split', read: project.read })

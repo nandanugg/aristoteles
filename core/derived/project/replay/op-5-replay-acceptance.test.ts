@@ -273,16 +273,16 @@ test('acceptanceRestart replaces one child, appends nothing, and retries accepta
       yield* projectRuns(directory, path, journal).review
       expect(liveTaskRuns(directory, journal, path, assigned.assignment.queuedIn)).toHaveLength(1)
       expect(yield* journal.eventsAfter(before)).toEqual([])
-      // The retried acceptance commits once, releases once, and never appends a back before it.
+      // The retried acceptance commits once, releases once, and never appends a recheck before it.
       const accepted = yield* submitThrough(journal, projectRuns(directory, path, journal), {
         read: before, line: 'Proposal', key: pending.key, move: 'review',
         input: { facts: evidence('Holds', 'Contract') },
       }, actor)
       const appended = (yield* journal.eventsAfter(before)).map((event) => [event.line, event.move])
-      expect(appended).toEqual([['Proposal', 'next'], ['Task', 'release'], ['Task', 'back']])
+      expect(appended).toEqual([['Proposal', 'next'], ['Task', 'release'], ['Task', 'recheck']])
       expect(appended.filter(([, move]) => move === 'release')).toHaveLength(1)
-      expect(appended.filter(([, move]) => move === 'back')).toHaveLength(1)
-      expect(appended.findIndex(([, move]) => move === 'back'))
+      expect(appended.filter(([, move]) => move === 'recheck')).toHaveLength(1)
+      expect(appended.findIndex(([, move]) => move === 'recheck'))
         .toBeGreaterThan(appended.findIndex(([, move]) => move === 'release'))
       // The released review records its empty command list, then takes its one fresh child
       // and completes on V3.
