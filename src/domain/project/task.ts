@@ -186,7 +186,8 @@ const leaf = {
     // Working: a restart drops the phase, and a pickup starts a fresh attempt.
     Schema.TaggedStruct('Working', { attempt: Attempt, previous: PreviousResult, returned: LastAttempt })
       .check(Schema.makeFilter(({ returned, attempt }) =>
-        returned._tag === 'None' || attempt.feedback._tag !== 'None')),
+        returned._tag === 'None' ||
+        (returned.number === attempt.number && attempt.feedback._tag !== 'None'))),
     ...resultPhases(AttemptResult, reviewing({ result: AttemptResult, outcomes: CommandOutcomes, basis: ReviewBasis })),
   ]),
 }
