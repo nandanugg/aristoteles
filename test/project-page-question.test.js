@@ -212,3 +212,43 @@ test('a stale owner choice refreshes the served page and keeps the refusal', asy
     await project.close()
   }
 }, 90_000)
+
+test('a render error is named on the page and the next poll draws it again', async () => {
+  const project = await projectPage('render-error')
+  try {
+    const token = await project.start()
+    const { browser, ok, put } = project
+    const before = await browser.readNow()
+
+    // Break the next render's element creation without touching the journal or the poll.
+    await browser.page.evaluate(() => {
+      const create = document.createElementNS.bind(document)
+      window.__breakDraw = false
+      document.createElementNS = (...args) => {
+        if (window.__breakDraw) throw new Error('forced draw failure')
+        return create(...args)
+      }
+    })
+    await browser.page.evaluate(() => { window.__breakDraw = true })
+    const text = 'Does the page name a failed draw?'
+    put('question.yaml', {
+      key: 'question:draw', text,
+      expects: { _tag: 'ShortAnswer' }, owner: { _tag: 'Project' },
+    })
+    await ok(['question', 'owner', '--on=' + (await project.snapshot()).project.read, '--file=question.yaml'], token)
+    const after = (await project.snapshot()).project.read
+
+    // The draw threw: the page names the problem and does not claim the undrawn read.
+    await browser.page.waitForFunction(() => document.querySelector('.page-status')?.textContent?.includes('could not draw'))
+    expect(await browser.readNow()).toBe(before)
+    expect(await browser.page.getByRole('form', { name: text }).count()).toBe(0)
+
+    // The next poll retries the same fold; once the draw succeeds the read and the card arrive.
+    await browser.page.evaluate(() => { window.__breakDraw = false })
+    await browser.read(after)
+    await browser.page.getByRole('form', { name: text }).waitFor()
+    expect(await browser.page.locator('.page-status').textContent()).toBe('')
+  } finally {
+    await project.close()
+  }
+}, 90_000)
