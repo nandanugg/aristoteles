@@ -1,0 +1,1247 @@
+// Brief 10 S1: one scripted real-browser rehearsal from an empty project. Fake agents only:
+// the launch template is a local script that acks and collects the bootstrap and then sleeps;
+// no AI CLI and no token leaves the local capture directory. The walkthrough is separate from
+// project-first-task.test.js, which owns the performance and race coverage.
+import { expect, test } from 'bun:test'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { bootstrapSocket } from '../adapters/live/bootstrap.ts'
+import { owner } from '../src/store/project.probe.ts'
+import { openWalkthrough } from './browser/project-walkthrough.check.js'
+
+const bin = resolve(import.meta.dir, '../bin/work.js')
+const until = async (read, description) => {
+  const deadline = Date.now() + 10000
+  do {
+    const value = await read()
+    if (value) return value
+    await Bun.sleep(35)
+  } while (Date.now() < deadline)
+  throw new Error('Did not observe ' + description)
+}
+const quote = (word) => "'" + word.replaceAll("'", "'\\''") + "'"
+const git = (cwd, ...args) => expect(Bun.spawnSync(['git', '-C', cwd, ...args]).exitCode).toBe(0)
+const excerpt = (text) => ({ _tag: 'Quote', file: 'sample.md', lines: { first: 1, last: 1 }, text })
+const taskEvidence = (text) => ({ ...excerpt(text), source: { _tag: 'None' } })
+const plainQuote = (text) => ({ _tag: 'Quote', file: 'sample.md', lines: { first: 1, last: 1 }, text })
+
+test('the page walks the whole onboarding and task flow with fake agents', async () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'project-walkthrough-'))
+  const dir = join(scratch, 'repo')
+  const db = join(scratch, 'project.db')
+  const captures = join(scratch, 'launches')
+  const path = join(scratch, 'bin')
+  mkdirSync(dir)
+  mkdirSync(captures, { mode: 0o700 })
+  mkdirSync(path)
+  expect(statSync(captures).mode & 0o777).toBe(0o700)
+  const launch = join(scratch, 'local-session')
+  const realTmux = Bun.which('tmux')
+  if (!realTmux) throw new Error('tmux is required for the local rehearsal')
+  writeFileSync(join(path, 'tmux'), `#!/bin/sh
+key=
+for arg in "$@"; do
+  case "$arg" in
+    boot-*) key=$(printf '%s' "$arg" | cut -c 6-);;
+  esac
+done
+case " $* " in
+  *" new-session "*) [ -z "$key" ] || date +%s%3N > ${quote(captures)}/"$key.issued";;
+esac
+exec ${quote(realTmux)} "$@"
+`, { mode: 0o700 })
+  writeFileSync(launch, `#!/bin/sh
+umask 077
+if [ -n "$ARISTOTELES_BOOTSTRAP_PROJECT" ]; then
+  sleep 1
+  ${quote(process.execPath)} ${quote(bin)} session ack "$ARISTOTELES_BOOTSTRAP_SESSION" > ${quote(captures)}/host.intro || exit
+  ${quote(process.execPath)} ${quote(bin)} session collect "$ARISTOTELES_BOOTSTRAP_SESSION" --noguide > ${quote(captures)}/host || exit
+else
+  key=$(printf '%s' "$ARISTOTELES_SESSION" | cut -c 9-)
+  if [ -n "$ARISTOTELES_LAUNCH_NONCE" ]; then
+    ${quote(process.execPath)} ${quote(bin)} session ack "$ARISTOTELES_SESSION" > ${quote(captures)}/"$key.intro" || exit
+  fi
+  printf '%s' "$ARISTOTELES_TOKEN" > ${quote(captures)}/"$key.token"
+  date +%s%3N > ${quote(captures)}/"$key.started"
+fi
+exec sleep 900
+`, { mode: 0o700 })
+  expect(statSync(launch).mode & 0o777).toBe(0o700)
+  const env = { ...process.env, PATH: path + ':' + process.env.PATH, WORK_DIR: dir,
+    ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
+  for (const key of ['TMUX', 'TMUX_PANE', 'ARISTOTELES_SESSION', 'ARISTOTELES_TOKEN']) delete env[key]
+  const call = async (args, token) => {
+    const child = Bun.spawn([process.execPath, bin, ...args], {
+      cwd: dir, env: { ...env, ...(token ? { ARISTOTELES_TOKEN: token } : {}) },
+      stdout: 'pipe', stderr: 'pipe',
+    })
+    const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+    return { out: out.replaceAll('\r', ''), err, code }
+  }
+  const ok = async (args, token) => {
+    const result = await call(args, token)
+    expect(result.err + (result.code ? result.out : '')).toBe('')
+    expect(result.code).toBe(0)
+    return result.out
+  }
+  const put = (name, input) => writeFileSync(join(dir, name), Bun.YAML.stringify(input))
+  const secrets = []
+  let browser
+  let webPid
+  try {
+    git(dir, 'init', '-q')
+    git(dir, 'config', 'user.name', owner.name)
+    writeFileSync(join(dir, 'AGENTS.md'), 'Review the local output.\n')
+    writeFileSync(join(dir, 'aristoteles.yaml'), 'models:\n  local:\n    skills: .claude/skills\n')
+    await ok(['skill', 'install'])
+    const web = await ok(['start', '--detach'])
+    const url = new URL(/Project page (http:[^\s]+)/u.exec(web)?.[1])
+    const record = readdirSync(join(scratch, 'project-ui')).find((name) => name.endsWith('.json'))
+    const webRecord = join(scratch, 'project-ui', record)
+    webPid = JSON.parse(readFileSync(webRecord, 'utf8')).pid
+    const state = async () => (await (await fetch(new URL('api/project/snapshot', url))).json()).project
+    const basis = async () => '--on=' + (await state()).read
+    const events = async () => (await fetch(new URL('api/project/events?after=0', url))).json()
+    const fresh = async (before) => {
+      const file = await until(() => readdirSync(captures).find((name) => name.endsWith('.started') && !before.has(name)), 'fresh child')
+      const suffix = file.slice(0, -'.started'.length)
+      const tokenFile = join(captures, suffix + '.token')
+      const token = readFileSync(tokenFile, 'utf8')
+      expect(statSync(tokenFile).mode & 0o777).toBe(0o600)
+      expect(existsSync(join(captures, suffix + '.issued'))).toBe(true)
+      secrets.push(token)
+      return { token, started: Number(readFileSync(join(captures, suffix + '.started'), 'utf8')) }
+    }
+    const apply = async (args, token, label) => {
+      const text = await ok(args, token)
+      const numbers = [...text.matchAll(/Committed event (\d+)/gu)].map((match) => Number(match[1]))
+      if (!numbers.length) throw new Error(label + ' printed no committed event: ' + text)
+      const number = Math.max(...numbers)
+      await browser.read(number)
+      return { number, text }
+    }
+    const launchStaff = async (staffKey) => {
+      const launched = await ok(['session', 'launch', staffKey])
+      const key = /Staff session (session:[a-f0-9]+)/u.exec(launched)?.[1]
+      const suffix = key.slice(8)
+      const tokenFile = join(captures, suffix + '.token')
+      const token = await until(() => existsSync(tokenFile) && readFileSync(tokenFile, 'utf8'), 'staff token')
+      expect(statSync(tokenFile).mode & 0o777).toBe(0o600)
+      const intro = readFileSync(join(captures, suffix + '.intro'), 'utf8').trimEnd()
+      secrets.push(token)
+      return { key, token, intro }
+    }
+
+    browser = await openWalkthrough(url.href)
+    const page = browser.page
+    const screen = {
+      opening: page.locator('section[aria-label="Opening"]'),
+      onboarding: page.locator('section[aria-label="Onboarding"]'),
+      board: page.locator('.board-page'),
+      staff: page.locator('.staff-stage'),
+      directions: page.locator('section[aria-label="Directions"]'),
+      waits: page.locator('section[aria-label="Waits for you"]'),
+      terminals: page.locator('section[aria-label="Terminals"]'),
+    }
+    const phase = async (name, role, expected) => {
+      const wantedState = expected === 'ReadyToReview' ? 'Ready to review' : expected
+      const deadline = Date.now() + 4000
+      let shown = { count: 0 }
+      for (;;) {
+        shown = await page.evaluate(({ wanted }) => {
+          const cards = [...document.querySelectorAll('article.card.task')]
+            .filter((card) => card.getAttribute('aria-label') === wanted)
+          if (cards.length !== 1) return { count: cards.length }
+          const card = cards[0]
+          return {
+            count: 1,
+            state: card.querySelector('.card-head .state')?.textContent?.trim(),
+            forLine: card.querySelector('p.for')?.textContent?.trim(),
+            visible: card.offsetParent !== null,
+          }
+        }, { wanted: name })
+        if (shown.count === 1 && shown.visible === true && shown.state === wantedState &&
+            shown.forLine?.includes('for ' + role)) return
+        if (Date.now() > deadline) break
+        await Bun.sleep(50)
+      }
+      expect(shown).toMatchObject({ count: 1, visible: true, state: wantedState })
+      expect(shown.forLine).toContain('for ' + role)
+    }
+    const cardText = (name) => page.evaluate((wanted) => {
+      const card = [...document.querySelectorAll('article.card.task')]
+        .find((candidate) => candidate.getAttribute('aria-label') === wanted)
+      return card?.innerText ?? ''
+    }, name)
+    const boardText = () => page.evaluate(() => document.querySelector('.board-page')?.innerText ?? '')
+    const waitsText = () => page.evaluate(() => document.querySelector('section[aria-label="Waits for you"]')?.innerText ?? '')
+    const actText = (key) => page.evaluate((wanted) => document.getElementById(wanted)?.innerText ?? '', key)
+    const buttonShown = (name, text) => page.evaluate(({ wanted, button }) => {
+      const card = [...document.querySelectorAll('article.card.task')]
+        .find((candidate) => candidate.getAttribute('aria-label') === wanted)
+      return [...(card?.querySelectorAll('button') ?? [])].some((one) => one.textContent?.trim() === button)
+    }, { wanted: name, button: text })
+    const acceptOnPage = async (key) => {
+      await browser.read((await state()).read)
+      await browser.accept(key)
+      const accepted = (await state()).proposals.find((proposal) => proposal.key === key)
+      const version = accepted.phase.number
+      const card = page.locator(`[id=${JSON.stringify(key)}]`)
+      await card.getByText(`Accepted · version ${version}`, { exact: true }).waitFor()
+      return { accepted, version }
+    }
+    const report = async (task, input, label) => {
+      put('report.yaml', input)
+      return apply(['report', typeof task === 'string' ? task : task.key, await basis(), '--file=report.yaml'], hostToken, label)
+    }
+    const sendTask = async (draft, label) => {
+      put('task.yaml', draft)
+      return apply(['send', await basis(), '--file=task.yaml'], hostToken, label)
+    }
+    const proposalRules = JSON.parse(await ok(['onboard', 'rules', '--noguide'])).rules
+    const facts = (tag, verdict = 'Holds') => ({
+      outcomes: proposalRules[tag].map((criterion) => ({ _tag: verdict, criterion,
+        evidence: { _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify(tag) } })),
+      findings: [],
+    })
+    const submitProposal = async (key, value, token = hostToken) => {
+      put('draft.yaml', { line: 'Proposal', key, move: 'submit', input: { value } })
+      const before = new Set(readdirSync(captures))
+      const submitted = await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], token, key + ' submit')
+      const child = await fresh(before)
+      expect(await ok(['wait'], child.token)).toContain('Draft for review (proposal.json)')
+      return { submitted, child }
+    }
+    const reviewProposal = async (key, tag, child, verdict = 'Holds') => {
+      put('facts.yaml', facts(tag, verdict))
+      return apply(['review', key, await basis(), '--file=facts.yaml'], child.token, key + ' review')
+    }
+    const propose = async (key, value, token = hostToken) => {
+      put('draft.yaml', { line: 'Proposal', key, move: 'open',
+        input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
+      await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], token, key + ' open')
+      const { child } = await submitProposal(key, value, token)
+      await reviewProposal(key, value._tag, child)
+    }
+    let hostToken
+    let openingStaff
+    let hostLive
+    let writer
+    let pipeline
+    let checker
+    let accepted
+    let promptRule
+
+    await browser.step('W01 opening', async () => {
+      await browser.read(0)
+      await browser.visit('Opening', screen.opening)
+      await screen.opening.getByRole('heading', { name: 'Open the project', exact: true }).waitFor()
+      const ownerInput = page.getByLabel('Owner name')
+      expect(await ownerInput.inputValue()).toBe(owner.name)
+      expect(await ownerInput.isEditable()).toBe(false)
+      await screen.opening.getByText('Host', { exact: true }).first().waitFor()
+      await screen.opening.getByText('Pipeline', { exact: true }).first().waitFor()
+      await screen.opening.getByRole('article', { name: 'Staff' }).waitFor()
+      await screen.opening.getByRole('region', { name: 'Subscription' }).waitFor()
+      await screen.opening.getByRole('button', { name: 'Open the project' }).waitFor()
+      expect(await browser.readNow()).toBe(0)
+    })
+
+    await browser.step('W02 opening-validation', async () => {
+      await page.getByRole('button', { name: 'Add a Work role' }).click()
+      await page.getByLabel('Work role name').fill('Writer')
+      await page.getByRole('button', { name: 'Open the project' }).click()
+      await screen.opening.getByRole('alert').getByText('Give every Work role both a name and its responsibility.', { exact: true }).waitFor()
+      await page.getByLabel('Responsibility').fill('Writes the result')
+      await page.getByRole('button', { name: 'Add a Work role' }).click()
+      const removes = page.getByRole('button', { name: 'Remove', exact: true })
+      expect(await removes.count()).toBe(2)
+      await removes.nth(1).click()
+      expect(await removes.count()).toBe(1)
+      await page.getByLabel('Human name').fill('Mira')
+      await page.getByLabel('Launch template').fill(launch + ' {session}')
+      const open = page.getByRole('button', { name: 'Open the project' })
+      await open.waitFor()
+      await expect(open.isEnabled()).resolves.toBe(true)
+      await open.click()
+      await screen.onboarding.waitFor()
+    })
+
+    await browser.step('W03 opened', async () => {
+      await browser.visit('Onboarding', screen.onboarding)
+      await screen.onboarding.getByRole('heading', { name: 'Review the onboarding', exact: true }).waitFor()
+      await screen.onboarding.getByText('Onboarding', { exact: true }).first().waitFor()
+      await screen.onboarding.locator('article[aria-label="Staff Mira"]').waitFor()
+      await screen.onboarding.locator('section[aria-label="Project roles"] .role-directory-card')
+        .filter({ hasText: 'Writer' }).first().waitFor()
+      await screen.onboarding.locator('section[aria-label="Staffing arrangement"]').waitFor()
+      await screen.onboarding.getByText('No direction waits for you. The host drafts one from the repository.', { exact: true }).waitFor()
+      await screen.onboarding.getByText('Accept the onboarding proposals before activation.', { exact: true }).waitFor()
+      await screen.onboarding.getByText('the staffing arrangement', { exact: true }).waitFor()
+      await screen.onboarding.getByText('a direction', { exact: true }).waitFor()
+      expect(await screen.onboarding.getByRole('article', { name: /^Local|^Writer|^Stage/u }).count()).toBe(0)
+      const project = await state()
+      openingStaff = project.staffing.staff[0]
+      expect(openingStaff.name).toBe('Mira')
+      const roles = project.roles
+      writer = roles.find((role) => role._tag === 'Work' && role.name === 'Writer')
+      pipeline = roles.find((role) => role._tag === 'Pipeline')
+      expect(openingStaff.roles).toEqual(expect.arrayContaining([writer.key, pipeline.key]))
+      expect(project.staffing.subscriptions.length).toBe(1)
+    })
+
+    await browser.step('W04 terminals-empty', async () => {
+      await browser.go('terminal', screen.terminals)
+      await browser.visit('Terminals', screen.terminals)
+      await screen.terminals.getByText('No staff session yet.', { exact: true }).waitFor()
+    })
+
+    await browser.step('W05 directions-empty', async () => {
+      await browser.go('directions', screen.directions)
+      await browser.visit('Directions', screen.directions)
+      await screen.directions.getByText('No direction is accepted yet. The host drafts one during onboarding.', { exact: true }).waitFor()
+    })
+
+    await browser.step('W06 waits-empty', async () => {
+      await browser.go('waits', screen.waits)
+      await browser.visit('Waits for you', screen.waits)
+      await screen.waits.getByText('Nothing waits for you.', { exact: true }).waitFor()
+    })
+
+    await browser.step('W10 host-live', async () => {
+      await browser.go('onboarding', screen.onboarding)
+      hostLive = await launchStaff(openingStaff.key)
+      hostToken = hostLive.token
+      expect(hostLive.intro).toContain('Session introduction for Mira')
+      expect(hostLive.intro).toContain('Host')
+      expect(hostLive.intro).toContain('Pipeline')
+      expect(hostLive.intro).toContain('No accepted directions yet.')
+      expect(hostLive.intro).toContain(hostLive.key)
+    })
+
+    const direction = () => ({
+      _tag: 'Direction', name: 'Local walkthrough direction',
+      summary: 'Keep the local result short and checked.',
+      text: 'A direction for the local walkthrough.',
+      source: { _tag: 'Local' },
+      stages: [
+        { name: 'Prepare the result', role: writer.key, work: 'Prepare the result.', where: { _tag: 'Project' } },
+        { name: 'Write the result', role: writer.key, work: 'Write the result.', where: { _tag: 'Project' } },
+        { name: 'Check the result', role: pipeline.key, work: 'Check the result.', where: { _tag: 'Project' } },
+      ],
+      standards: [{
+        _tag: 'Standard', name: 'Local evidence', text: 'Show the evidence.', scope: { _tag: 'Everywhere' },
+        rules: [
+          { _tag: 'Rule', name: 'File exists', text: 'The result file exists.',
+            verification: { _tag: 'Command', text: 'test -f sample.md' },
+            knownBreaks: [plainQuote('A break seen before')],
+            examples: { holds: [{ _tag: 'MadeUp', text: 'All tests pass.' }],
+              breaks: [{ _tag: 'MadeUp', text: 'One test fails.' }] } },
+          { _tag: 'Rule', name: 'Clear wording', text: 'The wording is clear.',
+            verification: { _tag: 'Prompt', question: 'Is the wording clear?', source: excerpt('Local first result') },
+            knownBreaks: [],
+            examples: { holds: [{ _tag: 'MadeUp', text: 'Clear.' }],
+              breaks: [{ _tag: 'MadeUp', text: 'Unclear.' }] } },
+        ],
+      }],
+    })
+
+    await browser.step('W11 direction-open', async () => {
+      await propose('proposal:direction', direction())
+      await browser.read((await state()).read)
+      const card = page.locator('[id="proposal:direction"]')
+      await card.getByRole('heading', { name: 'Local walkthrough direction', exact: true }).waitFor()
+      await card.getByText('Waiting for you', { exact: true }).waitFor()
+    })
+
+    await browser.step('W12 direction-modal', async () => {
+      const card = page.locator('[id="proposal:direction"]')
+      await card.getByRole('button', { name: 'Read direction', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Direction', exact: true })
+      await browser.visit('Direction', dialog)
+      await dialog.getByRole('heading', { name: 'Local walkthrough direction', exact: true }).waitFor()
+      await dialog.getByText('Keep the local result short and checked.', { exact: true }).waitFor()
+      await dialog.getByRole('region', { name: 'Stages' }).waitFor()
+      await dialog.getByRole('region', { name: 'Standards' }).waitFor()
+      await dialog.getByRole('region', { name: 'Rule File exists' }).getByText('Check', { exact: true }).waitFor()
+      await dialog.getByRole('region', { name: 'Rule File exists' }).getByText('Input', { exact: true }).waitFor()
+      await dialog.getByRole('region', { name: 'Rule File exists' }).getByText('Passing output', { exact: true }).first().waitFor()
+      await dialog.getByRole('region', { name: 'Rule File exists' }).getByText('Failing output', { exact: true }).first().waitFor()
+      await dialog.getByText('Known break', { exact: true }).waitFor()
+      await dialog.getByRole('button', { name: 'Accept', exact: true }).waitFor()
+      await dialog.getByRole('button', { name: 'Remove', exact: true }).waitFor()
+      await dialog.getByRole('button', { name: 'Send back', exact: true }).waitFor()
+      await dialog.getByText('The review holds for this direction.', { exact: true }).waitFor()
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+    })
+
+    await browser.step('W13 direction-send-back', async () => {
+      const card = page.locator('[id="proposal:direction"]')
+      await card.getByRole('textbox', { name: 'What should change?', exact: true }).fill('Mention the local file.')
+      await card.getByRole('button', { name: 'Send back', exact: true }).click()
+      await card.waitFor({ state: 'hidden' })
+      await screen.onboarding.getByText('No direction waits for you. The host drafts one from the repository.', { exact: true }).waitFor()
+      const returnedRead = (await state()).read
+      const returned = await ok(['wait', '--on=' + (returnedRead - 1), '--noguide'], hostToken)
+      expect(returned).toContain('Proposal proposal:direction returned')
+      expect(returned).toContain('Mention the local file.')
+      const revised = { ...direction(), summary: 'Keep the local result short, checked and named.' }
+      const { child } = await submitProposal('proposal:direction', revised)
+      await reviewProposal('proposal:direction', 'Direction', child)
+      await browser.read((await state()).read)
+      await card.getByText('Waiting for you', { exact: true }).waitFor()
+      await card.getByText('Keep the local result short, checked and named.', { exact: true }).waitFor()
+    })
+
+    await browser.step('W14 direction-accept', async () => {
+      const { version } = await acceptOnPage('proposal:direction')
+      const acceptedProposal = (await state()).proposals.find((proposal) => proposal.key === 'proposal:direction')
+      accepted = { number: acceptedProposal.phase.number, acceptedIn: acceptedProposal.phase.acceptedIn,
+        value: acceptedProposal.subject.value }
+      promptRule = accepted.value.standards[0].rules[1]
+      expect(version).toBe(accepted.number)
+    })
+
+    await browser.step('W51 directions', async () => {
+      await browser.go('directions', screen.directions)
+      await browser.visit('Directions', screen.directions)
+      await screen.directions.getByText('Local walkthrough direction', { exact: true }).waitFor()
+      await screen.directions.getByText('Accepted · v' + accepted.number, { exact: true }).waitFor()
+      await screen.directions.getByRole('button', { name: /Local walkthrough direction/u }).click()
+      const dialog = page.getByRole('dialog', { name: 'Direction', exact: true })
+      await dialog.getByText('Accepted · version ' + accepted.number, { exact: true }).waitFor()
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      await browser.go('onboarding', screen.onboarding)
+    })
+
+    await browser.step('W20 role-proposal', async () => {
+      const role = { _tag: 'Role', name: 'Checker', summary: 'Checks the result against the direction.',
+        introduction: 'Read every result before it is accepted.', duties: ['Check the result'] }
+      await propose('proposal:checker', role)
+      await browser.read((await state()).read)
+      const card = page.locator('[id="proposal:checker"]')
+      await card.getByRole('heading', { name: 'Checker', exact: true }).waitFor()
+      await screen.onboarding.getByRole('heading', { name: 'Other proposals', exact: true }).waitFor()
+      const { version } = await acceptOnPage('proposal:checker')
+      const project = await state()
+      checker = project.roles.find((candidate) => candidate.name === 'Checker')
+      expect(checker).toMatchObject({ _tag: 'Work', key: 'role:checker' })
+      expect(version).toBe(project.proposals.find((proposal) => proposal.key === 'proposal:checker').phase.number)
+      const checkerDetails = screen.onboarding.locator('section[aria-label="Project roles"] .role-directory-card')
+        .filter({ hasText: 'Checker' }).first()
+      await checkerDetails.locator('summary').click()
+      await checkerDetails.getByText('Checks the result against the direction.', { exact: true }).waitFor()
+    })
+
+    await browser.step('W50a staff-unstaffed', async () => {
+      await browser.go('staff', screen.staff)
+      await browser.visit('Staff', screen.staff)
+      await screen.staff.locator('section[aria-label="Roles"]').waitFor()
+      await screen.staff.getByRole('heading', { name: 'Sessions', exact: true }).waitFor()
+      await screen.staff.getByRole('heading', { name: 'Review queue', exact: true }).waitFor()
+      await screen.staff.getByRole('heading', { name: 'Task groups', exact: true }).waitFor()
+      await screen.staff.getByRole('heading', { name: 'Subscriptions', exact: true }).waitFor()
+      const checkCard = screen.staff.getByRole('article', { name: 'Role Checker', exact: true })
+      await checkCard.getByText('No staff yet', { exact: true }).waitFor()
+      await checkCard.getByText('No task yet.', { exact: true }).waitFor()
+      const pipelineCard = screen.staff.getByRole('article', { name: 'Role Pipeline', exact: true })
+      await pipelineCard.getByText('Mira', { exact: true }).waitFor()
+      await pipelineCard.getByText(/Live · pane %/u).waitFor()
+      await screen.staff.getByText('No review waits.', { exact: true }).waitFor()
+      await screen.staff.getByText('No task group yet.', { exact: true }).waitFor()
+      await screen.staff.getByText('No estimate', { exact: false }).first().waitFor()
+      await browser.go('onboarding', screen.onboarding)
+    })
+
+    await browser.step('W21 responsibility-proposal', async () => {
+      const project = await state()
+      const pipelineRole = project.roles.find((role) => role._tag === 'Pipeline')
+      const roleDetails = screen.onboarding.locator('.role-directory-card').filter({ hasText: pipelineRole.name }).first()
+      await roleDetails.locator('summary').click()
+      const form = roleDetails.locator('form')
+      await form.getByLabel('Summary').fill('Turns project guidance into checked work and reviews.')
+      await form.getByLabel('Introduction').fill('Read the direction, prepare work, and check every result.')
+      await form.getByLabel('Duties').fill('Prepare proposals\nCheck every result')
+      const before = new Set(readdirSync(captures))
+      await form.getByRole('button', { name: 'Send for review', exact: true }).click()
+      await roleDetails.getByText('A responsibility change is with the host.', { exact: true }).waitFor()
+      const child = await fresh(before)
+      expect(await ok(['wait'], child.token)).toContain('Draft for review (proposal.json)')
+      await browser.go('staff', screen.staff)
+      await browser.visit('Staff', screen.staff)
+      const reviewQueue = await page.evaluate(() =>
+        document.querySelector('.staff-side section[aria-label="Review queue"]')?.innerText ?? '')
+      expect(reviewQueue).toContain('Responsibility proposal')
+      expect(reviewQueue).toContain('Running')
+      await browser.go('onboarding', screen.onboarding)
+      const proposal = (await state()).proposals.find((candidate) => candidate.subject.value._tag === 'Responsibility')
+      expect(proposal).toBeDefined()
+      await reviewProposal(proposal.key, 'Responsibility', child)
+      await browser.read((await state()).read)
+      if (!(await roleDetails.evaluate((element) => element.open))) await roleDetails.locator('summary').click()
+      await roleDetails.getByText('A responsibility change waits for you.', { exact: true }).waitFor()
+      const card = page.locator(`[id=${JSON.stringify(proposal.key)}]`)
+      await card.getByText('Waiting for you', { exact: true }).waitFor()
+      const { version } = await acceptOnPage(proposal.key)
+      expect(version).toBeGreaterThan(1)
+      await roleDetails.getByText('Turns project guidance into checked work and reviews.', { exact: true }).waitFor()
+      await roleDetails.getByText('Check every result', { exact: true }).waitFor()
+    })
+
+    const staffingPlan = async () => {
+      const project = await state()
+      const current = project.staffing
+      const first = current.staff.find((staff) => staff.key === openingStaff.key)
+      const subscription = current.subscriptions[0]
+      const secondKey = 'staff:checker'
+      const secondSubscription = { key: 'subscription:checker', provider: 'local', account: 'checker',
+        plan: 'fixed', usageWindow: 300, sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } }
+      const second = { _tag: 'Staff', key: secondKey, name: 'Rani', model: 'local-check',
+        launch: launch + ' {session}', subagents: 2, roles: [checker.key],
+        subscription: { key: secondSubscription.key }, why: 'Checks the result independently.' }
+      return { plan: { _tag: 'Staffing', staff: [first, second], subscriptions: [subscription, secondSubscription] },
+        second, secondSubscription }
+    }
+
+    await browser.step('W22 staffing-question', async () => {
+      const { plan } = await staffingPlan()
+      put('draft.yaml', { line: 'Proposal', key: 'proposal:staffing', move: 'open',
+        input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: plan } })
+      await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], hostToken, 'staffing open')
+      const question = 'Should the Checker use the same local model?'
+      put('question.yaml', { key: 'question:staffing', owner: { _tag: 'Proposal', key: 'proposal:staffing' },
+        text: question, expects: { _tag: 'ShortAnswer' } })
+      const asked = await apply(['question', 'owner', await basis(), '--file=question.yaml'], hostToken, 'staffing question')
+      await browser.read((await state()).read)
+      await browser.go('waits', screen.waits)
+      await browser.visit('Waits for you', screen.waits)
+      await screen.waits.getByText('on Staffing arrangement', { exact: true }).waitFor()
+      expect(await waitsText()).toContain('question')
+      await browser.go('onboarding', screen.onboarding)
+      const card = screen.onboarding.getByRole('form', { name: question, exact: true })
+      await card.getByText('Proposal · Staffing', { exact: true }).waitFor()
+      await card.getByLabel('Answer').fill('Use the local model.')
+      await card.getByRole('button', { name: 'Answer', exact: true }).click()
+      await card.waitFor({ state: 'hidden' })
+      const reply = await ok(['wait', '--on=' + asked.number, '--noguide'], hostToken)
+      expect(reply).toContain('Answer to proposal:staffing/question:staffing')
+      expect(reply).toContain('Use the local model.')
+    })
+
+    await browser.step('W23a staffing-submit', async () => {
+      const { plan } = await staffingPlan()
+      const { child } = await submitProposal('proposal:staffing', plan)
+      await reviewProposal('proposal:staffing', 'Staffing', child)
+      await browser.read((await state()).read)
+      await screen.onboarding.getByText('The host sent a staffing change; accept, send back or remove it.', { exact: true }).waitFor()
+      const card = page.locator('[id="proposal:staffing"]')
+      await card.getByText('Staffing', { exact: true }).first().waitFor()
+      await card.getByText('Rani', { exact: true }).first().waitFor()
+      await card.getByText('Checker', { exact: true }).first().waitFor()
+      await browser.go('waits', screen.waits)
+      await browser.visit('Waits for you', screen.waits)
+      expect(await waitsText()).toContain('proposal')
+      await screen.waits.getByText('Staffing', { exact: true }).first().waitFor()
+      await browser.go('onboarding', screen.onboarding)
+    })
+
+    await browser.step('W23b staffing-accept', async () => {
+      const card = page.locator('[id="proposal:staffing"]')
+      await card.getByRole('button', { name: 'Accept', exact: true }).click()
+      await card.waitFor({ state: 'hidden' })
+      const project = await state()
+      const acceptedStaffing = project.proposals.find((proposal) => proposal.key === 'proposal:staffing')
+      const version = acceptedStaffing.phase.number
+      const staffingSection = screen.onboarding.getByRole('region', { name: 'Staffing' })
+      await staffingSection.getByText('Accepted · version ' + version, { exact: true }).waitFor()
+      await staffingSection.getByText('Mira', { exact: true }).first().waitFor()
+      await staffingSection.getByText('Rani', { exact: true }).first().waitFor()
+      const arrangement = staffingSection.getByRole('region', { name: 'Staffing arrangement' })
+      for (const role of project.roles) await arrangement.getByText(role.name, { exact: true }).first().waitFor()
+    })
+
+    await browser.step('W23c staffing-editor', async () => {
+      const staffingSection = screen.onboarding.getByRole('region', { name: 'Staffing' })
+      await staffingSection.getByRole('button', { name: 'Edit the staffing', exact: true }).click()
+      const editor = screen.onboarding.getByRole('form', { name: 'Edit the staffing arrangement' })
+      await editor.locator('article[aria-label="Staff Rani"]').waitFor()
+      await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await editor.waitFor({ state: 'hidden' })
+    })
+
+    await browser.step('W23d waits-activation', async () => {
+      await browser.go('waits', screen.waits)
+      await browser.visit('Waits for you', screen.waits)
+      const text = await waitsText()
+      expect(text).toContain('activation')
+      expect(text).toContain('Review the activation files before starting work.')
+      await screen.waits.getByRole('button', { name: 'Review the activation files', exact: true }).waitFor()
+      await browser.go('onboarding', screen.onboarding)
+    })
+
+    await browser.step('W50b staff-after-staffing', async () => {
+      await browser.go('staff', screen.staff)
+      await browser.visit('Staff', screen.staff)
+      const checkerCard = screen.staff.getByRole('article', { name: 'Role Checker', exact: true })
+      await checkerCard.getByText('Rani', { exact: true }).waitFor()
+      await checkerCard.getByText('No session', { exact: true }).waitFor()
+      await checkerCard.getByText('No session yet', { exact: true }).waitFor()
+      const writerCard = screen.staff.getByRole('article', { name: 'Role Writer', exact: true })
+      await writerCard.getByText('Mira', { exact: true }).waitFor()
+      await screen.staff.getByText('No review waits.', { exact: true }).waitFor()
+      await screen.staff.getByText('No task group yet.', { exact: true }).waitFor()
+      expect(await screen.staff.getByText('No estimate', { exact: false }).count()).toBeGreaterThan(0)
+      await browser.go('onboarding', screen.onboarding)
+    })
+
+    await browser.step('W24 activation', async () => {
+      const files = await (await fetch(new URL('api/project/activation-files', url))).json()
+      expect(files.length).toBeGreaterThan(0)
+      expect(files.some((file) => file.path === 'AGENTS.md')).toBe(true)
+      expect(await screen.onboarding.getByText('Accept the onboarding proposals before activation.', { exact: true }).count()).toBe(0)
+      await screen.onboarding.getByRole('button', { name: 'Review activation files', exact: true }).click()
+      const approved = screen.onboarding.locator('[aria-label="Approved files"]')
+      for (const file of files) {
+        await approved.getByText(file.path, { exact: true }).waitFor()
+        await approved.getByText(file.hash, { exact: true }).waitFor()
+        await approved.getByText(file.before, { exact: true }).waitFor()
+      }
+      await screen.onboarding.getByRole('button', { name: 'Approve and activate', exact: true }).click()
+      await screen.onboarding.getByText('Waiting for the host to acknowledge activation.', { exact: false }).waitFor()
+      await screen.onboarding.getByRole('button', { name: 'Start work', exact: true }).waitFor({ timeout: 10000 })
+      await screen.onboarding.getByRole('button', { name: 'Start work', exact: true }).click()
+      await screen.onboarding.getByText('Step · Work is open.', { exact: true }).waitFor()
+      await screen.onboarding.getByText('Started', { exact: true }).first().waitFor()
+      const hostTokenFile = join(captures, 'host')
+      const hostIntroFile = join(captures, 'host.intro')
+      const newHostToken = await until(() => existsSync(hostTokenFile) && readFileSync(hostTokenFile, 'utf8').trim(), 'host credential')
+      await until(() => existsSync(hostIntroFile), 'host introduction')
+      expect(readFileSync(hostIntroFile, 'utf8')).toContain('Accepted direction Local walkthrough direction')
+      expect(await ok(['wait'], newHostToken)).toContain('Session introduction for Mira')
+      secrets.push(newHostToken)
+      hostToken = newHostToken
+    })
+
+    await browser.step('W25 onboarding-after', async () => {
+      await browser.read((await state()).read)
+      await browser.visit('Onboarding', screen.onboarding)
+      const project = await state()
+      expect(project.phase._tag).toBe('Started')
+      const directionProposal = project.proposals.find((proposal) => proposal.key === 'proposal:direction')
+      const roleProposal = project.proposals.find((proposal) => proposal.key === 'proposal:checker')
+      const responsibility = project.proposals.find((proposal) => proposal.subject.value._tag === 'Responsibility')
+      const staffing = project.proposals.find((proposal) => proposal.key === 'proposal:staffing')
+      for (const proposal of [directionProposal, roleProposal, responsibility]) {
+        const card = page.locator(`[id=${JSON.stringify(proposal.key)}]`)
+        await card.getByText('Accepted · version ' + proposal.phase.number, { exact: true }).waitFor()
+      }
+      await screen.onboarding.getByRole('region', { name: 'Staffing' })
+        .getByText('Accepted · version ' + staffing.phase.number, { exact: true }).waitFor()
+      expect(await screen.onboarding.getByText('Accept the onboarding proposals before activation.', { exact: true }).count()).toBe(0)
+      expect(await page.getByText('Waiting for you', { exact: true }).count()).toBe(0)
+      await screen.onboarding.getByText('Step · Work is open.', { exact: true }).waitFor()
+      await screen.onboarding.getByText('End every staff session before ending the project.', { exact: true }).waitFor()
+      await screen.onboarding.locator('section[aria-label="Project roles"] .role-directory-card')
+        .filter({ hasText: 'Checker' }).first().locator('summary').waitFor()
+      await screen.onboarding.getByRole('region', { name: 'Staffing' }).getByText('Rani', { exact: true }).first().waitFor()
+      await screen.onboarding.getByRole('region', { name: 'Staffing' }).getByText('Mira', { exact: true }).first().waitFor()
+      expect(await screen.onboarding.getByRole('article', { name: /^Local|^Writer|^Stage/u }).count()).toBe(0)
+    })
+
+    await browser.step('W30 board-empty', async () => {
+      await browser.go('board', screen.board)
+      await browser.visit('Board', screen.board)
+      await screen.board.locator('section[aria-label="Task queue"]').waitFor()
+      await screen.board.getByRole('heading', { name: 'Task queue', exact: true }).waitFor()
+      await screen.board.getByRole('heading', { name: 'Questions on you', exact: true }).waitFor()
+      await screen.board.getByRole('heading', { name: 'Contracts', exact: true }).waitFor()
+      await screen.board.getByRole('heading', { name: 'Relayed acts', exact: true }).waitFor()
+      await screen.board.getByText('No task yet.', { exact: true }).waitFor()
+      await screen.board.getByText('No question waits for you.', { exact: true }).waitFor()
+      await screen.board.getByText('No contract binds yet.', { exact: true }).waitFor()
+      await screen.board.getByText('No relayed act yet.', { exact: true }).waitFor()
+    })
+
+    await browser.step('W31 first-task', async () => {
+      await sendTask({ key: 'task:first', name: 'Local first result', goal: 'Write the local result',
+        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [] }, 'first task')
+      await browser.read((await state()).read)
+      await phase('Local first result', writer.name, 'Sent')
+      const card = page.getByRole('article', { name: 'Local first result', exact: true })
+      await card.getByText('Task brief', { exact: true }).click()
+      await card.getByRole('list', { name: 'Direction stages' }).getByText(/Check the result/u).waitFor()
+      await card.getByText('The result file exists.', { exact: false }).waitFor()
+      await card.getByText('The wording is clear.', { exact: false }).waitFor()
+    })
+
+    await browser.step('W32 task-question', async () => {
+      const question = 'Which wording should the first result use?'
+      put('question.yaml', { key: 'question:first', owner: { _tag: 'Task', key: 'task:first' },
+        text: question, expects: { _tag: 'ShortAnswer' } })
+      const asked = await apply(['question', 'owner', await basis(), '--file=question.yaml'], hostToken, 'task question')
+      await browser.read((await state()).read)
+      const card = screen.board.getByRole('form', { name: question, exact: true })
+      await card.getByText('Task · Local first result', { exact: true }).waitFor()
+      await browser.go('waits', screen.waits)
+      await browser.visit('Waits for you', screen.waits)
+      await screen.waits.getByText('on task Local first result', { exact: true }).waitFor()
+      await screen.waits.getByText('question', { exact: true }).waitFor()
+      await browser.go('board', screen.board)
+      await card.getByLabel('Answer').fill('Use the local wording.')
+      await card.getByRole('button', { name: 'Answer', exact: true }).click()
+      await card.waitFor({ state: 'hidden' })
+      const reply = await ok(['wait', '--on=' + asked.number, '--noguide'], hostToken)
+      expect(reply).toContain('Answer to task:first/question:first')
+      expect(reply).toContain('Use the local wording.')
+      await browser.go('waits', screen.waits)
+      await screen.waits.getByText('Nothing waits for you.', { exact: true }).waitFor()
+      await browser.go('board', screen.board)
+    })
+
+    const assignReview = async () => {
+      const before = new Set(readdirSync(captures))
+      await apply(['wait'], hostToken, 'assign task review')
+      const child = await fresh(before)
+      const intro = await ok(['wait'], child.token)
+      expect(intro).toContain(promptRule.name)
+      const lines = intro.split('\n')
+      const at = lines.indexOf('Criteria this review checks:')
+      const criteria = []
+      for (const line of lines.slice(at + 1)) {
+        if (!line.startsWith('{')) break
+        try { criteria.push(JSON.parse(line)) } catch { break }
+      }
+      expect(criteria.length).toBeGreaterThan(0)
+      return { ...child, criteria }
+    }
+    const reviewTask = async (task, child, verdict, sample = 'Local first result') => {
+      const reviewFacts = { outcomes: child.criteria
+        .filter((criterion) => criterion._tag !== 'Rule' || criterion.verification._tag !== 'Command')
+        .map((criterion) => ({
+          _tag: criterion._tag === 'Direction' ? 'Holds' : verdict,
+          criterion,
+          evidence: taskEvidence(sample),
+        })), findings: [] }
+      put('facts.yaml', reviewFacts)
+      return apply(['review', task.key, await basis(), '--file=facts.yaml'], child.token, task.key + ' ' + verdict)
+    }
+    const reportResult = async (task, attempt, summary, found) => {
+      writeFileSync(join(dir, 'sample.md'), summary + '\n')
+      return report(task.key, { attempt, summary, ...(found ? { found: { _tag: found, evidence: [taskEvidence(summary)] } } : {}),
+        files: [{ path: 'sample.md', image: { _tag: 'Present', contents: summary + '\n' }, changed: [{ first: 1, last: 1 }] }] }, task.key + ' result')
+    }
+
+    await browser.step('W33a first-work', async () => {
+      await report({ key: 'task:first' }, {}, 'first begin')
+      await phase('Local first result', writer.name, 'Working')
+      await page.getByRole('article', { name: 'Local first result', exact: true }).getByText('Attempt 1', { exact: true }).waitFor()
+      await reportResult({ key: 'task:first' }, 1, 'Local first result')
+      await phase('Local first result', writer.name, 'Reviewing')
+      await browser.go('staff', screen.staff)
+      await browser.visit('Staff', screen.staff)
+      await screen.staff.getByRole('region', { name: 'Review queue' }).getByText('No review waits.', { exact: true }).waitFor()
+      await screen.staff.getByText('No task group yet.', { exact: true }).waitFor()
+      await browser.go('board', screen.board)
+    })
+
+    await browser.step('W33b first-review', async () => {
+      const child = await assignReview()
+      await phase('Local first result', writer.name, 'Reviewing')
+      await reviewTask({ key: 'task:first' }, child, 'Holds')
+      await phase('Local first result', writer.name, 'Done')
+    })
+
+    await browser.step('W33c first-done', async () => {
+      const card = page.locator('article.card.task[aria-label="Local first result"]')
+      const cardText = await page.evaluate(() => {
+        const task = document.querySelector('article.card.task[aria-label="Local first result"]')
+        const result = task?.querySelector('section[aria-label="Result"]')
+        const board = document.querySelector('.board-page')
+        return { card: task?.innerText ?? '', result: result?.innerText ?? '', board: board?.innerText ?? '' }
+      })
+      expect(cardText.card).toContain('Done')
+      expect(cardText.result).toContain('Local first result')
+      expect(cardText.card).toContain('File exists · Holds')
+      expect(cardText.card).toContain('Local walkthrough direction · Holds')
+      expect(cardText.card).toContain('Clear wording · Holds')
+      await card.getByText('Earlier results from the journal · 1', { exact: true }).click()
+      await card.getByText('Accepted · Reviewed', { exact: true }).waitFor()
+      expect(cardText.board).toContain('No question waits for you.')
+    })
+
+    await browser.step('W34 task-take', async () => {
+      await sendTask({ key: 'task:take', name: 'Take the wrong task', goal: 'Take the wrong local task',
+        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [] }, 'task take')
+      await report({ key: 'task:take' }, {}, 'take begin')
+      await report({ key: 'task:take' }, { attempt: 1, reason: 'WrongTask',
+        evidence: [taskEvidence('Local first result')] }, 'take raise')
+      await phase('Take the wrong task', writer.name, 'Raised')
+      const text = await cardText('Take the wrong task')
+      expect(text.toLowerCase()).toContain('raised · wrongtask')
+      expect(text).toContain('Reported by the work with its evidence.')
+      expect(await buttonShown('Take the wrong task', 'Take as is')).toBe(false)
+    })
+
+    await browser.step('W35 drop-with-found', async () => {
+      const card = page.getByRole('article', { name: 'Take the wrong task', exact: true })
+      await card.getByRole('textbox', { name: 'Why drop this task?', exact: true }).fill('The sender will prepare a different brief.')
+      await card.getByRole('combobox', { name: 'What did this attempt find?', exact: true }).selectOption('Partly')
+      await card.getByRole('textbox', { name: 'File you looked at', exact: true }).fill('sample.md')
+      await card.getByRole('textbox', { name: 'First line', exact: true }).fill('1')
+      await card.getByRole('textbox', { name: 'Last line', exact: true }).fill('1')
+      await card.getByRole('textbox', { name: 'What it showed', exact: true }).fill('Local first result')
+      await card.getByRole('button', { name: 'Drop task', exact: true }).click()
+      await phase('Take the wrong task', writer.name, 'Dropped')
+      const text = await cardText('Take the wrong task')
+      expect(text).toContain('The sender will prepare a different brief.')
+      expect(text).toContain('Found: Partly')
+      expect(text).toContain('Local first result')
+    })
+
+    await browser.step('W36a task-as-is-raise', async () => {
+      await sendTask({ key: 'task:as-is', name: 'Finished import', goal: 'Import the local result',
+        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [] }, 'task as-is')
+      await report({ key: 'task:as-is' }, {}, 'as-is begin')
+      await reportResult({ key: 'task:as-is' }, 1, 'Local first result')
+      await phase('Finished import', writer.name, 'Reviewing')
+      let child = await assignReview()
+      await reviewTask({ key: 'task:as-is' }, child, 'Breaks')
+      await phase('Finished import', writer.name, 'Working')
+      await page.getByRole('article', { name: 'Finished import', exact: true })
+        .getByRole('heading', { name: 'Review feedback', exact: true }).waitFor()
+      await reportResult({ key: 'task:as-is' }, 1, 'Local first result')
+      await phase('Finished import', writer.name, 'Reviewing')
+      child = await assignReview()
+      await reviewTask({ key: 'task:as-is' }, child, 'Breaks')
+      await phase('Finished import', writer.name, 'Raised')
+      const text = await cardText('Finished import')
+      expect(text.toLowerCase()).toContain('raised · misses')
+      expect(text.toLowerCase()).toContain('retained result · attempt 1')
+      expect(await buttonShown('Finished import', 'Take as is')).toBe(true)
+      await browser.go('waits', screen.waits)
+      await browser.visit('Waits for you', screen.waits)
+      const waits = await waitsText()
+      expect(waits).toContain('guidance problem')
+      expect(waits).toContain('Finished import')
+      expect(waits).toContain('the result missed the rule again')
+      await browser.go('board', screen.board)
+    })
+
+    await browser.step('W36b task-as-is', async () => {
+      const card = page.getByRole('article', { name: 'Finished import', exact: true })
+      await card.getByRole('textbox', { name: 'Why accept the finished result?', exact: true })
+        .fill('The finished example serves the current purpose.')
+      await card.getByRole('button', { name: 'Take as is', exact: true }).click()
+      await phase('Finished import', writer.name, 'Done')
+      expect(await cardText('Finished import')).toContain('Taken as is · The finished example serves the current purpose.')
+    })
+
+    await browser.step('W37a task-again-raise', async () => {
+      await sendTask({ key: 'task:again', name: 'Retry the import', goal: 'Retry the local import',
+        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [] }, 'task again')
+      await report({ key: 'task:again' }, {}, 'again begin')
+      await reportResult({ key: 'task:again' }, 1, 'Local first result')
+      await phase('Retry the import', writer.name, 'Reviewing')
+      let child = await assignReview()
+      await reviewTask({ key: 'task:again' }, child, 'Breaks')
+      await phase('Retry the import', writer.name, 'Working')
+      await reportResult({ key: 'task:again' }, 1, 'Local first result')
+      await phase('Retry the import', writer.name, 'Reviewing')
+      child = await assignReview()
+      await reviewTask({ key: 'task:again' }, child, 'Breaks')
+      await phase('Retry the import', writer.name, 'Raised')
+      const assessment = await ok(['wait'], hostToken)
+      expect(assessment).toContain('work assess')
+      put('assessment.yaml', { missed: 'Staff', why: 'The staff overlooked the rule.' })
+      await apply(['assess', 'task:again', await basis(), '--file=assessment.yaml'], hostToken, 'assess again')
+      await browser.read((await state()).read)
+      const card = page.getByRole('article', { name: 'Retry the import', exact: true })
+      await card.getByText('Missed · Staff · The staff overlooked the rule.', { exact: true }).waitFor()
+    })
+
+    await browser.step('W37b relayed-try-again', async () => {
+      put('act.yaml', { key: 'act:try-again', words: 'The owner asks for one more local attempt.',
+        target: { _tag: 'TryAgain', task: 'task:again' } })
+      await apply(['act', 'relay', await basis(), '--file=act.yaml'], hostToken, 'relay try again')
+      await browser.read((await state()).read)
+      await phase('Retry the import', writer.name, 'Sent')
+      const card = page.getByRole('article', { name: 'Retry the import', exact: true })
+      await card.getByRole('region', { name: 'Next attempt' }).getByText(/Observe what attempt 1 left/u).waitFor()
+      const act = page.locator('[id="act:try-again"]')
+      await act.getByText('Relayed owner act · Applied', { exact: true }).waitFor()
+      await act.getByText('Words: The owner asks for one more local attempt.', { exact: true }).waitFor()
+      await act.getByText('Applied in event', { exact: false }).waitFor()
+      await report({ key: 'task:again' }, {}, 'again second begin')
+      await phase('Retry the import', writer.name, 'Working')
+      await reportResult({ key: 'task:again' }, 2, 'Local second result')
+      await phase('Retry the import', writer.name, 'Reviewing')
+      const child = await assignReview()
+      await reviewTask({ key: 'task:again' }, child, 'Holds', 'Local second result')
+      await phase('Retry the import', writer.name, 'Done')
+    })
+
+    await browser.step('W38a relay-raise', async () => {
+      await sendTask({ key: 'task:relay', name: 'Relay the result', goal: 'Relay the local result',
+        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [] }, 'task relay')
+      await report({ key: 'task:relay' }, {}, 'relay begin')
+      await reportResult({ key: 'task:relay' }, 1, 'Local first result')
+      await phase('Relay the result', writer.name, 'Reviewing')
+      let child = await assignReview()
+      await reviewTask({ key: 'task:relay' }, child, 'Breaks')
+      await phase('Relay the result', writer.name, 'Working')
+      await reportResult({ key: 'task:relay' }, 1, 'Local first result')
+      await phase('Relay the result', writer.name, 'Reviewing')
+      child = await assignReview()
+      await reviewTask({ key: 'task:relay' }, child, 'Breaks')
+      await phase('Relay the result', writer.name, 'Raised')
+    })
+
+    await browser.step('W38b relay-ask', async () => {
+      put('act.yaml', { key: 'act:relay-drop', words: 'The owner stops this task; the sample is enough.',
+        target: { _tag: 'Drop', task: 'task:relay', why: 'The owner prefers the local sample.',
+          found: { _tag: 'Partly', evidence: [taskEvidence('Local first result')] } } })
+      await apply(['act', 'relay', await basis(), '--file=act.yaml'], hostToken, 'relay drop')
+      await browser.read((await state()).read)
+      await browser.go('waits', screen.waits)
+      await browser.visit('Waits for you', screen.waits)
+      await screen.waits.getByText('relay to confirm', { exact: true }).waitFor()
+      const act = page.locator('[id="act:relay-drop"]')
+      await act.getByText('Words: The owner stops this task; the sample is enough.', { exact: true }).waitFor()
+      await act.getByRole('button', { name: 'Yes', exact: true }).waitFor()
+      await act.getByRole('button', { name: 'No', exact: true }).waitFor()
+      await browser.go('board', screen.board)
+      await page.locator('[id="act:relay-drop"]').getByText('Relayed owner act', { exact: true }).waitFor()
+      await browser.go('waits', screen.waits)
+    })
+
+    await browser.step('W38c relay-yes', async () => {
+      const act = page.locator('[id="act:relay-drop"]')
+      await act.getByRole('button', { name: 'Yes', exact: true }).click()
+      await browser.read((await state()).read)
+      await browser.go('board', screen.board)
+      await phase('Relay the result', writer.name, 'Dropped')
+      const card = page.getByRole('article', { name: 'Relay the result', exact: true })
+      await card.getByText('Found: Partly', { exact: true }).waitFor()
+      await page.locator('[id="act:relay-drop"]').getByText('Relayed owner act · Applied', { exact: true }).waitFor()
+      await browser.go('waits', screen.waits)
+      const waits = screen.waits
+      expect(await waits.getByText('relay to confirm', { exact: true }).count()).toBe(0)
+    })
+
+    await browser.step('W40 split', async () => {
+      await browser.go('board', screen.board)
+      const part = (key, name, order = { _tag: 'Independent' }) => ({
+        task: key, name, goal: 'Complete the assigned part.', role: writer.key, order,
+        why: 'This part fits one attempt.',
+      })
+      put('task.yaml', { key: 'task:tree', name: 'Stage partition', goal: 'Work through the direction in order.',
+        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [],
+        partition: { why: 'Separate preparation from the remaining work.',
+          reviewFit: 'Review the handoff in one pass.',
+          parts: [part('task:prepare', 'Prepare'),
+            part('task:write-check', 'Write and check', { _tag: 'Serial', after: ['task:prepare'], needs: 'Finished' })] } })
+      await apply(['send', await basis(), '--file=task.yaml'], undefined, 'split')
+      await browser.read((await state()).read)
+      await phase('Stage partition', writer.name, 'Split')
+      await page.locator('ol[aria-label="Current task parts"]').waitFor()
+      await phase('Prepare', writer.name, 'Sent')
+      const second = page.getByRole('article', { name: 'Write and check', exact: true })
+      await second.getByText('Waiting for the preceding part.', { exact: true }).waitFor()
+      await second.getByText('Task brief', { exact: true }).click()
+      await second.getByRole('list', { name: 'Direction stages' }).getByText(/Check the result/u).waitFor()
+    })
+
+    await browser.step('W41 early-start-refused', async () => {
+      put('begin.yaml', {})
+      const early = await call(['report', 'task:write-check', await basis(), '--file=begin.yaml'], hostToken)
+      expect(early.code).toBe(1)
+      expect(early.err).toContain('preceding part')
+      await browser.read((await state()).read)
+      await phase('Write and check', writer.name, 'Sent')
+      await page.getByRole('article', { name: 'Write and check', exact: true })
+        .getByText('Waiting for the preceding part.', { exact: true }).waitFor()
+    })
+
+    await browser.step('W42a prepare-done', async () => {
+      await report({ key: 'task:prepare' }, {}, 'prepare begin')
+      await phase('Prepare', writer.name, 'Working')
+      await reportResult({ key: 'task:prepare' }, 1, 'Local first result')
+      await phase('Prepare', writer.name, 'Reviewing')
+      const child = await assignReview()
+      await reviewTask({ key: 'task:prepare' }, child, 'Holds')
+      await phase('Prepare', writer.name, 'Done')
+      await phase('Stage partition', writer.name, 'Split')
+      const second = page.getByRole('article', { name: 'Write and check', exact: true })
+      expect(await second.getByText('Waiting for the preceding part.', { exact: true }).count()).toBe(0)
+    })
+
+    await browser.step('W42b second-part', async () => {
+      const second = page.getByRole('article', { name: 'Write and check', exact: true })
+      await second.getByText('Waiting for the preceding part.', { exact: true }).waitFor({ state: 'hidden' })
+      await report({ key: 'task:write-check' }, {}, 'write-check begin')
+      await phase('Write and check', writer.name, 'Working')
+    })
+
+    await browser.step('W43a waits-kinds', async () => {
+      await browser.go('board', screen.board)
+      const question = 'Which local result should the owner keep?'
+      put('question.yaml', { key: 'question:waits', owner: { _tag: 'Project' }, text: question,
+        expects: { _tag: 'ShortAnswer' } })
+      await apply(['question', 'owner', await basis(), '--file=question.yaml'], hostToken, 'project question')
+      await sendTask({ key: 'task:waits', name: 'Waits evidence', goal: 'Show the waits list.',
+        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [] }, 'waits task')
+      await report({ key: 'task:waits' }, {}, 'waits begin')
+      await report({ key: 'task:waits' }, { attempt: 1, reason: 'Interference',
+        evidence: [taskEvidence('Local first result')] }, 'waits raise')
+      await browser.go('waits', screen.waits)
+      await browser.visit('Waits for you', screen.waits)
+      const rows = await page.evaluate(() =>
+        document.querySelectorAll('section[aria-label="Waits for you"] ol.waits-list > li').length)
+      expect(rows).toBe(2)
+      const text = await waitsText()
+      expect(text).toContain('on the project')
+      expect(text).toContain('question')
+      expect(text).toContain('system problem')
+      expect(text).toContain('Waits evidence')
+      expect(text).toContain('something interfered with the work')
+      const badge = await page.evaluate(() => {
+        const button = [...document.querySelectorAll('nav[aria-label="Project"] button')]
+          .find((one) => one.textContent?.includes('Waits for you'))
+        return button?.querySelector('.badge')?.textContent?.trim()
+      })
+      expect(badge).toBe('2')
+    })
+
+    await browser.step('W43b waits-resolved', async () => {
+      const taskRow = screen.waits.locator('ol.waits-list > li').filter({ hasText: 'Waits evidence' })
+      await taskRow.getByRole('button', { name: 'Review the task on the board', exact: true }).click()
+      await phase('Waits evidence', writer.name, 'Raised')
+      await browser.go('board', screen.board)
+      const card = page.getByRole('article', { name: 'Waits evidence', exact: true })
+      await card.getByRole('textbox', { name: 'Why drop this task?', exact: true }).fill('The interference is enough.')
+      await card.getByRole('combobox', { name: 'What did this attempt find?', exact: true }).selectOption('Partly')
+      await card.getByRole('textbox', { name: 'File you looked at', exact: true }).fill('sample.md')
+      await card.getByRole('textbox', { name: 'First line', exact: true }).fill('1')
+      await card.getByRole('textbox', { name: 'Last line', exact: true }).fill('1')
+      await card.getByRole('textbox', { name: 'What it showed', exact: true }).fill('Local first result')
+      await card.getByRole('button', { name: 'Drop task', exact: true }).click()
+      await phase('Waits evidence', writer.name, 'Dropped')
+      await browser.go('waits', screen.waits)
+      await browser.visit('Waits for you', screen.waits)
+      const question = screen.waits.getByRole('form', { name: 'Which local result should the owner keep?', exact: true })
+      await question.getByLabel('Answer').fill('Keep the local result.')
+      await question.getByRole('button', { name: 'Answer', exact: true }).click()
+      await question.waitFor({ state: 'hidden' })
+      await screen.waits.getByText('Nothing waits for you.', { exact: true }).waitFor()
+      const sidebar = page.getByRole('button', { name: /Waits for you/u })
+      expect(await sidebar.locator('.badge').count()).toBe(0)
+    })
+
+    await browser.step('W52 terminals', async () => {
+      await browser.go('terminal', screen.terminals)
+      await browser.visit('Terminals', screen.terminals)
+      const live = screen.terminals.locator('button.review-card[data-state="Live"]').first()
+      await live.waitFor()
+      await live.click()
+      const dialog = page.getByRole('dialog', { name: /Terminal · Mira/u })
+      await browser.visit('Terminal', dialog)
+      await dialog.getByText(/pane %/u).waitFor()
+      await dialog.getByText(/runs · open/u).waitFor({ timeout: 5000 })
+      await dialog.getByRole('button', { name: 'Page up', exact: true }).waitFor()
+      await dialog.getByRole('button', { name: 'Page down', exact: true }).waitFor()
+      await dialog.getByRole('button', { name: 'Fit to box', exact: true }).click()
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+      await dialog.waitFor({ state: 'hidden' })
+      const ended = screen.terminals.locator('button.review-card[data-state="Ended"]').first()
+      await ended.waitFor()
+      await ended.getByText(/· no pane/u).waitFor()
+      expect(await ended.isDisabled()).toBe(true)
+    })
+
+    await browser.step('W53a settings', async () => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+      await browser.visit('Settings', dialog)
+      const facts = dialog.locator('[aria-label="Project facts"]')
+      const factText = await facts.innerText()
+      for (const words of ['Owner', owner.name, 'Phase', 'Started', 'Read', 'Staffing', 'Accepted · version', 'Settings'])
+        expect(factText).toContain(words)
+      const tabs = dialog.getByRole('tablist', { name: 'Settings sections' })
+      await tabs.getByRole('tab', { name: 'Settings', exact: true }).waitFor()
+      await tabs.getByRole('tab', { name: 'Directions', exact: true }).waitFor()
+      await tabs.getByRole('tab', { name: 'Agents', exact: true }).waitFor()
+      const theme = dialog.getByRole('group', { name: 'Theme', exact: true })
+      await theme.getByRole('button', { name: 'Dark', exact: true }).click()
+      await expect(theme.getByRole('button', { name: 'Dark', exact: true }).getAttribute('aria-pressed')).resolves.toBe('true')
+      expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
+      await theme.getByRole('button', { name: 'Light', exact: true }).click()
+      await expect(theme.getByRole('button', { name: 'Light', exact: true }).getAttribute('aria-pressed')).resolves.toBe('true')
+      const sound = dialog.getByRole('checkbox', { name: /Play a sound/u })
+      await sound.check()
+      expect(await sound.isChecked()).toBe(true)
+      await sound.uncheck()
+      const settingsText = await dialog.locator('section[aria-label="Project settings"]').innerText()
+      for (const words of ['Built-in defaults', 'Retry limit', 'Host wait']) expect(settingsText).toContain(words)
+      const rolesText = await dialog.locator('section[aria-label="Roles"]').innerText()
+      for (const words of ['Pipeline', 'responsibility v2', 'Checker', 'responsibility v1']) expect(rolesText).toContain(words)
+      const subscriptionsText = await dialog.locator('section[aria-label="Subscriptions"]').innerText()
+      expect(subscriptionsText).toContain('local fixed')
+      expect(subscriptionsText).toContain('No estimate')
+      expect(await dialog.innerText()).toContain('Step · Work is open.')
+    })
+
+    await browser.step('W53b settings-directions-agents', async () => {
+      const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+      await dialog.getByRole('tab', { name: 'Directions', exact: true }).click()
+      const directions = dialog.getByRole('region', { name: 'Current directions' })
+      await directions.getByText('Local walkthrough direction', { exact: true }).waitFor()
+      await directions.getByRole('button', { name: 'Open the direction', exact: true }).click()
+      const directionDialog = page.getByRole('dialog', { name: 'Direction', exact: true })
+      await browser.visit('Direction', directionDialog)
+      await directionDialog.getByRole('region', { name: 'Stages' }).waitFor()
+      await page.keyboard.press('Escape')
+      await directionDialog.waitFor({ state: 'hidden' })
+      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      const gear = page.getByRole('dialog', { name: 'Settings', exact: true })
+      await gear.getByRole('tab', { name: 'Agents', exact: true }).click()
+      const agentsText = await gear.locator('section[aria-label="Agents"]').innerText()
+      for (const words of ['Mira', 'Rani', 'Session', 'Launch', 'Capacity', 'Subscription', 'No session yet'])
+        expect(agentsText).toContain(words)
+      await page.keyboard.press('Escape')
+      await gear.waitFor({ state: 'hidden' })
+    })
+
+    await browser.step('W54 reconnect', async () => {
+      await browser.go('board', screen.board)
+      await browser.visit('Board', screen.board)
+      await page.evaluate(() => { window.__walkthroughNoReload = true })
+      const downRead = await browser.readNow()
+      process.kill(webPid)
+      await until(() => !existsSync(webRecord), 'server shutdown')
+      await page.getByText('Project connection unavailable. Reconnecting…', { exact: true }).waitFor()
+      await screen.board.getByRole('heading', { name: 'Task queue', exact: true }).waitFor()
+      const externalQuestion = 'Which result did the disconnected owner keep?'
+      put('question.yaml', { key: 'question:reconnect', owner: { _tag: 'Project' }, text: externalQuestion,
+        expects: { _tag: 'ShortAnswer' } })
+      const committed = await ok(['question', 'owner', '--on=' + downRead, '--file=question.yaml'], hostToken)
+      const number = Math.max(...[...committed.matchAll(/Committed event (\d+)/gu)].map((match) => Number(match[1])))
+      expect(Number.isFinite(number)).toBe(true)
+      env.WORK_PORT = url.port
+      await ok(['start', '--detach'])
+      webPid = JSON.parse(readFileSync(webRecord, 'utf8')).pid
+      await page.getByText('Project connection unavailable. Reconnecting…', { exact: true }).waitFor({ state: 'hidden' })
+      await browser.read(number)
+      expect(await browser.readNow()).toBeGreaterThanOrEqual(number)
+      await browser.go('waits', screen.waits)
+      await browser.visit('Waits for you', screen.waits)
+      await screen.waits.getByText(externalQuestion, { exact: true }).waitFor()
+      expect(await page.evaluate(() => window.__walkthroughNoReload)).toBe(true)
+    }, { allow: [
+      // Only the page's event poll may fail while the server is down. A failed snapshot request
+      // or any other /api/project request is still an unexpected failure.
+      (failure) => failure.kind === 'requestfailed' && failure.url !== undefined &&
+        new URL(failure.url).pathname === '/api/project/events',
+      (failure) => failure.kind === 'console' &&
+        /(ERR_CONNECTION_REFUSED|Failed to fetch|net::ERR_FAILED)/iu.test(failure.detail) &&
+        failure.url !== undefined && new URL(failure.url).pathname === '/api/project/events',
+    ] })
+
+    await browser.step('W55 live-update', async () => {
+      const external = screen.waits.getByRole('form', { name: 'Which result did the disconnected owner keep?', exact: true })
+      await external.getByLabel('Answer').fill('Keep the reconnected result.')
+      await external.getByRole('button', { name: 'Answer', exact: true }).click()
+      await external.waitFor({ state: 'hidden' })
+      const question = 'Which result appears live on the waits screen?'
+      put('question.yaml', { key: 'question:live', owner: { _tag: 'Project' }, text: question,
+        expects: { _tag: 'ShortAnswer' } })
+      await apply(['question', 'owner', await basis(), '--file=question.yaml'], hostToken, 'live question')
+      await screen.waits.getByText(question, { exact: true }).waitFor()
+      expect(await page.evaluate(() => window.__walkthroughNoReload)).toBe(true)
+      await browser.go('board', screen.board)
+      await sendTask({ key: 'task:live', name: 'Live update task', goal: 'Appear without a reload',
+        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [] }, 'live task')
+      await phase('Live update task', writer.name, 'Sent')
+      expect(await page.evaluate(() => window.__walkthroughNoReload)).toBe(true)
+      await browser.go('waits', screen.waits)
+    })
+
+    await browser.step('W57 stale-refusal', async () => {
+      let held
+      let release
+      const released = new Promise((resolve) => { release = resolve })
+      const continueRoute = async (route) => {
+        try { await route.continue() } catch { /* the page or the unroute already handled it */ }
+      }
+      await page.route(/\/api\/project\/events\?/u, async (route) => {
+        if (held !== undefined) return continueRoute(route)
+        held = route
+        await released
+        return continueRoute(route)
+      })
+      try {
+        await until(() => held !== undefined, 'held page poll')
+        const before = await browser.readNow()
+        put('answer.yaml', { _tag: 'ShortAnswer', text: 'The owner answered first.' })
+        const answered = await ok(['answer', 'project/question:live', '--on=' + before, '--file=answer.yaml'])
+        expect(answered).toContain('Committed event')
+        const form = screen.waits.getByRole('form', { name: 'Which result appears live on the waits screen?', exact: true })
+        await form.getByLabel('Answer').fill('The page answered second.')
+        await form.getByRole('button', { name: 'Answer', exact: true }).click()
+        const banner = page.locator('#page-refusal')
+        await banner.waitFor({ state: 'visible' })
+        const refusal = (await page.locator('[data-page-refusal-text]').innerText()).trim()
+        expect(refusal).toMatch(/^(WrongMove|Stale) · /u)
+        expect(await browser.readNow()).toBeGreaterThanOrEqual(before)
+        release()
+        const answeredRead = (await state()).read
+        await browser.read(answeredRead)
+        await banner.waitFor({ state: 'visible' })
+        await page.locator('[data-page-refusal-dismiss]').click()
+        await banner.waitFor({ state: 'hidden' })
+        expect(await page.locator('[data-page-refusal-text]').innerText()).toBe('')
+        await form.waitFor({ state: 'hidden' })
+        await screen.waits.getByText('Nothing waits for you.', { exact: true }).waitFor()
+      } finally {
+        release()
+        await page.unroute(/\/api\/project\/events\?/u).catch(() => {})
+      }
+    }, { allow: [
+      (failure) => failure.kind === 'response' && failure.status === 409 &&
+        new URL(failure.url).pathname === '/api/project/submissions',
+      (failure) => failure.kind === 'console' && /(409|Conflict)/iu.test(failure.detail),
+    ] })
+
+    await browser.step('W56 no-secrets', async () => {
+      const committed = await events()
+      expect(JSON.stringify(committed)).not.toContain('ARISTOTELES_TOKEN')
+      for (const secret of [...secrets, hostLive.token]) {
+        expect(JSON.stringify(committed)).not.toContain(secret)
+        await browser.noSecret(secret)
+        expect(readFileSync(webRecord + '.log', 'utf8')).not.toContain(secret)
+      }
+      await browser.assertClean()
+      const reads = browser.readMarks
+      for (let index = 1; index < reads.length; index += 1)
+        expect(reads[index]).toBeGreaterThanOrEqual(reads[index - 1])
+      for (const required of ['Opening', 'Onboarding', 'Board', 'Staff', 'Directions', 'Waits for you',
+        'Terminals', 'Settings', 'Direction', 'Terminal'])
+        expect([...browser.visited]).toContain(required)
+      console.log('Walkthrough screens', [...browser.visited].join(', '))
+      console.log('Walkthrough reads', reads.length, 'events', (await state()).read)
+    })
+
+    await browser.step('W58 settle', async () => {
+      // Let the 50 ms poll and any last request settle before the final clean assertion.
+      await Bun.sleep(300)
+      await browser.assertClean()
+    })
+  } finally {
+    await browser?.close().catch(() => {})
+    if (webPid) { try { process.kill(webPid) } catch {} }
+    Bun.spawnSync([realTmux, '-L', bootstrapSocket(dir), 'kill-server'])
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}, 180_000)

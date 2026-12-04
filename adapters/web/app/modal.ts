@@ -1,7 +1,7 @@
 // A modal window: a click on the back or Escape closes it.
 import type { VNode } from 'preact'
 import { html } from 'htm/preact'
-import { useEffect } from 'preact/hooks'
+import { useLayoutEffect } from 'preact/hooks'
 import { Name, type Of } from '../../../core/schema/project.ts'
 import { ICONS, icon } from './icons.ts'
 
@@ -13,7 +13,9 @@ interface ModalProps {
   readonly children: VNode | readonly VNode[]
 }
 export function Modal({ title, kind, headingAside, onClose, children }: ModalProps) {
-  useEffect(() => {
+  // The listener is attached before paint, so an Escape pressed as soon as the dialog appears
+  // is never lost to the passive effect's later flush.
+  useLayoutEffect(() => {
     const on = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)

@@ -1,0 +1,161 @@
+// The walkthrough's browser surface: Playwright only, with the failure capture the walkthrough
+// needs. It is deliberately separate from project-first-task.check.js: that file owns the
+// performance and race coverage, and this one owns the step, screen and error accounting.
+import { expect } from 'bun:test'
+import { chromium } from 'playwright'
+
+const STEP_TIMEOUT = 5000
+const READ_TIMEOUT = 5000
+
+const format = (failure) => `${failure.kind}: ${failure.detail}`
+
+const timed = async (run, fallback) => {
+  try {
+    return await Promise.race([
+      run(),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), 750)),
+    ])
+  } catch {
+    return fallback
+  }
+}
+
+// openWalkthrough installs every listener before navigation. A per-step allow list is the only
+// way an error is expected; the allow list is cleared with the step, so a declared fault cannot
+// hide the next step's error.
+export const openWalkthrough = async (url) => {
+  const browser = await chromium.launch()
+  const page = await browser.newPage()
+  const visited = new Set()
+  const readMarks = []
+  const failures = []
+  let errors = []
+  let allowed = []
+  let lastScreen = 'startup'
+  let stepName = 'startup'
+  let closed = false
+  let navigations = 0
+
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) navigations += 1
+  })
+  const add = (failure) => {
+    if (closed) return
+    if (allowed.some((allow) => allow(failure))) return
+    errors.push(failure)
+    failures.push(failure)
+  }
+  page.on('pageerror', (error) => add({ kind: 'pageerror', detail: error.message }))
+  page.on('console', (message) => {
+    if (message.type() === 'error') add({ kind: 'console', detail: message.text(), url: message.location().url })
+  })
+  page.on('requestfailed', (request) => add({
+    kind: 'requestfailed',
+    detail: `${request.url()} ${request.failure()?.errorText ?? ''}`.trim(),
+    url: request.url(),
+  }))
+  page.on('response', (response) => {
+    const path = new URL(response.url()).pathname
+    if (path.startsWith('/api/project/') && response.status() >= 500)
+      add({ kind: 'response', detail: `${response.status()} ${response.url()}`, url: response.url(), status: response.status() })
+  })
+  page.on('crash', () => add({ kind: 'crash', detail: 'the page crashed' }))
+
+  const readNow = async () => {
+    const value = await page.evaluate(() => Number(document.querySelector('[data-read]')?.dataset.read ?? 0))
+    readMarks.push(value)
+    return value
+  }
+  const read = async (number) => {
+    await page.waitForFunction(
+      (after) => Number(document.querySelector('[data-read]')?.dataset.read ?? 0) >= after,
+      number,
+      { timeout: READ_TIMEOUT },
+    )
+    return readNow()
+  }
+  const visit = async (screen, locator) => {
+    await locator.waitFor({ state: 'visible', timeout: READ_TIMEOUT })
+    visited.add(screen)
+    lastScreen = screen
+    return locator
+  }
+  const step = async (name, run, options = {}) => {
+    if (closed) throw new Error('the browser is closed')
+    // An error that arrived after the previous step is this step's first failure: it must not
+    // disappear when the per-step list is cleared.
+    const before = errors.slice()
+    stepName = name
+    errors = []
+    allowed = options.allow ?? []
+    let timer
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('timeout')), STEP_TIMEOUT)
+    })
+    try {
+      if (before.length) throw new Error('unexpected before this step: ' + before.map(format).join(' | '))
+      await Promise.race([Promise.resolve().then(run), timeout])
+      if (errors.length) throw new Error('unexpected ' + errors.map(format).join(' | '))
+    } catch (error) {
+      const info = {
+        hash: await timed(() => page.evaluate(() => location.hash), '?'),
+        read: await timed(() => page.evaluate(() => document.querySelector('[data-read]')?.dataset.read ?? 'none'), '?'),
+      }
+      const why = error instanceof Error && error.message === 'timeout' ? 'froze' : 'failed'
+      const shown = [...before, ...errors]
+      throw new Error(`step ${name} ${why}; url=${info.hash}; screen=${lastScreen}; read=${info.read}; errors=${
+        shown.length ? shown.map(format).join(' | ') : 'none'}; ${
+        error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      clearTimeout(timer)
+      allowed = []
+    }
+  }
+  const go = async (screen, locator) => {
+    await page.evaluate((next) => {
+      if (location.hash !== '#' + next) location.hash = '#' + next
+    }, screen)
+    return locator.waitFor({ state: 'visible', timeout: READ_TIMEOUT })
+  }
+  const accept = async (key, version) => {
+    const card = page.locator(`[id=${JSON.stringify(key)}]`)
+    await card.waitFor()
+    await card.getByRole('button', { name: 'Accept', exact: true }).click()
+    if (version === undefined) await card.getByText(/Accepted · version \d+/u).waitFor()
+    else await card.getByText(`Accepted · version ${version}`, { exact: true }).waitFor()
+    return card
+  }
+  const noSecret = async (secret) => {
+    expect(await page.locator('body').innerText()).not.toContain(secret)
+  }
+  const close = async () => {
+    closed = true
+    await browser.close()
+  }
+
+  try {
+    await page.goto(url)
+  } catch (error) {
+    await close()
+    throw error
+  }
+  return {
+    page,
+    browser,
+    visited,
+    readMarks,
+    failures,
+    navigations: () => navigations,
+    read,
+    readNow,
+    visit,
+    step,
+    go,
+    accept,
+    noSecret,
+    close,
+    get lastScreen() { return lastScreen },
+    get stepName() { return stepName },
+    assertClean: () => expect(failures.map(format)).toEqual([]),
+  }
+}
