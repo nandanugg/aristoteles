@@ -138,8 +138,10 @@ test('the owner’s relayed drop of a Raised part is applied as the owner’s ow
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const { state } = yield* raisedPart(journal, yield* activeProject(journal))
+    expectConsistent(state)
     const host = yield* hostAuthority(path, journal, state)
     const relayed = yield* relayDrop(journal, state, host, partAct, first, 'Stop this part; it is too big.')
+    expectConsistent(relayed.state)
     const asked = relayed.state.acts.get(partAct)
     if (asked?.phase._tag !== 'Asked') throw new Error('Expected an open ask')
     expect(relayedRisk(asked.target)._tag).toBe('Risky')
@@ -167,8 +169,10 @@ test('the owner’s relayed drop of a Raised root still drops it', () => withJou
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const state = yield* raisedRoot(journal, yield* activeProject(journal))
+    expectConsistent(state)
     const host = yield* hostAuthority(path, journal, state)
     const relayed = yield* relayDrop(journal, state, host, rootAct, rootKey, 'Stop the whole task.')
+    expectConsistent(relayed.state)
     const accepted = yield* acceptFromOwner(path, rootAct, relayed.state.read)
     expect(accepted.status).toBe(0)
     expect(accepted.err).toBe('')
@@ -187,6 +191,7 @@ test('an unrelayed drop of a Raised part is still refused WrongActor', () => wit
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const { state } = yield* raisedPart(journal, yield* activeProject(journal))
+    expectConsistent(state)
     // The owner is not the part's sender, and no applied act names this drop.
     const byOwner = yield* Effect.result(ownerInput(journal, {
       read: state.read, line: 'Task', key: first, move: 'drop',

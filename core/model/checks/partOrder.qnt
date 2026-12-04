@@ -10,7 +10,7 @@
 module partOrderCase {
   const resultNeedsDoneOn: bool
   import derivation(
-    settlesFound = true, requestedOwesNone = false,
+    settlesFound = true, settlesRetained = true, requestedOwesNone = false,
     resultNeedsDone = resultNeedsDoneOn, queueBlocks = true).* from "../lines"
   type Phase = Sent | Working | Done | Dropped
   type Need = Finished | Result

@@ -8,7 +8,7 @@
 module derivationAdmissionCase {
   const resultNeedsDoneOn: bool
   import derivation(
-    settlesFound = true, requestedOwesNone = false,
+    settlesFound = true, settlesRetained = true, requestedOwesNone = false,
     resultNeedsDone = resultNeedsDoneOn, queueBlocks = true).* from "../lines"
 
   pure def successCase(facts: Facts, answers: AdmissionAnswers): bool =
@@ -63,7 +63,8 @@ module derivationAdmissionCase {
     state.index + 1 == cases.length(),
     state' = { ...state, finished: true }
   }
-  action step = any { advance, finish, state' = state }
+  action stay = all { state.finished, state' = state }
+  action step = any { advance, finish, stay }
 
   // A Serial Result part never admits Ready on a dropped predecessor.
   val Safety = (state.facts.order == SerialResult and

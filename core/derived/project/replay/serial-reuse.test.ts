@@ -301,22 +301,27 @@ test('a later parent part returns to Split and collects its own parts again', ()
     const doneFirst = yield* finish(journal, state, first, file('A1\nFACT\nC1', 3), quote(3, 'C1'))
     const firstReference = { task: first, doneIn: doneFirst.event.number }
     state = doneFirst.state
+    expectConsistent(state)
     const donePiece = yield* finish(journal, state, piece, file('P\nFACT\nC1', 1), quote(2, 'FACT'), opened.worker)
     const pieceReference = { task: piece, doneIn: donePiece.event.number }
     state = donePiece.state
+    expectConsistent(state)
     const doneOther = yield* finish(journal, state, otherPiece, file('O\nFACT', 1, 'other.txt'), quote(2, 'FACT', 'other.txt'), opened.worker)
     const otherReference = { task: otherPiece, doneIn: doneOther.event.number }
     state = doneOther.state
+    expectConsistent(state)
     // The later parent part finishes its own segment, then the root collects and returns the first part.
     const segment = yield* assigned(journal, state, second)
     const segmentEvidence = { ...quote(1, 'P'), source: { _tag: 'Part', ...pieceReference } }
     const segmentDone = yield* reviewed(journal, segment, second, quoted(segment, second, segmentEvidence))
     state = segmentDone.state
+    expectConsistent(state)
     expect(laterPhase(state, second)?._tag).toBe('Done')
     const rootReviewer = yield* assigned(journal, state, taskKey)
     const returned = yield* reviewed(journal, rootReviewer, taskKey, rootFacts(
       rootReviewer, { ...quote(3, 'C1'), source: { _tag: 'Part', ...firstReference } }, 'Breaks'))
     state = returned.state
+    expectConsistent(state)
     expect(laterPhase(state, second)).toMatchObject({ _tag: 'Done', result: { _tag: 'CollectedResults' } })
 
     // The first part repairs the line the piece also wrote. The later parent part is returned.
@@ -406,6 +411,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('return executo
     if (slot === 'Full') {
       const sentPiece = yield* send(journal, state.read, piece, maker)
       state = (yield* startChild(journal, sentPiece.state, piece, opened.worker, 'Work')).state
+      expectConsistent(state)
     }
     if (session !== 'Live') state = (yield* observeSession(journal, state, workerKey, session as 'Paused' | 'Ended')).state
     const reviewer = yield* assigned(journal, state, taskKey)
@@ -506,6 +512,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
         firstRepaired = repeated.event.number
         repairFollowing = repeated.following
         state = repeated.state
+        expectConsistent(state)
         continue
       }
       if (step.action === 'collect') {
@@ -547,6 +554,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
         const fresh = yield* finish(journal, state, second, reworked[repair], reworkedEvidence[repair])
         laterReviewed = fresh.event.number
         state = fresh.state
+        expectConsistent(state)
         continue
       }
       if (step.action === 'again') {

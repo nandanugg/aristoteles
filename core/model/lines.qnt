@@ -248,6 +248,7 @@ module derivation {
   import waitLine.* from "./lines"
 
   const settlesFound: bool
+  const settlesRetained: bool
   const requestedOwesNone: bool
   const resultNeedsDone: bool
   const queueBlocks: bool
@@ -299,8 +300,8 @@ module derivation {
   // raise's or drop's finding counts (9B M1); the mutant forgets that.
   pure def carried(value: DCarried, attempt: int): bool = value == Carried(attempt)
   pure def settled(facts: Facts, attempt: int): bool = match facts.phase {
-    | DDropped => (settlesFound and facts.found) or carried(facts.observed, attempt)
-    | DRaised => (settlesFound and facts.found) or carried(facts.retained, attempt)
+    | DDropped => (settlesFound and facts.found) or (settlesRetained and carried(facts.observed, attempt))
+    | DRaised => (settlesFound and facts.found) or (settlesRetained and carried(facts.retained, attempt))
     | _ => carried(facts.previous, attempt)
   }
   pure def ownSettles(facts: Facts, n: int): DAttempt =
@@ -318,7 +319,13 @@ module derivation {
   // attempt is inherited at any depth.
   pure def ownOrInherited(facts: Facts, n: int, settledOwn: bool): DAttempt =
     if (settledOwn) facts.inherited else Attempted(n)
-  pure def observe(facts: Facts): DAttempt = match facts.phase {
+  // The effective answer a page or a replay uses: a replaced task is off the line, and a
+  // dropped task's settle move asks the same attempt its own record holds. `ownUnsettled`
+  // keeps the raw record answer for a replaced part's history.
+  pure def observe(facts: Facts): DAttempt =
+    if (facts.membership == ReplacedMember) NoAttempt
+    else if (facts.phase == DDropped) ownUnsettled(facts)
+    else match facts.phase {
     | DWorking => {
         val prior = facts.attempt - 1
         if (prior >= 1 and not(carried(facts.previous, prior))) Attempted(prior) else facts.inherited
@@ -343,8 +350,11 @@ module derivation {
   // The attempt a drop settles. A Working drop ends the current attempt; a report accounts
   // for the one it replaced. An already dropped task does not ask again; a started result
   // being dropped asks what it found. Every other phase reads the same record as observe.
-  pure def drop(facts: Facts): DAttempt = match facts.phase {
-    | DDropped => NoAttempt
+  pure def drop(facts: Facts): DAttempt =
+    if (facts.membership == ReplacedMember) NoAttempt
+    else if (facts.phase == DDropped) ownUnsettled(facts)
+    else match facts.phase {
+    | DDropped => ownUnsettled(facts)
     | DWorking => if (facts.attempt >= 1) Attempted(facts.attempt) else NoAttempt
     | DReadyToReview => if (facts.attempt >= 1) Attempted(facts.attempt) else facts.inherited
     | DReviewing => if (facts.attempt >= 1) Attempted(facts.attempt) else facts.inherited

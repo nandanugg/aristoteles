@@ -31,10 +31,12 @@ possible (`defaultOwed`, `parties`, `possible`), whether a Sent part may start (
 `observationWait`, `mayStart`), and why it waits (`wait`). The `derivationUnsettled`,
 `derivationOwes`, `derivationAdmission` and `derivationWait` checks import that module and walk
 their case tables; each has one mutant that flips one mechanism flag (`settlesFound`,
-`requestedOwesNone`, `resultNeedsDone`, `queueBlocks`). `core/derived/project/replay/
+`settlesRetained`, `requestedOwesNone`, `resultNeedsDone`, `queueBlocks`). `core/derived/project/replay/
 derivation-conformance.test.ts` replays every state of those 12 witnesses against the code,
 and the high-risk transition replays call the same `expectConsistent` helper after each move.
-`WReady` means no staff-session block, not that nobody owes a move.
+`partOrder`, `contractAdmission`, `settledDrop`, `settledSent`, `unsettledAttempt`,
+`restartUnsettled` and `unsettledFinding` import the same module; only their named mechanism
+guards remain. `WReady` means no staff-session block, not that nobody owes a move.
 
 The task line accepts `WrongTask` and `TooBig` as raises from Working. Raised
 ends the modeled task. The sender decides how to re-split the work.

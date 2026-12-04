@@ -8,7 +8,7 @@ import { Schema } from 'effect'
 import { LiveSession, taskLine } from '../../../schema/project.ts'
 import {
   attemptToDrop, attemptToObserve, observationWaits, parentOf, pipelineStaff, senderOf, staffOf,
-  taskAdmission, taskDropDisposition, taskMembership, taskReviewStaff, unsettledAttempt,
+  taskAdmission, taskDepth, taskDropDisposition, taskMembership, taskReviewStaff, unsettledAttempt,
   type Of, type Owner, type Party, type Project, type Task,
 } from '../../../schema/project.ts'
 import { availableSteps } from '../next-step.ts'
@@ -108,6 +108,9 @@ export const expectConsistent = (project: Project): void => {
     const own = unsettledAttempt(task)
     const observe = attemptToObserve(project, task)
     const drop = attemptToDrop(project, task)
+    // The effective answers are gated: a replaced task has no observe/drop move, and a
+    // dropped task's settle target is its own unsettled attempt. The raw attempt functions
+    // keep their phase answer for replaced history and are compared only for current states.
     // The record rule: a report and a drop read the same journal record outside a working
     // attempt and a started result. This is the observe-vs-drop check.
     if (current === 'Current' &&
@@ -120,10 +123,15 @@ export const expectConsistent = (project: Project): void => {
         (task.phase._tag === 'Sent' || task.phase._tag === 'Raised' || task.phase._tag === 'Split') &&
         taskDropDisposition(project, task) === 'Immediate')
       expect(dropRequiresFinding(project, task)).toBe(drop !== undefined)
-    if (task.phase._tag === 'Dropped')
+    if (task.phase._tag === 'Dropped') {
       expect(dropRequiresFinding(project, task)).toBe(own !== undefined)
+      const droppedWait = waitReason(project, task)
+      expect(droppedWait._tag === 'Unsettled' ? droppedWait.attempt : undefined).toBe(own)
+    }
     // The effective duty is the row's party with the three overrides.
     expect(taskDutyOf(project, task)).toBe(expectedDuty(project, task))
+    // The partition's depth is 1-4 for a current task; a deeper tree is an illegal fixture.
+    if (current === 'Current') expect(taskDepth(project, task) === 'Invalid').toBe(false)
     // Admission and the wait reason name the same gate.
     const admission = taskAdmission(project, task)
     const reason = waitReason(project, task)

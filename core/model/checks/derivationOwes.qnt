@@ -9,7 +9,7 @@
 module derivationOwesCase {
   const requestedOwesNoneOn: bool
   import derivation(
-    settlesFound = true, requestedOwesNone = requestedOwesNoneOn,
+    settlesFound = true, settlesRetained = true, requestedOwesNone = requestedOwesNoneOn,
     resultNeedsDone = true, queueBlocks = true).* from "../lines"
 
   pure def successCase(facts: Facts, answers: OwesAnswers): bool =
@@ -44,6 +44,7 @@ module derivationOwesCase {
     { ...childFacts, parent: SplitParent, order: Parallel, contract: false },
     { ...childFacts, parent: SplitParent, order: SerialFinished, prior: PriorDroppedUnsettled },
     { ...childFacts, parent: SplitParent, phase: DRaised, own: Attempted(1), reason: RInterference },
+    { ...childFacts, parent: SplitParent, phase: DRaised, own: Attempted(1), retained: Carried(1), reason: RNoRule, ownerEligible: true, fixDue: true },
   ]
 
   var state: {
@@ -70,7 +71,8 @@ module derivationOwesCase {
     state.index + 1 == cases.length(),
     state' = { ...state, finished: true }
   }
-  action step = any { advance, finish, state' = state }
+  action stay = all { state.finished, state' = state }
+  action step = any { advance, finish, stay }
 
   // A requested stop names the party that confirms it, never nobody.
   val Safety = (state.facts.phase == DRequested and state.facts.membership == CurrentMember) implies

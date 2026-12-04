@@ -9,7 +9,7 @@
 module derivationWaitCase {
   const queueBlocksOn: bool
   import derivation(
-    settlesFound = true, requestedOwesNone = false,
+    settlesFound = true, settlesRetained = true, requestedOwesNone = false,
     resultNeedsDone = true, queueBlocks = queueBlocksOn).* from "../lines"
 
   pure def successCase(facts: Facts, answers: WaitAnswers): bool =
@@ -30,8 +30,11 @@ module derivationWaitCase {
     baseFacts,
     { ...baseFacts, assigneeSession: SessionMissing },
     { ...baseFacts, assigneeSession: SessionPaused },
+    { ...baseFacts, assigneeSession: SessionStarting },
+    { ...baseFacts, assigneeSession: SessionEnded },
     { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true, queue: true },
     { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true, capacity: false },
+    { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true, queue: true, capacity: false },
     { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true },
     { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true, reviewerSession: SessionPaused },
     { ...baseFacts, phase: DWorking, attempt: 2 },
@@ -71,7 +74,8 @@ module derivationWaitCase {
     state.index + 1 == cases.length(),
     state' = { ...state, finished: true }
   }
-  action step = any { advance, finish, state' = state }
+  action stay = all { state.finished, state' = state }
+  action step = any { advance, finish, stay }
 
   // A waiting review behind the host queue never reports Ready.
   val Safety = (state.facts.phase == DReviewing and state.facts.reviewWaiting and state.facts.queue)

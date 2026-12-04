@@ -9,7 +9,7 @@
 module derivationUnsettledCase {
   const settlesFoundOn: bool
   import derivation(
-    settlesFound = settlesFoundOn, requestedOwesNone = false,
+    settlesFound = settlesFoundOn, settlesRetained = true, requestedOwesNone = false,
     resultNeedsDone = true, queueBlocks = true).* from "../lines"
 
   pure def successCase(facts: Facts, answers: UnsettledAnswers): bool =
@@ -50,6 +50,12 @@ module derivationUnsettledCase {
     { ...baseFacts, membership: ReplacedMember, parent: PreviousParent, own: Attempted(1) },
     { ...baseFacts, phase: DDone },
     { ...baseFacts, phase: DRequested, target: WorkTarget },
+    { ...baseFacts, phase: DWorking, attempt: 2, previous: Carried(1), parent: SplitParent, inherited: Attempted(3) },
+    { ...childFacts, phase: DRaised, parent: SplitParent, inherited: Attempted(1) },
+    { ...childFacts, phase: DDropped, parent: SplitParent, inherited: Attempted(1) },
+    { ...baseFacts, membership: ReplacedMember, parent: PreviousParent, phase: DWorking, attempt: 2 },
+    { ...baseFacts, membership: ReplacedMember, parent: PreviousParent, phase: DReadyToReview, attempt: 1 },
+    { ...baseFacts, membership: ReplacedMember, parent: PreviousParent, phase: DRequested, target: WorkTarget },
     { ...droppedOpen, work: DParent, own: Attempted(1), observed: Carried(2) },
   ]
 
@@ -78,7 +84,8 @@ module derivationUnsettledCase {
     state.index + 1 == cases.length(),
     state' = { ...state, finished: true }
   }
-  action step = any { advance, finish, state' = state }
+  action stay = all { state.finished, state' = state }
+  action step = any { advance, finish, stay }
 
   // A raise's or drop's finding settles the attempt it reports.
   val Safety = not(state.facts.found) or state.answers.own == NoAttempt

@@ -10,7 +10,7 @@ import { Effect } from 'effect'
 import { open, withJournal } from '../../../../src/store/project.probe.ts'
 import { toWorking } from '../../../../src/store/task.probe.ts'
 import {
-  observationWaits, taskAdmission, taskDutyOf, unsettledAttempt, attemptToObserve, attemptToDrop,
+  observationWaits, taskAdmission, taskDutyOf, taskMembership, unsettledAttempt, attemptToObserve, attemptToDrop,
   dropRequiresFinding, ownerWaits, waitReasonWords,
 } from './imports.ts'
 import { taskDropDisposition } from '../../../schema/project.ts'
@@ -25,7 +25,7 @@ const checks = ['derivationUnsettled', 'derivationOwes', 'derivationAdmission', 
 type Check = (typeof checks)[number]
 const kinds = ['success', 'fault', 'mutant'] as const
 type Kind = (typeof kinds)[number]
-const modelFile = (check: Check) => join(root, 'core/model/checks', check + '.qnt')
+const modelFile = (check: string) => join(root, 'core/model/checks', check + '.qnt')
 const modelRevision = (check: Check) => {
   const revision = Bun.spawnSync(
     [process.execPath, join(import.meta.dir, 'model-revision.ts'), modelFile(check)], { cwd: root },
@@ -67,11 +67,17 @@ const codeAnswer = (
   mutation: Mutation = 'None',
 ): CodeAnswers => {
   if (check === 'derivationUnsettled') {
-    const answer = {
-      own: attempt(unsettledAttempt(task)),
-      observe: attempt(attemptToObserve(project, task)),
-      drop: attempt(attemptToDrop(project, task)),
-    }
+    // The effective answer: a replaced task is off the line (own keeps the raw record for
+    // history), and a dropped task's settle move asks the attempt its own record holds.
+    const current = taskMembership(project, task) === 'Current'
+    const own = attempt(unsettledAttempt(task))
+    const effectiveObserve = current
+      ? (task.phase._tag === 'Dropped' ? attempt(unsettledAttempt(task)) : attempt(attemptToObserve(project, task)))
+      : 'NoAttempt'
+    const effectiveDrop = current
+      ? (task.phase._tag === 'Dropped' ? attempt(unsettledAttempt(task)) : attempt(attemptToDrop(project, task)))
+      : 'NoAttempt'
+    const answer = { own, observe: effectiveObserve, drop: effectiveDrop }
     if (mutation === 'unsettledNone') return { ...answer, own: 'NoAttempt' }
     return answer
   }
@@ -264,38 +270,98 @@ for (const [check, mutation, question] of codeMutations)
     expect(caught).toBe(true)
   })
 
-// The model defines each answer once: the check files import `derivation` and do not carry
-// their own admission/settlement/wait predicate.
-test('the four answers are defined once in lines.qnt and imported by every check', () => {
+// The model defines each shared answer once: every check that carries one imports
+// `derivation` and does not define its own settlement/admission/observation/wait rule.
+const sharedChecks = [
+  ...checks,
+  'partOrder', 'contractAdmission', 'settledDrop', 'settledSent',
+  'unsettledAttempt', 'restartUnsettled', 'unsettledFinding',
+] as const
+
+test('every check that carries a shared task answer imports the one definition', () => {
   const source = readFileSync(join(root, 'core/model/lines.qnt'), 'utf8')
   for (const name of ['ownUnsettled', 'observe', 'drop', 'admission', 'wait(', 'defaultOwed', 'possible', 'parties'])
     expect(source).toContain('pure def ' + name)
-  for (const check of checks) {
+  for (const check of sharedChecks) {
     const file = readFileSync(modelFile(check), 'utf8')
     expect(file).toContain('import derivation(')
-    for (const local of ['pure def admission', 'pure def settled', 'pure def wait', 'pure def ownUnsettled'])
-      expect(file).not.toContain(local)
+    for (const local of [
+      'pure def admission', 'pure def settled(', 'pure def wait(', 'pure def ownUnsettled',
+      'pure def observe(', 'pure def drop(', 'pure def defaultOwed', 'pure def possible(',
+      'pure def parties(',
+    ]) expect(file).not.toContain(local)
   }
+  // The rewritten checks consume the shared answers, not a private copy.
+  expect(readFileSync(modelFile('partOrder'), 'utf8')).toContain('admission(facts)')
+  expect(readFileSync(modelFile('contractAdmission'), 'utf8')).toContain('admission(facts)')
+  expect(readFileSync(modelFile('settledDrop'), 'utf8')).toContain('ownUnsettled(')
+  expect(readFileSync(modelFile('settledSent'), 'utf8')).toContain('settlesRetained = carriesRetained')
+  expect(readFileSync(modelFile('unsettledAttempt'), 'utf8')).toContain('observe(facts)')
+  expect(readFileSync(modelFile('restartUnsettled'), 'utf8')).toContain('ownUnsettled(facts)')
+  expect(readFileSync(modelFile('unsettledFinding'), 'utf8')).toContain('ownUnsettled(facts)')
 })
 
-// The registry audit: every row is accounted for; a row with no shared task derivation says
-// why. The table is printed for the report and never silently drops a check.
+// The registry audit: every row is in exactly one class, a derivation row imports the shared
+// module, and every high-risk row's file actually calls the consistency comparator. A row
+// cannot be silently classified as high-risk without the call.
+const highRisk: Readonly<Record<string, string>> = {
+  staffCapacity: 'staff-capacity-regression.test.ts',
+  splitDependency: 'split-dependency.test.ts',
+  partOrder: 'part-order.test.ts',
+  collectResults: 'parent-review.test.ts',
+  feedbackChain: 'parent-review.test.ts',
+  parentReturns: 'parent-review.test.ts',
+  requiredFollowing: 'required-following.test.ts',
+  parentFinish: 'parent-review.test.ts',
+  parentDrop: 'parent-drop.test.ts',
+  dropPickup: 'drop-pickup.test.ts',
+  dropRequest: 'drop-request.test.ts',
+  dropPause: 'drop-pause.test.ts',
+  hostFifoOrder: 'host-fifo.test.ts',
+  hostFifoGrouping: 'host-fifo.test.ts',
+  hostFifoReport: 'host-fifo.test.ts',
+  hostFifoAttribution: 'host-fifo.test.ts',
+  hostFifoQueueOrder: 'host-fifo.test.ts',
+  hostFifoSlotRelease: 'host-fifo.test.ts',
+  serialReuse: 'serial-reuse.test.ts',
+  serialReuseFacts: 'serial-reuse.test.ts',
+  contractAdmission: 'contract-admission.test.ts',
+  unsettledAttempt: 'unsettled-attempt.test.ts',
+  restartUnsettled: 'op-5-replay-unsettled.test.ts',
+  relayedAct: 'op-5-relay-drop.test.ts',
+  relayedAsk: 'op-5-relay-drop.test.ts',
+  holdWhileWaiting: 'nothing-stuck.test.ts',
+  holdCrashRelease: 'nothing-stuck.test.ts',
+  noDeadEnds: 'nothing-stuck.test.ts',
+  stuckShown: 'nothing-stuck.test.ts',
+}
+
 test('every registered check says which derivation it witnesses or why it has none', () => {
-  const highRisk = new Set([
-    'unsettledAttempt', 'restartUnsettled', 'dropPickup', 'dropRequest', 'dropPause', 'partOrder',
-    'contractAdmission', 'noDeadEnds', 'stuckShown', 'holdWhileWaiting', 'holdCrashRelease',
-    'hostFifoOrder', 'hostFifoGrouping', 'hostFifoReport', 'hostFifoAttribution',
-    'hostFifoQueueOrder', 'hostFifoSlotRelease', 'staffCapacity', 'serialReuse', 'serialReuseFacts',
-    'parentReturns', 'parentFinish', 'collectResults', 'feedbackChain', 'parentDrop',
-    'splitDependency', 'requiredFollowing', 'relayedAct', 'relayedAsk',
-  ])
   const rows = registeredChecks(root)
+  const shared = new Set<string>(sharedChecks)
+  // Every high-risk row names a replay that really calls the comparator.
+  for (const [row, file] of Object.entries(highRisk)) {
+    expect(readFileSync(join(import.meta.dir, file), 'utf8')).toContain('expectConsistent')
+    expect(rows).toContain(row)
+  }
   const table = rows.map((row) => {
     if ((checks as readonly string[]).includes(row)) return `${row}\tderivation witness`
-    if (highRisk.has(row)) return `${row}\thigh-risk transition replay calls expectConsistent`
+    if (shared.has(row)) return `${row}\tshared derivation check; its replay may also be high-risk`
+    if (row in highRisk) return `${row}\thigh-risk transition replay calls expectConsistent`
     return `${row}\tmove/effect witness: local guards are mechanism; the shared answers are compared by the derivation checks`
   })
   console.log(table.join('\n'))
   expect(table.length).toBe(rows.length)
   expect(new Set(rows).size).toBe(rows.length)
+  // The classes are exhaustive and disjoint, and the count is the registry's own count.
+  const derivationRows = rows.filter((row) => (checks as readonly string[]).includes(row))
+  const sharedRows = rows.filter((row) => shared.has(row) && !(checks as readonly string[]).includes(row))
+  const highRiskOnly = rows.filter((row) => row in highRisk && !shared.has(row))
+  const moveRows = rows.filter((row) => !shared.has(row) && !(row in highRisk))
+  expect(derivationRows.length).toBe(4)
+  expect(sharedRows.length).toBe(7)
+  const sharedHighRisk = Object.keys(highRisk).filter((row) => shared.has(row)).length
+  expect(highRiskOnly.length).toBe(Object.keys(highRisk).length - sharedHighRisk)
+  expect(derivationRows.length + sharedRows.length + highRiskOnly.length + moveRows.length).toBe(rows.length)
+  expect(rows.length).toBe(78)
 })

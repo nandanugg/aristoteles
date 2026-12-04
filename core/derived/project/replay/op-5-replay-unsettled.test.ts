@@ -105,7 +105,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('unsettled find
           break
         }
         case 'raise':
-        case 'drop': {
+        case 'dropSent': {
           const found = picked(step.picks.found)
           const evidence = picked(step.picks.evidence)
           if (found !== 'Finished' && found !== 'NotStarted' && found !== 'Partly')
@@ -271,7 +271,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
     for (const step of trace.states.slice(1)) {
       switch (step.action) {
         case '': break
-        case 'drop': {
+        case 'requestStop': {
           // The sender asks the working staff to stop; no finding is known yet.
           project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read,
             move: 'drop', input: { why: 'The part is no longer needed.' } }, sender)).state

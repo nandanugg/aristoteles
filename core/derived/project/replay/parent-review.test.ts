@@ -136,23 +136,32 @@ test('parent review collects current inputs and preserves historical evidence ac
 
     const begin = (key: typeof TaskKey.Type) => staffInput(journal, { ...taskLine(key), read: state.read, move: 'next', input: {} })
     state = (yield* begin(direct)).state
+    expectConsistent(state)
     state = (yield* report(journal, state, direct, ['direct.txt', 'shared.txt'], 1)).state
+    expectConsistent(state)
     state = (yield* recordTaskCommands(journal, direct, state.read, [])).state
+    expectConsistent(state)
     state = yield* assigned(journal, state, direct)
+    expectConsistent(state)
     const rule = direction.standards[0]!.rules[0]!
     expect(yield* Effect.result(review(journal, state, direct, {
       outcomes: [{ _tag: 'Holds', criterion: rule, evidence: quote('direct.txt') }], findings: [],
     }))).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     state = (yield* review(journal, state, direct, facts(state, direct, 'direct.txt', 'Holds'))).state
+    expectConsistent(state)
     const directDone = state.tasks.get(direct)
     expect(directDone?.phase._tag).toBe('Done')
     expect(state.tasks.get(taskKey)?.phase._tag).toBe('Split')
     expect(state.tasks.get(handoff)?.phase._tag).toBe('Split')
 
     state = (yield* begin(piece)).state
+    expectConsistent(state)
     state = (yield* report(journal, state, piece, ['piece.txt', 'shared.txt'], 1)).state
+    expectConsistent(state)
     state = (yield* recordTaskCommands(journal, piece, state.read, [])).state
+    expectConsistent(state)
     state = yield* assigned(journal, state, piece)
+    expectConsistent(state)
     const first = yield* review(journal, state, piece, facts(state, piece, 'piece.txt', 'Holds'))
     const childOnly = Result.getOrThrow(applyEvent(state, first.event))
     const assembly = first.following[0]
@@ -162,6 +171,7 @@ test('parent review collects current inputs and preserves historical evidence ac
       results: [{ ...assembly.input.results[0], doneIn: EventNumber.make(first.event.number - 1) }],
     } })).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     state = first.state
+    expectConsistent(state)
     expect(first.following.map(({ from, move }) => [from, move])).toEqual([['Split', 'next'], ['ReadyToReview', 'next']])
     const firstReview = state.tasks.get(handoff)?.phase
     if (firstReview?._tag !== 'Reviewing' || firstReview.result._tag !== 'CollectedResults') throw new Error('Expected collected review')
@@ -186,6 +196,7 @@ test('parent review collects current inputs and preserves historical evidence ac
     }))).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
 
     state = yield* assigned(journal, state, handoff)
+    expectConsistent(state)
     expect(yield* Effect.result(review(journal, state, handoff, facts(state, handoff, 'direct.txt', 'Breaks'))))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     const before = state
@@ -194,6 +205,7 @@ test('parent review collects current inputs and preserves historical evidence ac
       ...breaks, outcomes: breaks.outcomes.map((outcome) => ({ ...outcome, evidence: { ...outcome.evidence, source: { _tag: 'Part', ...originalReference } } })),
     })
     state = returned.state
+    expectConsistent(state)
     expect(returned.event).toMatchObject({ ...taskLine(handoff), from: 'Reviewing', move: 'back' })
     expect(returned.following).toMatchObject([{ ...taskLine(piece), from: 'Done', move: 'back' }])
     expect(state.tasks.get(handoff)?.phase._tag).toBe('Split')
@@ -209,9 +221,13 @@ test('parent review collects current inputs and preserves historical evidence ac
     expect(Result.isFailure(fold([returned.event], before))).toBe(true)
 
     state = (yield* beginPart(journal, state, piece)).state
+    expectConsistent(state)
     state = (yield* report(journal, state, piece, ['piece.txt', 'shared.txt'], 2, 1, '7\nrepaired')).state
+    expectConsistent(state)
     state = (yield* recordTaskCommands(journal, piece, state.read, [])).state
+    expectConsistent(state)
     state = yield* assigned(journal, state, piece)
+    expectConsistent(state)
     const repaired = yield* review(journal, state, piece, facts(state, piece, 'piece.txt', 'Holds'))
     const repairedHistory = yield* historyAt(journal)
     const repairedOnly = Result.getOrThrow(applyEvent(state, repaired.event, repairedHistory))
@@ -225,11 +241,13 @@ test('parent review collects current inputs and preserves historical evidence ac
       _tag: 'Attempt', files: [{ image: { contents: '7\nrepaired' } }, { image: { contents: '7\nrepaired' } }],
     })
     state = yield* assigned(journal, repaired.state, handoff)
+    expectConsistent(state)
     const segment = yield* review(journal, state, handoff, facts(state, handoff, 'piece.txt', 'Holds'))
     expect(segment.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', result: { _tag: 'CollectedResults',
       results: [{ task: direct, doneIn: directDone?.changedIn }, { task: handoff, doneIn: segment.event.number }],
     } })
     state = yield* assigned(journal, segment.state, taskKey)
+    expectConsistent(state)
     const samePath = facts(state, taskKey, 'shared.txt', 'Holds')
     expect(yield* Effect.result(review(journal, state, taskKey, samePath)))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
@@ -318,8 +336,11 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('uneven review 
       if (step.action === 'prepare') {
         if (doesWork) {
           state = (yield* staffInput(journal, { ...taskLine(key), read: state.read, move: 'next', input: {} })).state
+          expectConsistent(state)
           state = (yield* report(journal, state, key, file, 1, changed)).state
+          expectConsistent(state)
           state = (yield* recordTaskCommands(journal, key, state.read, [])).state
+          expectConsistent(state)
         }
         // Parent preparation is appended with the last direct Done event.
         expect(state.tasks.get(key)?.phase._tag).toBe(phase === 'Ready' ? 'Reviewing' : 'Split')
@@ -343,6 +364,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('uneven review 
           expect(phase).toBe(omitted ? 'Unfinished' : 'Ready')
         } else {
           state = result.success.state
+          expectConsistent(state)
           const reviewed = state.tasks.get(key)
           const observed = reviewed?.phase
           if (actionable) {
@@ -427,14 +449,20 @@ test('an unplaceable collected edit is refused instead of being dropped', () =>
     let state = yield* openFreePair(journal, project, handoff)
     const work = (key: typeof TaskKey.Type, contents: string, changed: number) => Effect.gen(function* () {
       state = (yield* staffInput(journal, { ...taskLine(key), read: state.read, move: 'next', input: {} })).state
+      expectConsistent(state)
       state = (yield* report(journal, state, key, ['shared.txt'], 1, changed, contents)).state
+      expectConsistent(state)
       state = (yield* recordTaskCommands(journal, key, state.read, [])).state
+      expectConsistent(state)
       state = yield* assigned(journal, state, key)
+      expectConsistent(state)
       return yield* review(journal, state, key, facts(state, key, 'shared.txt', 'Holds'))
     })
     state = (yield* work(direct, '7\n8', 1)).state
+    expectConsistent(state)
     const longer = yield* work(handoff, '7\n8\n9\n10', 4)
     state = longer.state
+    expectConsistent(state)
     expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', result: { _tag: 'CollectedResults' } })
     const reviewer = yield* assigned(journal, state, taskKey)
     // The later part changed line 4, which the collected whole cannot place.
@@ -486,6 +514,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('result collect
         expect(state.tasks.get(direct)?.phase._tag).toBe('Sent')
         expect(state.tasks.get(direct)?.phase).toMatchObject({ feedback: { _tag: 'Review' } })
         state = (yield* beginPart(journal, state, direct)).state
+        expectConsistent(state)
         preview = state
         event = { ...originalEvent, read: state.read, number: EventNumber.make(state.read + 1) }
       } else if (step.action === 'repair') {
@@ -494,6 +523,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('result collect
         revised = event.input.results[0]
         preview = repaired.before
         state = repaired.completed.state
+        expectConsistent(state)
       } else if (step.action === 'collect') {
         const requested = record(picked(step.picks.input)!)
         const reference = {
@@ -800,6 +830,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
         expect(returned.tasks.get(key)?.direction).toEqual(returned.tasks.get(handoff)?.direction)
       }
       state = returned
+      expectConsistent(state)
     }
     if (kind === 'fault') {
       expect(observed).toEqual(new Set(['Ambiguous', 'Stale', 'Short', 'Reversed']))
@@ -810,6 +841,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
       expect(resumed.state.tasks.get(otherPiece)?.phase).toMatchObject({ _tag: 'Sent', feedback: { _tag: 'Review' } })
       const reset = (yield* observeSession(journal, resumed.state, workerKey, 'Live')).state
       state = reset
+      expectConsistent(state)
     }
     if (kind === 'success') expect(Number(state.read)).toBe(before.read + 3)
     expect(observed.has('BlockedMutant')).toBe(kind === 'mutant')
