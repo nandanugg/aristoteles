@@ -10,8 +10,8 @@ import {
   type ApprovedFile, type Of, type Project, type ProjectPhase, type Proposal, type ProposalValue,
   type Version,
 } from '../../../core/schema/project.ts'
-import { ICONS, icon } from './icons.ts'
-import { Inline } from './markdown.ts'
+import { icons, icon } from './icons.ts'
+import { inline } from './markdown.ts'
 
 // One transport: the shell's submit continuation. The gear passes it too, so an activation
 // from Settings folds the committed events into the same page.
@@ -58,10 +58,10 @@ const count = (n: number, one: string, many = one + 's'): string => `${n} ${n ==
 export const valueDetail = (value: ProposalValue) => {
   switch (value._tag) {
     case 'Direction':
-      return html`<${Inline} text=${value.summary} />`
+      return inline({ text: value.summary })
     case 'Role':
     case 'Responsibility':
-      return html`<${Inline} text=${value.summary} />
+      return html`${inline({ text: value.summary })}
         <ul>${value.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>`
     case 'Staffing':
       return Markdown.make(`${count(value.staff.size, 'staff', 'staff')} · ${count(value.subscriptions.size, 'subscription')}`)
@@ -120,11 +120,13 @@ const hostWords = (project: Project): string => {
 const allSessionsEnded = (project: Project): boolean =>
   [...project.sessions.values()].every((session) => session._tag === 'Ended')
 
-export function ActivationPanel({ project, submit, markerFiles }: {
+export interface ActivationPanelProps {
   readonly project: Project
   readonly submit: (submission: Submission) => Promise<Result.Result<Project, Refusal>>
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
-}): ReturnType<typeof html> {
+  readonly key?: string | number
+}
+function ActivationPanel({ project, submit, markerFiles }: ActivationPanelProps): ReturnType<typeof html> {
   const [reviewed, setReviewed] = useState<Of<typeof ApprovedFiles> | null>(null)
   const [failure, setFailure] = useState<Refusal['why'] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -158,7 +160,7 @@ export function ActivationPanel({ project, submit, markerFiles }: {
   const canReview = activation._tag === 'Onboarding' && approvedProposals(project) !== null
   return html`<section aria-label="Activation" class="activation">
     <header class="activation-head">
-      <h2>${icon(ICONS.power, 18)} Activation</h2>
+      <h2>${icon(icons.power, 18)} Activation</h2>
       <span class="chip">${activation._tag}</span>
     </header>
     <p class="activation-step"><span>Phase · ${phaseWords(activation)}</span>
@@ -218,3 +220,5 @@ export function ActivationPanel({ project, submit, markerFiles }: {
     ${failure ? html`<p role="alert">${failure}</p>` : null}
   </section>`
 }
+export const activationPanel = (props: ActivationPanelProps): ReturnType<typeof html> =>
+  html`<${ActivationPanel} ...${props} />`

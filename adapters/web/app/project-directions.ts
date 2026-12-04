@@ -4,7 +4,6 @@
 // passing and failing output — so a failing sample is the last thing seen, its breaking line is
 // marked, and the breaking quote keeps its red edge. The proposal's own line decides which owner
 // moves the modal may submit; the page never carries a move list of its own.
-import { Fragment } from 'preact'
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import { Result } from 'effect'
@@ -16,9 +15,9 @@ import {
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
 import { proposalMoves } from '../../../core/derived/project/review.ts'
 import type { ScreenProps } from './project-shell.ts'
-import { Modal } from './modal.ts'
-import { Markdown } from './markdown.ts'
-import { ReviewInput } from './review-input.ts'
+import { modal } from './modal.ts'
+import { markdown } from './markdown.ts'
+import { reviewInput } from './review-input.ts'
 // A direction proposal is either waiting for the owner or accepted. Its subject carries the
 // value it was accepted with, so a direction reads the same before and after acceptance.
 export const directionOf = (proposal: Proposal): Direction | undefined =>
@@ -102,9 +101,13 @@ export const breakingLineIndex = (passing: string, failing: string): number => {
 export const outputCount = (rule: Direction['standards'][number]['rules'][number]): number =>
   Math.max(rule.examples.holds.length, rule.examples.breaks.length)
 
+export interface RuleInputProps {
+  readonly rule: Direction['standards'][number]['rules'][number]
+  readonly key?: string | number
+}
 // The quote a prompt reads, with the place it was taken from; a command reads the project, so
 // its input is the files it runs over.
-function RuleInput({ rule }: { readonly rule: Direction['standards'][number]['rules'][number] }) {
+function RuleInput({ rule }: RuleInputProps) {
   return rule.verification._tag === 'Prompt'
     ? html`<div class="input-quote">
         <code class="where">${placeOf(rule.verification.source)}</code>
@@ -112,8 +115,14 @@ function RuleInput({ rule }: { readonly rule: Direction['standards'][number]['ru
       </div>`
     : html`<span class="muted">The project’s files.</span>`
 }
+export const ruleInput = (props: RuleInputProps): ReturnType<typeof html> =>
+  html`<${RuleInput} ...${props} />`
 
-function KnownBreaks({ breaks }: { readonly breaks: Direction['standards'][number]['rules'][number]['knownBreaks'] }) {
+export interface KnownBreaksProps {
+  readonly breaks: Direction['standards'][number]['rules'][number]['knownBreaks']
+  readonly key?: string | number
+}
+function KnownBreaks({ breaks }: KnownBreaksProps) {
   if (breaks.length === 0) return null
   return html`<div class="known-breaks">
     <span class="fit-tag breaks">Known break</span>
@@ -124,15 +133,19 @@ function KnownBreaks({ breaks }: { readonly breaks: Direction['standards'][numbe
     </blockquote>`)}
   </div>`
 }
+export const knownBreaks = (props: KnownBreaksProps): ReturnType<typeof html> =>
+  html`<${KnownBreaks} ...${props} />`
 
-// One example's own words. A quote shows where it was taken from; a made-up one is the host's
-// illustration and has no place. Both sides keep their lines; a failing example may mark the
-// line that broke.
-function ExampleText({ example, fit, breakingLine }: {
+export interface ExampleTextProps {
   readonly example: Direction['standards'][number]['rules'][number]['examples']['holds'][number]
   readonly fit: 'holds' | 'breaking'
   readonly breakingLine?: number
-}) {
+  readonly key?: string | number
+}
+// One example's own words. A quote shows where it was taken from; a made-up one is the host's
+// illustration and has no place. Both sides keep their lines; a failing example may mark the
+// line that broke.
+function ExampleText({ example, fit, breakingLine }: ExampleTextProps) {
   return html`<blockquote class=${fit}>
     ${example._tag === 'Quote' ? html`<code class="where">${placeOf(example)}</code>` : null}
     <span class="example-lines">${exampleLines(example.text).map((text, index) =>
@@ -140,21 +153,25 @@ function ExampleText({ example, fit, breakingLine }: {
         ? html`<mark class="break-line">${text || ' '}</mark>` : text || ' '}</span>`)}</span>
   </blockquote>`
 }
+export const exampleText = (props: ExampleTextProps): ReturnType<typeof html> =>
+  html`<${ExampleText} ...${props} />`
 
+export interface DirectionBodyProps {
+  readonly direction: Direction
+  readonly project: Project | undefined
+  readonly key?: string | number
+}
 // A direction's whole text: its stages and its standards with each rule's own facts. The
 // verification is the rule's check; the paired passing and failing samples keep their index
 // alignment, and the rule's known breaks close the failing side.
-export function DirectionBody({ direction, project }: {
-  readonly direction: Direction
-  readonly project?: Project
-}) {
+function DirectionBody({ direction, project }: DirectionBodyProps) {
   return html`<article class="direction-page">
     <header class="direction-head">
       <h2>${direction.name}</h2>
       <div class="direction-source">${sourceWords(direction)}</div>
     </header>
     <p class="direction-summary">${direction.summary}</p>
-    <${Markdown} text=${direction.text} />
+    ${markdown({ text: direction.text })}
     <section aria-label="Stages">
       <h3 class="section-title">Stages</h3>
       <ol class="stages">${direction.stages.map((stage, index) => html`<li class="stage" key=${index}>
@@ -186,27 +203,27 @@ export function DirectionBody({ direction, project }: {
                 ? html`<code class="check">${rule.verification.text}</code>`
                 : html`<span>${rule.verification.question}</span>`}</dd>
               <dt>Input</dt>
-              <dd><${RuleInput} rule=${rule} /></dd>
+              <dd>${ruleInput({ rule })}</dd>
               ${Array.from({ length: count }, (_, index) => {
                 const holds = rule.examples.holds[index]
                 const breaks = rule.examples.breaks[index]
                 const mark = holds && breaks ? breakingLineIndex(holds.text, breaks.text) : -1
-                return html`<${Fragment} key=${index}>
-                  <dt>Passing output</dt>
-                  <dd class="rule-output">${holds
-                    ? html`<${ExampleText} example=${holds} fit="holds" />` : null}</dd>
-                  <dt>Failing output</dt>
-                  <dd class="rule-output">
-                    ${breaks ? html`<${ExampleText} example=${breaks} fit="breaking"
-                      breakingLine=${mark === -1 ? undefined : mark} />` : null}
-                    ${index === count - 1 ? html`<${KnownBreaks} breaks=${rule.knownBreaks} />` : null}
-                  </dd>
-                <//>`
+                return [
+                  html`<dt key=${`passing-${index}`}>Passing output</dt>`,
+                  html`<dd class="rule-output" key=${`passing-output-${index}`}>${holds
+                    ? exampleText({ example: holds, fit: 'holds' }) : null}</dd>`,
+                  html`<dt key=${`failing-${index}`}>Failing output</dt>`,
+                  html`<dd class="rule-output" key=${`failing-output-${index}`}>
+                    ${breaks ? exampleText({ example: breaks, fit: 'breaking',
+                      breakingLine: mark === -1 ? undefined : mark }) : null}
+                    ${index === count - 1 ? knownBreaks({ breaks: rule.knownBreaks }) : null}
+                  </dd>`,
+                ]
               })}
-              ${count === 0 && rule.knownBreaks.length ? html`<${Fragment}>
-                <dt>Failing output</dt>
-                <dd class="rule-output"><${KnownBreaks} breaks=${rule.knownBreaks} /></dd>
-              <//>` : null}
+              ${count === 0 && rule.knownBreaks.length ? [
+                html`<dt key="failing-output">Failing output</dt>`,
+                html`<dd class="rule-output" key="failing-output-value">${knownBreaks({ breaks: rule.knownBreaks })}</dd>`,
+              ] : null}
             </dl>
           </section>`
         })}
@@ -214,13 +231,17 @@ export function DirectionBody({ direction, project }: {
     </section>
   </article>`
 }
+export const directionBody = (props: DirectionBodyProps): ReturnType<typeof html> =>
+  html`<${DirectionBody} ...${props} />`
 
-export function DirectionModal({ project, proposalKey, submit, onClose }: {
+export interface DirectionModalProps {
   readonly project: ScreenProps['project']
   readonly proposalKey: Of<typeof ProposalKey>
   readonly submit: ScreenProps['submit']
   readonly onClose: () => void
-}) {
+  readonly key?: string | number
+}
+function DirectionModal({ project, proposalKey, submit, onClose }: DirectionModalProps) {
   const proposal = project.proposals.get(proposalKey)
   const direction = proposal === undefined ? undefined : directionOf(proposal)
   const [failure, setFailure] = useState<string | null>(null)
@@ -240,8 +261,7 @@ export function DirectionModal({ project, proposalKey, submit, onClose }: {
       setBusy(false)
     }
   }
-  return html`<${Modal} title=${Name.make('Direction')} kind=${Name.make('wide')} headingAside=${null} onClose=${onClose}>
-    <${DirectionBody} direction=${direction} project=${project} />
+  const body = html`${directionBody({ direction, project })}
     ${waiting ? html`<div class="direction-actions">
       ${proposal.phase._tag === 'WaitingForOwner' && proposal.phase.facts.outcomes.length
         ? html`<p class="muted direction-review-note">${proposal.phase.facts.outcomes.every((outcome) => outcome._tag === 'Holds')
@@ -250,21 +270,28 @@ export function DirectionModal({ project, proposalKey, submit, onClose }: {
         onClick=${() => void choose({ read: project.read, line: 'Proposal', key: proposal.key, move: 'accept', input: {} })}>Accept</button>` : null}
       ${may('remove') && proposal.subject._tag === 'Onboarding' ? html`<button class="btn" disabled=${busy}
         onClick=${() => void choose({ read: project.read, line: 'Proposal', key: proposal.key, move: 'remove', input: {} })}>Remove</button>` : null}
-      ${may('sendBack') ? html`<${ReviewInput} label="What should change?" action="Send back"
-        onSubmit=${(why: string) => choose({
+      ${may('sendBack') ? reviewInput({ label: 'What should change?', action: 'Send back',
+        onSubmit: (why: string) => choose({
           read: project.read, line: 'Proposal', key: proposal.key, move: 'sendBack',
           input: { why: Rationale.make(why) },
-        })} />` : null}
+        }) }) : null}
     </div>` : proposal.phase._tag === 'Accepted'
       ? html`<p class="muted direction-accepted">Accepted · version ${proposal.phase.number}</p>`
       : null}
-    ${failure ? html`<p class="error" role="alert">${failure}</p>` : null}
-  <//>`
+    ${failure ? html`<p class="error" role="alert">${failure}</p>` : null}`
+  return modal({
+    title: Name.make('Direction'), kind: Name.make('wide'), headingAside: null, onClose, children: body,
+  })
 }
+export const directionModal = (props: DirectionModalProps): ReturnType<typeof html> =>
+  html`<${DirectionModal} ...${props} />`
 
+export type DirectionsViewProps = Pick<ScreenProps, 'project' | 'openDirection'> & {
+  readonly key?: string | number
+}
 // The directions screen: accepted directions and the proposals still waiting for the owner,
 // oldest change first. A card opens the same modal the proposal cards use.
-export function DirectionsView({ project, openDirection }: ScreenProps) {
+function DirectionsView({ project, openDirection }: DirectionsViewProps) {
   const accepted = new Set(acceptedDirections(project).map((version) => version.acceptedIn))
   const proposals = [...project.proposals.values()].filter((proposal) => {
     if (directionOf(proposal) === undefined) return false
@@ -292,3 +319,5 @@ export function DirectionsView({ project, openDirection }: ScreenProps) {
     </div>` : html`<p class="muted">No direction is accepted yet. The host drafts one during onboarding.</p>`}
   </section>`
 }
+export const directionsView = (props: DirectionsViewProps): ReturnType<typeof html> =>
+  html`<${DirectionsView} ...${props} />`

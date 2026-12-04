@@ -4,8 +4,8 @@ import { Result, Schema } from 'effect'
 import { html } from 'htm/preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { Name, Rationale, staffOfSession, type Of, type StaffSessionKey } from '../../../core/schema/project.ts'
-import { ICONS, icon } from './icons.ts'
-import { Modal } from './modal.ts'
+import { icons, icon } from './icons.ts'
+import { modal } from './modal.ts'
 import { hasPane } from './model.ts'
 import type { ScreenProps } from './project-shell.ts'
 import {
@@ -424,14 +424,16 @@ function openTerminal(
   }
 }
 
-// One staff pane: xterm.js on the pane's screen, with Page Up and Page Down for the
-// program's own view and Fit to box for a pane too narrow for its box.
-function PaneTerminal({ label, pane, session, live }: {
+export interface PaneTerminalProps {
   readonly label: string
   readonly pane: string
   readonly session: Of<typeof StaffSessionKey>
   readonly live: boolean
-}) {
+  readonly key?: string | number
+}
+// One staff pane: xterm.js on the pane's screen, with Page Up and Page Down for the
+// program's own view and Fit to box for a pane too narrow for its box.
+function PaneTerminal({ label, pane, session, live }: PaneTerminalProps) {
   const box = useRef<HTMLDivElement>(null)
   const opened = useRef<Opened | undefined>(undefined)
   const [state, setState] = useState<TerminalState>({ _tag: 'Connecting' })
@@ -478,14 +480,19 @@ function PaneTerminal({ label, pane, session, live }: {
     <div class="term" ref=${box}></div>
     <div class="term-scroll">
       <button type="button" aria-label="Page up" title="Page up" onMouseDown=${keep}
-        onClick=${() => page(TerminalInput.make('\x1b[5~'))}>${icon(ICONS.pageUp, 18)}</button>
+        onClick=${() => page(TerminalInput.make('\x1b[5~'))}>${icon(icons.pageUp, 18)}</button>
       <button type="button" aria-label="Page down" title="Page down" onMouseDown=${keep}
-        onClick=${() => page(TerminalInput.make('\x1b[6~'))}>${icon(ICONS.pageDown, 18)}</button>
+        onClick=${() => page(TerminalInput.make('\x1b[6~'))}>${icon(icons.pageDown, 18)}</button>
     </div>
   </div>`
 }
+export const paneTerminal = (props: PaneTerminalProps): ReturnType<typeof html> =>
+  html`<${PaneTerminal} ...${props} />`
 
-export function TerminalView({ project, openTerminal }: ScreenProps) {
+export type TerminalViewProps = Pick<ScreenProps, 'project' | 'openTerminal'> & {
+  readonly key?: string | number
+}
+function TerminalView({ project, openTerminal }: TerminalViewProps) {
   const sessions = [...project.sessions.values()]
   return html`<section class="review-stage" aria-label="Terminals">
     ${sessions.length ? html`<div class="review-grid">${sessions.map((session) => {
@@ -500,19 +507,27 @@ export function TerminalView({ project, openTerminal }: ScreenProps) {
     })}</div>` : html`<p class="muted">No staff session yet.</p>`}
   </section>`
 }
+export const terminalView = (props: TerminalViewProps): ReturnType<typeof html> =>
+  html`<${TerminalView} ...${props} />`
 
-export function TerminalDialog({ project, sessionKey, onClose }: {
+export interface TerminalDialogProps {
   readonly project: ScreenProps['project']
   readonly sessionKey: Of<typeof StaffSessionKey>
   readonly onClose: () => void
-}) {
+  readonly key?: string | number
+}
+function TerminalDialog({ project, sessionKey, onClose }: TerminalDialogProps) {
   const session = project.sessions.get(sessionKey)
   const staff = session && staffOfSession(project, session)
   const pane = session === undefined ? undefined : hasPane(session) ? session.pane.address : undefined
-  return html`<${Modal} title=${Name.make('Terminal · ' + (staff?.name ?? sessionKey))} kind=${Name.make('term')} headingAside=${null} onClose=${onClose}>
-    ${session && pane !== undefined
-      ? html`<${PaneTerminal} label=${staff?.name ?? session.staff} pane=${pane} session=${sessionKey}
-        live=${session._tag === 'Live'} />`
-      : html`<p class="muted">This staff session has no terminal.</p>`}
-  <//>`
+  const body = html`${session && pane !== undefined
+    ? paneTerminal({ label: staff?.name ?? session.staff, pane, session: sessionKey,
+      live: session._tag === 'Live' })
+    : html`<p class="muted">This staff session has no terminal.</p>`}`
+  return modal({
+    title: Name.make('Terminal · ' + (staff?.name ?? sessionKey)), kind: Name.make('term'),
+    headingAside: null, onClose, children: body,
+  })
 }
+export const terminalDialog = (props: TerminalDialogProps): ReturnType<typeof html> =>
+  html`<${TerminalDialog} ...${props} />`

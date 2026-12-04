@@ -237,12 +237,14 @@ const useDeclinedActor = (act: RelayedAct): StoredActor | undefined => {
   return actor
 }
 
-export function ActCard({ act, project, read, submit }: {
+export interface ActCardProps {
   readonly act: RelayedAct
   readonly project: Project
   readonly read: Of<typeof ReadPosition>
   readonly submit: (submission: Submission) => Promise<ProposalReply>
-}): ReturnType<typeof html> | null {
+  readonly key?: string | number
+}
+function ActCard({ act, project, read, submit }: ActCardProps): ReturnType<typeof html> | null {
   const [busy, setBusy] = useState(false)
   const [why, setWhy] = useState('')
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
@@ -278,3 +280,5 @@ export function ActCard({ act, project, read, submit }: {
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
   </article>`
 }
+export const actCard = (props: ActCardProps): ReturnType<typeof html> =>
+  html`<${ActCard} ...${props} />`

@@ -5,7 +5,7 @@ import { observeSession } from '../../core/actions/staff-session.ts'
 import { open, ownerInput, session, withJournal } from '../../src/store/project.probe.ts'
 import { taskKey, toWorking } from '../../src/store/task.probe.ts'
 import { Rationale, refuse } from '../../core/schema/project.ts'
-import { WaitsView } from './app/project-waits.ts'
+import { waitsView } from './app/project-waits.ts'
 import { dropFindingFromForm, dropRequiresFinding, taskNextWords } from './app/task.ts'
 
 describe('drop finding form', () => {
@@ -58,11 +58,10 @@ test('an owner-sent unsettled drop reports what was found and shows its reason o
     const dropped = (yield* observeSession(journal, requested, session.key, 'Ended')).state
     const task = dropped.tasks.get(taskKey)!
     expect(taskNextWords(dropped, task)).toBe('you report what was found')
-    const waits = WaitsView({
-      project: dropped, history: new Map(), events: [],
+    const waits = waitsView({
+      project: dropped,
       submit: () => Promise.resolve(Result.fail(refuse('InvalidInput', Rationale.make('unused')))),
-      markerFiles: () => Promise.reject(new Error('unused')),
-      openTerminal: () => {}, openDirection: () => {}, go: () => {},
+      openDirection: () => {}, go: () => {},
     })
     expect(renderedText(waits)).toContain(
       'Attempt 1 has no reported result; its sender reports what it found to settle the drop.')

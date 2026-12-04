@@ -225,12 +225,20 @@ const inlineNode = (n: InlineNode): VNode | string => {
 
 // A heading inside a card sits below the card's own title (h2): # and ## are h3, ### is h4, the
 // rest h5.
-const HEADING_TAG = ['h3', 'h3', 'h4', 'h5', 'h5', 'h5']
+const headingNode = (b: Extract<Block, { readonly _tag: 'Heading' }>): VNode => {
+  const content = inlineOf(b.text).map(inlineNode)
+  switch (b.level) {
+    case 1:
+    case 2: return html`<h3>${content}</h3>`
+    case 3: return html`<h4>${content}</h4>`
+    default: return html`<h5>${content}</h5>`
+  }
+}
 
 const blockNode = (b: Block): VNode => {
   switch (b._tag) {
     case 'Heading':
-      return html`<${HEADING_TAG[b.level - 1] ?? 'h5'}>${inlineOf(b.text).map(inlineNode)}<//>`
+      return headingNode(b)
     case 'Paragraph':
       return html`<p>${inlineOf(b.text).map(inlineNode)}</p>`
     case 'List':
@@ -252,11 +260,24 @@ const blockNode = (b: Block): VNode => {
   }
 }
 
+export interface MarkdownProps {
+  readonly text: string
+  readonly key?: string | number
+}
 // A text of many lines, as blocks.
-export function Markdown({ text }: { text: string }) {
+function Markdown({ text }: MarkdownProps): ReturnType<typeof html> {
   return html`<div class="md">${blocksOf(text).map(blockNode)}</div>`
 }
+export const markdown = (props: MarkdownProps): ReturnType<typeof html> =>
+  html`<${Markdown} ...${props} />`
+
+export interface InlineProps {
+  readonly text: string
+  readonly key?: string | number
+}
 // A text of one line (the summary of a card, a question): its inline marks only.
-export function Inline({ text }: { text: string }) {
+function Inline({ text }: InlineProps): ReturnType<typeof html> {
   return html`<span class="md-inline">${inlineOf(text).map(inlineNode)}</span>`
 }
+export const inline = (props: InlineProps): ReturnType<typeof html> =>
+  html`<${Inline} ...${props} />`

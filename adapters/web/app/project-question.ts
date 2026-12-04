@@ -54,10 +54,10 @@ export interface QuestionCardProps {
   readonly key: Of<typeof EventNumber>
 }
 
-// htm types every interpolated value as `any`, so a <${QuestionCard}> call site is not
-// checked at all. The page draws the card through this factory instead: its argument is the
-// checked props record, and a missing project (the Onboarding and Waits crash) fails to
-// compile.
+// htm types every interpolated value as `any`, so an unchecked QuestionCard template call
+// would not be checked at all. The page draws the card through this factory instead: its
+// argument is the checked props record, and a missing project (the Onboarding and Waits
+// crash) fails to compile.
 export const questionCard = (props: QuestionCardProps): ReturnType<typeof html> =>
   html`<${QuestionCard} ...${props} />`
 

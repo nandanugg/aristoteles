@@ -1,15 +1,15 @@
 import { useState } from 'preact/hooks'
 import { html } from 'htm/preact'
 import { Result, Schema } from 'effect'
-import { ReviewInput } from './review-input.ts'
+import { reviewInput } from './review-input.ts'
 import type { ProposalReply } from './project-api.ts'
 import type { History } from '../../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection, type CurrentFile } from '../../../core/state/parent-review.ts'
 import { taskChildren } from '../../../core/derived/project/task-tree.ts'
 import { availableSteps, type AvailableStep } from '../../../core/derived/project/next-step.ts'
 import { taskDuty } from '../../../core/derived/project/waits.ts'
-import { ReviewEvidence } from './project-evidence.ts'
-import { WaitReasonChip } from './project-reasons.ts'
+import { reviewEvidence } from './project-evidence.ts'
+import { waitReasonChip } from './project-reasons.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
 import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type ContractText, type Evidence, type Party, type Project, type Refusal, type Submission, type Task, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 
@@ -78,7 +78,11 @@ export const dropFindingFromForm = (
   return Schema.is(Found)(value) ? Result.succeed(value) : refusal()
 }
 
-function FileResult({ file }: { readonly file: WholeFile }) {
+export interface FileResultProps {
+  readonly file: WholeFile
+  readonly key?: string | number
+}
+function FileResult({ file }: FileResultProps) {
   const { image } = file
   const contents = image._tag === 'Present' ? image.contents : image.previousContents
   const lines = contents.split('\n')
@@ -92,30 +96,42 @@ function FileResult({ file }: { readonly file: WholeFile }) {
     })}</code></pre>
   </details>`
 }
+export const fileResult = (props: FileResultProps): ReturnType<typeof html> =>
+  html`<${FileResult} ...${props} />`
 
+export interface PreviousResultViewProps {
+  readonly previous: Of<typeof PreviousResult>
+  readonly key?: string | number
+}
 // A returned task shows the result the return cites, so a replacement staff reads
 // the prior work from the brief instead of the old writer’s session.
-export function PreviousResultView({ previous }: { readonly previous: Of<typeof PreviousResult> }) {
+function PreviousResultView({ previous }: PreviousResultViewProps) {
   if (previous._tag !== 'Present') return null
   return html`<section aria-label="Previous result">
     <h4>Previous result</h4>
     <p>${previous.result.summary}</p>
-    ${previous.result.files.map((file) => html`<${FileResult} key=${file.path} file=${file} />`)}
+    ${previous.result.files.map((file) => fileResult({ key: file.path, file }))}
   </section>`
 }
+export const previousResult = (props: PreviousResultViewProps): ReturnType<typeof html> =>
+  html`<${PreviousResultView} ...${props} />`
 
-// Every broken promise of a return is shown with its own evidence, not only the first.
-export function BrokenPromisesView({ promises, current }: {
+export interface BrokenPromisesViewProps {
   readonly promises: readonly { readonly text: Of<typeof ContractText>; readonly evidence: Of<typeof Evidence> }[]
   readonly current: (evidence: Of<typeof Evidence>) => CurrentFile | undefined
-}) {
+  readonly key?: string | number
+}
+// Every broken promise of a return is shown with its own evidence, not only the first.
+function BrokenPromisesView({ promises, current }: BrokenPromisesViewProps) {
   return html`<section aria-label="Review feedback">
     <h4>Broken promises</h4>
     ${promises.map((promise, index) => html`<div key=${index}>
-      <p>${promise.text}</p><${ReviewEvidence} evidence=${promise.evidence} current=${current(promise.evidence)} />
+      <p>${promise.text}</p>${reviewEvidence({ evidence: promise.evidence, current: current(promise.evidence) })}
     </div>`)}
   </section>`
 }
+export const brokenPromises = (props: BrokenPromisesViewProps): ReturnType<typeof html> =>
+  html`<${BrokenPromisesView} ...${props} />`
 
 // A destination drop of a started attempt needs its finding; a stop request does not.
 export const dropRequiresFinding = (project: Project, task: Task): boolean =>
@@ -126,27 +142,35 @@ export const dropRequiresFinding = (project: Project, task: Task): boolean =>
 const evidenceCurrent = (current: CurrentCollection | undefined, evidence: Of<typeof Evidence>) =>
   current && evidence._tag === 'Quote' ? current.get(evidence.file) : undefined
 
-function CollectedInputs({ inputs, current }: {
+export interface CollectedInputsProps {
   readonly inputs: readonly CollectedReview[]
-  readonly current?: CurrentCollection
-}) {
+  readonly current: CurrentCollection | undefined
+  readonly key?: string | number
+}
+function CollectedInputs({ inputs, current }: CollectedInputsProps) {
   return html`<ol aria-label="Collected results">${inputs.map(({ reference, completion, inputs: nested }) => html`
     <li key=${reference.doneIn}>
       <details>
         <summary>${reference.task} · reported at ${completion.result.reportedIn} · Done at ${reference.doneIn}</summary>
         ${completion.result._tag === 'Attempt'
-          ? completion.result.files.map((file) => html`<${FileResult} key=${file.path} file=${file} />`) : null}
+          ? completion.result.files.map((file) => fileResult({ key: file.path, file })) : null}
         ${completion.outcomes.map((outcome, index) => html`<div key=${index}>
-          <p>${criterionWords(outcome.criterion)} · ${outcome._tag}</p><${ReviewEvidence} evidence=${outcome.evidence}
-            current=${evidenceCurrent(current, outcome.evidence)} />
+          <p>${criterionWords(outcome.criterion)} · ${outcome._tag}</p>${reviewEvidence({ evidence: outcome.evidence,
+            current: evidenceCurrent(current, outcome.evidence) })}
         </div>`)}
-        ${nested.length ? html`<${CollectedInputs} inputs=${nested} current=${current} />` : null}
+        ${nested.length ? collectedInputs({ inputs: nested, current }) : null}
       </details>
     </li>`)}
   </ol>`
 }
+export const collectedInputs = (props: CollectedInputsProps): ReturnType<typeof html> =>
+  html`<${CollectedInputs} ...${props} />`
 
-function CurrentImages({ files }: { readonly files: CurrentCollection }) {
+export interface CurrentImagesProps {
+  readonly files: CurrentCollection
+  readonly key?: string | number
+}
+function CurrentImages({ files }: CurrentImagesProps) {
   return html`<section aria-label="Current composed results">
     <h4>Current serial whole</h4>
     ${[...files.values()].map((file) => {
@@ -163,16 +187,20 @@ function CurrentImages({ files }: { readonly files: CurrentCollection }) {
     })}
   </section>`
 }
+export const currentImages = (props: CurrentImagesProps): ReturnType<typeof html> =>
+  html`<${CurrentImages} ...${props} />`
 
-// Dropping a started task reports what its attempt left, so the drop input carries
-// the same finding a later result would, with the observation that proves it: the
-// file and line the sender looked at, and what they saw there.
-function DropInput({ requiresFound, requireWhy = true, action, onSubmit }: {
+export interface DropInputProps {
   readonly requiresFound: boolean
   readonly requireWhy?: boolean
   readonly action: 'Drop task' | 'Request drop' | 'Report the finding'
   readonly onSubmit: (why: string, found?: Of<typeof Found>) => Promise<void>
-}) {
+  readonly key?: string | number
+}
+// Dropping a started task reports what its attempt left, so the drop input carries
+// the same finding a later result would, with the observation that proves it: the
+// file and line the sender looked at, and what they saw there.
+function DropInput({ requiresFound, requireWhy = true, action, onSubmit }: DropInputProps) {
   const [why, setWhy] = useState('')
   const [found, setFound] = useState<Of<typeof Found>['_tag'] | ''>('')
   const [file, setFile] = useState('')
@@ -220,15 +248,18 @@ function DropInput({ requiresFound, requireWhy = true, action, onSubmit }: {
     <button class="btn primary" disabled=${saving || !ready}>${action}</button>
   </form>`
 }
+export const dropInput = (props: DropInputProps): ReturnType<typeof html> =>
+  html`<${DropInput} ...${props} />`
 
-type TaskPanelProps = {
+export interface TaskPanelProps {
   readonly task: Task
   readonly project: Project
   readonly history: History
   readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
+  readonly key?: string | number
 }
 
-export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
+function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
   const { phase } = task
   const [failure, setFailure] = useState<Refusal | null>(null)
   const choose = async (move: 'takeAsIs' | 'drop', why: string, found?: Of<typeof Found>) => {
@@ -318,7 +349,7 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
     })}
     <p class="desc">${task.goal}</p>
     <p class="for">for ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · next: ${taskNextWords(project, task)}
-      <${WaitReasonChip} project=${project} task=${task} /></p>
+      ${waitReasonChip({ project, task })}</p>
     <details>
       <summary>Task brief</summary>
       <p>${task.direction.value.name} · version ${task.direction.number}</p>
@@ -367,59 +398,59 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
       })}</ol>
     </section>` : null}
     ${phase._tag === 'Working' ? html`<p>Attempt ${phase.attempt.number}</p>` : null}
-    ${previous ? html`<${PreviousResultView} previous=${previous} />` : null}
+    ${previous ? previousResult({ previous }) : null}
     ${priorCompletions.length ? html`<details class="task-history">
       <summary>Earlier results from the journal · ${priorCompletions.length}</summary>
       ${priorCompletions.map((completion) => html`<section key=${completion.doneIn} aria-label=${`Result completed at ${completion.doneIn}`}>
         <h4>Done at ${completion.doneIn} · reported at ${completion.result.reportedIn}</h4>
         ${completion.result._tag === 'Attempt' ? html`<p>${completion.result.summary}</p>
-          ${completion.result.files.map((file) => html`<${FileResult} key=${file.path} file=${file} />`)}` : null}
+          ${completion.result.files.map((file) => fileResult({ key: file.path, file }))}` : null}
         ${completion.outcomes.map((outcome, index) => html`<details key=${index}>
           <summary>${taskCriterionWords(project, task, outcome.criterion)} · ${outcome._tag}</summary>
-          <${ReviewEvidence} evidence=${outcome.evidence} />
+          ${reviewEvidence({ evidence: outcome.evidence })}
         </details>`)}
         <p class="muted">Accepted · ${completion.accepted._tag}${completion.accepted._tag === 'Owner' ? ` · ${completion.accepted.why}` : ''}</p>
       </section>`)}
     </details>` : null}
     ${collected && (Result.isSuccess(collected) ? html`<section aria-label="Collected results">
         <h4>${raised ? 'Retained result' : 'Collected results'}</h4>
-        <${CollectedInputs} inputs=${collected.success} current=${currentFiles} />
+        ${collectedInputs({ inputs: collected.success, current: currentFiles })}
       </section>`
       : html`<p role="status">${collected.failure.why}</p>`)}
-    ${currentFiles ? html`<${CurrentImages} files=${currentFiles} />` : null}
+    ${currentFiles ? currentImages({ files: currentFiles }) : null}
     ${result?._tag === 'Attempt' ? html`<section aria-label=${raised ? 'Retained result' : 'Result'}>
       <h4>${raised ? 'Retained result' : 'Result'}</h4>
       <p>${result.summary}</p>
       ${result.found._tag === 'None' ? null : html`<p>Found: ${result.found._tag}</p>
-        ${result.found.evidence.map((evidence, index) => html`<${ReviewEvidence} key=${index} evidence=${evidence} />`)}`}
-      ${result.files.map((file) => html`<${FileResult} key=${file.path} file=${file} />`)}
+        ${result.found.evidence.map((evidence, index) => reviewEvidence({ key: index, evidence }))}`}
+      ${result.files.map((file) => fileResult({ key: file.path, file }))}
     </section>` : null}
     ${phase._tag === 'ReadyToReview' ? html`<p role="status">Waiting for committed command outcomes.</p>` : null}
     ${outcomes?.map((outcome, index) => html`<details key=${index}>
       <summary>${taskCriterionWords(project, task, outcome.criterion)} · ${outcome._tag}${outcome.evidence._tag === 'CommandOutput' ? ' · exit ' + outcome.evidence.exit : ''}</summary>
-      <${ReviewEvidence} evidence=${outcome.evidence} current=${currentFor(outcome.evidence)} />
+      ${reviewEvidence({ evidence: outcome.evidence, current: currentFor(outcome.evidence) })}
     </details>`)}
     ${feedback?._tag === 'Review' ? html`<section aria-label="Review feedback">
       <h4>Review feedback</h4>
-      ${feedback.breaks.map((outcome, index) => html`<div key=${index}><p>${taskCriterionWords(project, task, outcome.criterion)}</p><${ReviewEvidence} evidence=${outcome.evidence} current=${currentFor(outcome.evidence)} /></div>`)}
+      ${feedback.breaks.map((outcome, index) => html`<div key=${index}><p>${taskCriterionWords(project, task, outcome.criterion)}</p>${reviewEvidence({ evidence: outcome.evidence, current: currentFor(outcome.evidence) })}</div>`)}
     </section>` : feedback?._tag === 'BrokenPromise'
-      ? html`<${BrokenPromisesView} promises=${feedback.promises} current=${currentFor} />` : null}
+      ? brokenPromises({ promises: feedback.promises, current: currentFor }) : null}
     ${phase._tag === 'Split' && phase.feedback._tag === 'Review' ? html`<section aria-label="Review feedback">
       <h4>Review feedback</h4>
       ${phase.feedback.breaks.map((outcome, index) =>
-        html`<div key=${index}><p>${taskCriterionWords(project, task, outcome.criterion)}</p><${ReviewEvidence} evidence=${outcome.evidence} current=${currentFor(outcome.evidence)} /></div>`)}
+        html`<div key=${index}><p>${taskCriterionWords(project, task, outcome.criterion)}</p>${reviewEvidence({ evidence: outcome.evidence, current: currentFor(outcome.evidence) })}</div>`)}
     </section>` : null}
     ${phase._tag === 'Split' && phase.feedback._tag === 'BrokenPromise'
-      ? html`<${BrokenPromisesView} promises=${phase.feedback.promises} current=${currentFor} />` : null}
+      ? brokenPromises({ promises: phase.feedback.promises, current: currentFor }) : null}
     ${raised ? html`<section aria-label="Raised task">
       <h4>Raised · ${raisedReason(raised)}</h4>
       <p>${raised.cause._tag === 'Brief'
         ? 'The brief is too big: ' + raised.cause.why
         : 'Reported by the work with its evidence.'}</p>
       ${raised.found._tag === 'None' ? null : html`<p>Found: ${raised.found._tag}</p>
-        ${raised.found.evidence.map((evidence, index) => html`<${ReviewEvidence} key=${index} evidence=${evidence} />`)}`}
+        ${raised.found.evidence.map((evidence, index) => reviewEvidence({ key: index, evidence }))}`}
       ${raised.cause._tag === 'Work'
-        ? raised.cause.evidence.map((evidence) => html`<${ReviewEvidence} evidence=${evidence} />`) : null}
+        ? raised.cause.evidence.map((evidence) => reviewEvidence({ evidence })) : null}
       ${raised.fix._tag === 'Unassessed'
         ? html`<p class="muted">The fix is not assessed yet.</p>`
         : html`<p><strong>Missed</strong> · ${raised.fix.assessment.missed} · ${raised.fix.assessment.why}</p>
@@ -441,31 +472,36 @@ export function TaskPanel({ task, project, history, submit }: TaskPanelProps) {
         : proposal?.phase._tag === 'Drafting' && proposal.phase.feedback._tag === 'Owner'
           ? html`<p class="muted">The owner returned this fix: ${proposal.phase.feedback.why}</p>` : null}
       ${submit && current && takeAsIsEligibility(raised) === 'Allowed' ? html`
-        <${ReviewInput} label="Why accept the finished result?" action="Take as is" onSubmit=${(why: string) => choose('takeAsIs', why)} />
+        ${reviewInput({ label: 'Why accept the finished result?', action: 'Take as is', onSubmit: (why: string) => choose('takeAsIs', why) })}
       ` : null}
     </section>` : null}
     ${pending ? html`<p role="status">Drop requested · ${pending.why}</p>` : null}
     ${submit && drop !== 'Unavailable' ? html`
-      <${DropInput} requiresFound=${dropRequiresFinding(project, task)}
-        requireWhy=${phase._tag !== 'Dropped'}
-        action=${phase._tag === 'Dropped' ? 'Report the finding'
-          : drop === 'Request' ? 'Request drop' : 'Drop task'}
-        onSubmit=${(why: string, found?: Of<typeof Found>) => choose('drop', why, found)} />
+      ${dropInput({ requiresFound: dropRequiresFinding(project, task),
+        requireWhy: phase._tag !== 'Dropped',
+        action: phase._tag === 'Dropped' ? 'Report the finding'
+          : drop === 'Request' ? 'Request drop' : 'Drop task',
+        onSubmit: (why: string, found?: Of<typeof Found>) => choose('drop', why, found) })}
     ` : null}
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
     ${phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? html`<p>Taken as is · ${phase.accepted.why}</p>` : null}
     ${phase._tag === 'Dropped' ? html`<p>${phase.why}</p>
       ${phase.found._tag === 'None' ? null : html`<p>Found: ${phase.found._tag}</p>
-        ${phase.found.evidence.map((evidence, index) => html`<${ReviewEvidence} key=${index} evidence=${evidence} />`)}`}` : null}
+        ${phase.found.evidence.map((evidence, index) => reviewEvidence({ key: index, evidence }))}`}` : null}
     </div>
   </article>`
 }
 
-export function TaskTree(props: TaskPanelProps): ReturnType<typeof html> {
+export type TaskTreeProps = TaskPanelProps
+function TaskTree(props: TaskTreeProps): ReturnType<typeof html> {
   const children = taskChildren(props.project, props.task)
   return html`<section class="task-tree">
-    <${TaskPanel} ...${props} />
+    ${taskPanel(props)}
     ${children.length > 0 ? html`<ol aria-label="Current task parts">${children.map((task) =>
-      html`<li key=${task.key}><${TaskTree} ...${props} task=${task} /></li>`)} </ol>` : null}
+      html`<li key=${task.key}>${taskTree({ ...props, task })}</li>`)} </ol>` : null}
   </section>`
 }
+export const taskPanel = (props: TaskPanelProps): ReturnType<typeof html> =>
+  html`<${TaskPanel} ...${props} />`
+export const taskTree = (props: TaskTreeProps): ReturnType<typeof html> =>
+  html`<${TaskTree} ...${props} />`

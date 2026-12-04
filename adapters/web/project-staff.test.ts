@@ -1,18 +1,17 @@
 import { expect, test } from 'bun:test'
-import { Effect, Result, Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { toChildArray, type VNode } from 'preact'
 import { observeSession, startChild } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../../core/actions/task.ts'
 import { staffingRows } from '../../core/derived/project/staff-rows.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../core/state/host-review.ts'
-import { noHistory } from '../../core/state/history.ts'
 import { paneAddress } from './app/model.ts'
-import { ReviewGroupCards, ReviewQueue, StaffView } from './app/project-staff.ts'
+import { reviewGroupCards, reviewQueue, staffView } from './app/project-staff.ts'
 import {
   queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState, reviewQueueWords,
   staffWaitingWords,
 } from '../words/project.ts'
-import { StaffWaitChip } from './app/project-reasons.ts'
+import { staffWaitChip } from './app/project-reasons.ts'
 import {
   create, host, open, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../src/store/project.probe.ts'
@@ -25,7 +24,7 @@ import {
 } from '../../src/store/task.probe.ts'
 import type { Journal } from '../../core/services/project.ts'
 import {
-  Direction, ProposalKey, Rationale, Staff, StaffingPlan, StaffSessionKey, TaskKey, refuse, staffedIn,
+  Direction, ProposalKey, Staff, StaffingPlan, StaffSessionKey, TaskKey, staffedIn,
   type LiveSession, type Of, type Project,
 } from '../../core/schema/project.ts'
 
@@ -85,6 +84,13 @@ const ready = (path: string) => Effect.gen(function* () {
   return { journal, project: started.state, live }
 })
 
+// A factory returns the component's own node; a test that reads the rendered page calls the
+// top-level component once, so the tree below it is the drawn tree.
+const rendered = (node: VNode): unknown =>
+  typeof node.type === 'function'
+    ? (node.type as unknown as (props: Record<string, unknown>) => unknown)(node.props)
+    : node
+
 // The terminal controls a view draws, counted by the session each one opens. Function
 // components are called so the count sees what the page draws, not the component nodes.
 const terminalControls = (view: VNode): ReadonlyMap<string, number> => {
@@ -112,12 +118,7 @@ test('the staff screen offers one terminal control for each session with a pane'
     const { project } = yield* ready(path)
     const open = [...project.sessions.values()].filter((item) => paneAddress(item) !== undefined)
     expect(open.length).toBeGreaterThan(0)
-    const controls = terminalControls(StaffView({
-      project, history: noHistory, events: [],
-      submit: async () => Result.fail(refuse('Unavailable', Rationale.make('The staff test never submits.'))),
-      markerFiles: async () => { throw new Error('The staff test never reads activation files.') },
-      openTerminal: () => {}, openDirection: () => {}, go: () => {},
-    }))
+    const controls = terminalControls(staffView({ project, events: [], openTerminal: () => {} }))
     expect([...controls.keys()].sort()).toEqual(open.map((item) => item.key).sort())
     expect(open.map((item) => controls.get(item.key))).toEqual(open.map(() => 1))
   })))))
@@ -137,7 +138,7 @@ const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, liv
 
 // The position spans the Task groups card renders, as text.
 const places = (project: Project): readonly string[] => {
-  const card = ReviewGroupCards({ project }) as VNode
+  const card = rendered(reviewGroupCards({ project })) as VNode
   return (toChildArray(card.props.children) as Array<VNode | string>)
     .filter((item): item is VNode => typeof item !== 'string')
     .map((item) => {
@@ -182,7 +183,7 @@ const queueRows = (project: Project, you?: Staff): ReadonlyArray<{
   readonly state: string
   readonly cells: readonly string[]
 }> => {
-  const list = ReviewQueue({ project, you }) as VNode
+  const list = rendered(reviewQueue({ project, you })) as VNode
   return childrenOf(list).map((item) => {
     const props = item.props as Record<string, unknown>
     return {
@@ -196,7 +197,7 @@ const queueRows = (project: Project, you?: Staff): ReadonlyArray<{
 
 // The place span the Task groups card renders for its running group.
 const runningGroupPlace = (project: Project): string => {
-  const card = ReviewGroupCards({ project }) as VNode
+  const card = rendered(reviewGroupCards({ project })) as VNode
   const groups = (toChildArray(card.props.children) as unknown[])
     .filter((item): item is VNode => item !== null && typeof item === 'object')
   const running = groups.find((item) => (item.props as Record<string, unknown>)['data-state'] === 'Running')
@@ -371,16 +372,15 @@ test('the task groups card shows the running group’s queue rank', () =>
 )
 
 // The words the staff chip renders, or an empty string when it shows nothing.
-const chipText = (node: ReturnType<typeof StaffWaitChip>): string =>
-  node === null ? '' : (toChildArray(node.props.children).join(''))
+const chipText = (node: ReturnType<typeof staffWaitChip>): string => renderedText(node)
 
 test('a staff card names no session or a paused session, and nothing when ready', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project } = yield* ready(path)
     // Ready: the host is live and has free slots, so the card adds no reason chip.
-    expect(chipText(StaffWaitChip({ project, staff: hostStaff }))).toBe('')
+    expect(chipText(staffWaitChip({ project, staff: hostStaff }))).toBe('')
     // The maker reviewer has no session at all.
-    expect(chipText(StaffWaitChip({ project, staff: queueStaff }))).toBe('No session')
+    expect(chipText(staffWaitChip({ project, staff: queueStaff }))).toBe('No session')
     const paused = (yield* observeSession(journal, project, session.key, 'Paused')).state
-    expect(chipText(StaffWaitChip({ project: paused, staff: hostStaff }))).toBe('Session paused')
+    expect(chipText(staffWaitChip({ project: paused, staff: hostStaff }))).toBe('Session paused')
   })))))

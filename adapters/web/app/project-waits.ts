@@ -6,8 +6,8 @@ import {
   roleOf, taskRole, type ProposalValue, type QuestionEvent, type Refusal, type Submission, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
-import { ActCard } from './project-act.ts'
-import { ProposalCard } from './project-proposal.ts'
+import { actCard } from './project-act.ts'
+import { proposalCard } from './project-proposal.ts'
 import { questionCard } from './project-question.ts'
 
 // The owner-wait badges are the page's grouping of the engine's due steps. A raised task is a
@@ -83,12 +83,15 @@ const questionOwnerWords = (
   }
 }
 
-function WaitRow({ project, wait, submit, go }: {
+export interface WaitRowProps {
   readonly project: ScreenProps['project']
   readonly wait: OwnerWait
   readonly submit: ScreenProps['submit']
   readonly go: ScreenProps['go']
-}): ReturnType<typeof html> {
+  readonly openDirection: ScreenProps['openDirection']
+  readonly key?: string | number
+}
+function WaitRow({ project, wait, submit, go, openDirection }: WaitRowProps): ReturnType<typeof html> {
   const kind = waitKind(wait)
   const badge = html`<span class=${`chip kind-${kind.toLowerCase()}`}>${kindWord(kind)}</span>`
   if (wait.subject._tag === 'Project')
@@ -115,13 +118,13 @@ function WaitRow({ project, wait, submit, go }: {
       ${badge}
       ${wait.subject.proposal.phase._tag === 'WaitingForOwner' ? null
         : html`<p class="decision">${proposalTitle(project, wait.subject.proposal.subject.value)}</p>`}
-      <${ProposalCard} proposal=${wait.subject.proposal} project=${project}
-        read=${project.read} submit=${submit} />
+      ${proposalCard({ proposal: wait.subject.proposal, project,
+        read: project.read, submit, openDirection })}
     </li>`
   if (wait.subject._tag === 'Act')
     return html`<li class="owed">
       ${badge}
-      <${ActCard} act=${wait.subject.act} project=${project} read=${project.read} submit=${submit} />
+      ${actCard({ act: wait.subject.act, project, read: project.read, submit })}
     </li>`
   const { task } = wait.subject
   const openTask = (subject: Task) => {
@@ -140,11 +143,16 @@ function WaitRow({ project, wait, submit, go }: {
       Review the task on the board</button></div>
   </li>`
 }
+export const waitRow = (props: WaitRowProps): ReturnType<typeof html> =>
+  html`<${WaitRow} ...${props} />`
 
+export type WaitsViewProps = Pick<ScreenProps, 'project' | 'submit' | 'go' | 'openDirection'> & {
+  readonly key?: string | number
+}
 // One list of everything that needs the owner, derived from the engine's due steps and phases.
 // Nothing here is stored: a change in the journal changes the list. The engine's own due list
 // orders it, oldest change first, so the rows do not invent a second order.
-export function WaitsView({ project, submit, go }: ScreenProps) {
+function WaitsView({ project, submit, go, openDirection }: WaitsViewProps) {
   const waits = ownerWaits(project, project.owner)
   return html`<section class="review-stage waits-screen" aria-label="Waits for you">
     <style>
@@ -167,8 +175,10 @@ export function WaitsView({ project, submit, go }: ScreenProps) {
       .waits-screen .relay-card input { width: 100%; }
       .waits-screen .relay-card .btn { width: auto; min-width: 96px; }
     </style>
-    ${waits.length ? html`<ol class="waits-list">${waits.map((wait) => html`<${WaitRow} key=${waitKey(wait)}
-      project=${project} wait=${wait} submit=${submit} go=${go} />`)}</ol>`
+    ${waits.length ? html`<ol class="waits-list">${waits.map((wait) => waitRow({ key: waitKey(wait),
+      project, wait, submit, go, openDirection }))}</ol>`
       : html`<p class="muted">Nothing waits for you.</p>`}
   </section>`
 }
+export const waitsView = (props: WaitsViewProps): ReturnType<typeof html> =>
+  html`<${WaitsView} ...${props} />`
