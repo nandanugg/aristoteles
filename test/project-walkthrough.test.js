@@ -869,7 +869,9 @@ exec sleep 900
       await browser.read((await state()).read)
       await phase('Retry the import', writer.name, 'Sent')
       const card = page.getByRole('article', { name: 'Retry the import', exact: true })
-      await card.getByRole('region', { name: 'Next attempt' }).getByText(/Observe what attempt 1 left/u).waitFor()
+      // The try-again result is the settled observation of attempt 1; a settled Sent attempt
+      // is not announced again, so no observation form opens for it.
+      expect(await card.getByRole('region', { name: 'Observation due' }).count()).toBe(0)
       const act = page.locator('[id="act:try-again"]')
       await act.getByText('Relayed owner act · Applied', { exact: true }).waitFor()
       await act.getByText('Words: The owner asks for one more local attempt.', { exact: true }).waitFor()

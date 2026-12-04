@@ -194,7 +194,8 @@ export const fixtureFor = (project: ProjectType) => {
         return { _tag: 'Working', previous: previous(facts.previous),
           attempt: { ...workingAttempt, number: Math.max(1, facts.attempt),
             feedback: facts.feedbackCarried || facts.reviewReturn ? reviewFeedback : workingAttempt.feedback },
-          returned: facts.reviewReturn }
+          returned: facts.reviewReturn
+            ? { _tag: 'Attempted', number: facts.attempt } : { _tag: 'None' } }
       case 'DReadyToReview':
         return { _tag: 'ReadyToReview', result: anyResult(facts, Math.max(1, facts.attempt)),
           basis: { _tag: 'None' } }
@@ -366,7 +367,7 @@ export const fixtureFor = (project: ProjectType) => {
     }
     if (facts.capacity === false && facts.phase === 'DReviewing' && facts.reviewWaiting) {
       for (const key of ['task:used1', 'task:used2'])
-        tasks.push(task(key, { phase: { _tag: 'Working', previous: { _tag: 'None' }, returned: false,
+        tasks.push(task(key, { phase: { _tag: 'Working', previous: { _tag: 'None' }, returned: { _tag: 'None' },
           attempt: { ...workingAttempt, number: 1, where: 'Subagent' } } }))
     }
     value.tasks = tasks

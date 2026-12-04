@@ -246,8 +246,8 @@ export const dropInput = (props: Parameters<typeof DropInput>[0], key?: string |
 // settled Sent attempt is not announced again. The inherited notice names the nearest
 // started ancestor; the wait notices name the predecessor's unsettled attempt.
 export type TaskObservation = Readonly<{
-  readonly ownNotice?: Of<typeof AttemptNumber>
-  readonly inherited?: { readonly task: Task; readonly attempt: Of<typeof AttemptNumber> }
+  readonly ownNotice: Of<typeof AttemptNumber> | undefined
+  readonly inherited: { readonly task: Task; readonly attempt: Of<typeof AttemptNumber> } | undefined
   readonly waits: readonly Of<typeof TaskKey>[]
 }>
 export const taskObservation = (project: Project, task: Task): TaskObservation => {
@@ -258,11 +258,7 @@ export const taskObservation = (project: Project, task: Task): TaskObservation =
     from !== undefined && Number(from.attempt) === Number(duty) ? from : undefined
   const ownNotice = (phase._tag === 'Working' || phase._tag === 'Sent' || phase._tag === 'Split') &&
     duty !== undefined && inherited === undefined ? duty : undefined
-  return {
-    ...(ownNotice === undefined ? {} : { ownNotice }),
-    ...(inherited === undefined ? {} : { inherited }),
-    waits: observationWaits(project, task),
-  }
+  return { ownNotice, inherited, waits: observationWaits(project, task) }
 }
 
 function TaskPanel({ task, project, history, submit }: {

@@ -80,7 +80,7 @@ export const availableSteps = (
     switch (taskLine[phase._tag].owes) {
       case 'Assignee':
         if (phase._tag === 'Working') return phase.attempt.actor.key === current.key
-        return taskStart(project, task).mayStart &&
+        return taskStart(project, task).mayStart === 'Ready' &&
           staffOf(project, taskRole(task))?.key === current.staff
       default:
         return false

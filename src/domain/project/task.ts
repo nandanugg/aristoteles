@@ -184,8 +184,9 @@ const leaf = {
     // The returned marker names the attempt review handed back on the spot. It is set by
     // review only for a live or paused session and is gone as soon as the task leaves
     // Working: a restart drops the phase, and a pickup starts a fresh attempt.
-    Schema.TaggedStruct('Working', { attempt: Attempt, previous: PreviousResult, returned: Schema.Boolean })
-      .check(Schema.makeFilter(({ returned, attempt }) => !returned || attempt.feedback._tag !== 'None')),
+    Schema.TaggedStruct('Working', { attempt: Attempt, previous: PreviousResult, returned: LastAttempt })
+      .check(Schema.makeFilter(({ returned, attempt }) =>
+        returned._tag === 'None' || attempt.feedback._tag !== 'None')),
     ...resultPhases(AttemptResult, reviewing({ result: AttemptResult, outcomes: CommandOutcomes, basis: ReviewBasis })),
   ]),
 }
@@ -301,7 +302,7 @@ export const attemptToObserve = (project: Project, task: Task): Of<typeof Attemp
     // already observed when it began, so the return does not reopen it. A later attempt that
     // merely carries the same review feedback is not marked, so a crash before its report
     // still leaves that attempt to be observed.
-    if (!phase.returned) {
+    if (phase.returned._tag !== 'Attempted') {
       const prior = Number(phase.attempt.number) - 1
       if (prior >= 1 && !settled(phase.previous, AttemptNumber.make(prior)))
         return AttemptNumber.make(prior)
@@ -347,12 +348,15 @@ export const observationWaits = (
 export type TaskStart = Readonly<{
   readonly admission: Admission
   readonly observation: readonly Of<typeof TaskKey>[]
-  readonly mayStart: boolean
+  readonly mayStart: 'Ready' | 'Waiting'
 }>
 export const taskStart = (project: Project, task: Task, read: Of<typeof ReadPosition> = project.read): TaskStart => {
   const admission = taskAdmission(project, task, read)
   const observation = observationWaits(project, task, read)
-  return { admission, observation, mayStart: admission === 'Ready' && observation.length === 0 }
+  return {
+    admission, observation,
+    mayStart: admission === 'Ready' && observation.length === 0 ? 'Ready' : 'Waiting',
+  }
 }
 
 export const activeWork = ({ phase }: Project) =>
