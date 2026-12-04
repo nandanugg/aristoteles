@@ -20,6 +20,8 @@ export type Facts = {
   readonly observed: Carried
   readonly retained: Carried
   readonly found: boolean
+  readonly cause: string
+  readonly reviewReturn: boolean
   readonly inherited: Attempt
   readonly outer: number
   readonly order: string
@@ -70,6 +72,7 @@ export const decodeFacts = (value: Plain): Facts => {
     parent: text(facts.parent!), attempt: number(facts.attempt!), own: attempt(facts.own!),
     previous: carried(facts.previous!), observed: carried(facts.observed!),
     retained: carried(facts.retained!), found: bool(facts.found!), inherited: attempt(facts.inherited!),
+    cause: text(facts.cause!), reviewReturn: bool(facts.reviewReturn!),
     outer: number(facts.outer!), order: text(facts.order!), prior: text(facts.prior!),
     contract: bool(facts.contract!), target: text(facts.target!), reason: text(facts.reason!),
     fixPending: bool(facts.fixPending!), fixDue: bool(facts.fixDue!),
@@ -113,6 +116,13 @@ export const fixtureFor = (project: ProjectType) => {
   const baseTask: Encoded = base.tasks.find(({ key }: { key: string }) => key === 'task:sample')
   if (baseTask.phase._tag !== 'Working') throw new Error('The fixture base must be Working')
   const workingAttempt = baseTask.phase.attempt
+  // A review return keeps the same attempt and carries the review's feedback.
+  const reviewFeedback = {
+    _tag: 'Review' as const,
+    breaks: [{ _tag: 'Breaks' as const,
+      criterion: { _tag: 'Direction' as const, name: baseTask.direction.value.name, text: baseTask.direction.value.text },
+      evidence: artifactQuote }],
+  }
 
   const result = (n: number) => ({
     _tag: 'Attempt', summary: 'Result', files: [], reportedIn: 5,
@@ -157,7 +167,8 @@ export const fixtureFor = (project: ProjectType) => {
           previous: previous(facts.previous), lastAttempt: lastAttempt(facts.own) }
       case 'DWorking':
         return { _tag: 'Working', previous: previous(facts.previous),
-          attempt: { ...workingAttempt, number: Math.max(1, facts.attempt) } }
+          attempt: { ...workingAttempt, number: Math.max(1, facts.attempt),
+            feedback: facts.reviewReturn ? reviewFeedback : { _tag: 'None' } } }
       case 'DReadyToReview':
         return { _tag: 'ReadyToReview', result: result(Math.max(1, facts.attempt)),
           basis: { _tag: 'None' } }
@@ -177,7 +188,9 @@ export const fixtureFor = (project: ProjectType) => {
       case 'DRaised':
         return {
           _tag: 'Raised', attempt: lastAttempt(facts.own),
-          cause: { _tag: 'Work', reason: reasonOf(facts.reason), evidence: [artifactQuote] },
+          cause: facts.cause === 'CBrief'
+            ? { _tag: 'Brief', why: 'The brief is too big for one attempt.' }
+            : { _tag: 'Work', reason: reasonOf(facts.reason), evidence: [artifactQuote] },
           fix: { _tag: 'Unassessed' }, found: found(facts.found), retained: retained(facts.retained),
         }
       case 'DRequested':

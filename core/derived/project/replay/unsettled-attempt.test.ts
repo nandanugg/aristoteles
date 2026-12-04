@@ -9,7 +9,7 @@ import { create, host, open, ownerInput, session, staffInput, startSession, with
 import { direction, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
-  activateTasks, artifactQuote, draftFor, promptDirection, reportReview, resultInput, taskKey, toWorking,
+  activateTasks, artifactQuote, draftFor, promptDirection, reportReview, resultInput, reviewAs, taskKey, taskLine, toWorking,
 } from '../../../../src/store/task.probe.ts'
 import { observeSession, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
@@ -230,6 +230,86 @@ test('a raise after an unsettled attempt accepts its finding', () =>
     expect(raised.tasks.get(taskKey)?.phase)
       .toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'TooBig' }, found: { _tag: 'Partly', evidence: [artifactQuote] } })
     expect(projectTaskWords(raised, raised.tasks.get(taskKey)!)).toContain('Found: Partly · artifact:1–1 7')
+  })))),
+)
+
+// H1: a Work raise names the raised attempt (2) but its finding observes the attempt it
+// replaced (1). Keeping that finding must not settle attempt 2, so its own drop still asks
+// what attempt 2 left and a Serial Finished successor cannot start before that answer.
+test('a Work raise’s finding for the earlier attempt does not settle the raised attempt', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const first = TaskKey.make('task:first')
+    const second = TaskKey.make('task:second')
+    let project = yield* projectFor(journal)
+    project = yield* openParent(journal, project, plan(
+      part('first'), part('second', { _tag: 'Serial', after: [first], needs: 'Finished' }),
+    ))
+    project = (yield* pickup(journal, project, first, live(project))).state
+    project = (yield* endAttempt(journal, project, first)).state
+    const replacement = yield* replace(journal, project)
+    project = replacement.state
+    project = (yield* pickup(journal, project, first, live(project, replacement.key))).state
+    expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 2 } })
+    // Attempt 2 raises while reporting what attempt 1 left.
+    project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'raise',
+      input: { attempt: 2, reason: 'TooBig', evidence: [artifactQuote], found: finding('Partly') } },
+    live(project, replacement.key))).state
+    const raised = project.tasks.get(first)!
+    expect(raised.phase).toMatchObject({ _tag: 'Raised', attempt: { _tag: 'Attempted', number: 2 },
+      cause: { _tag: 'Work' }, found: { _tag: 'Partly' } })
+    // The carried finding settles attempt 1 only; attempt 2 still owes its own finding.
+    expect(attemptToDrop(project, raised)).toBe(AttemptNumber.make(2))
+    expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: first, read: project.read,
+      move: 'drop', input: { why: 'The part is no longer needed.' } }, live(project, replacement.key))))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    expect(project.tasks.get(first)?.phase._tag).toBe('Raised')
+    // The successor waits for its predecessor to finish, and that wait is not a start.
+    expect(taskAdmission(project, project.tasks.get(second)!, project.read)).toBe('Predecessor')
+    expect(yield* Effect.result(pickup(journal, project, second, live(project, replacement.key))))
+      .toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+    // The sender reports what attempt 2 found; that settles the drop and frees the successor.
+    project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read,
+      move: 'drop', input: { why: 'The part is no longer needed.', found: finding('NotStarted') } },
+    live(project, replacement.key))).state
+    const dropped = project.tasks.get(first)
+    expect(dropped?.phase).toMatchObject({ _tag: 'Dropped',
+      lastAttempt: { _tag: 'Attempted', number: 2 }, found: { _tag: 'NotStarted' } })
+    expect(unsettledAttempt(dropped!)).toBeUndefined()
+    expect(taskAdmission(project, project.tasks.get(second)!, project.read)).toBe('Ready')
+    const started = yield* pickup(journal, project, second, live(project, replacement.key))
+    expect(started.state.tasks.get(second)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1 } })
+  })))),
+)
+
+// H2: a review return keeps the same attempt and carries the review's feedback. The attempt
+// it replaced was already observed when this attempt began, so the return must not reopen it:
+// the wait stays Ready and the next report needs no finding again.
+test('a review return to Working keeps the earlier attempt settled', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal, promptDirection)).state
+    const ended = yield* endAttempt(journal, working)
+    const next = yield* replace(journal, ended.state)
+    const pickedUp = (yield* pickup(journal, next.state, taskKey, live(next.state, next.key))).state
+    const actor = live(pickedUp, next.key)
+    // Attempt 2 observes attempt 1 and reports its own result.
+    const reported = (yield* staffInput(journal, resultInput(pickedUp.read, 7, 2, 'Finished'), actor)).state
+    expect(unsettledAttempt(reported.tasks.get(taskKey)!)).toBeUndefined()
+    const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
+    const assigned = (yield* startChild(journal, ready, taskKey, live(ready, next.key), 'Review')).state
+    // The live attempt 2 session takes the review's break back on the same attempt.
+    const returned = (yield* reportReview(journal, assigned, 'Breaks', taskLine,
+      reviewAs(assigned, taskLine, live(assigned, next.key)))).state
+    const task = returned.tasks.get(taskKey)!
+    expect(task.phase).toMatchObject({ _tag: 'Working', previous: { _tag: 'None' },
+      attempt: { number: 2, feedback: { _tag: 'Review' } } })
+    // Attempt 1 was settled when attempt 2 began; the return does not ask for it again.
+    expect(attemptToObserve(returned, task)).toBeUndefined()
+    expect(waitReason(returned, task)).toEqual({ _tag: 'Ready' })
+    expect(projectTaskWords(returned, task)).not.toContain('Observe what attempt 1 left')
+    const again = (yield* staffInput(journal, resultInput(returned.read, 7, 2), actor)).state
+    expect(again.tasks.get(taskKey)?.phase._tag).toBe('ReadyToReview')
   })))),
 )
 
