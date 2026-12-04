@@ -9,7 +9,7 @@ import {
 } from '../../../core/schema/project.ts'
 import { questionCard, type QuestionCardProps } from './project-question.ts'
 import { staffView } from './project-staff.ts'
-import { taskTree, type TaskTreeProps } from './task.ts'
+import { taskTree } from './task.ts'
 
 declare const project: Project
 declare const question: ProjectQuestion
@@ -36,7 +36,7 @@ questionCard(partial)
 // @ts-expect-error StaffView needs the terminal opener its session list reads.
 staffView({ project, events })
 
-declare const withoutHistory: Omit<TaskTreeProps, 'history'>
+declare const withoutHistory: Omit<Parameters<typeof taskTree>[0], 'history'>
 // @ts-expect-error A spread that lost the history must not compile.
 taskTree(withoutHistory)
 

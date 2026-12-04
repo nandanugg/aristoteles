@@ -424,16 +424,14 @@ function openTerminal(
   }
 }
 
-export interface PaneTerminalProps {
+// One staff pane: xterm.js on the pane's screen, with Page Up and Page Down for the
+// program's own view and Fit to box for a pane too narrow for its box.
+function PaneTerminal({ label, pane, session, live }: {
   readonly label: string
   readonly pane: string
   readonly session: Of<typeof StaffSessionKey>
   readonly live: boolean
-  readonly key?: string | number
-}
-// One staff pane: xterm.js on the pane's screen, with Page Up and Page Down for the
-// program's own view and Fit to box for a pane too narrow for its box.
-function PaneTerminal({ label, pane, session, live }: PaneTerminalProps) {
+}) {
   const box = useRef<HTMLDivElement>(null)
   const opened = useRef<Opened | undefined>(undefined)
   const [state, setState] = useState<TerminalState>({ _tag: 'Connecting' })
@@ -486,13 +484,10 @@ function PaneTerminal({ label, pane, session, live }: PaneTerminalProps) {
     </div>
   </div>`
 }
-export const paneTerminal = (props: PaneTerminalProps): ReturnType<typeof html> =>
-  html`<${PaneTerminal} ...${props} />`
+export const paneTerminal = (props: Parameters<typeof PaneTerminal>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${PaneTerminal} ...${props} key=${key} />`
 
-export type TerminalViewProps = Pick<ScreenProps, 'project' | 'openTerminal'> & {
-  readonly key?: string | number
-}
-function TerminalView({ project, openTerminal }: TerminalViewProps) {
+function TerminalView({ project, openTerminal }: Pick<ScreenProps, 'project' | 'openTerminal'>) {
   const sessions = [...project.sessions.values()]
   return html`<section class="review-stage" aria-label="Terminals">
     ${sessions.length ? html`<div class="review-grid">${sessions.map((session) => {
@@ -507,16 +502,14 @@ function TerminalView({ project, openTerminal }: TerminalViewProps) {
     })}</div>` : html`<p class="muted">No staff session yet.</p>`}
   </section>`
 }
-export const terminalView = (props: TerminalViewProps): ReturnType<typeof html> =>
-  html`<${TerminalView} ...${props} />`
+export const terminalView = (props: Parameters<typeof TerminalView>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${TerminalView} ...${props} key=${key} />`
 
-export interface TerminalDialogProps {
+function TerminalDialog({ project, sessionKey, onClose }: {
   readonly project: ScreenProps['project']
   readonly sessionKey: Of<typeof StaffSessionKey>
   readonly onClose: () => void
-  readonly key?: string | number
-}
-function TerminalDialog({ project, sessionKey, onClose }: TerminalDialogProps) {
+}) {
   const session = project.sessions.get(sessionKey)
   const staff = session && staffOfSession(project, session)
   const pane = session === undefined ? undefined : hasPane(session) ? session.pane.address : undefined
@@ -529,5 +522,5 @@ function TerminalDialog({ project, sessionKey, onClose }: TerminalDialogProps) {
     headingAside: null, onClose, children: body,
   })
 }
-export const terminalDialog = (props: TerminalDialogProps): ReturnType<typeof html> =>
-  html`<${TerminalDialog} ...${props} />`
+export const terminalDialog = (props: Parameters<typeof TerminalDialog>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${TerminalDialog} ...${props} key=${key} />`

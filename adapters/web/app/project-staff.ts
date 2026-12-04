@@ -10,24 +10,20 @@ import {
 import type { ScreenProps } from './project-shell.ts'
 import { staffWaitChip, waitReasonChip } from './project-reasons.ts'
 
-export interface SessionStatusProps {
+function SessionStatus({ session }: {
   readonly session: StaffSession
-  readonly key?: string | number
-}
-function SessionStatus({ session }: SessionStatusProps) {
+}) {
   const pane = paneAddress(session)
   return html`<span class=${`status ${sessionStatusClass(session)}`}>
     ${session._tag}${pane === undefined ? '' : ` · pane ${pane}`}</span>`
 }
-export const sessionStatus = (props: SessionStatusProps): ReturnType<typeof html> =>
-  html`<${SessionStatus} ...${props} />`
+export const sessionStatus = (props: Parameters<typeof SessionStatus>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${SessionStatus} ...${props} key=${key} />`
 
-export interface SessionListProps {
+function SessionList({ project, openTerminal }: {
   readonly project: Project
   readonly openTerminal: ScreenProps['openTerminal']
-  readonly key?: string | number
-}
-function SessionList({ project, openTerminal }: SessionListProps) {
+}) {
   const sessions = [...project.sessions.values()].sort((left, right) => Number(right.startedIn) - Number(left.startedIn))
   if (!sessions.length) return html`<p class="muted">No staff session yet.</p>`
   return html`<ul class="staff-sessions">${sessions.map((session) => {
@@ -41,8 +37,8 @@ function SessionList({ project, openTerminal }: SessionListProps) {
     </li>`
   })}</ul>`
 }
-export const sessionList = (props: SessionListProps): ReturnType<typeof html> =>
-  html`<${SessionList} ...${props} />`
+export const sessionList = (props: Parameters<typeof SessionList>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${SessionList} ...${props} key=${key} />`
 
 // The tasks the role is assigned to work now; an unstaffed role still owns them and shows why
 // they wait, so a role without staff cannot hide its queue. A replaced task is history and does
@@ -51,12 +47,10 @@ const tasksOf = (project: Project, role: Role): readonly Task[] =>
   [...project.tasks.values()].filter((task) =>
     taskRole(task) === role.key && taskMembership(project, task) === 'Current')
 
-export interface RoleTasksProps {
+function RoleTasks({ project, role }: {
   readonly project: Project
   readonly role: Role
-  readonly key?: string | number
-}
-function RoleTasks({ project, role }: RoleTasksProps) {
+}) {
   const tasks = tasksOf(project, role)
   if (!tasks.length) return html`<p class="muted">No task yet.</p>`
   return html`<ul class="staff-tasks" aria-label=${`Tasks of ${role.name}`}>
@@ -66,19 +60,17 @@ function RoleTasks({ project, role }: RoleTasksProps) {
     </li>`)}
   </ul>`
 }
-export const roleTasks = (props: RoleTasksProps): ReturnType<typeof html> =>
-  html`<${RoleTasks} ...${props} />`
+export const roleTasks = (props: Parameters<typeof RoleTasks>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${RoleTasks} ...${props} key=${key} />`
 
 // One role, once: its staff and that staff's model, launch and assigned roles, the subscription's
 // estimate (or No estimate), its capacity, its current session and pane, and its tasks. W8's staff
 // chip names the condition that holds the staff's work (no session, paused, or a full slot); the
 // task rows keep their own reason chips.
-export interface StaffRoleCardProps {
+function StaffRoleCard({ project, row }: {
   readonly project: Project
   readonly row: StaffingRow
-  readonly key?: string | number
-}
-function StaffRoleCard({ project, row }: StaffRoleCardProps) {
+}) {
   const { role } = row
   const session = row._tag === 'Staffed' && row.session._tag === 'Session' ? row.session.session : undefined
   const pane = session === undefined ? undefined : paneAddress(session)
@@ -113,20 +105,18 @@ function StaffRoleCard({ project, row }: StaffRoleCardProps) {
     </div>
   </article>`
 }
-export const staffRoleCard = (props: StaffRoleCardProps): ReturnType<typeof html> =>
-  html`<${StaffRoleCard} ...${props} />`
+export const staffRoleCard = (props: Parameters<typeof StaffRoleCard>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${StaffRoleCard} ...${props} key=${key} />`
 
 // The host's queue is one ordered list of task groups and proposals, oldest place first, in
 // the engine's own order. The rows are the words adapter's rows, so the page and `work wait`
 // show the same rank, state, name, detail and own-work marker. The rank is the place; raw
 // event numbers stay on the derived rows (B32) and are not shown. The queue belongs to the
 // host, so the page names the host as the caller: a row the host only reviews is not marked.
-export interface ReviewQueueProps {
+function ReviewQueue({ project, you }: {
   readonly project: Project
   readonly you: Staff | undefined
-  readonly key?: string | number
-}
-function ReviewQueue({ project, you }: ReviewQueueProps) {
+}) {
   const rows = reviewQueueRows(project)
   if (!rows.length) return html`<p class="muted">No review waits.</p>`
   return html`<ol class="staff-queue" aria-label="Review queue">
@@ -145,8 +135,8 @@ function ReviewQueue({ project, you }: ReviewQueueProps) {
     })}
   </ol>`
 }
-export const reviewQueue = (props: ReviewQueueProps): ReturnType<typeof html> =>
-  html`<${ReviewQueue} ...${props} />`
+export const reviewQueue = (props: Parameters<typeof ReviewQueue>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${ReviewQueue} ...${props} key=${key} />`
 
 // hostTaskGroups owns the waiting half; it keeps only tasks whose reviewer staff has no
 // subagents (core/state/host-review's `hosted`). The running half is the same derivation over
@@ -158,11 +148,9 @@ const queuePlaces = (project: Project): ReadonlyMap<string, string> =>
   new Map(hostReviewQueue(project).flatMap((entry, index) =>
     entry._tag === 'Task' ? [[entry.task.key, queuePosition(index)] as const] : []))
 
-export interface ReviewGroupCardsProps {
+function ReviewGroupCards({ project }: {
   readonly project: Project
-  readonly key?: string | number
-}
-function ReviewGroupCards({ project }: ReviewGroupCardsProps) {
+}) {
   const waiting = hostTaskGroups(project)
   const places = queuePlaces(project)
   const running = hostRunningGroups(project).map((group) => {
@@ -200,21 +188,18 @@ function ReviewGroupCards({ project }: ReviewGroupCardsProps) {
     ${running}
   </ul>`
 }
-export const reviewGroupCards = (props: ReviewGroupCardsProps): ReturnType<typeof html> =>
-  html`<${ReviewGroupCards} ...${props} />`
+export const reviewGroupCards = (props: Parameters<typeof ReviewGroupCards>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${ReviewGroupCards} ...${props} key=${key} />`
 
-export type StaffViewProps = Pick<ScreenProps, 'project' | 'events' | 'openTerminal'> & {
-  readonly key?: string | number
-}
 // Every project role once, its staff and subscription estimate, its session, the host's review
 // queue and task groups, every session the journal holds, and the plan's subscriptions.
-function StaffView({ project, events, openTerminal }: StaffViewProps) {
+function StaffView({ project, events, openTerminal }: Pick<ScreenProps, 'project' | 'events' | 'openTerminal'>) {
   const rows = staffingRows(project, events)
   const subscriptions = subscriptionsOf(project)
   const host = staffOf(project, hostRole(project).key)
   return html`<div class="staff-stage">
     <section class="staff-grid" aria-label="Roles">
-      ${rows.map((row) => staffRoleCard({ key: row.role.key, project, row }))}
+      ${rows.map((row) => staffRoleCard({ project, row }, row.role.key))}
     </section>
     <aside class="staff-side">
       <section aria-label="Sessions">
@@ -243,5 +228,5 @@ function StaffView({ project, events, openTerminal }: StaffViewProps) {
     </aside>
   </div>`
 }
-export const staffView = (props: StaffViewProps): ReturnType<typeof html> =>
-  html`<${StaffView} ...${props} />`
+export const staffView = (props: Parameters<typeof StaffView>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${StaffView} ...${props} key=${key} />`

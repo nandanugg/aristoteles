@@ -101,13 +101,11 @@ export const breakingLineIndex = (passing: string, failing: string): number => {
 export const outputCount = (rule: Direction['standards'][number]['rules'][number]): number =>
   Math.max(rule.examples.holds.length, rule.examples.breaks.length)
 
-export interface RuleInputProps {
-  readonly rule: Direction['standards'][number]['rules'][number]
-  readonly key?: string | number
-}
 // The quote a prompt reads, with the place it was taken from; a command reads the project, so
 // its input is the files it runs over.
-function RuleInput({ rule }: RuleInputProps) {
+function RuleInput({ rule }: {
+  readonly rule: Direction['standards'][number]['rules'][number]
+}) {
   return rule.verification._tag === 'Prompt'
     ? html`<div class="input-quote">
         <code class="where">${placeOf(rule.verification.source)}</code>
@@ -115,14 +113,12 @@ function RuleInput({ rule }: RuleInputProps) {
       </div>`
     : html`<span class="muted">The project’s files.</span>`
 }
-export const ruleInput = (props: RuleInputProps): ReturnType<typeof html> =>
-  html`<${RuleInput} ...${props} />`
+export const ruleInput = (props: Parameters<typeof RuleInput>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${RuleInput} ...${props} key=${key} />`
 
-export interface KnownBreaksProps {
+function KnownBreaks({ breaks }: {
   readonly breaks: Direction['standards'][number]['rules'][number]['knownBreaks']
-  readonly key?: string | number
-}
-function KnownBreaks({ breaks }: KnownBreaksProps) {
+}) {
   if (breaks.length === 0) return null
   return html`<div class="known-breaks">
     <span class="fit-tag breaks">Known break</span>
@@ -133,19 +129,17 @@ function KnownBreaks({ breaks }: KnownBreaksProps) {
     </blockquote>`)}
   </div>`
 }
-export const knownBreaks = (props: KnownBreaksProps): ReturnType<typeof html> =>
-  html`<${KnownBreaks} ...${props} />`
+export const knownBreaks = (props: Parameters<typeof KnownBreaks>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${KnownBreaks} ...${props} key=${key} />`
 
-export interface ExampleTextProps {
-  readonly example: Direction['standards'][number]['rules'][number]['examples']['holds'][number]
-  readonly fit: 'holds' | 'breaking'
-  readonly breakingLine?: number
-  readonly key?: string | number
-}
 // One example's own words. A quote shows where it was taken from; a made-up one is the host's
 // illustration and has no place. Both sides keep their lines; a failing example may mark the
 // line that broke.
-function ExampleText({ example, fit, breakingLine }: ExampleTextProps) {
+function ExampleText({ example, fit, breakingLine }: {
+  readonly example: Direction['standards'][number]['rules'][number]['examples']['holds'][number]
+  readonly fit: 'holds' | 'breaking'
+  readonly breakingLine?: number
+}) {
   return html`<blockquote class=${fit}>
     ${example._tag === 'Quote' ? html`<code class="where">${placeOf(example)}</code>` : null}
     <span class="example-lines">${exampleLines(example.text).map((text, index) =>
@@ -153,18 +147,16 @@ function ExampleText({ example, fit, breakingLine }: ExampleTextProps) {
         ? html`<mark class="break-line">${text || ' '}</mark>` : text || ' '}</span>`)}</span>
   </blockquote>`
 }
-export const exampleText = (props: ExampleTextProps): ReturnType<typeof html> =>
-  html`<${ExampleText} ...${props} />`
+export const exampleText = (props: Parameters<typeof ExampleText>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${ExampleText} ...${props} key=${key} />`
 
-export interface DirectionBodyProps {
-  readonly direction: Direction
-  readonly project: Project | undefined
-  readonly key?: string | number
-}
 // A direction's whole text: its stages and its standards with each rule's own facts. The
 // verification is the rule's check; the paired passing and failing samples keep their index
 // alignment, and the rule's known breaks close the failing side.
-function DirectionBody({ direction, project }: DirectionBodyProps) {
+function DirectionBody({ direction, project }: {
+  readonly direction: Direction
+  readonly project: Project | undefined
+}) {
   return html`<article class="direction-page">
     <header class="direction-head">
       <h2>${direction.name}</h2>
@@ -231,17 +223,15 @@ function DirectionBody({ direction, project }: DirectionBodyProps) {
     </section>
   </article>`
 }
-export const directionBody = (props: DirectionBodyProps): ReturnType<typeof html> =>
-  html`<${DirectionBody} ...${props} />`
+export const directionBody = (props: Parameters<typeof DirectionBody>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${DirectionBody} ...${props} key=${key} />`
 
-export interface DirectionModalProps {
+function DirectionModal({ project, proposalKey, submit, onClose }: {
   readonly project: ScreenProps['project']
   readonly proposalKey: Of<typeof ProposalKey>
   readonly submit: ScreenProps['submit']
   readonly onClose: () => void
-  readonly key?: string | number
-}
-function DirectionModal({ project, proposalKey, submit, onClose }: DirectionModalProps) {
+}) {
   const proposal = project.proposals.get(proposalKey)
   const direction = proposal === undefined ? undefined : directionOf(proposal)
   const [failure, setFailure] = useState<string | null>(null)
@@ -283,15 +273,12 @@ function DirectionModal({ project, proposalKey, submit, onClose }: DirectionModa
     title: Name.make('Direction'), kind: Name.make('wide'), headingAside: null, onClose, children: body,
   })
 }
-export const directionModal = (props: DirectionModalProps): ReturnType<typeof html> =>
-  html`<${DirectionModal} ...${props} />`
+export const directionModal = (props: Parameters<typeof DirectionModal>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${DirectionModal} ...${props} key=${key} />`
 
-export type DirectionsViewProps = Pick<ScreenProps, 'project' | 'openDirection'> & {
-  readonly key?: string | number
-}
 // The directions screen: accepted directions and the proposals still waiting for the owner,
 // oldest change first. A card opens the same modal the proposal cards use.
-function DirectionsView({ project, openDirection }: DirectionsViewProps) {
+function DirectionsView({ project, openDirection }: Pick<ScreenProps, 'project' | 'openDirection'>) {
   const accepted = new Set(acceptedDirections(project).map((version) => version.acceptedIn))
   const proposals = [...project.proposals.values()].filter((proposal) => {
     if (directionOf(proposal) === undefined) return false
@@ -319,5 +306,5 @@ function DirectionsView({ project, openDirection }: DirectionsViewProps) {
     </div>` : html`<p class="muted">No direction is accepted yet. The host drafts one during onboarding.</p>`}
   </section>`
 }
-export const directionsView = (props: DirectionsViewProps): ReturnType<typeof html> =>
-  html`<${DirectionsView} ...${props} />`
+export const directionsView = (props: Parameters<typeof DirectionsView>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${DirectionsView} ...${props} key=${key} />`

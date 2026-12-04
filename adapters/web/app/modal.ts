@@ -5,15 +5,13 @@ import { useEffect } from 'preact/hooks'
 import { Name, type Of } from '../../../core/schema/project.ts'
 import { icons, icon } from './icons.ts'
 
-export interface ModalProps {
+function Modal({ title, kind, headingAside, onClose, children }: {
   readonly title: Of<typeof Name>
   readonly kind: Of<typeof Name>
   readonly headingAside: VNode | null
   readonly onClose: () => void
   readonly children: VNode | readonly VNode[]
-  readonly key?: string | number
-}
-function Modal({ title, kind, headingAside, onClose, children }: ModalProps) {
+}) {
   useEffect(() => {
     const on = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', on)
@@ -31,5 +29,5 @@ function Modal({ title, kind, headingAside, onClose, children }: ModalProps) {
     </div>
   </div>`
 }
-export const modal = (props: ModalProps): ReturnType<typeof html> =>
-  html`<${Modal} ...${props} />`
+export const modal = (props: Parameters<typeof Modal>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${Modal} ...${props} key=${key} />`

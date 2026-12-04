@@ -42,12 +42,10 @@ export const responsibilityProposal = (role: Role['key'], fields: FormData) => d
   duties: String(fields.get('duties') ?? '').split('\n').map((duty) => duty.trim()).filter(Boolean),
 })
 
-export interface RoleCardProps {
+function RoleCard({ project, submit }: {
   readonly project: Project
   readonly submit: (submission: Submission) => Promise<ProposalReply>
-  readonly key?: string | number
-}
-function RoleCard({ project, submit }: RoleCardProps): ReturnType<typeof html> {
+}): ReturnType<typeof html> {
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   const [busy, setBusy] = useState(false)
   const pending = (key: string) => [...project.proposals.values()].filter(({ subject, phase }) =>
@@ -113,5 +111,5 @@ function RoleCard({ project, submit }: RoleCardProps): ReturnType<typeof html> {
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
   </section>`
 }
-export const roleCard = (props: RoleCardProps): ReturnType<typeof html> =>
-  html`<${RoleCard} ...${props} />`
+export const roleCard = (props: Parameters<typeof RoleCard>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${RoleCard} ...${props} key=${key} />`

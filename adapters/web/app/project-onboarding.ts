@@ -31,14 +31,11 @@ export function onboardingProposals(project: Project) {
       (phase._tag === 'Drafting' && proposer._tag === 'Human')))
 }
 
-export type OnboardingViewProps = Pick<ScreenProps,
-  'project' | 'history' | 'submit' | 'markerFiles' | 'openDirection'> & {
-  readonly key?: string | number
-}
 // The onboarding screen: the proposals the host sends the owner, each with its own moves,
 // the roles and their responsibilities as proposals, and the staffing sketch. A card reads
 // the domain's proposal; the moves it offers are the proposal line's own submissions.
-function OnboardingView({ project, history, submit, markerFiles, openDirection }: OnboardingViewProps): ReturnType<typeof html> {
+function OnboardingView({ project, history, submit, markerFiles, openDirection }: Pick<ScreenProps,
+  'project' | 'history' | 'submit' | 'markerFiles' | 'openDirection'>): ReturnType<typeof html> {
   const proposals = [...project.proposals.values()]
   const shown = onboardingProposals(project)
   const directions = shown.filter(({ subject }) => subject.value._tag === 'Direction')
@@ -57,14 +54,14 @@ function OnboardingView({ project, history, submit, markerFiles, openDirection }
   const acceptedStaffing = staffingVersion(project)
   const draftPlan = staffingDraft?.subject.value._tag === 'Staffing' ? staffingDraft.subject.value : undefined
   const [editing, setEditing] = useState(false)
-  const card = (proposal: (typeof shown)[number]) => proposalCard({ key: proposal.key,
-    proposal, project, read: project.read, submit, openDirection })
+  const card = (proposal: (typeof shown)[number]) => proposalCard({
+    proposal, project, read: project.read, submit, openDirection }, proposal.key)
   return html`<section class="review-stage" aria-label="Onboarding">
     <header class="review-heading"><div><h2>Review the onboarding</h2>
       <p>The host prepares the directions, roles and staffing; you accept, send back or remove them.</p></div>
       <span class="chip">${project.phase._tag}</span></header>
     ${[...project.acts.values()].filter(({ phase }) => phase._tag === 'Asked').map((act) =>
-      actCard({ key: act.key, act, project, read: project.read, submit }))}
+      actCard({ act, project, read: project.read, submit }, act.key))}
     <section aria-label="Directions">
       <h2 class="col-title">Directions</h2>
       ${directions.length ? html`<div>${directions.map(card)}</div>`
@@ -97,7 +94,7 @@ function OnboardingView({ project, history, submit, markerFiles, openDirection }
       <div>${other.map(card)}</div>
     </section>` : null}
     ${[...project.acts.values()].filter(({ phase }) => phase._tag === 'Applied').map((act) =>
-      actCard({ key: act.key, act, project, read: project.read, submit }))}
+      actCard({ act, project, read: project.read, submit }, act.key))}
     ${questionsFor(project, project.owner).map(({ question, owner }) => questionCard({
       key: question.changedIn,
       question, owner, project, read: project.read, submit: async (submission: Submission) => {
@@ -107,17 +104,17 @@ function OnboardingView({ project, history, submit, markerFiles, openDirection }
     }))}
     ${activationPanel({ project, submit, markerFiles })}
     ${[...project.tasks.values()].filter(({ key }) => !parentOf(project, key)).map((task) =>
-      taskTree({ key: task.key, task, project, history,
-        submit: project.phase._tag === 'Active' || project.phase._tag === 'Started' ? submit : null }))}
+      taskTree({ task, project, history,
+        submit: project.phase._tag === 'Active' || project.phase._tag === 'Started' ? submit : null }, task.key))}
     ${[...project.tasks.values()].some((task) => taskMembership(project, task) === 'Replaced') ? html`<details>
       <summary>Replaced task parts</summary>
       ${[...project.tasks.values()].filter((task) => taskMembership(project, task) === 'Replaced')
-        .map((task) => taskPanel({ key: task.key, task, project, history, submit: null }))}
+        .map((task) => taskPanel({ task, project, history, submit: null }, task.key))}
     </details>` : null}
   </section>`
 }
-export const onboardingView = (props: OnboardingViewProps): ReturnType<typeof html> =>
-  html`<${OnboardingView} ...${props} />`
+export const onboardingView = (props: Parameters<typeof OnboardingView>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${OnboardingView} ...${props} key=${key} />`
 
 const shortName = () => ['Sora', 'Mika', 'Rin', 'Ayu', 'Kai', 'Nara'][Math.floor(Math.random() * 6)]!
 const randomKey = (prefix: string) => `${prefix}:${crypto.randomUUID()}`
@@ -150,15 +147,13 @@ export const openingRoles = (
   return Result.succeed(roles)
 }
 
-export interface OpeningViewProps {
-  readonly submit: (submission: Submission) => Promise<ProposalReply>
-  readonly key?: string | number
-}
 // Before the first event there is no Project record to edit. This form prepares the domain's
 // single-staff opening: the owner, the Host and Pipeline roles (plus any Work roles), one staff
 // card that is assigned every role exactly once, and its subscription with an estimate or the
 // words No estimate. The page checks role coverage; the engine still decides.
-function OpeningView({ submit }: OpeningViewProps): ReturnType<typeof html> {
+function OpeningView({ submit }: {
+  readonly submit: (submission: Submission) => Promise<ProposalReply>
+}): ReturnType<typeof html> {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [owner, setOwner] = useState('')
@@ -341,5 +336,5 @@ function OpeningView({ submit }: OpeningViewProps): ReturnType<typeof html> {
     </form>
   </section>`
 }
-export const openingView = (props: OpeningViewProps): ReturnType<typeof html> =>
-  html`<${OpeningView} ...${props} />`
+export const openingView = (props: Parameters<typeof OpeningView>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${OpeningView} ...${props} key=${key} />`

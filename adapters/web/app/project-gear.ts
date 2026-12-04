@@ -45,14 +45,12 @@ const sessionWords = (session: StaffSession): string => {
 const sessionOf = (session: StaffSessionRow): string =>
   session._tag === 'NoSession' ? 'No session yet' : sessionWords(session.session)
 
-export interface PreferencesProps {
+function Preferences({ theme, flipTheme, sound, flipSound }: {
   readonly theme: Theme
   readonly flipTheme: () => void
   readonly sound: Sound
   readonly flipSound: () => void
-  readonly key?: string | number
-}
-function Preferences({ theme, flipTheme, sound, flipSound }: PreferencesProps) {
+}) {
   return html`<section class="gear-section" aria-label="Theme and sound">
     <h3 class="section-title">${icon(icons.check, 14)} Theme and sound</h3>
     <div class="grid2">
@@ -70,14 +68,12 @@ function Preferences({ theme, flipTheme, sound, flipSound }: PreferencesProps) {
     <p class="muted">These two live in this browser; they are not part of the project journal.</p>
   </section>`
 }
-export const preferences = (props: PreferencesProps): ReturnType<typeof html> =>
-  html`<${Preferences} ...${props} />`
+export const preferences = (props: Parameters<typeof Preferences>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${Preferences} ...${props} key=${key} />`
 
-export interface GearRolesProps {
+function Roles({ project }: {
   readonly project: Project
-  readonly key?: string | number
-}
-function Roles({ project }: GearRolesProps) {
+}) {
   return html`<section class="gear-section" aria-label="Roles">
     <h3 class="section-title">${icon(icons.bot, 14)} Roles</h3>
     <ul class="gear-list">${[...project.roles.values()].map((role) => {
@@ -95,15 +91,13 @@ function Roles({ project }: GearRolesProps) {
     })}</ul>
   </section>`
 }
-export const gearRoles = (props: GearRolesProps): ReturnType<typeof html> =>
-  html`<${Roles} ...${props} />`
+export const gearRoles = (props: Parameters<typeof Roles>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${Roles} ...${props} key=${key} />`
 
-export interface SubscriptionsProps {
+function Subscriptions({ project, events }: {
   readonly project: Project
   readonly events: readonly StoredEvent[]
-  readonly key?: string | number
-}
-function Subscriptions({ project, events }: SubscriptionsProps) {
+}) {
   const plan = staffingPlanOf(project)
   const inUse = new Set(subscriptionsInUse(project).map(({ key }) => key))
   return html`<section class="gear-section" aria-label="Subscriptions">
@@ -119,10 +113,10 @@ function Subscriptions({ project, events }: SubscriptionsProps) {
     </li>`)}</ul>
   </section>`
 }
-export const subscriptions = (props: SubscriptionsProps): ReturnType<typeof html> =>
-  html`<${Subscriptions} ...${props} />`
+export const subscriptions = (props: Parameters<typeof Subscriptions>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${Subscriptions} ...${props} key=${key} />`
 
-export interface SettingsTabProps {
+function SettingsTab({ project, events, submit, markerFiles, theme, flipTheme, sound, flipSound }: {
   readonly project: Project
   readonly events: readonly StoredEvent[]
   readonly submit: ScreenProps['submit']
@@ -131,9 +125,7 @@ export interface SettingsTabProps {
   readonly flipTheme: () => void
   readonly sound: Sound
   readonly flipSound: () => void
-  readonly key?: string | number
-}
-function SettingsTab({ project, events, submit, markerFiles, theme, flipTheme, sound, flipSound }: SettingsTabProps) {
+}) {
   return html`<div>
     ${preferences({ theme, flipTheme, sound, flipSound })}
     <section class="gear-section">
@@ -144,8 +136,8 @@ function SettingsTab({ project, events, submit, markerFiles, theme, flipTheme, s
     ${subscriptions({ project, events })}
   </div>`
 }
-export const settingsTab = (props: SettingsTabProps): ReturnType<typeof html> =>
-  html`<${SettingsTab} ...${props} />`
+export const settingsTab = (props: Parameters<typeof SettingsTab>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${SettingsTab} ...${props} key=${key} />`
 
 const decodeProposal = Schema.decodeUnknownResult(ProposalValue, { onExcessProperty: 'error' })
 const countIn = (fields: FormData, name: string) => {
@@ -216,12 +208,10 @@ const pendingWords = (phase: ProjectProposal['phase']): string => {
   }
 }
 
-export interface GearSettingsProps {
+function Settings({ project, submit }: {
   readonly project: Project
   readonly submit: ScreenProps['submit']
-  readonly key?: string | number
-}
-function Settings({ project, submit }: GearSettingsProps) {
+}) {
   const current = settingsOf(project)
   const accepted = settingsVersion(project)
   const pending = pendingSettings(project)
@@ -275,19 +265,17 @@ function Settings({ project, submit }: GearSettingsProps) {
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
   </section>`
 }
-export const gearSettings = (props: GearSettingsProps): ReturnType<typeof html> =>
-  html`<${Settings} ...${props} />`
+export const gearSettings = (props: Parameters<typeof Settings>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${Settings} ...${props} key=${key} />`
 
 const proposalAt = (project: Project, acceptedIn: Of<typeof EventNumber>) =>
   [...project.proposals.values()].find(({ phase }) =>
     phase._tag === 'Accepted' && phase.acceptedIn === acceptedIn)
 
-export interface GearDirectionsProps {
+function Directions({ project, openDirection }: {
   readonly project: Project
   readonly openDirection: ScreenProps['openDirection']
-  readonly key?: string | number
-}
-function Directions({ project, openDirection }: GearDirectionsProps) {
+}) {
   const directions = acceptedDirections(project)
   return html`<section class="gear-section" aria-label="Current directions">
     <h3 class="section-title">${icon(icons.review, 14)} Directions</h3>
@@ -307,15 +295,13 @@ function Directions({ project, openDirection }: GearDirectionsProps) {
     })}</ul>` : html`<p class="muted">No direction is accepted yet.</p>`}
   </section>`
 }
-export const gearDirections = (props: GearDirectionsProps): ReturnType<typeof html> =>
-  html`<${Directions} ...${props} />`
+export const gearDirections = (props: Parameters<typeof Directions>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${Directions} ...${props} key=${key} />`
 
-export interface AgentsProps {
+function Agents({ project, events }: {
   readonly project: Project
   readonly events: readonly StoredEvent[]
-  readonly key?: string | number
-}
-function Agents({ project, events }: AgentsProps) {
+}) {
   return html`<section class="gear-section" aria-label="Agents">
     <h3 class="section-title">${icon(icons.bot, 14)} Agents</h3>
     <ul class="gear-list">${staffingRows(project, events).map((row) => row._tag === 'Unstaffed'
@@ -326,17 +312,15 @@ function Agents({ project, events }: AgentsProps) {
       : agentItem({ project, row }))}</ul>
   </section>`
 }
-export const agents = (props: AgentsProps): ReturnType<typeof html> =>
-  html`<${Agents} ...${props} />`
+export const agents = (props: Parameters<typeof Agents>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${Agents} ...${props} key=${key} />`
 
 type StaffedRow = Extract<StaffingRow, { _tag: 'Staffed' }>
 
-export interface AgentItemProps {
+function AgentItem({ project, row }: {
   readonly project: Project
   readonly row: StaffedRow
-  readonly key?: string | number
-}
-function AgentItem({ project, row }: AgentItemProps) {
+}) {
   const subscription = subscriptionOf(project, row.staff)
   return html`<li class="gear-item" key=${row.role.key}>
     <div class="gear-item-head"><strong>${row.staff.name}</strong>
@@ -352,10 +336,10 @@ function AgentItem({ project, row }: AgentItemProps) {
     <p class="muted">why · ${row.staff.why}</p>
   </li>`
 }
-export const agentItem = (props: AgentItemProps): ReturnType<typeof html> =>
-  html`<${AgentItem} ...${props} />`
+export const agentItem = (props: Parameters<typeof AgentItem>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${AgentItem} ...${props} key=${key} />`
 
-export interface GearProps {
+function Gear({ project, events, submit, markerFiles, theme, flipTheme, sound, flipSound, openDirection, onClose }: {
   readonly project: ScreenProps['project']
   readonly events: readonly StoredEvent[]
   readonly submit: ScreenProps['submit']
@@ -366,9 +350,7 @@ export interface GearProps {
   readonly flipSound: () => void
   readonly openDirection: ScreenProps['openDirection']
   readonly onClose: () => void
-  readonly key?: string | number
-}
-function Gear({ project, events, submit, markerFiles, theme, flipTheme, sound, flipSound, openDirection, onClose }: GearProps) {
+}) {
   const [tab, setTab] = useState<Tab>('settings')
   const body = html`<p class="modal-note">The project's own facts, read from the journal. There is no settings file:
       the retry limit and host wait change through a reviewed settings proposal, a staff's launch
@@ -397,5 +379,5 @@ function Gear({ project, events, submit, markerFiles, theme, flipTheme, sound, f
     children: body,
   })
 }
-export const gear = (props: GearProps): ReturnType<typeof html> =>
-  html`<${Gear} ...${props} />`
+export const gear = (props: Parameters<typeof Gear>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${Gear} ...${props} key=${key} />`

@@ -83,15 +83,13 @@ const questionOwnerWords = (
   }
 }
 
-export interface WaitRowProps {
+function WaitRow({ project, wait, submit, go, openDirection }: {
   readonly project: ScreenProps['project']
   readonly wait: OwnerWait
   readonly submit: ScreenProps['submit']
   readonly go: ScreenProps['go']
   readonly openDirection: ScreenProps['openDirection']
-  readonly key?: string | number
-}
-function WaitRow({ project, wait, submit, go, openDirection }: WaitRowProps): ReturnType<typeof html> {
+}): ReturnType<typeof html> {
   const kind = waitKind(wait)
   const badge = html`<span class=${`chip kind-${kind.toLowerCase()}`}>${kindWord(kind)}</span>`
   if (wait.subject._tag === 'Project')
@@ -143,16 +141,13 @@ function WaitRow({ project, wait, submit, go, openDirection }: WaitRowProps): Re
       Review the task on the board</button></div>
   </li>`
 }
-export const waitRow = (props: WaitRowProps): ReturnType<typeof html> =>
-  html`<${WaitRow} ...${props} />`
+export const waitRow = (props: Parameters<typeof WaitRow>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${WaitRow} ...${props} key=${key} />`
 
-export type WaitsViewProps = Pick<ScreenProps, 'project' | 'submit' | 'go' | 'openDirection'> & {
-  readonly key?: string | number
-}
 // One list of everything that needs the owner, derived from the engine's due steps and phases.
 // Nothing here is stored: a change in the journal changes the list. The engine's own due list
 // orders it, oldest change first, so the rows do not invent a second order.
-function WaitsView({ project, submit, go, openDirection }: WaitsViewProps) {
+function WaitsView({ project, submit, go, openDirection }: Pick<ScreenProps, 'project' | 'submit' | 'go' | 'openDirection'>) {
   const waits = ownerWaits(project, project.owner)
   return html`<section class="review-stage waits-screen" aria-label="Waits for you">
     <style>
@@ -175,10 +170,10 @@ function WaitsView({ project, submit, go, openDirection }: WaitsViewProps) {
       .waits-screen .relay-card input { width: 100%; }
       .waits-screen .relay-card .btn { width: auto; min-width: 96px; }
     </style>
-    ${waits.length ? html`<ol class="waits-list">${waits.map((wait) => waitRow({ key: waitKey(wait),
-      project, wait, submit, go, openDirection }))}</ol>`
+    ${waits.length ? html`<ol class="waits-list">${waits.map((wait) => waitRow({
+      project, wait, submit, go, openDirection }, waitKey(wait)))}</ol>`
       : html`<p class="muted">Nothing waits for you.</p>`}
   </section>`
 }
-export const waitsView = (props: WaitsViewProps): ReturnType<typeof html> =>
-  html`<${WaitsView} ...${props} />`
+export const waitsView = (props: Parameters<typeof WaitsView>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${WaitsView} ...${props} key=${key} />`
