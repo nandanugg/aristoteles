@@ -381,7 +381,10 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
       case 'Task': {
         if (event.move === 'drop' && event.from === 'Dropped')
           return `Task ${event.key} drop settled · found ${event.input.found._tag}`
-        if (event.move === 'drop' && event.from !== 'Raised') return `Task ${event.key} ${event.from === 'Working' ? 'drop requested' : 'drop recorded'} · ${event.input.why}`
+        if (event.move === 'drop' && event.from !== 'Raised') {
+          const requested = project.tasks.get(event.key)?.phase._tag === 'Requested'
+          return `Task ${event.key} ${requested ? 'drop requested' : 'drop recorded'} · ${event.input.why}`
+        }
         if (event.move === 'stopped') return `Task ${event.key} stop confirmed.`
         if (event.move === 'close') return `Task ${event.key} dropped after its assignment stopped.`
         if (event.move === 'split' || event.move === 'joinParts' || event.move === 'redistribute')

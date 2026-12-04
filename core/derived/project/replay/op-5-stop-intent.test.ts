@@ -12,7 +12,7 @@ import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { Authority, CommitSubmission, submit } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import {
-  Direction, GuidanceText, ProposalKey, Rationale, Staff,
+  Direction, GuidanceText, ProposalKey, Rationale, ReadPosition, Staff,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { digest } from '../../../services/project.ts'
@@ -130,9 +130,6 @@ const dropInput = (read: number) => ({
   read, line: 'Task', key: taskKey, move: 'drop',
   input: { why, found: { _tag: 'Partly' as const, evidence: [artifactQuote] } },
 })
-const bareDropInput = (read: number) => ({
-  read, line: 'Task', key: taskKey, move: 'drop', input: { why, found: { _tag: 'None' as const } },
-})
 const takeAsIsInput = (read: number) => ({ read, line: 'Task', key: taskKey, move: 'takeAsIs', input: { why } })
 
 test('a drop stop keeps its intent and restores the proposal review after a failed stop', () =>
@@ -189,7 +186,7 @@ test('a drop stop keeps its intent and restores the proposal review after a fail
     } finally { chmodSync(area, 0o700); mux('kill-server') }
   })))), 60_000)
 
-test('a refused bare drop stops nothing and writes no stop intent', () =>
+test('a refused drop stops nothing and writes no stop intent', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
     const journal = yield* open(path)
@@ -202,9 +199,10 @@ test('a refused bare drop stops nothing and writes no stop intent', () =>
       { _tag: 'Proposal', key: proposalKey })))
     const mux = boot(directory, runKey)
     try {
+      // A read before the collected case is refused by the preview, before any stop.
       const refused = yield* Effect.result(submitThrough(journal, projectRuns(directory, path, journal),
-        bareDropInput(reviewed.read)))
-      expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+        { ...dropInput(ReadPosition.make(Number(reviewed.read) - 1)) }))
+      expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
       expect(yield* journal.eventsAfter(reviewed.read)).toEqual([])
       expect(existsSync(stopArea(directory, journal, path))).toBe(false)
       expect(observeBootstrap(directory, runKey)).toBe('live')

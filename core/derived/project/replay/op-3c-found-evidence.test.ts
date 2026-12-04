@@ -5,14 +5,14 @@ import { Effect } from 'effect'
 import { runProjectCli } from '../../../../adapters/cli/project.ts'
 import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
 import { startProjectServer } from '../../../../adapters/web/project-server.ts'
-import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
+import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
   AttemptNumber, StaffSessionKey, TaskKey, staffedIn, unsettledAttempt,
 } from '../../../schema/project.ts'
 import { digest } from '../../../services/project.ts'
 import { host, open, ownerInput, session, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
-import { promptDirection, reportReview, resultInput, taskKey, toWorking } from '../../../../src/store/task.probe.ts'
+import { promptDirection, resultInput, taskKey, toWorking } from '../../../../src/store/task.probe.ts'
 import { settingsValue } from '../../../../src/store/proposal.probe.ts'
 
 const replacementKey = StaffSessionKey.make('session:' + '2'.repeat(32))
@@ -301,20 +301,20 @@ test('the served page refuses a Reviewing drop with no finding', () => withJourn
   })
 }))
 
-// Finding 6/B20 on the shipped HTTP route: a review's raise keeps the attempt it started and
-// its retained result, but the task is still started. The owner's drop states the finding
-// and the observation behind it; no phase exempts it.
-test('the served page refuses a started Raised drop with no finding', () => withJournal(async (path) => {
+// Finding 6/B20 on the shipped HTTP route: a work raise keeps the attempt it started and
+// reports no finding, so the owner's drop must state the finding and the observation behind
+// it. A retained review result is that observation already, so only an unreported attempt
+// still owes one.
+test('the served page refuses a Raised drop whose attempt has no finding', () => withJournal(async (path) => {
   const dir = dirname(path)
   const read = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const working = yield* toWorking(journal, promptDirection, settingsValue(0))
-    const reported = yield* staffInput(journal, resultInput(working.state.read))
-    const ready = yield* recordTaskCommands(journal, taskKey, reported.state.read, [])
-    const assignment = yield* startChild(journal, ready.state, taskKey, session, 'Review')
-    const raised = yield* reportReview(journal, assignment.state, 'Breaks')
+    const raised = yield* staffInput(journal, { line: 'Task', key: taskKey, read: working.state.read,
+      move: 'raise', input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] } })
     expect(raised.state.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'Raised', retained: { _tag: 'Retained', result: { _tag: 'Attempt' } },
+      _tag: 'Raised', retained: { _tag: 'NoResult' }, found: { _tag: 'None' },
+      attempt: { _tag: 'Attempted', number: 1 },
     })
     return raised.state.read
   })))
@@ -338,7 +338,7 @@ test('the served page refuses a started Raised drop with no finding', () => with
   } finally { server.stop() }
   const dropped = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
   expect(dropped.tasks.get(taskKey)?.phase).toMatchObject({
-    _tag: 'Dropped', observed: { _tag: 'Present' },
+    _tag: 'Dropped', observed: { _tag: 'None' },
     found: { _tag: 'Partly', evidence: [artifactQuote] },
   })
 }))

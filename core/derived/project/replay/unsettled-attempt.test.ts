@@ -286,6 +286,28 @@ test('a dropped Sent task with a retained result is already settled', () =>
   })))),
 )
 
+// A review raise keeps the reported result; that retained result is the raise's observation,
+// so the sender may drop the raised task without reporting the same attempt again.
+test('a raised review result that was retained drops without another finding', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal, promptDirection, settingsValue(0))).state
+    const reported = (yield* staffInput(journal, resultInput(working.read))).state
+    const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
+    const assigned = (yield* startChild(journal, ready, taskKey, live(ready), 'Review')).state
+    const raised = (yield* reportReview(journal, assigned, 'Breaks')).state
+    expect(raised.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Raised', retained: { _tag: 'Retained', result: { _tag: 'Attempt' } },
+    })
+    expect(attemptToDrop(raised, raised.tasks.get(taskKey)!)).toBeUndefined()
+    const dropped = (yield* ownerInput(journal, { line: 'Task', key: taskKey, read: raised.read,
+      move: 'drop', input: { why: 'The retained result is enough.' } })).state
+    const task = dropped.tasks.get(taskKey)!
+    expect(task.phase).toMatchObject({ _tag: 'Dropped', observed: { _tag: 'Present' }, found: { _tag: 'None' } })
+    expect(unsettledAttempt(task)).toBeUndefined()
+  })))),
+)
+
 test('a corrected brief keeps a raised attempt unsettled', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)

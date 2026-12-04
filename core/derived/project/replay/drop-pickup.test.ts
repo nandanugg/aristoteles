@@ -42,6 +42,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('picked-up drop
     const requestedPhase = requested.tasks.get(taskKey)!.phase
     expect(requestedPhase).toMatchObject({ _tag: 'Requested', target: { _tag: 'Work', attempt: 1 } })
     expect(requestedPhase._tag === 'Requested' && 'lastAttempt' in requestedPhase).toBe(false)
+    // The request stores no observation: the stopped attempt has not reported one.
+    expect(requestedPhase._tag === 'Requested' && 'observed' in requestedPhase).toBe(false)
     expect(taskDuty(requested.tasks.get(taskKey)!)).toBe('Assignee')
     const step = yield* waitOnProject(journal, Effect.succeed(session.key), working.read)
     expect(step.step).toMatchObject({ _tag: 'Available', for: 'Stop' })
@@ -59,7 +61,9 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('picked-up drop
     const resumed = (yield* observeSession(journal, paused, session.key, 'Live')).state
     const stopped = yield* confirm(journal, resumed)
     expect(stopped.following).toEqual([])
-    expect(stopped.state.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
+    expect(stopped.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Dropped', observed: { _tag: 'None' }, found: { _tag: 'NotStarted' },
+    })
     if (kind === 'mutant') expect(final.task).toBe('Dropped')
     if (kind === 'fault') expect(final.task).toBe('Requested')
     expect(yield* Effect.result(confirm(journal, stopped.state))).toMatchObject({ _tag: 'Failure' })
@@ -113,6 +117,9 @@ test('a pending drop closed by the session end drops the task’s open question 
       { key: taskKey, move: 'close' },
       { ...subject, from: 'Open', move: 'drop', input: { why: 'The intended work has changed.' } },
     ])
+    expect(ended.state.tasks.get(taskKey)?.phase).toMatchObject({
+      _tag: 'Dropped', observed: { _tag: 'None' }, found: { _tag: 'None' },
+    })
     expect(ended.state.tasks.get(taskKey)?.questions.get(subject.key)?.state).toMatchObject({
       _tag: 'Dropped', why: 'The intended work has changed.',
     })
