@@ -5,7 +5,7 @@ import { acceptedTaskContracts, rootTasks } from '../../../core/derived/project/
 import type { Refusal } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { ActCard } from './project-act.ts'
-import { QuestionCard } from './project-question.ts'
+import { questionCard } from './project-question.ts'
 import { contractBasisWords } from '../../words/project.ts'
 import { TaskTree } from './task.ts'
 
@@ -31,8 +31,8 @@ export function BoardView({ project, history, submit }: ScreenProps) {
       </section>
       <section class="col" aria-label="Questions on you">
         <h2 class="col-title">Questions on you</h2>
-        ${questions.length ? questions.map(({ question, owner }) => html`<${QuestionCard} key=${question.key}
-          question=${question} owner=${owner} project=${project} read=${project.read} submit=${answer} />`)
+        ${questions.length ? questions.map(({ question, owner }) => questionCard({
+          key: question.changedIn, question, owner, project, read: project.read, submit: answer }))
           : html`<p class="muted">No question waits for you.</p>`}
       </section>
       <section class="col" aria-label="Contracts">

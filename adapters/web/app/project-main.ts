@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import { h, render } from 'preact'
-import { ApprovedFiles, type Projection, type StoredEvent, type Submission } from '../../../core/schema/project.ts'
+import { ApprovedFiles, type Projection, type Refusal, type StoredEvent, type Submission } from '../../../core/schema/project.ts'
 import type { History } from '../../../core/state/history.ts'
 import { readPosition } from '../../../core/state/project.ts'
 import { openProjectSnapshot, postProjectSubmission } from './project-api.ts'
@@ -11,29 +11,68 @@ import { receiveProjectPayload, replaceProjectSnapshot, type PageProject } from 
 const url = (path: string) => new URL('/api/project/' + path, location.origin)
 const root = document.querySelector('#app') ?? document.querySelector('main')!
 const status = document.querySelector('[role="status"]')
-const say = (text: string) => { if (status) status.textContent = text }
+const refusal = document.querySelector<HTMLElement>('#page-refusal')
+const refusalText = document.querySelector<HTMLElement>('[data-page-refusal-text]')
+const refusalDismiss = document.querySelector<HTMLButtonElement>('[data-page-refusal-dismiss]')
+let connectionProblem = ''
+let renderProblem = ''
+const showStatus = () => {
+  if (status) status.textContent = renderProblem || connectionProblem
+}
+const dismissRefusal = () => {
+  if (refusal) refusal.hidden = true
+  if (refusalText) refusalText.textContent = ''
+}
+const showRefusal = (failure: Refusal) => {
+  if (!refusal || !refusalText) return
+  refusalText.textContent = failure.code + ' · ' + failure.why
+  refusal.hidden = false
+}
+refusalDismiss?.addEventListener('click', dismissRefusal)
 const snapshot = url('snapshot')
 let page: PageProject
-const submit = (input: Submission) => postProjectSubmission(url('submissions'), snapshot, page, input)
+const submit = async (input: Submission) => {
+  // A new act replaces the last refusal; a dismissal or a successful act leaves none.
+  dismissRefusal()
+  const reply = await postProjectSubmission(url('submissions'), snapshot, page, input)
+  if (Result.isFailure(reply)) showRefusal(reply.failure)
+  return reply
+}
 const markerFiles = async () => Schema.decodeUnknownSync(ApprovedFiles, { onExcessProperty: 'error' })(
   await (await fetch(url('activation-files'))).json(),
 )
+// The page claims only the read it has drawn. A render that throws leaves data-read where the
+// last good draw left it; the next poll sees the fold ahead of that mark and draws again, so a
+// render error is retried and named instead of silently freezing the page.
+let drawn: ReturnType<typeof readPosition> | null = null
 const draw = (project: Projection, history: History, events: readonly StoredEvent[]) => {
+  try {
+    render(project
+      ? h(AppShell, { project, history, events, submit, markerFiles })
+      : h(OpeningView, { submit }), root)
+  } catch {
+    renderProblem = 'The page could not draw the project. It will try again on the next check.'
+    showStatus()
+    return
+  }
   root.setAttribute('data-read', String(project?.read ?? 0))
-  say('')
-  render(project
-    ? h(AppShell, { project, history, events, submit, markerFiles })
-    : h(OpeningView, { submit }), root)
+  drawn = readPosition(project)
+  renderProblem = ''
+  showStatus()
 }
 const opened = await openProjectSnapshot(snapshot, (state) => draw(state, page.history(), page.events()))
 if (Result.isFailure(opened)) {
   // The server's own reason, for example a directory with no Git user name.
-  say(opened.failure.why)
+  if (status) status.textContent = opened.failure.why
 } else {
   page = opened.success
   draw(page.current(), page.history(), page.events())
   const catchUp = async () => {
     try {
+      // A fold that the previous draw could not show stays ahead of data-read until a draw
+      // succeeds. Retry it before asking for more events, even when no event waits.
+      if (drawn !== readPosition(page.current()))
+        draw(page.current(), page.history(), page.events())
       const changes = url('events')
       changes.searchParams.set('after', String(readPosition(page.current())))
       const update = await fetch(changes)
@@ -41,9 +80,11 @@ if (Result.isFailure(opened)) {
         const fresh = await fetch(snapshot)
         if (!fresh.ok || Result.isFailure(replaceProjectSnapshot(page, await fresh.json()))) throw new Error('Project unavailable')
       }
-      say('')
+      connectionProblem = ''
+      showStatus()
     } catch {
-      say('Project connection unavailable. Reconnecting…')
+      connectionProblem = 'Project connection unavailable. Reconnecting…'
+      showStatus()
     }
     setTimeout(catchUp, 50)
   }

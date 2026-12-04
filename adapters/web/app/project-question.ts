@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import {
-  Answer, Rationale, answerFor, refuse, type AnswerKind,
+  Answer, EventNumber, Rationale, answerFor, refuse, type AnswerKind,
   type Of, type Project, type Question as ProjectQuestion, type QuestionEvent, type ReadPosition, type Refusal, type Submission,
 } from '../../../core/schema/project.ts'
 
@@ -45,15 +45,25 @@ export const questionAnswerSubmission = (
   read, line: 'Question', owner, key, move: 'answer', input: { answer },
 })
 
-export function QuestionCard({
-  question, owner, project, read, submit,
-}: {
+export interface QuestionCardProps {
   readonly question: ProjectQuestion
   readonly owner: QuestionEvent['owner']
   readonly project: Project
   readonly read: Of<typeof ReadPosition>
   readonly submit: (submission: Submission) => Promise<Refusal | null>
-}): ReturnType<typeof html> | null {
+  readonly key: Of<typeof EventNumber>
+}
+
+// htm types every interpolated value as `any`, so a <${QuestionCard}> call site is not
+// checked at all. The page draws the card through this factory instead: its argument is the
+// checked props record, and a missing project (the Onboarding and Waits crash) fails to
+// compile.
+export const questionCard = (props: QuestionCardProps): ReturnType<typeof html> =>
+  html`<${QuestionCard} ...${props} />`
+
+function QuestionCard({
+  question, owner, project, read, submit,
+}: QuestionCardProps): ReturnType<typeof html> | null {
   const [failure, setFailure] = useState<Refusal | null>(null)
   const [busy, setBusy] = useState(false)
   if (question.state._tag !== 'Open') return null
