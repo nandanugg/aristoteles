@@ -120,7 +120,7 @@ test('the page deduplicates notifications and catches up via the canonical snaps
     const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => snap.json()), (state) => changes.push(state)))
     const result = yield* staffInput(journal, resultInput(after))
     const review = yield* commandOutcomes(journal, readPosition(result.state))
-    expectCode(page.receive([review.event]), 'InvalidInput')
+    expectCode(page.receive([review.event]), 'Stale')
     expect(page.current()).toEqual(working.state)
     const reopened = yield* open(path, 'Read')
     const response = yield* projectEvents(reopened, after)

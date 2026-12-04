@@ -44,7 +44,11 @@ export const postProjectSubmission = async (
     const applied = receiveProjectPayload(page, body)
     if (Result.isSuccess(applied) && applied.success) return Result.succeed(applied.success)
     const current = await fetch(snapshot)
-    return current.ok ? replaceProjectSnapshot(page, await current.json()) : failed()
+    if (!current.ok) return failed()
+    const replaced = replaceProjectSnapshot(page, await current.json())
+    if (Result.isFailure(replaced)) return Result.fail(replaced.failure)
+    // An unopened page has no project to hand back; a submission cannot succeed without one.
+    return replaced.success ? Result.succeed(replaced.success) : failed()
   } catch {
     return failed()
   }

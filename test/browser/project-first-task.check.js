@@ -10,6 +10,7 @@ export const openProjectPage = async (url) => {
       page,
       close: () => browser.close(),
       read: (number) => page.waitForFunction((after) => Number(document.querySelector('[data-read]')?.dataset.read) >= after, number),
+      readNow: () => page.evaluate(() => Number(document.querySelector('[data-read]')?.dataset.read ?? 0)),
       phase: async (name, role, phase) => {
         const card = page.getByRole('article', { name, exact: true })
         await card.getByText(phase === 'ReadyToReview' ? 'Ready to review' : phase, { exact: true }).waitFor()

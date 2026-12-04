@@ -217,10 +217,52 @@ exec sleep 90
     const asked = await apply(['question', 'owner', await basis(), '--file=question.yaml'], live.token, 'question')
     const card = browser.page.getByRole('form', { name: question })
     await card.getByRole('textbox').fill('Use the local wording.')
+    // Hold the snapshot the page asks for before the answer; deliver it only after the
+    // answer has advanced the page, and hold the next event poll so a rewind would stay.
+    let releaseSnapshot
+    let releaseEvents
+    let snapshotRequested
+    let eventsHeld
+    const snapshotHeld = new Promise((resolve) => { releaseSnapshot = resolve })
+    const eventsReleased = new Promise((resolve) => { releaseEvents = resolve })
+    const requested = new Promise((resolve) => { snapshotRequested = resolve })
+    const heldEvent = new Promise((resolve) => { eventsHeld = resolve })
+    let failEvents = true
+    let holdEvents = false
+    await browser.page.route(/\/api\/project\/events\?/u, async (route) => {
+      if (failEvents) {
+        failEvents = false
+        return route.fulfill({ status: 503, headers: { 'cache-control': 'no-store' }, body: '{"code":"Unavailable"}' })
+      }
+      if (holdEvents) { eventsHeld(); await eventsReleased }
+      return route.continue()
+    })
+    let heldSnapshot = false
+    await browser.page.route(/\/api\/project\/snapshot$/u, async (route) => {
+      if (heldSnapshot) return route.continue()
+      heldSnapshot = true
+      const response = await route.fetch()
+      const body = await response.text()
+      snapshotRequested()
+      await snapshotHeld
+      return route.fulfill({ response, body })
+    })
+    await requested
     let started = Date.now()
     await card.getByRole('button', { name: 'Answer' }).click()
     await card.waitFor({ state: 'hidden' })
+    const answered = await browser.readNow()
+    expect(answered).toBeGreaterThan(asked.number)
     measures.push(['answer', Date.now() - started])
+    holdEvents = true
+    releaseSnapshot()
+    await heldEvent
+    // The snapshot is older than the answer; the page keeps the newer read.
+    expect(await browser.readNow()).toBe(answered)
+    holdEvents = false
+    releaseEvents()
+    await browser.page.getByText('Project connection unavailable. Reconnecting…', { exact: true }).waitFor({ state: 'hidden' })
+    expect(await browser.readNow()).toBeGreaterThanOrEqual(answered)
     const reply = await ok(['wait', '--on=' + asked.number], live)
     expect(reply).toContain('Answer to project/question:wording')
     expect(reply).toContain('Use the local wording.')
@@ -467,8 +509,8 @@ exec sleep 90
     const beforeRestart = (await state()).read
     process.kill(webPid)
     await until(() => !existsSync(webRecord), 'server shutdown')
-    // The installed projection stays on the page; only an empty page names the connection.
-    await browser.page.getByText('Project connection unavailable. Reconnecting…', { exact: true }).waitFor({ state: 'hidden' })
+    // The installed projection stays on the page; the status names the lost connection.
+    await browser.page.getByText('Project connection unavailable. Reconnecting…', { exact: true }).waitFor()
     await browser.read(beforeRestart)
     env.WORK_PORT = url.port
     await ok(['start', '--detach'])

@@ -89,7 +89,7 @@ export const openPageProject = (
     const next = continueFolded(fresh.success, folded)
     if (Result.isSuccess(next)) {
       folded = next.success
-      seen = [...seen, ...fresh]
+      seen = [...seen, ...fresh.success]
       changed(view(folded.state))
     }
     return Result.map(next, ({ state }) => view(state))
