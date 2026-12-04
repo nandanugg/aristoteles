@@ -365,7 +365,7 @@ export const applyTaskMove = (
       return enterLeaf({ _tag: 'Working', attempt: {
         number: next, actor, where, feedback: before.feedback,
         contract: contractFor(project, task, read), retryLimit: settingsOf(project).retryLimit,
-      }, previous: before.previous }, {
+      }, previous: before.previous, returned: false }, {
         ...(latest ? { direction: latest } : {}),
       })
     }

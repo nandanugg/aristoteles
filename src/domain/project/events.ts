@@ -163,7 +163,7 @@ export const taskLine = line({
     raise: { to: ['Raised'], input: reviewRaise },
   } },
   Done: { from: Schema.Literal('Done'), owes: 'None', moves: {
-    back: { to: ['Working', 'Sent', 'Split', 'ReadyToReview'], input: doneBack, owes: 'Engine' },
+    back: { to: ['Sent', 'Split', 'ReadyToReview'], input: doneBack, owes: 'Engine' },
   } },
   Split: { from: Schema.Literal('Split'), owes: 'Sender', moves: {
     drop: { to: ['Dropped'], input: taskDrop },

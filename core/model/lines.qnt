@@ -209,8 +209,8 @@ module waitLine {
       { to: Sent, by: Reviewer }, { to: ReadyToReview, by: Reviewer },
       { to: Raised, by: Reviewer }, { to: Blocked, by: Reviewer }) },
     Done -> { owes: NoDuty, moves: Set(
-      { to: Working, by: Engine }, { to: Sent, by: Engine },
-      { to: Split, by: Engine }, { to: ReadyToReview, by: Engine }) },
+      { to: Sent, by: Engine }, { to: Split, by: Engine },
+      { to: ReadyToReview, by: Engine }) },
     Split -> { owes: Sender, moves: Set(
       { to: Dropped, by: Sender }, { to: ReadyToReview, by: Engine },
       { to: Split, by: Sender }) },
@@ -258,6 +258,7 @@ module derivation {
   type DWork = DLeaf | DParent
   type DAttempt = NoAttempt | Attempted(int)
   type DCarried = NoCarry | Carried(int)
+  type DCause = CBrief | CWork
   type DTarget = WorkTarget | ReviewTarget
   type DMembership = CurrentMember | ReplacedMember
   type DParentKind = NoParent | SplitParent | StaleParent | OtherParent | PreviousParent
@@ -282,7 +283,7 @@ module derivation {
   type Facts = {
     phase: DPhase, work: DWork, membership: DMembership, parent: DParentKind,
     attempt: int, own: DAttempt, previous: DCarried, observed: DCarried, retained: DCarried,
-    found: bool, inherited: DAttempt, outer: int,
+    found: bool, cause: DCause, reviewReturn: bool, feedbackCarried: bool, inherited: DAttempt, outer: int,
     order: DOrder, prior: DPrior, contract: bool,
     target: DTarget, reason: DReason, fixPending: bool, fixDue: bool, ownerEligible: bool,
     reviewWaiting: bool, assigneeSession: DSession, reviewerSession: DSession,
@@ -297,11 +298,14 @@ module derivation {
 
   // The one settlement predicate: a carried result or finding names the exact attempt it
   // reports, never a later or earlier one. A finding settles only when the mechanism says a
-  // raise's or drop's finding counts (9B M1); the mutant forgets that.
+  // raise's or drop's finding counts (9B M1); the mutant forgets that. A raise's finding
+  // settles the raised attempt only for a Brief cause, where it observes that attempt; a Work
+  // raise's finding observes the attempt it replaced, so the raised attempt stays unsettled.
   pure def carried(value: DCarried, attempt: int): bool = value == Carried(attempt)
   pure def settled(facts: Facts, attempt: int): bool = match facts.phase {
     | DDropped => (settlesFound and facts.found) or (settlesRetained and carried(facts.observed, attempt))
-    | DRaised => (settlesFound and facts.found) or (settlesRetained and carried(facts.retained, attempt))
+    | DRaised => (settlesFound and facts.cause == CBrief and facts.found) or
+      (settlesRetained and carried(facts.retained, attempt))
     | _ => carried(facts.previous, attempt)
   }
   pure def ownSettles(facts: Facts, n: int): DAttempt =
@@ -315,8 +319,12 @@ module derivation {
     else NoAttempt
 
   // The earlier attempt a result or a raise must account for. A Working report names the
-  // attempt it replaced; otherwise the own record is read and the nearest Split ancestor's
-  // attempt is inherited at any depth.
+  // attempt it replaced, except the review-return marker: review hands the same attempt back
+  // on the spot, so the earlier attempt was already observed when it began. A later attempt
+  // that merely carries that review feedback is not marked, so a crash before its report still
+  // owes the observation. A Brief raise's finding observes the attempt it names; a Work
+  // raise's finding observes the attempt it replaced, so the raised attempt stays. Otherwise
+  // the own record is read and the nearest Split ancestor's attempt is inherited at any depth.
   pure def ownOrInherited(facts: Facts, n: int, settledOwn: bool): DAttempt =
     if (settledOwn) facts.inherited else Attempted(n)
   // The effective answer a page or a replay uses: a replaced task is off the line, and a
@@ -328,14 +336,15 @@ module derivation {
     else match facts.phase {
     | DWorking => {
         val prior = facts.attempt - 1
-        if (prior >= 1 and not(carried(facts.previous, prior))) Attempted(prior) else facts.inherited
+        if (facts.reviewReturn) facts.inherited
+        else if (prior >= 1 and not(carried(facts.previous, prior))) Attempted(prior) else facts.inherited
       }
     | DSent => match facts.own {
         | NoAttempt => facts.inherited
         | Attempted(n) => ownOrInherited(facts, n, settled(facts, n))
       }
     | DRaised =>
-        if (settlesFound and facts.found) NoAttempt
+        if (settlesFound and facts.cause == CBrief and facts.found) NoAttempt
         else (match facts.own {
           | NoAttempt => facts.inherited
           | Attempted(n) => ownOrInherited(facts, n, carried(facts.retained, n))
@@ -504,7 +513,7 @@ module derivation {
   pure val baseFacts: Facts = {
     phase: DSent, work: DLeaf, membership: CurrentMember, parent: NoParent,
     attempt: 0, own: NoAttempt, previous: NoCarry, observed: NoCarry, retained: NoCarry,
-    found: false, inherited: NoAttempt, outer: 0,
+    found: false, cause: CWork, reviewReturn: false, feedbackCarried: false, inherited: NoAttempt, outer: 0,
     order: Independent, prior: NoPrior, contract: false,
     target: WorkTarget, reason: RNoRule, fixPending: false, fixDue: false, ownerEligible: false,
     reviewWaiting: false, assigneeSession: SessionLive, reviewerSession: SessionLive,

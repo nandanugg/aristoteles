@@ -180,7 +180,11 @@ const leaf = {
   work: Schema.TaggedStruct('Leaf', {}),
   phase: Schema.Union([
     Schema.TaggedStruct('Sent', { feedback: ReviewFeedback, previous: PreviousResult, lastAttempt: LastAttempt }),
-    Schema.TaggedStruct('Working', { attempt: Attempt, previous: PreviousResult }),
+    // The returned marker names the attempt review handed back on the spot. It is set by
+    // review only for a live or paused session and is gone as soon as the task leaves
+    // Working: a restart drops the phase, and a pickup starts a fresh attempt.
+    Schema.TaggedStruct('Working', { attempt: Attempt, previous: PreviousResult, returned: Schema.Boolean })
+      .check(Schema.makeFilter(({ returned, attempt }) => !returned || attempt.feedback._tag !== 'None')),
     ...resultPhases(AttemptResult, reviewing({ result: AttemptResult, outcomes: CommandOutcomes, basis: ReviewBasis })),
   ]),
 }
@@ -262,7 +266,7 @@ export const inheritedAttempt = (project: Project, task: Task): InheritedAttempt
 }
 
 // The one rule for an attempt the task's own record still holds as started and unreported.
-// A carried result or a raise's carried finding settles the attempt it reports; when the
+// A carried result or a Brief raise's carried finding settles the attempt it names; when the
 // record holds none, the nearest split ancestor's attempt is inherited until collected or
 // dropped. A report and a drop read the same record; a working attempt differs only in the
 // number it names, because a report accounts for the attempt it replaced while a drop
@@ -274,8 +278,10 @@ const recordAttempt = (project: Project, task: Task): Of<typeof AttemptNumber> |
     return phase.lastAttempt._tag === 'Attempted' && !settled(phase.previous, phase.lastAttempt.number)
       ? phase.lastAttempt.number : inherited
   if (phase._tag === 'Raised') {
-    // A raise already carried the finding for the attempt it reports; the drop does not ask again.
-    if (phase.found._tag !== 'None') return undefined
+    // A Brief raise's finding observes the started attempt the raise names, so it settles that
+    // attempt. A Work raise's finding observes the attempt the raise replaced (n-1), not the
+    // raised attempt (n), so it never settles the attempt the raised record holds.
+    if (phase.cause._tag === 'Brief' && phase.found._tag !== 'None') return undefined
     if (phase.attempt._tag !== 'Attempted') return inherited
     return phase.retained._tag === 'Retained' && phase.retained.result._tag === 'Attempt' &&
       Number(phase.retained.result.attempt.number) === Number(phase.attempt.number)
@@ -290,9 +296,16 @@ const recordAttempt = (project: Project, task: Task): Of<typeof AttemptNumber> |
 export const attemptToObserve = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
   const phase = task.phase
   if (phase._tag === 'Working') {
-    const prior = Number(phase.attempt.number) - 1
-    return prior >= 1 && !settled(phase.previous, AttemptNumber.make(prior))
-      ? AttemptNumber.make(prior) : inheritedAttempt(project, task)?.attempt
+    // A review return marks the attempt it handed back: the attempt this one replaced was
+    // already observed when it began, so the return does not reopen it. A later attempt that
+    // merely carries the same review feedback is not marked, so a crash before its report
+    // still leaves that attempt to be observed.
+    if (!phase.returned) {
+      const prior = Number(phase.attempt.number) - 1
+      if (prior >= 1 && !settled(phase.previous, AttemptNumber.make(prior)))
+        return AttemptNumber.make(prior)
+    }
+    return inheritedAttempt(project, task)?.attempt
   }
   return recordAttempt(project, task)
 }

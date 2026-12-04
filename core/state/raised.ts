@@ -25,8 +25,11 @@ export const applyRaisedMove = (
     const { retained } = raised
     const observed = retained._tag === 'Retained' && retained.result._tag === 'Attempt'
       ? { _tag: 'Present' as const, result: retained.result } : { _tag: 'None' as const }
-    // The raise already carried the finding for the attempt it reported; the drop keeps it.
-    const found = raised.found._tag === 'None' ? event.input.found : raised.found
+    // A Brief raise's finding observes the attempt the raise names, so the drop keeps it. A
+    // Work raise's finding observes the attempt the raise replaced, not the raised attempt:
+    // the drop's own finding is the one that settles the raised attempt.
+    const found = raised.cause._tag === 'Brief' && raised.found._tag !== 'None'
+      ? raised.found : event.input.found
     const dropped = { _tag: 'Dropped', why: event.input.why, observed, found,
       lastAttempt: raised.attempt } as const
     return isParentTask(task) ? enterParent(dropped) : enterLeaf(dropped)
