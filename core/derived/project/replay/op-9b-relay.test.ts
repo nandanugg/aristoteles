@@ -96,6 +96,20 @@ test('the owner’s relayed drop settles an unsettled root task', () => withJour
 
     const replacement = yield* replacementHost(journal, project)
     project = replacement.state
+    // A fresh reason is refused at relay time, before the act is asked: the fold only
+    // accepts the finding under the drop's recorded reason.
+    const wrongKey = RelayedActKey.make('act:root-settle-wrong')
+    const wrong = yield* Effect.result(relayDrop(journal, project, replacement.live, wrongKey, root,
+      Rationale.make('A different reason.')))
+    expect(wrong).toMatchObject({ _tag: 'Failure', failure: {
+      code: 'InvalidInput',
+      why: Rationale.make('Report the finding under the task’s recorded drop reason.'),
+    } })
+    const refused = yield* readOpenProject(journal)
+    expect(refused.acts.has(wrongKey)).toBe(false)
+    expect([...refused.acts.values()].filter(({ phase }) => phase._tag === 'Asked')).toEqual([])
+    expect(refused.read).toBe(project.read)
+
     const key = RelayedActKey.make('act:root-settle')
     const target = { _tag: 'Drop' as const, task: root, why, found: finding }
     // The relay target accepts the settle and names the dropped phase itself.

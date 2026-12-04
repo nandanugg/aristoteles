@@ -175,6 +175,10 @@ export const targetProblem = (project: Project, target: ActTarget): Of<typeof Ra
       // settle move; it is the same drop, not a second one (B24/B26).
       const settling = taskMembership(project, task) === 'Current' &&
         task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined
+      // The settle reports the finding under the drop's recorded reason; the fold refuses a
+      // fresh reason, so the relay must refuse it before it asks the owner.
+      if (settling && task.phase._tag === 'Dropped' && target.why !== task.phase.why)
+        return invalid('Report the finding under the task’s recorded drop reason.')
       const disposition = settling ? 'Immediate' : taskDropDisposition(project, task)
       if (disposition === 'Unavailable')
         return invalid(`The task is ${task.phase._tag}; it cannot be dropped from its current state.`)
