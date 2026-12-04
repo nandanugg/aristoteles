@@ -504,12 +504,15 @@ type Cast = Readonly<{
 }>
 
 const reviewPhase = (task: Task, review: string): Task['phase'] => {
-  const entry = task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Waiting'
-    ? task.phase.assignment.queuedIn : EventNumber.make(0)
-  if (review === 'Waiting') return { _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: entry } } as unknown as Task['phase']
+  if (task.phase._tag !== 'Reviewing') throw new Error('The FIFO cast needs a reviewing task')
+  const current = task.phase
+  const entry = current.assignment._tag === 'Waiting' ? current.assignment.queuedIn : EventNumber.make(0)
+  if (review === 'Waiting') return { ...current, assignment: { _tag: 'Waiting', queuedIn: entry } }
   if (review === 'Running')
-    return { _tag: 'Reviewing', assignment: { _tag: 'Assigned', actor: { _tag: 'Review', session, key: task.key }, queuedIn: entry } } as unknown as Task['phase']
-  return { _tag: 'Done' } as unknown as Task['phase']
+    return { ...current, assignment: {
+      _tag: 'Assigned', actor: { _tag: 'Session', key: session.key }, queuedIn: entry } }
+  return { _tag: 'Done', result: current.result, outcomes: current.outcomes,
+    accepted: { _tag: 'Reviewed' } } as unknown as Task['phase']
 }
 
 const view = (cast: Cast, review: ReadonlyMap<number, string>): Project => {
@@ -579,7 +582,7 @@ test('the host FIFO traces replay the derived queue and its dispatch guard', () 
           // A model whose reviews are all present from init carries no arrival set.
           const arrived = (modeled.arrived as readonly number[] | undefined) ?? [...cast.keys.keys()]
           const current = view(cast, review)
-          expectConsistent(state)
+          expectConsistent(current)
           const waiting = arrived.flatMap((id) => {
             const key = cast.keys.get(id)
             return key ? [key] : []

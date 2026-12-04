@@ -383,6 +383,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('uneven review 
           }
         }
       } else throw new Error('Unexpected action from the model')
+      expectConsistent(state)
     }
     expect(blocked).toBe(kind === 'mutant')
     expectConsistent(state)
@@ -549,6 +550,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('result collect
         }
       } else throw new Error('Unexpected collection action from the model')
       expect(resolveResult(state, yield* historyAt(journal), original)).toEqual(originalMaterial)
+      expectConsistent(state)
     }
     expect(blocked).toBe(kind === 'mutant')
     expectConsistent(state)
@@ -703,6 +705,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('nested feedbac
       expect(piecePhase.feedback.breaks).toHaveLength(2)
       expect(piecePhase.feedback.breaks[1]).toMatchObject({ criterion: { _tag: 'Standard' } })
       expect(current.tasks.get(piece)?.direction).toEqual(current.tasks.get(handoff)?.direction)
+      expectConsistent(current)
     }
     if (kind === 'fault' && executor === 'Live') {
       expect(observed).toEqual(new Set(['StaleSegment', 'StalePiece', 'Ambiguous', 'AfterWhole', 'AfterSegment']))
@@ -830,6 +833,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
         expect(returned.tasks.get(key)?.direction).toEqual(returned.tasks.get(handoff)?.direction)
       }
       state = returned
+      expectConsistent(state)
       expectConsistent(state)
     }
     if (kind === 'fault') {

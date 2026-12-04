@@ -565,6 +565,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
         continue
       }
       throw new Error('Unexpected action from the model: ' + step.action)
+      expectConsistent(state)
     }
     expect(decisions).toBe(1)
     expect(blocked).toBe(kind === 'mutant')

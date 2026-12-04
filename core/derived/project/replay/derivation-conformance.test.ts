@@ -339,10 +339,28 @@ const highRisk: Readonly<Record<string, string>> = {
 test('every registered check says which derivation it witnesses or why it has none', () => {
   const rows = registeredChecks(root)
   const shared = new Set<string>(sharedChecks)
-  // Every high-risk row names a replay that really calls the comparator.
+  // Every high-risk row names a replay that really calls the comparator; a trace loop must
+  // call it inside the loop body (the mapped state), not merely somewhere in the file.
+  const loopCall: Readonly<Record<string, string>> = {
+    'host-fifo.test.ts': 'expectConsistent(current)',
+    'op-5-replay-unsettled.test.ts': 'expectConsistent(project)',
+  }
   for (const [row, file] of Object.entries(highRisk)) {
-    expect(readFileSync(join(import.meta.dir, file), 'utf8')).toContain('expectConsistent')
     expect(rows).toContain(row)
+    const source = readFileSync(join(import.meta.dir, file), 'utf8')
+    expect(source).toContain('expectConsistent')
+    const lines = source.split('\n')
+    const loops = lines.flatMap((line, index) =>
+      line.includes('for (const step of trace.states.slice(1))') ? [index] : [])
+    if (loops.length === 0) {
+      expect((source.match(/expectConsistent\(/gu) ?? []).length).toBeGreaterThanOrEqual(2)
+      continue
+    }
+    for (const [index, start] of loops.entries()) {
+      const next = loops[index + 1] ?? lines.length
+      const body = lines.slice(start + 1, Math.min(next, start + 120)).join('\n')
+      expect(body).toContain(loopCall[file] ?? 'expectConsistent(')
+    }
   }
   const table = rows.map((row) => {
     if ((checks as readonly string[]).includes(row)) return `${row}\tderivation witness`
