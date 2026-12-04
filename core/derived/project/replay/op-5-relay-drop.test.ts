@@ -162,6 +162,9 @@ test('the owner’s relayed drop of a Raised part is applied as the owner’s ow
     if (act?.phase._tag !== 'Applied') throw new Error('Expected the applied act')
     expect(Number(act.phase.in)).toBe(event.number)
     expect(relayedTarget(after, event.number, 'Drop')?.key).toBe(partAct)
+    for (const mapped of [state, relayed.state, after]) {
+      expectConsistent(mapped)
+    }
   }))),
 ))
 
@@ -184,6 +187,9 @@ test('the owner’s relayed drop of a Raised root still drops it', () => withJou
     if (!event) throw new Error('Expected the target drop event')
     expect(event.actor).toEqual({ _tag: 'Human' })
     expect(relayedTarget(after, event.number, 'Drop')?.key).toBe(rootAct)
+    for (const mapped of [state, relayed.state, after]) {
+      expectConsistent(mapped)
+    }
   }))),
 ))
 

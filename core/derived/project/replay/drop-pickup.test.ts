@@ -68,6 +68,11 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('picked-up drop
     expect(stopped.state.tasks.get(taskKey)?.phase).toMatchObject({
       _tag: 'Dropped', observed: { _tag: 'None' }, found: { _tag: 'NotStarted' },
     })
+    // One loop over the states this witness mapped, so the audit sees the comparator
+    // where the states are built rather than only in a later test.
+    for (const mapped of [requested, paused, stopped.state]) {
+      expectConsistent(mapped)
+    }
     if (kind === 'mutant') expect(final.task).toBe('Dropped')
     if (kind === 'fault') expect(final.task).toBe('Requested')
     expect(yield* Effect.result(confirm(journal, stopped.state))).toMatchObject({ _tag: 'Failure' })

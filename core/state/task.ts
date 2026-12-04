@@ -7,7 +7,7 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, raisedReason, attemptToDrop, attemptToObserve, edge, liveSession, observationWaits, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOf, staffOfSession, subagentCapacity, taskAdmission, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, unsettledAttempt,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, raisedReason, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
@@ -343,12 +343,12 @@ export const applyTaskMove = (
       }
       const { where, staffedIn: basis } = event.input
       if (basis !== staffedIn(project) || read < basis) return stale()
-      const admission = taskAdmission(project, task, read)
-      if (admission !== 'Ready') return Result.fail(refuse('WrongMove', Rationale.make(
-        admission === 'Contract' ? 'Wait for the parent’s accepted contract.'
+      const start = taskStart(project, task, read)
+      if (start.admission !== 'Ready') return Result.fail(refuse('WrongMove', Rationale.make(
+        start.admission === 'Contract' ? 'Wait for the parent’s accepted contract.'
           : 'Wait for the preceding part to finish and read the current partition.',
       )))
-      const [waiting] = observationWaits(project, task)
+      const [waiting] = start.observation
       if (waiting !== undefined) {
         const prior = project.tasks.get(waiting)
         const attempt = prior && unsettledAttempt(prior)

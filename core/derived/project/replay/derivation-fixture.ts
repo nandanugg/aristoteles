@@ -27,10 +27,15 @@ export type Facts = {
   readonly contract: boolean
   readonly target: string
   readonly reason: string
+  readonly cause: string
   readonly fixPending: boolean
   readonly fixDue: boolean
+  readonly fixGuidance: boolean
   readonly ownerEligible: boolean
   readonly reviewWaiting: boolean
+  readonly reviewReturn: boolean
+  readonly collected: boolean
+  readonly nested: boolean
   readonly assigneeSession: string
   readonly reviewerSession: string
   readonly capacity: boolean
@@ -72,8 +77,10 @@ export const decodeFacts = (value: Plain): Facts => {
     retained: carried(facts.retained!), found: bool(facts.found!), inherited: attempt(facts.inherited!),
     outer: number(facts.outer!), order: text(facts.order!), prior: text(facts.prior!),
     contract: bool(facts.contract!), target: text(facts.target!), reason: text(facts.reason!),
-    fixPending: bool(facts.fixPending!), fixDue: bool(facts.fixDue!),
-    ownerEligible: bool(facts.ownerEligible!), reviewWaiting: bool(facts.reviewWaiting!),
+    cause: text(facts.cause!), fixPending: bool(facts.fixPending!), fixDue: bool(facts.fixDue!),
+    fixGuidance: bool(facts.fixGuidance!), ownerEligible: bool(facts.ownerEligible!),
+    reviewWaiting: bool(facts.reviewWaiting!), reviewReturn: bool(facts.reviewReturn!),
+    collected: bool(facts.collected!), nested: bool(facts.nested!),
     assigneeSession: text(facts.assigneeSession!), reviewerSession: text(facts.reviewerSession!),
     capacity: bool(facts.capacity!), queue: bool(facts.queue!),
     senderHuman: bool(facts.senderHuman!), senderLive: bool(facts.senderLive!),
@@ -118,15 +125,30 @@ export const fixtureFor = (project: ProjectType) => {
     _tag: 'Attempt', summary: 'Result', files: [], reportedIn: 5,
     attempt: { ...workingAttempt, number: n }, found: { _tag: 'None' },
   })
+  const collectedResult = () => ({
+    _tag: 'CollectedResults', reportedIn: 5,
+    results: [{ task: 'task:part', doneIn: 5 }], feedback: { _tag: 'None' },
+    retryLimit: workingAttempt.retryLimit,
+  })
+  const anyResult = (facts: Facts, n: number) => facts.collected ? collectedResult() : result(n)
   const previous = (value: Carried) => value === 'NoCarry'
     ? { _tag: 'None' } : { _tag: 'Present', result: result(value.value) }
-  const retained = (value: Carried) => value === 'NoCarry'
+  const retained = (facts: Facts, value: Carried) => value === 'NoCarry'
     ? { _tag: 'NoResult' }
-    : { _tag: 'Retained', result: result(value.value), outcomes: [], feedback: { _tag: 'None' } }
+    : { _tag: 'Retained', result: anyResult(facts, value.value), outcomes: [], feedback: { _tag: 'None' } }
   const lastAttempt = (value: Attempt) => value === 'NoAttempt'
     ? { _tag: 'None' } : { _tag: 'Attempted', number: value.value }
   const found = (value: boolean) => value
     ? { _tag: 'Partly', evidence: [artifactQuote] } : { _tag: 'None' }
+  // A returned attempt carries the review's breaks, the marker the one Working observation
+  // rule reads to keep the earlier attempt settled.
+  const reviewFeedback = {
+    _tag: 'Review', breaks: [{
+      _tag: 'Breaks',
+      criterion: { _tag: 'Direction', name: baseTask.direction.value.name, text: baseTask.direction.value.text },
+      evidence: artifactQuote,
+    }],
+  }
   const task = (key: string, value: Record<string, unknown>): Encoded =>
     ({ ...baseTask, key, questions: [], changedIn: 10, ...value })
 
@@ -157,28 +179,34 @@ export const fixtureFor = (project: ProjectType) => {
           previous: previous(facts.previous), lastAttempt: lastAttempt(facts.own) }
       case 'DWorking':
         return { _tag: 'Working', previous: previous(facts.previous),
-          attempt: { ...workingAttempt, number: Math.max(1, facts.attempt) } }
+          attempt: { ...workingAttempt, number: Math.max(1, facts.attempt),
+            feedback: facts.reviewReturn ? reviewFeedback : workingAttempt.feedback } }
       case 'DReadyToReview':
-        return { _tag: 'ReadyToReview', result: result(Math.max(1, facts.attempt)),
+        return { _tag: 'ReadyToReview', result: anyResult(facts, Math.max(1, facts.attempt)),
           basis: { _tag: 'None' } }
       case 'DReviewing':
         return {
-          _tag: 'Reviewing', result: result(Math.max(1, facts.attempt)), outcomes: [],
+          _tag: 'Reviewing', result: anyResult(facts, Math.max(1, facts.attempt)), outcomes: [],
           basis: { _tag: 'None' },
           assignment: facts.reviewWaiting
             ? { _tag: 'Waiting', queuedIn: facts.queue ? 2 : 1 }
             : { _tag: 'Assigned', actor: { _tag: 'Session', key: LIVE }, queuedIn: 1 },
         }
       case 'DDone':
-        return { _tag: 'Done', result: result(Math.max(1, facts.attempt)), outcomes: [],
+        return { _tag: 'Done', result: anyResult(facts, Math.max(1, facts.attempt)), outcomes: [],
           accepted: { _tag: 'Reviewed' }, doneIn: 5 }
       case 'DSplit':
         return splitPhase(facts.own)
       case 'DRaised':
         return {
           _tag: 'Raised', attempt: lastAttempt(facts.own),
-          cause: { _tag: 'Work', reason: reasonOf(facts.reason), evidence: [artifactQuote] },
-          fix: { _tag: 'Unassessed' }, found: found(facts.found), retained: retained(facts.retained),
+          cause: facts.cause === 'CBrief'
+            ? { _tag: 'Brief', why: 'The brief is too big.' }
+            : { _tag: 'Work', reason: reasonOf(facts.reason), evidence: [artifactQuote] },
+          fix: facts.fixGuidance
+            ? { _tag: 'Assessed', assessment: { missed: 'Guidance', why: 'The guidance was incomplete.' } }
+            : { _tag: 'Unassessed' },
+          found: found(facts.found), retained: retained(facts, facts.retained),
         }
       case 'DRequested':
         return {
@@ -241,7 +269,7 @@ export const fixtureFor = (project: ProjectType) => {
     value.proposals.push({
       key: 'proposal:fix', subject: { _tag: 'Fix', task: SUBJECT, value: direction.subject.value },
       questions: [], basis: { _tag: 'None' }, proposer: { _tag: 'Human' }, retryCount: 0,
-      phase: { _tag: 'Drafting', feedback: { _tag: 'None' } }, changedIn: 1,
+      phase: { _tag: 'Drafting', feedback: { _tag: 'Owner', why: 'Address the owner’s note.' } }, changedIn: 20,
     })
   }
 
@@ -249,6 +277,7 @@ export const fixtureFor = (project: ProjectType) => {
     const value: Encoded = structuredClone(base)
     const tasks: Encoded[] = []
     const parent = facts.parent !== 'NoParent'
+    const nested = facts.nested
     const serial = facts.order !== 'Independent' && facts.order !== 'Parallel'
     const session = facts.phase === 'DReviewing' || (facts.phase === 'DRequested' && facts.target === 'ReviewTarget')
       ? facts.reviewerSession : facts.assigneeSession
@@ -263,12 +292,19 @@ export const fixtureFor = (project: ProjectType) => {
       reviewer: facts.queue ? 'role:review' : baseTask.reviewer,
     })
     tasks.push(subject)
+    // A parent's collected result names a real Done part; the reference has to resolve.
+    if (facts.collected && facts.work === 'DParent')
+      tasks.push(task('task:part', { changedIn: 5,
+        phase: { _tag: 'Done', result: result(1), outcomes: [], accepted: { _tag: 'Reviewed' }, doneIn: 5 } }))
 
     if (parent) {
-      const parts = facts.membership === 'ReplacedMember' || facts.parent === 'PreviousParent'
-        ? [part('task:other')]
-        : serial ? [part(BLOCKER), part(SUBJECT, orderFor(facts, BLOCKER))]
+      const parts = nested
+        ? serial ? [part(BLOCKER), part(SUBJECT, orderFor(facts, BLOCKER))]
           : [part(SUBJECT, orderFor(facts, BLOCKER))]
+        : facts.membership === 'ReplacedMember' || facts.parent === 'PreviousParent'
+          ? [part('task:other')]
+          : serial ? [part(BLOCKER), part(SUBJECT, orderFor(facts, BLOCKER))]
+            : [part(SUBJECT, orderFor(facts, BLOCKER))]
       const parentPhase = facts.parent === 'OtherParent'
         ? { _tag: 'Dropped', why: 'The parent ended.', observed: { _tag: 'None' },
             found: { _tag: 'None' }, lastAttempt: { _tag: 'None' } }
@@ -276,13 +312,14 @@ export const fixtureFor = (project: ProjectType) => {
             (facts.inherited === 'NoAttempt' || facts.inherited.value === facts.outer)
           ? 'NoAttempt' : facts.inherited)
       tasks.push(task(PARENT, {
-        work: parentWork(parts, facts.parent === 'PreviousParent' ? [SUBJECT] : []),
+        work: parentWork(parts, facts.parent === 'PreviousParent' && !nested ? [SUBJECT] : []),
         phase: parentPhase,
         changedIn: facts.parent === 'StaleParent' ? 100 : 20,
       }))
-      if (facts.outer > 0) {
+      if (facts.outer > 0 || nested) {
         tasks.push(task(OUTER, {
-          work: parentWork([part(PARENT)]), phase: splitPhase({ tag: 'Attempted', value: facts.outer }),
+          work: nested ? parentWork([part('task:other')], [PARENT]) : parentWork([part(PARENT)]),
+          phase: splitPhase(facts.outer > 0 ? { tag: 'Attempted', value: facts.outer } : 'NoAttempt'),
           changedIn: 30,
         }))
       }
@@ -295,8 +332,11 @@ export const fixtureFor = (project: ProjectType) => {
             : facts.prior === 'PriorDroppedUnsettled'
               ? { _tag: 'Dropped', why: 'The part ended.', observed: { _tag: 'None' },
                   found: { _tag: 'None' }, lastAttempt: { _tag: 'Attempted', number: 1 } }
-              : { _tag: 'Sent', feedback: { _tag: 'None' },
-                  previous: { _tag: 'None' }, lastAttempt: { _tag: 'None' } }
+              : facts.prior === 'PriorOpenUnsettled'
+                ? { _tag: 'Sent', feedback: { _tag: 'None' }, previous: { _tag: 'None' },
+                    lastAttempt: { _tag: 'Attempted', number: 1 } }
+                : { _tag: 'Sent', feedback: { _tag: 'None' },
+                    previous: { _tag: 'None' }, lastAttempt: { _tag: 'None' } }
         if (facts.prior !== 'PriorMissing')
           tasks.push(task(BLOCKER, {
             phase: blockerPhase, changedIn: facts.prior === 'PriorUnread' ? 100 : 15,

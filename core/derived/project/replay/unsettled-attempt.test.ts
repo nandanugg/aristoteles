@@ -100,10 +100,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('unsettled atte
           const choice = picked(step.picks.brief)
           const duty = attemptToObserve(project, task())
           if (duty !== undefined) {
-            const phase = task().phase
-            const own = (phase._tag === 'Sent' || phase._tag === 'Split') && phase.lastAttempt._tag === 'Attempted'
             const from = inheritedAttempt(project, task())
-            const inherited = own || from === undefined || Number(from.attempt) !== Number(duty) ? undefined : from
+            const inherited = from === undefined || Number(from.attempt) !== Number(duty) ? undefined : from
             const owner = inherited !== undefined ? ` of ${inherited.task.key}` : ''
             brief = projectTaskWords(project, task())
             expect(brief).toContain(`Observe what attempt ${duty}${owner} left and report it.`)
@@ -233,7 +231,7 @@ test('a raise after an unsettled attempt accepts its finding', () =>
   })))),
 )
 
-test('try again keeps its result and still opens with the observation duty', () =>
+test('try again keeps its result and does not reopen a settled attempt', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const working = (yield* toWorking(journal, promptDirection, settingsValue(0))).state
@@ -249,7 +247,8 @@ test('try again keeps its result and still opens with the observation duty', () 
     expect(task?.phase).toMatchObject({ _tag: 'Sent', previous: { _tag: 'Present' } })
     expect(unsettledAttempt(task!)).toBeUndefined()
     const words = projectTaskWords(retried, task!)
-    expect(words.startsWith('Observe what attempt 1 left and report it.')).toBe(true)
+    // The carried result settles attempt 1; the next attempt has no observation duty.
+    expect(words).not.toContain('Observe what attempt')
     expect(words).toContain('Previous result: Result')
     expect(words).not.toContain('has no reported result')
   })))),

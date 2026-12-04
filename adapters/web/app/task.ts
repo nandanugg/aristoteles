@@ -128,10 +128,12 @@ export const brokenPromises = (props: Parameters<typeof BrokenPromisesView>[0], 
   html`<${BrokenPromisesView} ...${props} key=${key} />`
 
 // A destination drop of a started attempt needs its finding; a stop request does not.
+// A replaced task is off the line, so neither its phase nor its raw record asks a finding.
 export const dropRequiresFinding = (project: Project, task: Task): boolean =>
-  task.phase._tag === 'Dropped'
-    ? unsettledAttempt(task) !== undefined
-    : taskDropDisposition(project, task) === 'Immediate' && attemptToDrop(project, task) !== undefined
+  taskMembership(project, task) !== 'Current' ? false
+    : task.phase._tag === 'Dropped'
+      ? unsettledAttempt(task) !== undefined
+      : taskDropDisposition(project, task) === 'Immediate' && attemptToDrop(project, task) !== undefined
 
 const evidenceCurrent = (current: CurrentCollection | undefined, evidence: Of<typeof Evidence>) =>
   current && evidence._tag === 'Quote' ? current.get(evidence.file) : undefined

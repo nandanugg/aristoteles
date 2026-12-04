@@ -24,6 +24,7 @@ module derivationWaitCase {
     { ...droppedOpen, own: Attempted(1), observed: Carried(1) },
     { ...droppedOpen, own: Attempted(1) },
     { ...baseFacts, parent: SplitParent, order: SerialFinished, prior: PriorOpen },
+    { ...baseFacts, parent: SplitParent, order: SerialFinished, prior: PriorOpenUnsettled },
     { ...baseFacts, parent: SplitParent, order: SerialResult, prior: PriorDroppedSettled },
     { ...baseFacts, parent: SplitParent, order: Parallel, contract: false },
     { ...baseFacts, parent: SplitParent, order: SerialFinished, prior: PriorDroppedUnsettled },
@@ -37,7 +38,9 @@ module derivationWaitCase {
     { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true, queue: true, capacity: false },
     { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true },
     { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true, reviewerSession: SessionPaused },
+    { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true, reviewerSession: SessionPaused, capacity: false },
     { ...baseFacts, phase: DWorking, attempt: 2 },
+    { ...baseFacts, phase: DWorking, attempt: 2, reviewReturn: true },
     { ...baseFacts, phase: DWorking, attempt: 2, previous: Carried(1) },
     { ...baseFacts, phase: DRequested, target: WorkTarget },
     { ...baseFacts, phase: DReadyToReview, attempt: 1 },
@@ -46,7 +49,7 @@ module derivationWaitCase {
     raised,
     { ...baseFacts, parent: SplitParent, order: SerialFinished, prior: PriorOpen, assigneeSession: SessionMissing },
     { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true, queue: true, reviewerSession: SessionPaused },
-    { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true, assigneeSession: SessionMissing, capacity: false },
+    { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true, reviewerSession: SessionMissing, capacity: false },
     { ...baseFacts, phase: DWorking, attempt: 2, assigneeSession: SessionPaused },
   ]
 

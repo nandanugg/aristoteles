@@ -4,8 +4,8 @@
 // is silent (B30); a held command guard is an effects-layer transient and is refused, not waited
 // on (see the S5 fix report, D8).
 import {
-  TaskKey, attemptToObserve, latestSession, observationWaits, parentOf, senderOf, staffOf,
-  subagentCapacity, taskAdmission, taskLine, taskMembership, taskReviewStaff, taskRole, unsettledAttempt,
+  TaskKey, attemptToObserve, latestSession, parentOf, senderOf, staffOf,
+  subagentCapacity, taskLine, taskMembership, taskReviewStaff, taskRole, taskStart, unsettledAttempt,
   type Of, type Party, type Project, type Staff, type Task, type WaitReason,
 } from '../../schema/project.ts'
 import { hostRunningGroupFor, nextHostEntry } from '../../state/host-review.ts'
@@ -77,7 +77,8 @@ const blockingPredecessor = (project: Project, task: Task): Of<typeof TaskKey> =
 }
 
 export const waitReason = (project: Project, task: Task): WaitReason => {
-  const admission = taskAdmission(project, task)
+  const start = taskStart(project, task)
+  const admission = start.admission
   if (admission === 'Replaced') return { _tag: 'Replaced' }
   // A dropped task is no longer on the work line. It still waits on its sender while the
   // started attempt's finding is missing, because a Serial Finished successor may not start.
@@ -94,7 +95,7 @@ export const waitReason = (project: Project, task: Task): WaitReason => {
     if (admission === 'Contract') return { _tag: 'Contract', parent: parentOf(project, task.key)!.key }
     // A Finished serial part also waits on a predecessor whose started attempt was never
     // observed: its admission is Ready, but the engine refuses the start until it is reported.
-    const [predecessor] = observationWaits(project, task)
+    const [predecessor] = start.observation
     if (predecessor !== undefined) return { _tag: 'Predecessor', task: predecessor }
   }
 

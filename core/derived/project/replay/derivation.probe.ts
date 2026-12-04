@@ -60,7 +60,7 @@ const authoritySession = (project: Project, staffKey: string) => {
 
 // Attribute a due step to the party whose move it is. The fixture's staff may serve several
 // roles, so the authority alone cannot name the party.
-const stepParties = (project: Project, task: Task, step: { readonly for: string }): readonly string[] => {
+export const stepParties = (project: Project, task: Task, step: { readonly for: string }): readonly string[] => {
   switch (step.for) {
     case 'Report': return ['Assignee']
     case 'Assign': return ['Reviewer']
@@ -78,21 +78,26 @@ const stepParties = (project: Project, task: Task, step: { readonly for: string 
   }
 }
 
-// The authority-specific possible sets, from the due-step list plus the engine's edge.
-export const codePossible = (project: Project, task: Task): readonly string[] => {
+// The authorities a task answer is asked for: the owner and the live session of each role
+// the task could owe. `nextStep` is compared for exactly this list.
+export const codeAuthorities = (project: Project, task: Task): ReadonlyArray<LiveSession | Of<typeof Owner>> => {
   const assignee = staffOf(project, task.role)
   const reviewer = taskReviewStaff(project, task)
   const pipeline = pipelineStaff(project)
   const sender = senderOf(project, task)
-  const authorities: ReadonlyArray<LiveSession | Of<typeof Owner>> = [
+  return [
     project.owner,
     ...(assignee ? [authoritySession(project, assignee.key)] : []),
     ...(reviewer ? [authoritySession(project, reviewer.key)] : []),
     ...(sender?._tag === 'Staff' ? [authoritySession(project, sender.key)] : []),
     ...(pipeline ? [authoritySession(project, pipeline.key)] : []),
   ]
+}
+
+// The authority-specific possible sets, from the due-step list plus the engine's edge.
+export const codePossible = (project: Project, task: Task): readonly string[] => {
   const possible = new Set<string>()
-  for (const authority of authorities)
+  for (const authority of codeAuthorities(project, task))
     for (const step of availableSteps(project, authority))
       if (step.subject._tag === 'Task' && step.subject.task.key === task.key)
         for (const party of stepParties(project, task, step)) possible.add(party)
@@ -124,9 +129,11 @@ export const expectConsistent = (project: Project): void => {
         taskDropDisposition(project, task) === 'Immediate')
       expect(dropRequiresFinding(project, task)).toBe(drop !== undefined)
     if (task.phase._tag === 'Dropped') {
-      expect(dropRequiresFinding(project, task)).toBe(own !== undefined)
+      // A replaced task is off the line: its raw record is history, not a settle move.
+      const effective = current === 'Current' ? own : undefined
+      expect(dropRequiresFinding(project, task)).toBe(effective !== undefined)
       const droppedWait = waitReason(project, task)
-      expect(droppedWait._tag === 'Unsettled' ? droppedWait.attempt : undefined).toBe(own)
+      expect(droppedWait._tag === 'Unsettled' ? droppedWait.attempt : undefined).toBe(effective)
     }
     // The effective duty is the row's party with the three overrides.
     expect(taskDutyOf(project, task)).toBe(expectedDuty(project, task))

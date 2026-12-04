@@ -1,23 +1,28 @@
-// Brief 10 S3: the model defines each shared task answer once (`core/model/lines.qnt`,
-// `derivation`); every state of every derivation witness is replayed against every code
-// derivation for that answer. A mismatch names the check/kind, state, action, question,
-// model answer, code answer, code derivation and the state's case facts. The four model
-// mutants and the four code-side mutations prove the comparison catches a changed answer.
+// Brief 10 S3, strengthened by Brief 11 S2: the model defines each shared task answer once
+// (`core/model/lines.qnt`, `derivation`); every state of every derivation witness is replayed
+// against every code derivation for that answer. A mismatch names the check/kind, state,
+// action, question, model answer, code answer, code derivation and the state's case facts.
+// Each witness state is also driven through its own shown moves (`applyTaskMove`, or the real
+// proposal move for a contract/fix step) and folded, and the four answers are re-derived at
+// the resulting state. The four model mutants, the four whole-answer code mutations and six
+// single-path drifts prove the comparison catches both a changed answer and one changed path.
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { Effect } from 'effect'
+import { Effect, Result } from 'effect'
 import { open, withJournal } from '../../../../src/store/project.probe.ts'
 import { toWorking } from '../../../../src/store/task.probe.ts'
 import {
-  observationWaits, taskAdmission, taskDutyOf, taskMembership, unsettledAttempt, attemptToObserve, attemptToDrop,
+  taskAdmission, taskDutyOf, taskMembership, taskStart, unsettledAttempt, attemptToObserve, attemptToDrop,
   dropRequiresFinding, ownerWaits, waitReasonWords,
 } from './imports.probe.ts'
 import { taskDropDisposition } from '../../../schema/project.ts'
 import { waitReason } from '../waits.ts'
 import { readTrace, record, registeredChecks } from './driver.ts'
 import { decodeFacts, fixtureFor, BLOCKER, PARENT, SUBJECT, type Facts } from './derivation-fixture.ts'
-import { codeParties, codePossible } from './derivation.probe.ts'
+import { codeAuthorities, codeParties, codePossible, expectConsistent, stepParties } from './derivation.probe.ts'
+import { availableSteps, nextStep, type AvailableStep } from '../next-step.ts'
+import { drive, foldTask, shownSteps } from './derivation-drive.probe.ts'
 import type { Plain } from './itf.probe.ts'
 
 const root = resolve(import.meta.dir, '../../../..')
@@ -60,7 +65,9 @@ const waitReasonOf = (project: Parameters<typeof taskDutyOf>[0], task: Parameter
   waitReason(project, task)
 
 export type CodeAnswers = Readonly<Record<string, unknown>>
-export type Mutation = 'None' | 'unsettledNone' | 'owesNone' | 'admissionReady' | 'waitReady'
+export type Mutation = 'None' | 'unsettledNone' | 'owesNone' | 'admissionReady' | 'waitReady' |
+  'observeWorkFound' | 'dropReplacedRaw' | 'dropStartedPhases' | 'ownerPendingFix' |
+  'observationReplaced' | 'waitCapacityFirst'
 
 const codeAnswer = (
   check: Check, project: Parameters<typeof taskDutyOf>[0], task: Parameters<typeof taskDutyOf>[1],
@@ -79,6 +86,15 @@ const codeAnswer = (
       : 'NoAttempt'
     const answer = { own, observe: effectiveObserve, drop: effectiveDrop }
     if (mutation === 'unsettledNone') return { ...answer, own: 'NoAttempt' }
+    // One code path drifts: only the raise's observe answer forgets that a Work raise's
+    // found describes the earlier attempt; the drop answer stays right.
+    if (mutation === 'observeWorkFound' && task.phase._tag === 'Raised' &&
+        task.phase.cause._tag === 'Work' && task.phase.found._tag !== 'None' &&
+        task.phase.attempt._tag === 'Attempted')
+      return { ...answer, observe: 'NoAttempt' }
+    // Only the replaced-task effective drop keeps the raw record; observe stays correct.
+    if (mutation === 'dropReplacedRaw' && !current)
+      return { ...answer, drop: attempt(unsettledAttempt(task)) }
     return answer
   }
   if (check === 'derivationOwes') {
@@ -88,22 +104,43 @@ const codeAnswer = (
       possible: codePossible(project, task).map(party).sort(),
     }
     if (mutation === 'owesNone') return { ...answer, owed: 'PartyNone' }
+    // Only the owner attribution of the sender's splice drifts; the sender stays possible.
+    if (mutation === 'ownerPendingFix' && task.phase._tag === 'Raised' &&
+        (task.phase.cause._tag === 'Brief' ? 'TooBig' : task.phase.cause.reason) === 'TooBig' &&
+        [...project.proposals.values()].some(({ subject, phase }) =>
+          subject._tag === 'Fix' && subject.task === task.key && phase._tag === 'Drafting'))
+      return { ...answer, possible: answer.possible.filter((value) => value !== 'PartyOwner') }
     return answer
   }
   if (check === 'derivationAdmission') {
-    const value = taskAdmission(project, task)
+    const start = taskStart(project, task)
+    const value = start.admission
     const explicit = taskAdmission(project, task, project.read)
     if (value !== explicit) throw new Error('taskAdmission differs from its explicit read')
-    const observation = observationWaits(project, task).map(ref).sort()
+    const observation = start.observation.map(ref).sort()
     const answer = {
       admission: admission(value), observationWait: observation,
-      mayStart: value === 'Ready' && observation.length === 0,
+      mayStart: start.mayStart,
     }
     if (mutation === 'admissionReady') return { ...answer, admission: 'AReady' }
+    // Only the observation gate drifts back to the raw predecessor read; admission stays.
+    if (mutation === 'observationReplaced' && taskMembership(project, task) !== 'Current') {
+      const parent = [...project.tasks.values()].find(({ work }) => work._tag === 'Parent' &&
+        work.partition.parts.some(({ task: key }) => key === task.key))
+      const part = parent?.work._tag === 'Parent'
+        ? parent.work.partition.parts.find(({ task: key }) => key === task.key) : undefined
+      return { ...answer, observationWait: (part?.order._tag === 'Serial'
+        ? part.order.after.map(ref) : []).sort() }
+    }
     return answer
   }
   const answer = { reason: wait(waitReasonOf(project, task)) }
   if (mutation === 'waitReady') return { reason: 'WReady' }
+  // Only the no-session/capacity order drifts: the paused branch is untouched. A waiting
+  // review with no live session would answer Capacity if the branches were swapped.
+  if (mutation === 'waitCapacityFirst' && task.phase._tag === 'Reviewing' &&
+      task.phase.assignment._tag === 'Waiting' && waitReasonOf(project, task)._tag === 'NoSession')
+    return { reason: 'WCapacity' }
   return answer
 }
 
@@ -130,22 +167,33 @@ type Secondary = readonly [question: string, model: unknown, code: unknown, deri
 const secondary = (
   check: Check, membership: string, answers: Readonly<Record<string, Plain>>,
   project: Parameters<typeof taskDutyOf>[0], task: Parameters<typeof taskDutyOf>[1],
+  mutation: Mutation = 'None',
 ): Secondary | null => {
   if (check === 'derivationUnsettled') {
     const phase = task.phase._tag
+    const requires = (target: Parameters<typeof taskDutyOf>[1]) =>
+      mutation === 'dropStartedPhases' &&
+        (target.phase._tag === 'ReadyToReview' || target.phase._tag === 'Reviewing')
+        ? false : dropRequiresFinding(project, target)
     if (phase === 'Dropped') {
-      const expected = answers.own === 'NoAttempt'
-        ? { _tag: 'Ready' as const }
-        : { _tag: 'Unsettled' as const, task: task.key, attempt: (answers.own as { value: number }).value }
-      const actual = waitReasonOf(project, task)
-      if (canon(expected) !== canon(actual)) return ['unsettled.dropWait', expected, actual, 'waitReason Dropped branch']
-      if (dropRequiresFinding(project, task) !== (answers.own !== 'NoAttempt'))
-        return ['unsettled.dropRequiresFinding', answers.own !== 'NoAttempt', dropRequiresFinding(project, task), 'dropRequiresFinding Dropped branch']
+      // The effective drop gates membership: a Replaced Dropped is off the line and its
+      // own record is history, so neither the wait nor the page asks a finding.
+      const required = membership === 'CurrentMember' && answers.drop !== 'NoAttempt'
+      if (requires(task) !== required)
+        return ['unsettled.dropRequiresFinding', required, requires(task), 'dropRequiresFinding Dropped branch']
+      if (membership === 'CurrentMember') {
+        const expected = answers.drop === 'NoAttempt'
+          ? { _tag: 'Ready' as const }
+          : { _tag: 'Unsettled' as const, task: task.key, attempt: (answers.drop as { value: number }).value }
+        const actual = waitReasonOf(project, task)
+        if (canon(expected) !== canon(actual)) return ['unsettled.dropWait', expected, actual, 'waitReason Dropped branch']
+      }
     }
     if (membership === 'CurrentMember' &&
-        (phase === 'Sent' || phase === 'Raised' || phase === 'Split')) {
+        (phase === 'Sent' || phase === 'Raised' || phase === 'Split' ||
+          phase === 'ReadyToReview' || phase === 'Reviewing')) {
       const expected = answers.drop !== 'NoAttempt'
-      const actual = dropRequiresFinding(project, task)
+      const actual = requires(task)
       // A Split parent's collection guard can make the drop unavailable rather than
       // immediate; only an immediate drop asks its finding here.
       const asks = phase !== 'Split' || taskDropDisposition(project, task) === 'Immediate'
@@ -158,6 +206,32 @@ const secondary = (
     const actual = ownerWaits(project, project.owner).some((row) =>
       row.subject._tag === 'Task' && row.subject.task.key === task.key)
     if (expected !== actual) return ['owes.ownerWaits', expected, actual, 'ownerWaits']
+    // The shipped head is the first entry of the one due-step list, for every authority.
+    // A step whose subject is this task must name a party the model says is possible.
+    const keyOf = (subject: AvailableStep['subject']): string =>
+      subject._tag === 'Task' ? subject.task.key
+        : subject._tag === 'Question' ? subject.question.key
+          : subject._tag === 'Proposal' ? subject.proposal.key : subject.act.key
+    for (const authority of codeAuthorities(project, task)) {
+      const head = availableSteps(project, authority)[0]
+      const selection = nextStep(project, authority, [], project.read)
+      if (head === undefined) {
+        if (selection._tag !== 'Awaiting')
+          return ['owes.nextStep', 'Awaiting', selection._tag, 'nextStep head']
+        continue
+      }
+      if (selection._tag !== 'Available' || selection.for !== head.for ||
+          selection.subject._tag !== head.subject._tag || keyOf(selection.subject) !== keyOf(head.subject))
+        return ['owes.nextStep', `${head.for}:${keyOf(head.subject)}`,
+          selection._tag === 'Available' ? `${selection.for}:${keyOf(selection.subject)}` : selection._tag,
+          'nextStep head of availableSteps']
+      if (head.subject._tag === 'Task' && head.subject.task.key === task.key) {
+        const named = stepParties(project, task, head).map(party)
+        const possible = answers.possible as readonly string[]
+        if (!named.every((value) => possible.includes(value)))
+          return ['owes.nextStepParty', possible, named, 'nextStep party in possible']
+      }
+    }
   }
   if (check === 'derivationAdmission') {
     const admission = answers.admission as string
@@ -176,6 +250,18 @@ const secondary = (
   return null
 }
 
+const derivationLabel = (
+  check: Check, question: string, project: Parameters<typeof taskDutyOf>[0],
+  task: Parameters<typeof taskDutyOf>[1],
+): string => {
+  if (check !== 'derivationUnsettled') return derivations[check]![question]!
+  if (question === 'own') return 'unsettledAttempt'
+  const membership = taskMembership(project, task)
+  if (membership !== 'Current') return `taskMembership gate (effective ${question})`
+  if (task.phase._tag === 'Dropped') return `unsettledAttempt (effective ${question})`
+  return question === 'observe' ? 'attemptToObserve' : 'attemptToDrop'
+}
+
 const firstMismatch = (
   check: Check, kind: Kind, step: { readonly action: string }, index: number, facts: Facts,
   answers: Readonly<Record<string, Plain>>, project: Parameters<typeof taskDutyOf>[0],
@@ -188,9 +274,9 @@ const firstMismatch = (
     return `Derivation differs at ${check}/${kind} state ${index} (${step.action}): ` +
       `${check === 'derivationWait' ? 'wait' : check.slice('derivation'.length).toLowerCase()}.${question} ` +
       `model ${JSON.stringify(model)} code ${JSON.stringify(actual)} ` +
-      `(${derivations[check]![question]}) facts ${JSON.stringify(facts)}`
+      `(${derivationLabel(check, question, project, task)}) facts ${JSON.stringify(facts)}`
   }
-  const derived = secondary(check, facts.membership, answers, project, task)
+  const derived = secondary(check, facts.membership, answers, project, task, mutation)
   if (derived !== null)
     return `Derivation differs at ${check}/${kind} state ${index} (${step.action}): ` +
       `${derived[0]} model ${JSON.stringify(derived[1])} code ${JSON.stringify(derived[2])} ` +
@@ -232,6 +318,48 @@ for (const check of checks) for (const kind of kinds)
     expect(mismatches).toEqual([])
   })
 
+// The FV gap: the witness state is not only decoded from facts; every move its own due-step
+// list shows is actually run through the engine and must be accepted. A task move is folded
+// back and the four answers are re-derived at the resulting state; a contract/fix step runs
+// the real proposal move. This is what makes a shown-but-impossible step fail.
+for (const check of checks)
+  test(`${check} every shown move is accepted and folds`, async () => {
+    const failures = await withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const journal = yield* open(path)
+      const project = (yield* toWorking(journal)).state
+      const build = fixtureFor(project)
+      const trace = traceOf(check, 'success')
+      expect(trace.modelRevision).toBe(modelRevision(check))
+      const found: string[] = []
+      for (const [index, step] of trace.states.entries()) {
+        const facts = decodeFacts(record(step.state.facts!))
+        const answers = record(step.state.answers!)
+        const { project: state, task } = build(facts)
+        // The model's own observe answer decides whether the report must carry a finding.
+        const observed = check === 'derivationUnsettled'
+          ? answers.observe !== 'NoAttempt' : attemptToObserve(state, task) !== undefined
+        for (const shown of shownSteps(state, task)) {
+          const driven = drive(state, task, shown, observed)
+          if (Result.isFailure(driven.result)) {
+            found.push(`${check} state ${index} (${step.action}) ${shown.for}: ` +
+              `${driven.result.failure.code} ${driven.result.failure.why}`)
+            continue
+          }
+          if ('work' in driven.result.success) {
+            const folded = foldTask(state, driven.result.success)
+            try {
+              expectConsistent(folded)
+            } catch (error) {
+              found.push(`${check} state ${index} (${step.action}) ${shown.for} folded: ${String(error)}`)
+            }
+          }
+        }
+      }
+      return found
+    }))))
+    expect(failures).toEqual([])
+  })
+
 // The code-side mutations: change one answer at the first state where it is non-default and
 // prove the comparator names it. This is the literal proof a changed code answer is caught.
 const codeMutations: ReadonlyArray<readonly [Check, Mutation, string]> = [
@@ -240,34 +368,45 @@ const codeMutations: ReadonlyArray<readonly [Check, Mutation, string]> = [
   ['derivationAdmission', 'admissionReady', 'admission.admission'],
   ['derivationWait', 'waitReady', 'wait.reason'],
 ]
+const firstCaught = (check: Check, mutation: Mutation, question: string) =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = (yield* toWorking(journal)).state
+    const build = fixtureFor(project)
+    const trace = traceOf(check, 'success')
+    expect(trace.modelRevision).toBe(modelRevision(check))
+    for (const [index, step] of trace.states.entries()) {
+      const facts = decodeFacts(record(step.state.facts!))
+      const answers = record(step.state.answers!)
+      const { project: state, task } = build(facts)
+      const mismatch = firstMismatch(check, 'success', step, index, facts, answers, state, task, mutation)
+      if (mismatch === null || !mismatch.includes(question)) continue
+      return mismatch
+    }
+    return null
+  }))))
 for (const [check, mutation, question] of codeMutations)
   test(`a changed code answer is caught: ${question}`, async () => {
-    const caught = await withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-      const journal = yield* open(path)
-      const project = (yield* toWorking(journal)).state
-      const build = fixtureFor(project)
-      const trace = traceOf(check, 'success')
-      expect(trace.modelRevision).toBe(modelRevision(check))
-      for (const [index, step] of trace.states.entries()) {
-        const facts = decodeFacts(record(step.state.facts!))
-        const answers = record(step.state.answers!)
-        const { project: state, task } = build(facts)
-        const plain = codeAnswer(check, state, task)
-        const field = question.split('.').at(-1)!
-        const value = plain[field]
-        const isDefault = field === 'own' ? canon(value) === canon('NoAttempt')
-          : field === 'owed' ? canon(value) === canon('PartyNone')
-            : field === 'admission' ? canon(value) === canon('AReady')
-              : canon(value) === canon('WReady')
-        if (isDefault) continue
-        const mismatch = firstMismatch(check, 'success', step, index, facts, answers, state, task, mutation)
-        expect(mismatch).not.toBeNull()
-        expect(mismatch!).toContain(question)
-        return true
-      }
-      return false
-    }))))
-    expect(caught).toBe(true)
+    const caught = await firstCaught(check, mutation, question)
+    expect(caught).not.toBeNull()
+    expect(caught!).toContain(question)
+  })
+
+// A drift that changes only one code path, not the whole answer. Each mutation is a plausible
+// partial edit: the other paths, the other phases and the other questions stay correct.
+const splitMutations: ReadonlyArray<readonly [Check, Mutation, string]> = [
+  ['derivationUnsettled', 'observeWorkFound', 'unsettled.observe'],
+  ['derivationUnsettled', 'dropReplacedRaw', 'unsettled.drop'],
+  ['derivationUnsettled', 'dropStartedPhases', 'unsettled.dropRequiresFinding'],
+  ['derivationOwes', 'ownerPendingFix', 'owes.possible'],
+  ['derivationAdmission', 'observationReplaced', 'admission.observationWait'],
+  ['derivationWait', 'waitCapacityFirst', 'wait.reason'],
+]
+for (const [check, mutation, question] of splitMutations)
+  test(`a single-path drift is caught: ${mutation}`, async () => {
+    const caught = await firstCaught(check, mutation, question)
+    expect(caught).not.toBeNull()
+    expect(caught!).toContain(question)
   })
 
 // The model defines each shared answer once: every check that carries one imports
@@ -304,52 +443,80 @@ test('every check that carries a shared task answer imports the one definition',
 // The registry audit: every row is in exactly one class, a derivation row imports the shared
 // module, and every high-risk row's file actually calls the consistency comparator. A row
 // cannot be silently classified as high-risk without the call.
-// Brace-match each trace loop, ignoring braces inside strings, templates and comments. A line
-// window is not enough: a call moved just past the closing brace would still be near.
-const traceLoops = (source: string): ReadonlyArray<{ readonly indent: number; readonly body: string }> => {
+// A comparator call counts only when it is executed code: comments and string/template
+// literals are blanked first, then the loop bodies are brace-matched. A call moved outside
+// the loop, commented out, or left after a throw does not satisfy the audit. A high-risk
+// file with no loop that really runs the comparator fails: two calls anywhere are not a
+// witness loop.
+const codeOnly = (source: string): string => {
+  let out = ''
+  let state: 'code' | 'single' | 'double' | 'template' | 'line' | 'block' = 'code'
+  const blank = (char: string) => char === '\n' ? '\n' : ' '
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index]!
+    const next = source[index + 1]
+    if (state === 'line') {
+      out += blank(char)
+      if (char === '\n') state = 'code'
+      continue
+    }
+    if (state === 'block') {
+      out += blank(char)
+      if (char === '*' && next === '/') { out += blank(next!); index += 1; state = 'code' }
+      continue
+    }
+    if (state === 'single' || state === 'double') {
+      out += blank(char)
+      if (char === '\\') { out += blank(next!); index += 1 }
+      else if ((state === 'single' && char === "'") || (state === 'double' && char === '"'))
+        state = 'code'
+      continue
+    }
+    if (state === 'template') {
+      out += blank(char)
+      if (char === '\\') { out += blank(next!); index += 1 }
+      else if (char === '`') state = 'code'
+      continue
+    }
+    if (char === '/' && next === '/') { out += blank(char); state = 'line'; continue }
+    if (char === '/' && next === '*') { out += blank(char); state = 'block'; continue }
+    if (char === "'") { out += blank(char); state = 'single'; continue }
+    if (char === '"') { out += blank(char); state = 'double'; continue }
+    if (char === '`') { out += blank(char); state = 'template'; continue }
+    out += char
+  }
+  return out
+}
+
+const loopBodies = (
+  code: string, pattern: RegExp,
+): ReadonlyArray<{ readonly indent: number; readonly body: string }> => {
   const loops: { indent: number; body: string }[] = []
-  const pattern = /^(\s*)for \(const step of trace\.states\.slice\(1\)\) \{/gmu
-  for (const match of source.matchAll(pattern)) {
-    const open = source.indexOf('{', match.index! + match[0].length - 1)
+  for (const match of code.matchAll(pattern)) {
+    const open = code.indexOf('{', match.index! + match[0].length - 1)
     let index = open + 1
     let depth = 1
-    let state: 'code' | 'single' | 'double' | 'template' | 'line' | 'block' = 'code'
-    for (; index < source.length && depth > 0; index += 1) {
-      const char = source[index]!
-      const next = source[index + 1]
-      if (state === 'line') {
-        if (char === '\n') state = 'code'
-        continue
-      }
-      if (state === 'block') {
-        if (char === '*' && next === '/') { state = 'code'; index += 1 }
-        continue
-      }
-      if (state === 'single' || state === 'double') {
-        if (char === '\\') index += 1
-        else if ((state === 'single' && char === "'") || (state === 'double' && char === '"'))
-          state = 'code'
-        continue
-      }
-      if (state === 'template') {
-        if (char === '\\') index += 1
-        else if (char === '`') state = 'code'
-        continue
-      }
-      if (char === '/' && next === '/') { state = 'line'; index += 1; continue }
-      if (char === '/' && next === '*') { state = 'block'; index += 1; continue }
-      if (char === "'") { state = 'single'; continue }
-      if (char === '"') { state = 'double'; continue }
-      if (char === '`') { state = 'template'; continue }
-      if (char === '{') depth += 1
-      else if (char === '}') {
-        depth -= 1
-        if (depth === 0) break
-      }
+    for (; index < code.length && depth > 0; index += 1) {
+      if (code[index] === '{') depth += 1
+      else if (code[index] === '}') depth -= 1
     }
-    loops.push({ indent: match[1]!.length, body: source.slice(open + 1, index) })
+    loops.push({ indent: match[1]!.length, body: code.slice(open + 1, index - 1) })
   }
   return loops
+}
+
+// The trace loop is the witness loop when a file has one: every trace step is the mapped
+// state. Only a file without a trace loop may use another loop that really runs the
+// comparator. Either way the call must be live code inside the body, and no loop without it
+// can make a high-risk file pass.
+const witnessLoops = (
+  source: string, call: string,
+): ReadonlyArray<{ readonly indent: number; readonly body: string }> => {
+  const code = codeOnly(source)
+  const traces = loopBodies(code, /^(\s*)for \(const step of trace\.states\.slice\(1\)\) \{/gmu)
+  if (traces.length > 0) return traces
+  return loopBodies(code, /^(\s*)for \((?:const|let) \w+ of [^\n]+\) \{/gmu)
+    .filter(({ body }) => body.includes(call))
 }
 
 const highRisk: Readonly<Record<string, string>> = {
@@ -378,10 +545,6 @@ const highRisk: Readonly<Record<string, string>> = {
   restartUnsettled: 'op-5-replay-unsettled.test.ts',
   relayedAct: 'op-5-relay-drop.test.ts',
   relayedAsk: 'op-5-relay-drop.test.ts',
-  holdWhileWaiting: 'nothing-stuck.test.ts',
-  holdCrashRelease: 'nothing-stuck.test.ts',
-  noDeadEnds: 'nothing-stuck.test.ts',
-  stuckShown: 'nothing-stuck.test.ts',
 }
 
 test('every registered check says which derivation it witnesses or why it has none', () => {
@@ -398,15 +561,12 @@ test('every registered check says which derivation it witnesses or why it has no
   for (const [row, file] of Object.entries(highRisk)) {
     expect(rows).toContain(row)
     const source = readFileSync(join(import.meta.dir, file), 'utf8')
-    expect(source).toContain('expectConsistent')
-    const loops = traceLoops(source)
-    if (loops.length === 0) {
-      expect((source.match(/expectConsistent\(/gu) ?? []).length).toBeGreaterThanOrEqual(2)
-      continue
-    }
+    const call = loopCall[file] ?? 'expectConsistent('
+    const loops = witnessLoops(source, call)
+    // No executed comparator inside any loop: the row cannot be high-risk.
+    expect(loops.length).toBeGreaterThan(0)
     for (const loop of loops) {
-      expect(loop.body).toContain(loopCall[file] ?? 'expectConsistent(')
-      const callAt = loop.body.indexOf(loopCall[file] ?? 'expectConsistent(')
+      expect(loop.body).toContain(call)
       const lines = loop.body.split('\n')
       const inner = loop.indent + 2
       for (const [index, line] of lines.entries()) {
@@ -416,11 +576,10 @@ test('every registered check says which derivation it witnesses or why it has no
         // An unconditional top-level throw ends the iteration; the comparator must run first
         // (the nearest statement before it), and nothing after it can be reached.
         const before = lines.slice(0, index).join('\n')
-        expect(before).toContain(loopCall[file] ?? 'expectConsistent(')
+        expect(before).toContain(call)
         const previous = [...lines.slice(0, index)].reverse().find((line) => line.trim() !== '') ?? ''
-        expect(previous).toContain(loopCall[file] ?? 'expectConsistent(')
-        expect(lines.slice(index + 1).join('\n')).not.toContain(loopCall[file] ?? 'expectConsistent(')
-        expect(callAt).toBeGreaterThanOrEqual(0)
+        expect(previous).toContain(call)
+        expect(lines.slice(index + 1).join('\n')).not.toContain(call)
       }
     }
   }

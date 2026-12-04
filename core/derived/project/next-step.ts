@@ -1,7 +1,7 @@
 import { Result } from 'effect'
 import {
-  actorFor, type ReadPosition, currentQuestion, observationWaits, parentOf, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork, unsettledAttempt,
-  fixDuty, pendingFix, pipelineStaff, raisedReason, senderOf, takeAsIsEligibility, taskAdmission, taskMembership, taskRole, type LiveSession, type Owner, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent,
+  actorFor, type ReadPosition, currentQuestion, parentOf, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork, unsettledAttempt,
+  fixDuty, pendingFix, pipelineStaff, raisedReason, senderOf, takeAsIsEligibility, taskMembership, taskRole, taskStart, type LiveSession, type Owner, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent,
 } from '../../schema/project.ts'
 import { lastSessionAct } from './session-read.ts'
 import { mayAssignTaskReview } from './review.ts'
@@ -80,7 +80,7 @@ export const availableSteps = (
     switch (taskLine[phase._tag].owes) {
       case 'Assignee':
         if (phase._tag === 'Working') return phase.attempt.actor.key === current.key
-        return taskAdmission(project, task) === 'Ready' && observationWaits(project, task).length === 0 &&
+        return taskStart(project, task).mayStart &&
           staffOf(project, taskRole(task))?.key === current.staff
       default:
         return false
@@ -105,7 +105,7 @@ export const availableSteps = (
     // Stop step is that move, the same word the sender's live stop uses.
     const settling = task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined &&
       actor !== undefined && sender !== undefined && sameActor(sender, actor) !== undefined
-    const waitingParent = task.phase._tag === 'Sent' && taskAdmission(project, task) === 'Contract'
+    const waitingParent = task.phase._tag === 'Sent' && taskStart(project, task).admission === 'Contract'
       ? parentOf(project, task.key) : undefined
     // The staff serving the parent's role writes the promises the dependent part waits for.
     const contract = current && waitingParent && staffOf(project, waitingParent.role)?.key === current.staff

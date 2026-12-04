@@ -264,10 +264,11 @@ module derivation {
   type DOrder = Independent | SerialFinished | SerialResult | Parallel
   type DPrior =
     | NoPrior | PriorDone | PriorDroppedSettled | PriorDroppedUnsettled
-    | PriorOpen | PriorMissing | PriorUnread
+    | PriorOpen | PriorOpenUnsettled | PriorMissing | PriorUnread
   type DSession = SessionLive | SessionPaused | SessionStarting | SessionEnded | SessionMissing
   type DReason =
     | RTries | RMisses | RNoRule | RTooBig | RWrongTask | RInterference | RContractWrong | RRejected
+  type DCause = CBrief | CWork
   type DParty = PartyAssignee | PartyReviewer | PartySender | PartyEngine | PartyPipeline | PartyOwner | PartyNone
   type DAdmission = AReady | APredecessor | AContract | AReplaced
   type TaskRef = Subject | Blocker | Parent
@@ -284,8 +285,10 @@ module derivation {
     attempt: int, own: DAttempt, previous: DCarried, observed: DCarried, retained: DCarried,
     found: bool, inherited: DAttempt, outer: int,
     order: DOrder, prior: DPrior, contract: bool,
-    target: DTarget, reason: DReason, fixPending: bool, fixDue: bool, ownerEligible: bool,
-    reviewWaiting: bool, assigneeSession: DSession, reviewerSession: DSession,
+    target: DTarget, reason: DReason, cause: DCause, fixPending: bool, fixDue: bool,
+    fixGuidance: bool, ownerEligible: bool,
+    reviewWaiting: bool, reviewReturn: bool, collected: bool, nested: bool,
+    assigneeSession: DSession, reviewerSession: DSession,
     capacity: bool, queue: bool, senderHuman: bool, senderLive: bool,
   }
 
@@ -296,12 +299,15 @@ module derivation {
   }
 
   // The one settlement predicate: a carried result or finding names the exact attempt it
-  // reports, never a later or earlier one. A finding settles only when the mechanism says a
-  // raise's or drop's finding counts (9B M1); the mutant forgets that.
+  // reports, never a later or earlier one. A raise's found names the earlier attempt for a
+  // Work cause (it is the observation the raise carries), so only a Brief raise's found
+  // settles the raised attempt. The mutant forgets that a finding counts at all.
   pure def carried(value: DCarried, attempt: int): bool = value == Carried(attempt)
   pure def settled(facts: Facts, attempt: int): bool = match facts.phase {
     | DDropped => (settlesFound and facts.found) or (settlesRetained and carried(facts.observed, attempt))
-    | DRaised => (settlesFound and facts.found) or (settlesRetained and carried(facts.retained, attempt))
+    | DRaised =>
+      (settlesFound and facts.found and facts.cause == CBrief) or
+        (settlesRetained and carried(facts.retained, attempt))
     | _ => carried(facts.previous, attempt)
   }
   pure def ownSettles(facts: Facts, n: int): DAttempt =
@@ -327,15 +333,20 @@ module derivation {
     else if (facts.phase == DDropped) ownUnsettled(facts)
     else match facts.phase {
     | DWorking => {
-        val prior = facts.attempt - 1
-        if (prior >= 1 and not(carried(facts.previous, prior))) Attempted(prior) else facts.inherited
+        // A review return continues the same attempt with its feedback; the earlier
+        // attempt was settled before that attempt began.
+        if (facts.reviewReturn) facts.inherited
+        else {
+          val prior = facts.attempt - 1
+          if (prior >= 1 and not(carried(facts.previous, prior))) Attempted(prior) else facts.inherited
+        }
       }
     | DSent => match facts.own {
         | NoAttempt => facts.inherited
         | Attempted(n) => ownOrInherited(facts, n, settled(facts, n))
       }
     | DRaised =>
-        if (settlesFound and facts.found) NoAttempt
+        if (settlesFound and facts.found and facts.cause == CBrief) NoAttempt
         else (match facts.own {
           | NoAttempt => facts.inherited
           | Attempted(n) => ownOrInherited(facts, n, carried(facts.retained, n))
@@ -356,8 +367,12 @@ module derivation {
     else match facts.phase {
     | DDropped => ownUnsettled(facts)
     | DWorking => if (facts.attempt >= 1) Attempted(facts.attempt) else NoAttempt
-    | DReadyToReview => if (facts.attempt >= 1) Attempted(facts.attempt) else facts.inherited
-    | DReviewing => if (facts.attempt >= 1) Attempted(facts.attempt) else facts.inherited
+    | DReadyToReview =>
+      if (facts.collected) facts.inherited
+      else if (facts.attempt >= 1) Attempted(facts.attempt) else facts.inherited
+    | DReviewing =>
+      if (facts.collected) facts.inherited
+      else if (facts.attempt >= 1) Attempted(facts.attempt) else facts.inherited
     | _ => observe(facts)
   }
 
@@ -365,7 +380,8 @@ module derivation {
   // on the move out of Sent. Observation waits are a separate start refusal below.
   pure def serialFinishedReady(prior: DPrior): bool = match prior {
     | NoPrior => true | PriorDone => true | PriorDroppedSettled => true
-    | PriorDroppedUnsettled => true | PriorOpen => false | PriorMissing => false | PriorUnread => false
+    | PriorDroppedUnsettled => true | PriorOpen => false | PriorOpenUnsettled => false
+    | PriorMissing => false | PriorUnread => false
   }
   pure def serialResultReady(prior: DPrior): bool = match prior {
     | PriorDone => true
@@ -449,7 +465,14 @@ module derivation {
       facts.senderLive) or
     (facts.phase == DDropped and ownUnsettled(facts) != NoAttempt and facts.senderLive)
   pure def ownerPossible(facts: Facts): bool =
-    (facts.phase == DRaised and not(facts.fixPending) and (facts.senderHuman or facts.ownerEligible)) or
+    // The owner chooses a raised result as is. A root's human owner is also the sender and
+    // may splice its brief even while a fix waits; an eligible owner (a child) may only
+    // take the result as is, so a pending fix still holds that choice.
+    (facts.phase == DRaised and
+      ((facts.senderHuman and
+        (not(facts.fixPending) or facts.reason == RTooBig or facts.reason == RWrongTask or
+          facts.reason == RInterference)) or
+       (not(facts.fixPending) and facts.ownerEligible))) or
     (facts.phase == DDropped and ownUnsettled(facts) != NoAttempt and facts.senderHuman)
   pure def possible(facts: Facts, party: DParty): bool =
     if (facts.membership == ReplacedMember) false
@@ -506,8 +529,10 @@ module derivation {
     attempt: 0, own: NoAttempt, previous: NoCarry, observed: NoCarry, retained: NoCarry,
     found: false, inherited: NoAttempt, outer: 0,
     order: Independent, prior: NoPrior, contract: false,
-    target: WorkTarget, reason: RNoRule, fixPending: false, fixDue: false, ownerEligible: false,
-    reviewWaiting: false, assigneeSession: SessionLive, reviewerSession: SessionLive,
+    target: WorkTarget, reason: RNoRule, cause: CWork, fixPending: false, fixDue: false,
+    fixGuidance: false, ownerEligible: false,
+    reviewWaiting: false, reviewReturn: false, collected: false, nested: false,
+    assigneeSession: SessionLive, reviewerSession: SessionLive,
     capacity: true, queue: false, senderHuman: true, senderLive: true,
   }
 
@@ -515,7 +540,10 @@ module derivation {
   pure val childFacts: Facts = { ...baseFacts, senderHuman: false, senderLive: true }
   pure val working: Facts = { ...baseFacts, phase: DWorking, attempt: 1 }
   pure val droppedOpen: Facts = { ...baseFacts, phase: DDropped }
-  pure val raised: Facts = { ...baseFacts, phase: DRaised, own: Attempted(1) }
+  pure val raised: Facts = { ...baseFacts, phase: DRaised, own: Attempted(1), cause: CWork }
+  // A Brief raise's own finding settles the raised attempt; a Work raise's found is the
+  // earlier attempt's observation and never settles the attempt it reports.
+  pure val raisedBrief: Facts = { ...raised, cause: CBrief, reason: RTooBig }
   pure val splitParent: Facts = { ...baseFacts, phase: DSplit, work: DParent, own: Attempted(1) }
 
 }
