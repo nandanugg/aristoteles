@@ -22,6 +22,7 @@ export type Facts = {
   readonly found: boolean
   readonly cause: string
   readonly reviewReturn: boolean
+  readonly feedbackCarried: boolean
   readonly inherited: Attempt
   readonly outer: number
   readonly order: string
@@ -73,6 +74,7 @@ export const decodeFacts = (value: Plain): Facts => {
     previous: carried(facts.previous!), observed: carried(facts.observed!),
     retained: carried(facts.retained!), found: bool(facts.found!), inherited: attempt(facts.inherited!),
     cause: text(facts.cause!), reviewReturn: bool(facts.reviewReturn!),
+    feedbackCarried: bool(facts.feedbackCarried!),
     outer: number(facts.outer!), order: text(facts.order!), prior: text(facts.prior!),
     contract: bool(facts.contract!), target: text(facts.target!), reason: text(facts.reason!),
     fixPending: bool(facts.fixPending!), fixDue: bool(facts.fixDue!),
@@ -168,7 +170,8 @@ export const fixtureFor = (project: ProjectType) => {
       case 'DWorking':
         return { _tag: 'Working', previous: previous(facts.previous),
           attempt: { ...workingAttempt, number: Math.max(1, facts.attempt),
-            feedback: facts.reviewReturn ? reviewFeedback : { _tag: 'None' } } }
+            feedback: facts.feedbackCarried ? reviewFeedback : { _tag: 'None' } },
+          returned: facts.reviewReturn }
       case 'DReadyToReview':
         return { _tag: 'ReadyToReview', result: result(Math.max(1, facts.attempt)),
           basis: { _tag: 'None' } }
@@ -325,7 +328,7 @@ export const fixtureFor = (project: ProjectType) => {
     }
     if (facts.capacity === false && facts.phase === 'DReviewing' && facts.reviewWaiting) {
       for (const key of ['task:used1', 'task:used2'])
-        tasks.push(task(key, { phase: { _tag: 'Working', previous: { _tag: 'None' },
+        tasks.push(task(key, { phase: { _tag: 'Working', previous: { _tag: 'None' }, returned: false,
           attempt: { ...workingAttempt, number: 1, where: 'Subagent' } } }))
     }
     value.tasks = tasks

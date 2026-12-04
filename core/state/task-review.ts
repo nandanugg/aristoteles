@@ -164,7 +164,7 @@ export const reviewTask = (
   const session = project.sessions.get(result.attempt.actor.key)
   if (session?._tag !== 'Live' && session?._tag !== 'Paused') return Result.succeed({ _tag: 'Sent', feedback: attempt.feedback, previous: { _tag: 'Present', result },
     lastAttempt: { _tag: 'Attempted', number: attempt.number } })
-  return Result.succeed({ _tag: 'Working', previous: { _tag: 'None' }, attempt })
+  return Result.succeed({ _tag: 'Working', previous: { _tag: 'None' }, attempt, returned: true })
 }
 
 export const reviewMove = (phase: ReviewedPhase) =>

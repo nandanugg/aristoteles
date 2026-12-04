@@ -302,7 +302,7 @@ test('a review return to Working keeps the earlier attempt settled', () =>
     const returned = (yield* reportReview(journal, assigned, 'Breaks', taskLine,
       reviewAs(assigned, taskLine, live(assigned, next.key)))).state
     const task = returned.tasks.get(taskKey)!
-    expect(task.phase).toMatchObject({ _tag: 'Working', previous: { _tag: 'None' },
+    expect(task.phase).toMatchObject({ _tag: 'Working', previous: { _tag: 'None' }, returned: true,
       attempt: { number: 2, feedback: { _tag: 'Review' } } })
     // Attempt 1 was settled when attempt 2 began; the return does not ask for it again.
     expect(attemptToObserve(returned, task)).toBeUndefined()
@@ -310,6 +310,48 @@ test('a review return to Working keeps the earlier attempt settled', () =>
     expect(projectTaskWords(returned, task)).not.toContain('Observe what attempt 1 left')
     const again = (yield* staffInput(journal, resultInput(returned.read, 7, 2), actor)).state
     expect(again.tasks.get(taskKey)?.phase._tag).toBe('ReadyToReview')
+  })))),
+)
+
+// H2 crash: the returned attempt is only settled for the attempt it continues. Once it
+// crashes before reporting, the next attempt carries the same review feedback but is not the
+// marked return, so it must observe the crashed returned attempt before fresh work.
+test('a crash of the returned attempt keeps its observation duty for the next attempt', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal, promptDirection)).state
+    const first = yield* endAttempt(journal, working)
+    const second = yield* replace(journal, first.state)
+    const pickedUp = (yield* pickup(journal, second.state, taskKey, live(second.state, second.key))).state
+    const actor = live(pickedUp, second.key)
+    const reported = (yield* staffInput(journal, resultInput(pickedUp.read, 7, 2, 'Finished'), actor)).state
+    const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
+    const assigned = (yield* startChild(journal, ready, taskKey, live(ready, second.key), 'Review')).state
+    const returned = (yield* reportReview(journal, assigned, 'Breaks', taskLine,
+      reviewAs(assigned, taskLine, live(assigned, second.key)))).state
+    expect(returned.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Working', returned: true,
+      attempt: { number: 2, feedback: { _tag: 'Review' } } })
+    // The returned attempt's session ends before it reports; the task returns to Sent with
+    // attempt 2 as the started, unreported attempt.
+    const crashed = (yield* endAttempt(journal, returned, taskKey)).state
+    const sent = crashed.tasks.get(taskKey)!
+    expect(sent.phase).toMatchObject({ _tag: 'Sent', previous: { _tag: 'None' },
+      lastAttempt: { _tag: 'Attempted', number: 2 }, feedback: { _tag: 'Review' } })
+    expect(attemptToObserve(crashed, sent)).toBe(AttemptNumber.make(2))
+    // A fresh pickup is attempt 3 with the same carried feedback, but it is not the return.
+    const third = yield* replace(journal, crashed)
+    const picked = (yield* pickup(journal, third.state, taskKey, live(third.state, third.key))).state
+    const task = picked.tasks.get(taskKey)!
+    expect(task.phase).toMatchObject({ _tag: 'Working', previous: { _tag: 'None' }, returned: false,
+      attempt: { number: 3, feedback: { _tag: 'Review' } } })
+    expect(attemptToObserve(picked, task)).toBe(AttemptNumber.make(2))
+    expect(waitReason(picked, task)).toEqual({ _tag: 'Unsettled', task: taskKey, attempt: AttemptNumber.make(2) })
+    expect(projectTaskWords(picked, task)).toContain('Observe what attempt 2 left')
+    expect(yield* Effect.result(staffInput(journal, resultInput(picked.read, 7, 3),
+      live(picked, third.key)))).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
+    const reportedAgain = (yield* staffInput(journal, resultInput(picked.read, 7, 3, 'Finished'),
+      live(picked, third.key))).state
+    expect(reportedAgain.tasks.get(taskKey)?.phase._tag).toBe('ReadyToReview')
   })))),
 )
 

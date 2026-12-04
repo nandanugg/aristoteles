@@ -180,7 +180,11 @@ const leaf = {
   work: Schema.TaggedStruct('Leaf', {}),
   phase: Schema.Union([
     Schema.TaggedStruct('Sent', { feedback: ReviewFeedback, previous: PreviousResult, lastAttempt: LastAttempt }),
-    Schema.TaggedStruct('Working', { attempt: Attempt, previous: PreviousResult }),
+    // The returned marker names the attempt review handed back on the spot. It is set by
+    // review only for a live or paused session and is gone as soon as the task leaves
+    // Working: a restart drops the phase, and a pickup starts a fresh attempt.
+    Schema.TaggedStruct('Working', { attempt: Attempt, previous: PreviousResult, returned: Schema.Boolean })
+      .check(Schema.makeFilter(({ returned, attempt }) => !returned || attempt.feedback._tag !== 'None')),
     ...resultPhases(AttemptResult, reviewing({ result: AttemptResult, outcomes: CommandOutcomes, basis: ReviewBasis })),
   ]),
 }
@@ -292,9 +296,11 @@ const recordAttempt = (project: Project, task: Task): Of<typeof AttemptNumber> |
 export const attemptToObserve = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
   const phase = task.phase
   if (phase._tag === 'Working') {
-    // A review return keeps the same attempt and carries the review's feedback: the attempt
-    // this one replaced was already observed when it began, so the return does not reopen it.
-    if (phase.attempt.feedback._tag === 'None') {
+    // A review return marks the attempt it handed back: the attempt this one replaced was
+    // already observed when it began, so the return does not reopen it. A later attempt that
+    // merely carries the same review feedback is not marked, so a crash before its report
+    // still leaves that attempt to be observed.
+    if (!phase.returned) {
       const prior = Number(phase.attempt.number) - 1
       if (prior >= 1 && !settled(phase.previous, AttemptNumber.make(prior)))
         return AttemptNumber.make(prior)
