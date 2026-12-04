@@ -1,12 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 import { Effect, Result } from 'effect'
 import { type VNode } from 'preact'
-import { observeSession } from '../../core/actions/staff-session.ts'
-import { open, ownerInput, session, withJournal } from '../../src/store/project.probe.ts'
-import { taskKey, toWorking } from '../../src/store/task.probe.ts'
+import { observeSession, startChild } from '../../core/actions/staff-session.ts'
+import { recordTaskCommands } from '../../core/actions/task.ts'
+import { open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
+import { settingsValue } from '../../src/store/proposal.probe.ts'
+import { promptDirection, reportReview, resultInput, taskKey, toWorking } from '../../src/store/task.probe.ts'
 import { Rationale, refuse } from '../../core/schema/project.ts'
+import { projectTaskWords } from '../words/project.ts'
 import { waitsView } from './app/project-waits.ts'
-import { dropFindingFromForm, dropRequiresFinding, taskNextWords } from './app/task.ts'
+import { dropFindingFromForm, dropRequiresFinding, taskNextWords, taskObservation } from './app/task.ts'
 
 describe('drop finding form', () => {
   test('refuses a decimal line number beyond the shared safe-integer schema', () => {
@@ -65,5 +68,30 @@ test('an owner-sent unsettled drop reports what was found and shows its reason o
     })
     expect(renderedText(waits)).toContain(
       'Attempt 1 has no reported result; its sender reports what it found to settle the drop.')
+  })))),
+)
+
+// M1's one derivation on the page: a Sent task whose earlier attempt is settled by its
+// carried result is not announced for observation again. The CLI words use the same
+// attemptToObserve answer.
+test('a settled Sent attempt is not announced on the page or in the words', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal, promptDirection, settingsValue(0))).state
+    const reported = (yield* staffInput(journal, resultInput(working.read))).state
+    const ready = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
+    const assigned = (yield* startChild(journal, ready, taskKey, session, 'Review')).state
+    const raised = (yield* reportReview(journal, assigned, 'Breaks')).state
+    const assessed = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: raised.read, move: 'assess',
+      input: { missed: 'MovingTarget', why: 'The target changed after the attempt.' } })).state
+    const retried = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: assessed.read, move: 'tryAgain', input: {} })).state
+    const task = retried.tasks.get(taskKey)!
+    const observation = taskObservation(retried, task)
+    expect(observation.ownNotice).toBeUndefined()
+    expect(observation.inherited).toBeUndefined()
+    expect(observation.waits).toEqual([])
+    const words = projectTaskWords(retried, task)
+    expect(words).not.toContain('Observe what attempt')
+    expect(words).toContain('Previous result: Result')
   })))),
 )

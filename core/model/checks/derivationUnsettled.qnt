@@ -21,10 +21,13 @@ module derivationUnsettledCase {
     // A Work raise's finding observes the attempt it replaced, not the raised attempt, so the
     // raised attempt still owes its finding to the drop.
     (facts.phase == DRaised and facts.cause == CWork and facts.found and
-      facts.own == Attempted(1) and answers.observe == Attempted(1) and answers.drop == Attempted(1)) or
+      facts.own == Attempted(2) and answers.observe == Attempted(2) and answers.drop == Attempted(2)) or
     // A Brief raise's finding observes the started attempt the raise names and settles it.
     (facts.phase == DRaised and facts.cause == CBrief and facts.found and
       facts.own == Attempted(1) and answers.observe == NoAttempt and answers.drop == NoAttempt) or
+    // A review return keeps the same attempt; the replaced attempt was already observed.
+    (facts.phase == DWorking and facts.reviewReturn and facts.attempt == 2 and
+      answers.observe == facts.inherited and answers.drop == Attempted(2)) or
     // A later attempt that carries the review feedback but is not the marked return owes the
     // crashed attempt's observation.
     (facts.phase == DWorking and facts.attempt == 3 and facts.feedbackCarried and
@@ -44,7 +47,6 @@ module derivationUnsettledCase {
     { ...childFacts, parent: SplitParent, inherited: Attempted(1), own: Attempted(2), previous: Carried(2) },
     { ...childFacts, parent: SplitParent, inherited: Attempted(1), outer: 1 },
     { ...childFacts, parent: SplitParent, inherited: Attempted(2), outer: 1 },
-    { ...baseFacts, phase: DWorking, attempt: 1 },
     { ...baseFacts, phase: DWorking, attempt: 2 },
     { ...baseFacts, phase: DWorking, attempt: 2, previous: Carried(1) },
     { ...baseFacts, phase: DWorking, attempt: 3, previous: Carried(2) },
@@ -59,20 +61,22 @@ module derivationUnsettledCase {
     { ...baseFacts, phase: DWorking, attempt: 3, previous: Carried(2), feedbackCarried: true },
     raised,
     { ...raised, found: true },
-    { ...raised, cause: CBrief },
-    { ...raised, cause: CBrief, found: true },
-    { ...raised, retained: Carried(1) },
-    { ...raised, retained: Carried(2) },
+    { ...raisedBrief, found: true },
+    { ...raised, own: Attempted(2), found: true },
+    { ...raised, retained: Carried(1), fixDue: true },
+    { ...raised, retained: Carried(2), fixDue: true },
     splitParent,
     { ...splitParent, own: NoAttempt },
     { ...droppedOpen, found: true },
-    { ...droppedOpen, own: Attempted(1), found: true },
     { ...droppedOpen, own: Attempted(1), observed: Carried(1) },
     { ...droppedOpen, own: Attempted(1), observed: Carried(2) },
     { ...droppedOpen, own: Attempted(1) },
     { ...baseFacts, phase: DReadyToReview, attempt: 1 },
     { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true },
+    { ...baseFacts, phase: DReadyToReview, work: DParent, collected: true },
+    { ...baseFacts, phase: DReviewing, work: DParent, collected: true, reviewWaiting: true },
     { ...baseFacts, membership: ReplacedMember, parent: PreviousParent, own: Attempted(1) },
+    { ...baseFacts, phase: DDropped, membership: ReplacedMember, parent: PreviousParent, own: Attempted(1) },
     { ...baseFacts, phase: DDone },
     { ...baseFacts, phase: DRequested, target: WorkTarget },
     { ...baseFacts, phase: DWorking, attempt: 2, previous: Carried(1), parent: SplitParent, inherited: Attempted(3) },
@@ -121,6 +125,8 @@ module derivationUnsettledCase {
     (not(state.facts.found) or state.answers.own == NoAttempt) and
     (not(state.facts.phase == DRaised and state.facts.cause == CWork and state.facts.found) or
       (state.answers.observe == state.facts.own and state.answers.drop == state.facts.own)) and
+    (not(state.facts.phase == DRaised and state.facts.cause == CBrief and state.facts.found) or
+      (state.answers.observe == NoAttempt and state.answers.drop == NoAttempt)) and
     (not(state.facts.phase == DWorking and state.facts.reviewReturn) or
       state.answers.observe == state.facts.inherited) and
     (not(state.facts.phase == DWorking and state.facts.feedbackCarried and

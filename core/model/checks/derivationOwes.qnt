@@ -32,8 +32,10 @@ module derivationOwesCase {
     { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: false },
     { ...baseFacts, phase: DDone },
     splitParent,
+    { ...raised, retained: Carried(1), fixDue: true },
     { ...raised, retained: Carried(1), ownerEligible: true, fixDue: true },
     { ...raised, reason: RTooBig },
+    { ...raised, reason: RTooBig, retained: Carried(1), fixPending: true, fixDue: false },
     { ...childFacts, parent: SplitParent, phase: DRaised, own: Attempted(1), reason: RTooBig },
     { ...raised, retained: Carried(1), ownerEligible: true, fixPending: true, fixDue: true },
     { ...baseFacts, phase: DRequested, target: WorkTarget },
@@ -45,6 +47,7 @@ module derivationOwesCase {
     { ...childFacts, parent: SplitParent, order: SerialFinished, prior: PriorDroppedUnsettled },
     { ...childFacts, parent: SplitParent, phase: DRaised, own: Attempted(1), reason: RInterference },
     { ...childFacts, parent: SplitParent, phase: DRaised, own: Attempted(1), retained: Carried(1), reason: RNoRule, ownerEligible: true, fixDue: true },
+    { ...childFacts, parent: SplitParent, phase: DRaised, own: Attempted(1), reason: RContractWrong, retained: Carried(1), fixGuidance: true, fixDue: false, contractFixDue: true, ownerEligible: true, contract: true },
   ]
 
   var state: {

@@ -110,23 +110,23 @@ export const projectTaskWords = (
   const collected = result?._tag === 'CollectedResults' ? collectedReview(project, history, result) : undefined
   const current = result?._tag === 'CollectedResults' ? currentCollectedFiles(project, history, result) : undefined
   const unsettled = unsettledAttempt(task)
-  const nextAttempt = (phase._tag === 'Sent' || phase._tag === 'Split') && phase.lastAttempt._tag === 'Attempted'
-    ? phase.lastAttempt.number : undefined
+  // The one derivation of the observation duty, the same value the start and report guards
+  // ask. The earlier attempt is shown once: as the task's own notice or as its ancestor's.
   const duty = attemptToObserve(project, task)
   const from = inheritedAttempt(project, task)
   // The nearest started ancestor may sit above the direct parent; name that task.
-  const inherited = nextAttempt === undefined && phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing' &&
+  const inherited = phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing' &&
     phase._tag !== 'Done' && phase._tag !== 'Dropped' && phase._tag !== 'Raised' &&
     from !== undefined && Number(from.attempt) === Number(duty) ? from : undefined
-  const ownNotice = phase._tag === 'Working' && duty !== undefined && inherited === undefined ? duty : undefined
+  const ownNotice = (phase._tag === 'Working' || phase._tag === 'Sent' || phase._tag === 'Split') &&
+    duty !== undefined && inherited === undefined ? duty : undefined
   const waits = observationWaits(project, task)
   return TaskBriefText.make([
-    ...(nextAttempt === undefined ? [] : [
-      ...observationWords(nextAttempt),
+    ...(ownNotice === undefined ? [] : [
+      ...observationWords(ownNotice),
       ...(unsettled === undefined ? [] : [`Attempt ${unsettled} has no reported result; it stays unsettled.`]),
     ]),
     ...(inherited === undefined ? [] : observationWords(inherited.attempt, ` of ${inherited.task.key}`)),
-    ...(ownNotice === undefined ? [] : observationWords(ownNotice)),
     ...waits.flatMap((key) => {
       const prior = project.tasks.get(key)
       const attempt = prior && unsettledAttempt(prior)

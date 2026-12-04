@@ -5,14 +5,15 @@ import { DirectionVersion, Fact, Rule, Standard } from './direction.ts'
 import { Evidence, Lines, PartResult, outcomeOf } from './evidence.ts'
 import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
 import { versionOf, type Version } from './version.ts'
-import { Partition, TASK_DEPTH_CAP, parentOf, taskDepth } from './task-tree.ts'
+import { Partition, TASK_DEPTH_CAP, parentOf, taskAdmission, taskDepth, taskMembership, type Admission } from './task-tree.ts'
 import { Fix } from './fix.ts'
 import { Question } from './question.ts'
 import type { Project } from './records.ts'
 import { Responsibility, staffOf } from './staff.ts'
 import {
   AttemptNumber, ContractText, EventNumber, FileContents, FilePath, Goal, Name,
-  QuestionKey, Rationale, RetryCount, RetryLimit, RoleKey, StaffSessionKey, StoredActor, Summary, TaskKey, recordsByKey, type Of,
+  QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, RoleKey, StaffSessionKey, StoredActor,
+  Summary, TaskKey, recordsByKey, type Of,
 } from './values.ts'
 
 export const WholeFile = Schema.Struct({
@@ -321,18 +322,37 @@ export const attemptToDrop = (project: Project, task: Task): Of<typeof AttemptNu
 }
 
 // A Serial Finished part waits while a predecessor it follows was started and dropped.
-// It may not do fresh work on an unknown effect.
+// It may not do fresh work on an unknown effect. This is a start refusal after admission,
+// not part of admission: an off-line part (Replaced) and a part admission still holds
+// (Predecessor, unread) have no observation duty. Only a current part whose own admission
+// is Ready can wait on an earlier attempt.
 export const observationWaits = (
-  project: Project, task: Task,
+  project: Project, task: Task, read: Of<typeof ReadPosition> = project.read,
 ): readonly Of<typeof TaskKey>[] => {
+  if (taskMembership(project, task) !== 'Current') return []
   const parent = parentOf(project, task.key)
   if (parent?.work._tag !== 'Parent' || parent.phase._tag !== 'Split') return []
   const part = parent.work.partition.parts.find(({ task: key }) => key === task.key)
   if (part?.order._tag !== 'Serial' || part.order.needs !== 'Finished') return []
+  if (taskAdmission(project, task, read) !== 'Ready') return []
   return part.order.after.filter((key) => {
     const prior = project.tasks.get(key)
     return prior !== undefined && unsettledAttempt(prior) !== undefined
   })
+}
+
+// The one "may start" derivation: admission is the gate and the observation wait is a
+// separate refusal after it. The engine's start guard, the due-step list and the wait
+// words all read this, so no caller can combine the two facts differently.
+export type TaskStart = Readonly<{
+  readonly admission: Admission
+  readonly observation: readonly Of<typeof TaskKey>[]
+  readonly mayStart: boolean
+}>
+export const taskStart = (project: Project, task: Task, read: Of<typeof ReadPosition> = project.read): TaskStart => {
+  const admission = taskAdmission(project, task, read)
+  const observation = observationWaits(project, task, read)
+  return { admission, observation, mayStart: admission === 'Ready' && observation.length === 0 }
 }
 
 export const activeWork = ({ phase }: Project) =>
