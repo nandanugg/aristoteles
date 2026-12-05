@@ -300,7 +300,8 @@ test('a review return to Working keeps the earlier attempt settled', () =>
     const returned = (yield* reportReview(journal, assigned, 'Breaks', taskLine,
       reviewAs(assigned, taskLine, live(assigned, next.key)))).state
     const task = returned.tasks.get(taskKey)!
-    expect(task.phase).toMatchObject({ _tag: 'Working', previous: { _tag: 'None' }, returned: { _tag: 'Attempted', number: 2 },
+    expect(task.phase).toMatchObject({ _tag: 'Working',
+      previous: { _tag: 'Present', result: { attempt: { number: 2 } } },
       attempt: { number: 2, feedback: { _tag: 'Review' } } })
     // Attempt 1 was settled when attempt 2 began; the return does not ask for it again.
     expect(attemptToObserve(returned, task)).toBeUndefined()
@@ -327,7 +328,8 @@ test('a crash of the returned attempt keeps its observation duty for the next at
     const assigned = (yield* startChild(journal, ready, taskKey, live(ready, second.key), 'Review')).state
     const returned = (yield* reportReview(journal, assigned, 'Breaks', taskLine,
       reviewAs(assigned, taskLine, live(assigned, second.key)))).state
-    expect(returned.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Working', returned: { _tag: 'Attempted', number: 2 },
+    expect(returned.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Working',
+      previous: { _tag: 'Present', result: { attempt: { number: 2 } } },
       attempt: { number: 2, feedback: { _tag: 'Review' } } })
     // The returned attempt's session ends before it reports; the task returns to Sent with
     // attempt 2 as the started, unreported attempt.
@@ -340,7 +342,7 @@ test('a crash of the returned attempt keeps its observation duty for the next at
     const third = yield* replace(journal, crashed)
     const picked = (yield* pickup(journal, third.state, taskKey, live(third.state, third.key))).state
     const task = picked.tasks.get(taskKey)!
-    expect(task.phase).toMatchObject({ _tag: 'Working', previous: { _tag: 'None' }, returned: { _tag: 'None' },
+    expect(task.phase).toMatchObject({ _tag: 'Working', previous: { _tag: 'None' },
       attempt: { number: 3, feedback: { _tag: 'Review' } } })
     expect(attemptToObserve(picked, task)).toBe(AttemptNumber.make(2))
     expect(waitReason(picked, task)).toEqual({ _tag: 'Unsettled', task: taskKey, attempt: AttemptNumber.make(2) })

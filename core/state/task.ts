@@ -7,7 +7,7 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, raisedReason, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, reviewReturn, raisedReason, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
@@ -365,7 +365,7 @@ export const applyTaskMove = (
       return enterLeaf({ _tag: 'Working', attempt: {
         number: next, actor, where, feedback: before.feedback,
         contract: contractFor(project, task, read), retryLimit: settingsOf(project).retryLimit,
-      }, previous: before.previous, returned: { _tag: 'None' } }, {
+      }, previous: before.previous }, {
         ...(latest ? { direction: latest } : {}),
       })
     }
@@ -377,7 +377,11 @@ export const applyTaskMove = (
         const ended = project.sessions.get(event.input.session)
         if (attempt.actor.key !== event.input.session || ended?._tag !== 'Ended') return wrongMove()
         if (ended.changedIn > read) return stale()
-        return enterLeaf({ _tag: 'Sent', feedback: attempt.feedback, previous: before.previous,
+        // A returned attempt keeps its reviewed result until the return itself crashes or
+        // restarts. That result must not settle the unreported work, so drop it here and let
+        // the Sent record owe the attempt.
+        return enterLeaf({ _tag: 'Sent', feedback: attempt.feedback,
+          previous: reviewReturn(before)._tag === 'Attempted' ? { _tag: 'None' } : before.previous,
           lastAttempt: { _tag: 'Attempted', number: attempt.number } })
       }
       if (actor._tag !== 'Session') return wrongActor()

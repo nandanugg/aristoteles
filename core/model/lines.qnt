@@ -288,7 +288,7 @@ module derivation {
   type Facts = {
     phase: DPhase, work: DWork, membership: DMembership, parent: DParentKind,
     attempt: int, own: DAttempt, previous: DCarried, observed: DCarried, retained: DCarried,
-    found: bool, cause: DCause, reviewReturn: bool, feedbackCarried: bool, inherited: DAttempt, outer: int,
+    found: bool, cause: DCause, feedbackCarried: bool, inherited: DAttempt, outer: int,
     order: DOrder, prior: DPrior, contract: bool,
     target: DTarget, reason: DReason, fixPending: bool, fixDue: bool,
     fixGuidance: bool, contractFixDue: bool, ownerEligible: bool,
@@ -325,13 +325,21 @@ module derivation {
       })
     else NoAttempt
 
+  // "This attempt came back from review" is its own review feedback plus the reviewed result
+  // it keeps as `previous`. A later attempt that merely carries the feedback names an earlier
+  // attempt, so a crash before its report still owes the observation.
+  pure def returned(facts: Facts): bool =
+    facts.feedbackCarried and match facts.previous {
+      | NoCarry => false
+      | Carried(n) => n == facts.attempt
+    }
   // The earlier attempt a result or a raise must account for. A Working report names the
-  // attempt it replaced, except the review-return marker: review hands the same attempt back
-  // on the spot, so the earlier attempt was already observed when it began. A later attempt
-  // that merely carries that review feedback is not marked, so a crash before its report still
-  // owes the observation. A Brief raise's finding observes the attempt it names; a Work
-  // raise's finding observes the attempt it replaced, so the raised attempt stays. Otherwise
-  // the own record is read and the nearest Split ancestor's attempt is inherited at any depth.
+  // attempt it replaced, except a review return: review hands the same attempt back on the
+  // spot, so the earlier attempt was already observed when it began. A later attempt that
+  // merely carries that review feedback names a different attempt, so a crash before its
+  // report still owes the observation. A Brief raise's finding observes the attempt it names;
+  // a Work raise's finding observes the attempt it replaced, so the raised attempt stays.
+  // Otherwise the own record is read and the nearest Split ancestor's attempt is inherited.
   pure def ownOrInherited(facts: Facts, n: int, settledOwn: bool): DAttempt =
     if (settledOwn) facts.inherited else Attempted(n)
   // The effective answer a page or a replay uses: a replaced task is off the line, and a
@@ -343,7 +351,7 @@ module derivation {
     else match facts.phase {
     | DWorking => {
         val prior = facts.attempt - 1
-        if (facts.reviewReturn) facts.inherited
+        if (returned(facts)) facts.inherited
         else if (prior >= 1 and not(carried(facts.previous, prior))) Attempted(prior) else facts.inherited
       }
     | DSent => match facts.own {
@@ -536,7 +544,7 @@ module derivation {
   pure val baseFacts: Facts = {
     phase: DSent, work: DLeaf, membership: CurrentMember, parent: NoParent,
     attempt: 0, own: NoAttempt, previous: NoCarry, observed: NoCarry, retained: NoCarry,
-    found: false, cause: CWork, reviewReturn: false, feedbackCarried: false, inherited: NoAttempt, outer: 0,
+    found: false, cause: CWork, feedbackCarried: false, inherited: NoAttempt, outer: 0,
     order: Independent, prior: NoPrior, contract: false,
     target: WorkTarget, reason: RNoRule, fixPending: false, fixDue: false,
     fixGuidance: false, contractFixDue: false, ownerEligible: false,

@@ -40,7 +40,7 @@ module derivationWaitCase {
     { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true, reviewerSession: SessionPaused },
     { ...baseFacts, phase: DReviewing, attempt: 1, reviewWaiting: true, reviewerSession: SessionPaused, capacity: false },
     { ...baseFacts, phase: DWorking, attempt: 2 },
-    { ...baseFacts, phase: DWorking, attempt: 2, reviewReturn: true },
+    { ...baseFacts, phase: DWorking, attempt: 2, previous: Carried(2), feedbackCarried: true },
     { ...baseFacts, phase: DWorking, attempt: 2, previous: Carried(1) },
     { ...baseFacts, phase: DRequested, target: WorkTarget },
     { ...baseFacts, phase: DReadyToReview, attempt: 1 },

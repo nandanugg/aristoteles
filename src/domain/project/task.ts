@@ -181,13 +181,7 @@ const leaf = {
   work: Schema.TaggedStruct('Leaf', {}),
   phase: Schema.Union([
     Schema.TaggedStruct('Sent', { feedback: ReviewFeedback, previous: PreviousResult, lastAttempt: LastAttempt }),
-    // The returned marker names the attempt review handed back on the spot. It is set by
-    // review only for a live or paused session and is gone as soon as the task leaves
-    // Working: a restart drops the phase, and a pickup starts a fresh attempt.
-    Schema.TaggedStruct('Working', { attempt: Attempt, previous: PreviousResult, returned: LastAttempt })
-      .check(Schema.makeFilter(({ returned, attempt }) =>
-        returned._tag === 'None' ||
-        (returned.number === attempt.number && attempt.feedback._tag !== 'None'))),
+    Schema.TaggedStruct('Working', { attempt: Attempt, previous: PreviousResult }),
     ...resultPhases(AttemptResult, reviewing({ result: AttemptResult, outcomes: CommandOutcomes, basis: ReviewBasis })),
   ]),
 }
@@ -295,15 +289,25 @@ const recordAttempt = (project: Project, task: Task): Of<typeof AttemptNumber> |
   return inherited
 }
 
+// "This attempt came back from review" is the attempt's own review feedback plus the
+// reviewed result it keeps as `previous`. No second flag is stored. A later attempt that
+// merely carries the same feedback names an earlier attempt in `previous`, so a crash
+// before its report still owes the observation.
+export type WorkingPhase = Extract<Task['phase'], { _tag: 'Working' }>
+export const reviewReturn = (phase: WorkingPhase): Of<typeof LastAttempt> =>
+  phase.attempt.feedback._tag === 'Review' && phase.previous._tag === 'Present' &&
+  Number(phase.previous.result.attempt.number) === Number(phase.attempt.number)
+    ? { _tag: 'Attempted', number: phase.attempt.number } : { _tag: 'None' }
+
 // The earlier attempt a result or raise must account for.
 export const attemptToObserve = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
   const phase = task.phase
   if (phase._tag === 'Working') {
-    // A review return marks the attempt it handed back: the attempt this one replaced was
-    // already observed when it began, so the return does not reopen it. A later attempt that
-    // merely carries the same review feedback is not marked, so a crash before its report
+    // A review return keeps the reviewed result as `previous`: the attempt this one replaced
+    // was already observed when it began, so the return does not reopen it. A later attempt
+    // that carries the same feedback names a different attempt, so a crash before its report
     // still leaves that attempt to be observed.
-    if (phase.returned._tag !== 'Attempted') {
+    if (reviewReturn(phase)._tag !== 'Attempted') {
       const prior = Number(phase.attempt.number) - 1
       if (prior >= 1 && !settled(phase.previous, AttemptNumber.make(prior)))
         return AttemptNumber.make(prior)

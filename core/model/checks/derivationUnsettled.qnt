@@ -25,13 +25,14 @@ module derivationUnsettledCase {
     // A Brief raise's finding observes the started attempt the raise names and settles it.
     (facts.phase == DRaised and facts.cause == CBrief and facts.found and
       facts.own == Attempted(1) and answers.observe == NoAttempt and answers.drop == NoAttempt) or
-    // A review return keeps the same attempt; the replaced attempt was already observed.
-    (facts.phase == DWorking and facts.reviewReturn and facts.attempt == 2 and
+    // A review return keeps the reviewed result as its own previous result; the replaced
+    // attempt was already observed.
+    (facts.phase == DWorking and returned(facts) and facts.attempt == 2 and
       answers.observe == facts.inherited and answers.drop == Attempted(2)) or
-    // A later attempt that carries the review feedback but is not the marked return owes the
-    // crashed attempt's observation.
+    // A later attempt that carries the review feedback names a different attempt, so it owes
+    // the crashed attempt's observation.
     (facts.phase == DWorking and facts.attempt == 3 and facts.feedbackCarried and
-      not(facts.reviewReturn) and facts.previous == NoCarry and answers.observe == Attempted(2))
+      not(returned(facts)) and facts.previous == NoCarry and answers.observe == Attempted(2))
   pure def faultCase(facts: Facts, answers: UnsettledAnswers): bool =
     facts.phase == DDropped and facts.found and
       answers.own == NoAttempt and answers.drop == NoAttempt
@@ -50,15 +51,16 @@ module derivationUnsettledCase {
     { ...baseFacts, phase: DWorking, attempt: 2 },
     { ...baseFacts, phase: DWorking, attempt: 2, previous: Carried(1) },
     { ...baseFacts, phase: DWorking, attempt: 3, previous: Carried(2) },
-    // The review return keeps the same attempt and carries its feedback; the attempt it
-    // replaced was settled when this attempt began, even though the phase keeps no result.
-    { ...baseFacts, phase: DWorking, attempt: 2, reviewReturn: true, feedbackCarried: true },
-    { ...baseFacts, phase: DWorking, attempt: 2, previous: Carried(1), reviewReturn: true, feedbackCarried: true },
-    { ...baseFacts, phase: DWorking, attempt: 2, reviewReturn: true, feedbackCarried: true, parent: SplitParent, inherited: Attempted(3) },
-    // A later attempt carries the review feedback but is not the marked return: the crashed
-    // attempt it replaced is unsettled and must be observed before fresh work.
+    // The review return keeps the reviewed result as its own previous result; the attempt it
+    // replaced was settled when this attempt began.
+    { ...baseFacts, phase: DWorking, attempt: 2, previous: Carried(2), feedbackCarried: true },
+    { ...baseFacts, phase: DWorking, attempt: 2, previous: Carried(1), feedbackCarried: true },
+    { ...baseFacts, phase: DWorking, attempt: 2, previous: Carried(2), feedbackCarried: true, parent: SplitParent, inherited: Attempted(3) },
+    // A later attempt carries the review feedback but names an earlier attempt, so the
+    // crashed attempt it replaced is unsettled and must be observed before fresh work.
     { ...baseFacts, phase: DWorking, attempt: 3, feedbackCarried: true },
     { ...baseFacts, phase: DWorking, attempt: 3, previous: Carried(2), feedbackCarried: true },
+    { ...baseFacts, phase: DWorking, attempt: 3, previous: Carried(3), feedbackCarried: true },
     raised,
     { ...raised, found: true },
     { ...raisedBrief, found: true },
@@ -118,19 +120,20 @@ module derivationUnsettledCase {
 
   // A raise's or drop's finding settles the attempt it reports. A Brief raise's finding
   // settles the attempt it names; a Work raise's finding settles only the attempt it replaced,
-  // so the raised attempt still owes its own finding. The review-return marker keeps the
-  // earlier attempt settled: the answer is only the inherited ancestor duty, if any. A later
-  // attempt carrying that feedback without the marker still owes the attempt it replaced.
+  // so the raised attempt still owes its own finding. A review return keeps the reviewed
+  // result as its own previous result: the answer is only the inherited ancestor duty, if
+  // any. A later attempt carrying that feedback names a different attempt, so it still owes
+  // the attempt it replaced.
   val Safety =
     (not(state.facts.found) or state.answers.own == NoAttempt) and
     (not(state.facts.phase == DRaised and state.facts.cause == CWork and state.facts.found) or
       (state.answers.observe == state.facts.own and state.answers.drop == state.facts.own)) and
     (not(state.facts.phase == DRaised and state.facts.cause == CBrief and state.facts.found) or
       (state.answers.observe == NoAttempt and state.answers.drop == NoAttempt)) and
-    (not(state.facts.phase == DWorking and state.facts.reviewReturn) or
+    (not(state.facts.phase == DWorking and returned(state.facts)) or
       state.answers.observe == state.facts.inherited) and
     (not(state.facts.phase == DWorking and state.facts.feedbackCarried and
-        not(state.facts.reviewReturn) and state.facts.previous == NoCarry) or
+        not(returned(state.facts)) and state.facts.previous == NoCarry) or
       state.answers.observe == Attempted(state.facts.attempt - 1))
   // A carried result settles the crashed attempt it reports and the next report owes nothing.
   val Success = state.finished and state.success
