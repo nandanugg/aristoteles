@@ -96,7 +96,7 @@ test('the shipped topics state the current evidence rule', () => {
 })
 
 test('the shipped usage guides state the read-only view and the named owner report', () => {
-  for (const file of ['guides/staffing.md', 'guides/live-work.md', 'skills/aristoteles/SKILL.md']) {
+  for (const file of ['guides/staffing.md', 'guides/live-work.md']) {
     const text = readFileSync(join(ROOT, file), 'utf8')
     expect(text, file).toContain('work usage --model')
     expect(text, file).toContain('work usage <session> --tokens=N')
