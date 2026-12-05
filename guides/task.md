@@ -1,0 +1,224 @@
+# Make a task
+
+A task is one goal for one role under one accepted direction version, with the facts that
+place it and a review that decides it. Everything here is about making a task that one
+attempt can finish and one review can judge.
+
+## One goal
+
+State the result in `goal`: what is true when the task is done, in the project's own words.
+The method, the standards, and the checks belong to the direction, not to the goal. If the
+goal needs "and" to join two outcomes, it is two tasks.
+
+## Send the brief
+
+`work send <token> --on=<read> --file=task.yaml` sends a root task; a part is sent inside a
+partition (work guide split). The file carries `key`, `name`, `goal`, `role` (the
+worker's role key), `reviewer` (a role key), the complete accepted
+`direction: { number, value, acceptedIn }`, and the attached `facts`. Sending pins the
+worker's and the reviewer's responsibility versions.
+
+## A complete task file
+
+Send a leaf task with `work send`; add `partition` when the task has parts (work guide split).
+Replace the keys, goal, role, reviewer, and direction with the accepted values.
+
+```yaml
+# schema: TaskDraft
+key: task:example
+name: Write the example
+goal: Publish the example.
+role: role:writer
+reviewer: role:pipeline
+direction:
+  number: 1
+  acceptedIn: 1
+  value:
+    _tag: Direction
+    name: Write a document
+    summary: Show the evidence
+    text: A direction with a scoped rule.
+    source: { _tag: Local }
+    stages:
+      - name: Write
+        role: role:writer
+        work: Write the document.
+        where: { _tag: Project }
+    standards:
+      - _tag: Standard
+        name: Evidence
+        text: Report what the tests show.
+        scope: { _tag: Everywhere }
+        rules:
+          - _tag: Rule
+            name: Give the rationale
+            text: State why the change is needed.
+            verification:
+              _tag: Prompt
+              question: Does the result explain why?
+              source: { _tag: Quote, file: docs/format.md, lines: { first: 8, last: 8 }, text: Explain why. }
+            examples:
+              holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
+              breaks: [{ _tag: MadeUp, text: The queue changed. }]
+            knownBreaks: []
+facts:
+  - name: Field
+    value: Documentation
+```
+
+## The right stages
+
+A direction lists ordered stages, each with a role and the work it does there. The task pins
+the whole accepted direction version as guidance and stores no stage slice. Say in the goal
+which part of the direction this task delivers, and leave the other stages to their own
+tasks. A stage with no work is a Direction fix or ordinary work with its usual evidence; the
+engine has no stage omission move.
+
+## Facts
+
+Facts pin the context that changes what a check would accept: `System`, `Field`, `Language`,
+`Repository`, `Audience`, `Output`. Use one value per name. Add a fact only when it changes
+the work or the check; a fact that changes nothing only narrows the task for no reason.
+
+## Sized to one attempt
+
+One attempt is one agent in one session producing one result for one review. If the task
+needs two roles, two independent deliverables, or a result that waits for another part, it
+is a parent: split it by meaning and deliverable (work guide split). A dependent
+part that starts beside its sibling needs an accepted contract
+(work guide contract).
+
+## What done looks like
+
+The brief names the criteria the review applies; the direction supplies them:
+
+- every applicable Command rule runs in ReadyToReview and its exact output is the evidence;
+- every criterion the brief prints gets one outcome, with a quote from a reported image or the
+  recorded command output as its evidence (work guide review);
+- the summary says what changed and why.
+
+A report is `attempt`, `summary`, the `files` images you touched, the review's command
+observations, and `found` with its observation evidence when the brief reports an earlier
+started attempt.
+Omit `files` (or leave it empty) when no file image is part of the result:
+ReadyToReview runs the pinned Command rules and their exact output is the evidence. Report an
+image for every file you touched; the file check applies only to images that were reported. A
+prompt criterion is judged from a quoted image when you report that file, and from the
+review's recorded command output when its command proves it.
+
+## Begin and report
+
+When you begin, submit `{}` with
+`work report <token> <task-key> --on=<read> --file=report.yaml`. Follow the brief and report
+the whole image of every file you touched. Paths are relative to the project. Changed ranges
+are inclusive, one-based, ordered, and nonoverlapping; a deletion uses
+`image: { _tag: Deleted, previousContents: ... }`.
+
+```yaml
+# schema: WorkResult
+attempt: 1
+summary: Added the rationale
+files:
+  - path: proposal.md
+    image: { _tag: Present, contents: "A shorter queue preserves order.\n" }
+    changed: [{ first: 1, last: 1 }]
+```
+
+ReadyToReview runs the pinned command rules and records their exact output. A review that
+returns the work keeps the attempt and adds feedback. The return also carries the previous
+result and, for a parent return, every broken promise with its evidence; the next attempt
+continues from it. The task keeps its retry count and its feedback; the next attempt reads
+them (work guide live-work).
+
+## Directions, standards, and rules
+
+Guidance lives in the direction and its parts, not in the role or the task. The task pins an
+accepted version and follows it; a change comes as a new version through review.
+
+## A direction
+
+A direction has a name, summary, text, source, ordered stages, and standards. Use
+`{ _tag: Local }` for a local source. For company directions record the repository, merged
+commit, and folder in a Company source. Each stage carries its name, role key, work, and
+location (Project, File, or Passage).
+
+Put the purpose of the whole result in the Direction, a check across parts in a Standard, and one independently failing condition in a Rule.
+
+## Stages
+
+Every stage names its role, its work, and where the result lives.
+Stages are guidance for the whole result, in order. A task stores no stage slice; it delivers
+the part of the stages its goal names.
+
+## Standards and scope
+
+A Standard's scope is `Everywhere` or `Where`; `Where` adds a role, or `None` for every role, and the context facts it applies to.
+A Standard's scope names the role and the context facts it applies to.
+Fact names are `System`, `Field`, `Language`, `Repository`, `Audience`, and `Output`.
+
+## Rules
+
+One rule fails for one reason.
+Every direct executor follows its applicable Rules; record which Rules hold or break alongside
+the Direction or Standard outcome where that tier applies.
+
+Use `{ _tag: Command, text: ... }` for a deterministic test, or
+`{ _tag: Prompt, question: ..., source: <Quote> }` for a judgment check.
+A program decides a Command; only real judgment is a Prompt.
+
+The `holds` and `breaks` example lists each require a Quote or MadeUp excerpt.
+Examples teach: the holds excerpt passes the question and the breaks excerpt fails it.
+Put baseline failures in `knownBreaks` with their source locations, and include
+`knownBreaks: []` when there are none.
+An existing failure is a known break with its source location.
+It is not a new break and not the first task's fault.
+
+```yaml
+# schema: Rule
+_tag: Rule
+name: Give the rationale
+text: State why the change is needed. Reread work guide task.
+verification:
+  _tag: Prompt
+  question: Does the result explain why this change is needed?
+  source: { _tag: Quote, file: docs/format.md, lines: { first: 8, last: 8 }, text: Explain why. }
+examples:
+  holds:
+    - { _tag: MadeUp, text: A shorter queue keeps requests in order. }
+  breaks:
+    - { _tag: MadeUp, text: The queue changed. }
+knownBreaks: []
+```
+
+## Changed guidance and rechecks
+
+An accepted Direction version can change guidance that a Done task was reviewed under. The
+engine reopens only Done tasks whose own tier gained, lost, or rewrote a review criterion. An
+identical acceptance or an edit at another tier leaves Done work alone.
+
+A reopened task keeps its immutable Done artifact and the outcomes whose criteria did not
+change. Every Command rule runs again: an observation is a receipt of its moment, so the engine
+never reuses an earlier command receipt. Read the brief for the recheck basis, the criteria to
+check, the removed criteria and the kept outcomes. The list of criteria to check is every
+criterion the fresh review will demand and nothing else: a changed or new criterion, and an
+unchanged prompt whose former outcome was a command observation that must be observed again.
+Answer exactly that list; the brief has already worked out the difference, so never recompute it
+yourself. A first break on that basis returns the work to its role without counting the
+pre-recheck retry history. An ended attempt uses the ordinary fresh-attempt path.
+
+If a newer accepted version arrives while the recheck is open, the old basis is invalid. A
+delayed report on it is refused. A live review child must stop first; after its session ends
+the engine releases it and replaces the basis. The parent of a reopened Done part waits in
+Split and collects the replacement Done results again. An earlier owner-accepted Done
+completion stays in the task's completion history.
+
+A recheck has one mechanism for every kind of guidance. A part under a contract parent is
+judged against the current accepted contract's promises, never the contract it executed
+under: a promise whose text is new or reworded is changed, and a promise the current contract
+no longer asks for is removed. A promise carried unchanged into a newer contract is unchanged;
+its contract number and ordinal are display only, so its earlier outcome is kept and not
+checked again. Criteria compare by meaning, not by position, so a duplicate criterion counts
+by multiplicity. A removed criterion is listed under removed and is not answered again. The
+brief lists every criterion the current review demands, and that list — not your own diff — is
+what you answer. A task's earlier execution contract stays in the brief as history, never as a
+criterion the current review checks.

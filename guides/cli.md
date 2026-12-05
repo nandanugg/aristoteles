@@ -1,0 +1,261 @@
+# CLI
+
+Run `work` from the project directory. If it is absent from PATH, run
+`bun <aristoteles>/bin/work.js`. Keep the CLI, the page, and every local session on the same
+journal. `$ARISTOTELES_TOKEN` is a staff or host credential; the owner's shell has no token.
+Every command prints a short guide and points to its topic; `--noguide` silences the footer.
+
+## Find the forms
+
+```sh
+work guide                     # the atlas: every topic, one line each
+work guide cli                 # this topic
+work guide onboarding          # the onboarding folder, all three files
+work help                      # every command and its generated input shape
+work --version                 # package, code root, journal format, Bun version
+```
+
+## Host and owner setup
+
+```sh
+work doctor
+work start --detach
+work stop
+work hook stopped <run>
+work status
+work onboard open --file=project.yaml
+work onboard check --file=project.yaml
+work onboard status
+work onboard show "$ARISTOTELES_TOKEN" proposal:direction
+work onboard rules
+work onboard submit "$ARISTOTELES_TOKEN" --on=<read> --file=proposal.yaml
+work onboard accept proposal:direction --on=<read>
+work onboard remove proposal:direction --on=<read>
+work onboard send-back proposal:direction --on=<read> --why="Clarify the stage."
+work activation resume
+work activation relaunch
+work activation rollback
+work project start --on=<read>
+work project end --on=<read>
+work session launch staff:host
+work session observe session:<32-hex>
+work session end session:<32-hex>
+work session ack session:<32-hex>
+work session collect session:<32-hex>
+work usage --model
+work usage session:<32-hex> --tokens=1200
+work skill install
+```
+
+`work onboard accept`, `remove`, `send-back`, `project start`, `project end`,
+`activation`, and the owner's `take-as-is`/`drop` choices need the owner's terminal or the
+page. The host may run `onboard open`, `check`, `session launch`, and the setup commands from
+its own shell.
+
+## Work
+
+```sh
+work wait "$ARISTOTELES_TOKEN" --on=<read>
+work brief "$ARISTOTELES_TOKEN" task:example
+work send "$ARISTOTELES_TOKEN" --on=<read> --file=task.yaml
+work report "$ARISTOTELES_TOKEN" task:example --on=<read> --file=report.yaml
+work review "$ARISTOTELES_TOKEN" task:example --on=<read> --file=facts.yaml
+work review "$ARISTOTELES_TOKEN" proposal:direction --on=<read> --file=facts.yaml
+work split "$ARISTOTELES_TOKEN" task:example --on=<read> --file=split.yaml
+work join-parts "$ARISTOTELES_TOKEN" task:example --on=<read> --file=split.yaml
+work redistribute "$ARISTOTELES_TOKEN" task:example --on=<read> --file=split.yaml
+work send-back "$ARISTOTELES_TOKEN" task:example --on=<read> --file=brief.yaml
+work assess "$ARISTOTELES_TOKEN" task:example --on=<read> --file=assessment.yaml
+work try-again "$ARISTOTELES_TOKEN" task:example --on=<read>
+work take-as-is task:example --on=<read> --why="The result stands."
+work drop task:example --on=<read> --why="The brief is no longer needed."
+work drop task:example --on=<read> --file=found.yaml
+work stopped "$ARISTOTELES_TOKEN" task:example --on=<read> --file=found.yaml
+work question "$ARISTOTELES_TOKEN" owner --on=<read> --file=question.yaml
+work question "$ARISTOTELES_TOKEN" staff:host --on=<read> --file=question.yaml
+work answer "$ARISTOTELES_TOKEN" task:example/question:catalog --on=<read> --file=answer.yaml
+work act relay "$ARISTOTELES_TOKEN" --on=<read> --file=act.yaml
+work act accept act:start --on=<read>
+work act decline act:drop --on=<read> --why="Not now."
+work act withdraw act:split --on=<read> --why="The words are moot."
+```
+
+## Input files
+
+Each input is checked YAML. Copy the complete example from the named topic and fill its values.
+The `# schema:` comment is for the guide test; it is harmless YAML and may stay.
+
+| File | Command | Complete example |
+| --- | --- | --- |
+| `project.yaml` | `work onboard open/check` | `work guide onboarding` (Opening) |
+| `proposal.yaml` | `work onboard submit` | `work guide onboarding` (Proposal) |
+| `task.yaml` | `work send` | `work guide task` (TaskDraftWithPartition) |
+| `split.yaml` | `work split/join-parts/redistribute` | `work guide split` (PartitionDraft) |
+| `report.yaml` | `work report` | `work guide task` (WorkResult) |
+| `brief.yaml` | `work send-back` | `work guide split` (Correction) |
+| `facts.yaml` | `work review` | `work guide review` (TaskReviewFacts) |
+| `assessment.yaml` | `work assess` | `work guide raised` (Assessment) |
+| `found.yaml` | `work drop/stopped` | `work guide raised` (Found) |
+| `question.yaml` | `work question` | `work guide live-work` (Question) |
+| `answer.yaml` | `work answer` | `work guide live-work` (Answer) |
+| `act.yaml` | `work act relay` | `work guide relay` (RelayedActDraft) |
+| `contract.yaml` | `work onboard submit` | `work guide contract` (Contract proposal) |
+| `fix.yaml` | `work onboard submit` | `work guide raised` (Fix proposal) |
+| `settings.yaml` | `work onboard submit` | `work guide how-it-works` (Settings proposal) |
+
+A complete task file, so the shape is visible here too:
+
+```yaml
+# schema: TaskDraftWithPartition
+key: task:example
+name: Write the example
+goal: Publish the example.
+role: role:writer
+reviewer: role:pipeline
+direction:
+  number: 1
+  acceptedIn: 1
+  value:
+    _tag: Direction
+    name: Write a document
+    summary: Show the evidence
+    text: A direction with a scoped rule.
+    source: { _tag: Local }
+    stages:
+      - name: Write
+        role: role:writer
+        work: Write the document.
+        where: { _tag: Project }
+    standards:
+      - _tag: Standard
+        name: Evidence
+        text: Report what the tests show.
+        scope: { _tag: Everywhere }
+        rules:
+          - _tag: Rule
+            name: Tests pass
+            text: Run the tests.
+            verification: { _tag: Command, text: bun test }
+            knownBreaks: []
+            examples:
+              holds: [{ _tag: MadeUp, text: All tests pass. }]
+              breaks: [{ _tag: MadeUp, text: One test fails. }]
+facts:
+  - name: Field
+    value: Documentation
+partition:
+  why: The result has two independent deliverables.
+  reviewFit: The parent reviews both parts together.
+  parts:
+    - task: task:example
+      name: Write the example
+      goal: Publish the example.
+      role: role:writer
+      order: { _tag: Independent }
+      why: The example is one deliverable.
+    - task: task:example-report
+      name: Write the report
+      goal: Publish the report.
+      role: role:writer
+      order: { _tag: Serial, after: [task:example], needs: Result }
+      why: The report uses the example.
+```
+
+A complete report file:
+
+```yaml
+# schema: WorkResult
+attempt: 1
+summary: Added the rationale
+files:
+  - path: proposal.md
+    image: { _tag: Present, contents: "A shorter queue preserves order.\n" }
+    changed: [{ first: 1, last: 1 }]
+found: { _tag: None }
+```
+
+A complete fresh-review file:
+
+```yaml
+# schema: TaskReviewFacts
+outcomes:
+  - _tag: Holds
+    criterion:
+      _tag: Rule
+      name: Give the rationale
+      text: State why the change is needed.
+      verification: { _tag: Prompt, question: Does the result explain why? , source: { _tag: Quote, file: docs/format.md, lines: { first: 8, last: 8 }, text: Explain why. } }
+      examples:
+        holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
+        breaks: [{ _tag: MadeUp, text: The queue changed. }]
+      knownBreaks: []
+    evidence: { _tag: Quote, file: proposal.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order., source: { _tag: None } }
+findings: []
+```
+
+A grouped review wraps one facts set per task:
+
+```yaml
+# schema: ReviewSubmission
+members:
+  - task: task:example
+    facts: { outcomes: [], findings: [] }
+  - task: task:example-report
+    facts: { outcomes: [], findings: [] }
+```
+
+A complete assessment, finding, question, answer, and correction:
+
+```yaml
+# schema: Assessment
+missed: Guidance
+why: The brief did not state the required evidence.
+```
+
+```yaml
+# schema: Found
+_tag: Partly
+evidence:
+  - { _tag: Quote, file: notes.md, lines: { first: 1, last: 1 }, text: The first section is written., source: { _tag: None } }
+```
+
+```yaml
+# schema: QuestionDraft
+key: question:catalog
+owner: { _tag: Task, key: task:example }
+text: Which catalog should the result use?
+expects:
+  _tag: OneChoice
+  options: [Local catalog, Company catalog]
+```
+
+```yaml
+# schema: Answer
+_tag: OneChoice
+picked: 0
+```
+
+```yaml
+# schema: Correction
+goal: Publish the example with the local catalog.
+why: The brief named the wrong catalog.
+```
+
+## Refusals
+
+A refusal prints `Code · explanation`. The common codes:
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `Stale` | The read is behind or ahead of the journal. | Run `work wait`; use its read. |
+| `WrongMove` | The phase does not allow that move. | Read the brief or proposal; use the owed command. |
+| `WrongActor` | This actor does not owe the move. | Use the assigned session, sender, or owner terminal. |
+| `InvalidInput` | YAML or a flag does not match the checked shape. | Copy the complete example from the topic. |
+| `InvalidEvidence` | A result, raise, or review lacks its required evidence. | Report the observation with a quote or command output. |
+| `RetiredSession` | The session or review is no longer current. | Wait for the new assignment; do not retry. |
+| `NoCapacity` | No free subagent slot. | Wait, end a session, or ask for staffing. |
+| `StaffingMinimum` | A required role or assignment is missing. | Read `work guide staffing`. |
+| `Unavailable` | The target cannot take the move now. | Re-read the target's phase. |
+| `ProjectEnded` | The project has ended. | `work status`; no new work. |
+
+`work guide troubleshooting` expands these with the next step.

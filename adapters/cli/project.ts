@@ -19,7 +19,8 @@ import { bootstrapPane, NONCE_ENV, observeBootstrap, PROJECT_ENV } from '../live
 import { installSkill } from '../live/skill-install.ts'
 import { missingTools, missingToolsLine, type HostTool } from '../live/tools.ts'
 import { newStaffSession, projectRuns } from '../live/project-runs.ts'
-import { guideLines } from './guide.ts'
+import { commandHelp, guideLines } from './guide.ts'
+import { guideText, refusalHint } from '../../guides/registry.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import {
   projectBriefCommand, projectOnboard, projectQuestionCommand, projectReportCommand, 
@@ -48,46 +49,9 @@ const parseArgs = (argv: readonly string[]) => {
   return { positional, flags, malformed, one }
 }
 
-const help = [
-  'work  print the next step for this folder',
-  'work onboard open --file=project.yaml',
-  'work onboard check --file=project.yaml',
-  'work onboard status | show <proposal> | rules',
-  'work onboard submit <token> --on=<read> --file=proposal.yaml',
-  'work onboard accept|remove <proposal> --on=<read>',
-  'work onboard send-back <proposal> --on=<read> --why=<reason>',
-  'work start [--detach]',
-  'work stop',
-  'work hook stopped <run>',
-  'work doctor',
-  'work activation resume|relaunch|rollback',
-  'work project start|end --on=<read>',
-  'work status',
-  'work session launch <staff> | observe <session> | end <session>',
-  'work session ack <session> | collect <session>',
-  'work usage --model | <session> --tokens=<total>',
-  'work wait <token> [--on=<last-read>]',
-  'work send [<token>] --on=<read> --file=task.yaml',
-  'work brief <token> <task>',
-  'work report|review <token> <task> --on=<read> --file=report.yaml',
-  'work split|join-parts|redistribute|send-back [<token>] <task> --on=<read> --file=plan.yaml',
-  'work assess <token> <task> --on=<read> --file=assessment.yaml',
-  'work try-again <token> <task> --on=<read>',
-  'work take-as-is <task> --on=<read> --why=<reason>',
-  'work drop <task> --on=<read> [--why=<reason>] [--file=found.yaml]',
-  'work stopped <token> <task> --on=<read> --file=found.yaml',
-  'work question [<token>] <recipient> --on=<read> --file=question.yaml',
-  'work answer [<token>] <question-address> --on=<read> --file=answer.yaml',
-  'work act relay <token> --on=<read> --file=act.yaml',
-  'work act accept <act> --on=<read>',
-  'work act decline|withdraw <act> --on=<read> --why=<reason>',
-  'work skill install',
-  'work help',
-  'work --version',
-]
 
-const invalid = () => refuse('InvalidInput', Rationale.make('Use the arguments and flags shown by work help.'))
-const denied = () => refuse('WrongActor', Rationale.make('Use the project owner’s shell or a current project credential.'))
+const invalid = () => refuse('InvalidInput', Rationale.make(guideText('pointer/InvalidInput')))
+const denied = () => refuse('WrongActor', Rationale.make(guideText('pointer/OwnerShell')))
 const decode = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, value: unknown) =>
   Effect.mapError(Schema.decodeUnknownEffect(schema, { onExcessProperty: 'error' })(value), invalid)
 const load = (file: string) => Effect.try({
@@ -148,16 +112,16 @@ export const taskReviewWaitText = (
   const lines = stopping.length ? [
     ...stopping.flatMap((task) => [
       projectTaskWords(view, task, null, history),
-      `After stopping the review, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${read} --file=found.yaml.`,
+      guideText('pointer/ReviewStopped', { task: task.key, read }),
     ]),
     ...(reviewable ? [
       ...live.flatMap(memberWords),
-      `work review "$ARISTOTELES_TOKEN" ${head} --on=${read} --file=facts.yaml`,
+      guideText('pointer/Review', { target: head, read }),
       `The facts file carries members: ${live.map(({ key }) => key).join(', ')}.`,
     ] : []),
   ] : [
     ...group.flatMap(memberWords),
-    `work review "$ARISTOTELES_TOKEN" ${head} --on=${read} --file=facts.yaml`,
+    guideText('pointer/Review', { target: head, read }),
     ...(group.length > 1 ? [`The facts file carries members: ${group.map(({ key }) => key).join(', ')}.`] : []),
   ]
   return TaskBriefText.make(lines.join('\n'))
@@ -247,7 +211,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   const token = explicit[0] ?? env.ARISTOTELES_TOKEN
   const [command, act, subject, ...extra] = parsed.positional.filter((word) => !explicit.includes(word))
   if (parsed.malformed || explicit.length > 1 || extra.length) return yield* Effect.fail(invalid())
-  if (!command || command === 'help') return help
+  if (!command || command === 'help') return commandHelp()
   if (command === 'skill' && act === 'install' && !subject && !parsed.flags.length)
     return yield* Effect.sync(() => [installSkill(io.cwd)])
 
@@ -444,8 +408,8 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     // Resume any review whose command run was interrupted, not only its reporter.
     yield* Effect.result(runReadyTaskCommands(journal, projectCommands))
     if (by._tag === 'Human') return ['Open the Project page to see what needs your attention.']
-    const ahead = () => refuse('Stale', Rationale.make('That read is ahead of the journal. Run work wait from your last read.'))
-    const continuation = (position: Of<typeof ReadPosition>) => `Continue with work wait <token> --on=${position}`
+    const ahead = () => refuse('Stale', Rationale.make(guideText('pointer/ReadAhead')))
+    const continuation = (position: Of<typeof ReadPosition>) => guideText('pointer/ContinueWait', { read: position })
     if (by._tag === 'Review') {
       const taskReview = by.line === 'Task' ? yield* waitOnTaskReview(journal, Effect.succeed(by)) : null
       const loaded = taskReview ?? (yield* readProjectWithHistory(journal))
@@ -482,7 +446,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       return [...updates, 'Draft for review (proposal.json)', proposalText(proposal.subject.value),
         proposalReviewDirection.name,
         JSON.stringify(proposalReviewRules(proposal.subject.value._tag), null, 2),
-        `work review "$ARISTOTELES_TOKEN" ${proposal.key} --on=${view.read} --file=facts.yaml`,
+        guideText('pointer/Review', { target: proposal.key, read: view.read }),
         continuation(view.read),
       ]
     }
@@ -517,23 +481,23 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       const settle = task.phase._tag === 'Dropped'
       return [...updates, projectTaskWords(view, task, null, history),
         settle
-          ? `Report what the stopped attempt found: work drop "$ARISTOTELES_TOKEN" ${task.key} --on=${view.read} --file=found.yaml.`
-          : `After stopping work, run work stopped "$ARISTOTELES_TOKEN" ${task.key} --on=${view.read} --file=found.yaml.`, follow]
+          ? guideText('pointer/DropSettled', { task: task.key, read: view.read })
+          : guideText('pointer/Stopped', { task: task.key, read: view.read }), follow]
     }
     if (step.for === 'Interference') return [...updates, projectTaskWords(view, task, null, history),
       'Review the reported interference; the sender and app decide how to handle the shared checkout.', follow]
     if (step.for === 'Split') return [...updates, projectTaskWords(view, task, null, history),
-      `work split "$ARISTOTELES_TOKEN" ${task.key} --on=${basis} --file=split.yaml`, follow]
+      guideText('pointer/Split', { task: task.key, read: basis }), follow]
     if (step.for === 'Assess') return [...updates, projectTaskWords(view, task, null, history),
-      `work assess "$ARISTOTELES_TOKEN" ${task.key} --on=${basis} --file=assessment.yaml`, follow]
+      guideText('pointer/Assess', { task: task.key, read: basis }), follow]
     if (step.for === 'TryAgain') return [...updates, projectTaskWords(view, task, null, history),
-      `work try-again "$ARISTOTELES_TOKEN" ${task.key} --on=${basis}`, follow]
+      guideText('pointer/TryAgain', { task: task.key, read: basis }), follow]
     if (step.for === 'DraftFix') return [...updates, projectTaskWords(view, task, null, history),
-      `work onboard "$ARISTOTELES_TOKEN" submit --on=${basis} --file=fix.yaml`, follow]
+      guideText('pointer/Fix', { read: basis }), follow]
     if (step.for === 'Contract') return [...updates, projectTaskWords(view, task, null, history),
-      `work onboard "$ARISTOTELES_TOKEN" submit --on=${basis} --file=contract.yaml`, follow]
+      guideText('pointer/Contract', { read: basis }), follow]
     return [...updates, projectTaskWords(view, task, null, history),
-      `work report "$ARISTOTELES_TOKEN" ${task.key} --on=${basis} --file=report.yaml`, follow]
+      guideText('pointer/Report', { task: task.key, read: basis }), follow]
   }
   if (command === 'brief' && act && !subject && known([]))
     return [yield* projectBriefCommand(journal, act).pipe(asActor)]
@@ -679,9 +643,18 @@ export const runProjectCli = async (argv: readonly string[], io: {
 }): Promise<0 | 1 | 3> => {
   const args = argv.filter((word) => word !== '--noguide')
   const parsed = parseArgs(args)
+  const parsedCommand = commandWords(parsed)
+  if (parsedCommand[0] === 'help') {
+    io.out(commandHelp(argv.includes('--noguide')).join('\n'))
+    return 0
+  }
   const result = await Effect.runPromiseExit(Effect.scoped(projectCommand(parsed, io)).pipe(
     withProjectEnv(io.env),
-    Effect.catch((failure) => Effect.sync(() => { io.err(`${failure.code} · ${failure.why}`); return null })),
+    Effect.catch((failure) => Effect.sync(() => {
+      const hint = refusalHint(failure.code)
+      io.err(`${failure.code} · ${failure.why}${hint === undefined ? '' : `\n${hint}`}`)
+      return null
+    })),
   ))
   if (Exit.isFailure(result)) { io.err('The project command failed.'); return 3 }
   if (result.value === null) return 1
@@ -717,7 +690,7 @@ export const plainWorkCommand = async (
   try {
     io.out(installSkill(io.cwd))
   } catch {
-    io.err('Unavailable · The /aristoteles skill could not be linked; run `work skill install`.')
+    io.err(guideText('pointer/SkillInstall'))
   }
   const guide = (command: readonly string[]) => {
     if (!noguide) io.out(guideLines([], command).join('\n'))
@@ -752,7 +725,7 @@ export const plainWorkCommand = async (
     return 0
   }
   if (project.phase._tag === 'Active' || project.phase._tag === 'Started') {
-    io.out('The project is active. Run `work wait` (with `$ARISTOTELES_TOKEN` in a staff or host pane) for the next step.')
+    io.out(guideText('pointer/ActiveWait'))
     guide(['wait'])
     return 0
   }

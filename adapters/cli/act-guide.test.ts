@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
 import { guideLines } from './guide.ts'
+import { COMMANDS } from '../../guides/registry.ts'
 
 const text = (argv: readonly string[]) => guideLines(argv, argv).join('\n')
 const forms = [
@@ -19,16 +19,16 @@ test('the generated reference lists every act command and the draft’s input sh
 test('each act command prints its practice guide and the same generated reference', () => {
   for (const [command, usage] of forms) {
     const guide = text(command)
-    expect(guide, command.join(' ')).toContain('[guide practices/live-work]')
-    expect(guide, command.join(' ')).toContain('[guide cli/work]')
+    expect(guide, command.join(' ')).toContain('[guide relay]')
+    expect(guide, command.join(' ')).toContain('[guide cli]')
     expect(guide, command.join(' ')).toContain(usage)
   }
 })
 
 test('the CLI help and the generated reference name the same act commands', () => {
-  // The CLI's own list is the second copy of the forms; a command added to one must reach both.
-  const cli = [...readFileSync(new URL('./project.ts', import.meta.url), 'utf8')
-    .matchAll(/^ {2}'work act ([^']+)',?$/gmu)].map((match) => match[1]!).join(' ')
+  // The registry's command table is the one list of act forms.
+  const cli = COMMANDS.filter((command) => command.path[0] === 'act')
+    .map((command) => command.path[1]).join(' ')
   const help = text(['help'])
   for (const [command, usage] of forms) {
     const word = command[1]!

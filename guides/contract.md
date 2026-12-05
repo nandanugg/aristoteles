@@ -9,12 +9,13 @@ Write each promise so the parent's review can check it.
 Cover every dependency between the parallel parts.
 
 ```yaml
+# schema: ProposalSubmission
 line: Proposal
 key: proposal:contract-one
 move: submit
 input:
   subject: { _tag: Contract, parent: task:parent }
-  value: { _tag: Contract, promises: ["The catalog part supplies the schema to the report part."] }
+  value: { _tag: Contract, promises: ["The catalog part supplies the schema to the report part."], basis: { _tag: None } }
 ```
 
 A contract is accepted by a fresh review with no owner gate. A broken promise is a
@@ -28,6 +29,6 @@ contract as an ordinary proposal. A dependent parallel part starts only under th
 accepted contract for its parent. Independent parts start together without one.
 
 A contract version accepted while parts already started under the old one rechecks every part
-pinned to the old version, as any guidance change does (guides/practices/guidance.md). The
+pinned to the old version, as any guidance change does (work guide task). The
 recheck is judged against the current accepted contract's promises: a new or reworded promise
 is changed, and a promise the current contract no longer asks for is removed.

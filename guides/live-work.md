@@ -64,7 +64,7 @@ example read-only credentials for reviewers); the runner does not try to detect 
 command would write to the reviewed target, it is not a review command: leave it out, and
 report what it would change as a finding. Every Command criterion is re-observed for each
 review and recheck; an observation is a receipt of its moment and is never reused
-(guides/practices/review.md).
+(work guide review).
 
 ## Questions
 
@@ -95,3 +95,26 @@ assignment until it resumes or its process is confirmed stopped.
 If the session ends before that confirmation, the task is dropped with no finding and its
 sender settles it with `work drop <task-key> --on=<read> --file=found.yaml`; the recorded drop
 reason stands. A `Serial` part with `needs: Finished` waits until that finding arrives.
+
+## A complete question file
+
+The command names the recipient (`owner` or a staff key); the file carries the key, the owner
+line, and the checked question.
+
+```yaml
+# schema: QuestionDraft
+key: question:catalog
+owner: { _tag: Task, key: task:example }
+text: Which catalog should the result use?
+expects:
+  _tag: OneChoice
+  options: [Local catalog, Company catalog]
+```
+
+## A complete answer file
+
+```yaml
+# schema: Answer
+_tag: OneChoice
+picked: 0
+```

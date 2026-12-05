@@ -21,11 +21,34 @@ not need.
 A finding carries `{ text, evidence }` and names a problem the criteria do not cover.
 
 ```yaml
+# schema: TaskReviewFacts
 outcomes:
   - _tag: Holds
-    criterion: <the complete pinned criterion>
+    criterion:
+      _tag: Rule
+      name: Give the rationale
+      text: State why the change is needed.
+      verification:
+        _tag: Prompt
+        question: Does the result explain why?
+        source: { _tag: Quote, file: docs/format.md, lines: { first: 8, last: 8 }, text: Explain why. }
+      examples:
+        holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
+        breaks: [{ _tag: MadeUp, text: The queue changed. }]
+      knownBreaks: []
     evidence: { _tag: Quote, file: result.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order., source: { _tag: None } }
 findings: []
+```
+
+A group file wraps one facts set per member:
+
+```yaml
+# schema: ReviewSubmission
+members:
+  - task: task:example
+    facts: { outcomes: [], findings: [] }
+  - task: task:example-report
+    facts: { outcomes: [], findings: [] }
 ```
 
 Use `Breaks` for a broken criterion; the engine checks the evidence and derives the next move.
@@ -46,7 +69,7 @@ the guide to reread, and the feedback on a break repeats that guide.
 
 A review command only observes; it never changes the target. Read-only credentials are the
 app's guarantee, and the runner does not try to detect a change
-(guides/practices/live-work.md). Every Command criterion is re-observed for each review and
+(work guide live-work). Every Command criterion is re-observed for each review and
 recheck; an observation is a receipt of its moment and is never reused.
 
 ## Grouped and reused reviews

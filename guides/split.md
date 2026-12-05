@@ -18,14 +18,14 @@ or `{ _tag: Parallel }`.
 A Serial `Finished` part starts when every named part is Done or Dropped; a Serial `Result`
 part starts only when every named part is Done, so a Dropped one blocks. A `Parallel` part
 starts only under the parent's accepted contract
-(guides/practices/contract.md); if a shared checkout interferes, raise Interference to the
+(work guide contract); if a shared checkout interferes, raise Interference to the
 sender.
 
 An assignee can report `{ reason: TooBig, why }` on a Sent task before beginning; when the
 brief reports an earlier started attempt, the raise also carries `found` with its observation
-evidence (guides/practices/live-work.md). While Working, report TooBig, WrongTask, or
+evidence (work guide live-work). While Working, report TooBig, WrongTask, or
 Interference with the attempt and evidence
-(guides/practices/raised.md). For TooBig or WrongTask, the sender can split the raised brief or
+(work guide raised). For TooBig or WrongTask, the sender can split the raised brief or
 send a correction for the same part with
 `work send-back <task-key> --on=<read> --file=brief.yaml` and `{ goal, why }`.
 
@@ -42,3 +42,24 @@ for the new parts.
 When you split with an accepted direction, use its ordered stages as guidance for the whole
 result. The sender splits the work by meaning and deliverable, gives each part its own role,
 goal, and place in the order, and states what fits in the parent's cross-part review.
+
+## A complete partition file
+
+```yaml
+# schema: PartitionDraft
+why: The result has two independent deliverables.
+reviewFit: The parent reviews both parts together.
+parts:
+  - task: task:schema
+    name: Write the schema
+    goal: Publish the schema.
+    role: role:writer
+    order: { _tag: Independent }
+    why: The schema is one deliverable.
+  - task: task:report
+    name: Write the report
+    goal: Publish the report.
+    role: role:writer
+    order: { _tag: Serial, after: [task:schema], needs: Result }
+    why: The report uses the schema.
+```

@@ -7,8 +7,8 @@ brief, the expected output, and the checks in its direction.
   in the direction.
 - Check that the brief and evidence are sufficient to do and review the work.
 - Compare the judgment required with the staff model and available sessions and subagents
-  (guides/practices/staffing.md). If the task is overscoped, identify how its work should be
-  split by meaning and deliverable (guides/practices/split.md).
+  (work guide staffing). If the task is overscoped, identify how its work should be
+  split by meaning and deliverable (work guide split).
 - Look for causes in the direction or task scope when review repeatedly returns work. The
   pipeline reports its evidence and proposed guidance changes. The owner edits and accepts the
   role responsibility through the proposal review flow.
@@ -32,3 +32,42 @@ Accepting the Role adds one role to the project. It never changes or removes ano
 accepted Responsibility proposal edits a role, and no proposal deletes one. The new role is
 uncovered until a staffing proposal assigns it to staff. No task may be sent to an uncovered
 role.
+
+## A complete responsibility proposal
+
+```yaml
+# schema: ProposalSubmission
+line: Proposal
+key: proposal:writer-responsibility
+move: open
+input:
+  subject: { _tag: Onboarding }
+  previous: { _tag: None }
+  value:
+    _tag: Responsibility
+    role: role:writer
+    summary: Write the result
+    introduction: Read the brief and the accepted direction.
+    duties: [Write the assigned result.]
+```
+
+## A complete role proposal
+
+The key names the new role: `proposal:writer` adds `role:writer`. The staffing proposal must
+then assign it to staff.
+
+```yaml
+# schema: ProposalSubmission
+line: Proposal
+key: proposal:writer
+move: open
+input:
+  subject: { _tag: Onboarding }
+  previous: { _tag: None }
+  value:
+    _tag: Role
+    name: Writer
+    summary: Write the result
+    introduction: Read the brief and the accepted direction.
+    duties: [Write the assigned result.]
+```

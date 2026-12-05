@@ -37,7 +37,7 @@ const stampFolder = (dir, lines) => {
 }
 const keyOf = () => {
   const lines = [ROOT, Bun.version, Bun.revision]
-  for (const folder of ['core', 'adapters', 'src', 'bin']) stampFolder(join(ROOT, folder), lines)
+  for (const folder of ['core', 'adapters', 'src', 'bin', 'guides']) stampFolder(join(ROOT, folder), lines)
   const manifest = join(ROOT, 'package.json')
   for (const file of [manifest, join(ROOT, 'bun.lock'), join(ROOT, 'tsconfig.json')]) {
     lines.push(stamp(file))

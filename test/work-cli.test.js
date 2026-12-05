@@ -64,7 +64,8 @@ test('work help and --version name the install and recovery commands', () => {
       'work start [--detach]',
       'work stop',
       'work doctor',
-      'work session ack <session> | collect <session>',
+      'work session ack <session>',
+      'work session collect <session>',
       'work --version',
     ]) expect(help.out).toContain(line)
     const version = run(['--version'], { dir })

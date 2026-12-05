@@ -18,13 +18,19 @@ approves activation there; the host needs no owner terminal and no copy-paste bl
 Use aristoteles in this folder.
 If `work` is not installed: git clone https://github.com/nandanugg/aristoteles.git
 ~/.aristoteles/code and run ~/.aristoteles/code/install.sh
-Then run `work` and do what it prints. You are the host.
+Then run `work guide`, read the topic you need, and run `work`. You are the host.
 ```
+
+Start with `work guide`: the atlas names every topic, and `work guide <topic>` prints it
+exactly as written. The guides are the contract. Do not read Aristoteles' source or another
+project's files to guess an input shape; if a guide does not answer a question, tell the owner
+what is missing.
 
 With no command, `work` prints the next step for this folder: it links the /aristoteles
 skill when it is missing, starts the page before a project exists, shows the onboarding
-step, or says `work wait` on an active project. Every command prints its guide;
-`--noguide` silences it.
+step, or says `work wait` on an active project. Every command prints a short guide and points
+to its topic; `--noguide` silences it. The topics ship with the CLI under `guides/`; start with
+`work guide`.
 
 `work skill install` links the /aristoteles skill in `.claude/skills` and
 `.agents/skills`, and lists the links in `.git/info/exclude`. When the project
@@ -67,8 +73,8 @@ also works from an empty project and opens the page on onboarding. `work
 version. `work doctor` checks Bun 1.4.3 or later, Git, tmux, the code root, and
 the journal format.
 
-The [drafting guide](guides/onboarding/draft.md) shows the required opening
-file and the proposal shapes; `work onboard open` prints it with its output. The
+`work guide onboarding` shows the required opening file and the proposal shapes;
+`work onboard open` prints its short guide with its output. The
 host may open the project from its own shell; the owner accepts on the page. The
 `owner.name` in the file must match the project’s Git user name
 (`git config user.name`). A mismatch says which name the file has and which name
@@ -179,8 +185,8 @@ fresh `ARISTOTELES_DB` does not isolate them.
    the assigned prompt outcomes and evidence. The task reaches Done, returns with
    feedback, or reaches Raised with a checked reason and evidence.
 
-See `work help` for the command forms, and the [guides](guides/) for onboarding, task and
-review inputs, and activation and recovery; each command prints its guides. `work session observe <session>` reports whether the
+See `work guide` for the topics and `work guide cli` for every command form and checked input;
+each command prints a short guide and points to its topic. `work session observe <session>` reports whether the
 session ended, is still live, is starting, or is paused. If the launch template
 is wrong, `work session launch` says that the pane exited and names the template.
 `work doctor` names a missing host tool; `work stop` stops this project’s detached

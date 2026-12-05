@@ -19,6 +19,7 @@ import { bootstrapPane, observeBootstrap, spawnProjectRun, stopBootstrap } from 
 import { launchNextReview, type Reviews } from './proposal.ts'
 import { staffSessionOperations, type Sessions } from './staff-session.ts'
 import { readSessionUsage } from './usage-store.ts'
+import { guideText } from '../../guides/registry.ts'
 
 const sessionFields = Schema.TaggedStruct('Session', { key: StaffSessionKey })
 const Run = Schema.Union([
@@ -292,7 +293,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
   const child = (session: Extract<AuthenticatedActor, { _tag: 'Staff' }>['session'], staff: Staff,
     line: Extract<Of<typeof Run>, { _tag: 'Review' }>['line'], queuedIn: Of<typeof EventNumber>) => perform(() => {
     launch(newKey(), { _tag: 'Review', session: { _tag: 'Session', key: session.key }, line, queuedIn }, staff,
-      'You have a fresh review. Run work wait with the credential in ARISTOTELES_TOKEN and report facts with evidence.')
+      guideText('pointer/ReviewWait'))
   })
   // The exact child one planned stop may take: a task review's one group child, or the one
   // proposal review bound to its own line. A record whose pane already ended is re-stopped
@@ -391,7 +392,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
     launch: (staff, key) => perform(() => {
       const nonce = LaunchNonce.make(randomBytes(32).toString('hex'))
       launch(suffix(key), { _tag: 'Staff', session: { _tag: 'Session', key }, proof: digest(nonce) }, staff,
-        `Run work session ack ${key} in this pane to read your introduction. Follow its work wait command with ARISTOTELES_TOKEN.`, nonce)
+        guideText('pointer/SessionAck', { session: key }), nonce)
       return null
     }),
     stop: (session) => perform(() => {

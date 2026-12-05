@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { plainWorkCommand, runProjectCli } from '../adapters/cli/project.ts'
 import { doctorCommand, versionCommand } from '../adapters/cli/doctor.ts'
-import { guideLines } from '../adapters/cli/guide.ts'
+import { guideLines, guideTopicText } from '../adapters/cli/guide.ts'
 
 const dirOf = (start: string): string => {
   for (let dir = start; ; dir = dirname(dir)) {
@@ -33,6 +33,12 @@ const run = async (argv: readonly string[], dir: string): Promise<0 | 1 | 3> => 
     return startProjectCommand(at, ['start', '--detach'], vars)
   }
   if (args.length === 0) return plainWorkCommand(io, noguide, startPage)
+  // The atlas and topics are read from guides/ and work without a project or a journal.
+  if (args[0] === 'guide') {
+    const text = guideTopicText(args.length === 2 ? args[1] : undefined)
+    process.stdout.write(text.endsWith('\n') ? text : text + '\n')
+    return 0
+  }
   if (args[0] === '--version' || args[0] === 'version') {
     process.stdout.write(versionCommand() + '\n')
     guide(['version'])

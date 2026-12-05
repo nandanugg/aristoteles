@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Effect } from 'effect'
-import { guideLines } from '../adapters/cli/guide.ts'
+import { COMMANDS, LONG_GUIDES, guideTopics } from '../guides/registry.ts'
+import { guideLines, guideTopicText } from '../adapters/cli/guide.ts'
 import { create, open } from '../src/store/project.probe.ts'
 import { activateTasks } from '../src/store/task.probe.ts'
 
@@ -27,55 +28,49 @@ const project = () => {
   return dir
 }
 
-// The command table of adapters/cli/guide.ts, so a command added there is covered here.
-const source = readFileSync(join(ROOT, 'adapters/cli/guide.ts'), 'utf8')
-const specs = [...source.matchAll(/\{ path: \[([^\]]+)\]/gu)]
-  .map((match) => [...match[1].matchAll(/'([^']+)'/gu)].map((part) => part[1]))
 const argvOf = (path) => path[0] === 'version' ? ['version'] : path
 const textOf = (argv) => guideLines(argvOf(argv)).join('\n')
-const practiceFiles = [...source.matchAll(/'((?:onboarding|practices)\/[a-z-]+)': '([^']+\.md)'/gu)]
-  .map((match) => ({ guide: match[1], file: match[2] }))
 
-test('the command table is not empty and every command prints a guide', () => {
-  expect(specs.length).toBeGreaterThan(30)
-  for (const path of specs) {
-    const text = textOf(path)
-    expect(text.length, path.join(' ')).toBeGreaterThan(0)
-    expect(text, path.join(' ')).toContain('[guide cli/')
-    expect(text, path.join(' ')).toContain('Guide for work')
+test('the command table is not empty and every command prints its short guide', () => {
+  expect(COMMANDS.length).toBeGreaterThan(30)
+  for (const command of COMMANDS) {
+    const text = textOf(command.path)
+    expect(text.length, command.path.join(' ')).toBeGreaterThan(0)
+    expect(text, command.path.join(' ')).toContain('[guide cli]')
+    expect(text, command.path.join(' ')).toContain('Guide for work')
+    expect(text, command.path.join(' ')).toContain(command.usage)
   }
 })
 
-test('five commands are dispatched before the project CLI and still need their guide hook', () => {
-  const blocks = source.split(/\n  \{ path: /u).slice(1)
-  const main = blocks.filter((block) => block.includes("dispatch: 'main'"))
-    .map((block) => /^\['([^']+)'/.exec(block)?.[1])
-    .sort()
-  expect(main).toEqual(['doctor', 'hook', 'start', 'stop', 'version'])
+test('six commands are dispatched before the project CLI and still need their guide hook', () => {
+  const main = COMMANDS.filter((command) => command.dispatch === 'main')
+    .map((command) => command.path[0]).sort()
+  expect(main).toEqual(['doctor', 'guide', 'hook', 'start', 'stop', 'version'])
 })
 
-test('every practice and onboarding guide ships with the CLI and is mapped by a command', () => {  expect(practiceFiles.length).toBe(13)
-  const printed = specs.map((path) => textOf(path)).join('\n')
-  for (const { guide, file } of practiceFiles) {
-    expect(existsSync(join(ROOT, 'guides', file)), guide).toBe(true)
-    expect(printed, guide).toContain(`[guide ${guide}]`)
+test('every long guide ships with the CLI and every topic is in the atlas', () => {
+  expect(guideTopics.length).toBe(14)
+  const atlas = guideTopicText()
+  for (const topic of guideTopics) {
+    for (const file of LONG_GUIDES[topic].files)
+      expect(existsSync(join(ROOT, 'guides', file)), topic + ' ' + file).toBe(true)
+    expect(atlas, topic).toContain(topic + ' — ')
   }
 })
 
-test('the commands map to the practice files the round names', () => {
-  for (const command of ['split', 'join-parts', 'redistribute']) expect(textOf([command])).toContain('[guide practices/split]')
-  expect(textOf(['review'])).toContain('[guide practices/review]')
-  expect(textOf(['report'])).toContain('[guide practices/task]')
-  expect(textOf(['report'])).toContain('[guide practices/live-work]')
-  expect(textOf(['assess'])).toContain('[guide practices/raised]')
-  expect(textOf(['try-again'])).toContain('[guide practices/raised]')
-  expect(textOf(['take-as-is'])).toContain('[guide practices/raised]')
-  expect(textOf(['drop'])).toContain('[guide practices/raised]')
-  expect(textOf(['onboard', 'open'])).toContain('[guide onboarding/draft]')
-  expect(textOf(['onboard', 'check'])).toContain('[guide onboarding/draft]')
-  expect(textOf(['onboard', 'status'])).toContain('[guide onboarding/assess]')
-  expect(textOf(['onboard', 'status'])).toContain('[guide onboarding/handoff]')
-  expect(textOf(['session', 'launch'])).toContain('[guide onboarding/draft]')
+test('the commands map to the topics the round names', () => {
+  for (const command of ['split', 'join-parts', 'redistribute']) expect(textOf([command])).toContain('[guide split]')
+  expect(textOf(['review'])).toContain('[guide review]')
+  expect(textOf(['report'])).toContain('[guide task]')
+  expect(textOf(['report'])).toContain('[guide live-work]')
+  expect(textOf(['assess'])).toContain('[guide raised]')
+  expect(textOf(['try-again'])).toContain('[guide raised]')
+  expect(textOf(['take-as-is'])).toContain('[guide raised]')
+  expect(textOf(['drop'])).toContain('[guide raised]')
+  for (const command of [['onboard', 'open'], ['onboard', 'check'], ['onboard', 'status']])
+    expect(textOf(command)).toContain('[guide onboarding]')
+  expect(textOf(['session', 'launch'])).toContain('[guide staffing]')
+  expect(textOf(['act', 'relay'])).toContain('[guide relay]')
 })
 
 test('the CLI reference is generated from the command definitions and inputs', () => {
@@ -89,23 +84,19 @@ test('the CLI reference is generated from the command definitions and inputs', (
   expect(textOf(['review'])).toContain('input: members [ { task, facts } ]')
 })
 
-test('the shipped practice guides state the current evidence rule', () => {
-  const review = textOf(['review'])
-  const report = textOf(['report'])
-  const guidance = textOf(['onboard', 'submit'])
+test('the shipped topics state the current evidence rule', () => {
+  const review = readFileSync(join(ROOT, 'guides/review.md'), 'utf8')
+  const task = readFileSync(join(ROOT, 'guides/task.md'), 'utf8')
   expect(review).toContain('A result needs no files.')
   expect(review).not.toContain('needs that file in the result')
   expect(review).not.toContain('quotes a reported file image')
-  expect(report).toContain('Omit `files` (or leave it empty) when no file image is part of the result')
-  expect(report).toContain('Every Command criterion is re-observed for each')
-  expect(report).not.toContain('so report the file it is checked in')
-  expect(guidance).toContain('Every Command rule runs again')
-  expect(guidance).not.toContain('Run only the changed command rules')
-  expect(guidance).not.toContain('reuses an unchanged')
+  expect(task).toContain('Omit `files` (or leave it empty) when no file image is part of the result')
+  expect(readFileSync(join(ROOT, 'guides/live-work.md'), 'utf8')).toContain('Every Command criterion is re-observed for each')
+  expect(task).not.toContain('so report the file it is checked in')
 })
 
 test('the shipped usage guides state the read-only view and the named owner report', () => {
-  for (const file of ['guides/practices/staffing.md', 'guides/practices/live-work.md', 'skills/aristoteles/SKILL.md']) {
+  for (const file of ['guides/staffing.md', 'guides/live-work.md', 'skills/aristoteles/SKILL.md']) {
     const text = readFileSync(join(ROOT, file), 'utf8')
     expect(text, file).toContain('work usage --model')
     expect(text, file).toContain('work usage <session> --tokens=N')
@@ -116,7 +107,26 @@ test('the shipped usage guides state the read-only view and the named owner repo
   }
 })
 
-test('work <command> prints its guide with its output, and --noguide prints none', () => {
+test('work guide prints the atlas, a topic exactly, a folder, and the atlas for an unknown topic', () => {
+  const dir = project()
+  try {
+    const atlas = run(['guide'], dir)
+    expect(atlas.code).toBe(0)
+    expect(atlas.out).toContain('Aristoteles guides')
+    expect(atlas.out).toContain('introduction —')
+    expect(atlas.out).toContain('troubleshooting —')
+    expect(run(['guide', 'nope'], dir).out).toBe(atlas.out)
+    const task = run(['guide', 'task'], dir)
+    expect(task.code).toBe(0)
+    expect(task.out.trimEnd()).toBe(readFileSync(join(ROOT, 'guides/task.md'), 'utf8').trimEnd())
+    const onboarding = run(['guide', 'onboarding'], dir)
+    expect(onboarding.out).toContain('# Assess a project')
+    expect(onboarding.out).toContain('# Draft and open a project')
+    expect(onboarding.out).toContain('# Handoff from an existing app harness')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('work <command> prints its short guide with its output, and --noguide prints none', () => {
   const dir = project()
   try {
     const opening = {
@@ -133,15 +143,16 @@ test('work <command> prints its guide with its output, and --noguide prints none
         sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } },
     }
     writeFileSync(join(dir, 'project.yaml'), Bun.YAML.stringify(opening))
-    for (const [args, guide] of [
-      [['help'], 'cli/work'],
-      [['onboard', 'rules'], 'practices/review'],
-      [['onboard', 'check', '--file=project.yaml'], 'onboarding/draft'],
-      [['skill', 'install'], 'cli/host'],
+    for (const [args, topic] of [
+      [['help'], 'cli'],
+      [['onboard', 'rules'], 'review'],
+      [['onboard', 'check', '--file=project.yaml'], 'onboarding'],
+      [['skill', 'install'], 'introduction'],
     ]) {
       const withGuide = run(args, dir)
       expect(withGuide.code, args.join(' ')).toBe(0)
-      expect(withGuide.out, args.join(' ')).toContain(`[guide ${guide}]`)
+      expect(withGuide.out, args.join(' ')).toContain(`[guide ${topic}]`)
+      expect(withGuide.out, args.join(' ')).not.toContain('# ' + topic)
       const silent = run([...args, '--noguide'], dir)
       expect(silent.code, args.join(' ')).toBe(0)
       expect(silent.out, args.join(' ')).not.toContain('[guide')
@@ -156,8 +167,8 @@ test('bare help and --help print the help with its guide, not another command’
     for (const args of [['--help'], ['help']]) {
       const printed = run(args, dir)
       expect(printed.code, args.join(' ')).toBe(0)
-      expect(printed.out, args.join(' ')).toContain('[guide cli/work]')
-      expect(printed.out, args.join(' ')).not.toContain('[guide practices/')
+      expect(printed.out, args.join(' ')).toContain('[guide cli]')
+      expect(printed.out, args.join(' ')).not.toContain('[guide onboarding]')
     }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
@@ -175,7 +186,7 @@ test('an interposed --on value leaves the command and its guide intact', async (
     const started = run(['project', '--on', String(read), 'start'], dir, { tty: true, env: { ARISTOTELES_DB: guided } })
     expect(started.code).toBe(0)
     expect(started.out).toContain('Committed event')
-    expect(started.out).toContain('[guide practices/live-work]')
+    expect(started.out).toContain('[guide live-work]')
     const silentDb = join(dir, 'silent.db')
     const silentRead = await ready(silentDb)
     const silent = run(['project', '--on', String(silentRead), 'start', '--noguide'], dir,

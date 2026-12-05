@@ -7,7 +7,7 @@ Compare output types topic by topic. Draft shared guidance once and scope the di
 Keep conflicting sources together with the owner's decision or open question.
 
 Prepare drafts against the built-in proposal review direction printed by `work onboard rules`.
-Use guides/practices/roles.md and guides/practices/staffing.md to gather the staffing evidence.
+Use work guide roles and work guide staffing to gather the staffing evidence.
 The owner edits and accepts responsibility proposals.
 
 ## What the assessment reports
@@ -25,5 +25,5 @@ Keep conflicting sources together with the owner's decision or open question.
 ## Where the rest lives
 
 The opening file, the proposal shapes, and the submission forms are in
-guides/onboarding/draft.md. Guidance at its tier is in guides/practices/guidance.md. A handoff
-from an existing app harness is in guides/onboarding/handoff.md.
+work guide onboarding. Guidance at its tier is in work guide task. A handoff
+from an existing app harness is in work guide onboarding.

@@ -27,6 +27,7 @@ added later as a Role proposal. This complete example needs only the owner name 
 values replaced:
 
 ```yaml
+# schema: Opening
 # owner.name must equal this project's Git user name (`git config user.name`).
 owner: { _tag: Human, name: your-git-user-name }
 roles:
@@ -50,11 +51,21 @@ roles:
         summary: Review raised work
         introduction: Read the raised result and its evidence.
         duties: [Record the cause of a raised finding.]
+  - _tag: Work
+    key: role:writer
+    name: Writer
+    responsibility:
+      number: 1
+      acceptedIn: 1
+      value:
+        summary: Write the result
+        introduction: Read the brief and the accepted direction.
+        duties: [Write the assigned result.]
 staff:
   _tag: Staff
   key: staff:host
   name: Host staff
-  roles: [role:host]
+  roles: [role:host, role:pipeline, role:writer]
   subagents: 2
   model: claude-sonnet-4
   launch: "claude --model {model} --session-id {session} {prompt}"
@@ -80,13 +91,16 @@ session with `work session launch <staff-key>`.
 The `launch` template is CLI-specific and runs with `sh -c` in a new tmux pane. `{session}` is
 a provider session UUID; `{model}` and `{prompt}` are shell-quoted. When the template has no
 `{prompt}`, the launch appends it as the last argument. Examples:
-`claude --model {model} --session-id {session} {prompt}` for Claude Code and
-`codex --model {model} {prompt}` for Codex. Aristoteles does not guess the CLI.
+`claude --model {model} --session-id {session} {prompt}` for Claude Code,
+`codex --model {model} {prompt}` for Codex, and
+`opencode run --model {model} --session {session} {prompt}` for opencode. Aristoteles does not
+guess the CLI. `work guide staffing` has the ready templates.
 
 An `aristoteles.yaml` file is optional. Create it when the project should link the
 `aristoteles` skill into a CLI-specific folder:
 
 ```yaml
+# schema: AristoteleseYaml
 models:
   local:
     skills: .claude/skills
@@ -102,6 +116,7 @@ Pipeline, propose a Work role as a Role value. The value carries the role's name
 responsibility fields as a responsibility change:
 
 ```yaml
+# schema: ProposalValue
 _tag: Role
 name: Writer
 summary: Write the result
@@ -154,17 +169,51 @@ give `previous: { _tag: Version, version: ... }` with the complete accepted vers
 `move: submit` with the exact reviewed candidate in `input.value`.
 
 ```yaml
+# schema: ProposalSubmission
 line: Proposal
-key: proposal:document
-move: submit
+key: proposal:direction
+move: open
 input:
-  value: <the complete direction>
+  subject: { _tag: Onboarding }
+  previous: { _tag: None }
+  value:
+    _tag: Direction
+    name: Write a document
+    summary: Show the evidence
+    text: A direction with a scoped rule.
+    source: { _tag: Local }
+    stages:
+      - name: Write
+        role: role:writer
+        work: Write the document.
+        where: { _tag: Project }
+    standards:
+      - _tag: Standard
+        name: Evidence
+        text: Report what the tests show.
+        scope: { _tag: Everywhere }
+        rules:
+          - _tag: Rule
+            name: Give the rationale
+            text: State why the change is needed.
+            verification:
+              _tag: Prompt
+              question: Does the result explain why?
+              source: { _tag: Quote, file: docs/format.md, lines: { first: 8, last: 8 }, text: Explain why. }
+            examples:
+              holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
+              breaks: [{ _tag: MadeUp, text: The queue changed. }]
+            knownBreaks: []
 ```
+
+After the draft exists, submit the exact reviewed candidate with `move: submit` and
+`input: { value: <the same value> }` under the same `line`, `key`, and `move` file shape.
 
 A responsibility value uses `_tag: Responsibility`, the role key, and the responsibility's
 summary, introduction, and duties.
 
 ```yaml
+# schema: ProposalValue
 _tag: Responsibility
 role: role:writer
 summary: Write the result
@@ -173,8 +222,8 @@ duties: [Write the assigned result.]
 ```
 
 A staffing value uses `_tag: Staffing`, the single subscriptions list, and all staff
-assignments; guides/practices/staffing.md describes what to put in it. A direction value is
-described in guides/practices/guidance.md.
+assignments; work guide staffing describes what to put in it. A direction value is
+described in work guide task.
 
 When you need the owner's input, ask a Question about the proposal and its current draft. Use
 `work question owner` with `owner: { _tag: Proposal, key: ... }` in the input. The draft owns
@@ -182,5 +231,5 @@ the Question. Wait for its answer before submitting.
 
 A submitted proposal goes to a fresh child of the host's staff. The child runs `work wait`
 with its credential, reads the exact draft, and submits review facts
-(guides/practices/review.md). The owner accepts or sends back the reviewed version on the
+(work guide review). The owner accepts or sends back the reviewed version on the
 page. A changed version goes through review again.

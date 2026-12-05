@@ -244,7 +244,7 @@ test('stopping the group head through the installed CLI returns the peer to the 
     realCli(path, journal, live, a, token, (cli) => {
       const wait = cli(['wait'])
       expect(wait).toMatchObject({ code: 0 })
-      expect(wait.out).toContain('stopped')
+      expect(wait.out).toContain('[guide live-work]')
       expect(wait.out).not.toContain('members:')
       const stopped = cli(['stopped', a, '--on=' + read, '--file=stopped.yaml'])
       expect(stopped).toMatchObject({ code: 0 })

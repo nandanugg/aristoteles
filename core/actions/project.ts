@@ -10,6 +10,7 @@ import { reviewCohort } from '../state/host-review.ts'
 import { requiredFollowing, companionKind, type MoveInput } from '../state/required-following.ts'
 import { reviewTask } from '../state/task-review.ts'
 import { applyEvent, continueFolded, foldWithHistory, readPosition, withCompletion } from '../state/project.ts'
+import { guideText } from '../../guides/short.ts'
 
 export type AuthenticatedActor =
   | { readonly _tag: 'Human'; readonly actor: Extract<StoredActor, { _tag: 'Human' }> }
@@ -239,7 +240,7 @@ export const previewProjectMoves = (
 })
 
 const wrongActor = () => refuse('WrongActor', Rationale.make('Use the input for your authenticated actor.'))
-const retired = () => refuse('RetiredSession', Rationale.make('Use the current live session. Run work wait to see what is due.'))
+const retired = () => refuse('RetiredSession', Rationale.make(guideText('pointer/Retired')))
 const readSubmission = Schema.decodeUnknownEffect(Submission, { onExcessProperty: 'error' })
 
 const maySubmit = (actor: AuthenticatedActor, party: Party | undefined) => {

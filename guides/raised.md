@@ -21,9 +21,9 @@ and any relevant prior work.
 - **Staff** runs `work try-again <token> <task-key> --on=<read>` once per task. The task
   returns with the breaks and a fresh review retry count. On a second Staff miss, propose
   staffing with a stronger model for the role that did the work; give a reason in the staffing
-  draft (guides/practices/staffing.md). End the previous-model session before the owner accepts.
+  draft (work guide staffing). End the previous-model session before the owner accepts.
 - **Guidance** submits the full direction with one applicable rule added or revised. Keep the
-  rest of the direction intact (guides/practices/guidance.md).
+  rest of the direction intact (work guide task).
 - **MovingTarget** follows the app's directions and takes the same one automatic retry. On
   another miss, use the Staffing proposal route.
 
@@ -46,8 +46,68 @@ Both are available from the Project page.
 A direct drop of a started task carries the finding its attempt left and the observation it
 rests on, with the same meaning as a report's `found`; the drop settles the attempt on that
 finding; a `Serial` part with `needs: Finished` then proceeds
-(guides/practices/live-work.md). While an attempt is Working, the drop is a request: stop the
+(work guide live-work). While an attempt is Working, the drop is a request: stop the
 assignment first and run `work stopped "$ARISTOTELES_TOKEN" <task-key> --on=<read>
 --file=found.yaml` from the read that showed the request; that file carries the finding. If
 the session ends first, the task is dropped with no finding; its sender settles it with
 `work drop <task-key> --on=<read> --file=found.yaml`, and the recorded reason stands.
+
+## A complete assessment file
+
+```yaml
+# schema: Assessment
+missed: Guidance
+why: The brief did not state the required evidence.
+```
+
+## A complete finding file
+
+```yaml
+# schema: Found
+_tag: Partly
+evidence:
+  - { _tag: Quote, file: notes.md, lines: { first: 1, last: 1 }, text: The first section is written., source: { _tag: None } }
+```
+
+## A complete fix proposal
+
+A Guidance fix submits the full direction with one applicable rule added or revised. A Staff
+fix submits the staffing plan; a Contract fix submits the replacement contract. This example
+fixes a direction:
+
+```yaml
+# schema: ProposalSubmission
+line: Proposal
+key: proposal:direction-fix
+move: submit
+input:
+  subject: { _tag: Fix, task: task:example }
+  value:
+    _tag: Direction
+    name: Write a document
+    summary: Show the evidence
+    text: A direction with a scoped rule.
+    source: { _tag: Local }
+    stages:
+      - name: Write
+        role: role:writer
+        work: Write the document.
+        where: { _tag: Project }
+    standards:
+      - _tag: Standard
+        name: Evidence
+        text: Report what the tests show.
+        scope: { _tag: Everywhere }
+        rules:
+          - _tag: Rule
+            name: Give the rationale
+            text: State why the change is needed.
+            verification:
+              _tag: Prompt
+              question: Does the result explain why?
+              source: { _tag: Quote, file: docs/format.md, lines: { first: 8, last: 8 }, text: Explain why. }
+            examples:
+              holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
+              breaks: [{ _tag: MadeUp, text: The queue changed. }]
+            knownBreaks: []
+```

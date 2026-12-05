@@ -1,10 +1,11 @@
 import { Result, Schema } from 'effect'
+import { guideText } from '../../guides/registry.ts'
 import { noHistory, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
 export const TaskBriefText = Schema.String
@@ -273,8 +274,8 @@ const questionAnswerWords = (expects: Question['expects']) => {
 export const projectQuestionWords = (
   { question, owner }: { readonly question: Question; readonly owner: QuestionEvent['owner'] },
   read: Of<typeof ReadPosition>,
-): readonly [Of<typeof Markdown>, Of<typeof Markdown>, `work answer "$ARISTOTELES_TOKEN" ${ReturnType<typeof questionAddressText>} --on=${Of<typeof ReadPosition>} --file=answer.yaml`] =>
-  [question.text, Markdown.make(questionAnswerWords(question.expects)), `work answer "$ARISTOTELES_TOKEN" ${questionAddressText({ owner, key: question.key })} --on=${read} --file=answer.yaml`]
+): readonly [Of<typeof Markdown>, Of<typeof Markdown>, Of<typeof FileContents>] =>
+  [question.text, Markdown.make(questionAnswerWords(question.expects)), FileContents.make(guideText('pointer/Answer', { address: questionAddressText({ owner, key: question.key }), read }))]
 
 const encodeDirection = Schema.encodeSync(DirectionVersion)
 
@@ -299,7 +300,7 @@ export const projectIntroductionWords = (
       JSON.stringify(encodeDirection(direction), null, 2),
     ]) : ['No accepted directions yet.']),
     ...(project.acts.size ? ['Relayed owner acts:', ...[...project.acts.values()].map((act) => relayedActWords(project, act))] : []),
-    `Continue with work wait <token> --on=${read}`,
+    guideText('pointer/ContinueWait', { read }),
   ].join('\n'))
 }
 

@@ -5,6 +5,7 @@ import { digest, providerSessionLaunchUuid } from '../../core/services/project.t
 import { launchOpening } from './markers.ts'
 import { withStopHook } from './stop-hook.ts'
 import type { Staff as ProjectStaff } from '../../core/schema/project.ts'
+import { guideText } from '../../guides/registry.ts'
 
 export const NONCE_ENV = 'ARISTOTELES_LAUNCH_NONCE'
 export const PROJECT_ENV = 'ARISTOTELES_BOOTSTRAP_PROJECT'
@@ -78,8 +79,8 @@ export const spawnProjectBootstrap = (
 ): void => {
   const prompt = [
     launchOpening('host'),
-    `Run work session ack session:${launch} from this pane to read your introduction, then work session collect session:${launch}.`,
-    'After Start work, use the collected credential in the printed work wait command.',
+    guideText('pointer/LaunchAck', { launch }),
+    guideText('pointer/LaunchWait'),
   ].join(' ')
   const command = commandFor(staff, launch, prompt)
   preflight(dir, staff, command)

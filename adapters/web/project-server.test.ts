@@ -134,7 +134,7 @@ test('the shipped CLI reports a fileless result and the page carries its command
     )))
     expect({ status, printed: printed.join('\n') }).toMatchObject({ status: 0 })
     expect(printed.join('\n')).toContain('Committed event')
-    expect(printed.join('\n')).toContain('[guide practices/live-work]')
+    expect(printed.join('\n')).toContain('[guide live-work]')
     const after = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
     const phase = after.tasks.get(taskKey)?.phase
     expect(phase).toMatchObject({
