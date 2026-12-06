@@ -5,12 +5,11 @@ import { html } from 'htm/preact'
 import { useEffect, useState } from 'preact/hooks'
 import { Result } from 'effect'
 import {
-  ApprovedFiles, Markdown, Name, Rationale, Refusal, Submission, approvedProposals, boundHostSession, declaredTargets, hostRole, hostSession,
+  ApprovedFiles, Markdown, Name, Rationale, Refusal, Submission, approvedProposals, boundHostSession, hostRole, hostSession,
   aiStaffOf, projectLine, roleOf, staffingVersion,
   type ApprovedFile, type ApprovedTargets, type Of, type Project, type ProjectPhase, type Proposal,
   type ProposalValue, type Version,
 } from '../../../core/schema/project.ts'
-import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
 import { icons, icon } from './icons.ts'
 import { inline } from './markdown.ts'
 
@@ -18,11 +17,8 @@ import { inline } from './markdown.ts'
 // from Settings folds the committed events into the same page.
 // The line's own moves, so a card cannot offer a Project submission the table does not carry.
 const NEXT = projectLine.Onboarding.moves.next.submission
-const NEXT_TARGETS = projectLine.Active.moves.next.submission
 const START = projectLine.Active.moves.start.submission
 const END = projectLine.Started.moves.end.submission
-// The same `next` word approves targets after activation; the phase keeps its tag.
-type NextSubmission = Extract<Submission, { line: 'Project', move: 'next' }>
 
 export const activationStep = (phase: ProjectPhase): string => {
   switch (phase._tag) {
@@ -131,25 +127,14 @@ function ActivationPanel({ project, submit, markerFiles }: {
 }): ReturnType<typeof html> {
   const [reviewed, setReviewed] = useState<Of<typeof ApprovedFiles> | null>(null)
   const [reviewTargets, setReviewTargets] = useState<Of<typeof ApprovedTargets> | null>(null)
-  const [approvedTargets, setApprovedTargets] = useState<Of<typeof ApprovedTargets> | null>(null)
   const [failure, setFailure] = useState<Refusal['why'] | null>(null)
   const [busy, setBusy] = useState(false)
   const { phase: activation, read } = project
-  const directions = acceptedDirections(project).sort((left, right) =>
-    Number(left.acceptedIn) - Number(right.acceptedIn))
-  const declared = declaredTargets(directions.map(({ value }) => value))
-  const latestDirection = directions.at(-1)?.acceptedIn ?? 0
   useEffect(() => {
     setReviewed(null)
     setReviewTargets(null)
     setFailure(null)
   }, [activation._tag])
-  // A committed target approval or a newly accepted direction changes the basis: the
-  // owner's local choices and the last refusal no longer describe it.
-  useEffect(() => {
-    setApprovedTargets(null)
-    setFailure(null)
-  }, [project.changedIn, latestDirection])
   const send = async (submission: Extract<Submission, { line: 'Project' }>) => {
     setBusy(true)
     setFailure(null)
@@ -165,7 +150,7 @@ function ActivationPanel({ project, submit, markerFiles }: {
       // hashes and prior marks that the Project next submission will carry.
       setReviewed(await markerFiles())
       // The owner may approve a subset of the target names the accepted directions declare.
-      setReviewTargets(declared.map(({ name }) => Name.make(name)))
+      setReviewTargets(onboardingTargets.map(({ name }) => Name.make(name)))
       setFailure(null)
     } catch {
       setFailure(Rationale.make('Could not read valid activation files. Refresh and try again.'))
@@ -175,9 +160,6 @@ function ActivationPanel({ project, submit, markerFiles }: {
   const versions = approvedVersions(project, activation)
   const onboardingTargets = versions.flatMap(({ value }) => value._tag === 'Direction' ? value.targets : [])
   const chosen = reviewTargets ?? onboardingTargets.map(({ name }) => Name.make(name))
-  const declaredNames = new Set(declared.map(({ name }) => name))
-  const approved: Of<typeof ApprovedTargets> = approvedTargets ?? (activation._tag === 'Active' || activation._tag === 'Started'
-    ? activation.targets.filter((name) => declaredNames.has(name)) : [])
   const gate = activation._tag === 'Onboarding' ? gateWords(project) : []
   const canReview = activation._tag === 'Onboarding' && approvedProposals(project) !== null
   return html`<section aria-label="Activation" class="activation">
@@ -221,7 +203,7 @@ function ActivationPanel({ project, submit, markerFiles }: {
         </div>
         <button class="btn" disabled=${busy} onClick=${reviewFiles}>Review again</button>
         <button class="btn primary" disabled=${busy} onClick=${() =>
-          void send({ read, line: 'Project', move: NEXT.move, input: { files: reviewed!, targets: chosen } } as NextSubmission)}>Approve and activate</button>`
+          void send({ read, line: 'Project', move: NEXT.move, input: { files: reviewed!, targets: chosen } })}>Approve and activate</button>`
         : html`<button class="btn primary" disabled=${busy} onClick=${reviewFiles}>Review activation files</button>`}
     </div>` : null}
     ${activation._tag === 'Activating' ? html`<p>Setup files are approved. Waiting for the host to acknowledge
@@ -231,20 +213,6 @@ function ActivationPanel({ project, submit, markerFiles }: {
         onboarding.</p>
       <p role="alert">${activation.why}</p>
     </div>` : null}
-    ${(activation._tag === 'Active' || activation._tag === 'Started') && declared.length > 0
-      ? html`<div class="activation-targets" aria-label="Approved targets">
-        <h3 class="section-title">Approved targets</h3>
-        <p class="muted">Approve the targets a task may write.</p>
-        <ul>${declared.map((target) => html`<li key=${target.name}>
-          <label><input type="checkbox" checked=${approved.includes(target.name)}
-            onChange=${() => setApprovedTargets(approved.includes(target.name)
-              ? approved.filter((name) => name !== target.name)
-              : [...approved, target.name])} /> ${target.name}
-            <span class="chip">${target.access}</span><span class="chip">${target.count}</span></label>
-          <span class="muted">${target.summary}</span></li>`)}</ul>
-        <button class="btn primary" disabled=${busy} onClick=${() =>
-          void send({ read, line: 'Project', move: NEXT_TARGETS.move, input: { targets: approved } } as NextSubmission)}>Approve targets</button>
-      </div>` : null}
     ${activation._tag === 'Active' ? html`<div class="activation-actions">
       <p>${hostWords(project)}</p>
       ${hostReadyForStart(project)

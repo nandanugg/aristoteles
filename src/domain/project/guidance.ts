@@ -1,5 +1,5 @@
-import { DirectionVersion as DirectionVersionSchema } from './direction.ts'
-import { acceptedVersion, type ProposalValue } from './proposal.ts'
+import { DirectionVersion as DirectionVersionSchema, type Target } from './direction.ts'
+import { acceptedVersion, type Proposal, type ProposalValue } from './proposal.ts'
 import type { Project } from './records.ts'
 import type { ReviewCriterion } from './review.ts'
 import { taskReviewCriteria, type Task, type TaskOutcome } from './task.ts'
@@ -79,6 +79,39 @@ export const criterionMultiset = (before: readonly ReviewCriterion[], after: rea
     }
   }
   return { changed, removed: remaining, unaffected }
+}
+
+// A direction's targets are compared by full value as a multiset: a target whose access,
+// count or summary changed is a removal of the old and an addition of the new, and equal
+// duplicates match one-to-one.
+export type TargetDiff = Readonly<{
+  added: readonly Target[]
+  removed: readonly Target[]
+  unchanged: readonly Target[]
+}>
+
+export const directionTargetDiff = (before: readonly Target[], after: readonly Target[]): TargetDiff => {
+  const remaining = [...before]
+  const unchanged: Target[] = []
+  const added: Target[] = []
+  for (const target of after) {
+    const index = remaining.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(target))
+    if (index < 0) added.push(target)
+    else {
+      remaining.splice(index, 1)
+      unchanged.push(target)
+    }
+  }
+  return { added, removed: remaining, unchanged }
+}
+
+// What a direction proposal changes about its target set: the basis version's targets
+// against the value it proposes. Any other proposal changes no targets.
+export const proposalTargetDiff = (proposal: Proposal): TargetDiff => {
+  if (proposal.subject.value._tag !== 'Direction') return { added: [], removed: [], unchanged: [] }
+  const before = proposal.basis._tag === 'Version' && proposal.basis.version.value._tag === 'Direction'
+    ? proposal.basis.version.value.targets : []
+  return directionTargetDiff(before, proposal.subject.value.targets)
 }
 
 const withDirection = (task: Task, direction: DirectionVersion): Task => ({ ...task, direction })

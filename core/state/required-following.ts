@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  ActTarget, AttemptNumber, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, parentOf, pendingContract, pendingFix, runLimit, runRoot, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership,
+  ActTarget, AttemptNumber, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, parentOf, pendingContract, pendingFix, proposalTargetDiff, runLimit, runRoot, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership,
   type Of, type Project, type ProposalKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
 } from '../schema/project.ts'
 import { addedBudget, heldTasks, runOpenedAt, runSpentTokens, type History } from './history.ts'
@@ -371,6 +371,18 @@ const followingMovesFor = (
     const from = project.phase._tag
     if (from !== 'Ended' && version.value._tag !== 'Direction')
       moves.push({ line: 'Project', move: 'apply', input: { proposal: event.key }, from })
+    // A direction's added targets join the approved set in the same transaction, before any
+    // new work under that version. A direction that only keeps or removes targets has no
+    // apply: its removed targets recheck below.
+    if (version.value._tag === 'Direction') {
+      const phase = project.phase
+      if (phase._tag === 'Active' || phase._tag === 'Started') {
+        const added = proposalTargetDiff(proposal).added.map(({ name }) => name)
+          .filter((name) => !phase.targets.includes(name))
+        if (added.length > 0)
+          moves.push({ line: 'Project', move: 'apply', input: { proposal: event.key }, from: phase._tag })
+      }
+    }
     const fixed = proposal.subject._tag === 'Fix' ? project.tasks.get(proposal.subject.task) : undefined
     if (proposal.subject._tag === 'Fix')
       moves.push({ line: 'Task', key: proposal.subject.task, from: 'Raised', move: 'applyFix', input: { proposal: event.key } })

@@ -1,17 +1,20 @@
-// The owner may approve more targets after activation with the same approval act, and a
-// task runs against a newly approved target.
+// A later direction version's targets are part of its B18 difference: the card shows the
+// added and removed targets, acceptance adds to the approved set without replacing it, and
+// work using a removed target is rechecked. Project.next no longer approves targets after
+// activation.
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { dirname } from 'node:path'
 import { startProjectServer } from '../adapters/web/project-server.ts'
 import { readOpenProject } from '../core/actions/staff-session.ts'
+import { assignProposalReview } from '../core/actions/proposal.ts'
 import { Authority } from '../core/actions/project.ts'
 import { sendTask } from '../core/actions/task.ts'
-import { ContextValue, Direction, Name, TaskKey, staffedIn } from '../core/schema/project.ts'
+import { ApprovedFiles, ContextValue, Direction, Name, ProposalKey, TaskKey, staffedIn } from '../core/schema/project.ts'
 import { create, open, owner, session, staffInput, startSession, withJournal } from '../src/store/project.probe.ts'
 import { startWork } from '../src/store/project-activation.probe.ts'
-import { direction } from '../src/store/proposal.probe.ts'
-import { activateTasks, artifactQuote, begin, draftFor, send } from '../src/store/task.probe.ts'
+import { cliProposal, direction, evidence } from '../src/store/proposal.probe.ts'
+import { activateTasks, artifactQuote, draftFor } from '../src/store/task.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
 const declared = Schema.decodeUnknownSync(Direction)({
@@ -21,68 +24,121 @@ const declared = Schema.decodeUnknownSync(Direction)({
     { name: 'Report', summary: 'The published report', access: 'Write', count: 'One' },
   ],
 })
+const revised = (targets) => Schema.decodeUnknownSync(Direction)({
+  ...Schema.encodeSync(Direction)(declared), targets,
+})
+const files = Schema.decodeUnknownSync(ApprovedFiles)([
+  { path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' },
+])
+const latestDirection = (project) => {
+  const accepted = [...project.proposals.values()].findLast(({ phase, subject }) =>
+    phase._tag === 'Accepted' && subject.value._tag === 'Direction')
+  if (accepted?.phase._tag !== 'Accepted' || accepted.subject.value._tag !== 'Direction')
+    throw new Error('Missing an accepted direction')
+  return { number: accepted.phase.number, acceptedIn: accepted.phase.acceptedIn, value: accepted.subject.value }
+}
 
-test('the owner approves a later target on the page and a task runs against it', () =>
+// Open a task naming a target and report a write citing it.
+const writeTask = (journal, named, live) => Effect.gen(function* () {
+  const project = yield* readOpenProject(journal)
+  const key = TaskKey.make('task:' + named.toLowerCase())
+  const { key: _key, ...base } = draftFor(project)
+  yield* sendTask(journal, key, project.read, {
+    ...base, facts: [{ name: Name.make(named), value: ContextValue.make('shared') }],
+  }).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session: live }) }))
+  const begun = yield* staffInput(journal, {
+    read: (yield* readOpenProject(journal)).read, line: 'Task', key, move: 'next', input: {},
+  }, live)
+  const reported = yield* staffInput(journal, {
+    read: begun.state.read, line: 'Task', key, move: 'next',
+    input: { attempt: 1, summary: 'Result', found: { _tag: 'Partly', evidence: [
+      { ...artifactQuote, source: { _tag: 'Target', name: Name.make(named) } }] },
+    files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }] },
+  }, live)
+  return { key, state: reported.state }
+})
+
+// Draft, submit and review a direction proposal so the owner's card waits on the page.
+const waitingDirection = (journal, project, key, value) => Effect.gen(function* () {
+  const line = { line: 'Proposal', key }
+  const opened = yield* cliProposal(journal, project, { ...line, move: 'open', input: {
+    subject: { _tag: 'Onboarding' }, previous: { _tag: 'Version', version: latestDirection(project) }, value,
+  } })
+  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value } })
+  const proposal = submitted.state.proposals.get(key)
+  if (!proposal) throw new Error('Missing direction proposal')
+  const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
+  const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
+    input: { facts: evidence('Holds', 'Direction') } },
+  { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
+  expect(reviewed.state.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
+  return reviewed.state
+})
+
+test('a direction acceptance on the page adds targets without replacing them and rechecks a removed one', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    // Source is approved at activation; Report is declared but not approved.
-    const active = yield* activateTasks(journal, opened.state, declared, ['Source'])
-    const started = yield* startWork(journal, active)
-    const first = yield* send(journal, started.state.read)
-    yield* begin(journal, first.state.read)
+    const active = yield* activateTasks(journal, opened.state, declared, ['Source', 'Report'])
+    const started = (yield* startWork(journal, active)).state
+    // Open work using Report, which the next direction version removes.
+    const reportTask = yield* writeTask(journal, 'Report', session)
+    const v2 = revised([declared.targets[0], { name: 'Ledger', summary: 'The ledger write', access: 'Write', count: 'One' }])
+    const key = ProposalKey.make('proposal:targets-v2')
+    const project = yield* waitingDirection(journal, started, key, v2)
     expect(Bun.spawnSync(['git', 'init', '-q', dirname(path)]).exitCode).toBe(0)
     expect(Bun.spawnSync(['git', '-C', dirname(path), 'config', 'user.name', owner.name]).exitCode).toBe(0)
     const server = yield* Effect.promise(() => startProjectServer(dirname(path), { ARISTOTELES_DB: path }, 0))
     let browser
-    let project = yield* readOpenProject(journal)
     try {
+      // The post-activation target approval is gone: the HTTP route refuses Project.next.
+      const refused = yield* Effect.promise(() => fetch(new URL('/api/project/submissions', server.url), {
+        method: 'POST', headers: { origin: server.url.origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ read: project.read, line: 'Project', move: 'next',
+          input: { files, targets: [Name.make('Source')] } }),
+      }))
+      expect(refused.status).toBe(409)
+      expect((yield* Effect.promise(() => refused.json())).code).toBe('WrongMove')
       browser = yield* Effect.promise(() => openProjectPage(server.url.href))
+      yield* Effect.promise(() => browser.page.evaluate(() => { location.hash = '#onboarding' }))
       yield* Effect.promise(() => browser.read(Number(project.read)))
-      const page = browser.page
-      yield* Effect.promise(() => page.getByRole('button', { name: 'Settings', exact: true }).click())
-      const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
-      yield* Effect.promise(() => dialog.getByRole('tab', { name: 'Settings', exact: true }).click())
-      const targets = dialog.locator('[aria-label="Approved targets"]')
-      const report = targets.getByRole('checkbox', { name: /Report/u })
-      yield* Effect.promise(() => report.waitFor())
-      expect(yield* Effect.promise(() => report.isChecked())).toBe(false)
-      yield* Effect.promise(() => report.check())
-      yield* Effect.promise(() => targets.getByRole('button', { name: 'Approve targets', exact: true }).click())
-      const deadline = Date.now() + 5000
-      while ((project.phase._tag !== 'Active' && project.phase._tag !== 'Started' ||
-          !project.phase.targets.includes(Name.make('Report'))) && Date.now() < deadline) {
-        yield* Effect.promise(() => Bun.sleep(25))
-        project = yield* readOpenProject(journal)
-      }
+      const card = browser.page.locator(`[id=${JSON.stringify(key)}]`)
+      const changes = card.locator('[aria-label="Target changes"]')
+      yield* Effect.promise(() => changes.waitFor())
+      const words = yield* Effect.promise(() => changes.innerText())
+      expect(words).toContain('+ Ledger')
+      expect(words).toContain('- Report')
+      yield* Effect.promise(() => card.getByRole('button', { name: 'Accept', exact: true }).click())
     } finally {
       if (browser) yield* Effect.promise(() => browser.close())
       server.stop()
     }
-    if (project.phase._tag !== 'Active' && project.phase._tag !== 'Started') throw new Error('Phase changed')
-    expect(project.phase.targets).toEqual([Name.make('Source'), Name.make('Report')])
-    // A task naming the newly approved target now runs. The server ends fixture sessions,
-    // so a fresh one serves the run after it stops.
-    const secondKey = 'session:' + '2'.repeat(32)
-    const restored = yield* readOpenProject(journal)
-    yield* startSession(journal, restored, {
-      key: secondKey, staff: session.staff, pane: session.pane, staffedIn: staffedIn(restored),
-    })
-    const live = yield* readOpenProject(journal)
-    const second = [...live.sessions.values()].find((held) => held._tag === 'Live' && held.key === secondKey)
-    const key = TaskKey.make('task:approved')
-    const { key: _key, ...base } = draftFor(live)
-    yield* sendTask(journal, key, live.read, {
-      ...base, facts: [{ name: Name.make('Report'), value: ContextValue.make('shared') }],
-    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session: second }) }))
-    const begun = yield* staffInput(journal, {
-      read: (yield* readOpenProject(journal)).read, line: 'Task', key, move: 'next', input: {},
-    }, second)
-    const reported = yield* staffInput(journal, {
-      read: begun.state.read, line: 'Task', key, move: 'next',
-      input: { attempt: 1, summary: 'Result', found: { _tag: 'Partly', evidence: [
-        { ...artifactQuote, source: { _tag: 'Target', name: Name.make('Report') } }] },
-      files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }] },
-    }, second)
-    expect(reported.state.tasks.get(key).phase._tag).toBe('ReadyToReview')
+    let accepted = yield* readOpenProject(journal)
+    const deadline = Date.now() + 5000
+    while ((accepted.phase._tag !== 'Active' && accepted.phase._tag !== 'Started' ||
+        !accepted.phase.targets.includes(Name.make('Ledger'))) && Date.now() < deadline) {
+      yield* Effect.promise(() => Bun.sleep(25))
+      accepted = yield* readOpenProject(journal)
+    }
+    if (accepted.phase._tag !== 'Active' && accepted.phase._tag !== 'Started') throw new Error('Phase changed')
+    // The added target joined the set; the earlier approved target was not replaced.
+    expect(accepted.phase.targets).toContain(Name.make('Source'))
+    expect(accepted.phase.targets).toContain(Name.make('Ledger'))
+    // A write naming the added target is admitted. The server ends fixture sessions, so a
+    // fresh host session serves the run when the old one stopped.
+    let live = [...accepted.sessions.values()].find((held) => held._tag === 'Live')
+    if (!live) {
+      const restored = yield* readOpenProject(journal)
+      const key = 'session:' + '2'.repeat(32)
+      const restarted = yield* startSession(journal, restored, {
+        key, staff: session.staff, pane: session.pane, staffedIn: staffedIn(restored),
+      })
+      live = [...restarted.state.sessions.values()].find((held) => held._tag === 'Live' && held.key === key)
+    }
+    const written = yield* writeTask(journal, 'Ledger', live)
+    expect(written.state.tasks.get(written.key)?.phase._tag).toBe('ReadyToReview')
+    // The Report work was rechecked by the acceptance.
+    const events = yield* journal.eventsAfter(0)
+    expect(events.some((event) => event.line === 'Task' && event.key === reportTask.key &&
+      event.move === 'recheck')).toBe(true)
   })))))

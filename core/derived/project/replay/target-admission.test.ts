@@ -1,83 +1,60 @@
-// The owner approves targets at activation and may approve more later with the same
-// `Project.next` act. A task may open against a declared target, but its report is
-// admitted only against the target set the project approves now.
+// The owner approves targets at activation; a later direction version adds or removes
+// targets through its B18 difference. An added target joins the approved set without
+// replacing it, and work using a removed target is rechecked. The post-activation
+// `Project.next` target approval is gone.
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { join, resolve } from 'node:path'
-import { Authority } from '../../../actions/project.ts'
-import { readOpenProject } from '../../../actions/staff-session.ts'
-import { sendTask } from '../../../actions/task.ts'
+import { Authority, submit } from '../../../actions/project.ts'
+import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
+import { recordTaskCommands, sendTask } from '../../../actions/task.ts'
 import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { acceptDirection, activateTasks, artifactQuote, begin, draftFor, resultInput, send } from '../../../../src/store/task.probe.ts'
+import { acceptDirection, activateTasks, artifactQuote, draftFor, resultInput } from '../../../../src/store/task.probe.ts'
 import { direction } from '../../../../src/store/proposal.probe.ts'
-import { ContextValue, Direction, Name, TaskKey, type Project } from '../../../schema/project.ts'
+import {
+  ApprovedFiles, ContextValue, Direction, DirectionVersion, Name, ReadPosition, Target, TaskKey,
+  acceptedVersion, taskPromptCriteria, type Of, type Project,
+} from '../../../schema/project.ts'
 import { readTrace, registeredChecks } from './driver.ts'
+import type { Journal } from '../../../services/project.ts'
 
 const kinds = ['success', 'fault', 'mutant'] as const
+type WitnessState = {
+  readonly approved: readonly number[]
+  readonly retired: readonly number[]
+  readonly reopened: readonly number[]
+  readonly refused: readonly number[]
+  readonly writes: readonly number[]
+}
 
-test('target admission replays success, fault and mutant witnesses against the engine', () =>
-  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    expect(registeredChecks(resolve(import.meta.dir, '../../../..'))).toContain('targetAdmission')
-    const traces = kinds.map((kind) => ({
-      kind,
-      trace: readTrace(
-        join(import.meta.dir, 'traces', 'targetAdmission-' + kind + '.itf.json.gz'), 'targetAdmission', kind,
-      ),
-    }))
-    expect(new Set(traces.map(({ trace }) => trace.modelRevision)).size).toBe(1)
-    for (const { kind, trace } of traces) {
-      expect(trace.states.length).toBeGreaterThan(1)
-      const last = trace.states[trace.states.length - 1]!.state as {
-        readonly approved: readonly number[]
-        readonly late: readonly number[]
-        readonly lost: readonly number[]
-        readonly writes: readonly number[]
-        readonly refused: readonly number[]
-      }
-      if (kind === 'success') {
-        expect(last.approved).toContain(11)
-        expect(last.writes).toContain(11)
-      }
-      if (kind === 'fault') {
-        expect(last.refused).toContain(10)
-        expect(last.refused).toContain(12)
-        expect(last.lost).toContain(12)
-      }
-      if (kind === 'mutant') {
-        expect(last.late).toContain(13)
-        expect(last.writes).toContain(13)
-      }
+test('target admission replays success, fault and mutant witnesses against the engine', () => {
+  expect(registeredChecks(resolve(import.meta.dir, '../../../..'))).toContain('targetAdmission')
+  const traces = kinds.map((kind) => ({
+    kind,
+    trace: readTrace(
+      join(import.meta.dir, 'traces', 'targetAdmission-' + kind + '.itf.json.gz'), 'targetAdmission', kind,
+    ),
+  }))
+  expect(new Set(traces.map(({ trace }) => trace.modelRevision)).size).toBe(1)
+  for (const { kind, trace } of traces) {
+    expect(trace.states.length).toBeGreaterThan(1)
+    const last = trace.states[trace.states.length - 1]!.state as WitnessState
+    if (kind === 'success') {
+      expect(last.approved).toContain(11)
+      expect(last.approved).toContain(14)
+      expect(last.writes).toContain(11)
     }
-    // Replay Active -> Active approval, dropping an approved target (replaceApproval),
-    // and refusing an undeclared late target (what the mutant allows).
-    const journal = yield* open(path)
-    const opened = yield* create(journal)
-    const withThree = Schema.decodeUnknownSync(Direction)({
-      ...Schema.encodeSync(Direction)(declared),
-      targets: [...declared.targets, { name: 'Ledger', summary: 'The ledger write', access: 'Write', count: 'One' }],
-    })
-    const active = yield* activateTasks(journal, opened.state, withThree, [Name.make('Source'), Name.make('Report')])
-    // Active -> Active keeps Active and updates targets.
-    const activeUpdated = yield* approveTargets(journal, active, ['Source', 'Report', 'Ledger'])
-    expect(activeUpdated.state.phase._tag).toBe('Active')
-    // Undeclared target 13 ("Ghost") is refused on post-activation approval (mutant allows it).
-    const ghost = yield* Effect.result(approveTargets(journal, activeUpdated.state, ['Source', 'Ghost']))
-    if (ghost._tag !== 'Failure') throw new Error('Undeclared target must be refused')
-    expect(ghost.failure.code).toBe('InvalidInput')
-    // Start work, then drop Ledger (replaceApproval): a write citing Ledger is now refused.
-    const started = yield* startWork(journal, activeUpdated.state)
-    const dropped = yield* approveTargets(journal, started.state, ['Source', 'Report'])
-    expect(dropped.state.phase._tag).toBe('Started')
-    const { key, project } = yield* nameTarget(journal, dropped.state, 'Ledger')
-    const report = { ...resultInput(project.read, 7, 1, 'Partly'), key }
-    const refused = yield* Effect.result(staffInput(journal, { ...report, input: { ...(report.input as object),
-      found: { _tag: 'Partly', evidence: [{ ...artifactQuote, source: { _tag: 'Target', name: Name.make('Ledger') } }] },
-      files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
-    } } as never))
-    if (refused._tag !== 'Failure') throw new Error('Dropped target must be refused')
-    expect(refused.failure.code).toBe('InvalidInput')
-  })))))
+    if (kind === 'fault') {
+      expect(last.refused).toContain(10)
+      expect(last.retired).toContain(12)
+      expect(last.reopened).toContain(12)
+    }
+    // The mutant either replaced the approved set or skipped a removed target's recheck.
+    if (kind === 'mutant')
+      expect(last.writes.some((name) => !last.approved.includes(name) || last.retired.includes(name))).toBe(true)
+  }
+})
 
 const declared = Schema.decodeUnknownSync(Direction)({
   ...Schema.encodeSync(Direction)(direction),
@@ -86,26 +63,40 @@ const declared = Schema.decodeUnknownSync(Direction)({
     { name: 'Report', summary: 'The published report', access: 'Write', count: 'One' },
   ],
 })
-const approveTargets = (
-  journal: Parameters<typeof ownerInput>[0], project: Project, targets: readonly string[],
-  read = project.read,
-) => ownerInput(journal, { read, line: 'Project', move: 'next',
-  input: { targets: targets.map((name) => Name.make(name)) } })
-// A working project that approved only the named targets at activation, with its first
-// task sent and begun.
-const working = (
-  journal: Parameters<typeof send>[0], approved: readonly string[],
-) => Effect.gen(function* () {
-  const opened = yield* create(journal)
-  const active = yield* activateTasks(journal, opened.state, declared, approved.map((name) => Name.make(name)))
-  const started = yield* startWork(journal, active)
-  const sent = yield* send(journal, started.state.read)
-  return (yield* begin(journal, sent.state.read)).state
+const ledger = Schema.decodeUnknownSync(Target)({
+  name: 'Ledger', summary: 'The ledger write', access: 'Write', count: 'One',
 })
-// Open one more task naming a declared target.
-const nameTarget = (
-  journal: Parameters<typeof send>[0], project: Project, named: string,
-) => Effect.gen(function* () {
+// Later direction versions declare the same guidance with a different target set; no
+// command rules keeps the review of the target tasks to its direction criterion.
+const directed = (targets: readonly (typeof declared.targets)[number][]): Direction =>
+  Schema.decodeUnknownSync(Direction)({ ...Schema.encodeSync(Direction)(declared), standards: [], targets })
+
+const approvedFiles = Schema.decodeUnknownSync(ApprovedFiles)([
+  { path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' },
+])
+
+type DirectionVersionValue = Of<typeof DirectionVersion>
+
+const latestAccepted = (project: Project): DirectionVersionValue => {
+  let found: DirectionVersionValue | undefined
+  for (const proposal of project.proposals.values()) {
+    const version = acceptedVersion(proposal)
+    if (version?.value._tag !== 'Direction') continue
+    if (!found || version.acceptedIn > found.acceptedIn)
+      found = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
+  }
+  if (!found) throw new Error('Missing an accepted direction')
+  return found
+}
+
+const activate = (journal: Journal, targets: readonly string[]) => Effect.gen(function* () {
+  const opened = yield* create(journal)
+  return (yield* activateTasks(journal, opened.state, declared, targets.map((name) => Name.make(name))))
+})
+const activated = (journal: Journal) => activate(journal, ['Source', 'Report'])
+
+// Open one more task naming a declared target, and begin it.
+const nameTarget = (journal: Journal, project: Project, named: string) => Effect.gen(function* () {
   const key = TaskKey.make('task:target')
   const { key: _key, ...base } = draftFor(project)
   const draft = { ...base, facts: [{ name: Name.make(named), value: ContextValue.make('shared') }] }
@@ -117,46 +108,106 @@ const nameTarget = (
   })
   return { key, project: started.state }
 })
+const targetQuote = (named: string) => ({
+  ...artifactQuote, source: { _tag: 'Target' as const, name: Name.make(named) },
+})
+const reportTarget = (journal: Journal, project: Project, key: Of<typeof TaskKey>, named: string) => {
+  const report = { ...resultInput(project.read, 7, 1, 'Partly'), key }
+  return staffInput(journal, { ...report, input: { ...(report.input as object),
+    found: { _tag: 'Partly', evidence: [targetQuote(named)] },
+    files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+  } } as never)
+}
+// Carry a ReadyToReview task through its review to Done, citing its target in the outcome.
+const finishTask = (journal: Journal, project: Project, key: Of<typeof TaskKey>) => Effect.gen(function* () {
+  const ready = (yield* recordTaskCommands(journal, key, project.read, [])).state
+  const live = [...ready.sessions.values()].find((held) => held._tag === 'Live')
+  if (live?._tag !== 'Live') throw new Error('Missing live review session')
+  const assigned = (yield* startChild(journal, ready, key, live, 'Review')).state
+  const task = assigned.tasks.get(key)!
+  const phase = task.phase
+  if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
+    throw new Error('Expected an assigned review')
+  const facts = {
+    outcomes: taskPromptCriteria(assigned, task).map((criterion) => ({
+      _tag: 'Holds' as const, criterion, evidence: targetQuote('Report'),
+    })),
+    findings: [],
+  }
+  const reviewed = yield* submit(journal, { read: assigned.read, line: 'Task', key, move: 'review',
+    input: { facts } }).pipe(Effect.provideService(Authority, {
+    actor: Effect.succeed({ _tag: 'Review', line: 'Task', key, session: live,
+      queuedIn: phase.assignment.queuedIn } as const),
+  }))
+  expect(reviewed.state.tasks.get(key)?.phase._tag).toBe('Done')
+  return reviewed.state
+})
 
-test('a declared target is admitted to a task report only after the owner approves it', () =>
+test('Project.next is refused after activation, and a direction acceptance adds a target without replacing the set', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    // Source is approved at activation; Report is declared but not approved.
-    const project0 = yield* working(journal, ['Source'])
-    const { key, project } = yield* nameTarget(journal, project0, 'Report')
-    // The task names a declared target, but the project does not approve it yet.
-    const refused = yield* Effect.result(staffInput(journal, { ...resultInput(project.read, 7, 1, 'Partly'), key }))
-    if (refused._tag !== 'Failure') throw new Error('The report must be refused before approval')
-    expect(refused.failure.code).toBe('InvalidInput')
-    // Accepting a direction changes the declared set without a Project.apply: the old read
-    // cannot approve its targets.
-    const revised = Schema.decodeUnknownSync(Direction)({
-      ...Schema.encodeSync(Direction)(declared),
-      targets: [...declared.targets, { name: 'Ledger', summary: 'The ledger write', access: 'Write', count: 'One' }],
-    })
-    const accepted = yield* acceptDirection(journal, project, revised)
-    const stale = yield* Effect.result(approveTargets(journal, accepted, ['Source', 'Report'], project.read))
-    if (stale._tag !== 'Failure') throw new Error('The approval must be stale after a direction acceptance')
-    expect(stale.failure.code).toBe('Stale')
-    const approved = yield* approveTargets(journal, accepted, ['Source', 'Report'])
-    // Work had started, so the approval lands on Started and keeps that phase.
-    const phase = approved.state.phase
-    if (phase._tag !== 'Started' && phase._tag !== 'Active') throw new Error('The project stays open')
-    expect(phase._tag).toBe('Started')
-    expect(phase.targets).toEqual([Name.make('Source'), Name.make('Report')])
-    const report = { ...resultInput(approved.state.read, 7, 1, 'Partly'), key }
-    const reported = yield* staffInput(journal, { ...report, input: { ...(report.input as object),
-      found: { _tag: 'Partly', evidence: [{ ...artifactQuote, source: { _tag: 'Target', name: Name.make('Report') } }] },
-      files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
-    } } as never)
+    const active = yield* activated(journal)
+    const next = { files: approvedFiles, targets: [Name.make('Source')] }
+    const refusedActive = yield* Effect.result(ownerInput(journal, {
+      read: active.read, line: 'Project', move: 'next', input: next,
+    }))
+    if (refusedActive._tag !== 'Failure') throw new Error('Project.next must be refused on Active')
+    expect(refusedActive.failure.code).toBe('WrongMove')
+    const started = (yield* startWork(journal, active)).state
+    const refusedStarted = yield* Effect.result(ownerInput(journal, {
+      read: started.read, line: 'Project', move: 'next', input: next,
+    }))
+    if (refusedStarted._tag !== 'Failure') throw new Error('Project.next must be refused on Started')
+    expect(refusedStarted.failure.code).toBe('WrongMove')
+    // v2 adds Ledger: its acceptance applies the target through the same diff check.
+    const v2 = directed([...declared.targets, ledger])
+    const accepted = yield* acceptDirection(journal, started, v2, latestAccepted(started))
+    const phase = accepted.phase
+    if (phase._tag !== 'Active' && phase._tag !== 'Started') throw new Error('The project stays open')
+    expect(phase.targets).toContain(Name.make('Source'))
+    expect(phase.targets).toContain(Name.make('Report'))
+    expect(phase.targets).toContain(Name.make('Ledger'))
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    expect(events.some((event) => event.line === 'Project' && event.move === 'apply' &&
+      accepted.proposals.get(event.input.proposal)?.subject.value._tag === 'Direction')).toBe(true)
+    // A write naming the newly approved target is admitted.
+    const { key, project } = yield* nameTarget(journal, accepted, 'Ledger')
+    const reported = yield* reportTarget(journal, project, key, 'Ledger')
     expect(reported.state.tasks.get(key)!.phase._tag).toBe('ReadyToReview')
+  })))))
+
+test('a direction acceptance removing a target rechecks Done work using it and keeps the others approved', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const started = (yield* startWork(journal, (yield* activated(journal)))).state
+    const v2 = directed([...declared.targets, ledger])
+    const afterAdd = yield* acceptDirection(journal, started, v2, latestAccepted(started))
+    const { key, project } = yield* nameTarget(journal, afterAdd, 'Report')
+    const ready = yield* reportTarget(journal, project, key, 'Report')
+    expect(ready.state.tasks.get(key)!.phase._tag).toBe('ReadyToReview')
+    const done = yield* finishTask(journal, ready.state, key)
+    // v3 removes Report: Done work naming it is reopened, and its stale target evidence dropped.
+    const v3 = directed([...declared.targets, ledger].filter(({ name }) => name !== 'Report'))
+    const accepted = yield* acceptDirection(journal, done, v3, latestAccepted(done))
+    const phase = accepted.phase
+    if (phase._tag !== 'Active' && phase._tag !== 'Started') throw new Error('The project stays open')
+    expect(phase.targets).toContain(Name.make('Source'))
+    expect(phase.targets).toContain(Name.make('Ledger'))
+    const rechecked = accepted.tasks.get(key)?.phase
+    if (rechecked?._tag !== 'ReadyToReview' && rechecked?._tag !== 'Reviewing')
+      throw new Error('The Done task must return to recheck')
+    expect(rechecked.basis._tag).toBe('Recheck')
+    expect(accepted.tasks.get(key)!.direction.value.targets.some(({ name }) => name === 'Report')).toBe(false)
+    // The outcome cited the removed target, so it is not reused: the criterion is to check.
+    if (rechecked.basis._tag === 'Recheck') expect(rechecked.basis.changed.length).toBeGreaterThan(0)
   })))))
 
 test('a Read target is refused for a write even when the owner approves it', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const project0 = yield* working(journal, ['Source'])
-    const { key, project } = yield* nameTarget(journal, project0, 'Source')
+    const active = yield* activate(journal, ['Source'])
+    const started = (yield* startWork(journal, active)).state
+    const { key, project } = yield* nameTarget(journal, started, 'Source')
     // A write result names its Read target and cites it: the write itself is refused.
     const report = { ...resultInput(project.read, 7, 1), key }
     const refused = yield* Effect.result(staffInput(journal, { ...report, input: {
