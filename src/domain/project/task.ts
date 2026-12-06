@@ -1,7 +1,7 @@
 import { hostRole } from './roles.ts'
 import { Effect, Schema } from 'effect'
 import { applicableContract, ContractValue } from './contract.ts'
-import { DirectionVersion, Fact, Rule, Standard } from './direction.ts'
+import { DirectionVersion, Fact, Reviewer, Rule, Standard } from './direction.ts'
 import { Evidence, Lines, PartResult, outcomeOf } from './evidence.ts'
 import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
 import { versionOf, type Version } from './version.ts'
@@ -9,7 +9,7 @@ import { Partition, TASK_DEPTH_CAP, parentOf, taskAdmission, taskDepth, taskMemb
 import { Fix } from './fix.ts'
 import { Question } from './question.ts'
 import type { Project } from './records.ts'
-import { Responsibility, aiStaffOf, humanOf, staffOf } from './staff.ts'
+import { Responsibility, aiStaffOf } from './staff.ts'
 import {
   AttemptNumber, ContractText, EventNumber, FileContents, FilePath, Goal, Name,
   QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, RoleKey, StaffSessionKey, StoredActor,
@@ -221,8 +221,14 @@ const parent = {
 }
 
 const taskFields = {
-  key: TaskKey, name: Name, goal: Goal, role: RoleKey, reviewer: RoleKey, at: Timestamp,
-  responsibility: versionOf(Responsibility), reviewerResponsibility: versionOf(Responsibility), direction: DirectionVersion,
+  key: TaskKey, name: Name, goal: Goal, role: RoleKey, reviewer: Reviewer, at: Timestamp,
+  responsibility: versionOf(Responsibility), direction: DirectionVersion,
+  // The review a task owes: none when the owner reviews it, or the reviewer's responsibility
+  // version when AI staff serves the reviewer role.
+  reviewerResponsibility: Schema.Union([
+    Schema.TaggedStruct('None', {}),
+    Schema.TaggedStruct('Present', { version: versionOf(Responsibility) }),
+  ]),
   facts: Schema.Array(Fact),
   questions: recordsByKey(Question, QuestionKey),
   retryCount: RetryCount, automaticRetry: Schema.Literals(['Available', 'Used']), changedIn: EventNumber,
@@ -499,11 +505,9 @@ export const taskCommandRules = (project: Project, task: Task) =>
 
 export const taskRole = (task: Task) => task.role
 
-// The member staffing the reviewer role: an AI Staff or a Human serving a workflow stage.
-export const taskReviewer = (project: Project, task: Task) => staffOf(project, task.reviewer)
-export const taskReviewHuman = (project: Project, task: Task) => humanOf(project, task.reviewer)
-// The AI staff a review runs in. A Human reviewer has no session, so it is not this value.
+// The AI staff a review runs in. An owner-reviewed stage has no staff session.
 export const taskReviewStaff = (project: Project, task: Task) => {
-  const reviewer = aiStaffOf(project, task.reviewer)
+  if (task.reviewer._tag === 'Owner') return undefined
+  const reviewer = aiStaffOf(project, task.reviewer.key)
   return reviewer?.subagents === 0 ? aiStaffOf(project, hostRole(project).key) : reviewer
 }

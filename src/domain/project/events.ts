@@ -10,7 +10,7 @@ import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol } from './lines.ts'
 import { Attempt, CommandOutcomes, Feedback, FoundField, Operation, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
 import { PartResult, Evidence } from './evidence.ts'
-import { Budget, DirectionVersion, Fact } from './direction.ts'
+import { Budget, DirectionVersion, Fact, Reviewer } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
 import { actLine } from './act.ts'
 import { AiStaff, Owner, Pane, Roles, Subscription, Usage } from './staff.ts'
@@ -21,7 +21,7 @@ import {
 
 const configuration = Schema.Struct({ owner: Owner, roles: Roles, staff: AiStaff, subscription: Subscription })
 export const TaskDraft = Schema.Struct({
-  name: Name, goal: Goal, role: RoleKey, reviewer: RoleKey, direction: DirectionVersion,
+  name: Name, goal: Goal, role: RoleKey, reviewer: Reviewer, direction: DirectionVersion,
   facts: Schema.Array(Fact).check(Schema.makeFilter((facts) => new Set(facts.map(({ name }) => name)).size === facts.length)),
 })
 export const TaskDraftWithPartition = Schema.Struct({

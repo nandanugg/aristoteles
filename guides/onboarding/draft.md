@@ -23,11 +23,10 @@ says which name the file has and which name the directory uses.
 The opening file has `owner`, `roles` (exactly one Host and one Pipeline; a Work role may be
 listed too), `staff` (the initial AI staff assigned to the host), and `subscription`. Use the
 checked records. Opening needs only the Host and Pipeline roles; a Work role that the assessment
-shows is added later as a Role proposal. A later staffing proposal may assign that Work role to a
-Human (`_tag: Human` with a key, name and roles) as a workflow reviewer; the Host and Pipeline
-stay AI. The owner is the only human who can access the project, so that Human is the owner;
-there is no identity, login, or invite for anyone else, ever. This complete example needs only
-the owner name and the CLI values replaced:
+shows is added later as a Role proposal. A later staffing proposal assigns that Work role to AI
+staff; staffing admits no person. A stage whose direction marks its reviewer as `Owner` is
+reviewed by the project owner; there is no identity, login, or invite for anyone else, ever.
+This complete example needs only the owner name and the CLI values replaced:
 
 ```yaml
 # schema: Opening
@@ -64,8 +63,8 @@ roles:
         summary: Build the deliverable
         introduction: Read the brief and the accepted direction.
         duties: [Build the assigned deliverable against its targets.]
-  # A Work role the staffing proposal gives to the owner as a Human workflow reviewer.
-  # It is declared here and left uncovered until that proposal assigns it.
+  # A Work role for confirmation work. It is declared here and left uncovered until a
+  # staffing proposal assigns it to AI staff.
   - _tag: Work
     key: role:reviewer
     name: Reviewer
@@ -145,11 +144,10 @@ key names the new role key: `proposal:builder` adds `role:builder`. Accepting it
 the roles map; it never changes or removes an existing role. A role is edited only by a
 Responsibility proposal and is never deleted.
 
-The new role is uncovered until a staffing proposal assigns it to an AI staff or a Human. No
-task may be sent to an uncovered role, so propose the staffing change after the role is accepted.
-A role given in the opening file counts the same way and needs staffing before tasks use it. A
-Human serves a workflow role as the stage's reviewer; the work role of a task still needs an AI
-staff.
+The new role is uncovered until a staffing proposal assigns it to AI staff. No task may be sent
+to an uncovered role, so propose the staffing change after the role is accepted. A role given in
+the opening file counts the same way and needs staffing before tasks use it. A stage's reviewer
+may be the owner instead of a role; the work role of a task always needs AI staff.
 
 ## The page and activation
 
@@ -222,10 +220,12 @@ input:
     stages:
       - name: Build
         role: role:builder
+        reviewer: { _tag: Role, key: role:pipeline }
         work: Build the deliverable from the source.
         where: { _tag: Project }
       - name: Confirm
         role: role:reviewer
+        reviewer: { _tag: Owner }
         work: Confirm the deliverable before it is published.
         where: { _tag: Project }
     standards:

@@ -31,7 +31,7 @@ const selected = Schema.decodeUnknownSync(Direction)({
   _tag: 'Direction', name: 'Write a document', summary: 'Show the evidence',
   text: 'A direction with a scoped rule.',
   source: { _tag: 'Company', repository: 'https://example.test/directions', commit: 'a'.repeat(40), folder: 'docs' },
-  stages: [{ name: 'Write', role: host.key, work: 'Write the document.', where: { _tag: 'Project' } }],
+  stages: [{ name: 'Write', role: host.key, reviewer: { _tag: 'Role', key: host.key }, work: 'Write the document.', where: { _tag: 'Project' } }],
   standards: [],
 })
 const part = (key: string) => ({

@@ -5,7 +5,7 @@
 // on (see the S5 fix report, D8).
 import {
   TaskKey, activeRunCount, aiStaffOf, attemptToObserve, latestSession, parentOf, runConcurrency, runRoot, senderOf, staffOf,
-  subagentCapacity, taskLine, taskMembership, taskReviewStaff, taskReviewHuman, taskRole, taskStart, unsettledAttempt,
+  subagentCapacity, taskLine, taskMembership, taskReviewStaff, taskRole, taskStart, unsettledAttempt,
   type Of, type Party, type Project, type Staff, type StoredEvent, type Task, type Timestamp, type WaitReason,
 } from '../../schema/project.ts'
 import { hostRunningGroupFor, nextHostEntry } from '../../state/host-review.ts'
@@ -37,7 +37,7 @@ const nextStaff = (project: Project, task: Task): Staff | undefined => {
 const hostQueueWait = (project: Project, task: Task): boolean => {
   const phase = task.phase
   if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting') return false
-  if (aiStaffOf(project, task.reviewer)?.subagents !== 0) return false
+  if (task.reviewer._tag !== 'Role' || aiStaffOf(project, task.reviewer.key)?.subagents !== 0) return false
   if (hostRunningGroupFor(project, task)) return true
   const head = nextHostEntry(project)
   if (head === undefined) return false
@@ -104,11 +104,10 @@ export const waitReason = (
 
   if (hostQueueWait(project, task)) return { _tag: 'ReviewQueue' }
 
-  // A stage whose reviewer role is served by a Human owes the person's review facts; no
-  // session or subagent slot holds it.
-  const human = task.phase._tag === 'Reviewing' && waitingReview(task)
-    ? taskReviewHuman(project, task) : undefined
-  if (human) return { _tag: 'Human', staff: human.key }
+  // A stage the owner reviews owes the owner's review facts; no session or subagent slot
+  // holds it.
+  if (task.phase._tag === 'Reviewing' && waitingReview(task) && task.reviewer._tag === 'Owner')
+    return { _tag: 'WaitingForOwner' }
 
   // The engine's own order: a paused session cannot take the move at all, because the move
   // needs a live session; a missing or ended session is refused with RetiredSession before

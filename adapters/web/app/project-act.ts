@@ -120,7 +120,8 @@ export const acceptEffectLines = (
       Markdown.make(`Accept the direction ${value.name}`),
       Markdown.make(value.summary),
       Markdown.make(value.text),
-      ...value.stages.map((stage) => Markdown.make(`Stage ${stage.name} · ${roleLabel(project, stage.role)} · ${stage.work}`)),
+      ...value.stages.map((stage) => Markdown.make(
+        `Stage ${stage.name} · ${roleLabel(project, stage.role)} · reviewer ${stage.reviewer._tag === 'Owner' ? 'Owner' : roleLabel(project, stage.reviewer.key)} · ${stage.work}`)),
     ]
     case 'Responsibility': return [
       Markdown.make(`Accept the responsibility of ${roleLabel(project, value.role)}`),
@@ -138,9 +139,7 @@ export const acceptEffectLines = (
     case 'Staffing': return [
       Markdown.make('Accept the staffing arrangement'),
       ...[...value.staff.values()].map((staff) => Markdown.make(
-        staff._tag === 'Staff'
-          ? `${staff.name} · ${staff.model} · ${staff.roles.map((key) => roleLabel(project, key)).join(', ')}`
-          : `${staff.name} · Human · ${staff.roles.map((key) => roleLabel(project, key)).join(', ')}`)),
+        `${staff.name} · ${staff.model} · ${staff.roles.map((key) => roleLabel(project, key)).join(', ')}`)),
     ]
     case 'Settings': return [
       Markdown.make('Accept the project settings'),

@@ -6,7 +6,7 @@ import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskReviewHuman, taskRole, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
@@ -120,7 +120,6 @@ export const projectTaskWords = (
   const pending = taskDropRequest(task)
   const parent = parentOf(project, task.key)
   const proposal = phase._tag === 'Raised' ? pendingFix(project, task.key) : undefined
-  const humanReviewer = taskReviewHuman(project, task)
   const contract = parent ? acceptedContract(project, parent.key) : undefined
   const retained = phase._tag === 'Raised' && phase.retained._tag === 'Retained' ? phase.retained.result : undefined
   const result = phase._tag === 'Reviewing' || phase._tag === 'ReadyToReview' || phase._tag === 'Done' ? phase.result
@@ -160,9 +159,14 @@ export const projectTaskWords = (
     `Direction: ${task.direction.value.name} (version ${task.direction.number})`,
     `Role: ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} (responsibility version ${task.responsibility.number})`,
     ...task.responsibility.value.duties,
-    `Reviewer ${roleOf(project, task.reviewer)?.name ?? task.reviewer} (responsibility version ${task.reviewerResponsibility.number})` +
-      (humanReviewer ? ` · Human ${humanReviewer.name}` : ''),
-    ...task.reviewerResponsibility.value.duties,
+    ...(task.reviewer._tag === 'Owner'
+      ? ['Reviewer Owner']
+      : [
+        `Reviewer ${roleOf(project, task.reviewer.key)?.name ?? task.reviewer.key}` +
+          (task.reviewerResponsibility._tag === 'Present'
+            ? ` (responsibility version ${task.reviewerResponsibility.version.number})` : ''),
+        ...(task.reviewerResponsibility._tag === 'Present' ? task.reviewerResponsibility.version.value.duties : []),
+      ]),
     ...task.direction.value.stages.map((stage) => `${stage.name}: ${stage.work}`),
     ...taskReviewCriteria(project, task).map((rule) => `${taskCriterionWords(project, task, rule)}: ${rule.text}`),
     `Phase: ${phase._tag}`,
@@ -363,9 +367,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             if (value._tag === 'Staffing') {
               const staff = value.staff.get(session.staff)
               return [`Applied staffing (version ${number})`, ...(staff
-                ? staff._tag === 'Staff'
-                  ? [`${staff.name} · ${staff.roles.join(', ')} · ${staff.model}`, staff.why]
-                  : [`${staff.name} · ${staff.roles.join(', ')} · Human`]
+                ? [`${staff.name} · ${staff.roles.join(', ')} · ${staff.model}`, staff.why]
                 : [])].join('\n')
             }
             if (value._tag === 'Settings')
@@ -589,8 +591,8 @@ const reasonWords = (project: Project, task: Task, reason: WaitReason): WaitWord
       `The session of ${staffName(project, reason.staff)} is paused. A resume or an end moves it.`)
     case 'NoSession': return waitWords('No live session',
       `The owner launches ${staffName(project, reason.staff)}’s session.`)
-    case 'Human': return waitWords('Human review',
-      `${staffName(project, reason.staff)} reviews this stage. Their holds or breaks move it next or back.`)
+    case 'WaitingForOwner': return waitWords('Waiting for you',
+      'The owner reviews this stage. The owner’s holds or breaks move it next or back.')
     case 'Unsettled': return waitWords(`Attempt ${reason.attempt} unsettled`,
       `Attempt ${reason.attempt} of ${task.name} (${reason.task}) has no reported result. ` +
       (task.phase._tag === 'Dropped'

@@ -25,15 +25,15 @@ outside it. A deliverable is the result one task owes; the target is where it la
 
 Three shapes cover most work:
 
-- **A document region** (Shape A) is a region deliverable with `Read`/`Write` targets, a `Human`
-  confirmation stage served by the owner, and a publish `Operation`.
+- **A document region** (Shape A) is a region deliverable with `Read`/`Write` targets, an owner-
+  reviewed confirmation stage, and a publish `Operation`.
 - **A recurring fan-out refresh** (Shape B) is a root run with `basis`, a change-set stage that
   computes changed versus unchanged items, generated parts carrying item `facts`, carried
   unchanged items from the basis run's `Done` collection, and a run `budget` (`tokens`,
   `minutes`) plus `concurrency`.
 - **A live-runtime ticket** (Shape C) is a ticket over a multi-repo target set (`Read`/`Write`
   targets), `Operation` tracking (`work track` with `NotStarted` → `Running` →
-  `Succeeded | Failed`, and a retry naming `previous`), and `Human` review stages.
+  `Succeeded | Failed`, and a retry naming `previous`), and owner review stages.
 
 ## Lines and moves
 
@@ -114,7 +114,7 @@ it would change as a finding.
 
 A task is one goal for one role under one accepted direction version, with the facts that place
 it and a review that decides it. Its facts name the deliverable and the targets it works on. A
-task has a key, name, goal, role, reviewer, direction version, facts, and questions. A leaf task
+task has a key, name, goal, role, reviewer (a role or the owner), direction version, facts, and questions. A leaf task
 is one attempt. A parent task owns a partition of parts.
 
 An attempt is one agent in one session producing one result for one review. The attempt record

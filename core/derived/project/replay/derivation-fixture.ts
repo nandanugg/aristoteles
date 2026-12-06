@@ -298,7 +298,7 @@ export const fixtureFor = (project: ProjectType) => {
     const subjectWork = facts.work === 'DParent' ? parentWork([part('task:part')]) : { _tag: 'Leaf' }
     const subject = task(SUBJECT, {
       work: subjectWork, phase: subjectPhase(facts),
-      reviewer: facts.queue ? 'role:review' : baseTask.reviewer,
+      reviewer: facts.queue ? { _tag: 'Role', key: 'role:review' } : baseTask.reviewer,
     })
     tasks.push(subject)
     // A parent's collected result names a real Done part; the reference has to resolve.
@@ -354,7 +354,7 @@ export const fixtureFor = (project: ProjectType) => {
     }
     if (facts.queue) {
       tasks.push(task(AHEAD, {
-        reviewer: 'role:review', changedIn: 12,
+        reviewer: { _tag: 'Role', key: 'role:review' }, changedIn: 12,
         phase: { _tag: 'Reviewing', result: result(1), outcomes: [], basis: { _tag: 'None' },
           assignment: { _tag: 'Waiting', queuedIn: 1 } },
       }))

@@ -99,22 +99,21 @@ A returned task joins the work queue and stays with its role: whichever staff se
 role now continues from the previous result and the feedback, with every break or broken
 promise and its evidence, and pickup checks capacity as for any start.
 
-## A person's stage review
+## The owner's stage review
 
-A task whose reviewer role is served by a Human is a workflow stage. It waits for that person as
-a **Human review** row: the page's **Waits for you** list names the person, and the task card
-says the stage waits for them. No AI session takes it. When the deliverable is a document
+A task whose direction marks the reviewer `Owner` is a workflow stage. It waits for the owner
+as an **owner review** row: the page's **Waits for you** list names it, and the task card says
+the stage waits for the owner. No AI session takes it. When the deliverable is a document
 region, this is Shape A: `Read`/`Write` targets, the owner's confirmation stage, and a publish
 `Operation` tracked with `work track`.
 
-The person reports ordinary task review facts, exactly as any reviewer does
+The owner reports ordinary task review facts, exactly as any reviewer does
 (work guide review): one outcome for each pinned criterion, with the evidence it rests on.
-`Holds` moves the stage to Done; `Breaks` returns it with that break as feedback. An AI staff
-cannot submit the person's review, and no one else can answer for them. The owner is the only
-human who can access the project: there is no identity, login, or invite for anyone else, now or
-ever. A Human-served workflow role is therefore served by the owner. The owner's coordination
-choices (accept a proposal, take a raised result as is, drop, add budget) stay separate from this
-workflow review, and the task card hides them while the owner is the assigned Human reviewer.
+`Holds` moves the stage to Done; `Breaks` returns it with that break as feedback. AI staff
+cannot submit the owner's review, and no one else can answer for the owner. There is no
+identity, login, or invite for anyone else, now or ever. The owner's coordination choices
+(accept a proposal, take a raised result as is, drop, add budget) stay separate from this
+workflow review, and the task card hides them while the owner's review is owed.
 
 ## Observation-only review commands
 

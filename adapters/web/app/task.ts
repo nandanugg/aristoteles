@@ -12,7 +12,7 @@ import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, humanByName, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskReviewHuman, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, TokenCount, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type TargetCitation, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, TokenCount, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type TargetCitation, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
@@ -52,8 +52,7 @@ export const taskNextWords = (project: Project, task: Task): string => {
   if (step) return task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined
     ? 'you report what was found'
     : 'you ' + NEXT_WORDS[step.for]
-  const person = taskReviewHuman(project, task)
-  if (person) return `the person ${person.name} reviews it`
+  if (task.reviewer._tag === 'Owner') return 'you review it'
   // A requested stop names its own target's duty; a dropped task owes nobody once settled.
   if (task.phase._tag === 'Requested') return task.phase.target._tag === 'Review'
     ? 'the reviewer confirms the stop' : 'the assignee confirms the stop'
@@ -246,21 +245,18 @@ function DropInput({ requiresFound, requireWhy = true, action, onSubmit }: {
 export const dropInput = (props: Parameters<typeof DropInput>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${DropInput} ...${props} key=${key} />`
 
-// A stage whose reviewer role is served by a Human takes the owner's ordinary task review
-// facts on the page. The owner is the only human who can access the project, so the form is the
-// owner's only when the assigned person is the owner's own staffing member.
+// A stage the owner reviews takes the owner's ordinary task review facts on the page.
 export const humanReviewFor = (project: Project, task: Task) => {
   const phase = task.phase
   if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting') return undefined
-  const person = taskReviewHuman(project, task)
-  return person && humanByName(project, project.owner.name)?.key === person.key ? person : undefined
+  return task.reviewer._tag === 'Owner' ? project.owner : undefined
 }
 
-// The owner's coordination controls (drop, take as is) stay off the card while the owner is
-// the assigned Human reviewer: that card owes ordinary review facts, not an owner decision.
+// The owner's coordination controls (drop, take as is) stay off the card while the owner
+// reviews the stage: that card owes ordinary review facts, not an owner decision.
 export const ownerCoordinates = (project: Project, task: Task): boolean =>
   taskMembership(project, task) === 'Current' && senderOf(project, task)?._tag === 'Human' &&
-  humanReviewFor(project, task) === undefined
+  task.reviewer._tag !== 'Owner'
 
 // The page form's facts: one outcome for every pinned prompt criterion, and an optional
 // finding with the same quoted evidence.
@@ -510,7 +506,7 @@ function TaskPanel({ task, project, history, events, submit }: {
       <p>${task.direction.value.name} · version ${task.direction.number}</p>
       <p>Responsibility version ${task.responsibility.number}</p>
       <ol aria-label="Direction stages">${task.direction.value.stages.map((stage, index) => html`<li key=${index}>
-        ${stage.name} · ${roleOf(project, stage.role)?.name ?? stage.role} · ${stage.work}
+        ${stage.name} · ${roleOf(project, stage.role)?.name ?? stage.role} · reviewer ${stage.reviewer._tag === 'Owner' ? 'Owner' : roleOf(project, stage.reviewer.key)?.name ?? stage.reviewer.key} · ${stage.work}
       </li>`)}</ol>
       ${taskReviewCriteria(project, task).map((rule, index) => html`<p key=${index}>${taskCriterionWords(project, task, rule)} · ${rule.text}</p>`)}
     </details>

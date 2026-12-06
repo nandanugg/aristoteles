@@ -309,13 +309,7 @@ function Agents({ project, events }: {
         <div class="gear-item-head"><strong>${row.role.name}</strong><span class="chip">${row.role._tag}</span></div>
         <p class="muted">No staff serves this role yet.</p>
       </li>`
-      : row._tag === 'Human'
-        ? html`<li class="gear-item" key=${row.role.key}>
-          <div class="gear-item-head"><strong>${row.staff.name}</strong><span class="chip">Human</span>
-            <span class="muted">${row.role.name} · ${row.role._tag}</span></div>
-          <p class="muted">A person serves this workflow role; their review facts move the stage.</p>
-        </li>`
-        : agentItem({ project, row }))}</ul>
+      : agentItem({ project, row }))}</ul>
   </section>`
 }
 export const agents = (props: Parameters<typeof Agents>[0], key?: string | number): ReturnType<typeof html> =>

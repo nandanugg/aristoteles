@@ -10,7 +10,7 @@ import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
 import { hostRole,
-  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, namedTargets, activeWork, validateRunFacts, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, aiStaffByKey, aiStaffOf, humanOf, staffOf,
+  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, namedTargets, activeWork, validateRunFacts, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, aiStaffByKey, aiStaffOf, staffOf,
   type LiveSession, type Of, type PartitionDraft, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
@@ -86,17 +86,25 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     if (namedTargets(draft.direction.value, draft.facts).length > 1)
       return Result.fail(refuse('InvalidInput', Rationale.make('A task may name only one target.')))
     const role = roleOf(project, draft.role)
-    const reviewer = roleOf(project, draft.reviewer)
-    if (!role || !reviewer) return wrongActor()
-    if (humanOf(project, draft.role))
-      return Result.fail(refuse('InvalidInput', Rationale.make(
-        'A person serves a workflow role as the stage’s reviewer, not as its work role.')))
+    if (!role) return wrongActor()
     const responsibility = responsibilityOf(project, role.key)
-    const reviewerResponsibility = responsibilityOf(project, reviewer.key)
-    if (!responsibility || !reviewerResponsibility) return wrongActor()
-    if (!staffOf(project, draft.role) || !staffOf(project, draft.reviewer))
+    if (!responsibility) return wrongActor()
+    if (!staffOf(project, draft.role))
       return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
-    if (responsibility.acceptedIn > read || reviewerResponsibility.acceptedIn > read) return stale()
+    if (responsibility.acceptedIn > read) return stale()
+    let reviewerResponsibility: Task['reviewerResponsibility'] = { _tag: 'None' }
+    if (draft.reviewer._tag === 'Role') {
+      const reviewer = roleOf(project, draft.reviewer.key)
+      const version = reviewer && responsibilityOf(project, reviewer.key)
+      if (!reviewer || !version) return wrongActor()
+      if (!staffOf(project, draft.reviewer.key))
+        return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
+      if (version.acceptedIn > read) return stale()
+      reviewerResponsibility = { _tag: 'Present', version }
+    } else if (!draft.direction.value.stages.some((stage) => stage.reviewer._tag === 'Owner')) {
+      return Result.fail(refuse('InvalidInput', Rationale.make(
+        'An owner-reviewed task needs an owner-reviewed stage in its direction.')))
+    }
     if (edge(taskLine, 'null', event.move, phase._tag) !== 'Allowed') return wrongMove()
     const task = {
       ...draft, work, phase, key, at: event.at, responsibility, reviewerResponsibility,
@@ -424,7 +432,7 @@ const dispatchCohort = (
 ): Readonly<{ token: Of<typeof EventNumber>; members: readonly Of<typeof TaskKey>[] }> | undefined => {
   if (!before || event.line !== 'Task' || event.from !== 'Reviewing' || event.move !== 'assign') return undefined
   const task = before.tasks.get(event.key)
-  if (!task || aiStaffOf(before, task.reviewer)?.subagents !== 0) return undefined
+  if (!task || task.reviewer._tag !== 'Role' || aiStaffOf(before, task.reviewer.key)?.subagents !== 0) return undefined
   const [group] = hostTaskGroups(before)
   if (!group || group.head.key !== event.key || group.members.length < 2 ||
       nextHostReview(before)?.key !== event.key) return undefined

@@ -6,12 +6,11 @@ A submitted proposal or a reported result goes to a fresh child of the staff tha
 reviewer's role. Run the command printed by `work wait` for your fresh child. A review judges
 one deliverable against the target it names; the direction declares both.
 
-When the reviewer role is served by a Human, there is no fresh child: the stage waits for that
-person as **Waits for you**, and the person reports the same task review facts from the page or
-with `work review`. `Holds` moves the stage to Done and `Breaks` returns it with the break as
-feedback. An AI staff cannot submit the person's review. The owner is the only human who can
-access the project, so the person is the owner; a Human other than the owner is refused with
-`WrongActor`.
+When the reviewer is `Owner`, there is no fresh child: the stage waits for the owner as
+**Waits for you**, and the owner reports the same task review facts from the page or with
+`work review`. `Holds` moves the stage to Done and `Breaks` returns it with the break as
+feedback. AI staff cannot submit the owner's review, and a person other than the owner is
+refused with `WrongActor`.
 
 Quote exact passages in the reviewed file images. A task report gives one outcome for each
 criterion printed by wait, with the complete pinned criterion in the outcome's `criterion`
@@ -33,9 +32,8 @@ A finding carries `{ text, evidence }` and names a problem the criteria do not c
 
 A live-runtime ticket reviews one deliverable over a multi-repo target set. Each part reads or
 writes its own target, the outcomes cite the target they observed, and the operations the parts
-started are part of the evidence. A Human review stage waits for the owner (B51): the person
-reports the same review facts from the page or with `work review`, and an AI staff cannot
-submit them.
+started are part of the evidence. An owner review stage waits for the owner: the owner reports
+the same review facts from the page or with `work review`, and AI staff cannot submit them.
 
 ## Carried results in a run
 

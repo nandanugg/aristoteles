@@ -51,12 +51,11 @@ fresh review. If the owner sends it back, read the reason with
 with `move: submit` and `input: { value }` on the same proposal. If the assessment changes the
 cause, the old draft is withdrawn.
 
-## A workflow stage served by a person
+## An owner-reviewed stage
 
-When the stage's reviewer role is served by a Human, a break is ordinary review feedback, not a
-raise: the person reports `Breaks` with its evidence and the stage returns next or back by the
-normal review derivation (work guide live-work). Under B51 that person is the owner, the only
-person who can access the project, and an AI staff cannot submit the person's review. The
+When the stage's reviewer is `Owner`, a break is ordinary review feedback, not a raise: the
+owner reports `Breaks` with its evidence and the stage returns next or back by the normal
+review derivation (work guide live-work). AI staff cannot submit the owner's review. The
 owner's choices here — take as is, drop, accept a proposal — remain coordination decisions;
 they never substitute for the person's review facts.
 
@@ -129,10 +128,12 @@ input:
     stages:
       - name: Edit
         role: role:editor
+        reviewer: { _tag: Role, key: role:pipeline }
         work: Edit the region.
         where: { _tag: Project }
       - name: Confirm
         role: role:owner
+        reviewer: { _tag: Owner }
         work: Confirm the region before publishing.
         where: { _tag: Project }
     standards:

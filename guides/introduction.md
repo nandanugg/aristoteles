@@ -6,7 +6,7 @@ ticket over several repositories. The `work` CLI and the local Project page read
 journal. The page is the project dashboard; the CLI is how the host and staff act.
 
 Only the one owner can access the project. There is no identity, login, or invite for anyone
-else, so a Human-served workflow role is served by the owner.
+else; a stage whose reviewer is the owner is the owner's to review.
 
 ## The roles
 
@@ -30,8 +30,8 @@ The same records describe every deliverable; the Direction's facts, targets, sta
 standards carry what differs.
 
 - **Shape A, a document region.** A Direction declares a region it writes and a brief it reads.
-  A build stage writes the region, a confirm stage is reviewed by the owner as the Human
-  workflow role, and a publish operation tracks the release.
+  A build stage writes the region, a confirm stage is reviewed by the owner, and a publish
+  operation tracks the release.
 - **Shape B, a recurring fan-out refresh.** A root run names its `basis` run. A change-set stage
   compares changed and unchanged items, generated parts carry item `facts`, and unchanged items
   are carried from the basis run's Done collection. The run declares a `budget` in `tokens` and

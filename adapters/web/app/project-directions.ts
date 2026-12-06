@@ -182,7 +182,8 @@ function DirectionBody({ direction, project }: {
       <ol class="stages">${direction.stages.map((stage, index) => html`<li class="stage" key=${index}>
         <div class="stage-head"><span class="level-tag direction">Stage</span>
           <strong>${stage.name}</strong>
-          <span class="stage-role">${roleName(project, stage.role)}</span></div>
+          <span class="stage-role">${roleName(project, stage.role)}</span>
+          <span class="stage-role">reviewer ${stage.reviewer._tag === 'Owner' ? 'Owner' : roleName(project, stage.reviewer.key)}</span></div>
         <p>${stage.work}</p>
         <div class="stage-where">${stageWhere(stage)}</div>
       </li>`)}</ol>

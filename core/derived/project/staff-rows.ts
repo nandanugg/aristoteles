@@ -1,6 +1,6 @@
 import {
-  capacity, latestSession, isStaff, projectStaff, rolesOf, staffOf, staffingPlanOf, subscriptionOf,
-  type HumanMember, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Subscription,
+  capacity, latestSession, projectStaff, rolesOf, staffOf, staffingPlanOf, subscriptionOf,
+  type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Subscription,
 } from '../../schema/project.ts'
 import { usageOf } from './usage.ts'
 
@@ -14,7 +14,6 @@ export type StaffSessionRow =
 
 export type StaffingRow =
   | { readonly _tag: 'Unstaffed'; readonly role: Role }
-  | { readonly _tag: 'Human'; readonly role: Role; readonly staff: HumanMember }
   | {
     readonly _tag: 'Staffed'
     readonly role: Role
@@ -31,7 +30,6 @@ export const staffingRows = (project: Project, events: readonly StoredEvent[] = 
   return rolesOf(project).map((role): StaffingRow => {
     const staff = staffOf(project, role.key)
     if (!staff) return { _tag: 'Unstaffed', role }
-    if (!isStaff(staff)) return { _tag: 'Human', role, staff }
     const subscription = subscriptionOf(project, staff)
     const available = capacity(project, staff)
     // The domain's staffing plan guarantees a subscription for every staff; a broken plan is

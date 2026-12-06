@@ -10,7 +10,8 @@ import {
 const entryOf = (task: Task): Of<typeof EventNumber> | undefined =>
   task.phase._tag === 'Reviewing' ? task.phase.assignment.queuedIn : undefined
 
-const hosted = (project: Project, task: Task) => aiStaffOf(project, task.reviewer)?.subagents === 0
+const hosted = (project: Project, task: Task) =>
+  task.reviewer._tag === 'Role' && aiStaffOf(project, task.reviewer.key)?.subagents === 0
 
 const waiting = (task: Task): boolean =>
   task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Waiting'
