@@ -80,7 +80,11 @@ export const RetryCount = countFrom(0).pipe(Schema.brand('RetryCount'))
 export const RetryLimit = countFrom(0).pipe(Schema.brand('RetryLimit'))
 export const SubagentCount = countFrom(0).pipe(Schema.brand('SubagentCount'))
 export const TokenCount = countFrom(0).pipe(Schema.brand('TokenCount'))
-export const BudgetMinutes = countFrom(0).pipe(Schema.brand('BudgetMinutes'))
+// A declared limit is always positive: a dimension at 0 is not a limit, it is absent.
+export const PositiveTokens = countFrom(1).pipe(Schema.brand('PositiveTokens'))
+export const BudgetMinutes = countFrom(1).pipe(Schema.brand('BudgetMinutes'))
+// Measured wall time is a spend, so 0 is a real reading.
+export const SpentMinutes = countFrom(0).pipe(Schema.brand('SpentMinutes'))
 export const ConcurrencyLimit = countFrom(1).pipe(Schema.brand('ConcurrencyLimit'))
 export const SessionCount = countFrom(1).pipe(Schema.brand('SessionCount'))
 export const WindowMinutes = countFrom(1).pipe(Schema.brand('WindowMinutes'))

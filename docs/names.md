@@ -86,7 +86,7 @@ table above only.
 | Returned result | `Sent.previous` = `PreviousResult` = `None | Present { result }` |
 | Operation | `Operation` = `{ kind, handle, status, previous }`; `OperationStatus` = `NotStarted | Running | Succeeded | Failed { evidence }`; `previous` = `None | Present { handle }` |
 | Token count | `TokenCount` = a non-negative integer count of measured tokens |
-| Run budget | `Budget` = `{ tokens, minutes }`; `tokens` is `TokenCount`, `minutes` is `BudgetMinutes`, both `>= 0` |
+| Run budget | `Budget` = `{ tokens, minutes }`; each dimension is `Unlimited` or `Limited { max }` with `max >= 1`, and at least one dimension is `Limited` |
 | Session usage | `Usage` = `NotReported | Reported { tokens }` |
 | Live session | `LiveSession` = the `Live` session record with its pane |
 | Wait reason | `WaitReason` = `Ready | Replaced | Predecessor { task } | Contract { parent } | ReviewQueue | Capacity { staff } | Paused { staff } | NoSession { staff } | WaitingForOwner | Budget | Unsettled { task, attempt }`; admission answers are its `Ready`, `Predecessor`, `Contract` and `Replaced` tags |

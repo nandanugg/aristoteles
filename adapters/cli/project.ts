@@ -7,7 +7,7 @@ import { nextStep, type Selection } from '../../core/derived/project/next-step.t
 import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, approvedProposals, hostRole, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
+  Assessment, BudgetMinutes, EventNumber, Found, Name, PositiveTokens, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, approvedProposals, hostRole, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -482,7 +482,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       // Nothing due for this session still names every task it owes or serves and why, so a
       // journal-derived held task is never silent; the page shows the same reasons per row.
       const assigned = staffOfSession(view, by.session)
-      const waiting = assigned ? staffWaitingWords(view, assigned) : []
+      const waiting = assigned ? staffWaitingWords(view, assigned, events) : []
       return [...updates, by._tag === 'Host'
         ? 'The bound host can send a task. Read ' + view.read + '.' : 'Nothing is due.', ...waiting, follow]
     }
@@ -524,16 +524,22 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   if (command === 'brief' && act && !subject && known([]))
     return [yield* projectBriefCommand(journal, act).pipe(asActor)]
   if (command === 'add-budget' && act && !subject && known(['on', 'tokens', 'minutes'])) {
-    // Extending a limit is the owner's choice, like take-as-is and drop.
+    // Extending a limit is the owner's choice, like take-as-is and drop. Each dimension is
+    // optional; a given one is a positive integer (0 is not a limit) and blank is Unlimited.
     yield* requireOwnerTerminal()
     const key = yield* decode(TaskKey, act)
     const rawTokens = parsed.one('tokens')
     const rawMinutes = parsed.one('minutes')
-    if (rawTokens === undefined || rawMinutes === undefined || !/^\d+$/u.test(rawTokens) || !/^\d+$/u.test(rawMinutes))
+    if (rawTokens === undefined && rawMinutes === undefined) return yield* Effect.fail(invalid())
+    const positive = (raw: string) => /^[1-9]\d*$/u.test(raw)
+    if ((rawTokens !== undefined && !positive(rawTokens)) || (rawMinutes !== undefined && !positive(rawMinutes)))
       return yield* Effect.fail(invalid())
-    const tokens = yield* decode(TokenCount, Number(rawTokens))
-    const minutes = yield* decode(BudgetMinutes, Number(rawMinutes))
-    if (tokens === 0 && minutes === 0) return yield* Effect.fail(invalid())
+    const tokens = rawTokens === undefined
+      ? { _tag: 'Unlimited' as const }
+      : { _tag: 'Limited' as const, max: yield* decode(PositiveTokens, Number(rawTokens)) }
+    const minutes = rawMinutes === undefined
+      ? { _tag: 'Unlimited' as const }
+      : { _tag: 'Limited' as const, max: yield* decode(BudgetMinutes, Number(rawMinutes)) }
     return commitWords(yield* projectAddBudgetCommand(journal, key, yield* read(), { tokens, minutes }).pipe(asActor))
   }
 

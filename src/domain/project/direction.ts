@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 import { Command, Lines, Quote } from './evidence.ts'
 import {
   Address, BudgetMinutes, ContextValue, ExampleText, FilePath, GitCommit, Goal, GuidanceText,
-  Name, QuestionText, Rationale, RoleKey, Summary, TokenCount, type Of,
+  Name, PositiveTokens, QuestionText, Rationale, RoleKey, Summary, type Of,
 } from './values.ts'
 
 // Who reviews a stage: the AI staff serving a role, or the project's owner.
@@ -20,15 +20,32 @@ export const Stage = Schema.Struct({
     Schema.TaggedStruct('Passage', { file: FilePath, lines: Lines }),
   ]),
 })
-// A run fact's budget is the only fact value that is not one word: the limit it declares and
-// the wall time it counts. Every other fact is a declared ContextValue.
-export const Budget = Schema.Struct({ tokens: TokenCount, minutes: BudgetMinutes })
+// A run fact's budget is the only fact value that is not one word: each dimension is either
+// Unlimited (absent) or a positive Limited limit. At least one dimension must be Limited.
+export const TokenBudget = Schema.Union([
+  Schema.TaggedStruct('Unlimited', {}),
+  Schema.TaggedStruct('Limited', { max: PositiveTokens }),
+])
+export type TokenBudget = Of<typeof TokenBudget>
+export const MinuteBudget = Schema.Union([
+  Schema.TaggedStruct('Unlimited', {}),
+  Schema.TaggedStruct('Limited', { max: BudgetMinutes }),
+])
+export type MinuteBudget = Of<typeof MinuteBudget>
+export const Budget = Schema.Struct({
+  tokens: TokenBudget,
+  minutes: MinuteBudget,
+}).check(Schema.makeFilter(({ tokens, minutes }) => tokens._tag === 'Limited' || minutes._tag === 'Limited'))
 export type Budget = Of<typeof Budget>
 export const Fact = Schema.Struct({ name: Name, value: Schema.Union([ContextValue, Budget]) })
 export type Fact = Of<typeof Fact>
 // One wording for a fact value, for every surface that prints a fact beside its name.
-export const factValueWords = (value: Fact['value']): Of<typeof ContextValue> =>
-  ContextValue.make(typeof value === 'string' ? value : `${value.tokens} tokens, ${value.minutes}m`)
+export const factValueWords = (value: Fact['value']): Of<typeof ContextValue> => {
+  if (typeof value === 'string') return ContextValue.make(value)
+  const tokens = value.tokens._tag === 'Limited' ? `${value.tokens.max} tokens` : 'unlimited tokens'
+  const minutes = value.minutes._tag === 'Limited' ? `${value.minutes.max}m` : 'unlimited minutes'
+  return ContextValue.make(`${tokens}, ${minutes}`)
+}
 // A target is declared by the Direction like a fact: what it is, whether this project may
 // read or write it, and whether it names one target or many. The owner approves the set at
 // activation; a task names its target through a fact.

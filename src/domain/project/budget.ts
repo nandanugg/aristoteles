@@ -3,22 +3,38 @@ import { Budget, type Fact } from './direction.ts'
 import { parentOf, TASK_DEPTH_CAP, taskMembership } from './task-tree.ts'
 import type { Project } from './records.ts'
 import type { Task } from './task.ts'
-import { BudgetMinutes, ConcurrencyLimit, Rationale, StaffSessionKey, TokenCount, type Of } from './values.ts'
+import { BudgetMinutes, ConcurrencyLimit, PositiveTokens, Rationale, TokenCount, type Of } from './values.ts'
 
-// A run's budget is one fact on its root task: tokens and wall minutes. The same number
-// schemas meter it everywhere: the fold, the page, and the wait all read these words.
-export const noBudget: Budget = { tokens: TokenCount.make(0), minutes: BudgetMinutes.make(0) }
-export const addBudgets = (left: Budget, right: Budget): Budget => ({
-  tokens: TokenCount.make(left.tokens + right.tokens),
-  minutes: BudgetMinutes.make(left.minutes + right.minutes),
+// A run's budget is one fact on its root task: tokens and wall minutes, each either Unlimited
+// (the dimension is absent) or a positive Limited limit. The same schemas meter it everywhere:
+// the fold, the page, and the wait all read these words.
+export const noBudget: Budget = { tokens: { _tag: 'Unlimited' }, minutes: { _tag: 'Unlimited' } }
+
+const addTokens = (current: Budget['tokens'], added: Budget['tokens']): Budget['tokens'] => {
+  if (added._tag === 'Unlimited') return current
+  const total = (current._tag === 'Limited' ? Number(current.max) : 0) + Number(added.max)
+  return { _tag: 'Limited', max: PositiveTokens.make(total) }
+}
+const addMinutes = (current: Budget['minutes'], added: Budget['minutes']): Budget['minutes'] => {
+  if (added._tag === 'Unlimited') return current
+  const total = (current._tag === 'Limited' ? Number(current.max) : 0) + Number(added.max)
+  return { _tag: 'Limited', max: BudgetMinutes.make(total) }
+}
+
+// Adding is per dimension: an Unlimited addition leaves the current dimension alone, and a
+// Limited addition extends a Limited dimension or becomes the first limit. It never creates 0.
+export const addBudgetLimit = (current: Budget, added: Budget): Budget => ({
+  tokens: addTokens(current.tokens, added.tokens),
+  minutes: addMinutes(current.minutes, added.minutes),
 })
-export const initialBudget = (root: Task): Budget => runBudgetFact(root) ?? noBudget
-// A run is limited only when it declared a budget or an owner added to it. An absent
-// budget fact is no limit, never a zero limit that would refuse the first start.
+
+// A run is limited only when it declared a budget or an owner added to it. An absent budget
+// fact is no limit, never a zero limit that would refuse the first start.
 export const runLimit = (root: Task, added: Budget): Budget | undefined => {
   const initial = runBudgetFact(root)
-  if (initial === undefined && added.tokens === 0 && added.minutes === 0) return undefined
-  return addBudgets(initial ?? noBudget, added)
+  if (initial === undefined && added.tokens._tag === 'Unlimited' && added.minutes._tag === 'Unlimited')
+    return undefined
+  return addBudgetLimit(initial ?? noBudget, added)
 }
 
 // The root run a task belongs to: the outermost task that has no parent.
@@ -52,7 +68,8 @@ export const validateRunFacts = (facts: readonly Of<typeof Fact>[]): Of<typeof R
   for (const { name, value } of facts) {
     const budget = typeof value !== 'string'
     if (name === 'budget') {
-      if (!budget) return Rationale.make('The budget fact carries a Budget value: tokens and minutes.')
+      if (!budget || !Schema.is(Budget)(value))
+        return Rationale.make('The budget fact is a limit of at least 1 token or minute; a missing dimension is unlimited.')
       continue
     }
     if (budget) return Rationale.make('Only the budget fact carries a Budget value; ' + name + ' is one ContextValue.')
@@ -81,25 +98,16 @@ export const activeRunCount = (project: Project, root: Task): 0 | Of<typeof Conc
   return count === 0 ? 0 : ConcurrencyLimit.make(count)
 }
 
-// A run's spend is the growth of each session's reported total since the run opened: one
-// report is a total, never an increment, so only the part after the baseline counts.
-export const spentFrom = (
-  reported: ReadonlyMap<Of<typeof StaffSessionKey>, Of<typeof TokenCount>>,
-  baseline: ReadonlyMap<Of<typeof StaffSessionKey>, Of<typeof TokenCount>> | undefined,
-): Of<typeof TokenCount> => {
-  let total = 0
-  for (const [session, tokens] of reported)
-    total += Math.max(0, Number(tokens) - Number(baseline?.get(session) ?? 0))
-  return TokenCount.make(total)
-}
-
-// The run is spent when its tokens reach the limit or its wall time does. The answer uses
-// the ruled Available/Used words: the domain gate refuses a bare boolean on an exported
-// contract, and these are the everyday words the automatic retry already uses.
+// The run is spent when a Limited dimension is reached: tokens at the limit or wall time at
+// the minute limit. An Unlimited dimension is never spent, so a missing dimension never
+// crosses. The answer uses the ruled Available/Used words: the domain gate refuses a bare
+// boolean on an exported contract, and these are the everyday words the automatic retry uses.
 export const BudgetState = Schema.Literals(['Available', 'Used'])
 export type BudgetState = Of<typeof BudgetState>
 
 export const budgetSpent = (
   limit: Budget, spentTokens: Of<typeof TokenCount>, elapsedMs: number,
 ): BudgetState =>
-  spentTokens >= limit.tokens || elapsedMs >= Number(limit.minutes) * 60_000 ? 'Used' : 'Available'
+  (limit.tokens._tag === 'Limited' && spentTokens >= limit.tokens.max) ||
+  (limit.minutes._tag === 'Limited' && elapsedMs >= Number(limit.minutes.max) * 60_000)
+    ? 'Used' : 'Available'

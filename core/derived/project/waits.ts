@@ -4,7 +4,7 @@
 // is silent (B30); a held command guard is an effects-layer transient and is refused, not waited
 // on (see the S5 fix report, D8).
 import {
-  TaskKey, activeRunCount, aiStaffOf, attemptToObserve, latestSession, parentOf, runConcurrency, runRoot, senderOf, staffOf,
+  TaskKey, activeRunCount, aiStaffOf, attemptToObserve, latestSession, parentOf, raisedReason, runConcurrency, runRoot, senderOf, staffOf,
   subagentCapacity, taskLine, taskMembership, taskReviewStaff, taskRole, taskStart, unsettledAttempt,
   type Of, type Party, type Project, type Staff, type StoredEvent, type Task, type Timestamp, type WaitReason,
 } from '../../schema/project.ts'
@@ -89,6 +89,10 @@ export const waitReason = (
     const attempt = unsettledAttempt(task)
     return attempt === undefined ? { _tag: 'Ready' } : { _tag: 'Unsettled', task: task.key, attempt }
   }
+  // A part of a run raised for its spent budget waits on the owner, not on a predecessor.
+  const parent = parentOf(project, task.key)
+  if (task.phase._tag === 'Sent' && parent?.phase._tag === 'Raised' && raisedReason(parent.phase) === 'Budget')
+    return { _tag: 'Budget' }
   // Admission is the start gate: the engine checks it on the move out of Sent, so only a
   // Sent part waits on a predecessor or a contract here.
   if (task.phase._tag === 'Sent') {
@@ -167,11 +171,11 @@ export const staffWaitReason = (project: Project, staff: Staff): StaffWaitReason
 // tasks it sends. The page shows each task's own chip; `work wait` prints these rows when
 // nothing is due for the session, so a journal-derived held task is never silent.
 export const sessionWaits = (
-  project: Project, staff: Staff,
+  project: Project, staff: Staff, events?: readonly StoredEvent[],
 ): readonly { readonly task: Task; readonly reason: WaitReason }[] =>
   [...project.tasks.values()].flatMap((task) => {
     if (taskMembership(project, task) !== 'Current') return []
-    const reason = waitReason(project, task)
+    const reason = waitReason(project, task, events)
     if (reason._tag === 'Ready' || reason._tag === 'Replaced') return []
     const sender = senderOf(project, task)
     // A dropped task is off the work and review lines; only its sender still owes the settle.

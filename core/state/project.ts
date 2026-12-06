@@ -107,7 +107,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     }
     if (edge(taskLine, 'null', event.move, phase._tag) !== 'Allowed') return wrongMove()
     const task = {
-      ...draft, work, phase, key, at: event.at, responsibility, reviewerResponsibility,
+      ...draft, work, phase, key, responsibility, reviewerResponsibility,
       questions: new Map(), retryCount: RetryCount.make(0), automaticRetry: 'Available', changedIn: number,
     } as Task
     // A root run names its previous run in its basis fact; a nested part's basis fact is item
@@ -388,11 +388,12 @@ const completedIn = (
 // reopened page derives the same baseline and added budget as the live fold.
 export const withCompletion = (history: History, project: Project, event: StoredEvent): History => {
   const completed = completedIn(project, event)
-  const meter = meterEvent(history, project, event)
+  const meter = meterEvent(project, history, event)
   if (!completed && meter === undefined) return history
   return Object.assign(new Map([...history, ...(completed ?? [])]), {
     reported: meter?.reported ?? history.reported,
-    baselines: meter?.baselines ?? history.baselines,
+    openedAt: meter?.openedAt ?? history.openedAt,
+    spent: meter?.spent ?? history.spent,
     added: meter?.added ?? history.added,
   })
 }
@@ -417,7 +418,7 @@ const headsFrom = new WeakMap<Folded, ReadonlyMap<string, Of<typeof TaskKey>>>()
 
 const sealed = (state: Projection, history: History, heads: ReadonlyMap<string, Of<typeof TaskKey>>): Folded => {
   const folded = { state, history: Object.assign(new Map(history), {
-    reported: history.reported, baselines: history.baselines, added: history.added,
+    reported: history.reported, openedAt: history.openedAt, spent: history.spent, added: history.added,
   }) }
   foldedFrom.set(folded, history)
   headsFrom.set(folded, new Map(heads))

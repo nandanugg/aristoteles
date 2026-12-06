@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import { guideText } from '../../guides/registry.ts'
-import { addedBudget, noHistory, spentTokens, type History } from '../../core/state/history.ts'
+import { addedBudget, noHistory, runSpentTokens, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
@@ -182,10 +182,15 @@ export const projectTaskWords = (
       const declared = root.facts.filter(({ name }) =>
         name === 'budget' || name === 'concurrency' || name === 'mode')
       const limit = runLimit(root, addedBudget(history, root.key))
+      const limitWords = limit === undefined ? ''
+        : [
+          limit.tokens._tag === 'Limited' ? `${limit.tokens.max} tokens` : 'unlimited tokens',
+          limit.minutes._tag === 'Limited' ? `${limit.minutes.max}m` : 'unlimited minutes',
+        ].join(' · ')
       return [
         ...declared.map(({ name, value }) => `Run ${name}: ${factValueWords(value)}`),
         ...(limit === undefined ? []
-          : [`Run budget used: ${spentTokens(history, root.key)}/${limit.tokens} tokens · limit ${limit.minutes}m`]),
+          : [`Run budget used: ${runSpentTokens(history, root.key)} tokens · limit ${limitWords}`]),
       ]
     })(),
     ...(pending ? [taskDropNotice(pending)] : []),
@@ -239,7 +244,8 @@ export const projectTaskWords = (
     ...(phase._tag === 'Raised' ? [
       `Reason: ${raisedReason(phase)}`,
       ...failureWords(events),
-      ...(phase.cause._tag === 'Brief' ? [phase.cause.why] : phase.cause.evidence.map(taskEvidenceWords)),
+      ...(phase.cause._tag === 'Brief' || phase.cause._tag === 'Budget'
+        ? [phase.cause.why] : phase.cause.evidence.map(taskEvidenceWords)),
       ...(phase.found._tag === 'None'
         ? [] : [`Found: ${phase.found._tag} · ${phase.found.evidence.map(taskEvidenceWords).join('; ')}`]),
       ...(retained?._tag === 'Attempt' ? [`Finished result: ${retained.summary}`] : []),
@@ -483,7 +489,14 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
               (event.input.missed === 'MovingTarget' ? '\nFollow the app’s directions for a moving target.' : '')
             case 'tryAgain': return `Task ${event.key} sent for its one automatic retry.`
             case 'takeAsIs': return `Task ${event.key} taken as is · ${event.input.why}`
-            case 'addBudget': return `Task ${event.key} budget extended · +${event.input.value.tokens} tokens, +${event.input.value.minutes}m`
+            case 'addBudget': {
+              const value = event.input.value
+              const added = [
+                value.tokens._tag === 'Limited' ? `+${value.tokens.max} tokens` : '',
+                value.minutes._tag === 'Limited' ? `+${value.minutes.max}m` : '',
+              ].filter((word) => word !== '').join(', ')
+              return `Task ${event.key} budget extended · ${added}`
+            }
             case 'drop': return `Task ${event.key} dropped · ${event.input.why}`
             case 'applyFix': return `Task ${event.key} sent under accepted fix ${event.input.proposal}.`
           }
@@ -613,9 +626,11 @@ const reasonWords = (project: Project, task: Task, reason: WaitReason): WaitWord
   }
 }
 
-// The page's task chip: the condition, and who ends it.
-export const waitReasonWords = (project: Project, task: Task): WaitWords | null =>
-  reasonWords(project, task, waitReason(project, task))
+// The page's task chip: the condition, and who ends it. The journal events let the budget
+// wait read the run's spend exactly as the engine does.
+export const waitReasonWords = (
+  project: Project, task: Task, events?: readonly StoredEvent[],
+): WaitWords | null => reasonWords(project, task, waitReason(project, task, events))
 
 const staffReasonWords = (project: Project, staff: Staff, reason: StaffWaitReason): string => {
   switch (reason._tag) {
@@ -706,8 +721,10 @@ export const reviewQueueWords = (project: Project, you?: Staff): readonly Of<typ
 // The rows `work wait` prints when nothing is due for the session: every waiting task it owes
 // or serves, then the host's ordered review queue and its own session condition. The page
 // shows the same reasons per row and the same queue.
-export const staffWaitingWords = (project: Project, staff: Staff): readonly Of<typeof Markdown>[] => {
-  const rows = sessionWaits(project, staff).flatMap(({ task, reason }) => {
+export const staffWaitingWords = (
+  project: Project, staff: Staff, events?: readonly StoredEvent[],
+): readonly Of<typeof Markdown>[] => {
+  const rows = sessionWaits(project, staff, events).flatMap(({ task, reason }) => {
     const words = reasonWords(project, task, reason)
     return words === null ? [] : [`Waiting · ${task.name} (${task.key}) · ${words.label} · ${words.title}`]
   })

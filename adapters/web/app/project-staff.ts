@@ -5,7 +5,7 @@ import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../cor
 import { capacityWords, paneAddress, rowRoleWords, sessionStatusClass } from './model.ts'
 import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState } from '../../words/project.ts'
 import {
-  aiStaffOf, hostRole, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type Task,
+  aiStaffOf, hostRole, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { staffWaitChip, waitReasonChip } from './project-reasons.ts'
@@ -47,16 +47,17 @@ const tasksOf = (project: Project, role: Role): readonly Task[] =>
   [...project.tasks.values()].filter((task) =>
     taskRole(task) === role.key && taskMembership(project, task) === 'Current')
 
-function RoleTasks({ project, role }: {
+function RoleTasks({ project, role, events }: {
   readonly project: Project
   readonly role: Role
+  readonly events: readonly StoredEvent[]
 }) {
   const tasks = tasksOf(project, role)
   if (!tasks.length) return html`<p class="muted">No task yet.</p>`
   return html`<ul class="staff-tasks" aria-label=${`Tasks of ${role.name}`}>
     ${tasks.map((task) => html`<li key=${task.key}>
       <span class="staff-task-name" title=${task.goal}>${task.name}</span>
-      ${waitReasonChip({ project, task })}
+      ${waitReasonChip({ project, task, events })}
     </li>`)}
   </ul>`
 }
@@ -67,9 +68,10 @@ export const roleTasks = (props: Parameters<typeof RoleTasks>[0], key?: string |
 // estimate (or No estimate), its capacity, its current session and pane, and its tasks. W8's staff
 // chip names the condition that holds the staff's work (no session, paused, or a full slot); the
 // task rows keep their own reason chips.
-function StaffRoleCard({ project, row }: {
+function StaffRoleCard({ project, row, events }: {
   readonly project: Project
   readonly row: StaffingRow
+  readonly events: readonly StoredEvent[]
 }) {
   const { role } = row
   const session = row._tag === 'Staffed' && row.session._tag === 'Session' ? row.session.session : undefined
@@ -101,7 +103,7 @@ function StaffRoleCard({ project, row }: {
         ${staffWaitChip({ project, staff: row.staff })}
       `}
       <div class="staff-label">Tasks</div>
-      ${roleTasks({ project, role })}
+      ${roleTasks({ project, role, events })}
     </div>
   </article>`
 }
@@ -199,7 +201,7 @@ function StaffView({ project, events, openTerminal }: Pick<ScreenProps, 'project
   const host = aiStaffOf(project, hostRole(project).key)
   return html`<div class="staff-stage">
     <section class="staff-grid" aria-label="Roles">
-      ${rows.map((row) => staffRoleCard({ project, row }, row.role.key))}
+      ${rows.map((row) => staffRoleCard({ project, row, events }, row.role.key))}
     </section>
     <aside class="staff-side">
       <section aria-label="Sessions">

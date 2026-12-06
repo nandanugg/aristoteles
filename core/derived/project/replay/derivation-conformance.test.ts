@@ -110,7 +110,8 @@ const codeAnswer = (
     if (mutation === 'owesNone') return { ...answer, owed: 'PartyNone' }
     // Only the owner attribution of the sender's splice drifts; the sender stays possible.
     if (mutation === 'ownerPendingFix' && task.phase._tag === 'Raised' &&
-        (task.phase.cause._tag === 'Brief' ? 'TooBig' : task.phase.cause.reason) === 'TooBig' &&
+        (task.phase.cause._tag === 'Work' ? task.phase.cause.reason
+          : task.phase.cause._tag === 'Budget' ? 'Budget' : 'TooBig') === 'TooBig' &&
         [...project.proposals.values()].some(({ subject, phase }) =>
           subject._tag === 'Fix' && subject.task === task.key && phase._tag === 'Drafting'))
       return { ...answer, possible: answer.possible.filter((value) => value !== 'PartyOwner') }

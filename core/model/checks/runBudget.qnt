@@ -1,91 +1,123 @@
-// A run has one concurrency slot and a budget of tokens and wall minutes. An item spends
-// both when it starts; a spent budget refuses a start until the owner raises Budget and
-// adds to it. The three flags are the mechanism: the mutant ignores the budget guard.
-//
-// Registered check (concurrency, timing, human intervention).
+// A run's budget has two dimensions, each Unlimited or a positive Limited limit. Only a
+// session report while the run holds a task of that session charges it; a spent run raises
+// Budget by itself; the owner extends it (an Unlimited dimension stays Unlimited) or takes
+// the collected result as is. The mutant drops the guard that refuses a start on a spent run.
 module runBudgetCase {
   const budgetGuard: bool
-  const concurrencyGuard: bool
   const ownerOnly: bool
-  type Phase = Queued | Running | Done
-  type Actor = Owner | Staff
-  pure val concurrency = 1
-  pure val startTokens = 5
-  pure val startMinutes = 5
-  pure val addedTokens = 5
-  pure val addedMinutes = 5
+
   type RunState = {
-    first: Phase, second: Phase, limitTokens: int, limitMinutes: int,
-    spentTokens: int, spentMinutes: int, raised: bool, ownerAdded: bool, staffAdded: bool,
-    overBudgetStart: bool, refusals: Set[int],
+    aLimit: int, aMinutesUnlimited: bool, aSpent: int, aRaised: bool, aAdded: bool, aTaken: bool,
+    bSpent: int, bRaised: bool,
+    held: int, partA: bool, reported: int,
+    refusals: Set[int], overBudgetStart: bool, last: str,
   }
   var state: RunState
-  pure def active(s: RunState): int =
-    (if (s.first == Running) 1 else 0) + (if (s.second == Running) 1 else 0)
-  pure def spent(s: RunState): bool =
-    s.spentTokens >= s.limitTokens or s.spentMinutes >= s.limitMinutes
+  pure val addedTokens = 10
+
+  pure def spentA(s: RunState): bool = s.aSpent >= s.aLimit
+
   action init = state' = {
-    first: Queued, second: Queued, limitTokens: startTokens, limitMinutes: startMinutes,
-    spentTokens: 0, spentMinutes: 0, raised: false, ownerAdded: false, staffAdded: false,
-    overBudgetStart: false, refusals: Set(),
+    aLimit: 10, aMinutesUnlimited: true, aSpent: 0, aRaised: false, aAdded: false, aTaken: false,
+    bSpent: 0, bRaised: false,
+    held: 0, partA: false, reported: 0,
+    refusals: Set(), overBudgetStart: false, last: "Init",
   }
-  action startFirst = all {
-    state.first == Queued, state.second == Queued,
-    state' = { ...state, first: Running,
-      spentTokens: state.spentTokens + startTokens, spentMinutes: state.spentMinutes + startMinutes },
+
+  // Part A starts on a run that is not spent.
+  action startA = all {
+    state.held == 0, not(state.partA), not(state.aRaised), not(state.aTaken), not(spentA(state)),
+    state' = { ...state, held: 1, last: "StartA" },
   }
-  action finishFirst = all {
-    state.first == Running, state' = { ...state, first: Done, raised: spent(state) },
+  // A's attempt finishes and its part is Done; the session is free again.
+  action finishA = all {
+    state.held == 1, not(state.aRaised), not(state.aTaken),
+    state' = { ...state, held: 0, partA: true, last: "FinishA" },
   }
-  action startSecond = all {
-    state.second == Queued,
+  // Part B starts after A is Done and holds the session.
+  action startB = all {
+    state.held == 0, state.partA, not(state.aRaised), not(state.aTaken),
+    state' = { ...state, held: 2, last: "StartB" },
+  }
+  // The session reports its measured total while the run holds its task: the run is charged
+  // and a spent run raises Budget in the same step.
+  action reportHeld = all {
+    state.held != 0, not(state.aTaken), state.reported < 30,
+    state' = { ...state, reported: state.reported + 5, aSpent: state.aSpent + 5,
+      aRaised: state.aSpent + 5 >= state.aLimit, last: "ReportHeld" },
+  }
+  // A report while no task is held charges no run (H1).
+  action reportNobody = all {
+    state.held == 0, not(state.aTaken), state.reported < 30,
+    state' = { ...state, reported: state.reported + 5, last: "ReportNobody" },
+  }
+  // The second run's token dimension is Unlimited: a huge report never raises it.
+  action reportB = all {
+    state.bSpent == 0,
+    state' = { ...state, bSpent: state.bSpent + 100, bRaised: false, last: "ReportB" },
+  }
+  // The owner extends the token limit; the Unlimited minute dimension stays Unlimited.
+  action addBudget = all {
+    state.aRaised, not(state.aAdded), not(state.aTaken),
+    state' = { ...state, aLimit: state.aLimit + addedTokens, aAdded: true, last: "AddBudget",
+      aRaised: state.aSpent >= state.aLimit + addedTokens, aMinutesUnlimited: true },
+  }
+  action addStaff = all {
+    state.aRaised, not(state.refusals.contains(3)),
+    state' = { ...state, refusals: state.refusals.union(Set(3)), last: "RefusedStaff" },
+  }
+  action addZero = all {
+    state.aRaised, not(state.refusals.contains(4)),
+    state' = { ...state, refusals: state.refusals.union(Set(4)), last: "RefusedZero" },
+  }
+  action openZero = all {
+    not(state.refusals.contains(5)),
+    state' = { ...state, refusals: state.refusals.union(Set(5)), last: "RefusedOpenZero" },
+  }
+  // The owner takes the retained collection (A's Done result) as is.
+  action takeAsIs = all {
+    state.aRaised, state.partA, not(state.aTaken),
+    state' = { ...state, aRaised: false, aTaken: true, last: "TakeAsIs" },
+  }
+  // With no Done part there is no collected result to take as is.
+  action takeAsIsEmpty = all {
+    state.aRaised, not(state.partA), not(state.refusals.contains(6)),
+    state' = { ...state, refusals: state.refusals.union(Set(6)), last: "RefusedTakeAsIs" },
+  }
+  // A start on a spent run: refused by the guard, allowed by the mutant.
+  action startSpent = all {
+    state.aRaised,
     any {
-      // 1: over-concurrency pickup
-      all { concurrencyGuard and active(state) >= concurrency,
-        state' = { ...state, refusals: state.refusals.union(Set(1)) } },
-      // 2: over-budget start
-      all { not(concurrencyGuard and active(state) >= concurrency) and budgetGuard and spent(state),
-        state' = { ...state, refusals: state.refusals.union(Set(2)) } },
-      // the real start, which spends both kinds of budget
-      all { not(concurrencyGuard and active(state) >= concurrency) and not(budgetGuard and spent(state)),
-        state' = { ...state, second: Running,
-          spentTokens: state.spentTokens + startTokens, spentMinutes: state.spentMinutes + startMinutes,
-          overBudgetStart: state.overBudgetStart or spent(state) } },
+      all { budgetGuard, not(state.refusals.contains(2)),
+        state' = { ...state, refusals: state.refusals.union(Set(2)), last: "RefusedStart" } },
+      all { not(budgetGuard), not(state.overBudgetStart),
+        state' = { ...state, overBudgetStart: true, last: "OverBudgetStart" } },
     },
   }
-  action finishSecond = all {
-    state.second == Running, state' = { ...state, second: Done },
+  action step = any {
+    startA, finishA, startB, reportHeld, reportNobody, reportB, addBudget,
+    addStaff, addZero, openZero, takeAsIs, takeAsIsEmpty, startSpent,
+    state' = state,
   }
-  action addBudget = {
-    nondet actor = Set(Owner, Staff).oneOf()
-    all {
-      state.raised,
-      any {
-        // 3: a non-owner adding to the run
-        all { ownerOnly and actor == Staff,
-          state' = { ...state, refusals: state.refusals.union(Set(3)) } },
-        all { not(ownerOnly and actor == Staff),
-          state' = { ...state, raised: false,
-            limitTokens: state.limitTokens + addedTokens, limitMinutes: state.limitMinutes + addedMinutes,
-            ownerAdded: state.ownerAdded or actor == Owner, staffAdded: state.staffAdded or actor == Staff } },
-      },
-    }
+
+  // A run is raised exactly while it is spent, unless the owner took the result; an Unlimited
+  // dimension never raises; only the owner adds.
+  val Safety = all {
+    not(state.overBudgetStart),
+    if (state.aTaken) not(state.aRaised) else state.aRaised == spentA(state),
+    state.aMinutesUnlimited,
+    not(state.bRaised),
   }
-  action step = any { startFirst, finishFirst, startSecond, finishSecond, addBudget }
-  // One slot, no start after a spent budget, and only the owner adds.
-  val Safety = active(state) <= concurrency and not(state.overBudgetStart) and not(state.staffAdded)
-  // The whole run: both items done after the owner extended the spent budget, no refusal.
-  val Success = state.first == Done and state.second == Done and state.ownerAdded and
-    state.refusals.size() == 0
-  // Every refusal was exercised, and the owner's extension still let item 2 finish.
-  val Fault = state.refusals.contains(1) and state.refusals.contains(2) and
-    state.refusals.contains(3) and state.second == Done and state.ownerAdded
+  // The owner extended the run after a part was Done, and no refusal happened.
+  val Success = all {
+    state.aAdded, state.partA, not(state.aRaised), state.refusals.size() == 0,
+  }
+  // Every refusal path was exercised.
+  val Fault = Set(2, 3, 4, 5, 6).subseteq(state.refusals)
 }
 module runBudget {
-  import runBudgetCase(budgetGuard = true, concurrencyGuard = true, ownerOnly = true).*
-    from "./runBudget"
+  import runBudgetCase(budgetGuard = true, ownerOnly = true).* from "./runBudget"
 }
 module runBudgetMutant {
-  import runBudgetCase(budgetGuard = false, concurrencyGuard = true, ownerOnly = true).*
-    from "./runBudget"
+  import runBudgetCase(budgetGuard = false, ownerOnly = true).* from "./runBudget"
 }

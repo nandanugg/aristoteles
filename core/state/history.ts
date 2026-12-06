@@ -1,7 +1,7 @@
 import {
-  addBudgets, noBudget, runRoot, spentFrom,
+  addBudgetLimit, noBudget, runRoot, TokenCount,
   type Budget, type CompletedResult, type EventNumber, type Of, type PartResult, type Project,
-  type StaffSessionKey, type StoredEvent, type TaskKey, type TokenCount,
+  type StaffSessionKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
 } from '../schema/project.ts'
 
 // The journal owns history: every Done result is resolved by its own event. The map's
@@ -9,16 +9,18 @@ import {
 export type Completed = Readonly<{ task: Of<typeof TaskKey>; result: CompletedResult }>
 
 // The run meter is pure fold state, never stored on the Project: each session's latest
-// reported total, each root run's baseline at the instant it opened, and the budget its
-// owner added. A report is a total, so a run's spend is only the growth after its baseline.
+// reported total, the instant each root run opened, the tokens credited to each run, and the
+// budget its owner added. A report is a total, so only its growth since the last report is
+// credited, and only to the runs holding a task of that session at that instant.
 export type RunMeter = Readonly<{
   readonly reported: ReadonlyMap<Of<typeof StaffSessionKey>, Of<typeof TokenCount>>
-  readonly baselines: ReadonlyMap<Of<typeof TaskKey>, ReadonlyMap<Of<typeof StaffSessionKey>, Of<typeof TokenCount>>>
+  readonly openedAt: ReadonlyMap<Of<typeof TaskKey>, Of<typeof Timestamp>>
+  readonly spent: ReadonlyMap<Of<typeof TaskKey>, Of<typeof TokenCount>>
   readonly added: ReadonlyMap<Of<typeof TaskKey>, Budget>
 }>
 export type History = ReadonlyMap<Of<typeof EventNumber>, Completed> & RunMeter
 
-const emptyMeter: RunMeter = { reported: new Map(), baselines: new Map(), added: new Map() }
+const emptyMeter: RunMeter = { reported: new Map(), openedAt: new Map(), spent: new Map(), added: new Map() }
 export const noHistory: History = Object.assign(new Map<Of<typeof EventNumber>, Completed>(), emptyMeter)
 
 // The one reading of a session event's reported total: a manual report and a Paused/Ended
@@ -32,19 +34,26 @@ const reportedIn = (event: StoredEvent): Of<typeof TokenCount> | undefined => {
   return usage?._tag === 'Reported' ? usage.tokens : undefined
 }
 
-// Every session's latest reported total, read from the journal in order. The baseline is the
-// same reading taken before a root run opened.
-export const reportsAfter = (
-  events: readonly StoredEvent[], before?: Of<typeof EventNumber>,
-): ReadonlyMap<Of<typeof StaffSessionKey>, Of<typeof TokenCount>> => {
-  const reported = new Map<Of<typeof StaffSessionKey>, Of<typeof TokenCount>>()
-  for (const event of events) {
-    if (before !== undefined && event.number >= before) break
-    const tokens = reportedIn(event)
-    if (tokens !== undefined && event.line === 'Session') reported.set(event.key, tokens)
-  }
-  return reported
+// The tasks a session holds at this instant, before required-following releases or restarts
+// them: a working attempt, an assigned review, or a requested stop naming that session.
+const heldBy = (task: Task, session: Of<typeof StaffSessionKey>): boolean => {
+  const phase = task.phase
+  if (phase._tag === 'Working')
+    return phase.attempt.actor._tag === 'Session' && phase.attempt.actor.key === session
+  if (phase._tag === 'Reviewing')
+    return phase.assignment._tag === 'Assigned' && phase.assignment.actor._tag === 'Session' &&
+      phase.assignment.actor.key === session
+  if (phase._tag === 'Requested')
+    return phase.target._tag === 'Work'
+      ? phase.target.session === session
+      : phase.target.assignment.actor._tag === 'Session' && phase.target.assignment.actor.key === session
+  return false
 }
+
+// The tasks a session holds at this instant, before required-following releases or restarts
+// them: a working attempt, an assigned review, or a requested stop naming that session.
+export const heldTasks = (project: Project, session: Of<typeof StaffSessionKey>): readonly Task[] =>
+  [...project.tasks.values()].filter((task) => heldBy(task, session))
 
 // The budget added to a run by its owner's addBudget events, on the root or any descendant.
 export const addedAfter = (
@@ -54,40 +63,51 @@ export const addedAfter = (
   for (const event of events) {
     if (event.line !== 'Task' || event.from !== 'Raised' || event.move !== 'addBudget') continue
     const task = project.tasks.get(event.key)
-    if (task !== undefined && runRoot(project, task).key === root) added = addBudgets(added, event.input.value)
+    if (task !== undefined && runRoot(project, task).key === root) added = addBudgetLimit(added, event.input.value)
   }
   return added
 }
 
 // The meter a fold event leaves, or undefined when the event does not move it. A root run's
-// open snapshots the reports it started from; an addBudget extends its root's limit; a
-// session observation is the latest total for that session.
-export const meterEvent = (history: History, project: Project, event: StoredEvent): RunMeter | undefined => {
+// open records the instant it began; a session's reported total credits its growth to every
+// run holding one of that session's tasks; an addBudget extends its root's limit.
+export const meterEvent = (project: Project, history: History, event: StoredEvent): RunMeter | undefined => {
   let reported = history.reported
-  let baselines = history.baselines
+  let openedAt = history.openedAt
+  let spent = history.spent
   let added = history.added
   let changed = false
-  const tokens = reportedIn(event)
-  if (tokens !== undefined && event.line === 'Session') {
-    reported = new Map(reported).set(event.key, tokens)
+  if (event.line === 'Task' && event.from === null) {
+    openedAt = new Map(openedAt).set(event.key, event.at)
     changed = true
   }
-  if (event.line === 'Task' && event.from === null) {
-    const task = project.tasks.get(event.key)
-    if (task !== undefined && runRoot(project, task).key === task.key) {
-      baselines = new Map(baselines).set(task.key, reported)
-      changed = true
+  const tokens = reportedIn(event)
+  if (tokens !== undefined && event.line === 'Session') {
+    const previous = reported.get(event.key) ?? TokenCount.make(0)
+    const growth = Math.max(0, Number(tokens) - Number(previous))
+    reported = new Map(reported).set(event.key, tokens)
+    changed = true
+    if (growth > 0) {
+      const roots = new Set<Of<typeof TaskKey>>()
+      for (const task of project.tasks.values())
+        if (heldBy(task, event.key)) roots.add(runRoot(project, task).key)
+      if (roots.size > 0) {
+        const credited = new Map(spent)
+        for (const root of roots)
+          credited.set(root, TokenCount.make(Number(credited.get(root) ?? 0) + growth))
+        spent = credited
+      }
     }
   }
   if (event.line === 'Task' && event.from === 'Raised' && event.move === 'addBudget') {
     const task = project.tasks.get(event.key)
     if (task !== undefined) {
       const root = runRoot(project, task)
-      added = new Map(added).set(root.key, addBudgets(added.get(root.key) ?? noBudget, event.input.value))
+      added = new Map(added).set(root.key, addBudgetLimit(added.get(root.key) ?? noBudget, event.input.value))
       changed = true
     }
   }
-  return changed ? { reported, baselines, added } : undefined
+  return changed ? { reported, openedAt, spent, added } : undefined
 }
 
 // A current result is the task's own Done. A past result is the journal entry for the
@@ -119,9 +139,13 @@ export const completionBefore = (
   return found?.result
 }
 
-// A run's spent tokens are the reported growth since its baseline, summed by the same formula
-// the page's meter reads.
-export const spentTokens = (history: History, root: Of<typeof TaskKey>): Of<typeof TokenCount> =>
-  spentFrom(history.reported, history.baselines.get(root))
+// The tokens credited to one run by the sessions that held its tasks.
+export const runSpentTokens = (history: History, root: Of<typeof TaskKey>): Of<typeof TokenCount> =>
+  history.spent.get(root) ?? TokenCount.make(0)
+
+// The instant a run root opened, read from its own open event.
+export const runOpenedAt = (history: History, root: Of<typeof TaskKey>): Of<typeof Timestamp> | undefined =>
+  history.openedAt.get(root)
+
 export const addedBudget = (history: History, root: Of<typeof TaskKey>): Budget =>
   history.added.get(root) ?? noBudget

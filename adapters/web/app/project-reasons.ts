@@ -1,18 +1,19 @@
 import { html } from 'htm/preact'
 import { staffWaitReason, waitReason } from '../../../core/derived/project/waits.ts'
 import { staffWaitWords, waitReasonWords } from '../../words/project.ts'
-import type { Project, Staff, Task } from '../../../core/schema/project.ts'
+import type { Project, Staff, StoredEvent, Task } from '../../../core/schema/project.ts'
 
 // Why a task row waits: the engine's own admission, queue, capacity, session and attempt
 // facts, in the same words `work wait` prints. The words name who ends the wait and why, so no
 // journal-derived wait is silent. The silent states left are a staff that is not moving (its own
 // staff chip) and a held command guard, which the effects layer refuses rather than waits on.
-function WaitReasonChip({ project, task }: {
+function WaitReasonChip({ project, task, events }: {
   readonly project: Project
   readonly task: Task
+  readonly events: readonly StoredEvent[]
 }) {
-  const reason = waitReason(project, task)
-  const shown = waitReasonWords(project, task)
+  const reason = waitReason(project, task, events)
+  const shown = waitReasonWords(project, task, events)
   if (shown === null) return null
   return html`<span class=${`chip reason-chip reason-${reason._tag}`} title=${shown.title}>
     ${shown.label}

@@ -1,14 +1,14 @@
 import { Result, Schema } from 'effect'
 import { changedPartition, checkSender, validatePartition } from './task-tree.ts'
 import { applyRaisedMove } from './raised.ts'
-import { addedBudget, completionBefore, spentTokens, type History } from './history.ts'
+import { addedBudget, completionBefore, runOpenedAt, runSpentTokens, type History } from './history.ts'
 import { hostGroupRunning, hostTaskGroups, nextHostReview } from './host-review.ts'
 import { collectParts, quoteAt, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, carriedKeys, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot,
-  type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskPhase, type TaskState,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, carriedResults, carriedKeys, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot,
+  type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskPhase, type TaskState, type Timestamp,
 } from '../schema/project.ts'
 
 const wrongMove = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the current task phase.')))
@@ -29,6 +29,56 @@ const contractFor = (project: Project, task: Task, read: Of<typeof ReadPosition>
 const pinnedAttempt = (project: Project, task: Task, attempt: Of<typeof Attempt>, read: Of<typeof ReadPosition>) => {
   const contract = contractFor(project, task, read)
   return contract._tag === 'Present' ? { ...attempt, contract } : attempt
+}
+
+// The result a Budget raise keeps so the owner can take it as is: a split keeps its finished
+// parts and carried results as one collection (or the collection its feedback already names),
+// a leaf keeps the result it reported with the feedback it carries.
+const parentBudgetRetained = (
+  project: Project, task: Task, before: Extract<TaskPhase, { _tag: 'Split' }>, number: Of<typeof EventNumber>,
+): Extract<ParentTask['phase'], { _tag: 'Raised' }>['retained'] => {
+  if (task.work._tag !== 'Parent') return { _tag: 'NoResult' }
+  const done = task.work.partition.parts.flatMap(({ task: key }) => {
+    const part = project.tasks.get(key)
+    return part?.phase._tag === 'Done' && taskMembership(project, part) === 'Current'
+      ? [{ task: part.key, doneIn: part.changedIn }] : []
+  })
+  const carried = carriedResults(project, task).map((part) => ({ task: part.key, doneIn: part.changedIn }))
+  const results = [...done, ...carried]
+  const first = results[0]
+  if (first) return {
+    _tag: 'Retained',
+    result: {
+      _tag: 'CollectedResults', reportedIn: number, results: [first, ...results.slice(1)],
+      feedback: { _tag: 'None' }, retryLimit: settingsOf(project).retryLimit,
+    },
+    outcomes: [], feedback: { _tag: 'None' },
+  }
+  if (before.feedback._tag === 'Review')
+    return { _tag: 'Retained', result: before.feedback.result, outcomes: [], feedback: { _tag: 'None' } }
+  return { _tag: 'NoResult' }
+}
+
+const leafBudgetRetained = (
+  before: Extract<TaskPhase, { _tag: 'Sent' | 'Working' }>,
+): Extract<LeafTask['phase'], { _tag: 'Raised' }>['retained'] => {
+  const feedback = before._tag === 'Working' ? before.attempt.feedback : before.feedback
+  if (before.previous._tag === 'Present')
+    return { _tag: 'Retained', result: before.previous.result, outcomes: [], feedback }
+  return { _tag: 'NoResult' }
+}
+
+// The engine raises Budget only on a run root, and only while its run is spent at this instant.
+const budgetWhy = () => Rationale.make(
+  'The run spent its budget. The owner raises it, adds to it, takes the result as is, or drops the run.')
+const budgetSpentNow = (
+  project: Project, task: Task, history: History, at: Of<typeof Timestamp>,
+): boolean => {
+  if (parentOf(project, task.key) !== undefined) return false
+  const opened = runOpenedAt(history, task.key)
+  const limit = runLimit(task, addedBudget(history, task.key))
+  const elapsedMs = opened === undefined ? 0 : Math.max(0, at.epochMilliseconds - opened.epochMilliseconds)
+  return limit !== undefined && budgetSpent(limit, runSpentTokens(history, task.key), elapsedMs) === 'Used'
 }
 
 // One `track` event is one status change. A new handle begins NotStarted; an existing handle
@@ -263,11 +313,23 @@ export const applyTaskMove = (
     // A parent run that spent its budget leaves Split for the owner, keeping the attempt it
     // carried so addBudget can resume it (Raised.addBudget -> Split or Sent).
     if (event.move === 'raise') {
-      if (before._tag !== 'Split' || event.input.reason !== 'Budget') return wrongMove()
+      if (before._tag !== 'Split') return wrongMove()
+      if (event.input.reason === 'Budget' && event.input.evidence.length === 0) {
+        if (event.actor._tag !== 'Human' || !budgetSpentNow(project, task, history, event.at)) return wrongMove()
+        return enterParent({
+          _tag: 'Raised', attempt: before.lastAttempt,
+          cause: { _tag: 'Budget', why: budgetWhy() }, found: { _tag: 'None' },
+          retained: parentBudgetRetained(project, task, before, event.number), fix: { _tag: 'Unassessed' },
+        })
+      }
+      if (event.input.reason !== 'Budget') return wrongMove()
+      if (event.input.evidence.length === 0)
+        return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite the evidence for a work raise.')))
       return enterParent({
         _tag: 'Raised', attempt: before.lastAttempt,
-        cause: { _tag: 'Work', reason: 'Budget', evidence: event.input.evidence },
-        found: event.input.found, retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
+        cause: { _tag: 'Work', reason: 'Budget',
+          evidence: [event.input.evidence[0]!, ...event.input.evidence.slice(1)] },
+        found: event.input.found, retained: parentBudgetRetained(project, task, before, event.number), fix: { _tag: 'Unassessed' },
       })
     }
     if (before._tag === 'Raised' && raisedReason(before) !== 'TooBig' && raisedReason(before) !== 'WrongTask') return wrongMove()
@@ -397,6 +459,14 @@ export const applyTaskMove = (
     }
     case 'Sent': {
       if (before._tag !== event.from) return wrongMove()
+      if (event.move === 'raise' && event.input.reason === 'Budget') {
+        if (event.actor._tag !== 'Human' || !budgetSpentNow(project, task, history, event.at)) return wrongMove()
+        return enterLeaf({
+          _tag: 'Raised', attempt: before.lastAttempt,
+          cause: { _tag: 'Budget', why: event.input.why }, found: { _tag: 'None' },
+          retained: leafBudgetRetained(before), fix: { _tag: 'Unassessed' },
+        })
+      }
       const staff = aiStaffOf(project, taskRole(task))
       if (!session || actor._tag !== 'Session') return retired()
       if (read < session.startedIn) return stale()
@@ -433,9 +503,10 @@ export const applyTaskMove = (
       if (limit !== undefined && activeRunCount(project, root) >= limit)
         return Result.fail(refuse('NoCapacity', Rationale.make('The run reached its concurrency limit.')))
       const limitBudget = runLimit(root, addedBudget(history, root.key))
-      const elapsedMs = Math.max(0, event.at.epochMilliseconds - root.at.epochMilliseconds)
+      const opened = runOpenedAt(history, root.key)
+      const elapsedMs = opened === undefined ? 0 : Math.max(0, event.at.epochMilliseconds - opened.epochMilliseconds)
       if (limitBudget !== undefined &&
-          budgetSpent(limitBudget, spentTokens(history, root.key), elapsedMs) === 'Used')
+          budgetSpent(limitBudget, runSpentTokens(history, root.key), elapsedMs) === 'Used')
         return Result.fail(refuse('WrongMove', Rationale.make(
           'The run budget is spent. Raise Budget for the owner to addBudget, take as is, or drop.')))
       if (where === 'Subagent' && subagentCapacity(project, staff).freeSubagents === 0) return noChild()
@@ -455,6 +526,16 @@ export const applyTaskMove = (
     case 'Working': {
       if (before._tag !== event.from) return wrongMove()
       const { attempt } = before
+      if (event.move === 'raise' && event.input.reason === 'Budget' && event.input.evidence.length === 0) {
+        if (event.actor._tag !== 'Human' || !budgetSpentNow(project, task, history, event.at)) return wrongMove()
+        return enterLeaf({
+          _tag: 'Raised', attempt: { _tag: 'Attempted', number: attempt.number, operations: attempt.operations },
+          cause: { _tag: 'Budget', why: budgetWhy() }, found: { _tag: 'None' },
+          retained: leafBudgetRetained(before), fix: { _tag: 'Unassessed' },
+        })
+      }
+      if (event.move === 'raise' && event.input.evidence.length === 0)
+        return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite the evidence for a work raise.')))
       if (event.move === 'restart') {
         if (actor._tag !== 'Human') return wrongActor()
         const ended = project.sessions.get(event.input.session)
@@ -491,7 +572,8 @@ export const applyTaskMove = (
       if (target !== undefined) return Result.fail(refuse('InvalidInput', target))
       if (event.move === 'raise') return enterLeaf({
         _tag: 'Raised', attempt: { _tag: 'Attempted', number: attempt.number, operations: attempt.operations },
-        cause: { _tag: 'Work', reason: event.input.reason, evidence: event.input.evidence },
+        cause: { _tag: 'Work', reason: event.input.reason,
+          evidence: [event.input.evidence[0]!, ...event.input.evidence.slice(1)] },
         found: event.input.found, retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
       })
       if (runningOperation(attempt) !== undefined) return settleRunning()

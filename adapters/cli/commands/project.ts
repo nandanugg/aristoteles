@@ -9,7 +9,7 @@ import { Authority as ProjectAuthority, submit, submitChecked, type Authenticate
 import { reportTaskReview } from '../../../core/actions/task-review.ts'
 import { decodeQuestionInput } from '../../../core/actions/question.ts'
 import {
-  Answer as ProjectAnswer, BudgetMinutes, FileContents, Operation, ProposalSubmission, ReadPosition, RelayedActDraft, RelayedActKey, StaffSessionKey, Rationale, TokenCount, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, taskLine, refuse as projectRefuse,
+  Answer as ProjectAnswer, Budget, FileContents, Operation, ProposalSubmission, ReadPosition, RelayedActDraft, RelayedActKey, StaffSessionKey, Rationale, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, taskLine, refuse as projectRefuse,
   type Of, type Project, type Refusal as ProjectRefusal, type StoredEvent,
 } from '../../../core/schema/project.ts'
 import type { Committed, Journal } from '../../../core/services/project.ts'
@@ -79,11 +79,11 @@ export const projectReportCommand = (
   return committed
 })
 
-// The owner extends a run's budget on a Budget raise: one additive Budget value, with either
-// field zero as long as the pair adds something.
+// The owner extends a run's budget on a Budget raise: one additive Budget value, with a
+// dimension Unlimited when it is not given and at least one dimension Limited.
 export const projectAddBudgetCommand = (
   journal: Journal, key: Of<typeof TaskKey>, read: Of<typeof ReadPosition>,
-  value: { readonly tokens: Of<typeof TokenCount>; readonly minutes: Of<typeof BudgetMinutes> },
+  value: Of<typeof Budget>,
 ): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> =>
   submit(journal, { read, line: 'Task', key, move: 'addBudget', input: { value } })
 
