@@ -79,6 +79,7 @@ export const projectActivationFiles = (dir: string): Effect.Effect<Of<typeof App
   })
 
 export interface ActivationOperations {
+  readonly activate: () => Effect.Effect<Committed, Refusal>
   readonly reserve: (key: Of<typeof StaffSessionKey>) => Effect.Effect<Committed, Refusal>
   readonly mark: Effect.Effect<void, Refusal>
   readonly spawn: Effect.Effect<void, Refusal>
@@ -127,7 +128,24 @@ export const projectActivationOperations = (
       }
     })
   })
+  const marker = (): string | null => {
+    try {
+      const value = JSON.parse(readFileSync(join(dir, '.work', 'current-host'), 'utf8'))
+      return typeof value === 'object' && value !== null ? value.key : null
+    } catch { return null }
+  }
   return {
+    // Only a host that started in its own pane may bind itself. A host launched in a separate
+    // pane has no current-host marker and keeps the existing launch/acknowledge path.
+    activate: () => locked((project) => Effect.gen(function* () {
+      const phase = project.phase
+      const session = hostSession(project)
+      if (phase._tag !== 'Activating' || session?._tag !== 'Live' || marker() !== session.key)
+        return yield* Effect.fail(wrong())
+      return yield* observeActivation(journal, project, {
+        line: 'Project', from: 'Activating', move: 'next', input: { session: session.key },
+      })
+    })),
     reserve: (key) => locked((project) => Effect.gen(function* () {
       yield* protectedIO(() => { projectLaunch(key) })
       const phase = project.phase
@@ -240,12 +258,18 @@ export const resumeProjectActivation = (
   if (phase._tag === 'RollingBack') { yield* operations.reconcile; return }
   if (phase._tag === 'Onboarding') return yield* Effect.fail(wrong())
   if (phase._tag === 'Activating') yield* operations.mark
+  // The pasted host binds the pane it already runs in. The marker is written by that self-start,
+  // so an old separately launched host keeps the reserve/spawn path.
+  if (phase._tag === 'Activating' && (yield* Effect.result(operations.activate()))._tag === 'Success')
+    return
   const session = hostSession(project)
-  if (action === 'relaunch' || (phase._tag === 'Activating' && session?._tag !== 'Starting'))
+  let reserved = false
+  if (action === 'relaunch' || (phase._tag === 'Activating' && (session === undefined || session._tag === 'Live'))) {
     yield* operations.reserve(newProjectLaunch())
-  else if (phase._tag === 'Active' || phase._tag === 'Started') {
+    reserved = true
+  } else if (phase._tag === 'Active' || phase._tag === 'Started') {
     yield* operations.reconcile
     return
   }
-  yield* operations.spawn
+  if (reserved || action === 'relaunch' || session?._tag === 'Starting') yield* operations.spawn
 })

@@ -8,9 +8,9 @@ with `work start` (plain `work` does both when the folder has no project). Run
 opening file without writing the journal, and it fails while any `REPLACE` value remains,
 naming the fields.
 
-The host runs setup from its own shell; no TTY is required. The owner's choices — proposals,
+The host runs setup from its own shell; no TTY is required. The host runs `work session start` in its own pane once. The owner's choices — proposals,
 staffing, and activation — are made on the page, with no owner terminal and no copy-paste
-blocks. The journal defaults to `<project>/.work/journal.db`; `ARISTOTELES_DB` is optional.
+blocks. The owner never runs a setup or session command. The journal defaults to `<project>/.work/journal.db`; `ARISTOTELES_DB` is optional.
 
 ```sh
 cd <the project directory>
@@ -106,8 +106,8 @@ models:
     skills: .claude/skills
 ```
 
-The launched staff follows the pane prompt to run `work session ack <session-key>` before
-using its credential.
+The host launches each staff session; the launched agent runs `work session ack <session-key>`
+itself in its own pane, then collects its own credential. The owner never runs it.
 
 ## Adding a work role after the assessment
 
@@ -138,19 +138,17 @@ the opening file counts the same way and needs staffing before tasks use it.
 
 Run `work` (or `work start`) from the host shell; the journal defaults to
 `<project>/.work/journal.db`, and `ARISTOTELES_DB` is optional. The page is a project dashboard,
-not a terminal. Share the printed local page address with the owner. The staff acknowledges in
-the launched pane with `work session ack <session>` and follows the wait command printed with
-its introduction.
+not a terminal. Share the printed local page address with the owner.
 
-The owner reviews the instruction-file inventory and approves activation from the page.
-Activation starts a new host pane, not the original host session. In that pane, run
-`work session ack <session>` and then `work session collect <session>`; collect delivers the
-private credential and the introduction. Keep the credential private. The owner opens work
-with **Start work** once the host session is Live. If the original host session was replaced,
-follow the new pane and its credential.
+`work session start` in the pasted AI's own pane reserves that pane as the host session and
+prints its token; there is no second host pane. The host uses that token for setup. The owner reviews the
+instruction-file inventory and approves activation from the page; the engine binds the host
+session already running in that pane. The owner never runs a setup or session command. Staff
+sessions are launched by the host; each launched agent runs its own `work session ack` and
+collects its own credential in its pane.
 
-The owner approves activation on the page. `work activation resume`, `relaunch`, or `rollback`
-is the owner-terminal recovery path when activation needs it.
+The owner opens work with **Start work** once the host session is Live. `work activation
+resume`, `relaunch`, or `rollback` is a recovery path for the host when activation needs it.
 
 ## Drafting proposals
 

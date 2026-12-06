@@ -253,7 +253,7 @@ const maySubmit = (actor: AuthenticatedActor, party: Party | undefined) => {
     case 'Assignee': return actor._tag === 'Staff'
     case 'Anyone':
     case 'Recipient':
-    case 'Proposer': return actor._tag === 'Human' || actor._tag === 'Staff'
+    case 'Proposer': return actor._tag === 'Human' || actor._tag === 'Staff' || actor._tag === 'Host'
     default: return false
   }
 }

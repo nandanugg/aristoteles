@@ -30,9 +30,10 @@ CLI is how the host and staff act.
 3. **Fresh review and acceptance.** Each submitted proposal gets a fresh review. The review
    records one outcome per built-in criterion and any finding. The owner accepts the exact
    reviewed version or sends it back with a reason.
-4. **Activate.** The owner approves the instruction-file inventory and starts activation. A
-   new host pane acknowledges and collects its private credential and introduction. When the
-   bound host is Live, the owner starts work.
+4. **Activate.** The pasted AI runs `work session start` in its own pane; that pane becomes the host session.
+   The owner approves the instruction-file inventory on the page, and the engine binds that same
+   session. The owner never runs a setup or session command. When the bound host is Live, the
+   owner starts work.
 5. **Send work.** The host or sender sends a task brief: one goal, one role, one reviewer, one
    accepted direction version, the facts that place it, and a review. A larger result is split
    by meaning and deliverable into parts.

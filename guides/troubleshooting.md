@@ -53,8 +53,9 @@ project's files to guess an input shape.
   project, check `ARISTOTELES_DB` and the working directory.
 - A launched pane that exits immediately usually has a wrong launch template. The command
   prints the template; read `work guide staffing` for the ready templates.
-- Activation starts a **new** host pane. Run `work session ack` and `work session collect` in
-  that pane; the original host session is not the bound host.
+- The pasted AI is the host. Run `work` in its own pane; it binds that pane and prints the host
+  token. Activation binds the same session. The owner never runs a setup or session command;
+  a launched staff agent runs its own `work session ack` and `collect`.
 
 ## Reviews and returns
 

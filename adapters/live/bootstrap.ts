@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { digest, providerSessionLaunchUuid } from '../../core/services/project.ts'
 import { launchOpening } from './markers.ts'
 import { withStopHook } from './stop-hook.ts'
-import type { Staff as ProjectStaff } from '../../core/schema/project.ts'
+import { Address, Name, type Of, type Staff as ProjectStaff } from '../../core/schema/project.ts'
 import { guideText } from '../../guides/registry.ts'
 
 export const NONCE_ENV = 'ARISTOTELES_LAUNCH_NONCE'
@@ -17,6 +17,19 @@ const tmux = (dir: string, args: readonly string[]) => {
   return Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args], { env })
 }
 const bootstrapSession = (launch: string): string => `boot-${launch}`
+
+// The pane the pasted AI already runs in. It is the host's own tmux pane, not a bootstrap
+// pane on the private socket: setup never opens a second host pane.
+export const currentPane = (): { readonly pane: Of<typeof Address.Pane>; readonly socket: Of<typeof Name> } | null => {
+  if (!process.env.TMUX || !process.env.TMUX_PANE) return null
+  const result = Bun.spawnSync(['tmux', 'display-message', '-p', '#{pane_id} #{socket_path}'], {
+    env: process.env,
+  })
+  if (result.exitCode !== 0) return null
+  const match = /^(%\d+) (.+)$/m.exec(result.stdout.toString())
+  return match ? { pane: Address.Pane.make(match[1]!), socket: Name.make(match[2]!) } : null
+}
+
 export const bootstrapPane = (dir: string, launch: string) => {
   const result = tmux(dir, [
     'list-panes', '-t', `=${bootstrapSession(launch)}`, '-F', '#{pane_dead} #{pane_id} #{socket_path}',

@@ -18,7 +18,7 @@ approves activation there; the host needs no owner terminal and no copy-paste bl
 Use aristoteles in this folder.
 If `work` is not installed: git clone https://github.com/nandanugg/aristoteles.git
 ~/.aristoteles/code and run ~/.aristoteles/code/install.sh
-Then run `work guide`, read the topic you need, and run `work`. You are the host.
+Then run `work guide`, read the topic you need, and run `work session start` in this pane. You are the host; the owner never runs a setup or session command.
 ```
 
 Start with `work guide`: the atlas names every topic, and `work guide <topic>` prints it
@@ -169,16 +169,16 @@ fresh `ARISTOTELES_DB` does not isolate them.
 ## Onboard and send work
 
 1. Launch the initial staff with `work session launch <staff-key>` from the
-   host shell. The launched staff acknowledges from its pane with
-   `work session ack <session>`. The host submits direction, staffing, and
-   responsibility proposals at the current read position. `work status` and
+   host shell. The launched agent acknowledges and collects in its own pane with
+   `work session ack` and `work session collect`; the owner runs no setup or
+   session command. The host submits direction, staffing, and responsibility
+   proposals at the current read position. `work status` and
    `work onboard status` show the read basis. A fresh review records facts
    before the owner can accept a proposal.
-2. Approve the instruction-file inventory on the page. Activation starts a new
-   host pane, not the original host session. That pane runs
-   `work session ack <session>` and then `work session collect <session>`, which
-   delivers its private credential and its introduction. The owner chooses
-   **Start work** once the host session is Live.
+2. Approve the instruction-file inventory on the page. The pasted AI runs `work` in
+   its own pane; that pane is the bound host session and activation binds it. There
+   is no second host pane. The owner never runs a setup or session command. The
+   owner chooses **Start work** once the host session is Live.
 3. Send a leaf task with one role and a pinned accepted direction.
    Staff use `work wait` and `work brief` to read the current task, then report
    their result. The engine records command outcomes. A fresh reviewer supplies

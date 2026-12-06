@@ -2,15 +2,16 @@
 // input below is taken from a guide block; the test fills only the values the guide says to
 // replace. If a step needs a shape or command the guides do not print, extraction fails.
 import { expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Effect, Schema } from 'effect'
 import { assignProposalReview } from '../core/actions/proposal.ts'
 import { readOpenProject } from '../core/actions/staff-session.ts'
+import { projectActivationFiles, projectActivationOperations, resumeProjectActivation } from '../adapters/live/activation.ts'
 import { ApprovedFiles, ProposalKey, hostRole, staffOf, staffedIn } from '../core/schema/project.ts'
-import { open, ownerInput, session as fixtureSession, startSession } from '../src/store/project.probe.ts'
+import { open, ownerInput } from '../src/store/project.probe.ts'
 import { cliProposal, evidence } from '../src/store/proposal.probe.ts'
 import { ownerAuthority } from '../src/store/question.probe.ts'
 
@@ -52,7 +53,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
     const staffing = run(['guide', 'staffing'], ROOT).stdout.toString()
     for (const command of [
       'work onboard open --file=project.yaml', 'work onboard check --file=project.yaml',
-      'work onboard submit', 'work session launch',
+      'work onboard submit', 'work session start', 'work session launch',
     ]) expect(onboarding + staffing, command).toContain(command)
 
     const dir = mkdtempSync(join(tmpdir(), 'guide-rehearsal-'))
@@ -73,16 +74,32 @@ test('a fake host onboards using only work guide topics and their examples', () 
       const opened = run(['onboard', 'open', '--file=project.yaml', '--noguide'], dir, env)
       expect({ code: opened.exitCode, err: opened.stderr.toString() }).toMatchObject({ code: 0 })
 
+      // The pasted host runs plain work in its own pane. That is the only setup command the
+      // host runs; it reserves and acknowledges itself, and the owner runs nothing.
+      const socketName = 'rehearsal-' + Math.random().toString(36).slice(2)
+      expect(Bun.spawnSync(['tmux', '-L', socketName, 'new-session', '-d', '-s', 'host', 'sleep', '60']).exitCode).toBe(0)
+      const pane = Bun.spawnSync(['tmux', '-L', socketName, 'list-panes', '-F', '#{pane_id}', '-t', 'host'])
+        .stdout.toString().trim()
+      const socket = Bun.spawnSync(['tmux', '-L', socketName, 'list-panes', '-F', '#{socket_path}', '-t', 'host'])
+        .stdout.toString().split('\n')[0]
+      const self = run(['session', 'start', '--noguide'], dir, { ...env, TMUX: socket, TMUX_PANE: pane })
+      expect({ code: self.exitCode, err: self.stderr.toString() }).toMatchObject({ code: 0 })
+      expect(self.stdout.toString()).toContain('Host session session:')
+      expect(self.stdout.toString()).toContain('ARISTOTELES_TOKEN=run.')
+      expect(self.stdout.toString()).not.toContain('work session ack')
+      expect(self.stdout.toString()).not.toContain('work session collect')
+      const sessionKey = /Host session (session:[a-f0-9]{32})/u.exec(self.stdout.toString())?.[1]
+      expect(sessionKey).toBeString()
+      const token = /ARISTOTELES_TOKEN=(\S+)/u.exec(self.stdout.toString())?.[1]
+      expect(token).toBeString()
       const journal = yield* open(db, 'Create', pathToFileURL(dir))
       const project = yield* readOpenProject(journal)
-      const host = staffOf(project, hostRole(project).key)
-      if (!host) throw new Error('The opening file did not name a host staff')
-      const sessionKey = 'session:' + '2'.repeat(32)
-      const started = yield* startSession(journal, project, {
-        key: sessionKey, staff: host.key, pane: fixtureSession.pane, staffedIn: staffedIn(project),
-      })
-      const live = started.state.sessions.get(sessionKey)
+      const hostStatus = run(['status', '--noguide'], dir,
+        { ...env, TMUX: socket, TMUX_PANE: pane, ARISTOTELES_TOKEN: token })
+      expect({ code: hostStatus.exitCode, err: hostStatus.stderr.toString() }).toMatchObject({ code: 0 })
+      const live = project.sessions.get(sessionKey)
       if (live?._tag !== 'Live') throw new Error('The host session did not become live')
+      const started = { state: project }
 
       const direction = proposal(block(onboarding, 'ProposalSubmission'), 'proposal:direction')
       const plan = proposal(block(staffing, 'ProposalSubmission'), 'proposal:staffing')
@@ -92,12 +109,18 @@ test('a fake host onboards using only work guide topics and their examples', () 
       const accepted = [...staffed.proposals.values()].filter(({ phase }) => phase._tag === 'Accepted')
       expect(accepted.map(({ subject }) => subject.value._tag).sort()).toEqual(['Direction', 'Staffing'])
 
-      const approved = Schema.decodeUnknownSync(ApprovedFiles)([
-        { path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' },
-      ])
+      writeFileSync(join(dir, 'AGENTS.md'), 'Review the local output.\n')
+      const approved = yield* projectActivationFiles(dir)
       const activating = yield* ownerInput(journal, {
         read: staffed.read, line: 'Project', move: 'next', input: { files: approved },
       })
-      expect(activating.state.phase._tag).toBe('Activating')
+      const provider = {
+        observe: () => Effect.succeed('Ended'), pane: () => Effect.succeed(null),
+        spawn: () => Effect.void, stop: () => Effect.void,
+      }
+      const ops = projectActivationOperations(dir, journal, provider)
+      const resumed = yield* Effect.result(resumeProjectActivation(journal, ops, 'resume'))
+      expect((yield* readOpenProject(journal)).phase._tag).toBe('Active')
+      Bun.spawnSync(['tmux', '-L', socketName, 'kill-server'])
     } finally { rmSync(dir, { recursive: true, force: true }) }
   }))), 60_000)

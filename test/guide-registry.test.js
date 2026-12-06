@@ -70,6 +70,14 @@ test('command pointers are shown only through the guide registry', () => {
   }
 })
 
+test('no guide tells the owner to run a setup or session command', () => {
+  const guideText = files(join(ROOT, 'guides'), (path) => path.endsWith('.md'))
+    .map((path) => readFileSync(path, 'utf8')).join('\n')
+  const imperative = /owner[^\n]{0,120}(run|runs|must run|should run|then run|execute)[^\n]{0,120}work (session|onboard|start|stop)/iu
+  expect(guideText).not.toMatch(imperative)
+  expect(guideText).toContain('The owner never runs a setup or session command')
+})
+
 test('review questions are shown only through the guide registry', () => {
   const question = /^(Does|Is|Do|Can|Where|Are|What)\b.*\?$/u
   const inline = literals(join(ROOT, 'src/domain/project/proposal-review.ts'))

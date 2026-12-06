@@ -6,7 +6,9 @@ Run `work` from the project directory. Keep the CLI, the page, and every local s
 same fresh journal; set `ARISTOTELES_DB` before opening the project when you need an isolated
 run. `.work/assess` and `.work/drafts` are project folders, not journal data.
 
-`work wait <token>` shows the journal changes since your read position, then your next step.
+The owner never runs a setup or session command. The host runs `work` in its own pane to bind
+itself; launched staff agents run their own `session ack` and `collect`. `work wait <token>`
+shows the journal changes since your read position, then your next step.
 Use your private credential and the latest printed read position. Without `--on`, wait derives
 the starting point from your last act in this session, or repeats the introduction if you have
 not acted yet. Every wait prints `Continue with work wait <token> --on=<read>`: use that exact

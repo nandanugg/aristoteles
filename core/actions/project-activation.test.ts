@@ -158,7 +158,7 @@ test('activation opens a real marked tmux host and retires credential delivery o
     if (nonce === null) throw new Error('Expected private session nonce')
     const pane = bootstrapPane(f.directory, key.slice(8))
     if (!pane) throw new Error('Expected running tmux pane')
-    const cli = (action: 'ack' | 'collect', from = pane.pane) => Effect.promise(async () => {
+    const cli = (action: 'ack' | 'collect', from: string = pane.pane) => Effect.promise(async () => {
       const out: string[] = []
       const err: string[] = []
       const status = await runProjectCli(['session', action, key, '--noguide'], {

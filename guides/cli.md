@@ -37,6 +37,7 @@ work activation relaunch
 work activation rollback
 work project start --on=<read>
 work project end --on=<read>
+work session start
 work session launch staff:host
 work session observe session:<32-hex>
 work session end session:<32-hex>
@@ -47,10 +48,11 @@ work usage session:<32-hex> --tokens=1200
 work skill install
 ```
 
-`work onboard accept`, `remove`, `send-back`, `project start`, `project end`,
-`activation`, and the owner's `take-as-is`/`drop` choices need the owner's terminal or the
-page. The host may run `onboard open`, `check`, `session launch`, and the setup commands from
-its own shell.
+`work onboard accept`, `remove`, `send-back`, `project start`, `project end`, `activation`, and
+the owner's `take-as-is`/`drop` choices need the owner's terminal or the page. The host may run
+`onboard open`, `check`, `session launch`, and the setup commands from its own shell. The owner
+never runs a setup or session command; launched staff agents run their own `session ack` and
+`session collect` in their panes.
 
 ## Work
 

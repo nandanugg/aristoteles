@@ -3,7 +3,7 @@ import type { Project, Refusal } from '../schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
 import { recordObserved } from './project.ts'
 
-type Move = Extract<Parameters<typeof recordObserved>[3], { line: 'Project'; move: 'back' }>
+type Move = Extract<Parameters<typeof recordObserved>[3], { line: 'Project'; move: 'back' | 'next' }>
 
 export const observeActivation = (
   journal: Journal, project: Project, move: Move,

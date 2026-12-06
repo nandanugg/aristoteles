@@ -6,7 +6,7 @@ import { sessionRead, sessionUpdates } from '../../core/derived/project/session-
 import { nextStep, type Selection } from '../../core/derived/project/next-step.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, approvedProposals, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffByKey, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
+  Assessment, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, approvedProposals, hostRole, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffByKey, staffOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -15,7 +15,7 @@ import {
   activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation,
 } from '../live/activation.ts'
 import { hostSessionCredentials } from '../live/host-session.ts'
-import { bootstrapPane, NONCE_ENV, observeBootstrap, PROJECT_ENV } from '../live/bootstrap.ts'
+import { bootstrapPane, currentPane, NONCE_ENV, observeBootstrap, PROJECT_ENV } from '../live/bootstrap.ts'
 import { installSkill } from '../live/skill-install.ts'
 import { missingTools, missingToolsLine, type HostTool } from '../live/tools.ts'
 import { newStaffSession, projectRuns } from '../live/project-runs.ts'
@@ -315,6 +315,20 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   )
   const requireOwner = Effect.flatMap(actor, (by) => by._tag === 'Human' ? Effect.void : Effect.fail(denied()))
   const project = yield* readProject(journal)
+  if (command === 'session' && act === 'start' && !subject && known([])) {
+    const pane = currentPane()
+    if (!pane) return yield* Effect.fail(refuse('Unavailable', Rationale.make(
+      'The host must run this in a tmux pane; no current pane was found.')))
+    const host = staffOf(project, hostRole(project).key)
+    if (!host) return yield* Effect.fail(invalid())
+    const latest = [...project.sessions.values()].findLast((session) => session.staff === host.key)
+    const existing = latest ? project.sessions.get(latest.key) : undefined
+    if (existing?._tag === 'Live') return ['The host session is already live in this pane.']
+    const started = yield* projectRuns(io.cwd, io.env.ARISTOTELES_DB, journal)
+      .startCurrent(host, newStaffSession(), { address: pane.pane })
+    return ['Host session ' + started.key, 'ARISTOTELES_TOKEN=' + started.token,
+      'This pane is the host session. Keep the token private; run work again for the onboarding step.']
+  }
   const projectCommands = liveTaskCommands(io.cwd)
 
   if ((command === 'status' || (command === 'onboard' && act === 'status')) && !subject && known([])) {

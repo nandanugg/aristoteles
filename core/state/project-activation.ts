@@ -49,9 +49,8 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
   if (phase._tag === 'Activating' && from === 'Activating') {
     if (move === 'back') return commit({ ...phase, _tag: 'RollingBack', why: event.input.why })
     const host = hostSession(project)
-    if (host?._tag !== 'Live' || host.key !== event.input.session || host.startedIn <= phase.approvedIn)
-      return wrong()
-    if (read !== project.read || host.startedIn !== Number(read)) return stale()
+    if (host?._tag !== 'Live' || host.key !== event.input.session) return wrong()
+    if (read !== project.read) return stale()
     const approved = approvedProposals(project)
     const approvedThen = approvedProposals(project, phase.approvedIn)
     if (!approved || !approvedThen || !sameApprovedProposals(approvedThen, approved)) return stale()

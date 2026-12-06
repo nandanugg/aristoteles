@@ -3,10 +3,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSyn
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '../../core/actions/project.ts'
-import { acknowledgeSession, readOpenProject } from '../../core/actions/staff-session.ts'
+import { acknowledgeSession, readOpenProject, reserveSession } from '../../core/actions/staff-session.ts'
 import {
-  Address, EventNumber, FilePath, boundHostSession, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
-  pendingContract, pendingFix, refuse, staffOfSession, subscriptionOfSession, type Of, type Project, type Refusal, type Staff, type StoredEvent,
+  Address, EventNumber, FilePath, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
+  pendingContract, pendingFix, refuse, staffOfSession, staffedIn, subscriptionOfSession, type Of, type Pane, type Project, type Refusal, type Staff, type StoredEvent,
 } from '../../core/schema/project.ts'
 import {
   dbPath, digest, HostCredential, LaunchNonce, LaunchVerifier, projectLock, ProjectCredential, removeProjectSession,
@@ -72,10 +72,14 @@ const assigned = (project: Project, run: Extract<Of<typeof Run>, { _tag: 'Review
     phase.assignment.actor.key === run.session.key && phase.assignment.queuedIn === queuedIn
 }
 
-const current = (project: Project, run: Of<typeof Run>): AuthenticatedActor | null => {
+const current = (project: Project, run: Of<typeof Run>, currentPane = false): AuthenticatedActor | null => {
   const session = project.sessions.get(run.session.key)
   if (session?._tag !== 'Live') return null
-  if (run._tag === 'Staff') return { _tag: 'Staff', session }
+  if (run._tag === 'Staff') {
+    const assigned = staffOfSession(project, session)
+    return currentPane && assigned?.roles.includes(hostRole(project).key)
+      ? { _tag: 'Host', session } : { _tag: 'Staff', session }
+  }
   if (!assigned(project, run)) return null
   const { line, queuedIn } = run
   const actor = { _tag: 'Review', queuedIn, session } as const
@@ -411,6 +415,28 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
       : Effect.fail(refuse('Unavailable', Rationale.make('Use the assigned staff session to begin task work.'))),
   }
   return {
+    // The pasted AI reserves itself as the host in the pane it already runs in. There is no
+    // second host pane: the session is journaled, acknowledged with this pane, and its run
+    // token authenticates as Host for a staff that serves the Host role.
+    startCurrent: (staff: Staff, key: Of<typeof StaffSessionKey>, pane: Of<typeof Pane>) =>
+      Effect.scoped(Effect.gen(function* () {
+        yield* projectLock(dir)
+        const project = yield* readOpenProject(journal)
+        const reserved = yield* reserveSession(journal, project, key, staff, staffedIn(project))
+        const acked = yield* acknowledgeSession(journal, reserved.state, key, pane)
+        const token = 'run.' + suffix(key) + '.' + randomBytes(32).toString('hex')
+        const verifier = LaunchVerifier.make(digest(token))
+        try {
+          mkdirSync(area, { mode: 0o700, recursive: true })
+          writeFileSync(file(suffix(key)), JSON.stringify(encode({
+            _tag: 'Staff', session: { _tag: 'Session', key }, verifier, proof: verifier,
+          })), { flag: 'wx', mode: 0o600 })
+          writeFileSync(join(dir, '.work', 'current-host'), JSON.stringify({
+            key, pane: pane.address,
+          }), { mode: 0o600 })
+        } catch (error) { throw error }
+        return { token: Schema.decodeUnknownSync(ProjectCredential)(token), state: acked.state, key }
+      })),
     sessions: staffSessionOperations(dir, journal, sessions, launchNextReview(dir, journal, reviews),
       (session, project, startedAt) => {
         const staff = staffOfSession(project, session)
@@ -492,10 +518,19 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
       const key = /^run\.([a-f0-9]{32})\.[a-f0-9]{64}$/u.exec(token)?.[1]
       if (!key) return yield* Effect.fail(retired())
       const run = yield* Effect.mapError(perform(() => read(key)), retired)
+      const hostMarker = (() => {
+        try {
+          const value = JSON.parse(readFileSync(join(dir, '.work', 'current-host'), 'utf8'))
+          return typeof value === 'object' && value !== null ? value : null
+        } catch { return null }
+      })()
+      const markedRun = hostMarker?.key === 'session:' + key && hostMarker.pane === process.env.TMUX_PANE
+      const markedHost = hostMarker?.key === run.session.key
       if (!timingSafeEqual(Buffer.from(digest(token), 'hex'), Buffer.from(run.verifier, 'hex')) ||
-          observeBootstrap(dir, key) !== 'live' || observeBootstrap(dir, suffix(run.session.key)) !== 'live')
+          (!markedRun && (observeBootstrap(dir, key) !== 'live' ||
+            (!markedHost && observeBootstrap(dir, suffix(run.session.key)) !== 'live'))))
         return yield* Effect.fail(retired())
-      const actor = current(project, run)
+      const actor = current(project, run, markedRun)
       return actor ?? (yield* Effect.fail(retired()))
     }),
   }
