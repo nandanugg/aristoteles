@@ -315,8 +315,9 @@ test('the CLI files a full review group and wait prints every member', () =>
     const decoded = yield* reviewMembers(ra1, { members })
     expect(decoded.map(({ task }) => task)).toEqual([ra1, ra2])
     expect(yield* reviewMembers(ra1, facts(state, ra1))).toMatchObject([{ task: ra1 }])
-    const { history } = Result.getOrThrow(foldWithHistory(yield* journal.eventsAfter(ReadPosition.make(0))))
-    const words = taskReviewWaitText(state, history,
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const { history } = Result.getOrThrow(foldWithHistory(events))
+    const words = taskReviewWaitText(state, history, events,
       [state.tasks.get(ra1)!, state.tasks.get(ra2)!], ra1, state.read)
     expect(words).toContain('Member ' + ra1)
     expect(words).toContain('Member ' + ra2)

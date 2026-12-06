@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import {
-  type Name, type Of, type Operation, type Project, type Task,
+  type Name, type Of, type Operation, type StoredEvent, type Task,
 } from '../../schema/project.ts'
 
 // The operations the task's current record still carries. A Working attempt owns its own;
@@ -39,18 +39,20 @@ export const FailureCount = Schema.Int
 
 export type OperationFailure = Readonly<{ readonly kind: Of<typeof Name>; readonly failures: Of<typeof FailureCount> }>
 
-// Failed operations by kind across every task's current record. The pipeline reads this as
-// evidence for a guidance fix at the task's tier; it never decides a move.
-export const operationFailures = (project: Project): readonly OperationFailure[] => {
+// Failed operations by kind across the whole journal: every `track` event that moved a
+// Working task to a Failed status counts, in every task and run, including a dropped task,
+// a restarted or superseded attempt, and a completed earlier run. The pipeline reads this
+// as evidence for a guidance fix at the task's tier; it never decides a move.
+export const operationFailures = (events: readonly StoredEvent[]): readonly OperationFailure[] => {
   const counts = new Map<string, OperationFailure>()
-  for (const task of project.tasks.values())
-    for (const operation of taskOperations(task))
-      if (operation.status._tag === 'Failed') {
-        const seen = counts.get(operation.kind)
-        counts.set(operation.kind, seen
-          ? { kind: seen.kind, failures: FailureCount.make(seen.failures + 1) }
-          : { kind: operation.kind, failures: FailureCount.make(1) })
-      }
+  for (const event of events)
+    if (event.line === 'Task' && event.from === 'Working' && event.move === 'track' &&
+        event.input.status._tag === 'Failed') {
+      const seen = counts.get(event.input.kind)
+      counts.set(event.input.kind, seen
+        ? { kind: seen.kind, failures: FailureCount.make(seen.failures + 1) }
+        : { kind: event.input.kind, failures: FailureCount.make(1) })
+    }
   return [...counts.values()].sort((left, right) =>
     right.failures - left.failures || left.kind.localeCompare(right.kind))
 }

@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 import { Command, Lines, Quote } from './evidence.ts'
 import {
   Address, BudgetMinutes, ContextValue, ExampleText, FilePath, GitCommit, Goal, GuidanceText,
-  Name, QuestionText, RoleKey, Summary, TokenCount, type Of,
+  Name, QuestionText, Rationale, RoleKey, Summary, TokenCount, type Of,
 } from './values.ts'
 
 // Who reviews a stage: the AI staff serving a role, or the project's owner.
@@ -86,3 +86,26 @@ export type Direction = Of<typeof Direction>
 // The names a task may use and a Standard may scope by: declared facts and declared targets.
 export const declaredNames = (direction: Direction): ReadonlySet<Of<typeof Name>> => declaredNameSet(direction)
 export const DirectionVersion = versionOf(Direction)
+
+// Every target the accepted directions declare, one entry per name. The first declaration
+// keeps its metadata, so the same list reads the same on the page and in the fold.
+export const declaredTargets = (directions: readonly Direction[]): readonly Target[] => {
+  const byName = new Map<Of<typeof Name>, Target>()
+  for (const target of directions.flatMap((direction) => direction.targets))
+    if (!byName.has(target.name)) byName.set(target.name, target)
+  return [...byName.values()]
+}
+
+// The owner approves target names, and a name must be declared by an accepted direction.
+// The declared target carries the access and count, so the approved set never states its
+// own. The activation approval and every later approval read this one check.
+export const targetApprovalProblem = (
+  declared: readonly Target[], approved: readonly Of<typeof Name>[],
+): Of<typeof Rationale> | undefined => {
+  for (const name of approved) {
+    const target = declared.find((candidate) => candidate.name === name)
+    if (!target) return Rationale.make(
+      'The owner can approve only a target an accepted direction declares: ' + name + '.')
+  }
+  return undefined
+}

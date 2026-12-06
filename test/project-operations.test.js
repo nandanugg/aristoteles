@@ -10,7 +10,7 @@ import { observeSession } from '../core/actions/staff-session.ts'
 import { projectBriefCommand, projectTrackCommand } from '../adapters/cli/commands/project.ts'
 import { startProjectServer } from '../adapters/web/project-server.ts'
 import { ReadPosition, attemptToObserve, staffedIn } from '../core/schema/project.ts'
-import { taskOperations } from '../core/derived/project/operations.ts'
+import { operationFailures, taskOperations } from '../core/derived/project/operations.ts'
 import { projectTaskWords } from '../adapters/words/project.ts'
 import { open, ownerInput, session, staff, staffInput, startSession, withJournal } from '../src/store/project.probe.ts'
 import { artifactQuote, resultInput, send, taskKey, toWorking } from '../src/store/task.probe.ts'
@@ -114,7 +114,8 @@ test('a failure keeps its evidence, a retry names it, and failures group by kind
       move: 'raise', input: { attempt: 1, reason: 'WrongTask', evidence: [artifactQuote],
         found: { _tag: 'None' } } })).state
     expect(raised.tasks.get(taskKey).phase._tag).toBe('Raised')
-    const raisedWords = projectTaskWords(raised, raised.tasks.get(taskKey))
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const raisedWords = projectTaskWords(raised, raised.tasks.get(taskKey), null, undefined, events)
     expect(raisedWords).toContain('Operation failures by kind: Publish ×2')
   })))))
 
@@ -196,6 +197,58 @@ test('a stop request and its confirmation keep the dead attempt operations', () 
       { kind: 'Deploy', handle: 'deploy-7', status: { _tag: 'Running' } },
     ])
     expect(projectTaskWords(stopped, dropped)).toContain('Deploy · deploy-7 · Running')
+  })))))
+
+test('FailureCount counts Failed track events from every task history, not only the current record', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal)
+    let state = working.state
+    // The current attempt fails a Publish operation.
+    state = yield* failOperation(journal, state, taskKey, 'Publish', 'release-7')
+    // A dropped task keeps its own failed operation in the journal too.
+    const sent = (yield* send(journal, state.read, secondKey)).state
+    const begun = (yield* staffInput(journal, { read: sent.read, line: 'Task', key: secondKey,
+      move: 'next', input: {} })).state
+    const failed = yield* failOperation(journal, begun, secondKey, 'Deploy', 'deploy-2')
+    const requested = (yield* ownerInput(journal, { read: failed.read, line: 'Task', key: secondKey,
+      move: 'drop', input: { why: 'Owner stopped the run.', found: { _tag: 'None' } } })).state
+    state = (yield* staffInput(journal, { read: requested.read, line: 'Task', key: secondKey,
+      move: 'stopped', input: { _tag: 'Work', attempt: 1, found: { _tag: 'Partly', evidence: [artifactQuote] } } })).state
+    expect(state.tasks.get(secondKey).phase._tag).toBe('Dropped')
+    // The first session ends and a later attempt raises: the Publish failure is no longer
+    // in the current record, but the journal still holds it.
+    state = (yield* observeSession(journal, state, session.key, 'Ended')).state
+    const start = yield* startSession(journal, state, {
+      key: secondSession.key, staff: staff.key, pane: session.pane, staffedIn: staffedIn(state),
+    })
+    state = (yield* staffInput(journal, { read: start.state.read, line: 'Task', key: taskKey,
+      move: 'next', input: {} }, secondSession)).state
+    // Succeeded, Running and NotStarted statuses are not failures.
+    for (const status of [{ _tag: 'NotStarted' }, { _tag: 'Running' }, { _tag: 'Succeeded' }])
+      state = (yield* staffInput(journal, { read: state.read, line: 'Task', key: taskKey,
+        move: 'track', input: { kind: 'Deploy', handle: 'deploy-1', status } }, secondSession)).state
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    expect(operationFailures(events)).toEqual([
+      { kind: 'Deploy', failures: 1 }, { kind: 'Publish', failures: 1 },
+    ])
+    // A retried operation's failure is counted once per failed track event.
+    for (const input of [
+      { kind: 'Publish', handle: 'release-8', status: { _tag: 'NotStarted' }, previous: { _tag: 'Present', handle: 'release-7' } },
+      { kind: 'Publish', handle: 'release-8', status: { _tag: 'Running' } },
+      { kind: 'Publish', handle: 'release-8', status: { _tag: 'Failed', evidence: [artifactQuote] } },
+    ]) state = (yield* staffInput(journal, { read: state.read, line: 'Task', key: taskKey,
+      move: 'track', input }, secondSession)).state
+    expect(operationFailures(yield* journal.eventsAfter(ReadPosition.make(0)))).toEqual([
+      { kind: 'Publish', failures: 2 }, { kind: 'Deploy', failures: 1 },
+    ])
+    // The shipped brief reads the same journal-derived count.
+    const raised = (yield* staffInput(journal, { read: state.read, line: 'Task', key: taskKey,
+      move: 'raise', input: { attempt: 2, reason: 'WrongTask', evidence: [artifactQuote],
+        found: { _tag: 'Partly', evidence: [artifactQuote] } } }, secondSession)).state
+    const brief = yield* Effect.promise(() => Effect.runPromise(projectBriefCommand(journal, taskKey).pipe(
+      Effect.provideService(Authority, authority(secondSession)))))
+    expect(brief).toContain('Operation failures by kind: Publish ×2, Deploy ×1')
   })))))
 
 test('the page shows the operation list and the failures by kind', () =>

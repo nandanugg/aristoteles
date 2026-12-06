@@ -435,7 +435,7 @@ function TaskPanel({ task, project, history, events, submit }: {
     ? unsettledAttempt(task) === undefined ? 'Unavailable' : 'Immediate'
     : taskDropDisposition(project, task)
   const raised = phase._tag === 'Raised' ? phase : undefined
-  const failures = raised ? operationFailures(project) : []
+  const failures = raised ? operationFailures(events) : []
   const retained = raised?.retained._tag === 'Retained' ? raised.retained : undefined
   const proposal = raised ? pendingFix(project, task.key) : undefined
   const result = phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing' || phase._tag === 'Done' ? phase.result

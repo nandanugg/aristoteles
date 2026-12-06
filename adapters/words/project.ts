@@ -35,8 +35,8 @@ const operationWords = (operations: readonly Of<typeof Operation>[]): readonly s
     (previous._tag === 'Present' ? ` · retries ${previous.handle}` : '') +
     (status._tag === 'Failed' ? ' · ' + status.evidence.map(taskEvidenceWords).join('; ') : ''))]
 
-const failureWords = (project: Project): readonly string[] => {
-  const failures = operationFailures(project)
+const failureWords = (events: readonly StoredEvent[]): readonly string[] => {
+  const failures = operationFailures(events)
   return failures.length === 0 ? [] : ['Operation failures by kind: ' +
     failures.map(({ kind, failures: count }) => `${kind} ×${count}`).join(', ')]
 }
@@ -120,6 +120,7 @@ const currentWords = (files: CurrentCollection): readonly string[] =>
 
 export const projectTaskWords = (
   project: Project, task: Task, blocked: Refusal['why'] | null = null, history: History = noHistory,
+  events: readonly StoredEvent[] = [],
 ): Of<typeof TaskBriefText> => {
   const { phase } = task
   const pending = taskDropRequest(task)
@@ -237,7 +238,7 @@ export const projectTaskWords = (
     ...(phase._tag === 'Split' && phase.feedback._tag === 'BrokenPromise' ? brokenPromiseWords(phase.feedback.promises) : []),
     ...(phase._tag === 'Raised' ? [
       `Reason: ${raisedReason(phase)}`,
-      ...failureWords(project),
+      ...failureWords(events),
       ...(phase.cause._tag === 'Brief' ? [phase.cause.why] : phase.cause.evidence.map(taskEvidenceWords)),
       ...(phase.found._tag === 'None'
         ? [] : [`Found: ${phase.found._tag} · ${phase.found.evidence.map(taskEvidenceWords).join('; ')}`]),

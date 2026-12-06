@@ -61,7 +61,10 @@ const why = Schema.Struct({ why: Rationale })
 // Dropping a started task reports what its attempt left with the observation evidence
 // that proves it; that finding settles it.
 const taskDrop = Schema.Struct({ why: Rationale, found: FoundField })
-const files = Schema.Struct({ files: ApprovedFiles, targets: ApprovedTargets })
+export const activationFiles = Schema.Struct({ files: ApprovedFiles, targets: ApprovedTargets })
+// The owner re-approves the target set after activation with the same approval act: the
+// existing `next` move carries the approved targets alone.
+export const targetApproval = Schema.Struct({ targets: ApprovedTargets })
 // A project proposal names the project or the task it fixes; a contract proposal names
 // its parent. The decoded input must pair each subject with a value of its allowed kind.
 const proposalOpening = Schema.Struct({
@@ -110,7 +113,7 @@ const doneBack = ReturnReason
 export const projectLine = line({
   null: { from: Schema.Null, owes: 'Owner', moves: { open: { to: ['Onboarding'], input: configuration, submission: { move: 'open', input: configuration } } } },
   Onboarding: { from: Schema.Literal('Onboarding'), owes: 'Owner', moves: {
-    next: { to: ['Activating'], input: files, submission: { move: 'next', input: files } },
+    next: { to: ['Activating'], input: activationFiles, submission: { move: 'next', input: activationFiles } },
     apply: { to: ['Onboarding'], input: acceptedProposal, owes: 'Engine' },
   } },
   Activating: { from: Schema.Literal('Activating'), owes: 'Engine', moves: {
@@ -126,10 +129,12 @@ export const projectLine = line({
     apply: { to: ['Active'], input: acceptedProposal, owes: 'Engine' },
     end: { to: ['Ended'], input: empty, owes: 'Owner', submission: { move: 'end', input: empty } },
     start: { to: ['Started'], input: empty, owes: 'Owner', submission: { move: 'start', input: empty } },
+    next: { to: ['Active'], input: targetApproval, owes: 'Owner', submission: { move: 'next', input: targetApproval } },
   } },
   Started: { from: Schema.Literal('Started'), owes: 'None', moves: {
     apply: { to: ['Started'], input: acceptedProposal, owes: 'Engine' },
     end: { to: ['Ended'], input: empty, owes: 'Owner', submission: { move: 'end', input: empty } },
+    next: { to: ['Started'], input: targetApproval, owes: 'Owner', submission: { move: 'next', input: targetApproval } },
   } },
   Ended: { from: Schema.Literal('Ended'), owes: 'None', moves: {} },
 })
@@ -278,8 +283,10 @@ export const ProjectEvent = Schema.Union([
   projectProtocol.event('RollingBack', 'back'),
   projectProtocol.event('Active', 'end'),
   projectProtocol.event('Active', 'start'),
+  projectProtocol.event('Active', 'next'),
   projectProtocol.event('Started', 'apply'),
   projectProtocol.event('Started', 'end'),
+  projectProtocol.event('Started', 'next'),
 ])
 export type ProjectEvent = Of<typeof ProjectEvent>
 const projectRequests = [
@@ -287,7 +294,9 @@ const projectRequests = [
   projectProtocol.request('Onboarding', projectLine.Onboarding.moves.next),
   projectProtocol.request('Active', projectLine.Active.moves.end),
   projectProtocol.request('Active', projectLine.Active.moves.start),
+  projectProtocol.request('Active', projectLine.Active.moves.next),
   projectProtocol.request('Started', projectLine.Started.moves.end),
+  projectProtocol.request('Started', projectLine.Started.moves.next),
 ]
 const taskProtocol = protocol({ line: Schema.Literal('Task'), key: TaskKey }, taskLine)
 export const TaskEvent = Schema.Union([
