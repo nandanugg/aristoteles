@@ -134,7 +134,7 @@ test('the owner’s relayed drop settles an unsettled root task', () => withJour
 
 const part = (key: Of<typeof TaskKey>, name: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }): Of<typeof PartDraft> => ({
   task: key, name: Name.make(name), goal: Goal.make('Complete the part.'), role: host.key,
-  order, why: Rationale.make('This part fits one attempt.'),
+  order, why: Rationale.make('This part fits one attempt.'), facts: [],
 })
 
 test('a shipped CLI settle lets a Serial Finished successor start', () => withJournal((path) =>

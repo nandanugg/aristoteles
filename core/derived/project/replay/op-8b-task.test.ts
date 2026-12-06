@@ -93,7 +93,7 @@ const part = (
   order: Of<typeof PartOrder> = { _tag: 'Independent' },
 ): Of<typeof PartDraft> => ({
   task: TaskKey.make('task:' + key), name: Name.make('Part ' + key), goal: Goal.make('Complete the part.'),
-  role, order, why: Rationale.make('This part fits one attempt.'),
+  role, order, why: Rationale.make('This part fits one attempt.'), facts: [],
 })
 
 const plan = (parts: readonly Of<typeof PartDraft>[]) => ({

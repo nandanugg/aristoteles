@@ -29,7 +29,7 @@ const foundNow = Schema.decodeUnknownSync(FoundField)({ _tag: 'NotStarted', evid
 const part = (key: Of<typeof TaskKey>) => ({
   task: key, name: Name.make(String(key)), goal: Goal.make('Do the part.'),
   role: staff.roles[0]!, order: { _tag: 'Independent' as const },
-  why: why('This fits one attempt.'),
+  why: why('This fits one attempt.'), facts: [],
 })
 const partitionFor = (cycle: number) => ({
   why: why('One part per section.'), reviewFit: why('One review.'),

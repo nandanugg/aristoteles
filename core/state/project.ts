@@ -1,7 +1,7 @@
 import { companionKind, questionRetirement, requiredFollowing, targetMove, type MoveInput } from './required-following.ts'
 import { noHistory, type Completed, type History } from './history.ts'
 import { returnedParts } from './parent-review.ts'
-import { acceptedDirection, childDraft, validatePartition } from './task-tree.ts'
+import { acceptedDirection, changedPartition, childDraft, validatePartition } from './task-tree.ts'
 import { lineChange } from './line-change.ts'
 import { applyTaskMove } from './task.ts'
 import { applyProjectPhase } from './project-activation.ts'
@@ -10,7 +10,7 @@ import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
 import { hostRole,
-  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
+  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
   type LiveSession, type Of, type PartitionDraft, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
@@ -95,10 +95,20 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
       ...draft, work, phase, key, responsibility, reviewerResponsibility,
       questions: new Map(), retryCount: RetryCount.make(0), automaticRetry: 'Available', changedIn: number,
     } as Task
+    // A root run names its previous run in its basis fact; a nested part's basis fact is item
+    // data. The basis must already be a current Done run when this task is opened.
+    const basis = taskBasisRun(project, task)
+    if (basis._tag === 'Unavailable')
+      return Result.fail(refuse('InvalidInput', Rationale.make(
+        basis.why + ' Send this run against a current Done basis run.')))
     const checked = partition ? validatePartition(project, task, partition, read, 'open') : Result.succeed(undefined)
-    return Result.map(checked, () => {
+    return Result.map(checked, (result) => {
       const stored = (partition && work._tag === 'Parent'
-        ? { ...task, work: { ...work, partition: partitionOf(partition) } }
+        ? { ...task, work: {
+          ...work, partition: partitionOf(changedPartition(result!)),
+          previous: [...(result?.carried ?? []), ...work.previous.filter((key) =>
+            !(result?.carried ?? []).includes(key))],
+        } }
         : task) as Task
       return { ...project, tasks: new Map(project.tasks).set(key, stored) }
     })

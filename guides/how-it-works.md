@@ -145,12 +145,19 @@ and pickup checks capacity like any start.
 ## Splits and contracts
 
 A partition has `why`, `reviewFit`, and one or more parts. Each part names its task, name, goal,
-role, order, and why it fits. No part stores a stage range. The order is:
+role, order, why it fits, and the `facts` of the item it works on. No part stores a stage range.
+The order is:
 
 - `Independent` — starts on its own.
 - `Serial { after, needs }` — starts after the named parts; `Finished` accepts Done or Dropped,
   `Result` needs Done.
 - `Parallel` — starts beside its siblings under the parent's accepted contract.
+
+A run is a root task whose facts include `basis`. Its partition is the change set: changed
+items get fresh parts and their current facts, unchanged items keep their basis item keys. The
+engine records those carried keys in the parent's `previous` and collects their basis Done
+results without opening a task. The parent review judges the changed parts and the carried
+results together.
 
 A split parent reviews the exact current Done results in partition order. `work join-parts`
 merges adjacent parts into fewer parts; `work redistribute` changes the parts while keeping the

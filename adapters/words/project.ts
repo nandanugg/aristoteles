@@ -3,6 +3,7 @@ import { guideText } from '../../guides/registry.ts'
 import { noHistory, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
+import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
 import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
@@ -167,8 +168,11 @@ export const projectTaskWords = (
         const child = project.tasks.get(part.task)
         const name = child?.name ?? part.task
         const role = child ? roleOf(project, child.role)?.name ?? child.role : part.task
-        return `${name} (${part.task}) · ${role} · ${part.order._tag}${part.order._tag === 'Serial' ? ' · after ' + part.order.after.join(', ') + ' (' + part.order.needs + ')' : ''} · ${part.why}`
+        const facts = part.facts.length ? ' · ' + part.facts.map(({ name, value }) => name + '=' + value).join(', ') : ''
+        return `${name} (${part.task}) · ${role} · ${part.order._tag}${part.order._tag === 'Serial' ? ' · after ' + part.order.after.join(', ') + ' (' + part.order.needs + ')' : ''} · ${part.why}${facts}`
       }),
+      ...taskCarriedResults(project, task).map((part) =>
+        `Carried ${part.name} (${part.key}) · Done at ${part.changedIn}`),
     ] : []),
     ...(collected ? Result.isSuccess(collected) ? collectedWords(collected.success) : [collected.failure.why] : []),
     ...(current && Result.isSuccess(current) ? currentWords(current.success) : []),

@@ -2,7 +2,7 @@ import { Result } from 'effect'
 import { completionBefore, resolveResult, type History } from './history.ts'
 export { resolveResult } from './history.ts'
 import {
-  EventNumber, FileContents, LineNumber, Quote, QuoteText, Rationale, finishedParts, parentOf, quoteIn, refuse, sameObservation, settingsOf, taskMembership,
+  EventNumber, FileContents, LineNumber, Quote, QuoteText, Rationale, carriedKeys, carriedResults, finishedParts, parentOf, quoteIn, refuse, sameObservation, settingsOf, taskMembership,
   type BreakingOutcome, type CollectedResults, type CompletedResult, type PromiseCitation, type Lines, type Of, type PartResult,
   type Project, type Refusal, type ReturnReason, type StoredEvent, type Task, type Evidence, type TaskQuote, type WholeFile,
 } from '../schema/project.ts'
@@ -472,12 +472,21 @@ export const collectParts = (
     return Result.fail(refuse('WrongMove', Rationale.make('Collect the results of a current split task.')))
   const parts = finishedParts(project, task, closed)
   if (!parts) return Result.fail(refuse('WrongMove', Rationale.make('Wait for all current direct parts to finish.')))
-  if (parts.some((part) => part.changedIn > read))
-    return Result.fail(refuse('Stale', Rationale.make('Read the current terminal results of the direct parts.')))
-  const results = parts.flatMap((part) => {
-    const reference = currentResult(part)
-    return reference ? [reference] : []
-  })
+  const carried = carriedResults(project, task)
+  // A carried item is a basis Done result by value; if that result left Done, the run cannot
+  // silently drop it from the collection. The sender re-splits the item or carries it again.
+  if (carried.length !== carriedKeys(project, task).length)
+    return Result.fail(refuse('InvalidInput', Rationale.make(
+      'A carried item no longer has its basis Done result. Re-split the run before collecting.')))
+  if (parts.some((part) => part.changedIn > read) || carried.some((part) => part.changedIn > read))
+    return Result.fail(refuse('Stale', Rationale.make('Read the current terminal results of the direct parts and carried items.')))
+  const results = [
+    ...parts.flatMap((part) => {
+      const reference = currentResult(part)
+      return reference ? [reference] : []
+    }),
+    ...carried.map((part) => ({ task: part.key, doneIn: part.changedIn })),
+  ]
   const [first, ...rest] = results
   if (!first) return Result.fail(refuse('WrongMove', Rationale.make('Finish a current direct part before collecting.')))
   return Result.succeed({
@@ -617,10 +626,15 @@ export const routeBack = (
     Rationale.make('Resolve each cited passage to one current direct part at each tier.')))
   const parts = finishedParts(project, parent)
   if (!parts) return unroutable()
-  const current = parts.flatMap((part) => {
-    const reference = currentResult(part)
-    return reference ? [reference] : []
-  })
+  const currentKeys = new Set(parent.work._tag === 'Parent'
+    ? parent.work.partition.parts.map(({ task }) => task) : [])
+  const current = [
+    ...parts.flatMap((part) => {
+      const reference = currentResult(part)
+      return reference ? [reference] : []
+    }),
+    ...carriedResults(project, parent).map((part) => ({ task: part.key, doneIn: part.changedIn })),
+  ]
   if (current.length !== collection.results.length ||
       current.some((reference, index) => !sameResult(reference, collection.results[index]!))) return unroutable()
   const collected = collectedReview(project, history, collection)
@@ -639,11 +653,19 @@ export const routeBack = (
   for (const outcome of reason._tag === 'Break' ? reason.breaks : []) {
     const cited = currentCitation(project, files.success, collected.success, sources, outcome.evidence)
     if (!cited) return unroutable()
+    // A carried basis item is unchanged work that already passed its own review; this run
+    // cannot open a new task for it. The parent raises or takes its own decision instead.
+    if (!currentKeys.has(cited.direct.task))
+      return Result.fail(refuse('InvalidEvidence',
+        Rationale.make('A carried basis result keeps its own review. Raise the run instead of returning the item.')))
     assign(cited.direct.task).breaks.push({ ...outcome, evidence: cited.evidence })
   }
   for (const promise of reason._tag === 'BrokenPromise' ? reason.promises : []) {
     const cited = currentCitation(project, files.success, collected.success, sources, promise.evidence)
     if (!cited) return unroutable()
+    if (!currentKeys.has(cited.direct.task))
+      return Result.fail(refuse('InvalidEvidence',
+        Rationale.make('A carried basis result keeps its own review. Raise the run instead of returning the item.')))
     assign(cited.direct.task).promises.push({ ...promise, evidence: cited.evidence })
   }
   const moves: PartReturn[] = []

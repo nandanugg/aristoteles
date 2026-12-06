@@ -11,7 +11,8 @@ file's top-level record.
 
 A partition has `why`, `reviewFit`, and one or more `parts`. Split the work by meaning and
 deliverable, and say what fits in one cross-part review. Each part provides `task`, `name`,
-`goal`, `role`, `order`, and `why` it fits. No part stores a stage range. `order` is
+`goal`, `role`, `order`, `why` it fits, and `facts` — the item values the part works on. The
+direction declares every fact name a part uses. No part stores a stage range. `order` is
 `{ _tag: Independent }`, `{ _tag: Serial, after: [earlier part keys], needs: Finished | Result }`,
 or `{ _tag: Parallel }`.
 
@@ -43,6 +44,54 @@ When you split with an accepted direction, use its ordered stages as guidance fo
 result. The sender splits the work by meaning and deliverable, gives each part its own role,
 goal, and place in the order, and states what fits in the parent's cross-part review.
 
+## Runs and carried items
+
+A run is a root task whose facts include `basis`: the task key of the previous run. The
+direction declares `basis` as a fact and names a change-set stage; the app's own command does
+the diffing outside Aristoteles. Submit that stage's result as the partition of the run.
+
+The change set names every item once:
+
+- a **changed** item gets a fresh `task` key and its current `facts`; the engine opens one part
+  for it;
+- an **unchanged** item keeps the basis run's item key and the same facts; the engine records
+  that key in the parent's `previous` and carries its Done result with **no task and no tokens**.
+
+The basis run must be a current Done root run with item results. A missing or replaced basis,
+a duplicate item, a fresh task for an unchanged item, and a carried key whose basis result is
+not Done are all refused. A run needs at least one changed part.
+
+The parent review judges the whole run: the generated changed parts and the carried Done
+results together. A carried item already passed its own review, so the parent cannot return it;
+cite a break in the changed work or raise the run itself.
+
+```yaml
+# schema: PartitionDraft
+why: Only the schema changed since the basis run.
+reviewFit: The parent reviews the changed schema beside the carried report.
+parts:
+  - task: task:schema-refresh
+    name: Refresh the schema
+    goal: Publish the new schema.
+    role: role:writer
+    order: { _tag: Independent }
+    why: The schema item changed.
+    facts:
+      - name: Field
+        value: schema
+      - name: Version
+        value: "2"
+  - task: task:report
+    name: Write the report
+    goal: Publish the report.
+    role: role:writer
+    order: { _tag: Independent }
+    why: The report item is unchanged and keeps its basis key.
+    facts:
+      - name: Field
+        value: report
+```
+
 ## A complete partition file
 
 ```yaml
@@ -56,10 +105,16 @@ parts:
     role: role:writer
     order: { _tag: Independent }
     why: The schema is one deliverable.
+    facts:
+      - name: Field
+        value: schema
   - task: task:report
     name: Write the report
     goal: Publish the report.
     role: role:writer
     order: { _tag: Serial, after: [task:schema], needs: Result }
     why: The report uses the schema.
+    facts:
+      - name: Field
+        value: report
 ```
