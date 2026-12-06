@@ -1,12 +1,13 @@
-import { DateTime } from 'effect'
+import { DateTime, Result } from 'effect'
 import {
-  Rationale, Timestamp, TokenCount, WindowShare, Markdown, BudgetMinutes,
-  BudgetState, ModelName, budgetSpent, noBudget, runLimit, runRoot, spentFrom,
+  Rationale, Timestamp, TokenCount, SpentMinutes, WindowShare, Markdown,
+  BudgetState, ModelName, budgetSpent, noBudget, runLimit, runRoot,
   type Budget, type Of, type Project, type Staff, type StaffSession, type StaffSessionKey,
   type StoredEvent, type Subscription, type SubscriptionKey, type Task,
 } from '../../schema/project.ts'
 import { staffingPlanOf, staffOfSession, subscriptionOfSession } from '../../schema/project.ts'
-import { addedAfter, reportsAfter } from '../../state/history.ts'
+import { addedAfter, addedBudget, noHistory, runOpenedAt, runSpentTokens, type History } from '../../state/history.ts'
+import { foldWithHistory } from '../../state/project.ts'
 
 // The recorded usage of one model under one subscription: the provider-reported total from
 // each session's own Paused/Ended observation, summed. The model is the session's staff; the
@@ -17,27 +18,38 @@ export type ModelUsage = {
 }
 
 // A run's budget as one meter: its limit (the declared budget plus every addBudget), what it
-// used (reported tokens since its root opened, and wall minutes since then), and whether it
-// is spent. The fold keeps the same meter; this derivation reads it from the journal events.
+// used (tokens credited to this run, and wall minutes since its root opened), and whether it
+// is spent. The fold keeps the same meter; this derivation reads it from the journal events
+// or from the history the caller already folded.
+export type RunSpend = Readonly<{
+  readonly tokens: Of<typeof TokenCount>
+  readonly minutes: Of<typeof SpentMinutes>
+}>
 export type RunBudget = Readonly<{
   readonly limit: Budget
-  readonly used: Budget
+  readonly used: RunSpend
   readonly spent: Of<typeof BudgetState>
 }>
+const foldedHistory = (events: readonly StoredEvent[]): History => {
+  const folded = foldWithHistory(events)
+  return Result.isSuccess(folded) ? folded.success.history : noHistory
+}
 export const runBudgetStatus = (
   project: Project, task: Task, events: readonly StoredEvent[], now?: Of<typeof Timestamp>,
+  history?: History,
 ): RunBudget => {
   const root = runRoot(project, task)
-  const opened = events.find((event) => event.line === 'Task' && event.key === root.key && event.from === null)
-  const reported = reportsAfter(events)
-  const spent = spentFrom(reported, reportsAfter(events, opened?.number))
-  const limit = runLimit(root, addedAfter(events, project, root.key))
-  const at = now ?? events.at(-1)?.at ?? root.at
-  const elapsedMs = Math.max(0, at.epochMilliseconds - root.at.epochMilliseconds)
+  const meter = history ?? foldedHistory(events)
+  const limit = runLimit(root, history === undefined ? addedAfter(events, project, root.key) : addedBudget(history, root.key))
+  const opened = runOpenedAt(meter, root.key)
+  const at = now ?? events.at(-1)?.at
+  const elapsedMs = opened === undefined || at === undefined
+    ? 0 : Math.max(0, at.epochMilliseconds - opened.epochMilliseconds)
+  const spentTokens = runSpentTokens(meter, root.key)
   return {
     limit: limit ?? noBudget,
-    used: { tokens: spent, minutes: BudgetMinutes.make(Math.floor(elapsedMs / 60_000)) },
-    spent: limit === undefined ? 'Available' : budgetSpent(limit, spent, elapsedMs),
+    used: { tokens: spentTokens, minutes: SpentMinutes.make(Math.floor(elapsedMs / 60_000)) },
+    spent: limit === undefined ? 'Available' : budgetSpent(limit, spentTokens, elapsedMs),
   }
 }
 

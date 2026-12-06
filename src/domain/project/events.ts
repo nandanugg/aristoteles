@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { ApprovedFiles, ApprovedTargets } from './activation.ts'
 import { PartDraft, PartitionDraft } from './task-tree.ts'
 import { Assessment } from './fix.ts'
@@ -33,8 +33,11 @@ const opening = Schema.Union([
 ])
 const openTask = Schema.Union([...opening.members, Schema.TaggedStruct('Part', PartDraft.fields)])
 // A brief raise before work reports what an earlier started attempt left, exactly like a
-// work raise: the finding rides on the raise beside the reason it gives.
-const beforeWorkProblem = Schema.Struct({ reason: Schema.Literal('TooBig'), why: Rationale, found: FoundField })
+// work raise: the finding rides on the raise beside the reason it gives. A Budget raise is
+// the engine's own act: it carries its reason and no evidence.
+const beforeWorkProblem = Schema.Struct({
+  reason: Schema.Literals(['TooBig', 'Budget']), why: Rationale, found: FoundField,
+})
 const correction = Schema.Struct({ goal: Goal, why: Rationale })
 const empty = Schema.Record(Schema.String, Schema.Never)
 const staffing = Schema.Struct({ staffedIn: EventNumber })
@@ -79,9 +82,13 @@ const reviewRelease = Schema.Union([
 const reviewFacts = Schema.Struct({ facts: ReviewFacts })
 const proposalReviewReport = Schema.Struct({ ...reviewFacts.fields, queuedIn: EventNumber })
 // A raise after an unsettled attempt carries the finding and its observation evidence
-// beside the ordinary evidence for the problem.
+// beside the ordinary evidence for the problem. The engine's Budget raise cites no evidence
+// and names no attempt; its defaults decode to an empty list and attempt 1, and the fold
+// reads the reason, never those two fields, for the Budget cause.
 const workProblem = Schema.Struct({
-  attempt: AttemptNumber, reason: Schema.Literals(['TooBig', 'WrongTask', 'Interference', 'Budget']), evidence: Schema.NonEmptyArray(Evidence),
+  attempt: AttemptNumber.pipe(Schema.withDecodingDefaultKey(Effect.succeed(AttemptNumber.make(1)))),
+  reason: Schema.Literals(['TooBig', 'WrongTask', 'Interference', 'Budget']),
+  evidence: Schema.Array(Evidence).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   found: FoundField,
 })
 // Extending a run's budget is the owner's act on a Budget raise: the amount is one Budget,

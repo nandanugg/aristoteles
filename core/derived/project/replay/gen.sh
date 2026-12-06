@@ -34,6 +34,9 @@ witness() {
   # then a newer snapshot, and a refused gap then the authoritative snapshot.
   if [ "$check:$kind" = 'pageCatchUp:success' ]; then seed=11; fi
   if [ "$check:$kind" = 'pageCatchUp:fault' ]; then seed=36; fi
+  # The run budget witness needs a long enough trace to spend, raise, extend and take as is.
+  if [ "$check:$kind" = 'runBudget:success' ]; then seed=70; fi
+  if [ "$check:$kind" = 'runBudget:fault' ]; then seed=84; fi
   "$root/node_modules/.bin/quint" run "$file" --main="$instance" \
     --backend=typescript --seed="$seed" --max-samples=5000 --max-steps=45 --n-threads=1 \
     --mbt --verbosity=1 --invariant="$invariant" --out-itf="$tmp/$kind-{seq}.itf.json" \

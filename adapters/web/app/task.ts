@@ -12,7 +12,7 @@ import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, humanByName, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskReviewHuman, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, TokenCount, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type TargetCitation, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, humanByName, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskReviewHuman, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, PositiveTokens, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type TargetCitation, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
@@ -388,20 +388,26 @@ function TaskPanel({ task, project, history, events, submit }: {
 }) {
   const { phase } = task
   const [failure, setFailure] = useState<Refusal | null>(null)
-  const [budgetTokens, setBudgetTokens] = useState('0')
-  const [budgetMinutes, setBudgetMinutes] = useState('0')
+  const [budgetTokens, setBudgetTokens] = useState('')
+  const [budgetMinutes, setBudgetMinutes] = useState('')
   const addBudget = async () => {
     if (!submit) return
-    const tokens = Number(budgetTokens)
-    const minutes = Number(budgetMinutes)
-    if (!Number.isSafeInteger(tokens) || !Number.isSafeInteger(minutes) || tokens < 0 || minutes < 0 ||
-        (tokens === 0 && minutes === 0)) {
+    const rawTokens = budgetTokens.trim()
+    const rawMinutes = budgetMinutes.trim()
+    const tokens = Number(rawTokens)
+    const minutes = Number(rawMinutes)
+    if ((rawTokens !== '' && (!Number.isSafeInteger(tokens) || tokens < 1)) ||
+        (rawMinutes !== '' && (!Number.isSafeInteger(minutes) || minutes < 1)) ||
+        (rawTokens === '' && rawMinutes === '')) {
       setFailure(refuse('InvalidInput', Rationale.make('Add a positive token or minute amount to extend the budget.')))
       return
     }
-    // The checked factory is the only shape the journal accepts.
+    // The checked factory is the only shape the journal accepts; a blank field is Unlimited.
     const input = addBudgetInput.make({
-      value: { tokens: TokenCount.make(tokens), minutes: BudgetMinutes.make(minutes) },
+      value: {
+        tokens: rawTokens === '' ? { _tag: 'Unlimited' as const } : { _tag: 'Limited' as const, max: PositiveTokens.make(tokens) },
+        minutes: rawMinutes === '' ? { _tag: 'Unlimited' as const } : { _tag: 'Limited' as const, max: BudgetMinutes.make(minutes) },
+      },
     })
     const result = await submit({ line: 'Task', key: task.key, read: project.read, move: 'addBudget', input })
     setFailure(Result.isFailure(result) ? result.failure : null)
@@ -493,16 +499,20 @@ function TaskPanel({ task, project, history, events, submit }: {
     })}
     <p class="desc">${task.goal}</p>
     <p class="for">for ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · next: ${taskNextWords(project, task)}
-      ${waitReasonChip({ project, task })}</p>
+      ${waitReasonChip({ project, task, events })}</p>
     ${(() => {
       const root = runRoot(project, task)
       const run = root.facts.filter(({ name }) => name === 'budget' || name === 'concurrency' || name === 'mode')
       if (run.length === 0) return null
       const meter = events === undefined || runBudgetFact(root) === undefined ? undefined : runBudgetStatus(project, task, events)
+      const limitWords = meter === undefined ? '' : [
+        meter.limit.tokens._tag === 'Limited' ? `${meter.limit.tokens.max} tokens` : 'unlimited tokens',
+        meter.limit.minutes._tag === 'Limited' ? `${meter.limit.minutes.max}m` : 'unlimited minutes',
+      ].join(' · ')
       return html`<p class="run-facts">
         ${run.map(({ name, value }) => `${name}=${factValueWords(value)}`).join(' · ')}
         ${meter === undefined ? null
-          : ` · budget ${meter.used.tokens}/${meter.limit.tokens} tokens, ${meter.used.minutes}/${meter.limit.minutes}m${meter.spent === 'Used' ? ' spent' : ''}`}
+          : ` · budget ${meter.used.tokens} tokens, ${meter.used.minutes}m used · limit ${limitWords}${meter.spent === 'Used' ? ' spent' : ''}`}
       </p>`
     })()}
     <details>

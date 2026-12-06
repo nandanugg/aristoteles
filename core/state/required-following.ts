@@ -1,12 +1,12 @@
 import { Result } from 'effect'
 import {
-  ActTarget, DirectionVersion, EventNumber, Rationale, acceptedVersion, parentOf, pendingContract, pendingFix, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership,
-  type Of, type Project, type ProposalKey, type StoredEvent, type Task, type TaskKey,
+  ActTarget, AttemptNumber, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, parentOf, pendingContract, pendingFix, runLimit, runRoot, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership,
+  type Of, type Project, type ProposalKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
 } from '../schema/project.ts'
-import type { History } from './history.ts'
+import { addedBudget, heldTasks, runOpenedAt, runSpentTokens, type History } from './history.ts'
 import { reviewCohort, reviewCohortOf } from './host-review.ts'
 import { collectParts, reuseReturn } from './parent-review.ts'
-import { reopenedParent } from './task.ts'
+import { applyTaskMove, reopenedParent } from './task.ts'
 import { affectedDone, artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan, supersededRecheck } from './guidance-changes.ts'
 
 type Moves = {
@@ -233,7 +233,7 @@ const recheckFollowing = (
 }
 
 // Calculate required companions from the state just after the initiating event.
-export const requiredFollowing = (
+const followingMovesFor = (
   event: StoredEvent, project: Project, history: History, head?: Of<typeof TaskKey>,
 ): readonly MoveInput[] | undefined => {
   if (event.line === 'Act') {
@@ -410,6 +410,86 @@ export const requiredFollowing = (
     return moves.length ? moves : undefined
   }
   return undefined
+}
+
+// The state a planned batch leaves behind: each task move is applied exactly as the batch
+// will apply it, so the Budget raise sees the phase the earlier companions produce.
+const afterPlanned = (
+  project: Project, history: History, moves: readonly MoveInput[],
+  at: Of<typeof Timestamp>, number: Of<typeof EventNumber>,
+): Project => {
+  let state = project
+  let offset = 0
+  for (const move of moves) {
+    offset += 1
+    if (move.line !== 'Task') continue
+    const task = state.tasks.get(move.key)
+    if (!task) continue
+    const eventNumber = EventNumber.make(Math.min(Number(number) + offset, Number.MAX_SAFE_INTEGER))
+    const entry: StoredEvent = {
+      ...move, number: eventNumber, actor: { _tag: 'Human' },
+      read: ReadPosition.make(eventNumber - 1), at,
+    }
+    if (entry.line !== 'Task' || entry.from === null) continue
+    const applied = applyTaskMove(state, task, entry, history)
+    if (Result.isSuccess(applied)) state = { ...state, tasks: new Map(state.tasks).set(move.key, applied.success) }
+  }
+  return state
+}
+
+const budgetWhy = () => Rationale.make(
+  'The run spent its budget. The owner raises it, adds to it, takes the result as is, or drops the run.')
+
+const budgetRaise = (root: Task): MoveInput | undefined => {
+  switch (root.phase._tag) {
+    case 'Sent': return { line: 'Task', key: root.key, from: 'Sent', move: 'raise',
+      input: { reason: 'Budget', why: budgetWhy(), found: { _tag: 'None' } } }
+    case 'Working': return { line: 'Task', key: root.key, from: 'Working', move: 'raise',
+      input: { reason: 'Budget', attempt: AttemptNumber.make(1), evidence: [], found: { _tag: 'None' } } }
+    case 'Split': return { line: 'Task', key: root.key, from: 'Split', move: 'raise',
+      input: { reason: 'Budget', attempt: AttemptNumber.make(1), evidence: [], found: { _tag: 'None' } } }
+    default: return undefined
+  }
+}
+
+// A run root whose budget is spent at this instant leaves its phase for the owner in the same
+// transaction: the session report, pause or end that crossed the tokens, or any move that
+// crossed the wall time, raises Budget on the root after its other companions settle it.
+const budgetRaises = (
+  event: StoredEvent, project: Project, history: History, planned: readonly MoveInput[],
+): readonly MoveInput[] => {
+  const roots = new Set<Of<typeof TaskKey>>()
+  if (event.line === 'Session')
+    for (const task of heldTasks(project, event.key)) roots.add(runRoot(project, task).key)
+  else if (event.line === 'Task') {
+    const task = project.tasks.get(event.key)
+    if (task) roots.add(runRoot(project, task).key)
+  } else return []
+  if (roots.size === 0) return []
+  const simulated = afterPlanned(project, history, planned, event.at, event.number)
+  const moves: MoveInput[] = []
+  for (const key of roots) {
+    const root = simulated.tasks.get(key)
+    if (!root) continue
+    const limit = runLimit(root, addedBudget(history, key))
+    if (limit === undefined) continue
+    const opened = runOpenedAt(history, key)
+    const elapsedMs = opened === undefined ? 0 : Math.max(0, event.at.epochMilliseconds - opened.epochMilliseconds)
+    if (budgetSpent(limit, runSpentTokens(history, key), elapsedMs) !== 'Used') continue
+    const move = budgetRaise(root)
+    if (move) moves.push(move)
+  }
+  return moves
+}
+
+// The ordinary companions plus the engine's Budget raise on a spent run root.
+export const requiredFollowing = (
+  event: StoredEvent, project: Project, history: History, head?: Of<typeof TaskKey>,
+): readonly MoveInput[] | undefined => {
+  const moves = followingMovesFor(event, project, history, head)
+  const budget = budgetRaises(event, project, history, moves ?? [])
+  if (moves === undefined) return budget.length ? budget : undefined
+  return [...moves, ...budget]
 }
 
 export const companionKind = (event: StoredEvent): 'Required' | 'Independent' => {

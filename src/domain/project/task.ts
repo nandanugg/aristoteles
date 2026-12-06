@@ -13,7 +13,7 @@ import { Responsibility, aiStaffOf, humanOf, staffOf } from './staff.ts'
 import {
   AttemptNumber, ContractText, EventNumber, FileContents, FilePath, Goal, Name,
   QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, RoleKey, StaffSessionKey, StoredActor,
-  Summary, TaskKey, Timestamp, recordsByKey, type Of,
+  Summary, TaskKey, recordsByKey, type Of,
 } from './values.ts'
 
 export const WholeFile = Schema.Struct({
@@ -151,6 +151,7 @@ export type LastAttempt = Of<typeof LastAttempt>
 export const RaisedCause = Schema.Union([
   Schema.TaggedStruct('Brief', { why: Rationale }),
   Schema.TaggedStruct('Work', { reason: RaiseReason, evidence: Schema.NonEmptyArray(Evidence) }),
+  Schema.TaggedStruct('Budget', { why: Rationale }),
 ])
 export type RaisedCause = Of<typeof RaisedCause>
 
@@ -221,7 +222,7 @@ const parent = {
 }
 
 const taskFields = {
-  key: TaskKey, name: Name, goal: Goal, role: RoleKey, reviewer: RoleKey, at: Timestamp,
+  key: TaskKey, name: Name, goal: Goal, role: RoleKey, reviewer: RoleKey,
   responsibility: versionOf(Responsibility), reviewerResponsibility: versionOf(Responsibility), direction: DirectionVersion,
   facts: Schema.Array(Fact),
   questions: recordsByKey(Question, QuestionKey),
@@ -246,7 +247,7 @@ export type RaisedPhase = Extract<Task['phase'], { _tag: 'Raised' }>
 
 // The everyday reason the brief or the work raised the task; a brief raise is always TooBig.
 export const raisedReason = (phase: RaisedPhase): Of<typeof RaiseReason> =>
-  phase.cause._tag === 'Work' ? phase.cause.reason : 'TooBig'
+  phase.cause._tag === 'Work' ? phase.cause.reason : phase.cause._tag === 'Budget' ? 'Budget' : 'TooBig'
 
 // The retry limit a review of this result must use: the value pinned when the work began.
 export const reviewRetryLimit = (
