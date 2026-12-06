@@ -1,7 +1,8 @@
-// A run names its previous run in the basis fact. Its change set names one entry per item:
-// a changed item gets a fresh key and its own facts, an unchanged item keeps the basis item's
-// key and is carried with no task or tokens. The parent review collects both. The shipped
-// send/split commands and the page are the surface under test.
+// A run names its previous run in the basis fact. Its change set names one entry per item by
+// facts: a changed item gets a fresh key even when its facts match the basis item, recording
+// its state (Revision or Snapshot) with the Done result; an unchanged item keeps the basis
+// item's key and is carried with no task or tokens. The parent review collects both. The
+// shipped send/split commands and the page are the surface under test.
 import { expect, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -25,21 +26,18 @@ const runDirection = Schema.decodeUnknownSync(Direction)({
   summary: 'Refresh each item and report it.',
   text: 'Work the item the change set names.',
   standards: [],
-  facts: ['Item', 'Version', 'basis'],
+  facts: ['Item', 'basis', 'mode'],
   stages: [
     { ...direction.stages[0], name: 'Change set', work: 'Compute the change set and report each item.' },
     { ...direction.stages[0], name: 'Work', work: 'Do the changed item.' },
   ],
 })
 
-const itemFacts = (item, version) => [
-  { name: 'Item', value: item },
-  ...(version === undefined ? [] : [{ name: 'Version', value: version }]),
-]
-const itemPart = (task, item, version, name = 'Item ' + item) => ({
+const itemFacts = (item) => [{ name: 'Item', value: item }]
+const itemPart = (task, item, name = 'Item ' + item) => ({
   task, name, goal: 'Do ' + item + '.', role: host.key,
   order: { _tag: 'Independent' }, why: 'One item.',
-  facts: itemFacts(item, version),
+  facts: itemFacts(item),
 })
 
 const basisRun = TaskKey.make('task:basis-run')
@@ -71,14 +69,14 @@ const active = (journal) => Effect.gen(function* () {
   const started = (yield* startWork(journal, yield* activateTasks(journal, opened.state, runDirection))).state
   return (yield* startFixtureSession(journal, started)).state
 })
-const workPart = (journal, project, key, item) => Effect.gen(function* () {
+const workPart = (journal, project, key, item, state = { _tag: 'Revision', ref: 'v-' + item }) => Effect.gen(function* () {
   const started = (yield* staffInput(journal, { line: 'Task', key, read: project.read, move: 'next', input: {} })).state
   const running = started.tasks.get(key)?.phase
   if (running?._tag !== 'Working') throw new Error('Expected the part to run')
   const reported = (yield* staffInput(journal, {
     line: 'Task', key, read: started.read, move: 'next',
     input: {
-      attempt: Number(running.attempt.number), summary: 'Finished ' + item,
+      attempt: Number(running.attempt.number), summary: 'Finished ' + item, state,
       files: [{ path: 'artifact-' + item, image: { _tag: 'Present', contents: item }, changed: [{ first: 1, last: 1 }] }],
     },
   })).state
@@ -116,9 +114,9 @@ const sendBasis = (dir, project, path) => {
   put(dir, 'basis.yaml', {
     ...draft, name: 'Basis run', goal: 'Build the basis item results.',
     partition: partition([
-      itemPart(basisA, 'A', '1'),
-      itemPart(basisB, 'B', undefined),
-      itemPart(basisC, 'C', undefined),
+      itemPart(basisA, 'A'),
+      itemPart(basisB, 'B'),
+      itemPart(basisC, 'C'),
     ]),
   })
   const sent = cli(['send', '--on=' + project.read, '--file=basis.yaml'], dir, path)
@@ -127,7 +125,8 @@ const sendBasis = (dir, project, path) => {
 const sendRun = (dir, project, path, key, name, basis, parts) => {
   const draft = draftFor(project, key)
   put(dir, 'run.yaml', {
-    ...draft, name, goal: 'Refresh the changed items.', facts: [{ name: 'basis', value: basis }],
+    ...draft, name, goal: 'Refresh the changed items.',
+    facts: [{ name: 'basis', value: basis }, { name: 'mode', value: 'incremental' }],
     partition: partition(parts),
   })
   const sent = cli(['send', '--on=' + project.read, '--file=run.yaml'], dir, path)
@@ -146,8 +145,8 @@ const basisDone = (dir, path, journal) => Effect.gen(function* () {
   sendBasis(dir, project, path)
   project = yield* readOpenProject(journal)
   project = yield* dropPart(journal, project, basisC)
-  project = yield* workPart(journal, project, basisA, 'A')
-  project = yield* workPart(journal, project, basisB, 'B')
+  project = yield* workPart(journal, project, basisA, 'A', { _tag: 'Revision', ref: 'basis-A' })
+  project = yield* workPart(journal, project, basisB, 'B', { _tag: 'Snapshot', evidence: quote('B') })
   project = yield* finishParent(journal, project, basisRun, 'B')
   return project
 })
@@ -172,12 +171,12 @@ test('a change set generates one part and carries the unchanged basis result to 
     let project = yield* basisDone(dir, path, journal)
 
     const basisBChangedIn = project.tasks.get(basisB)?.changedIn
-    sendRun(dir, project, path, changeRun, 'Run two', basisRun, [itemPart(changeA, 'A', '2', 'Item A at version 2')])
+    sendRun(dir, project, path, changeRun, 'Run two', basisRun, [itemPart(changeA, 'A', 'Item A again')])
     project = yield* readOpenProject(journal)
     const sentRead = project.read
     put(dir, 'change.yaml', partition([
-      itemPart(changeA, 'A', '2', 'Item A at version 2'),
-      itemPart(basisB, 'B', undefined),
+      itemPart(changeA, 'A', 'Item A again'),
+      itemPart(basisB, 'B'),
     ]))
     const split = cli(['split', changeRun, '--on=' + sentRead, '--file=change.yaml'], dir, path)
     expect(split.code, split.err).toBe(0)
@@ -193,7 +192,7 @@ test('a change set generates one part and carries the unchanged basis result to 
     expect(project.tasks.get(basisB)?.changedIn).toBe(basisBChangedIn)
 
     // The changed part reaches Done; the parent then collects it with the carried B result.
-    project = yield* workPart(journal, project, changeA, 'A2')
+    project = yield* workPart(journal, project, changeA, 'A2', { _tag: 'Revision', ref: 'A2' })
     // A Break cannot return a carried basis item: it already passed its own review.
     const assigned = (yield* startChild(journal, project, changeRun, session, 'Review')).state
     const reviewAuthority = { actor: Effect.succeed(reviewAs(assigned, { line: 'Task', key: changeRun })) }
@@ -218,15 +217,20 @@ test('a change set generates one part and carries the unchanged basis result to 
       const card = page.browser.page.getByRole('article', { name: 'Run two', exact: true })
       yield* Effect.promise(() => card.getByText('Done', { exact: true }).waitFor())
       const current = card.getByRole('region', { name: 'Current partition' })
-      yield* Effect.promise(() => current.getByText('Item A at version 2', { exact: false }).waitFor())
-      expect(yield* Effect.promise(() => current.innerText())).not.toContain(String(basisB))
+      yield* Effect.promise(() => current.getByText('Item A again', { exact: false }).waitFor())
+      const currentText = yield* Effect.promise(() => current.innerText())
+      expect(currentText).not.toContain(String(basisB))
+      expect(currentText).toContain('mode=incremental')
       const carried = card.getByRole('region', { name: 'Carried results' })
       yield* Effect.promise(() => carried.getByText(String(basisB), { exact: false }).waitFor())
       expect(yield* Effect.promise(() => carried.innerText())).toContain('Item B')
+      expect(yield* Effect.promise(() => carried.innerText())).toContain('Snapshot')
       const collected = card.getByRole('region', { name: 'Collected results' })
-      const text = yield* Effect.promise(() => collected.innerText())
+      const text = yield* Effect.promise(() => collected.textContent())
       expect(text).toContain(String(changeA))
       expect(text).toContain(String(basisB))
+      expect(text).toContain('Item state · Revision A2')
+      expect(text).toContain('Item state · Snapshot')
     } finally {
       yield* Effect.promise(() => page.browser.close())
       page.server.stop()
@@ -241,11 +245,11 @@ test('a carried item chains through runs and a re-split drops its old carry', ()
     let project = yield* basisDone(dir, path, journal)
 
     // Run two carries B from the basis run.
-    sendRun(dir, project, path, changeRun, 'Run two', basisRun, [itemPart(changeA, 'A', '2')])
+    sendRun(dir, project, path, changeRun, 'Run two', basisRun, [itemPart(changeA, 'A')])
     project = yield* readOpenProject(journal)
     put(dir, 'chain-one.yaml', partition([
-      itemPart(changeA, 'A', '2'),
-      itemPart(basisB, 'B', undefined),
+      itemPart(changeA, 'A'),
+      itemPart(basisB, 'B'),
     ]))
     const first = cli(['split', changeRun, '--on=' + project.read, '--file=chain-one.yaml'], dir, path)
     expect(first.code, first.err).toBe(0)
@@ -254,11 +258,11 @@ test('a carried item chains through runs and a re-split drops its old carry', ()
     project = yield* finishParent(journal, project, changeRun, 'B')
 
     // Run three names run two: B lives in run two's Done collection, not its partition.
-    sendRun(dir, project, path, chainRun, 'Run three', changeRun, [itemPart(chainA, 'A', '3')])
+    sendRun(dir, project, path, chainRun, 'Run three', changeRun, [itemPart(chainA, 'A')])
     project = yield* readOpenProject(journal)
     put(dir, 'chain-two.yaml', partition([
-      itemPart(chainA, 'A', '3'),
-      itemPart(basisB, 'B', undefined),
+      itemPart(chainA, 'A'),
+      itemPart(basisB, 'B'),
     ]))
     const chained = cli(['split', chainRun, '--on=' + project.read, '--file=chain-two.yaml'], dir, path)
     expect(chained.code, chained.err).toBe(0)
@@ -269,8 +273,8 @@ test('a carried item chains through runs and a re-split drops its old carry', ()
 
     // Re-split B as changed work under a fresh key: the old carry must not be collected twice.
     put(dir, 'chain-resplit.yaml', partition([
-      itemPart(chainA, 'A', '3'),
-      itemPart(chainB, 'B', '2'),
+      itemPart(chainA, 'A'),
+      itemPart(chainB, 'B'),
     ]))
     const resplit = cli(['split', chainRun, '--on=' + project.read, '--file=chain-resplit.yaml'], dir, path)
     expect(resplit.code, resplit.err).toBe(0)
@@ -288,7 +292,47 @@ test('a carried item chains through runs and a re-split drops its old carry', ()
     expect(done.phase.result.results.map(({ task }) => task)).toEqual([chainA, chainB])
   })))), 180_000)
 
-test('a missing, old, duplicated, unchanged and non-Done change set is refused', () =>
+test('an empty change set carries every item and collects at once', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const dir = dirname(path)
+    gitOwner(dir)
+    const journal = yield* open(path)
+    let project = yield* basisDone(dir, path, journal)
+    const emptyRun = TaskKey.make('task:empty-run')
+    const chainRun = TaskKey.make('task:chain-run')
+    const before = project.tasks.size
+
+    project = yield* sendBrief(journal, project, emptyRun, 'Empty run', [{ name: 'basis', value: basisRun }])
+    put(dir, 'empty.yaml', partition([itemPart(basisA, 'A'), itemPart(basisB, 'B')]))
+    const empty = cli(['split', emptyRun, '--on=' + project.read, '--file=empty.yaml'], dir, path)
+    expect(empty.code, empty.err).toBe(0)
+    project = yield* readOpenProject(journal)
+    const run = project.tasks.get(emptyRun)
+    expect(run?.work._tag).toBe('Parent')
+    if (run?.work._tag !== 'Parent') throw new Error('Expected the empty run to be a parent')
+    expect(run.work.partition.parts).toEqual([])
+    expect(run.work.previous).toEqual([basisA, basisB])
+    expect(run.phase._tag).toBe('Reviewing')
+    if (run.phase._tag !== 'Reviewing' || run.phase.result._tag !== 'CollectedResults')
+      throw new Error('Expected the empty run to collect at once')
+    expect(run.phase.result.results.map(({ task }) => task)).toEqual([basisA, basisB])
+    expect(project.tasks.size).toBe(before + 1)
+
+    project = yield* finishParent(journal, project, emptyRun, 'B')
+    expect(project.tasks.get(emptyRun)?.phase._tag).toBe('Done')
+
+    // A later run uses the all-carried Done run as its basis: its items live in the results.
+    project = yield* sendBrief(journal, project, chainRun, 'Chained run', [{ name: 'basis', value: emptyRun }])
+    put(dir, 'chain-empty.yaml', partition([itemPart(chainA, 'A'), itemPart(basisB, 'B')]))
+    const chained = cli(['split', chainRun, '--on=' + project.read, '--file=chain-empty.yaml'], dir, path)
+    expect(chained.code, chained.err).toBe(0)
+    project = yield* readOpenProject(journal)
+    const chain = project.tasks.get(chainRun)
+    if (chain?.work._tag !== 'Parent') throw new Error('Expected the chained run to split')
+    expect(chain.work.previous).toContain(basisB)
+  })))), 180_000)
+
+test('a missing, old, duplicated, carried-and-changed and non-Done change set is refused', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const dir = dirname(path)
     gitOwner(dir)
@@ -297,28 +341,28 @@ test('a missing, old, duplicated, unchanged and non-Done change set is refused',
     project = yield* sendBrief(journal, project, refusalRun, 'Run three', [{ name: 'basis', value: basisRun }])
     const at = project.read
 
-    // A duplicated item: the same current facts under two fresh keys.
+    // A duplicated item: the same item facts under two fresh keys.
     put(dir, 'duplicate.yaml', partition([
-      itemPart(TaskKey.make('task:duplicate-one'), 'A', '2'),
-      itemPart(TaskKey.make('task:duplicate-two'), 'A', '2'),
+      itemPart(TaskKey.make('task:duplicate-one'), 'A'),
+      itemPart(TaskKey.make('task:duplicate-two'), 'A'),
     ]))
     const duplicate = cli(['split', refusalRun, '--on=' + at, '--file=duplicate.yaml'], dir, path)
     expect(duplicate.code).toBe(1)
     expect(duplicate.err).toContain('duplicate item')
 
-    // A fresh task for the unchanged B item, which must keep its basis key and be carried.
-    put(dir, 'unchanged.yaml', partition([
-      itemPart(TaskKey.make('task:new-b'), 'B', undefined),
-      itemPart(TaskKey.make('task:changed-a'), 'A', '2'),
+    // One item both carried and changed: the basis key and a fresh key name Item=B.
+    put(dir, 'both.yaml', partition([
+      itemPart(basisB, 'B'),
+      itemPart(TaskKey.make('task:new-b'), 'B'),
     ]))
-    const unchanged = cli(['split', refusalRun, '--on=' + at, '--file=unchanged.yaml'], dir, path)
-    expect(unchanged.code).toBe(1)
-    expect(unchanged.err).toContain('unchanged item keeps its basis key')
+    const both = cli(['split', refusalRun, '--on=' + at, '--file=both.yaml'], dir, path)
+    expect(both.code).toBe(1)
+    expect(both.err).toContain('both carried and changed')
 
     // C was dropped in the basis run, so it has no Done result to carry.
     put(dir, 'not-done.yaml', partition([
-      itemPart(TaskKey.make('task:changed-a2'), 'A', '2'),
-      itemPart(basisC, 'C', undefined),
+      itemPart(TaskKey.make('task:changed-a2'), 'A'),
+      itemPart(basisC, 'C'),
     ]))
     const notDone = cli(['split', refusalRun, '--on=' + at, '--file=not-done.yaml'], dir, path)
     expect(notDone.code).toBe(1)
@@ -328,7 +372,7 @@ test('a missing, old, duplicated, unchanged and non-Done change set is refused',
     const noBasis = draftFor(project, noBasisRun)
     put(dir, 'no-basis.yaml', {
       ...noBasis, name: 'No basis', goal: 'Carry without a source.',
-      partition: partition([itemPart(basisB, 'B', undefined)]),
+      partition: partition([itemPart(basisB, 'B')]),
     })
     const missingCarry = cli(['send', '--on=' + at, '--file=no-basis.yaml'], dir, path)
     expect(missingCarry.code).toBe(1)
@@ -339,7 +383,7 @@ test('a missing, old, duplicated, unchanged and non-Done change set is refused',
     put(dir, 'missing-basis.yaml', {
       ...missing, name: 'Missing basis', goal: 'Use a gone run.',
       facts: [{ name: 'basis', value: 'task:gone' }],
-      partition: partition([itemPart(TaskKey.make('task:missing-run-item'), 'A', '2')]),
+      partition: partition([itemPart(TaskKey.make('task:missing-run-item'), 'A')]),
     })
     const missingBasis = cli(['send', '--on=' + at, '--file=missing-basis.yaml'], dir, path)
     expect(missingBasis.code).toBe(1)
@@ -349,7 +393,7 @@ test('a missing, old, duplicated, unchanged and non-Done change set is refused',
     put(dir, 'old-basis.yaml', {
       ...old, name: 'Old basis', goal: 'Use a dropped run.',
       facts: [{ name: 'basis', value: basisC }],
-      partition: partition([itemPart(TaskKey.make('task:old-run-item'), 'A', '2')]),
+      partition: partition([itemPart(TaskKey.make('task:old-run-item'), 'A')]),
     })
     const oldBasis = cli(['send', '--on=' + at, '--file=old-basis.yaml'], dir, path)
     expect(oldBasis.code).toBe(1)

@@ -12,8 +12,8 @@ import type { Project } from './records.ts'
 import { Responsibility, aiStaffOf } from './staff.ts'
 import {
   AttemptNumber, ContractText, EventNumber, FileContents, FilePath, Goal, Name,
-  QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, RoleKey, StaffSessionKey, StoredActor,
-  Summary, TaskKey, Timestamp, recordsByKey, type Of,
+  QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, RoleKey, ShortAnswer,
+  StaffSessionKey, StoredActor, Summary, TaskKey, Timestamp, recordsByKey, type Of,
 } from './values.ts'
 
 export const WholeFile = Schema.Struct({
@@ -47,10 +47,20 @@ export type Found = Of<typeof Found>
 // The finding is always present in the record; a result or drop without one reads None.
 const FoundObservation = Schema.Union([Schema.TaggedStruct('None', {}), Found])
 export const FoundField = FoundObservation.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const })))
+// An item's state is recorded with its Done result. A fixed target is a Revision of
+// one ref (diffable); a moving target is a Snapshot of the evidence observed.
+export const ItemState = Schema.Union([
+  Schema.TaggedStruct('None', {}),
+  Schema.TaggedStruct('Revision', { ref: ShortAnswer }),
+  Schema.TaggedStruct('Snapshot', { evidence: Evidence }),
+])
+export type ItemState = Of<typeof ItemState>
+export const ItemStateField = ItemState.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const })))
 export const WorkResult = Schema.Struct({
   attempt: AttemptNumber, summary: Summary,
   files: WholeFiles.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   found: FoundField,
+  state: ItemStateField,
 })
 // One outcome shape for a command observation and a prompt judgment: the criterion names what
 // was checked, and the evidence proves it. A command outcome is the Rule's own observation.
@@ -126,7 +136,7 @@ export const SplitFeedback = Schema.Union([Schema.TaggedStruct('None', {}), Feed
 export type SplitFeedback = Of<typeof SplitFeedback>
 const AttemptResult = Schema.TaggedStruct('Attempt', {
   summary: Summary, files: WholeFiles, reportedIn: EventNumber, attempt: Attempt,
-  found: FoundField,
+  found: FoundField, state: ItemStateField,
 })
 export const PreviousResult = Schema.Union([
   Schema.TaggedStruct('None', {}),
@@ -213,7 +223,7 @@ const leaf = {
 const parent = {
   work: Schema.TaggedStruct('Parent', {
     partition: Partition, previous: Schema.Array(TaskKey), acceptedIn: EventNumber,
-  }),
+  }).check(Schema.makeFilter(({ partition, previous }) => partition.parts.length > 0 || previous.length > 0)),
   phase: Schema.Union([Schema.TaggedStruct('Split', { feedback: SplitFeedback, lastAttempt: LastAttempt }), ...resultPhases(CollectedResults,
     Schema.TaggedStruct('Reviewing', {
       result: CollectedResults, outcomes: CommandOutcomes, basis: ReviewBasis, assignment: ReviewAssignment,

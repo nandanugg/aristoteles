@@ -3,7 +3,7 @@ import { changedPartition, checkSender, validatePartition } from './task-tree.ts
 import { applyRaisedMove } from './raised.ts'
 import { addedBudget, completionBefore, spentTokens, type History } from './history.ts'
 import { hostGroupRunning, hostTaskGroups, nextHostReview } from './host-review.ts'
-import { collectParts, resolveResult, reusable } from './parent-review.ts'
+import { collectParts, quoteAt, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
@@ -495,6 +495,21 @@ export const applyTaskMove = (
         found: event.input.found, retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
       })
       if (runningOperation(attempt) !== undefined) return settleRunning()
+      // A recorded Snapshot is evidence: it cites the same files and target a finding must,
+      // so an unplaceable quote or an unapproved target is refused before it is stored.
+      if (event.input.state._tag === 'Snapshot') {
+        const { evidence } = event.input.state
+        const targetProblem = targetAdmissionProblem(
+          task.direction.value, task.facts, [evidence], approved, false)
+        const quoteProblem = evidence._tag !== 'Quote' ? undefined
+          : evidence.source._tag !== 'None'
+            ? Rationale.make('Cite this task’s own observation, not a part result.')
+            : !event.input.files.some((file) => quoteAt(file, evidence) === 'Found')
+              ? Rationale.make('Cite a passage in the reported files.')
+              : undefined
+        if (targetProblem !== undefined || quoteProblem !== undefined)
+          return Result.fail(refuse('InvalidEvidence', targetProblem ?? quoteProblem!))
+      }
       const latest = latestApplicable(project, task)
       if (event.input.files.length > 0 && !event.input.files.some((file) =>
         (file.image._tag === 'Present' ? file.image.contents : file.image.previousContents).trim().length > 0))
@@ -503,7 +518,7 @@ export const applyTaskMove = (
       return enterLeaf({
         _tag: 'ReadyToReview', basis: { _tag: 'None' },
         result: { _tag: 'Attempt', summary: event.input.summary, files: event.input.files, attempt, reportedIn: number,
-          found: event.input.found },
+          found: event.input.found, state: event.input.state },
       }, latest ? { direction: latest } : {})
     }
     case 'ReadyToReview': {

@@ -12,7 +12,7 @@ import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, TokenCount, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type TargetCitation, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, TokenCount, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type TargetCitation, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
@@ -31,6 +31,9 @@ const NEXT_WORDS: Readonly<Record<AvailableStep['for'], string>> = {
   Stop: 'confirm the stop',
   Interference: 'handle the interference',
 }
+// An item records how its Done result was observed: a fixed ref or a moving snapshot.
+const itemStateWords = (state: Of<typeof ItemState>): string =>
+  state._tag === 'Revision' ? `Revision ${state.ref}` : state._tag
 const OWES_WORDS: Readonly<Record<Party, string>> = {
   Assignee: 'the assignee reports',
   Reviewer: 'the reviewer checks it',
@@ -150,6 +153,8 @@ function CollectedInputs({ inputs, current }: {
     <li key=${reference.doneIn}>
       <details>
         <summary>${reference.task} · reported at ${completion.result.reportedIn} · Done at ${reference.doneIn}</summary>
+        ${completion.result._tag === 'Attempt' && completion.result.state._tag !== 'None'
+          ? html`<p>Item state · ${itemStateWords(completion.result.state)}</p>` : null}
         ${completion.result._tag === 'Attempt'
           ? completion.result.files.map((file) => fileResult({ file }, file.path)) : null}
         ${completion.outcomes.map((outcome, index) => html`<div key=${index}>
@@ -545,7 +550,7 @@ function TaskPanel({ task, project, history, events, submit }: {
         <strong>${child?.name ?? part.task}</strong> · ${role ? roleOf(project, role)?.name ?? role : part.task} · ${part.order._tag}
         ${part.order._tag === 'Serial' ? html`<span> · after ${part.order.after.map((key) => project.tasks.get(key)?.name ?? key).join(', ')} (${part.order.needs})</span>` : null}
         <span> · ${part.why}</span>
-        ${part.facts.length ? html`<span> · ${part.facts.map(({ name, value }) => name + '=' + factValueWords(value)).join(', ')}</span>` : null}
+        ${child?.facts.length ? html`<span> · ${child.facts.map(({ name, value }) => name + '=' + factValueWords(value)).join(', ')}</span>` : null}
       </li>`
       })}</ol>
     </section>` : null}
@@ -554,7 +559,8 @@ function TaskPanel({ task, project, history, events, submit }: {
       <ol>${carried.map((part) => html`<li key=${part.key}>
         <strong>${part.name}</strong> · ${part.key} · Done at ${part.changedIn}
         ${part.phase._tag === 'Done' && part.phase.result._tag === 'Attempt'
-          ? html`<p>${part.phase.result.summary}</p>` : null}
+          ? html`<p>${part.phase.result.summary}</p>
+            ${part.phase.result.state._tag === 'None' ? null : html`<p>Item state · ${itemStateWords(part.phase.result.state)}</p>`}` : null}
       </li>`)}</ol>
     </section>` : null}
     ${phase._tag === 'Working' ? html`<p>Attempt ${phase.attempt.number}</p>` : null}
@@ -589,6 +595,7 @@ function TaskPanel({ task, project, history, events, submit }: {
       <p>${result.summary}</p>
       ${result.found._tag === 'None' ? null : html`<p>Found: ${result.found._tag}</p>
         ${result.found.evidence.map((evidence, index) => reviewEvidence({ evidence }, index))}`}
+      ${result.state._tag === 'None' ? null : html`<p>Item state · ${itemStateWords(result.state)}</p>`}
       ${result.files.map((file) => fileResult({ file }, file.path))}
     </section>` : null}
     ${phase._tag === 'ReadyToReview' ? html`<p role="status">Waiting for committed command outcomes.</p>` : null}

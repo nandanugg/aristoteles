@@ -40,15 +40,13 @@ export const PartOrder = Schema.Union([
   }),
   Schema.TaggedStruct('Parallel', {}),
 ])
-// A part is the task its parent owns, its order, the sender's reason for cutting it, and the
-// fact values the part works on. The child task owns its own name, goal and role; the
-// partition never copies them.
+// A part is the task its parent owns, its order, and the sender's reason for cutting it.
+// The child task owns its own name, goal, role and facts; the partition never copies them.
 export const Part = Schema.Struct({
   task: TaskKey, order: PartOrder, why: Rationale,
-  facts: Schema.Array(Fact).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 })
 export const Partition = Schema.Struct({
-  why: Rationale, reviewFit: Rationale, parts: Schema.NonEmptyArray(Part),
+  why: Rationale, reviewFit: Rationale, parts: Schema.Array(Part),
 })
 // The split, join and redistribute input names each new child's own fields, so the fold can
 // open it. A part names the fact values it was generated for. Only a part's task, order, why
@@ -62,12 +60,19 @@ export const PartDraft = Schema.Struct({
 export const PartitionDraft = Schema.Struct({
   why: Rationale, reviewFit: Rationale, parts: Schema.NonEmptyArray(PartDraft),
 })
-export const partOf = ({ task, order, why, facts }: Of<typeof PartDraft>): Of<typeof Part> =>
-  ({ task, order, why, facts })
-export const partitionOf = ({ why, reviewFit, parts }: Of<typeof PartitionDraft>): Of<typeof Partition> => {
-  const [first, ...rest] = parts
-  return { why, reviewFit, parts: [partOf(first), ...rest.map(partOf)] }
+export const partOf = ({ task, order, why }: Of<typeof PartDraft>): Of<typeof Part> =>
+  ({ task, order, why })
+// A child inherits its parent's facts; the part's own facts override a same-name parent fact.
+export const childFacts = (
+  parent: Pick<Task, 'facts'>, part: Pick<PartDraft, 'facts'>,
+): readonly Of<typeof Fact>[] => {
+  const facts = new Map(parent.facts.map((fact) => [fact.name, fact]))
+  for (const fact of part.facts) facts.set(fact.name, fact)
+  return [...facts.values()]
 }
+export const partitionOf = (
+  { why, reviewFit, parts }: { why: Of<typeof Rationale>; reviewFit: Of<typeof Rationale>; parts: readonly Of<typeof PartDraft>[] },
+): Of<typeof Partition> => ({ why, reviewFit, parts: parts.map(partOf) })
 export type Part = Of<typeof Part>
 export type Partition = Of<typeof Partition>
 export type PartDraft = Of<typeof PartDraft>
@@ -94,7 +99,7 @@ export const taskBasis = (task: Task): Of<typeof TaskKey> | undefined => {
 export type TaskBasis =
   | { readonly _tag: 'None' }
   | { readonly _tag: 'Unavailable'; readonly why: Of<typeof Rationale> }
-  | { readonly _tag: 'Present'; readonly run: Task; readonly parts: ReadonlyMap<Of<typeof TaskKey>, Part> }
+  | { readonly _tag: 'Present'; readonly run: Task; readonly parts: ReadonlyMap<Of<typeof TaskKey>, Task> }
 
 // The basis run a root task names, resolved to its current Done item results.
 export const taskBasisRun = (project: Project, task: Task): TaskBasis => {
@@ -116,15 +121,18 @@ export const taskBasisRun = (project: Project, task: Task): TaskBasis => {
     return { _tag: 'Unavailable', why: Rationale.make('The basis run was replaced.') }
   if (run.work._tag !== 'Parent')
     return { _tag: 'Unavailable', why: Rationale.make('The basis run has no item results.') }
-  const parts = new Map(run.work.partition.parts.map((part) => [part.task, part]))
+  const parts = new Map<Of<typeof TaskKey>, Task>()
+  for (const part of run.work.partition.parts) {
+    const item = project.tasks.get(part.task)
+    if (item) parts.set(part.task, item)
+  }
   // A run's carried items live only in `previous`, never in its stored partition. Its Done
   // collection names every item it finished, so a later run can carry an item this run carried.
   if (run.phase._tag === 'Done' && run.phase.result._tag === 'CollectedResults')
     for (const { task: key } of run.phase.result.results) {
       if (parts.has(key)) continue
       const item = project.tasks.get(key)
-      if (item)
-        parts.set(key, { task: key, order: { _tag: 'Independent' }, why: Rationale.make('A carried item of the basis run.'), facts: item.facts })
+      if (item) parts.set(key, item)
     }
   return { _tag: 'Present', run, parts }
 }

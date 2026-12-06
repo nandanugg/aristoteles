@@ -54,17 +54,22 @@ the diffing outside Aristoteles. Submit that stage's result as the partition of 
 run may also declare `budget` (`tokens`, `minutes`) and `concurrency`, which bound the
 generated parts; carried items spend neither.
 
-The change set names every item once:
+The change set names every item once by its facts:
 
-- a **changed** item gets a fresh `task` key and its current `facts`; the engine opens one part
-  for it;
+- a **changed** item gets a fresh `task` key and its item facts; the engine opens one part
+  for it. Its facts still identify the same item, so they may equal the basis item's facts;
+  what changed is its **state**, recorded with the Done result as
+  `{ _tag: Revision, ref }` (a fixed target, diffable) or `{ _tag: Snapshot, evidence }`
+  (a moving target, observed with evidence);
 - an **unchanged** item keeps the basis run's item key and the same facts; the engine records
   that key in the parent's `previous` and carries its Done result from the basis run's Done
   collection with **no task and no tokens**.
 
-The basis run must be a current Done root run with item results. A missing or replaced basis,
-a duplicate item, a fresh task for an unchanged item, and a carried key whose basis result is
-not Done are all refused. A run needs at least one changed part.
+A part's facts inherit its parent's facts, with the part's own values overriding a same-name
+fact. The basis run must be a current Done root run with item results. A missing or replaced
+basis, a duplicate item, one item both carried and changed, and a carried key whose basis
+result is not Done are all refused. An empty change set is allowed: it names every carried
+item, opens no task, and the run collects them at once.
 
 The parent review judges the whole run: the generated changed parts and the carried Done
 results together. A carried item already passed its own review, so the parent cannot return it;
