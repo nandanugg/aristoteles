@@ -308,7 +308,7 @@ test('a symlinked folder alias is the same lock and does not release the real ac
     // Releasing through the alias is not the acquisition that took the row.
     await act(alias, 'release')
     expect(rows(dir)).toEqual([{ name: 'activation', pid: process.pid, host: owner.host }])
-    const other = hold(probeScript(`console.log(await Effect.runPromise(acquireLock(dir, name)));`), [dir])
+    const other = hold(probeScript(`console.log(String(await Effect.runPromise(acquireLock(dir, name))));`), [dir])
     expect((await until(other.stdout, '\n')).trim()).toBe('false')
     expect(await other.exited).toBe(0)
     expect(rows(dir)).toEqual([{ name: 'activation', pid: process.pid, host: owner.host }])
@@ -324,7 +324,7 @@ test.skipIf(rootUser)('a failed release leaves a vacant scope another process ca
   const db = lockPath(dir)
   const running = hold(probeScript(`
     const next = Bun.stdin.stream().getReader()
-    console.log('acquired', await Effect.runPromise(acquireLock(dir, name)))
+    console.log('acquired ' + String(await Effect.runPromise(acquireLock(dir, name))))
     await next.read()
     await Effect.runPromise(releaseLock(dir, name))
     console.log('released')
@@ -334,7 +334,7 @@ test.skipIf(rootUser)('a failed release leaves a vacant scope another process ca
   const acquireElsewhere = async () => {
     const other = hold(probeScript(`
       const got = await Effect.runPromise(acquireLock(dir, name))
-      console.log(got)
+      console.log(String(got))
       if (got) await Effect.runPromise(releaseLock(dir, name))
     `), [dir])
     const result = await new Response(other.stdout).text()

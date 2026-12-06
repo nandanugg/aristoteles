@@ -12,7 +12,7 @@ const ask = { key: 'act:drop', words: 'Drop it.', target: { _tag: 'Drop', task: 
 const partition = {
   why: 'Divide the work.', reviewFit: 'Both parts are small.', parts: [{
     task: 'task:child', name: 'Child', goal: 'Work its part.', role: 'role:host',
-    order: { _tag: 'Independent' }, why: 'Separate goal.',
+    order: { _tag: 'Independent' }, why: 'Separate goal.', facts: [],
   }],
 } as const
 const risk = { _tag: 'Risky', why: 'This changes the plan.' } as const

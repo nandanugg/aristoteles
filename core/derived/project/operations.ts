@@ -1,3 +1,4 @@
+import { Schema } from 'effect'
 import {
   type Name, type Of, type Operation, type Project, type Task,
 } from '../../schema/project.ts'
@@ -32,7 +33,11 @@ export const taskOperations = (task: Task): readonly Operation[] => {
   })
 }
 
-export type OperationFailure = Readonly<{ readonly kind: Of<typeof Name>; readonly failures: number }>
+export const FailureCount = Schema.Int
+  .check(Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }))
+  .pipe(Schema.brand('FailureCount'))
+
+export type OperationFailure = Readonly<{ readonly kind: Of<typeof Name>; readonly failures: Of<typeof FailureCount> }>
 
 // Failed operations by kind across every task's current record. The pipeline reads this as
 // evidence for a guidance fix at the task's tier; it never decides a move.
@@ -43,8 +48,8 @@ export const operationFailures = (project: Project): readonly OperationFailure[]
       if (operation.status._tag === 'Failed') {
         const seen = counts.get(operation.kind)
         counts.set(operation.kind, seen
-          ? { kind: seen.kind, failures: seen.failures + 1 }
-          : { kind: operation.kind, failures: 1 })
+          ? { kind: seen.kind, failures: FailureCount.make(seen.failures + 1) }
+          : { kind: operation.kind, failures: FailureCount.make(1) })
       }
   return [...counts.values()].sort((left, right) =>
     right.failures - left.failures || left.kind.localeCompare(right.kind))

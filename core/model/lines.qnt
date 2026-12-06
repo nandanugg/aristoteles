@@ -201,8 +201,9 @@ module waitLine {
       { to: Working, by: Assignee }, { to: Split, by: Sender },
       { to: Dropped, by: Sender }, { to: Raised, by: Assignee }) },
     Working -> { owes: Assignee, moves: Set(
-      { to: ReadyToReview, by: Assignee }, { to: Sent, by: Engine },
-      { to: Requested, by: Sender }, { to: Raised, by: Assignee }) },
+      { to: Working, by: Assignee }, { to: ReadyToReview, by: Assignee },
+      { to: Sent, by: Engine }, { to: Requested, by: Sender },
+      { to: Raised, by: Assignee }) },
     ReadyToReview -> { owes: Engine, moves: Set(
       { to: Reviewing, by: Engine }, { to: Split, by: Engine },
       { to: ReadyToReview, by: Engine }, { to: Dropped, by: Sender }) },
