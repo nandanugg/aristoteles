@@ -9,7 +9,7 @@ import { Authority as ProjectAuthority, submit, submitChecked, type Authenticate
 import { reportTaskReview } from '../../../core/actions/task-review.ts'
 import { decodeQuestionInput } from '../../../core/actions/question.ts'
 import {
-  Answer as ProjectAnswer, FileContents, Operation, ProposalSubmission, ReadPosition, RelayedActDraft, RelayedActKey, StaffSessionKey, Rationale, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, taskLine, refuse as projectRefuse,
+  Answer as ProjectAnswer, BudgetMinutes, FileContents, Operation, ProposalSubmission, ReadPosition, RelayedActDraft, RelayedActKey, StaffSessionKey, Rationale, TokenCount, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, taskLine, refuse as projectRefuse,
   type Of, type Project, type Refusal as ProjectRefusal, type StoredEvent,
 } from '../../../core/schema/project.ts'
 import type { Committed, Journal } from '../../../core/services/project.ts'
@@ -78,6 +78,14 @@ export const projectReportCommand = (
     yield* Effect.result(runTaskCommands(journal, key, commands))
   return committed
 })
+
+// The owner extends a run's budget on a Budget raise: one additive Budget value, with either
+// field zero as long as the pair adds something.
+export const projectAddBudgetCommand = (
+  journal: Journal, key: Of<typeof TaskKey>, read: Of<typeof ReadPosition>,
+  value: { readonly tokens: Of<typeof TokenCount>; readonly minutes: Of<typeof BudgetMinutes> },
+): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> =>
+  submit(journal, { read, line: 'Task', key, move: 'addBudget', input: { value } })
 
 // One track event is one operation status change; the staff session that owns the attempt
 // reports it, and the engine checks the transition.

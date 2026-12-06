@@ -70,6 +70,7 @@ work redistribute "$ARISTOTELES_TOKEN" task:example --on=<read> --file=split.yam
 work send-back "$ARISTOTELES_TOKEN" task:example --on=<read> --file=brief.yaml
 work assess "$ARISTOTELES_TOKEN" task:example --on=<read> --file=assessment.yaml
 work try-again "$ARISTOTELES_TOKEN" task:example --on=<read>
+work add-budget task:example --on=<read> --tokens=5 --minutes=0
 work take-as-is task:example --on=<read> --why="The result stands."
 work drop task:example --on=<read> --why="The brief is no longer needed."
 work drop task:example --on=<read> --file=found.yaml
@@ -148,6 +149,10 @@ direction:
 facts:
   - name: Field
     value: Documentation
+  - name: budget
+    value: { tokens: 50000, minutes: 120 }
+  - name: concurrency
+    value: "2"
 partition:
   why: The result has two independent deliverables.
   reviewFit: The parent reviews both parts together.

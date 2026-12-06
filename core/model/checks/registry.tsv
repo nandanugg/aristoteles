@@ -83,3 +83,4 @@ humanStage	human intervention,duplicate,out of order	120	600
 singleOwner	human intervention,duplicate	120	600
 runBasis	data loss,duplicate,out of order,partial execution	120	600
 operationLifecycle	network,timing,crash,partial execution	120	600
+runBudget	concurrency,timing,human intervention	120	600

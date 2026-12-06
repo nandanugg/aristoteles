@@ -321,7 +321,8 @@ const moveFor = (
         return moved({ ...request, from })
       return Result.fail(refuse('WrongMove', Rationale.make('That task cannot be dropped from its current phase.')))
     }
-    if (request.move === 'assess' || request.move === 'tryAgain' || request.move === 'takeAsIs')
+    if (request.move === 'assess' || request.move === 'tryAgain' || request.move === 'takeAsIs' ||
+        request.move === 'addBudget')
       return moved({ ...request, from: 'Raised' })
     // A stage whose reviewer role is a Human takes that person's ordinary review facts.
     // The owner is the only human who can access the project, so the assigned person must be
@@ -349,9 +350,12 @@ const moveFor = (
         default: return moved({ line: 'Task', key: head.key, from: 'Reviewing', move: 'back', input: { _tag: 'Review', ...report } })
       }
     }
+    // A parent run in Split raises for its sender, who may be a human owner with no session.
+    const task = project.tasks.get(request.key)
+    if (request.move === 'raise' && task?.phase._tag === 'Split')
+      return moved({ line: request.line, key: request.key, from: 'Split', move: 'raise', input: request.input })
     if (!current) return Result.fail(retired())
     const { line, key } = request
-    const task = project.tasks.get(key)
     if (request.move === 'stopped') {
       if (!task) return Result.fail(retired())
       const phase = task.phase
@@ -418,8 +422,13 @@ const moveFor = (
       return Result.succeed(moves)
     }
     if (task?.phase._tag === 'Working' && task.phase.attempt.actor.key !== current.key) return Result.fail(retired())
-    if (request.move === 'raise')
+    if (request.move === 'raise') {
+      // One checked raise input: a working attempt raises from Working, a run in Split raises
+      // from Split so its owner can raise Budget.
+      if (task?.phase._tag === 'Split')
+        return moved({ line, key, from: 'Split', move: 'raise', input: request.input })
       return moved({ line, key, from: 'Working', move: 'raise', input: request.input })
+    }
     if (request.move === 'track') {
       if (task?.phase._tag !== 'Working') return Result.fail(refuse('WrongMove', Rationale.make(
         'Record an operation only while this attempt is working.')))

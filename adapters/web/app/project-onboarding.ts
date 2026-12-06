@@ -34,8 +34,8 @@ export function onboardingProposals(project: Project) {
 // The onboarding screen: the proposals the host sends the owner, each with its own moves,
 // the roles and their responsibilities as proposals, and the staffing sketch. A card reads
 // the domain's proposal; the moves it offers are the proposal line's own submissions.
-function OnboardingView({ project, history, submit, markerFiles, openDirection }: Pick<ScreenProps,
-  'project' | 'history' | 'submit' | 'markerFiles' | 'openDirection'>): ReturnType<typeof html> {
+function OnboardingView({ project, history, events, submit, markerFiles, openDirection }: Pick<ScreenProps,
+  'project' | 'history' | 'events' | 'submit' | 'markerFiles' | 'openDirection'>): ReturnType<typeof html> {
   const proposals = [...project.proposals.values()]
   const shown = onboardingProposals(project)
   const directions = shown.filter(({ subject }) => subject.value._tag === 'Direction')
@@ -104,12 +104,12 @@ function OnboardingView({ project, history, submit, markerFiles, openDirection }
     }))}
     ${activationPanel({ project, submit, markerFiles })}
     ${[...project.tasks.values()].filter(({ key }) => !parentOf(project, key)).map((task) =>
-      taskTree({ task, project, history,
+      taskTree({ task, project, history, events,
         submit: project.phase._tag === 'Active' || project.phase._tag === 'Started' ? submit : null }, task.key))}
     ${[...project.tasks.values()].some((task) => taskMembership(project, task) === 'Replaced') ? html`<details>
       <summary>Replaced task parts</summary>
       ${[...project.tasks.values()].filter((task) => taskMembership(project, task) === 'Replaced')
-        .map((task) => taskPanel({ task, project, history, submit: null }, task.key))}
+        .map((task) => taskPanel({ task, project, history, events, submit: null }, task.key))}
     </details>` : null}
   </section>`
 }

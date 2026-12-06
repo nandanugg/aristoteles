@@ -62,6 +62,7 @@ const wait = (value: ReturnType<typeof waitReasonOf>): unknown => {
     // never the undefined answer an unhandled tag used to produce.
     case 'Human': return 'WHuman'
     case 'Unsettled': return { tag: 'WUnsettled', value: Number(value.attempt) }
+    case 'Budget': return 'WBudget'
   }
 }
 const waitReasonOf = (project: Parameters<typeof taskDutyOf>[0], task: Parameters<typeof taskDutyOf>[1]) =>

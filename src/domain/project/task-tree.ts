@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { applicableContract } from './contract.ts'
-import { Fact } from './direction.ts'
+import { Fact, factValueWords } from './direction.ts'
 import type { QuestionRecipient } from './question.ts'
 import type { Project } from './records.ts'
 import { staffOf } from './staff.ts'
@@ -24,6 +24,8 @@ export const WaitReason = Schema.Union([
   // there is no session to launch.
   Schema.TaggedStruct('Human', { staff: StaffKey }),
   Schema.TaggedStruct('Unsettled', { task: TaskKey, attempt: AttemptNumber }),
+  // The run's own budget is spent: the owner raises it, adds to it, takes as is, or drops.
+  Schema.TaggedStruct('Budget', {}),
 ])
 export type WaitReason = Of<typeof WaitReason>
 
@@ -75,7 +77,7 @@ export type PartitionDraft = Of<typeof PartitionDraft>
 // A run's item identity is its fact values. The stage returns the change set with one entry
 // per item; two entries with the same facts name the same item.
 export const itemFacts = (facts: readonly Of<typeof Fact>[]): Of<typeof Rationale> =>
-  Rationale.make(JSON.stringify(facts.map(({ name, value }) => [String(name), String(value)] as [string, string])
+  Rationale.make(JSON.stringify(facts.map(({ name, value }) => [String(name), factValueWords(value)] as [string, string])
     .sort((left, right) => left[0] < right[0] ? -1 : left[0] > right[0] ? 1
       : left[1] < right[1] ? -1 : left[1] > right[1] ? 1 : 0)))
 

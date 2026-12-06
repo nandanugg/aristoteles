@@ -10,8 +10,9 @@ import { availableSteps, type AvailableStep } from '../../../core/derived/projec
 import { taskDuty } from '../../../core/derived/project/waits.ts'
 import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
+import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, humanByName, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskReviewHuman, taskRole, unsettledAttempt, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type Submission, type TargetCitation, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, humanByName, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskReviewHuman, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, TokenCount, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type TargetCitation, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
@@ -378,14 +379,33 @@ export const taskObservation = (project: Project, task: Task): TaskObservation =
   return { ownNotice, inherited, waits: observationWaits(project, task) }
 }
 
-function TaskPanel({ task, project, history, submit }: {
+function TaskPanel({ task, project, history, events, submit }: {
   readonly task: Task
   readonly project: Project
   readonly history: History
+  readonly events: readonly StoredEvent[]
   readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
 }) {
   const { phase } = task
   const [failure, setFailure] = useState<Refusal | null>(null)
+  const [budgetTokens, setBudgetTokens] = useState('0')
+  const [budgetMinutes, setBudgetMinutes] = useState('0')
+  const addBudget = async () => {
+    if (!submit) return
+    const tokens = Number(budgetTokens)
+    const minutes = Number(budgetMinutes)
+    if (!Number.isSafeInteger(tokens) || !Number.isSafeInteger(minutes) || tokens < 0 || minutes < 0 ||
+        (tokens === 0 && minutes === 0)) {
+      setFailure(refuse('InvalidInput', Rationale.make('Add a positive token or minute amount to extend the budget.')))
+      return
+    }
+    // The checked factory is the only shape the journal accepts.
+    const input = addBudgetInput.make({
+      value: { tokens: TokenCount.make(tokens), minutes: BudgetMinutes.make(minutes) },
+    })
+    const result = await submit({ line: 'Task', key: task.key, read: project.read, move: 'addBudget', input })
+    setFailure(Result.isFailure(result) ? result.failure : null)
+  }
   const choose = async (move: 'takeAsIs' | 'drop', why: string, found?: Of<typeof Found>) => {
     if (!submit) return
     const line = { line: 'Task' as const, key: task.key, read: project.read }
@@ -474,6 +494,16 @@ function TaskPanel({ task, project, history, submit }: {
     <p class="desc">${task.goal}</p>
     <p class="for">for ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · next: ${taskNextWords(project, task)}
       ${waitReasonChip({ project, task })}</p>
+    ${(() => {
+      const run = task.facts.filter(({ name }) => name === 'budget' || name === 'concurrency' || name === 'mode')
+      if (run.length === 0) return null
+      const meter = events === undefined ? undefined : runBudgetStatus(project, task, events)
+      return html`<p class="run-facts">
+        ${run.map(({ name, value }) => `${name}=${factValueWords(value)}`).join(' · ')}
+        ${meter === undefined ? null
+          : ` · budget ${meter.used.tokens}/${meter.limit.tokens} tokens, ${meter.used.minutes}/${meter.limit.minutes}m${meter.spent === 'Used' ? ' spent' : ''}`}
+      </p>`
+    })()}
     <details>
       <summary>Task brief</summary>
       <p>${task.direction.value.name} · version ${task.direction.number}</p>
@@ -518,7 +548,7 @@ function TaskPanel({ task, project, history, submit }: {
         <strong>${child?.name ?? part.task}</strong> · ${role ? roleOf(project, role)?.name ?? role : part.task} · ${part.order._tag}
         ${part.order._tag === 'Serial' ? html`<span> · after ${part.order.after.map((key) => project.tasks.get(key)?.name ?? key).join(', ')} (${part.order.needs})</span>` : null}
         <span> · ${part.why}</span>
-        ${part.facts.length ? html`<span> · ${part.facts.map(({ name, value }) => name + '=' + value).join(', ')}</span>` : null}
+        ${part.facts.length ? html`<span> · ${part.facts.map(({ name, value }) => name + '=' + factValueWords(value)).join(', ')}</span>` : null}
       </li>`
       })}</ol>
     </section>` : null}
@@ -614,6 +644,17 @@ function TaskPanel({ task, project, history, submit }: {
           ? html`<p class="muted">The owner returned this fix: ${proposal.phase.feedback.why}</p>` : null}
       ${submit && current && takeAsIsEligibility(raised) === 'Allowed' ? html`
         ${reviewInput({ label: 'Why accept the finished result?', action: 'Take as is', onSubmit: (why: string) => choose('takeAsIs', why) })}
+      ` : null}
+      ${submit && current && raisedReason(raised) === 'Budget' ? html`
+        <form class="review-input" onSubmit=${async (event: Event) => { event.preventDefault(); await addBudget() }}>
+          <label class="field">Tokens to add
+            <input aria-label="Tokens to add" value=${budgetTokens}
+              onInput=${(event: Event) => setBudgetTokens((event.currentTarget as HTMLInputElement).value)} /></label>
+          <label class="field">Minutes to add
+            <input aria-label="Minutes to add" value=${budgetMinutes}
+              onInput=${(event: Event) => setBudgetMinutes((event.currentTarget as HTMLInputElement).value)} /></label>
+          <button type="submit">Add budget</button>
+        </form>
       ` : null}
     </section>` : null}
     ${pending ? html`<p role="status">Drop requested · ${pending.why}</p>` : null}

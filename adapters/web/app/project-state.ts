@@ -95,7 +95,7 @@ export const openPageProject = (
     return Result.map(next, ({ state }) => view(state))
   }
   return Result.succeed({
-    current: () => view(folded.state), history: () => new Map(folded.history), events: () => seen, receive, replace,
+    current: () => view(folded.state), history: () => folded.history, events: () => seen, receive, replace,
   })
 }
 

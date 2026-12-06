@@ -13,7 +13,7 @@ import { Responsibility, aiStaffOf, humanOf, staffOf } from './staff.ts'
 import {
   AttemptNumber, ContractText, EventNumber, FileContents, FilePath, Goal, Name,
   QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, RoleKey, StaffSessionKey, StoredActor,
-  Summary, TaskKey, recordsByKey, type Of,
+  Summary, TaskKey, Timestamp, recordsByKey, type Of,
 } from './values.ts'
 
 export const WholeFile = Schema.Struct({
@@ -137,7 +137,7 @@ const Acceptance = Schema.Union([
   Schema.TaggedStruct('Reviewed', {}),
   Schema.TaggedStruct('Owner', { why: Rationale }),
 ])
-export const RaiseReason = Schema.Literals(['Tries', 'Misses', 'NoRule', 'TooBig', 'WrongTask', 'Interference', 'ContractWrong', 'RejectedByHuman'])
+export const RaiseReason = Schema.Literals(['Tries', 'Misses', 'NoRule', 'TooBig', 'WrongTask', 'Interference', 'ContractWrong', 'RejectedByHuman', 'Budget'])
 // The attempt a task began and has not settled; `Attempted` names it for the next
 // attempt's observation duty and keeps its operations while the next attempt starts.
 export const LastAttempt = Schema.Union([
@@ -221,7 +221,7 @@ const parent = {
 }
 
 const taskFields = {
-  key: TaskKey, name: Name, goal: Goal, role: RoleKey, reviewer: RoleKey,
+  key: TaskKey, name: Name, goal: Goal, role: RoleKey, reviewer: RoleKey, at: Timestamp,
   responsibility: versionOf(Responsibility), reviewerResponsibility: versionOf(Responsibility), direction: DirectionVersion,
   facts: Schema.Array(Fact),
   questions: recordsByKey(Question, QuestionKey),
@@ -422,7 +422,7 @@ export const taskStandards = (task: Task): readonly Of<typeof Standard>[] =>
   task.direction.value.standards.filter(({ scope }) =>
     scope._tag === 'Everywhere' ||
     (scope.role._tag === 'Anyone' || scope.role.key === task.role) &&
-    scope.facts.every((required) => task.facts.some((fact) => fact.name === required.name && fact.value === required.value)),
+    scope.facts.every((required) => task.facts.some((fact) => Schema.toEquivalence(Fact)(fact, required))),
   )
 
 export const taskRules = (task: Task): readonly Of<typeof Rule>[] => taskStandards(task).flatMap(({ rules }) => rules)

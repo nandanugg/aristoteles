@@ -1,13 +1,13 @@
 import { Result, Schema } from 'effect'
 import { changedPartition, checkSender, validatePartition } from './task-tree.ts'
 import { applyRaisedMove } from './raised.ts'
-import { completionBefore, type History } from './history.ts'
+import { addedBudget, completionBefore, spentTokens, type History } from './history.ts'
 import { hostGroupRunning, hostTaskGroups, nextHostReview } from './host-review.ts'
 import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, carriedKeys, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, humanOf, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, carriedKeys, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, humanOf, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskPhase, type TaskState,
 } from '../schema/project.ts'
 
@@ -260,6 +260,16 @@ export const applyTaskMove = (
   if (event.move === 'split' || event.from === 'Split') {
     const sender = checkSender(project, task, actor, read, relayedTarget(project, event.number, 'Split') !== undefined)
     if (Result.isFailure(sender)) return Result.fail(sender.failure)
+    // A parent run that spent its budget leaves Split for the owner, keeping the attempt it
+    // carried so addBudget can resume it (Raised.addBudget -> Split or Sent).
+    if (event.move === 'raise') {
+      if (before._tag !== 'Split' || event.input.reason !== 'Budget') return wrongMove()
+      return enterParent({
+        _tag: 'Raised', attempt: before.lastAttempt,
+        cause: { _tag: 'Work', reason: 'Budget', evidence: event.input.evidence },
+        found: event.input.found, retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
+      })
+    }
     if (before._tag === 'Raised' && raisedReason(before) !== 'TooBig' && raisedReason(before) !== 'WrongTask') return wrongMove()
     const partition = event.input
     return Result.flatMap(validatePartition(project, task, partition, read, event.move), (checked) => {
@@ -417,6 +427,17 @@ export const applyTaskMove = (
           'Observe what ' + waiting + ' attempt ' + (attempt ?? 1) +
           ' left and report it before this part starts.')))
       }
+      // A run's own facts gate its items: no start past its concurrency or its spent budget.
+      const root = runRoot(project, task)
+      const limit = runConcurrency(root)
+      if (limit !== undefined && activeRunCount(project, root) >= limit)
+        return Result.fail(refuse('NoCapacity', Rationale.make('The run reached its concurrency limit.')))
+      const limitBudget = runLimit(root, addedBudget(history, root.key))
+      const elapsedMs = Math.max(0, event.at.epochMilliseconds - root.at.epochMilliseconds)
+      if (limitBudget !== undefined &&
+          budgetSpent(limitBudget, spentTokens(history, root.key), elapsedMs) === 'Used')
+        return Result.fail(refuse('WrongMove', Rationale.make(
+          'The run budget is spent. Raise Budget for the owner to addBudget, take as is, or drop.')))
       if (where === 'Subagent' && subagentCapacity(project, staff).freeSubagents === 0) return noChild()
       const next = before.lastAttempt._tag === 'None' ? 1 : before.lastAttempt.number + 1
       if (!Schema.is(AttemptNumber)(next)) return wrongMove()

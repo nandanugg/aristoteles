@@ -9,7 +9,7 @@ import { useState } from 'preact/hooks'
 import { Result } from 'effect'
 import { FileContents } from '../../../core/schema/project.ts'
 import {
-  Rationale, Name, roleOf,
+  Rationale, Name, factValueWords, roleOf,
   type Direction, type Of, type Project, type Proposal, type ProposalKey, type RoleKey,
 } from '../../../core/schema/project.ts'
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
@@ -45,7 +45,7 @@ const stageWhere = (stage: Direction['stages'][number]) => stage.where._tag === 
 const scopeWords = (project: Project | undefined, scope: Direction['standards'][number]['scope']) =>
   scope._tag === 'Everywhere' ? 'Everywhere'
     : [`role ${scope.role._tag === 'Anyone' ? 'anyone' : roleName(project, scope.role.key)}`,
-      ...scope.facts.map((fact) => `${fact.name} ${fact.value}`)].join(' · ')
+      ...scope.facts.map((fact) => `${fact.name} ${factValueWords(fact.value)}`)].join(' · ')
 
 // The old page marked the line that broke inside its sample. The new domain's examples carry
 // text only, so the pair's first differing failing line is derived at render time; a blank line

@@ -4,11 +4,12 @@
 // is silent (B30); a held command guard is an effects-layer transient and is refused, not waited
 // on (see the S5 fix report, D8).
 import {
-  TaskKey, aiStaffOf, attemptToObserve, latestSession, parentOf, senderOf, staffOf,
+  TaskKey, activeRunCount, aiStaffOf, attemptToObserve, latestSession, parentOf, runConcurrency, runRoot, senderOf, staffOf,
   subagentCapacity, taskLine, taskMembership, taskReviewStaff, taskReviewHuman, taskRole, taskStart, unsettledAttempt,
-  type Of, type Party, type Project, type Staff, type Task, type WaitReason,
+  type Of, type Party, type Project, type Staff, type StoredEvent, type Task, type Timestamp, type WaitReason,
 } from '../../schema/project.ts'
 import { hostRunningGroupFor, nextHostEntry } from '../../state/host-review.ts'
+import { runBudgetStatus } from './usage.ts'
 
 // A staff row's own wait: its session must be live before its staff can work, and a paused
 // session holds its work. Capacity is the last condition because a full staff can still show
@@ -76,7 +77,9 @@ const blockingPredecessor = (project: Project, task: Task): Of<typeof TaskKey> =
   return blocker ?? after[0]!
 }
 
-export const waitReason = (project: Project, task: Task): WaitReason => {
+export const waitReason = (
+  project: Project, task: Task, events?: readonly StoredEvent[], now?: Of<typeof Timestamp>,
+): WaitReason => {
   const start = taskStart(project, task)
   const admission = start.admission
   if (admission === 'Replaced') return { _tag: 'Replaced' }
@@ -129,6 +132,18 @@ export const waitReason = (project: Project, task: Task): WaitReason => {
   // only refuses where:'Subagent', so the staff's own Session start is never held here.
   if (waitingReview(task) && staff && subagentCapacity(project, staff).freeSubagents === 0)
     return { _tag: 'Capacity', staff: staff.key }
+
+  // A run's own facts hold its items: the pickup is refused at its concurrency limit
+  // (NoCapacity) or when its budget is spent (Raised(Budget) is the owner's way out).
+  if (task.phase._tag === 'Sent' && staff) {
+    const root = runRoot(project, task)
+    const limit = runConcurrency(root)
+    if (limit !== undefined && activeRunCount(project, root) >= limit)
+      return { _tag: 'Capacity', staff: staff.key }
+  }
+  if (task.phase._tag === 'Sent' && events !== undefined && events.length > 0
+      && runBudgetStatus(project, task, events, now).spent === 'Used')
+    return { _tag: 'Budget' }
 
   // The report is refused until the earlier attempt is observed, and only a Working attempt
   // owes that report (core/state/task.ts, case 'Working', attemptToObserve).

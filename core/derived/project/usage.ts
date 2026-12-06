@@ -1,9 +1,12 @@
 import { DateTime } from 'effect'
 import {
-  Rationale, Timestamp, TokenCount, WindowShare, Markdown,
-  ModelName, type Of, type Project, type Staff, type StaffSession, type StaffSessionKey, type StoredEvent, type Subscription, type SubscriptionKey,
+  Rationale, Timestamp, TokenCount, WindowShare, Markdown, BudgetMinutes,
+  BudgetState, ModelName, budgetSpent, noBudget, runLimit, runRoot, spentFrom,
+  type Budget, type Of, type Project, type Staff, type StaffSession, type StaffSessionKey,
+  type StoredEvent, type Subscription, type SubscriptionKey, type Task,
 } from '../../schema/project.ts'
 import { staffingPlanOf, staffOfSession, subscriptionOfSession } from '../../schema/project.ts'
+import { addedAfter, reportsAfter } from '../../state/history.ts'
 
 // The recorded usage of one model under one subscription: the provider-reported total from
 // each session's own Paused/Ended observation, summed. The model is the session's staff; the
@@ -11,6 +14,31 @@ import { staffingPlanOf, staffOfSession, subscriptionOfSession } from '../../sch
 export type ModelUsage = {
   readonly model: Of<typeof ModelName>
   readonly tokens: Of<typeof TokenCount>
+}
+
+// A run's budget as one meter: its limit (the declared budget plus every addBudget), what it
+// used (reported tokens since its root opened, and wall minutes since then), and whether it
+// is spent. The fold keeps the same meter; this derivation reads it from the journal events.
+export type RunBudget = Readonly<{
+  readonly limit: Budget
+  readonly used: Budget
+  readonly spent: Of<typeof BudgetState>
+}>
+export const runBudgetStatus = (
+  project: Project, task: Task, events: readonly StoredEvent[], now?: Of<typeof Timestamp>,
+): RunBudget => {
+  const root = runRoot(project, task)
+  const opened = events.find((event) => event.line === 'Task' && event.key === root.key && event.from === null)
+  const reported = reportsAfter(events)
+  const spent = spentFrom(reported, reportsAfter(events, opened?.number))
+  const limit = runLimit(root, addedAfter(events, project, root.key))
+  const at = now ?? events.at(-1)?.at ?? root.at
+  const elapsedMs = Math.max(0, at.epochMilliseconds - root.at.epochMilliseconds)
+  return {
+    limit: limit ?? noBudget,
+    used: { tokens: spent, minutes: BudgetMinutes.make(Math.floor(elapsedMs / 60_000)) },
+    spent: limit === undefined ? 'Available' : budgetSpent(limit, spent, elapsedMs),
+  }
 }
 
 // The per-subscription derivation the page, the gear and `work usage --model` read. The

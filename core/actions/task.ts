@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { Rationale, refuse, declaredNames, namedTargets, liveSession, activeWork, boundHostSession, staffOfSession, taskRole, taskLine, type CommandOutcome, type Of, type Refusal, type Project, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
+import { Rationale, refuse, declaredNames, namedTargets, liveSession, activeWork, boundHostSession, staffOfSession, taskRole, taskLine, validateRunFacts, type CommandOutcome, type Of, type Refusal, type Project, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { Authority, recordObserved, submit } from './project.ts'
@@ -16,6 +16,8 @@ export const sendTask = (
   if (!input.facts.every((fact) => declared.has(fact.name)))
     return yield* Effect.fail(refuse('InvalidInput', Rationale.make(
       'A task fact is not declared by its direction. Add it to the direction or use a declared fact.')))
+  const runProblem = validateRunFacts(input.facts)
+  if (runProblem) return yield* Effect.fail(refuse('InvalidInput', runProblem))
   return yield* submit(journal, { read, line: 'Task', key, move: 'open',
     input: 'partition' in input ? { ...input, _tag: 'Partition' } : { ...input, _tag: 'Brief' },
   })
