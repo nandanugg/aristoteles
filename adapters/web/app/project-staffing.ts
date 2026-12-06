@@ -11,6 +11,14 @@ import { estimateWords } from '../../../core/derived/project/usage.ts'
 import type { ProposalReply } from './project-api.ts'
 
 const decodeValue = Schema.decodeUnknownResult(ProposalValue, { onExcessProperty: 'error' })
+// B51: nobody other than the owner can access the project, so a Human staffing entry is the
+// owner. The editor shows the owner's name and never lets a second person be added.
+export const humanStaffingName = (project: Project): string => project.owner.name
+export const humanKindAllowed = (
+  staffKeys: readonly Of<typeof StaffKey>[],
+  kindOf: (key: Of<typeof StaffKey>) => 'Staff' | 'Human',
+  key: Of<typeof StaffKey>,
+): boolean => !staffKeys.some((other) => other !== key && kindOf(other) === 'Human')
 const subscriptionWords = (subscription: Subscription) =>
   `${subscription.provider} ${subscription.plan} · ${subscription.account}`
 const windowWords = (subscription: Subscription) =>
@@ -242,7 +250,7 @@ function StaffingEditor({ project, plan, draftKey, submit, onClose }: {
       staff: staffKeys.map((key) => {
         const roles = rolesOf(project).filter((role) => text(data, `role~${role.key}`) === key).map((role) => role.key)
         if (memberKind(key) === 'Human')
-          return { _tag: 'Human', key, name: text(data, `staff~${key}~name`), roles }
+          return { _tag: 'Human', key, name: humanStaffingName(project), roles }
         return {
           _tag: 'Staff', key,
           name: text(data, `staff~${key}~name`),
@@ -378,9 +386,12 @@ function StaffingEditor({ project, plan, draftKey, submit, onClose }: {
             <label class="field">Kind
               <select name=${`staff~${key}~kind`} value=${kindOf(key)}
                 onChange=${(event: Event) => setKinds({ ...kinds, [key]: (event.currentTarget as HTMLSelectElement).value === 'Human' ? 'Human' : 'Staff' })}>
-                <option value="Staff">AI staff</option><option value="Human">Human</option>
+                <option value="Staff">AI staff</option>
+                <option value="Human" disabled=${!humanKindAllowed(staffKeys, kindOf, key)}>Human</option>
               </select></label>
-            <label class="field">Name<input name=${`staff~${key}~name`} defaultValue=${existing?.name ?? ''} required /></label>
+            ${kindOf(key) === 'Human'
+              ? html`<label class="field">Name<input name=${`staff~${key}~name`} value=${humanStaffingName(project)} readOnly /></label>`
+              : html`<label class="field">Name<input name=${`staff~${key}~name`} defaultValue=${existing?.name ?? ''} required /></label>`}
             ${kindOf(key) === 'Human' ? html`<p class="muted">A person serves a workflow role with a name and roles; no model, launch, subagents or subscription runs for it.</p>` : html`
             <label class="field">Model<input name=${`staff~${key}~model`} defaultValue=${existing?._tag === 'Staff' ? existing.model : ''} required /></label>
             <label class="field">Launch template<input class="staffing-launch" name=${`staff~${key}~launch`}

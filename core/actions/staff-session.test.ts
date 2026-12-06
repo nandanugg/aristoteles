@@ -88,7 +88,7 @@ test('a live AI staff key cannot change into a Human', () => withJournal((path) 
     const other = [...plan.staff.values()].find((member) => String(member.key) === 'staff:other')
     if (other?._tag !== 'Staff') throw new Error('Expected AI staff')
     const person = Schema.decodeUnknownSync(HumanMember)({
-      _tag: 'Human', key: other.key, name: 'The person', roles: other.roles,
+      _tag: 'Human', key: other.key, name: current.owner.name, roles: other.roles,
     })
     const changed: StaffingPlan = { ...plan, staff: new Map([...plan.staff]).set(person.key, person) }
     expect(yield* Effect.result(acceptStaffing(journal, current, changed)))
@@ -96,7 +96,7 @@ test('a live AI staff key cannot change into a Human', () => withJournal((path) 
     // Ending the session releases the key for the kind change.
     yield* observeSession(journal, current, key, 'Ended')
     const accepted = yield* acceptStaffing(journal, yield* readOpenProject(journal), changed)
-    expect(staffByKey(accepted, person.key)).toMatchObject({ _tag: 'Human', name: 'The person' })
+    expect(staffByKey(accepted, person.key)).toMatchObject({ _tag: 'Human', name: current.owner.name })
   }))),
 ))
 
