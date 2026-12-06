@@ -3,7 +3,8 @@
 ## A fresh review
 
 A submitted proposal or a reported result goes to a fresh child of the staff that serves the
-reviewer's role. Run the command printed by `work wait` for your fresh child.
+reviewer's role. Run the command printed by `work wait` for your fresh child. A review judges
+one deliverable against the target it names; the direction declares both.
 
 When the reviewer role is served by a Human, there is no fresh child: the stage waits for that
 person as **Waits for you**, and the person reports the same task review facts from the page or
@@ -28,6 +29,14 @@ not need.
 
 A finding carries `{ text, evidence }` and names a problem the criteria do not cover.
 
+## A ticket over several targets (Shape C)
+
+A live-runtime ticket reviews one deliverable over a multi-repo target set. Each part reads or
+writes its own target, the outcomes cite the target they observed, and the operations the parts
+started are part of the evidence. A Human review stage waits for the owner (B51): the person
+reports the same review facts from the page or with `work review`, and an AI staff cannot
+submit them.
+
 ## Carried results in a run
 
 A run's parent collection contains the generated parts for changed items and the carried Done
@@ -51,12 +60,12 @@ outcomes:
       verification:
         _tag: Prompt
         question: Does the result explain why?
-        source: { _tag: Quote, file: docs/format.md, lines: { first: 8, last: 8 }, text: Explain why. }
+        source: { _tag: Quote, file: region.md, lines: { first: 2, last: 2 }, text: Explain why. }
       examples:
         holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
         breaks: [{ _tag: MadeUp, text: The queue changed. }]
       knownBreaks: []
-    evidence: { _tag: Quote, file: result.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order., source: { _tag: None }, target: { _tag: None } }
+    evidence: { _tag: Quote, file: result.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order., source: { _tag: None }, target: { _tag: Target, name: Site } }
 findings: []
 ```
 

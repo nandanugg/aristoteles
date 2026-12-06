@@ -22,6 +22,39 @@ the recorded per-model usage and its estimate and is read-only. A manual total i
 corrects that session's own observation and never ends or stops the session. `work doctor`
 names a missing host tool.
 
+## A ticket over a target set
+
+A live ticket is the common runtime shape (Shape C): one deliverable worked across a multi-repo
+target set. The Direction declares each target with `access: Read | Write` and `count: One |
+Many`, and the task's facts name the targets it uses. The owner approves that set at activation,
+and no task reaches outside it.
+
+The attempt tracks each long-running effect as an `Operation`. `work track` records one status
+change per event: `NotStarted`, then `Running`, then `Succeeded` or `Failed` with evidence. A
+retry is a new operation whose `previous` names the failed one, so a failure is never silently
+replaced by a fresh handle.
+
+```yaml
+# schema: Operation
+kind: deploy
+handle: deploy-4821
+status: { _tag: Running }
+previous: { _tag: None }
+```
+
+A failed operation kept on the record, with the evidence that failed and the target it observed:
+
+```yaml
+# schema: Operation
+kind: deploy
+handle: deploy-4822
+status:
+  _tag: Failed
+  evidence:
+    - { _tag: CommandOutput, command: { _tag: Command, text: "bun run deploy" }, exit: 1, stdout: "", stderr: "the deploy was refused", source: { _tag: None }, target: { _tag: Target, name: billing-service } }
+previous: { _tag: Present, handle: deploy-4821 }
+```
+
 ## Job handles
 
 A command or process may outlive the session that started it. The app records a handle for it
@@ -70,7 +103,9 @@ promise and its evidence, and pickup checks capacity as for any start.
 
 A task whose reviewer role is served by a Human is a workflow stage. It waits for that person as
 a **Human review** row: the page's **Waits for you** list names the person, and the task card
-says the stage waits for them. No AI session takes it.
+says the stage waits for them. No AI session takes it. When the deliverable is a document
+region, this is Shape A: `Read`/`Write` targets, the owner's confirmation stage, and a publish
+`Operation` tracked with `work track`.
 
 The person reports ordinary task review facts, exactly as any reviewer does
 (work guide review): one outcome for each pinned criterion, with the evidence it rests on.
@@ -113,8 +148,9 @@ A sender can drop unclaimed work immediately. When a drop request appears for yo
 attempt or parent review, stop that assignment and run
 `work stopped "$ARISTOTELES_TOKEN" <task-key> --on=<read> --file=found.yaml` from the read that
 showed the request. The file carries what the stopped attempt left (`Finished`, `NotStarted`
-or `Partly`) with the observation evidence. The task remains active until the stop is confirmed. A paused session keeps the
-assignment until it resumes or its process is confirmed stopped.
+or `Partly`) with the observation evidence. The task remains active until the stop is
+confirmed. A paused session keeps the assignment until it resumes or its process is confirmed
+stopped.
 
 If the session ends before that confirmation, the task is dropped with no finding and its
 sender settles it with `work drop <task-key> --on=<read> --file=found.yaml`; the recorded drop
@@ -145,7 +181,9 @@ picked: 0
 
 ## Run budget and concurrency
 
-A task whose run has spent its budget shows **Run budget**. The owner extends it from the page
-or with `work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`; a staff session or any
-non-owner is refused with WrongActor. A run at its concurrency limit shows **Capacity** on
-pickup: a running item must finish before another starts.
+A task whose run has spent its budget is raised with reason `Budget` and shows **Run budget**.
+The owner extends it from the page or with
+`work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`; the added `tokens` and
+`minutes` resume the run. A staff session or any non-owner is refused with WrongActor. A run at
+its concurrency limit shows **Capacity** on pickup: a running item must finish before another
+starts.

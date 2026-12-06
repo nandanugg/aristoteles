@@ -29,6 +29,20 @@ fix at the task's tier, not only for a retry.
 - **MovingTarget** follows the app's directions and takes the same one automatic retry. On
   another miss, use the Staffing proposal route.
 
+A failed operation is evidence like any other. The retry is a new operation that names the
+failed handle in `previous`:
+
+```yaml
+# schema: Operation
+kind: Publish
+handle: site-publish-17
+status:
+  _tag: Failed
+  evidence:
+    - { _tag: Quote, file: publish.log, lines: { first: 4, last: 4 }, text: 503 from the origin., source: { _tag: None }, target: { _tag: Target, name: Site } }
+previous: { _tag: None }
+```
+
 To submit the first fix, write
 `{ line: Proposal, key: <proposal-key>, move: submit, input: { subject: { _tag: Fix, task: <task-key> }, value } }`
 and run `work onboard submit <token> --on=<read> --file=fix.yaml`. The submitted draft goes to
@@ -41,9 +55,10 @@ cause, the old draft is withdrawn.
 
 When the stage's reviewer role is served by a Human, a break is ordinary review feedback, not a
 raise: the person reports `Breaks` with its evidence and the stage returns next or back by the
-normal review derivation (work guide live-work). The owner's choices here — take as is, drop,
-accept a proposal — remain coordination decisions; they never substitute for the person's
-review facts.
+normal review derivation (work guide live-work). Under B51 that person is the owner, the only
+person who can access the project, and an AI staff cannot submit the person's review. The
+owner's choices here — take as is, drop, accept a proposal — remain coordination decisions;
+they never substitute for the person's review facts.
 
 ## The owner's choices
 
@@ -102,14 +117,23 @@ input:
   subject: { _tag: Fix, task: task:example }
   value:
     _tag: Direction
-    name: Write a document
-    summary: Show the evidence
-    text: A direction with a scoped rule.
+    name: Publish a region
+    summary: Show the target and the evidence
+    text: A direction with a scoped rule and a target.
     source: { _tag: Local }
+    targets:
+      - name: Site
+        summary: The published region
+        access: Write
+        count: One
     stages:
-      - name: Write
-        role: role:writer
-        work: Write the document.
+      - name: Edit
+        role: role:editor
+        work: Edit the region.
+        where: { _tag: Project }
+      - name: Confirm
+        role: role:owner
+        work: Confirm the region before publishing.
         where: { _tag: Project }
     standards:
       - _tag: Standard
@@ -123,7 +147,7 @@ input:
             verification:
               _tag: Prompt
               question: Does the result explain why?
-              source: { _tag: Quote, file: docs/format.md, lines: { first: 8, last: 8 }, text: Explain why. }
+              source: { _tag: Quote, file: region.md, lines: { first: 2, last: 2 }, text: Explain why. }
             examples:
               holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
               breaks: [{ _tag: MadeUp, text: The queue changed. }]

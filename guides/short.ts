@@ -35,7 +35,7 @@ export const SHORT_GUIDES = {
   'hint/WrongMove': 'Read the task brief or proposal again; the phase decides the legal move.',
   'hint/WrongActor': 'Use the session or owner terminal that owes this move.',
   'hint/InvalidInput': 'Copy the complete example from the topic named by the command guide.',
-  'hint/InvalidEvidence': 'Report the observation with a quote or command output.',
+  'hint/InvalidEvidence': 'Report the observation with a quote or command output, naming the target when one applies.',
   'hint/RetiredSession': 'Wait for the current assignment; do not retry the old session.',
   'hint/NoCapacity': 'Wait for a free subagent slot or ask the owner to change staffing.',
   'hint/StaffingMinimum': 'Read `work guide staffing`.',
@@ -63,12 +63,12 @@ export const guideText = (id: ShortGuideId, vars: Readonly<Record<string, string
 // The built-in proposal review questions. Each rule's id names this entry; the rest of the
 // rule (the source citation and examples) stays in the domain's rule builder.
 export const REVIEW_QUESTIONS = {
-  D1: 'Does every standard and rule quote a source in the project that says it?',
+  D1: 'Does every standard and rule quote a project source for the deliverable or target it checks?',
   D2: 'Can this rule fail for only one reason?',
   D3: 'Do the examples really hold and break when the question is applied to them?',
   D4: 'Is every condition a program can decide written as a Command, and only real judgment as a Prompt?',
   D5: 'Does each Standard apply only to the role and context facts its source calls for?',
-  D6: 'Do the stages list the real steps, in order, each with the role doing it?',
+  D6: 'Do the stages list the real steps, in order, each with the role doing it and where the result lives?',
   D7: 'Where two sources disagree, does the draft show both and ask the owner?',
   D8: 'Are existing failures recorded as known breaks without being hidden or counted as new?',
   D9: 'Are the topics the draft leaves out named, so the owner sees the gaps?',
@@ -76,7 +76,7 @@ export const REVIEW_QUESTIONS = {
   R1: 'Does the role say what kind of work it does as a verb and its object, as widely as possible?',
   R2: 'Is every “how” left out of the role and placed in directions?',
   R3: 'Does it name what the role produces and is answerable for?',
-  C1: 'Does every line state what one part provides another, and nothing about how?',
+  C1: 'Does every promise state what one part provides another, and nothing about how?',
   C2: 'Can the parent’s review check each promise against the parts’ results?',
   C3: 'Do the promises cover every dependency between the parallel parts?',
   G1: 'Does the retry limit match the rework this project’s work needs, with the evidence for it stated?',

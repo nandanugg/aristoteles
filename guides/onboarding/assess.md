@@ -10,6 +10,11 @@ Prepare drafts against the built-in proposal review direction printed by `work o
 Use work guide roles and work guide staffing to gather the staffing evidence.
 The owner edits and accepts responsibility proposals.
 
+Name the deliverable and each target the project reads or writes: a document region, a data set,
+a repository path, a live runtime. A target is declared once in the Direction with its access
+(`Read` or `Write`) and whether it names one target or many. Only the owner can access the
+project, so a workflow role served by a person is served by the owner.
+
 ## What the assessment reports
 
 Finish with the topics covered and omitted, the evidence for the work the project needs, the
@@ -20,7 +25,11 @@ fresh review and the exact versions after owner acceptance.
 Name the topics the assessment covered and omitted, so the owner sees the gaps.
 
 Where two sources disagree, show both and ask the owner.
-Keep conflicting sources together with the owner's decision or open question.
+
+The three shapes need different evidence. For a document region, name the region, the brief it
+reads, and who confirms it. For a recurring refresh, name the basis run, the items that change,
+and the budget the run needs. For a live-runtime ticket, name each repository target, the
+operations the runtime tracks, and the review stages the owner serves.
 
 ## Where the rest lives
 

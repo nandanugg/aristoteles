@@ -2,7 +2,7 @@
 
 The bound host relays the owner's instruction as an **Act**. The Act records the owner's words
 and one exact target; the target's bucket decides whether it applies at once or waits for the
-owner's yes.
+owner's yes. A target names the deliverable it changes: a region, a run, or a ticket.
 
 ```sh
 work act relay "$ARISTOTELES_TOKEN" --on=<read> --file=act.yaml
@@ -75,7 +75,7 @@ words: The owner corrected the goal.
 target:
   _tag: Back
   task: task:example
-  goal: Explain the result in one paragraph.
+  goal: Preserve billing order under load.
   why: The owner corrected the goal.
 ```
 
@@ -132,11 +132,12 @@ target:
   _tag: Drop
   task: task:example
   why: The owner drops this task.
-  found: { _tag: NotStarted, evidence: [{ _tag: Quote, file: notes.md, lines: { first: 1, last: 1 }, text: Nothing was written., source: { _tag: None }, target: { _tag: None } }] }
+  found: { _tag: NotStarted, evidence: [{ _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: The queue change was not written., source: { _tag: None }, target: { _tag: Target, name: billing-service } }] }
 ```
 
 A relayed drop of a started attempt carries the same `found` observation as a direct drop:
-`Finished`, `NotStarted`, or `Partly`, each with observation evidence.
+`Finished`, `NotStarted`, or `Partly`, each with observation evidence that names the target it
+observed.
 
 ### Accept
 
@@ -154,7 +155,7 @@ target:
 ```yaml
 # schema: RelayedActDraft
 key: act:split
-words: The owner wants the work split into the schema and report parts.
+words: The owner wants the ticket split into the API and its check.
 target:
   _tag: Split
   task: task:parent
@@ -162,18 +163,18 @@ target:
     why: The result has two independent deliverables.
     reviewFit: The parent reviews both parts together.
     parts:
-      - task: task:schema
-        name: Write the schema
-        goal: Publish the schema.
-        role: role:writer
+      - task: task:api
+        name: Build the API
+        goal: Ship the API change.
+        role: role:engineer
         order: { _tag: Independent }
-        why: The schema is one deliverable.
-      - task: task:report
-        name: Write the report
-        goal: Publish the report.
-        role: role:writer
-        order: { _tag: Serial, after: [task:schema], needs: Result }
-        why: The report uses the schema.
+        why: The API is one deliverable.
+      - task: task:check
+        name: Verify the API
+        goal: Prove the API change.
+        role: role:verifier
+        order: { _tag: Serial, after: [task:api], needs: Result }
+        why: The check uses the API.
   risk: { _tag: Risky, why: The split changes the result's boundary. }
 ```
 

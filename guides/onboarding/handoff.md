@@ -10,5 +10,8 @@ In the assessment report, name each duplicate check or conflicting retry loop th
 must hand off, with the file and invocation the owner needs to change. Retain separately owned
 publishing and other integrations and identify where they run.
 
+Name every target the harness reads or writes, and whether the project may read or write it.
+A harness that spans several repositories declares one target for each repository path; a
+harness that drives a live runtime declares the runtime target it reads and the one it writes.
 Review commands only observe the target (work guide live-work). A harness check that
 writes to the reviewed output is not a review command; name it as a change the owner must make.

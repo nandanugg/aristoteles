@@ -1,7 +1,8 @@
 # Split work
 
 The sender judges what fits the assignee's staff and model. For a root task, the owner is the
-sender. For a part, the staff serving the parent's role is the sender.
+sender. For a part, the staff serving the parent's role is the sender. Under B51 the owner is
+the only person who can access the project, so a role served by a Human is served by the owner.
 
 To send a root with parts, use `work send --on=<read> --file=split.yaml` from the owner's
 terminal. Include `partition` in the normal brief, along with the coordination `role`. For a
@@ -11,8 +12,9 @@ file's top-level record.
 
 A partition has `why`, `reviewFit`, and one or more `parts`. Split the work by meaning and
 deliverable, and say what fits in one cross-part review. Each part provides `task`, `name`,
-`goal`, `role`, `order`, `why` it fits, and `facts` — the item values the part works on. The
-direction declares every fact name a part uses. No part stores a stage range. `order` is
+`goal`, `role`, `order`, `why` it fits, and `facts` — the item values the part works on,
+including the target it names. The direction declares every fact name a part uses. No part
+stores a stage range. `order` is
 `{ _tag: Independent }`, `{ _tag: Serial, after: [earlier part keys], needs: Finished | Result }`,
 or `{ _tag: Parallel }`.
 
@@ -44,18 +46,21 @@ When you split with an accepted direction, use its ordered stages as guidance fo
 result. The sender splits the work by meaning and deliverable, gives each part its own role,
 goal, and place in the order, and states what fits in the parent's cross-part review.
 
-## Runs and carried items
+## Runs and carried items (Shape B: a recurring fan-out refresh)
 
 A run is a root task whose facts include `basis`: the task key of the previous run. The
 direction declares `basis` as a fact and names a change-set stage; the app's own command does
-the diffing outside Aristoteles. Submit that stage's result as the partition of the run.
+the diffing outside Aristoteles. Submit that stage's result as the partition of the run. The
+run may also declare `budget` (`tokens`, `minutes`) and `concurrency`, which bound the
+generated parts; carried items spend neither.
 
 The change set names every item once:
 
 - a **changed** item gets a fresh `task` key and its current `facts`; the engine opens one part
   for it;
 - an **unchanged** item keeps the basis run's item key and the same facts; the engine records
-  that key in the parent's `previous` and carries its Done result with **no task and no tokens**.
+  that key in the parent's `previous` and carries its Done result from the basis run's Done
+  collection with **no task and no tokens**.
 
 The basis run must be a current Done root run with item results. A missing or replaced basis,
 a duplicate item, a fresh task for an unchanged item, and a carried key whose basis result is
@@ -66,30 +71,70 @@ results together. A carried item already passed its own review, so the parent ca
 cite a break in the changed work or raise the run itself.
 
 ```yaml
-# schema: PartitionDraft
-why: Only the schema changed since the basis run.
-reviewFit: The parent reviews the changed schema beside the carried report.
-parts:
-  - task: task:schema-refresh
-    name: Refresh the schema
-    goal: Publish the new schema.
-    role: role:writer
-    order: { _tag: Independent }
-    why: The schema item changed.
-    facts:
-      - name: Field
-        value: schema
-      - name: Version
-        value: "2"
-  - task: task:report
-    name: Write the report
-    goal: Publish the report.
-    role: role:writer
-    order: { _tag: Independent }
-    why: The report item is unchanged and keeps its basis key.
-    facts:
-      - name: Field
-        value: report
+# schema: TaskDraftWithPartition
+key: task:catalog-run-2
+name: Refresh the catalog
+goal: Refresh the changed catalog items and carry the unchanged ones.
+role: role:editor
+reviewer: role:pipeline
+direction:
+  number: 1
+  acceptedIn: 1
+  value:
+    _tag: Direction
+    name: Refresh the catalog
+    summary: Regenerate changed items from a basis
+    text: A direction with a run, a change-set stage, and a target.
+    source: { _tag: Local }
+    facts: [Item, basis, mode, budget, concurrency, Catalog]
+    targets:
+      - name: Catalog
+        summary: The generated catalog
+        access: Write
+        count: Many
+    stages:
+      - name: Diff
+        role: role:host
+        work: Compute the change set against the basis.
+        where: { _tag: Project }
+      - name: Refresh
+        role: role:editor
+        work: Regenerate one changed item.
+        where: { _tag: Project }
+    standards: []
+facts:
+  - name: basis
+    value: task:catalog-run-1
+  - name: mode
+    value: incremental
+  - name: budget
+    value: { tokens: 40000, minutes: 30 }
+  - name: concurrency
+    value: "2"
+  - name: Catalog
+    value: catalog-v2
+partition:
+  why: Only two catalog items changed since the basis run.
+  reviewFit: The parent reviews the changed items beside the carried Done results.
+  parts:
+    - task: task:catalog-item-3
+      name: Refresh item 3
+      goal: Publish item 3.
+      role: role:editor
+      order: { _tag: Independent }
+      why: Item 3 changed.
+      facts:
+        - name: Item
+          value: "3"
+    - task: task:catalog-item-7
+      name: Refresh item 7
+      goal: Publish item 7.
+      role: role:editor
+      order: { _tag: Independent }
+      why: Item 7 changed.
+      facts:
+        - name: Item
+          value: "7"
 ```
 
 ## A complete partition file
@@ -99,22 +144,24 @@ parts:
 why: The result has two independent deliverables.
 reviewFit: The parent reviews both parts together.
 parts:
-  - task: task:schema
-    name: Write the schema
-    goal: Publish the schema.
-    role: role:writer
+  - task: task:region
+    name: Edit the region
+    goal: Publish the region.
+    role: role:editor
     order: { _tag: Independent }
-    why: The schema is one deliverable.
+    why: The region is one deliverable.
     facts:
-      - name: Field
-        value: schema
-  - task: task:report
-    name: Write the report
-    goal: Publish the report.
-    role: role:writer
-    order: { _tag: Serial, after: [task:schema], needs: Result }
-    why: The report uses the schema.
+      - name: Region
+        value: pricing
+      - name: Site
+        value: website
+  - task: task:summary
+    name: Write the summary
+    goal: Publish the summary.
+    role: role:editor
+    order: { _tag: Serial, after: [task:region], needs: Result }
+    why: The summary uses the published region.
     facts:
-      - name: Field
-        value: report
+      - name: Region
+        value: pricing
 ```
