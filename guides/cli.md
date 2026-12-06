@@ -156,12 +156,18 @@ partition:
       role: role:writer
       order: { _tag: Independent }
       why: The example is one deliverable.
+      facts:
+        - name: Field
+          value: Documentation
     - task: task:example-report
       name: Write the report
       goal: Publish the report.
       role: role:writer
       order: { _tag: Serial, after: [task:example], needs: Result }
       why: The report uses the example.
+      facts:
+        - name: Field
+          value: Documentation
 ```
 
 A complete report file:

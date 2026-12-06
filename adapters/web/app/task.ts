@@ -5,7 +5,7 @@ import { reviewInput } from './review-input.ts'
 import type { ProposalReply } from './project-api.ts'
 import type { History } from '../../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection, type CurrentFile } from '../../../core/state/parent-review.ts'
-import { taskChildren } from '../../../core/derived/project/task-tree.ts'
+import { taskChildren, taskCarriedResults } from '../../../core/derived/project/task-tree.ts'
 import { availableSteps, type AvailableStep } from '../../../core/derived/project/next-step.ts'
 import { taskDuty } from '../../../core/derived/project/waits.ts'
 import { reviewEvidence } from './project-evidence.ts'
@@ -433,6 +433,7 @@ function TaskPanel({ task, project, history, submit }: {
   const earlierContracts = pinnedContracts(project, task)
   const unsettled = unsettledAttempt(task)
   const { ownNotice, inherited, waits } = taskObservation(project, task)
+  const carried = taskCarriedResults(project, task)
   const sender = senderOf(project, task)
   // Only the task's sender may drop it or report the finding that settles a drop. A root
   // task's sender is the owner; a child's sender is the parent role's staff, so the owner must
@@ -515,8 +516,17 @@ function TaskPanel({ task, project, history, submit }: {
         <strong>${child?.name ?? part.task}</strong> · ${role ? roleOf(project, role)?.name ?? role : part.task} · ${part.order._tag}
         ${part.order._tag === 'Serial' ? html`<span> · after ${part.order.after.map((key) => project.tasks.get(key)?.name ?? key).join(', ')} (${part.order.needs})</span>` : null}
         <span> · ${part.why}</span>
+        ${part.facts.length ? html`<span> · ${part.facts.map(({ name, value }) => name + '=' + value).join(', ')}</span>` : null}
       </li>`
       })}</ol>
+    </section>` : null}
+    ${carried.length ? html`<section aria-label="Carried results">
+      <h4>Carried from the basis run</h4>
+      <ol>${carried.map((part) => html`<li key=${part.key}>
+        <strong>${part.name}</strong> · ${part.key} · Done at ${part.changedIn}
+        ${part.phase._tag === 'Done' && part.phase.result._tag === 'Attempt'
+          ? html`<p>${part.phase.result.summary}</p>` : null}
+      </li>`)}</ol>
     </section>` : null}
     ${phase._tag === 'Working' ? html`<p>Attempt ${phase.attempt.number}</p>` : null}
     ${previous ? previousResult({ previous }) : null}

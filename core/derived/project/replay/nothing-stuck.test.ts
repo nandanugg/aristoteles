@@ -134,7 +134,7 @@ const partOf = (task: string, after: readonly string[], role: Of<typeof RoleKey>
   order: (after.length
     ? { _tag: 'Serial' as const, after: after.map((key) => TaskKey.make(key)), needs: 'Result' as const }
     : { _tag: 'Independent' as const }) as Of<typeof PartDraft>['order'],
-  why: Rationale.make('One attempt.'),
+  why: Rationale.make('One attempt.'), facts: [],
 })
 
 test('the Serial earlier-parts rule refuses a self part and a loop when the partition is proposed', () => withJournal((path) =>

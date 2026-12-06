@@ -70,9 +70,9 @@ const askedWhy = 'This target waits for the owner’s yes.'
 const foundNow = Schema.decodeUnknownSync(FoundField)({ _tag: 'NotStarted', evidence: [artifactQuote] })
 const partitionFor = (name: string) => ({ why: why('One part per section.'), reviewFit: why('One review.'), parts: [
   { task: TaskKey.make('task:' + name + '-a'), name: Name.make('Part A'), goal: Goal.make('Do part A.'),
-    role: staff.roles[0]!, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.') },
+    role: staff.roles[0]!, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), facts: [] },
   { task: TaskKey.make('task:' + name + '-b'), name: Name.make('Part B'), goal: Goal.make('Do part B.'),
-    role: staff.roles[0]!, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.') },
+    role: staff.roles[0]!, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), facts: [] },
 ] as const })
 const dropTarget = (found: Of<typeof FoundField> = { _tag: 'None' }) =>
   ({ _tag: 'Drop', task: taskKey, why: why('Stop.'), found } as const)
@@ -529,7 +529,7 @@ test('an ask to split a Working task is refused at relay with the phase reason',
     const refused = yield* Effect.result(relay(journal, workingState, actKey('split-working'),
       { _tag: 'Split', task: taskKey, partition: { why: why('One part.'), reviewFit: why('One review.'), parts: [
         { task: TaskKey.make('task:split-a'), name: Name.make('Part A'), goal: Goal.make('Do part A.'),
-          role: staff.roles[0]!, order: { _tag: 'Independent' }, why: why('Fits one attempt.') },
+          role: staff.roles[0]!, order: { _tag: 'Independent' }, why: why('Fits one attempt.'), facts: [] },
       ] }, risk: risky('A split changes the tree.') }))
     expect(code(refused)).toBe('InvalidInput')
     expect(String(Result.isFailure(refused) ? refused.failure.why : undefined)).toContain('Working')
@@ -585,9 +585,9 @@ test('a judged split is asked and applies only on the owner’s yes', () => with
       input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] } })).state
     const partition = { why: why('One part per section.'), reviewFit: why('One review.'), parts: [
       { task: TaskKey.make('task:part-a'), name: Name.make('Part A'), goal: Goal.make('Do part A.'), role: staff.roles[0]!,
-        order: { _tag: 'Independent' }, why: why('This fits one attempt.') },
+        order: { _tag: 'Independent' }, why: why('This fits one attempt.'), facts: [] },
       { task: TaskKey.make('task:part-b'), name: Name.make('Part B'), goal: Goal.make('Do part B.'), role: staff.roles[0]!,
-        order: { _tag: 'Independent' }, why: why('This fits one attempt.') },
+        order: { _tag: 'Independent' }, why: why('This fits one attempt.'), facts: [] },
     ] } as const
     const asked = yield* relay(journal, raised, actKey('split'), { _tag: 'Split', task: taskKey, partition },
       { judged: risky('A split changes the tree.') })

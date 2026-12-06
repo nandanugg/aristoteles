@@ -18,7 +18,7 @@ const partition = PartitionDraft.make({
     PartDraft.make({
       task: TaskKey.make('task:draft'), name: Name.make('Draft the plan'),
       goal: Goal.make('Write the plan for the change.'), role: RoleKey.make('role:work'),
-      order: PartOrder.make({ _tag: 'Independent' }), why: why('It needs no earlier part.'),
+      order: PartOrder.make({ _tag: 'Independent' }), why: why('It needs no earlier part.'), facts: [],
     }),
     PartDraft.make({
       task: TaskKey.make('task:check'), name: Name.make('Check the plan'),
@@ -26,7 +26,7 @@ const partition = PartitionDraft.make({
       order: PartOrder.make({
         _tag: 'Serial', after: [TaskKey.make('task:draft')], needs: 'Result',
       }),
-      why: why('It reads the plan the first part writes.'),
+      why: why('It reads the plan the first part writes.'), facts: [],
     }),
   ],
 })

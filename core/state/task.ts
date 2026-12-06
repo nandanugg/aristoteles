@@ -1,5 +1,5 @@
 import { Result, Schema } from 'effect'
-import { checkSender, validatePartition } from './task-tree.ts'
+import { changedPartition, checkSender, validatePartition } from './task-tree.ts'
 import { applyRaisedMove } from './raised.ts'
 import { completionBefore, type History } from './history.ts'
 import { hostGroupRunning, hostTaskGroups, nextHostReview } from './host-review.ts'
@@ -7,7 +7,7 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, humanOf, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, carriedKeys, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, humanOf, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskPhase, type TaskState,
 } from '../schema/project.ts'
 
@@ -212,10 +212,19 @@ export const applyTaskMove = (
     if (before._tag === 'Raised' && raisedReason(before) !== 'TooBig' && raisedReason(before) !== 'WrongTask') return wrongMove()
     const partition = event.input
     return Result.flatMap(validatePartition(project, task, partition, read, event.move), (checked) => {
+      const carried = checked.carried
+      // A re-split replaces the run's item set: drop the carried keys of the old partition
+      // before recording the new ones, so an item that is now changed work is not collected
+      // twice (once as the old carry and once as the new part).
+      const oldCarried = new Set(carriedKeys(project, task))
       const previous = task.work._tag === 'Parent'
-        ? [...task.work.previous, ...task.work.partition.parts.filter(({ task }) =>
-          !checked.parts.some((part) => part.task === task)).map(({ task }) => task)]
-        : []
+        ? [...new Set([
+          ...task.work.previous.filter((key) => !oldCarried.has(key)),
+          ...task.work.partition.parts.filter(({ task }) =>
+            !checked.partition.parts.some((part) => part.task === task)).map(({ task }) => task),
+          ...carried,
+        ])]
+        : [...carried]
       // A settled earlier result needs no observation from the new parts; a started
       // attempt without one stays on the split so its parts inherit the duty.
       const source = before._tag === 'Sent' ? before.lastAttempt
@@ -229,7 +238,7 @@ export const applyTaskMove = (
           before.retained._tag === 'Retained' && before.retained.result._tag === 'Attempt' &&
             Number(before.retained.result.attempt.number) === Number(source.number)))
       return entered({
-        work: { _tag: 'Parent', partition: partitionOf(checked), previous, acceptedIn: number },
+        work: { _tag: 'Parent', partition: partitionOf(changedPartition(checked)), previous, acceptedIn: number },
         phase: { _tag: 'Split', feedback: before._tag === 'Split' ? before.feedback : { _tag: 'None' },
           lastAttempt: settledSource ? { _tag: 'None' } : source },
       })

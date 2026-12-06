@@ -35,7 +35,7 @@ const part = (key: string, after: readonly typeof TaskKey.Type[] = []) => ({
   task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.',
   role: host.key, order: after.length
     ? { _tag: 'Serial' as const, after: after, needs: 'Result' as const }
-    : { _tag: 'Independent' as const }, why: 'This work fits the assigned staff model.',
+    : { _tag: 'Independent' as const }, why: 'This work fits the assigned staff model.', facts: [],
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
   why: 'Separate the work by purpose.', reviewFit: 'The handoff can be reviewed in one pass.', parts,

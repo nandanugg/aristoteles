@@ -1,5 +1,6 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { applicableContract } from './contract.ts'
+import { Fact } from './direction.ts'
 import type { QuestionRecipient } from './question.ts'
 import type { Project } from './records.ts'
 import { staffOf } from './staff.ts'
@@ -38,23 +39,30 @@ export const PartOrder = Schema.Union([
   }),
   Schema.TaggedStruct('Parallel', {}),
 ])
-// A part is the task its parent owns, its order and the sender's reason for cutting it.
-// The child task owns its own name, goal and role; the partition never copies them.
+// A part is the task its parent owns, its order, the sender's reason for cutting it, and the
+// fact values the part works on. The child task owns its own name, goal and role; the
+// partition never copies them.
 export const Part = Schema.Struct({
   task: TaskKey, order: PartOrder, why: Rationale,
+  facts: Schema.Array(Fact).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 })
 export const Partition = Schema.Struct({
   why: Rationale, reviewFit: Rationale, parts: Schema.NonEmptyArray(Part),
 })
 // The split, join and redistribute input names each new child's own fields, so the fold can
-// open it. Only a part's task, order and why are stored on the parent.
+// open it. A part names the fact values it was generated for. Only a part's task, order, why
+// and facts are stored on the parent.
 export const PartDraft = Schema.Struct({
   task: TaskKey, name: Name, goal: Goal, role: RoleKey, order: PartOrder, why: Rationale,
+  facts: Schema.Array(Fact).check(Schema.makeFilter((facts) =>
+    new Set(facts.map(({ name }) => name)).size === facts.length))
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 })
 export const PartitionDraft = Schema.Struct({
   why: Rationale, reviewFit: Rationale, parts: Schema.NonEmptyArray(PartDraft),
 })
-export const partOf = ({ task, order, why }: Of<typeof PartDraft>): Of<typeof Part> => ({ task, order, why })
+export const partOf = ({ task, order, why, facts }: Of<typeof PartDraft>): Of<typeof Part> =>
+  ({ task, order, why, facts })
 export const partitionOf = ({ why, reviewFit, parts }: Of<typeof PartitionDraft>): Of<typeof Partition> => {
   const [first, ...rest] = parts
   return { why, reviewFit, parts: [partOf(first), ...rest.map(partOf)] }
@@ -64,9 +72,80 @@ export type Partition = Of<typeof Partition>
 export type PartDraft = Of<typeof PartDraft>
 export type PartitionDraft = Of<typeof PartitionDraft>
 
+// A run's item identity is its fact values. The stage returns the change set with one entry
+// per item; two entries with the same facts name the same item.
+export const itemFacts = (facts: readonly Of<typeof Fact>[]): Of<typeof Rationale> =>
+  Rationale.make(JSON.stringify(facts.map(({ name, value }) => [String(name), String(value)] as [string, string])
+    .sort((left, right) => left[0] < right[0] ? -1 : left[0] > right[0] ? 1
+      : left[1] < right[1] ? -1 : left[1] > right[1] ? 1 : 0)))
+
 export const parentOf = (project: Project, child: Of<typeof TaskKey>): Task | undefined =>
   [...project.tasks.values()].find(({ work }) => work._tag === 'Parent' &&
     (work.partition.parts.some(({ task }) => task === child) || work.previous.includes(child)))
+
+// A run names its previous run in the `basis` fact. The value is a task key; a run is a root
+// task, so a nested part's `basis` fact is ordinary item data, never a run link.
+export const taskBasis = (task: Task): Of<typeof TaskKey> | undefined => {
+  const value = task.facts.find(({ name }) => name === 'basis')?.value
+  return value !== undefined && Schema.is(TaskKey)(value) ? TaskKey.make(value) : undefined
+}
+
+export type TaskBasis =
+  | { readonly _tag: 'None' }
+  | { readonly _tag: 'Unavailable'; readonly why: Of<typeof Rationale> }
+  | { readonly _tag: 'Present'; readonly run: Task; readonly parts: ReadonlyMap<Of<typeof TaskKey>, Part> }
+
+// The basis run a root task names, resolved to its current Done item results.
+export const taskBasisRun = (project: Project, task: Task): TaskBasis => {
+  if (parentOf(project, task.key) !== undefined) return { _tag: 'None' }
+  if (!task.facts.some(({ name }) => name === 'basis')) return { _tag: 'None' }
+  const key = taskBasis(task)
+  if (key === undefined)
+    return { _tag: 'Unavailable', why: Rationale.make('A run needs a current Done basis run. Name its key in the basis fact.') }
+  const run = project.tasks.get(key)
+  if (!run)
+    return { _tag: 'Unavailable', why: Rationale.make('A run needs a current Done basis run. Name its key in the basis fact.') }
+  if (run.key === task.key)
+    return { _tag: 'Unavailable', why: Rationale.make('A run cannot use itself as its basis.') }
+  if (run.phase._tag !== 'Done')
+    return { _tag: 'Unavailable', why: Rationale.make('The basis run is not Done.') }
+  if (parentOf(project, run.key) !== undefined)
+    return { _tag: 'Unavailable', why: Rationale.make('The basis must be a root run.') }
+  if (taskMembership(project, run) !== 'Current')
+    return { _tag: 'Unavailable', why: Rationale.make('The basis run was replaced.') }
+  if (run.work._tag !== 'Parent')
+    return { _tag: 'Unavailable', why: Rationale.make('The basis run has no item results.') }
+  const parts = new Map(run.work.partition.parts.map((part) => [part.task, part]))
+  // A run's carried items live only in `previous`, never in its stored partition. Its Done
+  // collection names every item it finished, so a later run can carry an item this run carried.
+  if (run.phase._tag === 'Done' && run.phase.result._tag === 'CollectedResults')
+    for (const { task: key } of run.phase.result.results) {
+      if (parts.has(key)) continue
+      const item = project.tasks.get(key)
+      if (item)
+        parts.set(key, { task: key, order: { _tag: 'Independent' }, why: Rationale.make('A carried item of the basis run.'), facts: item.facts })
+    }
+  return { _tag: 'Present', run, parts }
+}
+
+// The unchanged items a parent carries: keys kept in `previous` that name an item of its basis
+// run whose own result still stands. No task is opened and no tokens are spent on them.
+export const carriedKeys = (project: Project, task: Task): readonly Of<typeof TaskKey>[] => {
+  if (task.work._tag !== 'Parent') return []
+  const basis = taskBasisRun(project, task)
+  if (basis._tag !== 'Present') return []
+  return [...new Set(task.work.previous.filter((key) => basis.parts.has(key)))]
+}
+
+// The carried items whose basis Done result still stands, in the order the parent recorded them.
+export const carriedResults = (project: Project, task: Task): readonly Task[] => {
+  const results: Task[] = []
+  for (const key of carriedKeys(project, task)) {
+    const part = project.tasks.get(key)
+    if (part?.phase._tag === 'Done' && taskMembership(project, part) === 'Current') results.push(part)
+  }
+  return results
+}
 
 export const TASK_DEPTH_CAP = 4
 

@@ -98,6 +98,18 @@ unapproved target, or no target while the direction declares one is refused. Evi
 target it observed with `target`, and a citation from another target is refused. A task may name
 only one target.
 
+## Runs and a basis
+
+A run is a root task whose facts include `basis`, naming the previous run's task key. The
+direction declares `basis` like any other fact and names a change-set stage. The app's own
+command computes the diff; the host or sender submits the stage's item list as the partition
+(work guide split). A changed item gets a fresh part and its current facts; an unchanged item
+keeps its basis key and is carried from the basis run's Done result with no task and no tokens.
+The run's parent review judges the changed parts and the carried results together.
+
+A part's `facts` are the item values the part works on, not a copy of the parent's facts. A
+split without a `basis` fact is ordinary fan-out; the engine does not carry items for it.
+
 ## Sized to one attempt
 
 One attempt is one agent in one session producing one result for one review. If the task

@@ -28,6 +28,14 @@ not need.
 
 A finding carries `{ text, evidence }` and names a problem the criteria do not cover.
 
+## Carried results in a run
+
+A run's parent collection contains the generated parts for changed items and the carried Done
+results of unchanged items. The review sees both sets; a quote may cite a carried result's file.
+A carried item keeps the review it already passed, so the parent cannot return it: a `Breaks`
+outcome that cites a carried result is refused. Cite a break in the changed work, or raise the
+run itself with a finding.
+
 ```yaml
 # schema: TaskReviewFacts
 outcomes:

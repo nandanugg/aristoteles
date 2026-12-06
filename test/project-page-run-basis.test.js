@@ -1,0 +1,363 @@
+// A run names its previous run in the basis fact. Its change set names one entry per item:
+// a changed item gets a fresh key and its own facts, an unchanged item keeps the basis item's
+// key and is carried with no task or tokens. The parent review collects both. The shipped
+// send/split commands and the page are the surface under test.
+import { expect, test } from 'bun:test'
+import { writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { Effect, Result, Schema } from 'effect'
+import { Authority, submit } from '../core/actions/project.ts'
+import { recordTaskCommands, sendTask } from '../core/actions/task.ts'
+import { readOpenProject, startChild } from '../core/actions/staff-session.ts'
+import { Direction, TaskKey, parentOf } from '../core/schema/project.ts'
+import { startProjectServer } from '../adapters/web/project-server.ts'
+import { create, host, open, ownerInput, session, staffInput, startFixtureSession, withJournal } from '../src/store/project.probe.ts'
+import { activateTasks, draftFor, reviewAs } from '../src/store/task.probe.ts'
+import { startWork } from '../src/store/project-activation.probe.ts'
+import { direction } from '../src/store/proposal.probe.ts'
+import { openProjectPage } from './browser/project-first-task.check.js'
+
+const bin = resolve(import.meta.dir, '../bin/work.js')
+
+const runDirection = Schema.decodeUnknownSync(Direction)({
+  ...direction,
+  name: 'Refresh the deliverable',
+  summary: 'Refresh each item and report it.',
+  text: 'Work the item the change set names.',
+  standards: [],
+  facts: ['Item', 'Version', 'basis'],
+  stages: [
+    { ...direction.stages[0], name: 'Change set', work: 'Compute the change set and report each item.' },
+    { ...direction.stages[0], name: 'Work', work: 'Do the changed item.' },
+  ],
+})
+
+const itemFacts = (item, version) => [
+  { name: 'Item', value: item },
+  ...(version === undefined ? [] : [{ name: 'Version', value: version }]),
+]
+const itemPart = (task, item, version, name = 'Item ' + item) => ({
+  task, name, goal: 'Do ' + item + '.', role: host.key,
+  order: { _tag: 'Independent' }, why: 'One item.',
+  facts: itemFacts(item, version),
+})
+
+const basisRun = TaskKey.make('task:basis-run')
+const basisA = TaskKey.make('task:basis-a')
+const basisB = TaskKey.make('task:basis-b')
+const basisC = TaskKey.make('task:basis-c')
+const changeRun = TaskKey.make('task:change-run')
+const changeA = TaskKey.make('task:change-a')
+const refusalRun = TaskKey.make('task:refusal-run')
+const noBasisRun = TaskKey.make('task:no-basis-run')
+const missingBasisRun = TaskKey.make('task:missing-basis-run')
+const oldBasisRun = TaskKey.make('task:old-basis-run')
+const chainRun = TaskKey.make('task:chain-run')
+const chainA = TaskKey.make('task:chain-a')
+const chainB = TaskKey.make('task:chain-b')
+
+const cli = (args, dir, path) => {
+  const result = Bun.spawnSync([process.execPath, bin, ...args], {
+    cwd: dir, env: { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: path }, timeout: 60_000,
+  })
+  return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() }
+}
+const put = (dir, name, value) => writeFileSync(join(dir, name), Bun.YAML.stringify(value))
+const partition = (parts, why = 'The change set names each item once.') => ({
+  why, reviewFit: 'One review reads the changed and carried items together.', parts,
+})
+const active = (journal) => Effect.gen(function* () {
+  const opened = yield* create(journal)
+  const started = (yield* startWork(journal, yield* activateTasks(journal, opened.state, runDirection))).state
+  return (yield* startFixtureSession(journal, started)).state
+})
+const workPart = (journal, project, key, item) => Effect.gen(function* () {
+  const started = (yield* staffInput(journal, { line: 'Task', key, read: project.read, move: 'next', input: {} })).state
+  const running = started.tasks.get(key)?.phase
+  if (running?._tag !== 'Working') throw new Error('Expected the part to run')
+  const reported = (yield* staffInput(journal, {
+    line: 'Task', key, read: started.read, move: 'next',
+    input: {
+      attempt: Number(running.attempt.number), summary: 'Finished ' + item,
+      files: [{ path: 'artifact-' + item, image: { _tag: 'Present', contents: item }, changed: [{ first: 1, last: 1 }] }],
+    },
+  })).state
+  const ready = (yield* recordTaskCommands(journal, key, reported.read, [])).state
+  const assigned = (yield* startChild(journal, ready, key, session, 'Review')).state
+  return (yield* submit(journal, {
+    line: 'Task', key, read: assigned.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
+  }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned, { line: 'Task', key })) }))).state
+})
+const dropPart = (journal, project, key) => Effect.map(staffInput(journal, {
+  line: 'Task', key, read: project.read, move: 'drop',
+  input: { why: 'This item is out of the basis.', found: { _tag: 'None' } },
+}), ({ state }) => state)
+
+const directionCriterion = { _tag: 'Direction', name: runDirection.name, text: runDirection.text }
+const quote = (item) => ({
+  _tag: 'Quote', file: 'artifact-' + item, lines: { first: 1, last: 1 }, text: item,
+  source: { _tag: 'None' }, target: { _tag: 'None' },
+})
+const parentFacts = (item) => ({
+  outcomes: [{ _tag: 'Holds', criterion: directionCriterion, evidence: quote(item) }],
+  findings: [],
+})
+const finishParent = (journal, project, key, item) => Effect.gen(function* () {
+  const phase = project.tasks.get(key)?.phase
+  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting')
+    throw new Error('Expected the parent to collect its parts')
+  const assigned = (yield* startChild(journal, project, key, session, 'Review')).state
+  return (yield* submit(journal, {
+    line: 'Task', key, read: assigned.read, move: 'review', input: { facts: parentFacts(item) },
+  }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned, { line: 'Task', key })) }))).state
+})
+const sendBasis = (dir, project, path) => {
+  const draft = draftFor(project, basisRun)
+  put(dir, 'basis.yaml', {
+    ...draft, name: 'Basis run', goal: 'Build the basis item results.',
+    partition: partition([
+      itemPart(basisA, 'A', '1'),
+      itemPart(basisB, 'B', undefined),
+      itemPart(basisC, 'C', undefined),
+    ]),
+  })
+  const sent = cli(['send', '--on=' + project.read, '--file=basis.yaml'], dir, path)
+  expect(sent.code, sent.err).toBe(0)
+}
+const sendRun = (dir, project, path, key, name, basis, parts) => {
+  const draft = draftFor(project, key)
+  put(dir, 'run.yaml', {
+    ...draft, name, goal: 'Refresh the changed items.', facts: [{ name: 'basis', value: basis }],
+    partition: partition(parts),
+  })
+  const sent = cli(['send', '--on=' + project.read, '--file=run.yaml'], dir, path)
+  expect(sent.code, sent.err).toBe(0)
+}
+const sendBrief = (journal, project, key, name, facts) => Effect.gen(function* () {
+  const { key: draftKey, ...draft } = draftFor(project, key)
+  return (yield* sendTask(journal, draftKey, project.read, {
+    ...draft, name, goal: 'Refresh the changed items.', facts,
+  }).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session }) }))).state
+})
+
+// The basis run finishes with A and B Done and C dropped, so a carried C has no Done result.
+const basisDone = (dir, path, journal) => Effect.gen(function* () {
+  let project = yield* active(journal)
+  sendBasis(dir, project, path)
+  project = yield* readOpenProject(journal)
+  project = yield* dropPart(journal, project, basisC)
+  project = yield* workPart(journal, project, basisA, 'A')
+  project = yield* workPart(journal, project, basisB, 'B')
+  project = yield* finishParent(journal, project, basisRun, 'B')
+  return project
+})
+
+const openPage = (dir, path, project) => Effect.gen(function* () {
+  const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+  const browser = yield* Effect.promise(() => openProjectPage(server.url.href))
+  yield* Effect.promise(() => browser.read(Number(project.read)))
+  return { server, browser }
+})
+
+const gitOwner = (dir) => {
+  expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
+  expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
+}
+
+test('a change set generates one part and carries the unchanged basis result to the page', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const dir = dirname(path)
+    gitOwner(dir)
+    const journal = yield* open(path)
+    let project = yield* basisDone(dir, path, journal)
+
+    const basisBChangedIn = project.tasks.get(basisB)?.changedIn
+    sendRun(dir, project, path, changeRun, 'Run two', basisRun, [itemPart(changeA, 'A', '2', 'Item A at version 2')])
+    project = yield* readOpenProject(journal)
+    const sentRead = project.read
+    put(dir, 'change.yaml', partition([
+      itemPart(changeA, 'A', '2', 'Item A at version 2'),
+      itemPart(basisB, 'B', undefined),
+    ]))
+    const split = cli(['split', changeRun, '--on=' + sentRead, '--file=change.yaml'], dir, path)
+    expect(split.code, split.err).toBe(0)
+    project = yield* readOpenProject(journal)
+    const parent = project.tasks.get(changeRun)
+    expect(parent?.phase._tag).toBe('Split')
+    expect(parent?.work._tag).toBe('Parent')
+    if (parent?.work._tag !== 'Parent') throw new Error('Expected the run to split')
+    expect(parent.work.partition.parts.map(({ task }) => task)).toEqual([changeA])
+    expect(parent.work.previous).toContain(basisB)
+    expect(parentOf(project, basisB)?.key).toBe(basisRun)
+    expect(project.tasks.has(changeA)).toBe(true)
+    expect(project.tasks.get(basisB)?.changedIn).toBe(basisBChangedIn)
+
+    // The changed part reaches Done; the parent then collects it with the carried B result.
+    project = yield* workPart(journal, project, changeA, 'A2')
+    // A Break cannot return a carried basis item: it already passed its own review.
+    const assigned = (yield* startChild(journal, project, changeRun, session, 'Review')).state
+    const reviewAuthority = { actor: Effect.succeed(reviewAs(assigned, { line: 'Task', key: changeRun })) }
+    const carriedBreak = yield* Effect.result(submit(journal, {
+      line: 'Task', key: changeRun, read: assigned.read, move: 'review',
+      input: { facts: { outcomes: [{ _tag: 'Breaks', criterion: directionCriterion, evidence: quote('B') }], findings: [] } },
+    }).pipe(Effect.provideService(Authority, reviewAuthority)))
+    expect(Result.isFailure(carriedBreak)).toBe(true)
+    if (Result.isFailure(carriedBreak))
+      expect(String(carriedBreak.failure.why)).toContain('A carried basis result keeps its own review')
+    project = (yield* submit(journal, {
+      line: 'Task', key: changeRun, read: assigned.read, move: 'review', input: { facts: parentFacts('B') },
+    }).pipe(Effect.provideService(Authority, reviewAuthority))).state
+    const done = project.tasks.get(changeRun)
+    expect(done?.phase._tag).toBe('Done')
+    if (done?.phase._tag !== 'Done' || done.phase.result._tag !== 'CollectedResults')
+      throw new Error('Expected the run to collect both results')
+    expect(done.phase.result.results.map(({ task }) => task)).toEqual([changeA, basisB])
+
+    const page = yield* openPage(dir, path, project)
+    try {
+      const card = page.browser.page.getByRole('article', { name: 'Run two', exact: true })
+      yield* Effect.promise(() => card.getByText('Done', { exact: true }).waitFor())
+      const current = card.getByRole('region', { name: 'Current partition' })
+      yield* Effect.promise(() => current.getByText('Item A at version 2', { exact: false }).waitFor())
+      expect(yield* Effect.promise(() => current.innerText())).not.toContain(String(basisB))
+      const carried = card.getByRole('region', { name: 'Carried results' })
+      yield* Effect.promise(() => carried.getByText(String(basisB), { exact: false }).waitFor())
+      expect(yield* Effect.promise(() => carried.innerText())).toContain('Item B')
+      const collected = card.getByRole('region', { name: 'Collected results' })
+      const text = yield* Effect.promise(() => collected.innerText())
+      expect(text).toContain(String(changeA))
+      expect(text).toContain(String(basisB))
+    } finally {
+      yield* Effect.promise(() => page.browser.close())
+      page.server.stop()
+    }
+  })))), 120_000)
+
+test('a carried item chains through runs and a re-split drops its old carry', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const dir = dirname(path)
+    gitOwner(dir)
+    const journal = yield* open(path)
+    let project = yield* basisDone(dir, path, journal)
+
+    // Run two carries B from the basis run.
+    sendRun(dir, project, path, changeRun, 'Run two', basisRun, [itemPart(changeA, 'A', '2')])
+    project = yield* readOpenProject(journal)
+    put(dir, 'chain-one.yaml', partition([
+      itemPart(changeA, 'A', '2'),
+      itemPart(basisB, 'B', undefined),
+    ]))
+    const first = cli(['split', changeRun, '--on=' + project.read, '--file=chain-one.yaml'], dir, path)
+    expect(first.code, first.err).toBe(0)
+    project = yield* readOpenProject(journal)
+    project = yield* workPart(journal, project, changeA, 'A2')
+    project = yield* finishParent(journal, project, changeRun, 'B')
+
+    // Run three names run two: B lives in run two's Done collection, not its partition.
+    sendRun(dir, project, path, chainRun, 'Run three', changeRun, [itemPart(chainA, 'A', '3')])
+    project = yield* readOpenProject(journal)
+    put(dir, 'chain-two.yaml', partition([
+      itemPart(chainA, 'A', '3'),
+      itemPart(basisB, 'B', undefined),
+    ]))
+    const chained = cli(['split', chainRun, '--on=' + project.read, '--file=chain-two.yaml'], dir, path)
+    expect(chained.code, chained.err).toBe(0)
+    project = yield* readOpenProject(journal)
+    let chain = project.tasks.get(chainRun)
+    if (chain?.work._tag !== 'Parent') throw new Error('Expected the chained run to split')
+    expect(chain.work.previous).toContain(basisB)
+
+    // Re-split B as changed work under a fresh key: the old carry must not be collected twice.
+    put(dir, 'chain-resplit.yaml', partition([
+      itemPart(chainA, 'A', '3'),
+      itemPart(chainB, 'B', '2'),
+    ]))
+    const resplit = cli(['split', chainRun, '--on=' + project.read, '--file=chain-resplit.yaml'], dir, path)
+    expect(resplit.code, resplit.err).toBe(0)
+    project = yield* readOpenProject(journal)
+    chain = project.tasks.get(chainRun)
+    if (chain?.work._tag !== 'Parent') throw new Error('Expected the run to re-split')
+    expect(chain.work.previous).not.toContain(basisB)
+
+    project = yield* workPart(journal, project, chainA, 'A3')
+    project = yield* workPart(journal, project, chainB, 'B2')
+    project = yield* finishParent(journal, project, chainRun, 'B2')
+    const done = project.tasks.get(chainRun)
+    if (done?.phase._tag !== 'Done' || done.phase.result._tag !== 'CollectedResults')
+      throw new Error('Expected the re-split run to collect')
+    expect(done.phase.result.results.map(({ task }) => task)).toEqual([chainA, chainB])
+  })))), 180_000)
+
+test('a missing, old, duplicated, unchanged and non-Done change set is refused', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const dir = dirname(path)
+    gitOwner(dir)
+    const journal = yield* open(path)
+    let project = yield* basisDone(dir, path, journal)
+    project = yield* sendBrief(journal, project, refusalRun, 'Run three', [{ name: 'basis', value: basisRun }])
+    const at = project.read
+
+    // A duplicated item: the same current facts under two fresh keys.
+    put(dir, 'duplicate.yaml', partition([
+      itemPart(TaskKey.make('task:duplicate-one'), 'A', '2'),
+      itemPart(TaskKey.make('task:duplicate-two'), 'A', '2'),
+    ]))
+    const duplicate = cli(['split', refusalRun, '--on=' + at, '--file=duplicate.yaml'], dir, path)
+    expect(duplicate.code).toBe(1)
+    expect(duplicate.err).toContain('duplicate item')
+
+    // A fresh task for the unchanged B item, which must keep its basis key and be carried.
+    put(dir, 'unchanged.yaml', partition([
+      itemPart(TaskKey.make('task:new-b'), 'B', undefined),
+      itemPart(TaskKey.make('task:changed-a'), 'A', '2'),
+    ]))
+    const unchanged = cli(['split', refusalRun, '--on=' + at, '--file=unchanged.yaml'], dir, path)
+    expect(unchanged.code).toBe(1)
+    expect(unchanged.err).toContain('unchanged item keeps its basis key')
+
+    // C was dropped in the basis run, so it has no Done result to carry.
+    put(dir, 'not-done.yaml', partition([
+      itemPart(TaskKey.make('task:changed-a2'), 'A', '2'),
+      itemPart(basisC, 'C', undefined),
+    ]))
+    const notDone = cli(['split', refusalRun, '--on=' + at, '--file=not-done.yaml'], dir, path)
+    expect(notDone.code).toBe(1)
+    expect(notDone.err).toContain('carried item needs its basis result Done')
+
+    // A root run with no basis fact cannot carry an item key at all.
+    const noBasis = draftFor(project, noBasisRun)
+    put(dir, 'no-basis.yaml', {
+      ...noBasis, name: 'No basis', goal: 'Carry without a source.',
+      partition: partition([itemPart(basisB, 'B', undefined)]),
+    })
+    const missingCarry = cli(['send', '--on=' + at, '--file=no-basis.yaml'], dir, path)
+    expect(missingCarry.code).toBe(1)
+    expect(missingCarry.err).toContain('A carried item needs a basis run')
+
+    // A basis fact that names nothing is missing; one that names a dropped item is old.
+    const missing = draftFor(project, missingBasisRun)
+    put(dir, 'missing-basis.yaml', {
+      ...missing, name: 'Missing basis', goal: 'Use a gone run.',
+      facts: [{ name: 'basis', value: 'task:gone' }],
+      partition: partition([itemPart(TaskKey.make('task:missing-run-item'), 'A', '2')]),
+    })
+    const missingBasis = cli(['send', '--on=' + at, '--file=missing-basis.yaml'], dir, path)
+    expect(missingBasis.code).toBe(1)
+    expect(missingBasis.err).toContain('A run needs a current Done basis run')
+
+    const old = draftFor(project, oldBasisRun)
+    put(dir, 'old-basis.yaml', {
+      ...old, name: 'Old basis', goal: 'Use a dropped run.',
+      facts: [{ name: 'basis', value: basisC }],
+      partition: partition([itemPart(TaskKey.make('task:old-run-item'), 'A', '2')]),
+    })
+    const oldBasis = cli(['send', '--on=' + at, '--file=old-basis.yaml'], dir, path)
+    expect(oldBasis.code).toBe(1)
+    expect(oldBasis.err).toContain('The basis run is not Done')
+
+    // Every refusal left the run Sent with no part opened.
+    const after = yield* readOpenProject(journal)
+    expect(after.read).toBe(project.read)
+    expect(after.tasks.get(refusalRun)?.phase._tag).toBe('Sent')
+    expect(after.tasks.get(refusalRun)?.work._tag).toBe('Leaf')
+  })))), 120_000)
