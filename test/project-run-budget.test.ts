@@ -17,8 +17,8 @@ import { readOpenProject, startChild } from '../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../core/actions/task.ts'
 import { runBudgetStatus } from '../core/derived/project/usage.ts'
 import {
-  addBudgetInput, BudgetMinutes, Direction, Name, TaskKey, TokenCount, parentOf, runBudgetFact, runConcurrency,
-  takeAsIsEligibility, type Of, type Project,
+  addBudgetInput, BudgetMinutes, Direction, Name, PositiveTokens, ReadPosition, TaskKey, TokenCount, parentOf, runBudgetFact, runConcurrency,
+  takeAsIsEligibility, type Budget, type Of, type Project,
 } from '../core/schema/project.ts'
 import { PROJECT_APPLICATION, PROJECT_FORMAT } from '../src/store/schema.ts'
 import { openProjectJournal } from '../src/store/project.ts'
@@ -63,7 +63,10 @@ const plan = (...parts: ReturnType<typeof part>[]) => ({
   why: 'The run works two items.', reviewFit: 'One review reads both items.', parts,
 })
 const line = (key: Of<typeof TaskKey>) => ({ line: 'Task', key } as const)
-const budget = (tokens: number, minutes: number) => ({ tokens: TokenCount.make(tokens), minutes: BudgetMinutes.make(minutes) })
+const budget = (tokens?: number, minutes?: number): Budget => ({
+  tokens: tokens === undefined ? { _tag: 'Unlimited' } : { _tag: 'Limited', max: PositiveTokens.make(tokens) },
+  minutes: minutes === undefined ? { _tag: 'Unlimited' } : { _tag: 'Limited', max: BudgetMinutes.make(minutes) },
+})
 
 const active = (journal: Parameters<typeof create>[0]) => Effect.gen(function* () {
   const opened = yield* create(journal)
@@ -111,13 +114,13 @@ const raiseBudget = (journal: Parameters<typeof create>[0], project: Project) =>
   read: project.read, line: 'Task', key: runKey, move: 'raise',
   input: { attempt: 1, reason: 'Budget', evidence: [evidence], found: { _tag: 'None' } },
 })
-const addBudgetMove = (journal: Parameters<typeof create>[0], project: Project, who: 'owner' | 'staff', value = { tokens: 5, minutes: 0 }) => {
+const addBudgetMove = (journal: Parameters<typeof create>[0], project: Project, who: 'owner' | 'staff', value: { tokens?: number; minutes?: number } = { tokens: 5 }) => {
   const input = addBudgetInput.make({ value: budget(value.tokens, value.minutes) })
   const request = { read: project.read, line: 'Task' as const, key: runKey, move: 'addBudget' as const, input }
   return Effect.result(who === 'owner' ? ownerInput(journal, request) : staffInput(journal, request))
 }
 
-// A run that picked up its first item, finished it, reported 5 tokens and raised Budget.
+// A run that picked up its first item, reported 5 tokens while holding it, and auto-raised Budget.
 const spentRun = (journal: Parameters<typeof create>[0]) => Effect.gen(function* () {
   let project = yield* active(journal)
   const opened = yield* openRun(journal, project, [
@@ -126,20 +129,11 @@ const spentRun = (journal: Parameters<typeof create>[0]) => Effect.gen(function*
   project = Result.getOrThrow(opened).state
   const picked = yield* pickup(journal, project, itemA)
   project = Result.getOrThrow(picked).state
-  project = yield* finishWorking(journal, project, itemA, 'A')
+  // Report 5 tokens while the session holds itemA -> credits runKey and auto-raises Budget!
   yield* reportSessionUsage(journal, TokenCount.make(5))
   project = yield* readOpenProject(journal)
-  const refused = yield* pickup(journal, project, itemB)
-  expect(Result.isFailure(refused)).toBe(true)
-  if (Result.isFailure(refused)) {
-    expect(refused.failure.code).toBe('WrongMove')
-    expect(String(refused.failure.why)).toContain('budget')
-  }
-  return (yield* ownerInput(journal, raiseBudgetInput(project))).state
-})
-const raiseBudgetInput = (project: Project) => ({
-  read: project.read, line: 'Task' as const, key: runKey, move: 'raise' as const,
-  input: { attempt: 1, reason: 'Budget' as const, evidence: [evidence], found: { _tag: 'None' as const } },
+  expect(project.tasks.get(runKey)?.phase._tag).toBe('Raised')
+  return project
 })
 
 test('a run works within its budget and concurrency', () =>
@@ -149,7 +143,7 @@ test('a run works within its budget and concurrency', () =>
     project = Result.getOrThrow(yield* openRun(journal, project, [
       { name: 'budget', value: budget(100, 100) }, { name: 'concurrency', value: '2' }, { name: 'mode', value: 'Fast' },
     ])).state
-    expect(runBudgetFact(project.tasks.get(runKey)!)?.tokens).toBe(100)
+    expect(runBudgetFact(project.tasks.get(runKey)!)?.tokens).toEqual({ _tag: 'Limited', max: 100 })
     expect(runConcurrency(project.tasks.get(runKey)!)).toBe(2)
     project = Result.getOrThrow(yield* pickup(journal, project, itemA)).state
     project = Result.getOrThrow(yield* pickup(journal, project, itemB)).state
@@ -179,10 +173,11 @@ test('a run refuses a pickup past its tokens, then the owner extends it from the
     if (phase._tag === 'Raised') expect(takeAsIsEligibility(phase)).toBe('WrongMove')
     const empty = cli(['add-budget', runKey, '--on=' + raised.read, '--tokens=0', '--minutes=0'], dir, path, true)
     expect(empty.code).not.toBe(0)
-    const added = cli(['add-budget', runKey, '--on=' + raised.read, '--tokens=5', '--minutes=0'], dir, path, true)
+    const added = cli(['add-budget', runKey, '--on=' + raised.read, '--tokens=5'], dir, path, true)
     expect(added.code, added.err + added.out).toBe(0)
-    const project = yield* readOpenProject(journal)
+    let project = yield* readOpenProject(journal)
     expect(project.tasks.get(runKey)?.phase._tag).toBe('Split')
+    project = yield* finishWorking(journal, project, itemA, 'A')
     const picked = yield* pickup(journal, project, itemB)
     expect(Result.isSuccess(picked)).toBe(true)
   })))))
@@ -194,17 +189,17 @@ test('a spent run counts wall time as well as tokens', () =>
     project = Result.getOrThrow(yield* openRun(journal, project, [
       { name: 'budget', value: budget(100, 1) },
     ])).state
-    const later = project.tasks.get(runKey)!.at
-    const events = yield* journal.eventsAfter(project.read)
-    const soon = runBudgetStatus(project, project.tasks.get(runKey)!, events, later)
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const opened = events.find((event) => event.line === 'Task' && event.key === runKey && event.from === null)!
+    const soon = runBudgetStatus(project, project.tasks.get(runKey)!, events, opened.at)
     expect(soon.spent).toBe('Available')
     const after = runBudgetStatus(project, project.tasks.get(runKey)!, events,
       Schema.decodeUnknownSync(Schema.DateTimeUtcFromString)('2099-01-01T00:00:00.000Z'))
     expect(after.spent).toBe('Used')
-    expect(after.limit.minutes).toBe(1)
+    expect(after.limit.minutes).toEqual({ _tag: 'Limited', max: 1 })
   })))))
 
-test('the page extends a budget with zero in one field and refuses zero in both', () =>
+test('the page extends a budget with one unlimited dimension and refuses both unlimited', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const dir = dirname(path)
@@ -212,19 +207,18 @@ test('the page extends a budget with zero in one field and refuses zero in both'
     const raised = yield* spentRun(journal)
     const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
     try {
-      const post = (value: { tokens: number; minutes: number }) => fetch(new URL('/api/project/submissions', server.url), {
+      const post = (value: unknown) => fetch(new URL('/api/project/submissions', server.url), {
         method: 'POST',
         headers: { 'content-type': 'application/json', origin: server.url.origin },
-        body: JSON.stringify({ read: raised.read, line: 'Task', key: runKey, move: 'addBudget',
-          input: addBudgetInput.make({ value: budget(value.tokens, value.minutes) }) }),
+        body: JSON.stringify({ read: raised.read, line: 'Task', key: runKey, move: 'addBudget', input: { value } }),
       })
-      const empty = yield* Effect.promise(() => post({ tokens: 0, minutes: 0 }))
+      const empty = yield* Effect.promise(() => post({ tokens: { _tag: 'Unlimited' }, minutes: { _tag: 'Unlimited' } }))
       const emptyReply = (yield* Effect.promise(() => empty.json())) as { code: string }
       expect(empty.status).toBe(400)
       expect(emptyReply.code).toBe('InvalidInput')
       expect((yield* readOpenProject(journal)).tasks.get(runKey)?.phase._tag).toBe('Raised')
-      const zeroTokens = yield* Effect.promise(() => post({ tokens: 0, minutes: 5 }))
-      expect(zeroTokens.status).toBe(200)
+      const addedTokens = yield* Effect.promise(() => post(budget(5, undefined)))
+      expect(addedTokens.status).toBe(200)
       const project = yield* readOpenProject(journal)
       expect(project.tasks.get(runKey)?.phase._tag).toBe('Split')
     } finally { server.stop() }

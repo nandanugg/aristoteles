@@ -76,7 +76,7 @@ test('the commands map to the topics the round names', () => {
 test('the CLI reference is generated from the command definitions and inputs', () => {
   const reference = textOf(['report'])
   expect(reference).toContain('work report <token> <task> --on=<read> --file=report.yaml')
-  expect(reference).toContain('input: WorkResult { attempt, summary, files, found }')
+  expect(reference).toContain('input: WorkResult { attempt, summary, files, found, state }')
   expect(textOf(['split'])).toContain('input: Partition { why, reviewFit, parts }')
   expect(textOf(['send'])).toContain('input: TaskDraftWithPartition { name, goal, role, reviewer, direction, facts, partition }')
   expect(textOf(['onboard', 'open'])).toContain('input: opening { owner, roles, staff, subscription }')

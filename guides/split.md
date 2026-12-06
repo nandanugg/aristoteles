@@ -115,7 +115,7 @@ facts:
   - name: mode
     value: incremental
   - name: budget
-    value: { tokens: 40000, minutes: 30 }
+    value: { tokens: { _tag: Limited, max: 40000 }, minutes: { _tag: Limited, max: 30 } }
   - name: concurrency
     value: "2"
   - name: Catalog

@@ -94,7 +94,7 @@ test('the shipped CLI refuses a finding with no observation evidence', () => wit
     expect(refused.status).toBe(1)
     const accepted = await report([
       '  _tag: Finished', '  evidence:', '    - _tag: Quote', '      file: artifact',
-      '      lines: { first: 1, last: 1 }', "      text: '7'", "      source: { _tag: None }", '      target: { _tag: None }', '',
+      '      lines: { first: 1, last: 1 }', "      text: '7'", "      source: { _tag: None }", '',
     ].join('\n'))
     expect(accepted.printed).toContain('Committed event')
     expect(accepted.status).toBe(0)
@@ -120,7 +120,7 @@ test('the shipped CLI drop carries the finding and its observation', () => withJ
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
   writeFileSync(join(dir, 'found.yaml'), [
     '_tag: Finished', 'evidence:', '  - _tag: Quote', '    file: artifact',
-    '    lines: { first: 1, last: 1 }', "    text: '7'", "    source: { _tag: None }", '    target: { _tag: None }', '',
+    '    lines: { first: 1, last: 1 }', "    text: '7'", "    source: { _tag: None }", '',
   ].join('\n'))
   const drop = (extra: string[]) => {
     const printed: string[] = []
@@ -191,7 +191,7 @@ test('the shipped CLI refuses a raise finding with no observation evidence', () 
   const raise = (found: readonly string[]) => {
     writeFileSync(join(dir, 'report.yaml'), [
       'attempt: 2', 'reason: TooBig', 'evidence:',
-      '  - _tag: Quote', '    file: artifact', '    lines: { first: 1, last: 1 }', "    text: '7'", "    source: { _tag: None }", '    target: { _tag: None }',
+      '  - _tag: Quote', '    file: artifact', '    lines: { first: 1, last: 1 }', "    text: '7'", "    source: { _tag: None }",
       'found:', ...found, '',
     ].join('\n'))
     return cli(dir, path, replacementToken,
@@ -203,7 +203,7 @@ test('the shipped CLI refuses a raise finding with no observation evidence', () 
     expect(refused.status).toBe(1)
     const accepted = await raise([
       '  _tag: Partly', '  evidence:', '    - _tag: Quote', '      file: artifact',
-      '      lines: { first: 1, last: 1 }', "      text: '7'", "      source: { _tag: None }", '      target: { _tag: None }',
+      '      lines: { first: 1, last: 1 }', "      text: '7'", "      source: { _tag: None }",
     ])
     expect(accepted.printed).toContain('Committed event')
     expect(accepted.status).toBe(0)
@@ -246,7 +246,7 @@ test('the shipped CLI refuses a Sent raise after an unsettled attempt without fo
     expect(refused.status).toBe(1)
     const accepted = await raise([
       'found:', '  _tag: NotStarted', '  evidence:', '    - _tag: Quote', '      file: artifact',
-      '      lines: { first: 1, last: 1 }', "      text: '7'", "      source: { _tag: None }", '      target: { _tag: None }',
+      '      lines: { first: 1, last: 1 }', "      text: '7'", "      source: { _tag: None }",
     ])
     expect(accepted.printed).toContain('Committed event')
     expect(accepted.status).toBe(0)
@@ -387,7 +387,7 @@ test('the shipped CLI keeps the observation duty through two splits', () => with
     expect(refused.status).toBe(1)
     const accepted = await report([
       'found:', '  _tag: Finished', '  evidence:', '    - _tag: Quote', '      file: artifact',
-      '      lines: { first: 1, last: 1 }', "      text: '7'", "      source: { _tag: None }", '      target: { _tag: None }',
+      '      lines: { first: 1, last: 1 }', "      text: '7'", "      source: { _tag: None }",
     ])
     expect(accepted.printed).toContain('Committed event')
     expect(accepted.status).toBe(0)

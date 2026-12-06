@@ -154,7 +154,7 @@ facts:
   - name: ticket
     value: TICKET-4821
   - name: budget
-    value: { tokens: 50000, minutes: 120 }
+    value: { tokens: { _tag: Limited, max: 50000 }, minutes: { _tag: Limited, max: 120 } }
   - name: concurrency
     value: "2"
 partition:

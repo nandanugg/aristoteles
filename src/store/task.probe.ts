@@ -1,12 +1,11 @@
-import { DateTime, Effect, Result, Schema } from 'effect'
-import { Authority, submit } from '../../core/actions/project.ts'
+import { Effect, Schema } from 'effect'
+import { Authority, recordObserved, submit } from '../../core/actions/project.ts'
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../../core/actions/task.ts'
-import { applyEvent, foldWithHistory } from '../../core/state/project.ts'
 import { hostRole, staffedIn, staffingVersion,
-  ApprovedFiles, Direction, EventNumber, Name, ReadPosition, Rationale, TokenCount, refuse, rolesOf, ProposalKey, StaffSessionKey, Submission, TaskDraft, TaskKey, staffOf,
-  type Of, type Project, type StoredEvent,
+  ApprovedFiles, Direction, Name, ReadPosition, Rationale, TokenCount, refuse, rolesOf, ProposalKey, StaffSessionKey, Submission, TaskDraft, TaskKey, staffOf,
+  type Of, type Project,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
 import { startWork } from './project-activation.probe.ts'
@@ -141,24 +140,15 @@ export const reportReview = (
 // Pause the live host session with a measured report, then resume it. The fold keeps the
 // reported total, so a run's spend is each session's growth after the run opened.
 export const reportSessionUsage = (journal: Journal, tokens: Of<typeof TokenCount>) => Effect.gen(function* () {
-  const at = yield* DateTime.now
-  return yield* journal.transact((events, number) => Result.flatMap(foldWithHistory(events), ({ state }) => {
-    if (!state) return Result.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
-    const live = [...state.sessions.values()].find((held) => held._tag === 'Live')
-    if (!live) return Result.fail(refuse('WrongMove', Rationale.make('No live session.')))
-    const paused: StoredEvent = {
-      line: 'Session', key: live.key, from: 'Live', move: 'next',
-      input: { observed: { _tag: 'Paused', usage: { _tag: 'Reported', tokens } } },
-      number, actor: { _tag: 'Human' }, read: state.read, at,
-    }
-    const applied = applyEvent(state, paused)
-    if (Result.isFailure(applied)) return Result.fail(applied.failure)
-    const resumed: StoredEvent = {
-      ...paused, from: 'Paused', move: 'next', input: { observed: { _tag: 'Live' } },
-      number: EventNumber.make(Number(number) + 1), read: ReadPosition.make(Number(number)),
-    }
-    const next = applyEvent(applied.success, resumed)
-    return Result.isFailure(next) ? Result.fail(next.failure)
-      : Result.succeed({ event: paused, following: [resumed], state: next.success })
-  }))
+  const project = yield* readOpenProject(journal)
+  const live = [...project.sessions.values()].find((held) => held._tag === 'Live')
+  if (!live) return yield* Effect.fail(refuse('WrongMove', Rationale.make('No live session.')))
+  const paused = yield* recordObserved(journal, { _tag: 'Human' }, project.read, {
+    line: 'Session', key: live.key, from: 'Live', move: 'next',
+    input: { observed: { _tag: 'Paused', usage: { _tag: 'Reported', tokens } } },
+  })
+  return yield* recordObserved(journal, { _tag: 'Human' }, paused.state.read, {
+    line: 'Session', key: live.key, from: 'Paused', move: 'next',
+    input: { observed: { _tag: 'Live' } },
+  })
 })

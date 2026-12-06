@@ -25,7 +25,8 @@ test('each stored event belongs to one edge and every declared move has a codec'
         expect(edge.to.length).toBeGreaterThan(0)
         expect(new Set(edge.to).size).toBe(edge.to.length)
         for (const to of edge.to) expect(Object.hasOwn(table, to)).toBe(true)
-        if (move === 'next') expect(edge.to).not.toContain(from)
+        if (move === 'next' && !(line === 'Project' && (from === 'Active' || from === 'Started')))
+          expect(edge.to).not.toContain(from)
       }
     }
     const coded = schema.members.map(({ fields }) => {

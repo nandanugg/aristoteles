@@ -306,7 +306,7 @@ exec sleep 90
     const prompt = accepted.value.standards[0].rules[1]
     writeFileSync(join(dir, 'sample.md'), 'Local first result\n')
     const task = async (key, name) => {
-      put('task.yaml', { key, name, goal: 'Write the local result', role: pipeline.key, reviewer: project.roles.find(({ _tag }) => _tag === 'Pipeline').key,
+      put('task.yaml', { key, name, goal: 'Write the local result', role: pipeline.key, reviewer: { _tag: 'Role', key: project.roles.find(({ _tag }) => _tag === 'Pipeline').key },
         direction: accepted, facts: [] })
       await apply(['send', await basis(), '--file=task.yaml'], hostToken, name + ' open')
     }
@@ -437,7 +437,7 @@ exec sleep 90
     })
     put('split.yaml', { key: 'task:tree',
       name: 'Stage partition', goal: 'Work through the direction in order.', role: pipeline.key,
-      reviewer: pipeline.key, direction: accepted, facts: [],
+      reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [],
     partition: {
       why: 'Separate preparation from the remaining work.', reviewFit: 'Review the handoff in one pass.',
       parts: [treePart('task:prepare', 'Prepare'),
@@ -448,7 +448,7 @@ exec sleep 90
     const looped = (parts) => ({
       key: 'task:tree',
       name: 'Stage partition', goal: 'Work through the direction in order.', role: pipeline.key,
-      reviewer: pipeline.key, direction: accepted, facts: [],
+      reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [],
       partition: { why: 'Separate the work.', reviewFit: 'Review the handoff in one pass.', parts },
     })
     const serial = (key, title, after) => treePart(key, title, { _tag: 'Serial', after, needs: 'Result' })

@@ -667,7 +667,7 @@ exec sleep 900
 
     await browser.step('W31 first-task', async () => {
       await sendTask({ key: 'task:first', name: 'Local first result', goal: 'Write the local result',
-        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [] }, 'first task')
+        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [] }, 'first task')
       await browser.read((await state()).read)
       await phase('Local first result', writer.name, 'Sent')
       const card = page.getByRole('article', { name: 'Local first result', exact: true })
@@ -774,7 +774,7 @@ exec sleep 900
 
     await browser.step('W34 task-take', async () => {
       await sendTask({ key: 'task:take', name: 'Take the wrong task', goal: 'Take the wrong local task',
-        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [] }, 'task take')
+        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [] }, 'task take')
       await report({ key: 'task:take' }, {}, 'take begin')
       await report({ key: 'task:take' }, { attempt: 1, reason: 'WrongTask',
         evidence: [taskEvidence('Local first result')] }, 'take raise')
@@ -803,7 +803,7 @@ exec sleep 900
 
     await browser.step('W36a task-as-is-raise', async () => {
       await sendTask({ key: 'task:as-is', name: 'Finished import', goal: 'Import the local result',
-        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [] }, 'task as-is')
+        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [] }, 'task as-is')
       await report({ key: 'task:as-is' }, {}, 'as-is begin')
       await reportResult({ key: 'task:as-is' }, 1, 'Local first result')
       await phase('Finished import', writer.name, 'Reviewing')
@@ -841,7 +841,7 @@ exec sleep 900
 
     await browser.step('W37a task-again-raise', async () => {
       await sendTask({ key: 'task:again', name: 'Retry the import', goal: 'Retry the local import',
-        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [] }, 'task again')
+        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [] }, 'task again')
       await report({ key: 'task:again' }, {}, 'again begin')
       await reportResult({ key: 'task:again' }, 1, 'Local first result')
       await phase('Retry the import', writer.name, 'Reviewing')
@@ -887,7 +887,7 @@ exec sleep 900
 
     await browser.step('W38a relay-raise', async () => {
       await sendTask({ key: 'task:relay', name: 'Relay the result', goal: 'Relay the local result',
-        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [] }, 'task relay')
+        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [] }, 'task relay')
       await report({ key: 'task:relay' }, {}, 'relay begin')
       await reportResult({ key: 'task:relay' }, 1, 'Local first result')
       await phase('Relay the result', writer.name, 'Reviewing')
@@ -940,7 +940,7 @@ exec sleep 900
         why: 'This part fits one attempt.',
       })
       put('task.yaml', { key: 'task:tree', name: 'Stage partition', goal: 'Work through the direction in order.',
-        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [],
+        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [],
         partition: { why: 'Separate preparation from the remaining work.',
           reviewFit: 'Review the handoff in one pass.',
           parts: [part('task:prepare', 'Prepare'),
@@ -994,7 +994,7 @@ exec sleep 900
         expects: { _tag: 'ShortAnswer' } })
       await apply(['question', 'owner', await basis(), '--file=question.yaml'], hostToken, 'project question')
       await sendTask({ key: 'task:waits', name: 'Waits evidence', goal: 'Show the waits list.',
-        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [] }, 'waits task')
+        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [] }, 'waits task')
       await report({ key: 'task:waits' }, {}, 'waits begin')
       await report({ key: 'task:waits' }, { attempt: 1, reason: 'Interference',
         evidence: [taskEvidence('Local first result')] }, 'waits raise')
@@ -1164,7 +1164,7 @@ exec sleep 900
       expect(await page.evaluate(() => window.__walkthroughNoReload)).toBe(true)
       await browser.go('board', screen.board)
       await sendTask({ key: 'task:live', name: 'Live update task', goal: 'Appear without a reload',
-        role: writer.key, reviewer: pipeline.key, direction: accepted, facts: [] }, 'live task')
+        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [] }, 'live task')
       await phase('Live update task', writer.name, 'Sent')
       expect(await page.evaluate(() => window.__walkthroughNoReload)).toBe(true)
       await browser.go('waits', screen.waits)
