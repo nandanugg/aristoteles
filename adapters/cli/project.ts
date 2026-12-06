@@ -7,7 +7,7 @@ import { nextStep, type Selection } from '../../core/derived/project/next-step.t
 import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, approvedProposals, hostRole, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
+  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, approvedProposals, hostRole, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -75,7 +75,7 @@ export const reviewMembers = (target: Of<typeof TaskKey>, value: unknown) => Eff
 // and the group's review command; a member with a requested stop gets the stop command
 // under the same group credential.
 export const taskReviewWaitText = (
-  view: Project, history: History, group: readonly Task[], head: Of<typeof TaskKey>,
+  view: Project, history: History, events: readonly StoredEvent[], group: readonly Task[], head: Of<typeof TaskKey>,
   read: Of<typeof ReadPosition>,
 ): Of<typeof TaskBriefText> => {
   const stopping = group.filter((task) => taskDropRequest(task))
@@ -92,7 +92,7 @@ export const taskReviewWaitText = (
     const pinned = pinnedContracts(view, task)
     return [
       ...(group.length > 1 ? [`Member ${task.key}`] : []),
-      projectTaskWords(view, task, null, history),
+      projectTaskWords(view, task, null, history, events),
       JSON.stringify(task.phase, null, 2),
       ...(recheck ? [
         `Recheck of Done at ${recheck.result.doneIn} under direction version ${recheck.direction.number}`,
@@ -112,7 +112,7 @@ export const taskReviewWaitText = (
   }
   const lines = stopping.length ? [
     ...stopping.flatMap((task) => [
-      projectTaskWords(view, task, null, history),
+      projectTaskWords(view, task, null, history, events),
       guideText('pointer/ReviewStopped', { task: task.key, read }),
     ]),
     ...(reviewable ? [
@@ -436,6 +436,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       const loaded = taskReview ?? (yield* readProjectWithHistory(journal))
       const view = loaded.project
       const history = loaded.history
+      const events = loaded.events
       if (on !== undefined && on > view.read) return yield* Effect.fail(ahead())
       const after = ReadPosition.make(Math.max(by.queuedIn, on ?? by.queuedIn))
       // A fresh review may serve a whole guidance group: every member shares the group's
@@ -455,7 +456,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       ).map((event) => sessionUpdateWords(view, by.session, event))
       if (taskReview) {
         return [...updates,
-          taskReviewWaitText(view, history, group, taskReview.task.key, view.read),
+          taskReviewWaitText(view, history, events, group, taskReview.task.key, view.read),
           continuation(view.read),
         ]
       }

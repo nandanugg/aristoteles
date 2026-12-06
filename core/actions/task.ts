@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { Rationale, refuse, declaredNames, namedTargets, liveSession, activeWork, boundHostSession, staffOfSession, taskRole, taskLine, validateRunFacts, type CommandOutcome, type Of, type Refusal, type Project, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
+import { Rationale, refuse, declaredNames, namedTargets, liveSession, activeWork, boundHostSession, staffOfSession, taskRole, taskLine, validateRunFacts, type CommandOutcome, type Of, type Refusal, type Project, type StoredEvent, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { Authority, recordObserved, submit } from './project.ts'
@@ -29,21 +29,21 @@ export const reportWork = (
   submit(journal, { read, line: 'Task', key, move: 'reason' in input ? 'raise' : 'next', input })
 
 export const taskBrief = (journal: Journal, key: Of<typeof TaskKey>): Effect.Effect<{
-  readonly project: Project; readonly task: Task; readonly history: History
+  readonly project: Project; readonly task: Task; readonly history: History; readonly events: readonly StoredEvent[]
 }, Refusal, Authority> =>
   Effect.gen(function* () {
     const actor = yield* (yield* Authority).actor
-    const { project, history } = yield* readOpenProjectWithHistory(journal)
+    const { project, history, events } = yield* readOpenProjectWithHistory(journal)
     const task = project.tasks.get(key)
     if (!task || !activeWork(project))
       return yield* Effect.fail(refuse('WrongMove', Rationale.make('This task is unavailable.')))
     if (actor._tag === 'Human') {
       if (actor.name !== project.owner.name)
         return yield* Effect.fail(refuse('WrongActor', Rationale.make('Only the project owner may read this brief as a human.')))
-      return { project, task, history }
+      return { project, task, history, events }
     }
     if (actor._tag === 'Host' && project.phase._tag === 'Started' &&
-      actor.session.key === boundHostSession(project)?.key) return { project, task, history }
+      actor.session.key === boundHostSession(project)?.key) return { project, task, history, events }
     if (actor._tag === 'Staff' || actor._tag === 'Review') {
       const session = liveSession(project, actor.session.key)
       if (session?.staff !== actor.session.staff)
@@ -55,11 +55,11 @@ export const taskBrief = (journal: Journal, key: Of<typeof TaskKey>): Effect.Eff
               phase.assignment.actor.key === session.key && phase.assignment.queuedIn === actor.queuedIn) ||
              (phase._tag === 'Requested' && phase.target._tag === 'Review' &&
               phase.target.assignment.actor.key === session.key && phase.target.assignment.queuedIn === actor.queuedIn)))
-          return { project, task, history }
+          return { project, task, history, events }
         return yield* Effect.fail(refuse('RetiredSession', Rationale.make('Read from the current fresh review.')))
       }
       const staff = staffOfSession(project, session)
-      if (staff?.roles.some((role) => role === taskRole(task) || role === task.reviewer)) return { project, task, history }
+      if (staff?.roles.some((role) => role === taskRole(task) || role === task.reviewer)) return { project, task, history, events }
     }
     return yield* Effect.fail(refuse('WrongActor', Rationale.make('Read the brief as the owner, host or assigned staff.')))
   })

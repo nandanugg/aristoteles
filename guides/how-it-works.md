@@ -275,4 +275,4 @@ A run is a root task, and its facts describe the run itself. `mode` is a declare
 root task opened. A run without a budget fact has no limit. Every item start reads them: a full
 run refuses with `NoCapacity`, and a spent run raises `Budget` until its sender requests more
 and the owner extends it with `work add-budget`. The page, the brief and `work wait` show the
-same meter, and the journal's format 56 holds every move and operation.
+same meter, and the journal's format 57 holds every move and operation.

@@ -107,8 +107,8 @@ export const projectReviewCommand = (
 
 export const projectBriefCommand = (journal: Journal, target: string) => Effect.gen(function* () {
   const key = yield* checkedTaskInput(TaskKey, target)
-  const { project, task, history } = yield* taskBrief(journal, key)
-  return projectTaskWords(project, task, null, history)
+  const { project, task, history, events } = yield* taskBrief(journal, key)
+  return projectTaskWords(project, task, null, history, events)
 })
 
 // The per-model usage derivation `work usage --model` prints. Every line comes from the one
@@ -179,7 +179,7 @@ export const waitOnTaskReview = (
   journal: Journal, authenticate: Effect.Effect<AuthenticatedActor, ProjectRefusal>,
 ) => Effect.gen(function* () {
   const actor = yield* authenticate
-  const { project, history } = yield* readOpenProjectWithHistory(journal)
+  const { project, history, events } = yield* readOpenProjectWithHistory(journal)
   if (actor._tag === 'Review' && actor.line === 'Task') {
     const session = yield* staffAuthority(project, actor.session.key)
     const task = project.tasks.get(actor.key)
@@ -189,7 +189,7 @@ export const waitOnTaskReview = (
         ? task.phase.target.assignment : undefined
     if (assigned && assigned.actor.key === session.key && actor.session.staff === session.staff &&
         assigned.queuedIn === actor.queuedIn) {
-      return { project, task: task!, history }
+      return { project, task: task!, history, events }
     }
   }
   return yield* Effect.fail(projectRefuse('RetiredSession', Rationale.make('Use the current child assigned to review this task.')))

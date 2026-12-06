@@ -186,8 +186,9 @@ test('the CLI wait lists the current criteria and labels earlier execution contr
     const currentPromise = promises('v2')[0]!
     expect(taskReviewCriteria(state, parent).filter(({ _tag }) => _tag === 'Contract').map(({ text }) => text))
       .toEqual([...promises('v2')])
-    const { history } = Result.getOrThrow(foldWithHistory(yield* journal.eventsAfter(ReadPosition.make(0))))
-    const words = String(taskReviewWaitText(state, history, [parent], parentKey, state.read))
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const { history } = Result.getOrThrow(foldWithHistory(events))
+    const words = String(taskReviewWaitText(state, history, events, [parent], parentKey, state.read))
     const [current, earlier] = words.split('Earlier execution contracts (history):')
     expect(current).toContain('Criteria this review checks:')
     expect(current).toContain(currentPromise)

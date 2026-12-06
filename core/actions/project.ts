@@ -1,6 +1,6 @@
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, Name, ReadPosition, Rationale, hostSession, partyFor, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, humanByName, taskReviewHuman,
+  EventNumber, Name, ReadPosition, Rationale, hostSession, partyFor, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, humanByName, taskReviewHuman, activationFiles, targetApproval,
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
@@ -276,7 +276,16 @@ const moveFor = (
   const moved = (input: MoveInput) => Result.succeed(input)
   if (request.line === 'Project') {
     if (request.move === 'open') return moved({ ...request, from: null })
-    if (request.move === 'next') return moved({ ...request, from: 'Onboarding' })
+    if (request.move === 'next') {
+      // The same `next` word carries the activation approval and a later target approval;
+      // the checked input says which act it is.
+      if (Schema.is(activationFiles)(request.input))
+        return moved({ ...request, from: 'Onboarding', input: request.input })
+      return Result.flatMap(
+        Result.mapError(Schema.decodeUnknownResult(targetApproval)(request.input), () =>
+          refuse('InvalidInput', Rationale.make('Use the checked target approval.'))),
+        (input) => moved({ ...request, from: project?.phase._tag === 'Started' ? 'Started' : 'Active', input }))
+    }
     if (request.move === 'start') return moved({ ...request, from: 'Active' })
     if (!project) return Result.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
     return moved({ ...request, from: project.phase._tag === 'Started' ? 'Started' : 'Active' })

@@ -44,14 +44,8 @@ export const questionsFor = (project: Project, authority: LiveSession | Of<typeo
   ].sort((a, b) => a.question.changedIn - b.question.changedIn)
 }
 
-export const acceptedDirections = (project: Project) => {
-  const accepted = [...project.proposals.values()].flatMap(({ phase, basis, subject }) =>
-    phase._tag === 'Accepted' && subject.value._tag === 'Direction'
-      ? [{ version: { number: phase.number, acceptedIn: phase.acceptedIn, value: subject.value }, basis }] : [],
-  )
-  const superseded = new Set(accepted.flatMap(({ basis }) => basis._tag === 'Version' ? [basis.version.acceptedIn] : []))
-  return accepted.map(({ version }) => version).filter(({ acceptedIn }) => !superseded.has(acceptedIn))
-}
+// The direction derivation lives in the domain; the page, the words and the fold share it.
+export { acceptedDirections } from '../../schema/project.ts'
 
 // A stop the session asked for and has not yet carried out comes before everything else.
 const pendingStop = (project: Project, current: LiveSession | undefined): Task | undefined => {

@@ -400,8 +400,8 @@ test('an unchanged prompt whose evidence must be re-observed is listed and requi
     const freshTask = fresh.tasks.get(taskKey)!
     const freshPhase = freshTask.phase
     if (freshPhase._tag !== 'Reviewing' || freshPhase.basis._tag !== 'Recheck') throw new Error('Expected the fresh recheck')
-    const { history } = yield* readProjectWithHistory(journal)
-    const wait = taskReviewWaitText(reviewing, history, [reviewing.tasks.get(taskKey)!], taskKey, reviewing.read)
+    const { history, events } = yield* readProjectWithHistory(journal)
+    const wait = taskReviewWaitText(reviewing, history, events, [reviewing.tasks.get(taskKey)!], taskKey, reviewing.read)
     // The wait lists both prompt criteria and leaves the unchanged command rule to the capture.
     const criteria = wait.slice(wait.indexOf('Criteria this review checks:'), wait.indexOf('work review'))
     expect(criteria).toContain('Use clearer wording.')

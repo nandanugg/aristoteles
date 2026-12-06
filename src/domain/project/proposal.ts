@@ -125,3 +125,13 @@ export const acceptedVersions = (project: Project): readonly Version<ProposalVal
     const version = acceptedVersion(proposal)
     return version ? [version] : []
   })
+
+// The accepted Directions still in force: a direction a later version supersedes is not.
+export const acceptedDirections = (project: Project) => {
+  const accepted = [...project.proposals.values()].flatMap(({ phase, basis, subject }) =>
+    phase._tag === 'Accepted' && subject.value._tag === 'Direction'
+      ? [{ version: { number: phase.number, acceptedIn: phase.acceptedIn, value: subject.value }, basis }] : [],
+  )
+  const superseded = new Set(accepted.flatMap(({ basis }) => basis._tag === 'Version' ? [basis.version.acceptedIn] : []))
+  return accepted.map(({ version }) => version).filter(({ acceptedIn }) => !superseded.has(acceptedIn))
+}

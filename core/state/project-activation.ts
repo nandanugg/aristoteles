@@ -1,5 +1,5 @@
 import { Result, Schema } from 'effect'
-import { hostRole,
+import { hostRole, acceptedDirections, declaredTargets, targetApprovalProblem,
   ProposalValue, Rationale, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleKeyFor, aiStaffOf, versionOf,
   type ProjectPhase, type ProjectEvent, type Project, type Refusal,
 } from '../schema/project.ts'
@@ -44,11 +44,10 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
     const staff = aiStaffOf(project, hostRole(project).key)
     if (!proposals || !staff) return wrong()
     if (project.changedIn > read || proposals.some(({ acceptedIn }) => acceptedIn > read)) return stale()
-    const declared = new Set(proposals.flatMap(({ value }) =>
-      value._tag === 'Direction' ? value.targets.map(({ name }) => name) : []))
-    const unknown = event.input.targets.find((name) => !declared.has(name))
-    if (unknown !== undefined) return Result.fail(refuse('InvalidInput', Rationale.make(
-      'The owner can approve only a target an accepted direction declares: ' + unknown + '.')))
+    // The same target check the later approval reads: a name must be declared by an accepted direction.
+    const problem = targetApprovalProblem(declaredTargets(proposals.flatMap(({ value }) =>
+      value._tag === 'Direction' ? [value] : [])), event.input.targets)
+    if (problem) return Result.fail(refuse('InvalidInput', problem))
     return commit({ _tag: 'Activating', approvedIn: number, files: event.input.files,
       targets: event.input.targets })
   }
@@ -65,6 +64,16 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
   if (phase._tag === 'RollingBack' && from === 'RollingBack') return commit({ _tag: 'Onboarding' })
   if ((phase._tag !== 'Active' && phase._tag !== 'Started') || from !== phase._tag) return wrong()
   if (project.changedIn > read) return stale()
+  if (event.move === 'next') {
+    // A Direction acceptance changes what is declared without emitting Project.apply, so
+    // the read must also be at or after every accepted direction.
+    const directions = acceptedDirections(project)
+    if (directions.some(({ acceptedIn }) => acceptedIn > read)) return stale()
+    const problem = targetApprovalProblem(declaredTargets(directions.map(({ value }) => value)),
+      event.input.targets)
+    if (problem) return Result.fail(refuse('InvalidInput', problem))
+    return Result.succeed({ ...project, phase: { ...phase, targets: event.input.targets }, changedIn: number })
+  }
   if (event.move === 'end')
     return [...project.sessions.values()].every((session) => session._tag === 'Ended')
       ? commit({ _tag: 'Ended', endedIn: number }) : wrong()
