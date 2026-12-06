@@ -36,6 +36,10 @@ A carried item keeps the review it already passed, so the parent cannot return i
 outcome that cites a carried result is refused. Cite a break in the changed work, or raise the
 run itself with a finding.
 
+The result's operation list is part of the evidence. A `Failed` operation carries the evidence
+that failed, and a `Succeeded` one carries the handle of the effect that now stands. Judge the
+failure's evidence like any other claim; do not ask the worker to redo a succeeded operation.
+
 ```yaml
 # schema: TaskReviewFacts
 outcomes:

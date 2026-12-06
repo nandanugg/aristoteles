@@ -91,11 +91,33 @@ export const ContractPin = Schema.Union([
   Schema.TaggedStruct('None', {}),
   Schema.TaggedStruct('Present', { version: versionOf(ContractValue) }),
 ])
+// A long-running external effect the agent reports: a publish, PR, deploy, or checker run.
+// Every status change is its own `track` event, so the journal holds the whole sequence. A
+// retry is a new operation whose `previous` names the failed operation it replaces.
+export const OperationStatus = Schema.Union([
+  Schema.TaggedStruct('NotStarted', {}),
+  Schema.TaggedStruct('Running', {}),
+  Schema.TaggedStruct('Succeeded', {}),
+  Schema.TaggedStruct('Failed', { evidence: Schema.NonEmptyArray(Evidence) }),
+])
+export type OperationStatus = Of<typeof OperationStatus>
+export const OperationPrevious = Schema.Union([
+  Schema.TaggedStruct('None', {}),
+  Schema.TaggedStruct('Present', { handle: Name }),
+])
+export type OperationPrevious = Of<typeof OperationPrevious>
+export const Operation = Schema.Struct({
+  kind: Name, handle: Name, status: OperationStatus,
+  previous: OperationPrevious.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const }))),
+})
+export type Operation = Of<typeof Operation>
+const Operations = Schema.Array(Operation).pipe(Schema.withDecodingDefaultKey(Effect.succeed([])))
+
 // The retry limit this work started under. It is pinned when the attempt begins (or when a
 // parent collects its parts), so an accepted settings change never moves it under running work.
 export const Attempt = Schema.Struct({
   number: AttemptNumber, actor: StoredActor.members[1], where: Schema.Literals(['Session', 'Subagent']), feedback: ReviewFeedback,
-  contract: ContractPin, retryLimit: RetryLimit,
+  contract: ContractPin, retryLimit: RetryLimit, operations: Operations,
 })
 export const CollectedResults = Schema.TaggedStruct('CollectedResults', {
   reportedIn: EventNumber, results: Schema.NonEmptyArray(PartResult), feedback: ReviewFeedback, retryLimit: RetryLimit,
@@ -117,10 +139,10 @@ const Acceptance = Schema.Union([
 ])
 export const RaiseReason = Schema.Literals(['Tries', 'Misses', 'NoRule', 'TooBig', 'WrongTask', 'Interference', 'ContractWrong', 'RejectedByHuman'])
 // The attempt a task began and has not settled; `Attempted` names it for the next
-// attempt's observation duty.
+// attempt's observation duty and keeps its operations while the next attempt starts.
 export const LastAttempt = Schema.Union([
   Schema.TaggedStruct('None', {}),
-  Schema.TaggedStruct('Attempted', { number: AttemptNumber }),
+  Schema.TaggedStruct('Attempted', { number: AttemptNumber, operations: Operations }),
 ])
 export type LastAttempt = Of<typeof LastAttempt>
 // Why the task left the ordinary work line: the sender cut the brief (TooBig), or the staff
@@ -157,7 +179,7 @@ export type RecheckBasis = Extract<ReviewBasis, { _tag: 'Recheck' }>
 // exact attempt or review assignment without probing a field. `found` arrives with the
 // staff's `stopped`; a session that ends first leaves the drop unsettled (B13).
 export const StopTarget = Schema.Union([
-  Schema.TaggedStruct('Work', { attempt: AttemptNumber, session: StaffSessionKey }),
+  Schema.TaggedStruct('Work', { attempt: AttemptNumber, session: StaffSessionKey, operations: Operations }),
   Schema.TaggedStruct('Review', { assignment: ReviewAssignment.members[1] }),
 ])
 export type StopTarget = Of<typeof StopTarget>
@@ -181,7 +203,10 @@ const leaf = {
   work: Schema.TaggedStruct('Leaf', {}),
   phase: Schema.Union([
     Schema.TaggedStruct('Sent', { feedback: ReviewFeedback, previous: PreviousResult, lastAttempt: LastAttempt }),
-    Schema.TaggedStruct('Working', { attempt: Attempt, previous: PreviousResult }),
+    Schema.TaggedStruct('Working', {
+      attempt: Attempt, previous: PreviousResult,
+      lastAttempt: LastAttempt.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const }))),
+    }),
     ...resultPhases(AttemptResult, reviewing({ result: AttemptResult, outcomes: CommandOutcomes, basis: ReviewBasis })),
   ]),
 }
@@ -289,6 +314,27 @@ const recordAttempt = (project: Project, task: Task): Of<typeof AttemptNumber> |
   return inherited
 }
 
+const carriedOperations = (task: Task): Of<typeof LastAttempt> | undefined => {
+  const phase = task.phase
+  if (phase._tag === 'Working') return phase.lastAttempt
+  if (phase._tag === 'Sent' || phase._tag === 'Split') return phase.lastAttempt
+  if (phase._tag === 'Raised') return phase.attempt
+  return undefined
+}
+
+// The earlier attempt whose Running operations the next attempt's finding must settle. A
+// reported result settles B13, but not a Running operation: the finding is owed until the
+// operation is observed. B45 and B13 read the same record.
+export const operationsToObserve = (task: Task): Of<typeof AttemptNumber> | undefined => {
+  const phase = task.phase
+  const current = phase._tag === 'Working' ? Number(phase.attempt.number)
+    : phase._tag === 'Sent' && phase.lastAttempt._tag === 'Attempted' ? Number(phase.lastAttempt.number) + 1
+      : Number.MAX_SAFE_INTEGER
+  const last = carriedOperations(task)
+  return last?._tag === 'Attempted' && last.operations.some(({ status }) => status._tag === 'Running') &&
+    Number(last.number) < current ? last.number : undefined
+}
+
 // "This attempt came back from review" is the attempt's own review feedback plus the
 // reviewed result it keeps as `previous`. No second flag is stored. A later attempt that
 // merely carries the same feedback names an earlier attempt in `previous`, so a crash
@@ -297,11 +343,14 @@ export type WorkingPhase = Extract<Task['phase'], { _tag: 'Working' }>
 export const reviewReturn = (phase: WorkingPhase): Of<typeof LastAttempt> =>
   phase.attempt.feedback._tag === 'Review' && phase.previous._tag === 'Present' &&
   Number(phase.previous.result.attempt.number) === Number(phase.attempt.number)
-    ? { _tag: 'Attempted', number: phase.attempt.number } : { _tag: 'None' }
+    ? { _tag: 'Attempted', number: phase.attempt.number, operations: phase.attempt.operations }
+    : { _tag: 'None' }
 
 // The earlier attempt a result or raise must account for.
 export const attemptToObserve = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
   const phase = task.phase
+  const operations = operationsToObserve(task)
+  if (operations !== undefined) return operations
   if (phase._tag === 'Working') {
     // A review return keeps the reviewed result as `previous`: the attempt this one replaced
     // was already observed when it began, so the return does not reopen it. A later attempt
@@ -321,6 +370,8 @@ export const attemptToObserve = (project: Project, task: Task): Of<typeof Attemp
 export const attemptToDrop = (project: Project, task: Task): Of<typeof AttemptNumber> | undefined => {
   const phase = task.phase
   if (phase._tag === 'Dropped') return undefined
+  const operations = operationsToObserve(task)
+  if (operations !== undefined) return operations
   if (phase._tag === 'Working') return phase.attempt.number
   if (phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing')
     return phase.result._tag === 'Attempt' ? phase.result.attempt.number : inheritedAttempt(project, task)?.attempt

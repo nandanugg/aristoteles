@@ -29,7 +29,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | State | `WaitingForOwner`, `Working` |
 | Move | `accept`, `answer`, `apply`, `applyFix`, `assess`, `assign`, `back`, `cancel`, `drop`, `end` |
 | Move | `joinParts`, `next`, `open`, `raise`, `recheck`, `redistribute`, `release`, `remove`, `report`, `restart`, `review` |
-| Move | `sendBack`, `split`, `start`, `submit`, `takeAsIs`, `tooBig`, `tryAgain` |
+| Move | `sendBack`, `split`, `start`, `submit`, `takeAsIs`, `tooBig`, `track`, `tryAgain` |
 | Move | `close`, `stopped`, `relay`, `withdraw`, `decline` |
 | Tag | `Accepted`, `Activating`, `Active`, `Answered`, `Anyone`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
 | Tag | `Act`, `Answer`, `Applied`, `Asked`, `Back`, `Declined`, `Direct`, `Drop`, `End`, `Risky`, `SendBack`, `Start`, `TakeAsIs`, `TryAgain`, `Accept` |
@@ -43,10 +43,11 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Reported`, `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `RollingBack` |
 | Tag | `Role`, `Rule`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `Settings`, `ShortAnswer`, `Split`, `Staff`, `Staffing` |
 | Tag | `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Subagent`, `Target`, `Task`, `TooBig` |
-| Tag | `Tries`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
+| Tag | `Tries`, `Succeeded`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
 | Tag | `Read`, `Write`, `Work`, `Working`, `WrongActor`, `WrongMove`, `WrongTask` |
 | Tag | `Interference`, `Requested` |
 | Tag | `Ready`, `Replaced`, `Predecessor`, `ReviewQueue`, `Capacity`, `NoSession`, `Unsettled` |
+| Tag | `Running`, `Failed` |
 | Tag | `Awaiting`, `Introduction`, `Report`, `Choose`, `Assign`, `Assess`, `DraftFix`, `Stop` |
 | Tag | `Pane` |
 | Tag | `Ask`, `Judged`, `Unstaffed`, `Staffed`, `Inside`, `Outside` |
@@ -56,13 +57,13 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `contract`, `direction`, `duties` |
 | Field | `endedIn`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `facts`, `feedback`, `file`, `files` |
 | Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `goal`, `hash`, `holds`, `hostWait`, `image`, `in`, `input` |
-| Field | `introduction`, `key`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `line`, `lines`, `max` |
+| Field | `handle`, `introduction`, `key`, `kind`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `line`, `lines`, `max` |
 | Field | `members`, `missed`, `model`, `move`, `name`, `needs`, `number`, `observed`, `openedIn`, `options`, `order` |
-| Field | `outcomes`, `owner`, `pane`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `next`, `promises` |
+| Field | `operations`, `outcomes`, `owner`, `pane`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `next`, `promises` |
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `read` |
 | Field | `reason`, `relayedBy`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
 | Field | `risk`, `role`, `roles`, `rows`, `rules`, `scope`, `session`, `sessions`, `share`, `source` |
-| Field | `staff`, `staffedIn`, `staffing`, `stages`, `standards`, `startedIn`, `state`, `stderr`, `stdout` |
+| Field | `staff`, `staffedIn`, `staffing`, `stages`, `standards`, `startedIn`, `state`, `status`, `stderr`, `stdout` |
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `target`, `task`, `tasks`, `text`, `to`, `tokens`, `usage`, `usageWindow` |
 | Field | `value`, `verification`, `version`, `where`, `why`, `words`, `work`, `targets`, `count` |
 | Field | `criterion`, `doneIn`, `results` |
@@ -82,6 +83,7 @@ table above only.
 | Task evidence | `Evidence` = `Quote { source, target } | CommandOutput { source, target }`; `source` = `None | Part { task, doneIn }`; `target` = `None | Target { name }` |
 | Grouped review | `ReviewGroup` = a non-empty `ReviewMember` list, one entry per task; `ReviewMember` = `{ task, facts }` |
 | Returned result | `Sent.previous` = `PreviousResult` = `None | Present { result }` |
+| Operation | `Operation` = `{ kind, handle, status, previous }`; `OperationStatus` = `NotStarted | Running | Succeeded | Failed { evidence }`; `previous` = `None | Present { handle }` |
 | Token count | `TokenCount` = a non-negative integer count of measured tokens |
 | Session usage | `Usage` = `NotReported | Reported { tokens }` |
 | Live session | `LiveSession` = the `Live` session record with its pane |

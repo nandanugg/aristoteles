@@ -8,7 +8,7 @@ import {
 } from './proposal.ts'
 import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol } from './lines.ts'
-import { Attempt, CommandOutcomes, Feedback, FoundField, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
+import { Attempt, CommandOutcomes, Feedback, FoundField, Operation, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
 import { PartResult, Evidence } from './evidence.ts'
 import { DirectionVersion, Fact } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
@@ -143,6 +143,7 @@ export const taskLine = line({
   } },
   Working: { from: Schema.Literal('Working'), owes: 'Assignee', moves: {
     next: { to: ['ReadyToReview'], input: WorkResult, submission: { move: 'next', input: WorkResult } },
+    track: { to: ['Working'], input: Operation, submission: { move: 'track', input: Operation } },
     restart: { to: ['Sent'], input: session, owes: 'Engine' },
     drop: { to: ['Requested'], input: Schema.Struct({ why: Rationale }), owes: 'Sender' },
     raise: { to: ['Raised'], input: workProblem, submission: { move: 'raise', input: workProblem } },
@@ -302,6 +303,7 @@ export const TaskEvent = Schema.Union([
   taskProtocol.event('Split', 'redistribute'),
   taskProtocol.event('Sent', 'next'),
   taskProtocol.event('Working', 'next'),
+  taskProtocol.event('Working', 'track'),
   taskProtocol.event('Working', 'restart'),
   taskProtocol.event('Working', 'raise'),
   taskProtocol.event('ReadyToReview', 'next'),
@@ -329,6 +331,7 @@ const taskRequests = [
   taskProtocol.request('Split', taskLine.Split.moves.redistribute),
   taskProtocol.request('Sent', taskLine.Sent.moves.next),
   taskProtocol.request('Working', taskLine.Working.moves.next),
+  taskProtocol.request('Working', taskLine.Working.moves.track),
   taskProtocol.request('Working', taskLine.Working.moves.raise),
   taskProtocol.request('Reviewing', taskLine.Reviewing.moves.next),
   taskProtocol.request('Requested', taskLine.Requested.moves.stopped),

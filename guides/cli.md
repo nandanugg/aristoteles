@@ -61,6 +61,7 @@ work wait "$ARISTOTELES_TOKEN" --on=<read>
 work brief "$ARISTOTELES_TOKEN" task:example
 work send "$ARISTOTELES_TOKEN" --on=<read> --file=task.yaml
 work report "$ARISTOTELES_TOKEN" task:example --on=<read> --file=report.yaml
+work track "$ARISTOTELES_TOKEN" task:example --on=<read> --file=operation.yaml
 work review "$ARISTOTELES_TOKEN" task:example --on=<read> --file=facts.yaml
 work review "$ARISTOTELES_TOKEN" proposal:direction --on=<read> --file=facts.yaml
 work split "$ARISTOTELES_TOKEN" task:example --on=<read> --file=split.yaml
@@ -94,6 +95,7 @@ The `# schema:` comment is for the guide test; it is harmless YAML and may stay.
 | `task.yaml` | `work send` | `work guide task` (TaskDraftWithPartition) |
 | `split.yaml` | `work split/join-parts/redistribute` | `work guide split` (PartitionDraft) |
 | `report.yaml` | `work report` | `work guide task` (WorkResult) |
+| `operation.yaml` | `work track` | `work guide task` (Operation) |
 | `brief.yaml` | `work send-back` | `work guide split` (Correction) |
 | `facts.yaml` | `work review` | `work guide review` (TaskReviewFacts) |
 | `assessment.yaml` | `work assess` | `work guide raised` (Assessment) |

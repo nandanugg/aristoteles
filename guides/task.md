@@ -136,6 +136,32 @@ image for every file you touched; the file check applies only to images that wer
 prompt criterion is judged from a quoted image when you report that file, and from the
 review's recorded command output when its command proves it.
 
+## Report an operation
+
+A long-running external effect — a publish, a PR, a deploy, or a checker run — is an
+`Operation` owned by the attempt that started it. Report each status change with
+`work track <token> <task-key> --on=<read> --file=operation.yaml`: one `NotStarted`, then
+`Running`, then `Succeeded` or `Failed` with the evidence that failed. The handle is the app's
+own id (a PR number, a release tag, a deploy id), so a later attempt can find it.
+
+A failed operation that you retry is a new operation. Name the failed operation's handle in
+`previous`; the engine refuses a retry that silently replaces a failed operation of the same
+kind. A status change is its own journal event, and the attempt's operation list is what the
+page and the next attempt's brief show.
+
+```yaml
+# schema: Operation
+kind: Publish
+handle: release-42
+status: { _tag: Running }
+previous: { _tag: None }
+```
+
+If the attempt dies while an operation is `Running`, the record keeps the operation. The next
+attempt's `found` must say what happened to it: observe the handle, then report `Finished`,
+`NotStarted`, or `Partly` with the evidence that shows the effect's state. A report that omits
+`found` while the earlier attempt left a `Running` operation is refused.
+
 ## Begin and report
 
 When you begin, submit `{}` with

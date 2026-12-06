@@ -97,6 +97,7 @@ export const sessionUpdates = (
           return assignee || sentBy || boundHost || taskReviewStaff(project, task)?.key === staff.key
         if (event.from === 'ReadyToReview' || event.move === 'release') return taskReviewStaff(project, task)?.key === staff.key
         if (event.from === 'Raised') return pipeline || assignee || sentBy || boundHost
+        if (event.move === 'track') return assignee
         if (event.move === 'raise') return pipeline || assignee || sentBy || boundHost
         if (event.from === 'Reviewing') return assignee || boundHost
         return assignee && event.move === 'restart'
