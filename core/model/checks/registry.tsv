@@ -77,3 +77,4 @@ derivationUnsettled	crash,partial execution	120	600
 derivationOwes	human intervention,out of order	120	600
 derivationAdmission	dependency failure,config changes	120	600
 derivationWait	timing,crash	120	600
+declaredScope	config changes,corruption	120	600

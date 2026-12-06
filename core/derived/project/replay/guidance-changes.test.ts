@@ -175,6 +175,7 @@ test('removing a rule drops its outcome and a repeated acceptance does not reope
     const done = yield* firstDone(journal)
     const noRule = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
+      facts: ['System'],
       standards: promptDirection.standards.map((standard) => ({ ...standard, rules: [] })),
     })
     const accepted = yield* accept(journal, done.state, noRule)
@@ -198,6 +199,7 @@ test('an added rule becomes the only changed criterion and its outcome joins the
     const extra = { ...rule, name: 'Extra rule', text: 'Also mention the audience.' }
     const added = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
+      facts: ['System'],
       standards: promptDirection.standards.map((standard) => ({ ...standard, rules: [rule, extra] })),
     })
     const accepted = yield* acceptDirection(journal, done.state, added, latestAccepted(done.state))
@@ -216,6 +218,7 @@ test('duplicate equal rules keep their multiplicity through the diff and the rev
     const journal = yield* open(path)
     const twice = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
+      facts: ['System'],
       standards: promptDirection.standards.map((standard) => ({ ...standard, rules: [rule, rule] })),
     })
     const working = yield* toWorking(journal, twice)
@@ -227,6 +230,7 @@ test('duplicate equal rules keep their multiplicity through the diff and the rev
 
     const thrice = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
+      facts: ['System'],
       standards: promptDirection.standards.map((standard) => ({ ...standard, rules: [rule, rule, rule] })),
     })
     const accepted = yield* acceptDirection(journal, done.state, thrice, done.state.tasks.get(taskKey)!.direction)
@@ -503,6 +507,7 @@ test('a newly scoped standard reopens its Done part and returns the Done parent 
     const piece = TaskKey.make('task:scoped-piece')
     const scoped = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
+      facts: ['System'],
       standards: promptDirection.standards.map((standard) => ({
         ...standard,
         scope: { _tag: 'Where', role: { _tag: 'Anyone' }, facts: [{ name: 'System', value: 'Missing' }] },

@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { Rationale, refuse, liveSession, activeWork, boundHostSession, staffOfSession, taskRole, taskLine, type CommandOutcome, type Of, type Refusal, type Project, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
+import { Rationale, refuse, declaredNames, liveSession, activeWork, boundHostSession, staffOfSession, taskRole, taskLine, type CommandOutcome, type Of, type Refusal, type Project, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { Authority, recordObserved, submit } from './project.ts'
@@ -7,10 +7,17 @@ import { readOpenProject, readOpenProjectWithHistory } from './staff-session.ts'
 
 export const sendTask = (
   journal: Journal, key: Of<typeof TaskKey>, read: Of<typeof ReadPosition>, input: Of<typeof TaskDraft | typeof TaskDraftWithPartition>,
-): Effect.Effect<Committed, Refusal, Authority> =>
-  submit(journal, { read, line: 'Task', key, move: 'open',
+): Effect.Effect<Committed, Refusal, Authority> => Effect.gen(function* () {
+  // A task may name only facts its own pinned Direction declares. The Direction is the one
+  // declaration; a new fact is a guidance change, never an unannounced task input.
+  const declared = declaredNames(input.direction.value)
+  if (!input.facts.every((fact) => declared.has(fact.name)))
+    return yield* Effect.fail(refuse('InvalidInput', Rationale.make(
+      'A task fact is not declared by its direction. Add it to the direction or use a declared fact.')))
+  return yield* submit(journal, { read, line: 'Task', key, move: 'open',
     input: 'partition' in input ? { ...input, _tag: 'Partition' } : { ...input, _tag: 'Brief' },
   })
+})
 
 export const reportWork = (
   journal: Journal, key: Of<typeof TaskKey>, read: Of<typeof ReadPosition>, input: Of<typeof taskLine.Sent.moves.next.submission.input | typeof taskLine.Working.moves.next.submission.input | typeof taskLine.Working.moves.raise.submission.input>,

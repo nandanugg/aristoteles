@@ -57,8 +57,8 @@ not acted yet.
 
 Onboarding is made of proposals. Each draft has a subject and a value:
 
-- **Direction** — the result's purpose, ordered stages, standards, rules, examples, and
-  known breaks.
+- **Direction** — the result's purpose, ordered stages, standards, rules, examples, known
+  breaks, and the fact names and targets a task may use.
 - **Staffing** — subscriptions and every staff assignment.
 - **Responsibility** — a role's summary, introduction, and duties.
 - **Role** — a new work role.

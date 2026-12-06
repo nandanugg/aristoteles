@@ -164,6 +164,19 @@ function DirectionBody({ direction, project }: {
     </header>
     <p class="direction-summary">${direction.summary}</p>
     ${markdown({ text: direction.text })}
+    <section aria-label="Facts and targets">
+      <h3 class="section-title">Facts and targets</h3>
+      ${direction.facts.length
+        ? html`<ul class="direction-facts" aria-label="Declared facts">${direction.facts.map((fact) =>
+          html`<li key=${fact}>${fact}</li>`)}</ul>`
+        : html`<p class="muted">No fact is declared; a task may name none.</p>`}
+      ${direction.targets.length
+        ? html`<ul class="direction-targets" aria-label="Declared targets">${direction.targets.map((target) =>
+          html`<li key=${target.name}><strong>${target.name}</strong>
+            <span class="target-summary">${target.summary}</span>
+            <span class="chip">${target.access}</span><span class="chip">${target.count}</span></li>`)}</ul>`
+        : html`<p class="muted">No target is declared.</p>`}
+    </section>
     <section aria-label="Stages">
       <h3 class="section-title">Stages</h3>
       <ol class="stages">${direction.stages.map((stage, index) => html`<li class="stage" key=${index}>

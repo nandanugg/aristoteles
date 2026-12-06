@@ -33,25 +33,25 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Move | `close`, `stopped`, `relay`, `withdraw`, `decline` |
 | Tag | `Accepted`, `Activating`, `Active`, `Answered`, `Anyone`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
 | Tag | `Act`, `Answer`, `Applied`, `Asked`, `Back`, `Declined`, `Direct`, `Drop`, `End`, `Risky`, `SendBack`, `Start`, `TakeAsIs`, `TryAgain`, `Accept` |
-| Tag | `Attempted`, `Audience`, `Available`, `Break`, `Breaks`, `Brief`, `BrokenPromise`, `CollectedResults`, `Command`, `CommandOutput`, `Company`, `Contract`, `ContractWrong`, `Deleted` |
-| Tag | `Direction`, `Done`, `Drafting`, `Dropped`, `Ended`, `Engine`, `Estimated`, `Everywhere`, `Field`, `File` |
-| Tag | `Fix`, `Finished`, `Guidance`, `Holds`, `Host`, `Human`, `Independent`, `InvalidEvidence`, `InvalidInput`, `Language`, `Limited`, `Live` |
-| Tag | `Leaf`, `Local`, `MadeUp`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Misses`, `MovingTarget`, `NoCapacity` |
-| Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotReported`, `NotStarted`, `Onboarding`, `OneChoice`, `Open`, `Output`, `Owner` |
+| Tag | `Attempted`, `Available`, `Break`, `Breaks`, `Brief`, `BrokenPromise`, `CollectedResults`, `Command`, `CommandOutput`, `Company`, `Contract`, `ContractWrong`, `Deleted` |
+| Tag | `Direction`, `Done`, `Drafting`, `Dropped`, `Ended`, `Engine`, `Estimated`, `Everywhere`, `File` |
+| Tag | `Fix`, `Finished`, `Guidance`, `Holds`, `Host`, `Human`, `Independent`, `InvalidEvidence`, `InvalidInput`, `Limited`, `Live` |
+| Tag | `Leaf`, `Local`, `MadeUp`, `Many`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Misses`, `MovingTarget`, `NoCapacity` |
+| Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotReported`, `NotStarted`, `Onboarding`, `One`, `OneChoice`, `Open`, `Owner` |
 | Tag | `Parallel`, `Parent`, `Part`, `Partition`, `Partly`, `Passage`, `Paused`, `Pipeline`, `Present`, `Project`, `ProjectEnded`, `Prompt` |
 | Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `RejectedByHuman`, `Removed`, `Result` |
 | Tag | `Reported`, `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `RollingBack` |
 | Tag | `Role`, `Rule`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `Settings`, `ShortAnswer`, `Split`, `Staff`, `Staffing` |
-| Tag | `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Subagent`, `System`, `Task`, `TooBig` |
+| Tag | `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Subagent`, `Task`, `TooBig` |
 | Tag | `Tries`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
-| Tag | `Work`, `Working`, `WrongActor`, `WrongMove`, `WrongTask` |
+| Tag | `Read`, `Write`, `Work`, `Working`, `WrongActor`, `WrongMove`, `WrongTask` |
 | Tag | `Interference`, `Requested` |
 | Tag | `Ready`, `Replaced`, `Predecessor`, `ReviewQueue`, `Capacity`, `NoSession`, `Unsettled` |
 | Tag | `Awaiting`, `Introduction`, `Report`, `Choose`, `Assign`, `Assess`, `DraftFix`, `Stop` |
 | Tag | `Pane` |
 | Tag | `Ask`, `Judged`, `Unstaffed`, `Staffed`, `Inside`, `Outside` |
 | Tag | `Relay`, `Activation` |
-| Field | `_tag`, `accepted`, `acceptedIn`, `account`, `actor`, `acts`, `address`, `after`, `answer`, `approvedIn`, `askedIn`, `assessment`, `assignment`, `cause` |
+| Field | `_tag`, `accepted`, `acceptedIn`, `access`, `account`, `actor`, `acts`, `address`, `after`, `answer`, `approvedIn`, `askedIn`, `assessment`, `assignment`, `cause` |
 | Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `by`, `cells`, `changed` |
 | Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `contract`, `direction`, `duties` |
 | Field | `endedIn`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `facts`, `feedback`, `file`, `files` |
@@ -64,7 +64,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Field | `risk`, `role`, `roles`, `rows`, `rules`, `scope`, `session`, `sessions`, `share`, `source` |
 | Field | `staff`, `staffedIn`, `staffing`, `stages`, `standards`, `startedIn`, `state`, `stderr`, `stdout` |
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `target`, `task`, `tasks`, `text`, `to`, `tokens`, `usage`, `usageWindow` |
-| Field | `value`, `verification`, `version`, `where`, `why`, `words`, `work` |
+| Field | `value`, `verification`, `version`, `where`, `why`, `words`, `work`, `targets`, `count` |
 | Field | `criterion`, `doneIn`, `results` |
 | Field | `removed`, `unaffected` |
 

@@ -152,7 +152,10 @@ resume`, `relaunch`, or `rollback` is a recovery path for the host when activati
 
 ## Drafting proposals
 
-Draft and submit the directions, staffing, responsibility changes, and role proposals through the journal.
+A direction declares its fact names and its targets (`name`, `summary`, `access: Read | Write`,
+`count: One | Many`) beside its stages and standards. Only a declared fact may appear on a task
+or scope a Standard, and every target reference must name a declared target. Draft and submit the
+directions, staffing, responsibility changes, and role proposals through the journal.
 Use `work status` or `work onboard status` to find the read basis and
 `work onboard show <proposal-key>` to inspect a draft. A staffing consultation is a Question
 about the staffing proposal at its current basis. Use `work question owner` and address the

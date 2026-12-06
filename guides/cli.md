@@ -123,6 +123,7 @@ direction:
     summary: Show the evidence
     text: A direction with a scoped rule.
     source: { _tag: Local }
+    facts: [Field]
     stages:
       - name: Write
         role: role:writer

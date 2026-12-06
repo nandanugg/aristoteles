@@ -10,7 +10,7 @@ import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
 import { hostRole,
-  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
+  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
   type LiveSession, type Of, type PartitionDraft, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
@@ -78,6 +78,9 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     work: Task['work'] | { readonly _tag: 'Parent'; readonly partition: PartitionDraft; readonly previous: readonly Of<typeof TaskKey>[]; readonly acceptedIn: Of<typeof EventNumber> },
     phase: Task['phase'], partition?: PartitionDraft,
   ): Result.Result<Project, Refusal> => {
+    if (!draft.facts.every(({ name }) => declaredNames(draft.direction.value).has(name)))
+      return Result.fail(refuse('InvalidInput', Rationale.make(
+        'A task fact is not declared by its direction. Add it to the direction or use a declared fact.')))
     const role = roleOf(project, draft.role)
     const reviewer = roleOf(project, draft.reviewer)
     if (!role || !reviewer) return wrongActor()

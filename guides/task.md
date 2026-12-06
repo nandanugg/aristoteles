@@ -39,6 +39,12 @@ direction:
     summary: Show the evidence
     text: A direction with a scoped rule.
     source: { _tag: Local }
+    facts: [Field, Audience]
+    targets:
+      - name: Report
+        summary: The published result
+        access: Write
+        count: One
     stages:
       - name: Write
         role: role:writer
@@ -74,11 +80,18 @@ which part of the direction this task delivers, and leave the other stages to th
 tasks. A stage with no work is a Direction fix or ordinary work with its usual evidence; the
 engine has no stage omission move.
 
-## Facts
+## Facts and targets
 
-Facts pin the context that changes what a check would accept: `System`, `Field`, `Language`,
-`Repository`, `Audience`, `Output`. Use one value per name. Add a fact only when it changes
-the work or the check; a fact that changes nothing only narrows the task for no reason.
+The accepted direction declares its fact names and its targets. A task may name only those
+declared facts; `work send` refuses an undeclared name, and a Standard may scope only by a
+declared name. Within that set, facts pin the context that changes what a check would accept.
+Use one value per name. Add a fact only when it changes the work or the check; a fact that
+changes nothing only narrows the task for no reason.
+
+A target is declared the same way: `name`, `summary`, `access` (`Read` or `Write`) and `count`
+(`One` or `Many`). A task names its target through a fact with the target's name; the value is
+the target instance. Never invent a target in the task file. The owner approves the target set
+at activation, so a task can cite only a target the project already holds.
 
 ## Sized to one attempt
 
@@ -154,7 +167,7 @@ the part of the stages its goal names.
 
 A Standard's scope is `Everywhere` or `Where`; `Where` adds a role, or `None` for every role, and the context facts it applies to.
 A Standard's scope names the role and the context facts it applies to.
-Fact names are `System`, `Field`, `Language`, `Repository`, `Audience`, and `Output`.
+It may name only the facts and targets the accepted direction declares.
 
 ## Rules
 

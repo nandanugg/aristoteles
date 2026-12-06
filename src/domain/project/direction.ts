@@ -1,5 +1,5 @@
 import { versionOf } from './version.ts'
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { Command, Lines, Quote } from './evidence.ts'
 import {
   ContextValue, ExampleText, FilePath, GitCommit, Goal, GuidanceText,
@@ -15,8 +15,17 @@ export const Stage = Schema.Struct({
   ]),
 })
 export const Fact = Schema.Struct({
-  name: Schema.Literals(['System', 'Field', 'Language', 'Repository', 'Audience', 'Output']), value: ContextValue,
+  name: Name, value: ContextValue,
 })
+// A target is declared by the Direction like a fact: what it is, whether this project may
+// read or write it, and whether it names one target or many. The owner approves the set at
+// activation; a task names its target through a fact.
+export const Target = Schema.Struct({
+  name: Name, summary: Summary,
+  access: Schema.Literals(['Read', 'Write']),
+  count: Schema.Literals(['One', 'Many']),
+})
+export type Target = Of<typeof Target>
 export const ScopeRole = Schema.Union([
   Schema.TaggedStruct('Anyone', {}),
   Schema.TaggedStruct('Role', { key: RoleKey }),
@@ -41,12 +50,27 @@ export const Rule = Schema.TaggedStruct('Rule', {
 export const Standard = Schema.TaggedStruct('Standard', {
   name: Name, text: GuidanceText, scope: Scope, rules: Schema.Array(Rule),
 })
+const declaredNameSet = (direction: {
+  readonly facts: readonly Of<typeof Name>[]
+  readonly targets: readonly { readonly name: Of<typeof Name> }[]
+}): ReadonlySet<Of<typeof Name>> =>
+  new Set([...direction.facts, ...direction.targets.map(({ name }) => name)])
+
 export const Direction = Schema.TaggedStruct('Direction', {
   source: Schema.Union([
     Schema.TaggedStruct('Local', {}),
     Schema.TaggedStruct('Company', { repository: Address.Repository, commit: GitCommit, folder: FilePath }),
   ]),
-  name: Name, summary: Summary, text: GuidanceText, stages: Schema.NonEmptyArray(Stage), standards: Schema.Array(Standard),
-})
+  name: Name, summary: Summary, text: GuidanceText,
+  facts: Schema.Array(Name).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  targets: Schema.Array(Target).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  stages: Schema.NonEmptyArray(Stage), standards: Schema.Array(Standard),
+}).check(Schema.makeFilter((direction) =>
+  new Set(direction.facts).size === direction.facts.length &&
+  new Set(direction.targets.map(({ name }) => name)).size === direction.targets.length &&
+  direction.standards.every((standard) => standard.scope._tag !== 'Where' ||
+    standard.scope.facts.every((fact) => declaredNameSet(direction).has(fact.name)))))
 export type Direction = Of<typeof Direction>
+// The names a task may use and a Standard may scope by: declared facts and declared targets.
+export const declaredNames = (direction: Direction): ReadonlySet<Of<typeof Name>> => declaredNameSet(direction)
 export const DirectionVersion = versionOf(Direction)

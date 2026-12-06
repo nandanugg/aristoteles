@@ -726,5 +726,5 @@ test('every registered check says which derivation it witnesses or why it has no
   const sharedHighRisk = Object.keys(highRisk).filter((row) => shared.has(row)).length
   expect(highRiskOnly.length).toBe(Object.keys(highRisk).length - sharedHighRisk)
   expect(derivationRows.length + sharedRows.length + highRiskOnly.length + moveRows.length).toBe(rows.length)
-  expect(rows.length).toBe(78)
+  expect(rows.length).toBe(79)
 })

@@ -114,6 +114,7 @@ test('a Standard scopes by the task role and context facts', () => withJournal((
     const journal = yield* open(path)
     const scoped = Schema.decodeUnknownSync(Direction)({
       ...direction,
+      facts: ['Audience'],
       standards: [
         { ...direction.standards[0], name: 'Public host', scope: { _tag: 'Where', role: { _tag: 'Role', key: host.key }, facts: [{ name: 'Audience', value: 'Public' }] }, rules: [] },
         { ...direction.standards[0], name: 'Pipeline check', scope: { _tag: 'Where', role: { _tag: 'Role', key: pipeline.key }, facts: [] }, rules: [] },
@@ -135,6 +136,60 @@ test('a Standard scopes by the task role and context facts', () => withJournal((
     expect(names(hostTask.state, hostKey)).toEqual(['Public host', 'Everywhere'])
     const pipelineTask = yield* sendDraft(journal, hostTask.state, pipelineDraft)
     expect(names(pipelineTask.state, pipelineKey)).toEqual(['Pipeline check', 'Everywhere'])
+  }))),
+))
+
+test('a task fact must be declared by its pinned direction', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const declared = Schema.decodeUnknownSync(Direction)({
+      ...direction,
+      facts: ['Audience'],
+      targets: [{ name: 'Report', summary: 'The published report', access: 'Write', count: 'One' }],
+    })
+    const opened = yield* create(journal)
+    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, declared))
+    const live = yield* startFixtureSession(journal, started)
+    const undeclared = draftFor(live.state, TaskKey.make('task:undeclared'))
+    expect(yield* Effect.result(sendDraft(journal, live.state, { ...undeclared, facts: [
+      Schema.decodeUnknownSync(Fact)({ name: 'Region', value: 'EU' }),
+    ] }))).toMatchObject(refused('InvalidInput'))
+    const accepted = draftFor(live.state)
+    const sent = yield* sendDraft(journal, live.state, { ...accepted, facts: [
+      Schema.decodeUnknownSync(Fact)({ name: 'Audience', value: 'Public' }),
+    ] })
+    expect(sent.state.tasks.get(accepted.key)?.facts.map(({ name, value }) => [String(name), String(value)]))
+      .toEqual([['Audience', 'Public']])
+    const target = draftFor(sent.state, TaskKey.make('task:target'))
+    const targeted = yield* sendDraft(journal, sent.state, { ...target, facts: [
+      Schema.decodeUnknownSync(Fact)({ name: 'Report', value: 'published.md' }),
+    ] })
+    expect(targeted.state.tasks.get(target.key)?.facts.map(({ name }) => String(name)))
+      .toEqual(['Report'])
+  }))),
+))
+
+test('HTTP refuses an undeclared task fact at the fold, not only at the CLI', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const declared = Schema.decodeUnknownSync(Direction)({
+      ...direction,
+      facts: ['Audience'],
+      targets: [{ name: 'Report', summary: 'The published report', access: 'Write', count: 'One' }],
+    })
+    const opened = yield* create(journal)
+    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, declared))
+    const live = yield* startFixtureSession(journal, started)
+    const draft = draftFor(live.state)
+    const response = yield* projectSubmission(journal, body({
+      read: live.state.read, line: 'Task', key: draft.key, move: 'open',
+      input: { ...draft, _tag: 'Brief', facts: [
+        Schema.decodeUnknownSync(Fact)({ name: 'Region', value: 'EU' }),
+      ] },
+    })).pipe(auth(hostAuth))
+    expect(response.status).toBe(400)
+    expect(yield* Effect.promise(() => response.json())).toMatchObject({ code: 'InvalidInput' })
+    expect((yield* readOpenProject(journal)).tasks.size).toBe(0)
   }))),
 ))
 
