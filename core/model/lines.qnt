@@ -219,12 +219,13 @@ module waitLine {
       { to: ReadyToReview, by: Engine }) },
     Split -> { owes: Sender, moves: Set(
       { to: Dropped, by: Sender }, { to: ReadyToReview, by: Engine },
-      { to: Split, by: Sender }) },
+      { to: Split, by: Sender }, { to: Raised, by: Sender }) },
     Raised -> { owes: NoDuty, moves: Set(
       { to: Split, by: Sender }, { to: Sent, by: Sender },
       { to: Raised, by: Pipeline }, { to: Sent, by: Pipeline },
       { to: Sent, by: Engine }, { to: ReadyToReview, by: Engine },
       { to: Split, by: Engine }, { to: Done, by: Owner },
+      { to: Sent, by: Owner }, { to: Split, by: Owner },
       { to: Dropped, by: Sender }) },
     Requested -> { owes: NoDuty, moves: Set(
       { to: Dropped, by: Assignee }, { to: Dropped, by: Reviewer },

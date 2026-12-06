@@ -2,8 +2,8 @@ import { versionOf } from './version.ts'
 import { Effect, Schema } from 'effect'
 import { Command, Lines, Quote } from './evidence.ts'
 import {
-  ContextValue, ExampleText, FilePath, GitCommit, Goal, GuidanceText,
-  Address, Name, QuestionText, RoleKey, Summary, type Of,
+  Address, BudgetMinutes, ContextValue, ExampleText, FilePath, GitCommit, Goal, GuidanceText,
+  Name, QuestionText, RoleKey, Summary, TokenCount, type Of,
 } from './values.ts'
 
 export const Stage = Schema.Struct({
@@ -14,9 +14,15 @@ export const Stage = Schema.Struct({
     Schema.TaggedStruct('Passage', { file: FilePath, lines: Lines }),
   ]),
 })
-export const Fact = Schema.Struct({
-  name: Name, value: ContextValue,
-})
+// A run fact's budget is the only fact value that is not one word: the limit it declares and
+// the wall time it counts. Every other fact is a declared ContextValue.
+export const Budget = Schema.Struct({ tokens: TokenCount, minutes: BudgetMinutes })
+export type Budget = Of<typeof Budget>
+export const Fact = Schema.Struct({ name: Name, value: Schema.Union([ContextValue, Budget]) })
+export type Fact = Of<typeof Fact>
+// One wording for a fact value, for every surface that prints a fact beside its name.
+export const factValueWords = (value: Fact['value']): Of<typeof ContextValue> =>
+  ContextValue.make(typeof value === 'string' ? value : `${value.tokens} tokens, ${value.minutes}m`)
 // A target is declared by the Direction like a fact: what it is, whether this project may
 // read or write it, and whether it names one target or many. The owner approves the set at
 // activation; a task names its target through a fact.

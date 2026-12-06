@@ -1,5 +1,5 @@
 import { companionKind, questionRetirement, requiredFollowing, targetMove, type MoveInput } from './required-following.ts'
-import { noHistory, type Completed, type History } from './history.ts'
+import { meterEvent, noHistory, type Completed, type History } from './history.ts'
 import { returnedParts } from './parent-review.ts'
 import { acceptedDirection, changedPartition, childDraft, validatePartition } from './task-tree.ts'
 import { lineChange } from './line-change.ts'
@@ -10,7 +10,7 @@ import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
 import { hostRole,
-  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, namedTargets, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, aiStaffByKey, aiStaffOf, humanOf, staffOf,
+  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, namedTargets, activeWork, validateRunFacts, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, aiStaffByKey, aiStaffOf, humanOf, staffOf,
   type LiveSession, type Of, type PartitionDraft, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
@@ -81,6 +81,8 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     if (!draft.facts.every(({ name }) => declaredNames(draft.direction.value).has(name)))
       return Result.fail(refuse('InvalidInput', Rationale.make(
         'A task fact is not declared by its direction. Add it to the direction or use a declared fact.')))
+    const runProblem = validateRunFacts(draft.facts)
+    if (runProblem) return Result.fail(refuse('InvalidInput', runProblem))
     if (namedTargets(draft.direction.value, draft.facts).length > 1)
       return Result.fail(refuse('InvalidInput', Rationale.make('A task may name only one target.')))
     const role = roleOf(project, draft.role)
@@ -97,7 +99,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     if (responsibility.acceptedIn > read || reviewerResponsibility.acceptedIn > read) return stale()
     if (edge(taskLine, 'null', event.move, phase._tag) !== 'Allowed') return wrongMove()
     const task = {
-      ...draft, work, phase, key, responsibility, reviewerResponsibility,
+      ...draft, work, phase, key, at: event.at, responsibility, reviewerResponsibility,
       questions: new Map(), retryCount: RetryCount.make(0), automaticRetry: 'Available', changedIn: number,
     } as Task
     // A root run names its previous run in its basis fact; a nested part's basis fact is item
@@ -361,7 +363,9 @@ const immutable = <T>(value: T): T => {
   return value
 }
 
-const completedIn = (project: Project, event: StoredEvent): History | undefined => {
+const completedIn = (
+  project: Project, event: StoredEvent,
+): ReadonlyMap<Of<typeof EventNumber>, Completed> | undefined => {
   if (event.line !== 'Task') return undefined
   const task = project.tasks.get(event.key)
   if (task?.phase._tag !== 'Done') return undefined
@@ -371,10 +375,18 @@ const completedIn = (project: Project, event: StoredEvent): History | undefined 
   })]])
 }
 
-// A batch fold after its initiating event keeps the Done that event may have recorded.
+// A batch fold after its initiating event keeps the Done that event may have recorded and
+// the run meter the same event moved. The meter rides the journal's own event order, so a
+// reopened page derives the same baseline and added budget as the live fold.
 export const withCompletion = (history: History, project: Project, event: StoredEvent): History => {
   const completed = completedIn(project, event)
-  return completed ? new Map([...history, ...completed]) : history
+  const meter = meterEvent(history, project, event)
+  if (!completed && meter === undefined) return history
+  return Object.assign(new Map([...history, ...(completed ?? [])]), {
+    reported: meter?.reported ?? history.reported,
+    baselines: meter?.baselines ?? history.baselines,
+    added: meter?.added ?? history.added,
+  })
 }
 
 const sameStoredEvent = Schema.toEquivalence(StoredEvent)
@@ -396,7 +408,9 @@ const foldedFrom = new WeakMap<Folded, History>()
 const headsFrom = new WeakMap<Folded, ReadonlyMap<string, Of<typeof TaskKey>>>()
 
 const sealed = (state: Projection, history: History, heads: ReadonlyMap<string, Of<typeof TaskKey>>): Folded => {
-  const folded = { state, history: new Map(history) }
+  const folded = { state, history: Object.assign(new Map(history), {
+    reported: history.reported, baselines: history.baselines, added: history.added,
+  }) }
   foldedFrom.set(folded, history)
   headsFrom.set(folded, new Map(heads))
   return folded

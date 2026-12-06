@@ -12,6 +12,7 @@ import {
   type LiveSession, type Of, type Project, type Refusal, type Task,
 } from '../../../schema/project.ts'
 import { fixKind } from '../../../state/raised.ts'
+import { noHistory } from '../../../state/history.ts'
 import { applyTaskMove } from '../../../state/task.ts'
 import { applyProposalMove } from '../../../state/proposal.ts'
 import { availableSteps, type AvailableStep } from '../next-step.ts'
@@ -116,7 +117,7 @@ export const drive = (
 ): DriveOutcome => {
   const { phase } = task
   const apply = (event: Exclude<Of<typeof TaskEvent>, { from: null }>) =>
-    applyTaskMove(project, task, event, new Map())
+    applyTaskMove(project, task, event, noHistory)
   switch (step.for) {
     case 'Report':
       return { step, result: phase._tag === 'Sent'

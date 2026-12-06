@@ -245,3 +245,12 @@ input:
   previous: { _tag: None }
   value: { _tag: Settings, retryLimit: 2, hostWait: 15 }
 ```
+
+## Run facts
+
+A run is a root task, and its facts describe the run itself. `mode` is a declared context word;
+`concurrency` is a positive whole number written as a word; `budget` is `{ tokens, minutes }`,
+a token limit and a wall-minute limit measured from the instant the run's root task opened.
+A run without a budget fact has no limit. Every item start reads them: a full run refuses with
+`NoCapacity`, and a spent run refuses until its sender raises Budget and the owner extends it.
+The page, the brief and `work wait` show the same meter, and the journal's format is 56.

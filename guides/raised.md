@@ -62,6 +62,14 @@ assignment first and run `work stopped "$ARISTOTELES_TOKEN" <task-key> --on=<rea
 the session ends first, the task is dropped with no finding; its sender settles it with
 `work drop <task-key> --on=<read> --file=found.yaml`, and the recorded reason stands.
 
+## A spent run
+
+A split parent that spent its budget raises with `raise` and reason `Budget` from its sender;
+a review may raise the same reason. The raise keeps the run's attempt and asks the owner.
+`work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>` adds both amounts and resumes
+the run: a parent returns to Split and a leaf to Sent. Either field may be zero, but not both.
+The owner may also take a retained result as is or drop the run.
+
 ## A complete assessment file
 
 ```yaml

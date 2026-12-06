@@ -62,6 +62,7 @@ const wait = (value: ReturnType<typeof waitReasonOf>): unknown => {
     // never the undefined answer an unhandled tag used to produce.
     case 'Human': return 'WHuman'
     case 'Unsettled': return { tag: 'WUnsettled', value: Number(value.attempt) }
+    case 'Budget': return 'WBudget'
   }
 }
 const waitReasonOf = (project: Parameters<typeof taskDutyOf>[0], task: Parameters<typeof taskDutyOf>[1]) =>
@@ -729,5 +730,5 @@ test('every registered check says which derivation it witnesses or why it has no
   const sharedHighRisk = Object.keys(highRisk).filter((row) => shared.has(row)).length
   expect(highRiskOnly.length).toBe(Object.keys(highRisk).length - sharedHighRisk)
   expect(derivationRows.length + sharedRows.length + highRiskOnly.length + moveRows.length).toBe(rows.length)
-  expect(rows.length).toBe(83)
+  expect(rows.length).toBe(84)
 })

@@ -278,3 +278,21 @@ by multiplicity. A removed criterion is listed under removed and is not answered
 brief lists every criterion the current review demands, and that list — not your own diff — is
 what you answer. A task's earlier execution contract stays in the brief as history, never as a
 criterion the current review checks.
+
+## Run facts and budgets
+
+A run is a root task, and three facts describe the run itself: `mode`, `budget`, and
+`concurrency`. The direction declares each name like any other fact.
+
+- `mode` is one `ContextValue` word.
+- `concurrency` is a positive whole number written as a word: `"1"`, `"2"`. Zero and words that
+  are not whole numbers are refused when the run opens.
+- `budget` is the one fact whose value is not a word: `{ tokens, minutes }`, both zero or more.
+  `tokens` is the measured token total; `minutes` is wall time since the run's root task
+  opened, not the sum of its attempts.
+
+A run without a `budget` fact has no limit. With one, an item start is refused when the run's
+reported tokens reach the limit or its wall time does. Its sender raises Budget, and the owner
+extends it with `work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`, takes a
+retained result as is, or drops the run. An added Budget is additive: either field may be zero,
+but not both.

@@ -1,11 +1,12 @@
 import { Result } from 'effect'
 import {
-  actorFor, type ReadPosition, currentQuestion, parentOf, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, humanByName, taskReviewHuman, activeWork, unsettledAttempt,
-  contractFixParent, fixDuty, pendingContract, pendingFix, pipelineStaff, raisedReason, senderOf, takeAsIsEligibility, taskMembership, taskRole, taskStart, type LiveSession, type Owner, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent,
+  actorFor, type ReadPosition, activeRunCount, currentQuestion, parentOf, runConcurrency, runRoot, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, humanByName, taskReviewHuman, activeWork, unsettledAttempt,
+  contractFixParent, fixDuty, pendingContract, pendingFix, pipelineStaff, raisedReason, senderOf, takeAsIsEligibility, taskMembership, taskRole, taskStart, type LiveSession, type Owner, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent, type Timestamp,
 } from '../../schema/project.ts'
 import { lastSessionAct } from './session-read.ts'
 import { mayAssignTaskReview } from './review.ts'
 import { questionRetirement } from '../../state/required-following.ts'
+import { runBudgetStatus } from './usage.ts'
 
 export type Selection =
   | { readonly _tag: 'Awaiting' }
@@ -70,6 +71,7 @@ export type AvailableStep = Extract<Selection, { _tag: 'Available' }>
 // single next step takes its head from: the owner's list is not a second model.
 export const availableSteps = (
   project: Project, authority: LiveSession | Of<typeof Owner>,
+  events: readonly StoredEvent[] = [], now?: Of<typeof Timestamp>,
 ): readonly AvailableStep[] => {
   if (project.phase._tag === 'Ended') return []
   const current = authority._tag === 'Live' ? currentSession(project, authority) : undefined
@@ -80,6 +82,14 @@ export const availableSteps = (
     switch (taskLine[phase._tag].owes) {
       case 'Assignee':
         if (phase._tag === 'Working') return phase.attempt.actor.key === current.key
+        // A run's own facts hold its items like any other start refusal: no pickup past
+        // its concurrency or its spent budget.
+        {
+          const root = runRoot(project, task)
+          const limit = runConcurrency(root)
+          if (limit !== undefined && activeRunCount(project, root) >= limit) return false
+          if (events.length > 0 && runBudgetStatus(project, task, events, now).spent === 'Used') return false
+        }
         return taskStart(project, task).mayStart === 'Ready' &&
           staffOf(project, taskRole(task))?.key === current.staff
       default:
@@ -127,7 +137,8 @@ export const availableSteps = (
     else if (split) due.push({ _tag: 'Available', subject, for: 'Split', read: project.read })
     else if (fix) due.push({ _tag: 'Available', subject, for: fix, read: project.read })
     else if (authority._tag === 'Human' && task.phase._tag === 'Raised' && !pendingFix(project, task.key) &&
-        (sender?._tag === 'Human' || takeAsIsEligibility(task.phase) === 'Allowed'))
+        (sender?._tag === 'Human' || takeAsIsEligibility(task.phase) === 'Allowed' ||
+          raisedReason(task.phase) === 'Budget'))
       due.push({ _tag: 'Available', subject, for: 'Choose', read: project.read })
     else if (settling) due.push({ _tag: 'Available', subject, for: 'Stop', read: project.read })
     else if (owes(task)) due.push({ _tag: 'Available', subject, for: 'Report', read: project.read })
@@ -169,5 +180,5 @@ export const nextStep = (
     return { _tag: 'Introduction', subject: project, read: project.read }
   const stopped = pendingStop(project, current)
   if (stopped) return { _tag: 'Available', subject: { _tag: 'Task', task: stopped }, for: 'Stop', read: project.read }
-  return availableSteps(project, authority)[0] ?? { _tag: 'Awaiting' }
+  return availableSteps(project, authority, events)[0] ?? { _tag: 'Awaiting' }
 }

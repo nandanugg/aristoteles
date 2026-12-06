@@ -142,3 +142,10 @@ expects:
 _tag: OneChoice
 picked: 0
 ```
+
+## Run budget and concurrency
+
+A task whose run has spent its budget shows **Run budget**. The owner extends it from the page
+or with `work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`; a staff session or any
+non-owner is refused with WrongActor. A run at its concurrency limit shows **Capacity** on
+pickup: a running item must finish before another starts.

@@ -23,7 +23,7 @@ const taskKind = (task: Task, duty: OwnerWait['for']): WaitKind => {
       return task.phase.fix.assessment.missed === 'Staff' ? 'System' : 'Guidance'
     switch (raisedReason(task.phase)) {
       case 'NoRule': case 'Misses': case 'ContractWrong': case 'TooBig': case 'WrongTask': return 'Guidance'
-      case 'Tries': case 'Interference': case 'RejectedByHuman': return 'System'
+      case 'Tries': case 'Interference': case 'RejectedByHuman': case 'Budget': return 'System'
     }
   }
   switch (duty) {

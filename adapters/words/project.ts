@@ -1,12 +1,12 @@
 import { Result, Schema } from 'effect'
 import { guideText } from '../../guides/registry.ts'
-import { noHistory, type History } from '../../core/state/history.ts'
+import { addedBudget, noHistory, spentTokens, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskReviewHuman, taskRole, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskReviewHuman, taskRole, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
@@ -166,6 +166,18 @@ export const projectTaskWords = (
     ...task.direction.value.stages.map((stage) => `${stage.name}: ${stage.work}`),
     ...taskReviewCriteria(project, task).map((rule) => `${taskCriterionWords(project, task, rule)}: ${rule.text}`),
     `Phase: ${phase._tag}`,
+    ...(() => {
+      // Run facts live on the root; every part reads its run's one limit.
+      const root = runRoot(project, task)
+      const declared = root.facts.filter(({ name }) =>
+        name === 'budget' || name === 'concurrency' || name === 'mode')
+      const limit = runLimit(root, addedBudget(history, root.key))
+      return [
+        ...declared.map(({ name, value }) => `Run ${name}: ${factValueWords(value)}`),
+        ...(limit === undefined ? []
+          : [`Run budget used: ${spentTokens(history, root.key)}/${limit.tokens} tokens · limit ${limit.minutes}m`]),
+      ]
+    })(),
     ...(pending ? [taskDropNotice(pending)] : []),
     ...(pending
       ? [pending.target._tag === 'Work'
@@ -187,7 +199,7 @@ export const projectTaskWords = (
         const child = project.tasks.get(part.task)
         const name = child?.name ?? part.task
         const role = child ? roleOf(project, child.role)?.name ?? child.role : part.task
-        const facts = part.facts.length ? ' · ' + part.facts.map(({ name, value }) => name + '=' + value).join(', ') : ''
+        const facts = part.facts.length ? ' · ' + part.facts.map(({ name, value }) => name + '=' + factValueWords(value)).join(', ') : ''
         return `${name} (${part.task}) · ${role} · ${part.order._tag}${part.order._tag === 'Serial' ? ' · after ' + part.order.after.join(', ') + ' (' + part.order.needs + ')' : ''} · ${part.why}${facts}`
       }),
       ...taskCarriedResults(project, task).map((part) =>
@@ -459,6 +471,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
               (event.input.missed === 'MovingTarget' ? '\nFollow the app’s directions for a moving target.' : '')
             case 'tryAgain': return `Task ${event.key} sent for its one automatic retry.`
             case 'takeAsIs': return `Task ${event.key} taken as is · ${event.input.why}`
+            case 'addBudget': return `Task ${event.key} budget extended · +${event.input.value.tokens} tokens, +${event.input.value.minutes}m`
             case 'drop': return `Task ${event.key} dropped · ${event.input.why}`
             case 'applyFix': return `Task ${event.key} sent under accepted fix ${event.input.proposal}.`
           }
@@ -583,6 +596,8 @@ const reasonWords = (project: Project, task: Task, reason: WaitReason): WaitWord
       (task.phase._tag === 'Dropped'
         ? 'Its sender reports what it found and settles the drop.'
         : 'Its next assignee observes and reports it.'))
+    case 'Budget': return waitWords('Run budget',
+      'The run spent its budget. The owner raises it, adds to it, takes the result as is, or drops the run.')
   }
 }
 

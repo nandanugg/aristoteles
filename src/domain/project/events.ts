@@ -10,7 +10,7 @@ import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol } from './lines.ts'
 import { Attempt, CommandOutcomes, Feedback, FoundField, Operation, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
 import { PartResult, Evidence } from './evidence.ts'
-import { DirectionVersion, Fact } from './direction.ts'
+import { Budget, DirectionVersion, Fact } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
 import { actLine } from './act.ts'
 import { AiStaff, Owner, Pane, Roles, Subscription, Usage } from './staff.ts'
@@ -81,9 +81,12 @@ const proposalReviewReport = Schema.Struct({ ...reviewFacts.fields, queuedIn: Ev
 // A raise after an unsettled attempt carries the finding and its observation evidence
 // beside the ordinary evidence for the problem.
 const workProblem = Schema.Struct({
-  attempt: AttemptNumber, reason: Schema.Literals(['TooBig', 'WrongTask', 'Interference']), evidence: Schema.NonEmptyArray(Evidence),
+  attempt: AttemptNumber, reason: Schema.Literals(['TooBig', 'WrongTask', 'Interference', 'Budget']), evidence: Schema.NonEmptyArray(Evidence),
   found: FoundField,
 })
+// Extending a run's budget is the owner's act on a Budget raise: the amount is one Budget,
+// and either field may be zero as long as the pair adds something.
+export const addBudgetInput = Schema.Struct({ value: Budget })
 const stopped = Schema.Union([
   Schema.TaggedStruct('Work', { attempt: AttemptNumber, found: FoundField }),
   Schema.TaggedStruct('Review', { queuedIn: EventNumber, found: FoundField }),
@@ -174,6 +177,8 @@ export const taskLine = line({
     split: { to: ['Split'], input: PartitionDraft },
     joinParts: { to: ['Split'], input: PartitionDraft, submission: { move: 'joinParts', input: PartitionDraft } },
     redistribute: { to: ['Split'], input: PartitionDraft, submission: { move: 'redistribute', input: PartitionDraft } },
+    // A parent run that has spent its budget raises for the owner to raise the limit.
+    raise: { to: ['Raised'], input: workProblem, owes: 'Sender', submission: { move: 'raise', input: workProblem } },
   } },
   Raised: { from: Schema.Literal('Raised'), owes: 'None', moves: {
     split: { to: ['Split'], input: PartitionDraft, owes: 'Sender' },
@@ -181,6 +186,8 @@ export const taskLine = line({
     assess: { to: ['Raised'], input: Assessment, owes: 'Pipeline', submission: { move: 'assess', input: Assessment } },
     tryAgain: { to: ['Sent'], input: empty, owes: 'Pipeline', submission: { move: 'tryAgain', input: empty } },
     applyFix: { to: ['Sent', 'ReadyToReview', 'Split'], input: fixProposal, owes: 'Engine' },
+    addBudget: { to: ['Sent', 'Split'], input: addBudgetInput, owes: 'Owner',
+      submission: { move: 'addBudget', input: addBudgetInput } },
     takeAsIs: { to: ['Done'], input: why, owes: 'Owner', submission: { move: 'takeAsIs', input: why } },
     drop: { to: ['Dropped'], input: taskDrop, owes: 'Sender', submission: { move: 'drop', input: taskDrop } },
   } },
@@ -295,6 +302,7 @@ export const TaskEvent = Schema.Union([
   taskProtocol.event('Requested', 'close'),
   taskProtocol.event('Dropped', 'drop'),
   taskProtocol.event('Sent', 'raise'),
+  taskProtocol.event('Split', 'raise'),
   taskProtocol.event('Raised', 'split'),
   taskProtocol.event('Raised', 'back'),
   taskProtocol.event('Split', 'next'),
@@ -318,6 +326,7 @@ export const TaskEvent = Schema.Union([
   taskProtocol.event('Raised', 'assess'),
   taskProtocol.event('Raised', 'tryAgain'),
   taskProtocol.event('Raised', 'applyFix'),
+  taskProtocol.event('Raised', 'addBudget'),
   taskProtocol.event('Raised', 'takeAsIs'),
   taskProtocol.event('Raised', 'drop'),
 ])
@@ -332,12 +341,15 @@ const taskRequests = [
   taskProtocol.request('Sent', taskLine.Sent.moves.next),
   taskProtocol.request('Working', taskLine.Working.moves.next),
   taskProtocol.request('Working', taskLine.Working.moves.track),
-  taskProtocol.request('Working', taskLine.Working.moves.raise),
+  // One checked raise input serves Working and Split; the fold picks the phase. The
+  // Sender entry is the wider duty (it admits the assignee staff too), so it is kept once.
+  taskProtocol.request('Split', taskLine.Split.moves.raise),
   taskProtocol.request('Reviewing', taskLine.Reviewing.moves.next),
   taskProtocol.request('Requested', taskLine.Requested.moves.stopped),
   taskProtocol.request('Dropped', taskLine.Dropped.moves.drop),
   taskProtocol.request('Raised', taskLine.Raised.moves.assess),
   taskProtocol.request('Raised', taskLine.Raised.moves.tryAgain),
+  taskProtocol.request('Raised', taskLine.Raised.moves.addBudget),
   taskProtocol.request('Raised', taskLine.Raised.moves.takeAsIs),
   taskProtocol.request('Raised', taskLine.Raised.moves.drop),
 ]

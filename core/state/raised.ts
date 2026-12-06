@@ -42,6 +42,21 @@ export const applyRaisedMove = (
     const done = { _tag: 'Done', outcomes, accepted: { _tag: 'Owner', why: event.input.why } } as const
     return result._tag === 'CollectedResults' ? enterParent({ ...done, result }) : enterLeaf({ ...done, result })
   }
+  if (move === 'addBudget') {
+    // Extending the limit is the owner's act on a Budget raise: a positive pair, then the
+    // run resumes where it left off (a parent re-enters Split to pick its items up again).
+    if (actor._tag !== 'Human') return wrongActor()
+    if (raisedReason(raised) !== 'Budget') return wrong()
+    if (event.input.value.tokens === 0 && event.input.value.minutes === 0)
+      return Result.fail(refuse('InvalidInput', Rationale.make('Add a positive token or minute amount to extend the budget.')))
+    if (isParentTask(task))
+      return enterParent({ _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: raised.attempt })
+    const { retained } = raised
+    return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' },
+      previous: retained._tag === 'Retained' && retained.result._tag === 'Attempt'
+        ? { _tag: 'Present', result: retained.result } : { _tag: 'None' },
+      lastAttempt: raised.attempt })
+  }
   const { fix, retained } = raised
   if (move === 'applyFix') {
     if (actor._tag !== 'Human') return wrongActor()

@@ -26,7 +26,7 @@ declare const direction: Parameters<typeof directionBody>[0]['direction']
 // Positive: every required field is present.
 questionCard({ key: EventNumber.make(1), question, owner, project, read, submit: answer })
 staffView({ project, events, openTerminal: () => {} })
-taskTree({ task, project, history, submit })
+taskTree({ task, project, history, events, submit })
 directionBody({ direction, project })
 
 // @ts-expect-error QuestionCard reads project.tasks/proposals; a missing project must not compile.

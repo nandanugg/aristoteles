@@ -12,7 +12,7 @@ import { taskTree } from './task.ts'
 // The board: the task queue as a tree of parents and parts, the owner's questions on their
 // owners, the accepted contracts as their own promises, and every relayed act with its real
 // effect. A task keeps the engine's own phase and the reason it waits.
-function BoardView({ project, history, submit }: Pick<ScreenProps, 'project' | 'history' | 'submit'>) {
+function BoardView({ project, history, events, submit }: Pick<ScreenProps, 'project' | 'history' | 'events' | 'submit'>) {
   const tasks = rootTasks(project)
   const contracts = acceptedTaskContracts(project)
   const questions = questionsFor(project, project.owner)
@@ -26,7 +26,7 @@ function BoardView({ project, history, submit }: Pick<ScreenProps, 'project' | '
       <section class="col board-tasks" aria-label="Task queue">
         <h2 class="col-title">Task queue</h2>
         ${tasks.length ? tasks.map((task) => taskTree({ task,
-          project, history, submit: project.phase._tag === 'Active' || project.phase._tag === 'Started' ? submit : null }, task.key))
+          project, history, events, submit: project.phase._tag === 'Active' || project.phase._tag === 'Started' ? submit : null }, task.key))
           : html`<p class="muted">No task yet.</p>`}
       </section>
       <section class="col" aria-label="Questions on you">
