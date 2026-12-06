@@ -1,13 +1,27 @@
 import { Result, Schema } from 'effect'
 import {
-  DirectionVersion, Part, partOf, Rationale, acceptedVersion, actorFor, itemFacts, liveSession, parentOf, refuse, responsibilityOf, roleOf, sameActor, staffingVersion,
+  DirectionVersion, Fact, Part, partOf, Rationale, acceptedVersion, actorFor, childFacts, factValueWords,
+  liveSession, parentOf, refuse, responsibilityOf, roleOf, sameActor, staffingVersion,
   senderOf, taskBasisRun, taskDepth, taskMembership, type Of, type PartDraft, type PartitionDraft, type Project,
   type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent,
 } from '../schema/project.ts'
 
 const versionsEqual = Schema.toEquivalence(DirectionVersion)
+const equalFacts = Schema.toEquivalence(Schema.Array(Fact))
 const invalid = (why: string) => Result.fail(refuse('InvalidInput', Rationale.make(why)))
 const stale = () => Result.fail(refuse('Stale', Rationale.make('Read the current task partition and its parts again.')))
+
+// Run-control facts describe the run itself, never the item it names.
+const RUN_CONTROL_FACTS: ReadonlySet<string> = new Set(['basis', 'budget', 'concurrency', 'mode'])
+const factIdentity = (facts: readonly Of<typeof Fact>[], keep: (name: string) => boolean): Of<typeof Rationale> =>
+  Rationale.make(JSON.stringify(facts.filter(({ name }) => keep(String(name)))
+    .map(({ name, value }) => [String(name), factValueWords(value)] as [string, string])
+    .sort((left, right) => left[0] < right[0] ? -1 : left[0] > right[0] ? 1
+      : left[1] < right[1] ? -1 : left[1] > right[1] ? 1 : 0)))
+// The facts that identify an item: everything the app's diff compares, without the run's own
+// controls. A changed item keeps this identity; its recorded state is what changed.
+export const itemIdentityFacts = (facts: readonly Of<typeof Fact>[]): Of<typeof Rationale> =>
+  factIdentity(facts, (name) => !RUN_CONTROL_FACTS.has(name))
 
 export const acceptedDirection = (project: Project, direction: Of<typeof DirectionVersion>, read: Of<typeof ReadPosition>) => {
   if (direction.acceptedIn > read) return undefined
@@ -43,7 +57,7 @@ export const checkSender = (
 
 export const childDraft = (parent: Task, part: PartDraft) => ({
   name: part.name, goal: part.goal, role: part.role, reviewer: parent.reviewer,
-  direction: parent.direction, facts: part.facts,
+  direction: parent.direction, facts: childFacts(parent, part),
 })
 
 const equalPart = Schema.toEquivalence(Part)
@@ -57,17 +71,14 @@ const replaceable = (task: Task) => task.phase._tag === 'Dropped' ||
   (task.phase._tag === 'Raised' && task.phase.retained._tag === 'NoResult')
 
 export type CheckedPartition = Readonly<{
-  partition: PartitionDraft
+  partition: { readonly why: Of<typeof Rationale>; readonly reviewFit: Of<typeof Rationale>; readonly parts: readonly PartDraft[] }
   carried: readonly Task['key'][]
 }>
 
 // The stored partition names only the changed items. Carried items live in `previous` and
-// their own Done results, never in the parent's part list.
-export const changedPartition = (checked: CheckedPartition): PartitionDraft => {
-  const [first, ...rest] = checked.partition.parts.filter((part) => !checked.carried.includes(part.task))
-  if (!first) throw new Error('A checked run partition has one changed part')
-  return { ...checked.partition, parts: [first, ...rest] }
-}
+// their own Done results, never in the parent's part list. An empty change set stores no part.
+export const changedPartition = (checked: CheckedPartition): CheckedPartition['partition'] =>
+  ({ ...checked.partition, parts: checked.partition.parts.filter((part) => !checked.carried.includes(part.task)) })
 
 export const validatePartition = (
   project: Project, task: Task, partition: PartitionDraft, read: Of<typeof ReadPosition>,
@@ -98,13 +109,19 @@ export const validatePartition = (
   if (old.length === partition.parts.length && old.every((part, index) => samePart(part, partition.parts[index]!)))
     return invalid('Change the current partition.')
   // One entry per item: the change set names each item once, whether it changed or not.
+  // The same item may not be both carried and fresh: that is not one item with one state.
   if (run) {
-    const items = new Set<string>()
+    const items = new Map<string, 'Carried' | 'Fresh'>()
     for (const part of partition.parts) {
-      const identity = itemFacts(part.facts)
-      if (items.has(identity))
+      const identity = String(itemIdentityFacts(childFacts(task, part)))
+      const isCarried = !oldKeys.has(part.task) && run.parts.has(part.task)
+      const seen = items.get(identity)
+      if (seen !== undefined) {
+        if (seen !== (isCarried ? 'Carried' : 'Fresh'))
+          return invalid('An item cannot be both carried and changed in the same run.')
         return invalid('Give each item once with its own facts. A duplicate item is not a change set.')
-      items.add(identity)
+      }
+      items.set(identity, isCarried ? 'Carried' : 'Fresh')
     }
   }
   const earlier = new Set<Task['key']>()
@@ -117,15 +134,15 @@ export const validatePartition = (
     if (!role || !responsibility || responsibility.acceptedIn > read) return stale()
     // An unchanged item keeps the basis run's own item key. No task is opened for it; the key
     // is recorded in `previous` so the parent review resolves its Done result from the basis.
+    // A changed item has the same identifying facts as its basis item; its state is what changed.
     const basisPart = run && !oldKeys.has(part.task) ? run.parts.get(part.task) : undefined
     if (basisPart) {
-      if (itemFacts(part.facts) !== itemFacts(basisPart.facts))
+      if (itemIdentityFacts(childFacts(task, part)) !== itemIdentityFacts(basisPart.facts))
         return invalid('A carried basis item keeps its facts. Give changed work a fresh key.')
-      const stored = project.tasks.get(part.task)
-      if (!stored || stored.phase._tag !== 'Done' || taskMembership(project, stored) !== 'Current')
+      if (basisPart.phase._tag !== 'Done' || taskMembership(project, basisPart) !== 'Current')
         return Result.fail(refuse('InvalidInput', Rationale.make(
           'A carried item needs its basis result Done and current. Give the item fresh work if it changed.')))
-      if (stored.changedIn > read) return stale()
+      if (basisPart.changedIn > read) return stale()
       carried.push(part.task)
       earlier.add(part.task)
       continue
@@ -139,7 +156,8 @@ export const validatePartition = (
     const recorded = project.tasks.get(part.task)
     if (recorded) {
       const previous = old.find(({ task }) => task === part.task)
-      if (!previous || !samePart(previous, part) || recorded.phase._tag === 'Dropped')
+      if (!previous || !samePart(previous, part) || recorded.phase._tag === 'Dropped' ||
+          !equalFacts(recorded.facts, childFacts(task, part)))
         return invalid('Use a fresh key for a changed part or for work replacing a dropped task.')
       // A child's name, goal and role belong to the child; the partition only places it.
       if (recorded.name !== part.name || recorded.goal !== part.goal || recorded.role !== part.role)
@@ -147,17 +165,9 @@ export const validatePartition = (
       if (recorded.changedIn > read) return stale()
       continue
     }
-    // A fresh task for an item the basis already finished is an unchanged item; carry its key.
-    if (run) {
-      const unchanged = [...run.parts.values()].some((basisItem) => {
-        const stored = project.tasks.get(basisItem.task)
-        return itemFacts(basisItem.facts) === itemFacts(part.facts) && stored?.phase._tag === 'Done'
-      })
-      if (unchanged)
-        return invalid('An unchanged item keeps its basis key. Give the changed work new facts.')
-    }
   }
-  if (run && carried.length === partition.parts.length)
+  // An empty change set carries every item; only open and split may finish with no fresh part.
+  if (carried.length === partition.parts.length && move !== 'open' && move !== 'split')
     return invalid('A run needs at least one changed part; carrying every item is not a change set.')
   for (const [index, part] of old.entries()) {
     const record = project.tasks.get(part.task)

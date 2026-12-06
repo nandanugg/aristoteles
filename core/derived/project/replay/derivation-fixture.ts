@@ -134,7 +134,7 @@ export const fixtureFor = (project: ProjectType) => {
 
   const result = (n: number) => ({
     _tag: 'Attempt', summary: 'Result', files: [], reportedIn: 5,
-    attempt: { ...workingAttempt, number: n }, found: { _tag: 'None' },
+    attempt: { ...workingAttempt, number: n }, found: { _tag: 'None' }, state: { _tag: 'None' },
   })
   const collectedResult = () => ({
     _tag: 'CollectedResults', reportedIn: 5,

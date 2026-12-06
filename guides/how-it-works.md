@@ -174,12 +174,15 @@ The order is:
   `Result` needs Done.
 - `Parallel` — starts beside its siblings under the parent's accepted contract.
 
-A run is a root task whose facts include `basis`. Its partition is the change set: changed
-items get fresh parts and their current facts, unchanged items keep their basis item keys. The
-engine records those carried keys in the parent's `previous` and collects their basis Done
-results without opening a task. The parent review judges the changed parts and the carried
-results together. That is Shape B: a recurring fan-out whose change set keeps unchanged items
-from the basis run's `Done` collection.
+A run is a root task whose facts include `basis`. Its partition is the change set: each item is
+named by its facts. A changed item gets a fresh part with the same item facts and records its
+state with the Done result (`Revision` of one ref or `Snapshot` of observed evidence). An
+unchanged item keeps its basis item key. The engine records those carried keys in the parent's
+`previous` and collects their basis Done results without opening a task. The parent review
+judges the changed parts and the carried results together. That is Shape B: a recurring
+fan-out whose change set keeps unchanged items from the basis run's `Done` collection. An
+empty change set names every carried item and the run collects them at once. A child inherits
+its parent's facts, with the part's own values overriding a same-name fact.
 
 A split parent reviews the exact current Done results in partition order. `work join-parts`
 merges adjacent parts into fewer parts; `work redistribute` changes the parts while keeping the
@@ -275,4 +278,4 @@ A run is a root task, and its facts describe the run itself. `mode` is a declare
 root task opened. A run without a budget fact has no limit. Every item start reads them: a full
 run refuses with `NoCapacity`, and a spent run raises `Budget` until its sender requests more
 and the owner extends it with `work add-budget`. The page, the brief and `work wait` show the
-same meter, and the journal's format 56 holds every move and operation.
+same meter, and the journal's format 57 holds every move and operation.

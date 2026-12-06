@@ -120,15 +120,18 @@ only one target; a ticket over several repositories gives each part its own targ
 A run is a root task whose facts include `basis`, naming the previous run's task key. The
 direction declares `basis` like any other fact and names a change-set stage. The app's own
 command computes the diff; the host or sender submits the stage's item list as the partition
-(work guide split). A changed item gets a fresh part and its current facts; an unchanged item
-keeps its basis key and is carried from the basis run's Done collection with no task and no
-tokens. The run's parent review judges the changed parts and the carried results together.
+(work guide split). Facts identify an item: a changed item gets a fresh part with the same
+item facts, and its state is recorded with the Done result as a `Revision` of one ref or a
+`Snapshot` of observed evidence. An unchanged item keeps its basis key and is carried from the
+basis run's Done collection with no task and no tokens. One item may not be both carried and
+changed. An empty change set carries every item and collects at once. The run's parent review
+judges the changed parts and the carried results together.
 
-A part's `facts` are the item values the part works on, not a copy of the parent's facts. A
-split without a `basis` fact is ordinary fan-out; the engine does not carry items for it. A run
-may also declare `budget` and `concurrency`: the budget caps the whole fan-out and the
-concurrency caps how many changed items work at once, while carried items spend neither (see
-Run facts and budgets).
+A part's `facts` are the item values the part works on; the child inherits its parent's facts
+and the part's own values override a same-name parent fact. A split without a `basis` fact is
+ordinary fan-out; the engine does not carry items for it. A run may also declare `budget` and
+`concurrency`: the budget caps the whole fan-out and the concurrency caps how many changed
+items work at once, while carried items spend neither (see Run facts and budgets).
 
 ## Sized to one attempt
 
@@ -319,3 +322,11 @@ reported tokens reach the limit or its wall time does. Its sender raises Budget,
 extends it with `work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`, takes a
 retained result as is, or drops the run. An added Budget is additive: either field may be zero,
 but not both.
+
+## Item state
+
+A run item records its state with its Done result: `{ _tag: Revision, ref }` for a fixed
+target the app can diff, or `{ _tag: Snapshot, evidence }` for a moving target observed with
+evidence. The change-set stage matches items by their facts and compares states; the same
+identifying facts may describe a changed item under a fresh key, but one item may never be
+both carried and changed in the same run.

@@ -6,7 +6,7 @@ import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskReviewHuman, taskRole, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskReviewHuman, taskRole, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
@@ -44,6 +44,9 @@ const taskEvidenceWords = (evidence: Of<typeof Quote> | Of<typeof Evidence>) => 
   ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${targetWords(evidence)}${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
   : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}${targetWords(evidence)}` +
     `${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
+// An item records how its Done result was observed: a fixed ref or a moving snapshot.
+const itemStateWords = (state: Of<typeof ItemState>): string =>
+  state._tag === 'Revision' ? `Revision ${state.ref}` : state._tag
 
 
 // A contract promise carries its own text; the number and ordinal are display words read from
@@ -89,6 +92,8 @@ const collectedWords = (items: readonly CollectedReview[]): readonly string[] =>
   items.flatMap(({ reference, completion, inputs }) => [
     `Collected result ${reference.task} · reported at ${completion.result.reportedIn}, Done at ${reference.doneIn}`,
     ...(completion.result._tag === 'Attempt' ? completion.result.files.map((file) => JSON.stringify({ source: reference, ...file })) : []),
+    ...(completion.result._tag === 'Attempt' && completion.result.state._tag !== 'None'
+      ? [`Item state ${reference.task}: ${itemStateWords(completion.result.state)}`] : []),
     ...completion.outcomes.map((outcome) =>
       `${criterionWords(outcome.criterion)}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}` +
       `${outcome.evidence._tag === 'CommandOutput' && outcome.evidence.source._tag === 'None'
@@ -199,11 +204,13 @@ export const projectTaskWords = (
         const child = project.tasks.get(part.task)
         const name = child?.name ?? part.task
         const role = child ? roleOf(project, child.role)?.name ?? child.role : part.task
-        const facts = part.facts.length ? ' · ' + part.facts.map(({ name, value }) => name + '=' + factValueWords(value)).join(', ') : ''
+        const facts = child?.facts.length ? ' · ' + child.facts.map(({ name, value }) => name + '=' + factValueWords(value)).join(', ') : ''
         return `${name} (${part.task}) · ${role} · ${part.order._tag}${part.order._tag === 'Serial' ? ' · after ' + part.order.after.join(', ') + ' (' + part.order.needs + ')' : ''} · ${part.why}${facts}`
       }),
       ...taskCarriedResults(project, task).map((part) =>
-        `Carried ${part.name} (${part.key}) · Done at ${part.changedIn}`),
+        `Carried ${part.name} (${part.key}) · Done at ${part.changedIn}` +
+        (part.phase._tag === 'Done' && part.phase.result._tag === 'Attempt' && part.phase.result.state._tag !== 'None'
+          ? ` · ${itemStateWords(part.phase.result.state)}` : '')),
     ] : []),
     ...(collected ? Result.isSuccess(collected) ? collectedWords(collected.success) : [collected.failure.why] : []),
     ...(current && Result.isSuccess(current) ? currentWords(current.success) : []),
@@ -211,6 +218,8 @@ export const projectTaskWords = (
     ...operationWords(taskOperations(task)),
     ...(result?._tag === 'Attempt' && result.found._tag !== 'None'
       ? [`Found: ${result.found._tag} · ${result.found.evidence.map(taskEvidenceWords).join('; ')}`] : []),
+    ...(result?._tag === 'Attempt' && result.state._tag !== 'None'
+      ? [`Item state: ${itemStateWords(result.state)}`] : []),
     ...((phase._tag === 'Working' || phase._tag === 'Sent') ? previousWords(phase.previous) : []),
     ...((phase._tag === 'Working' || phase._tag === 'Sent') ? (() => {
       const feedback = phase._tag === 'Working' ? phase.attempt.feedback : phase.feedback
