@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import { hostRole,
-  ProposalValue, Rationale, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleKeyFor, staffOf, versionOf,
+  ProposalValue, Rationale, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleKeyFor, aiStaffOf, versionOf,
   type ProjectPhase, type ProjectEvent, type Project, type Refusal,
 } from '../schema/project.ts'
 
@@ -41,7 +41,7 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
   }
   if (phase._tag === 'Onboarding' && from === 'Onboarding') {
     const proposals = approvedProposals(project)
-    const staff = staffOf(project, hostRole(project).key)
+    const staff = aiStaffOf(project, hostRole(project).key)
     if (!proposals || !staff) return wrong()
     if (project.changedIn > read || proposals.some(({ acceptedIn }) => acceptedIn > read)) return stale()
     const declared = new Set(proposals.flatMap(({ value }) =>
@@ -69,7 +69,7 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
     return [...project.sessions.values()].every((session) => session._tag === 'Ended')
       ? commit({ _tag: 'Ended', endedIn: number }) : wrong()
   if (phase._tag !== 'Active') return wrong()
-  const host = staffOf(project, hostRole(project).key)
+  const host = aiStaffOf(project, hostRole(project).key)
   return phase.work._tag === 'NotStarted' && (boundHostSession(project) || [...project.sessions.values()].some((session) =>
     session.staff === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn))
     ? commit({ ...phase, _tag: 'Started', work: { _tag: 'Started', startedIn: number } }) : wrong()

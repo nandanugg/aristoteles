@@ -24,6 +24,9 @@ expression to select registry rows, and `OUT` to choose the log directory.
 The target is 120 seconds per row, with a 600-second cutoff. The shared model
 stays under about 500 lines and each check stays under about 80.
 
+`humanStage` covers a workflow stage whose reviewer role is served by a Human: the person's
+ordinary review facts move it next or back, and an AI staff or another human cannot report them.
+
 The four shared task answers live once in the `derivation` module of [lines](lines.qnt):
 which attempt is unsettled and which one a report or a drop must account for (`ownUnsettled`,
 `observe`, `drop`, with one `settled` predicate), who owes the next move and whether a move is

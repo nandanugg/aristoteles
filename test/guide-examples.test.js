@@ -7,7 +7,7 @@ import { Schema } from 'effect'
 import {
   Answer, AnswerKind, Assessment, Found, Goal, LaunchText, Markdown, Owner, PartitionDraft,
   ProposalSubmission, ProposalValue, QuestionKey, QuestionOwner, Rationale, RelayedActDraft, Rule,
-  ReviewSubmission, Roles, Staff, Subscription, TaskDraft, TaskDraftWithPartition, TaskKey,
+  AiStaff, ReviewSubmission, Roles, Subscription, TaskDraft, TaskDraftWithPartition, TaskKey,
   TaskReviewFacts, WorkResult,
 } from '../core/schema/project.ts'
 
@@ -18,7 +18,7 @@ const GUIDES = join(ROOT, 'guides')
 const ProjectSkills = Schema.Struct({
   models: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ skills: Schema.optionalKey(Schema.String) }))),
 })
-const Opening = Schema.Struct({ owner: Owner, roles: Roles, staff: Staff, subscription: Subscription })
+const Opening = Schema.Struct({ owner: Owner, roles: Roles, staff: AiStaff, subscription: Subscription })
 const LaunchTemplate = Schema.Struct({ launch: LaunchText })
 const QuestionDraft = Schema.Struct({ key: QuestionKey, owner: QuestionOwner, text: Markdown, expects: AnswerKind })
 const Correction = Schema.Struct({ goal: Goal, why: Rationale })

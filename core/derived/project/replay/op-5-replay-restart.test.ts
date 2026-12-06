@@ -15,9 +15,9 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  Direction, Rationale, ReadPosition, Staff, StaffSessionKey, TaskKey, staffedIn,
+  Direction, Rationale, ReadPosition, StaffSessionKey, TaskKey, staffedIn,
   taskReviewCriteria, type LiveSession, type Project, type Of,
-} from '../../../schema/project.ts'
+  AiStaff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { projectOriginals } from '../../../services/project.ts'
 import { activateTasks, draftFor, promptDirection, send } from '../../../../src/store/task.probe.ts'
@@ -125,9 +125,9 @@ const groupReview = (journal: Journal, project: Project, key: Of<typeof TaskKey>
 test('groupReportRestart releases the whole group when the serving child dies and files each fact after', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
-    const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
-    const pipelineStaff = Schema.decodeUnknownSync(Staff)({
+    const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: 2 })
+    const queueStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
+    const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({
       ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1,
     })
     const created = yield* create(journal, [maker], hostStaff)

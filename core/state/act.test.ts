@@ -417,7 +417,7 @@ test('the relayed acceptance of a staffing fix applies the plan and the task fix
     if (staffing?.value._tag !== 'Staffing')
       throw new Error('Expected the applied staffing')
     expect(Number(staffing.number)).toBe(Number(previous.number) + 1)
-    expect([...staffing.value.staff.values()].map((row) => String(row.model))).toContain('stronger')
+    expect([...staffing.value.staff.values()].flatMap((row) => row._tag === 'Staff' ? [String(row.model)] : [])).toContain('stronger')
     expect(accepted.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Sent' })
     expect(accepted.state.acts.get(actKey('staffing-accept'))?.phase).toMatchObject({ in: accepted.following[0]?.number })
     yield* folded(journal, accepted.state)
@@ -724,7 +724,7 @@ test('the CLI relays a direct target and the owner accepts a risky one', () => w
     const asked = yield* projectActCommand(journal, 'relay', undefined, askedState.read,
       Bun.YAML.stringify({ key: actKey('cli-end'), words: 'End it.', target: { _tag: 'End' } })).pipe(asHost)
     const ended = (yield* observeSession(journal, asked.state, binding(asked.state).key, 'Ended')).state
-    const owner = Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' } } as const) })
+    const owner = Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' }, name: Name.make('Owner') } as const) })
     const accepted = yield* projectActCommand(journal, 'accept', actKey('cli-end'), ended.read).pipe(owner)
     expect(accepted.state.phase._tag).toBe('Ended')
     expect(accepted.state.acts.get(actKey('cli-start'))?.phase).toMatchObject({ _tag: 'Applied' })

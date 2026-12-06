@@ -8,7 +8,7 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  ContractText, Direction, ProposalKey, ReadPosition, TaskKey, taskReviewCriteria,
+  ContractText, Direction, Name, ProposalKey, ReadPosition, TaskKey, taskReviewCriteria,
   type Of, type Project, type Task,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -67,7 +67,7 @@ const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) 
 }
 const brief = (journal: Journal, key: typeof TaskKey.Type) =>
   projectBriefCommand(journal, key).pipe(Effect.provideService(Authority, {
-    actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' } } as const),
+    actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' }, name: Name.make('Owner') } as const),
   }))
 const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, facts: unknown) =>
   submit(journal, { ...taskLine(key), read: project.read, move: 'review', input: { facts } }).pipe(

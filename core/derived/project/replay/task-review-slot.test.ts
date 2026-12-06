@@ -11,18 +11,18 @@ import { activateTasks, draftFor, promptDirection, reportReview, resultInput, re
 import { observeSession } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  Direction, EventNumber, ReadPosition, StaffSessionKey, Staff, TaskKey, staffedIn, subagentCapacity,
+  Direction, EventNumber, ReadPosition, StaffSessionKey, TaskKey, staffedIn, subagentCapacity,
   type LiveSession, type Project,
-} from '../../../schema/project.ts'
+  AiStaff } from '../../../schema/project.ts'
 import { picked } from './itf.probe.ts'
 import { integer, readTrace, record, registeredChecks } from './driver.ts'
 
 const check = 'reviewSlot'
 const kinds = ['success', 'fault', 'mutant'] as const
 const workRole = role('maker')
-const hostStaff = Staff.make({ ...staff, roles: [host.key], subagents: Schema.decodeUnknownSync(Staff.fields.subagents)(1) })
-const ownStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:own', roles: [pipeline.key], subagents: 1 })
-const queuedStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [workRole.key], subagents: 0 })
+const hostStaff = AiStaff.make({ ...staff, roles: [host.key], subagents: Schema.decodeUnknownSync(AiStaff.fields.subagents)(1) })
+const ownStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:own', roles: [pipeline.key], subagents: 1 })
+const queuedStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [workRole.key], subagents: 0 })
 const ownKey = StaffSessionKey.make('session:own')
 const firstHost = { ...session, staff: hostStaff.key }
 const ownSession = { ...session, key: ownKey, staff: ownStaff.key }

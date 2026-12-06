@@ -8,7 +8,8 @@ import { Schema } from 'effect'
 import { LiveSession, taskLine } from '../../../schema/project.ts'
 import {
   attemptToDrop, attemptToObserve, observationWaits, parentOf, pipelineStaff, senderOf, staffOf,
-  taskAdmission, taskDepth, taskDropDisposition, taskMembership, taskReviewStaff, unsettledAttempt,
+  taskAdmission, taskDepth, taskDropDisposition, taskMembership, taskReviewHuman, taskReviewStaff,
+  unsettledAttempt,
   type Of, type Owner, type Party, type Project, type Task,
 } from '../../../schema/project.ts'
 import { availableSteps } from '../next-step.ts'
@@ -151,8 +152,10 @@ export const expectConsistent = (project: Project): void => {
     // The start refusal is a separate observation gate.
     if (task.phase._tag === 'Sent' && observationWaits(project, task).length > 0)
       expect(admission).toBe('Ready')
-    // The review row serves the same wait; a hosted review runs in the host's session.
-    if (task.phase._tag === 'Reviewing') expect(taskReviewStaff(project, task)).toBeDefined()
+    // The review row serves the same wait; a hosted review runs in the host's session and a
+    // workflow stage waits for the Human who serves its reviewer role.
+    if (task.phase._tag === 'Reviewing')
+      expect(taskReviewStaff(project, task) ?? taskReviewHuman(project, task)).toBeDefined()
   }
   // The partition the page and admission read: every current task appears once.
   const current = [...project.tasks.values()].filter((task) => taskMembership(project, task) === 'Current')

@@ -7,8 +7,8 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, reviewReturn, raisedReason, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt,
-  type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, humanOf, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt,
+  type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskPhase, type TaskState,
 } from '../schema/project.ts'
 
 const wrongMove = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the current task phase.')))
@@ -326,7 +326,7 @@ export const applyTaskMove = (
     }
     case 'Sent': {
       if (before._tag !== event.from) return wrongMove()
-      const staff = staffOf(project, taskRole(task))
+      const staff = aiStaffOf(project, taskRole(task))
       if (!session || actor._tag !== 'Session') return retired()
       if (read < session.startedIn) return stale()
       if (!staff || staff.key !== session.staff) return wrongActor()
@@ -498,7 +498,7 @@ export const applyTaskMove = (
         if (!session || actor._tag !== 'Session' || read < session.startedIn) return retired()
         const reviewer = taskReviewStaff(project, task)
         if (!reviewer || reviewer.key !== session.staff) return wrongActor()
-        const hostedReview = staffOf(project, task.reviewer)?.subagents === 0
+        const hostedReview = aiStaffOf(project, task.reviewer)?.subagents === 0
         // The group's token comes from the dispatch batch, not from the projection a
         // single assign leaves behind. A member that is not part of such a batch is only
         // a lone hosted group of one.
@@ -521,10 +521,7 @@ export const applyTaskMove = (
       const submittedReason = 'reason' in event.input ? event.input.reason : undefined
       if (!('facts' in event.input)) return wrongMove()
       const { queuedIn, facts } = event.input
-      if (assignment._tag !== 'Assigned' || queuedIn !== assignment.queuedIn) return retired()
-      if (!session || read < session.startedIn || session.key !== assignment.actor.key) return retired()
-      // The review reads the limit the work pinned when its attempt began.
-      return Result.flatMap(reviewTask(project, task, before, facts, history), (phase) => {
+      const finishReview = (phase: Extract<TaskPhase, { _tag: 'Done' | 'Raised' | 'Working' | 'Split' | 'Sent' }>) => {
         if (reviewMove(phase) !== event.move || (event.move === 'raise' && (phase._tag !== 'Raised' || raisedReason(phase) !== submittedReason)))
           return wrongMove()
         if (phase._tag === 'Working') {
@@ -533,7 +530,7 @@ export const applyTaskMove = (
           const staff = working && (working._tag === 'Live' || working._tag === 'Paused')
             ? staffOfSession(project, working) : undefined
           if (!staff) return retired()
-          if (attempt.where === 'Subagent' && staff.key !== session.staff &&
+          if (attempt.where === 'Subagent' && session && staff.key !== session.staff &&
               subagentCapacity(project, staff).freeSubagents === 0) return noChild()
           return enterLeaf({ ...phase, attempt: pinnedAttempt(project, task, attempt, read) },
             { retryCount: RetryCount.make(task.retryCount + 1) })
@@ -550,7 +547,19 @@ export const applyTaskMove = (
         return result._tag === 'Attempt'
           ? enterLeaf({ ...phase, retained: { ...retained, result } })
           : enterParent({ ...phase, retained: { ...retained, result } })
-      })
+      }
+      // A stage whose reviewer role is a Human owes the person's ordinary review facts; the
+      // review waits unassigned because no session takes it. Any other actor is refused.
+      const human = humanOf(project, task.reviewer)
+      if (human) {
+        if (actor._tag !== 'Human') return wrongActor()
+        if (assignment._tag !== 'Waiting' || queuedIn !== assignment.queuedIn) return retired()
+        return Result.flatMap(reviewTask(project, task, before, facts, history), finishReview)
+      }
+      if (assignment._tag !== 'Assigned' || queuedIn !== assignment.queuedIn) return retired()
+      if (!session || read < session.startedIn || session.key !== assignment.actor.key) return retired()
+      // The review reads the limit the work pinned when its attempt began.
+      return Result.flatMap(reviewTask(project, task, before, facts, history), finishReview)
     }
   }
 }

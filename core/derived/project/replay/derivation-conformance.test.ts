@@ -58,6 +58,9 @@ const wait = (value: ReturnType<typeof waitReasonOf>): unknown => {
     case 'Capacity': return 'WCapacity'
     case 'Paused': return 'WPaused'
     case 'NoSession': return 'WNoSession'
+    // The model has no Human wait; a Human state in a derivation witness is a mismatch,
+    // never the undefined answer an unhandled tag used to produce.
+    case 'Human': return 'WHuman'
     case 'Unsettled': return { tag: 'WUnsettled', value: Number(value.attempt) }
   }
 }

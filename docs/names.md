@@ -85,5 +85,6 @@ table above only.
 | Token count | `TokenCount` = a non-negative integer count of measured tokens |
 | Session usage | `Usage` = `NotReported | Reported { tokens }` |
 | Live session | `LiveSession` = the `Live` session record with its pane |
-| Wait reason | `WaitReason` = `Ready | Replaced | Predecessor { task } | Contract { parent } | ReviewQueue | Capacity { staff } | Paused { staff } | NoSession { staff } | Unsettled { task, attempt }`; admission answers are its `Ready`, `Predecessor`, `Contract` and `Replaced` tags |
-| Owner-wait badge | `WaitKind` = `System | Guidance | Relay | Question | Proposal | Activation | End` |
+| Wait reason | `WaitReason` = `Ready | Replaced | Predecessor { task } | Contract { parent } | ReviewQueue | Capacity { staff } | Paused { staff } | NoSession { staff } | Human { staff } | Unsettled { task, attempt }`; admission answers are its `Ready`, `Predecessor`, `Contract` and `Replaced` tags |
+| Staffing assignment | `StaffingMember` = `Staff | Human`; a `Human` is `{ key, name, roles }` with no model, launch, subagents or subscription |
+| Owner-wait badge | `WaitKind` = `System | Guidance | Human | Relay | Question | Proposal | Activation | End` |

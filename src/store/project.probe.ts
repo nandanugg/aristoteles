@@ -6,10 +6,10 @@ import { Effect, Schema } from 'effect'
 import { acknowledgeSession, reserveSession } from '../../core/actions/staff-session.ts'
 import { Authority, submit } from '../../core/actions/project.ts'
 import { boundHostSession, staffedIn,
-  LiveSession, Owner, ReadPosition, Role, Staff, Subscription, Rationale, refuse,
+  LiveSession, Owner, ReadPosition, Role, Subscription, Rationale, refuse,
   type EventNumber, type Pane, type Refusal, type Project, type StaffKey, type StaffSessionKey,
-  staffByKey, type Of, type Projection, type StoredActor,
-} from '../../core/schema/project.ts'
+  aiStaffByKey, type Of, type Projection, type StoredActor,
+  AiStaff } from '../../core/schema/project.ts'
 import { Env } from '../services/io.ts'
 import type { Committed, Journal } from '../services/project.ts'
 import { openProjectJournal } from './project.ts'
@@ -30,7 +30,7 @@ export const subscription = Schema.decodeUnknownSync(Subscription)({
   key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed', usageWindow: 300,
   sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' },
 })
-export const staff = Schema.decodeUnknownSync(Staff)({
+export const staff = Schema.decodeUnknownSync(AiStaff)({
   _tag: 'Staff', key: 'staff:worker', name: 'Worker', roles: [host.key, pipeline.key], subagents: 2,
   model: 'test-model', launch: 'agent', why: 'Read the evidence', subscription: { key: subscription.key },
 })
@@ -39,13 +39,13 @@ export const session = Schema.decodeUnknownSync(LiveSession)({
 })
 export const ownerInput = (journal: Journal, input: unknown) =>
   submit(journal, input).pipe(Effect.provideService(Authority, {
-    actor: Effect.succeed({ _tag: 'Human', actor: human } as const),
+    actor: Effect.succeed({ _tag: 'Human', actor: human, name: owner.name } as const),
   }))
 export const staffInput = (journal: Journal, input: unknown, live = session) =>
   submit(journal, input).pipe(Effect.provideService(Authority, {
     actor: Effect.succeed({ _tag: 'Staff', session: live } as const),
   }))
-export const create = (journal: Journal, roles: readonly Of<typeof Role>[] = [], initialStaff = staff) => ownerInput(journal, { read: 0, line: 'Project', move: 'open', input: { owner, roles: [host, pipeline, ...roles], staff: Schema.encodeSync(Staff)(initialStaff), subscription } })
+export const create = (journal: Journal, roles: readonly Of<typeof Role>[] = [], initialStaff = staff) => ownerInput(journal, { read: 0, line: 'Project', move: 'open', input: { owner, roles: [host, pipeline, ...roles], staff: Schema.encodeSync(AiStaff)(initialStaff), subscription } })
 export const startFixtureSession = (journal: Journal, state: Projection, live = session) => {
   if (!state || state.phase._tag === 'Ended') throw new Error('Open the test project first')
   const bound = boundHostSession(state)
@@ -75,7 +75,7 @@ export const startSession = (
     readonly pane: Of<typeof Pane>; readonly staffedIn: Of<typeof EventNumber>
   },
 ): Effect.Effect<Committed, Refusal> => Effect.gen(function* () {
-  const staff = staffByKey(project, session.staff)
+  const staff = aiStaffByKey(project, session.staff)
   if (!staff) return yield* Effect.fail(refuse('WrongActor', Rationale.make('Staffing does not include that staff.')))
   const address = session.key
   const reserved = yield* reserveSession(journal, project, address, staff, session.staffedIn)

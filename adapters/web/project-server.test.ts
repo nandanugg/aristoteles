@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runTaskCommands } from '../../core/effects/project-commands.ts'
-import { Direction, ReadPosition, Staff } from '../../core/schema/project.ts'
+import { Direction, ReadPosition, AiStaff } from '../../core/schema/project.ts'
 import { digest } from '../../core/services/project.ts'
 import { host, open, owner, pipeline, session, staff, staffInput, subscription, withJournal } from '../../src/store/project.probe.ts'
 import { promptDirection, taskKey, toWorking } from '../../src/store/task.probe.ts'
@@ -57,7 +57,7 @@ test('the page serves an empty journal and accepts the opening', () => withJourn
       headers: { origin: server.url.origin, 'content-type': 'application/json' },
       body: JSON.stringify({
         read: 0, line: 'Project', move: 'open', input: {
-          owner, roles: [host, pipeline], staff: Schema.encodeSync(Staff)(staff), subscription,
+          owner, roles: [host, pipeline], staff: Schema.encodeSync(AiStaff)(staff), subscription,
         },
       }),
     })

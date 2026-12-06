@@ -4,7 +4,7 @@ import {
   acknowledgeSession, cancelSession, observeSession, readOpenProject, reportSessionUsage, reserveSession, staffAuthority, startChild,
 } from '../../core/actions/staff-session.ts'
 import { hostRole,
-  Rationale, refuse, sessionMayStart, latestSession, staffByKey, staffOf, staffOfSession, staffedIn, taskRole, subagentCapacity, activeWork, TokenCount,
+  Rationale, refuse, sessionMayStart, latestSession, aiStaffByKey, aiStaffOf, staffOfSession, staffedIn, taskRole, subagentCapacity, activeWork, TokenCount,
   ReadPosition, type EventNumber, type LiveSession, type StaffSession, type Of, type Pane, type Project, type Refusal,
   type StaffSessionKey, type Staff, type StaffKey, type TaskKey, type Usage,
 } from '../../core/schema/project.ts'
@@ -84,12 +84,12 @@ export const staffSessionOperations = (
   return {
     launch: (staff, key, basis) => locked((project) => Effect.gen(function* () {
       if (project.sessions.has(key)) return yield* stale()
-      const assigned = staffByKey(project, staff)
+      const assigned = aiStaffByKey(project, staff)
       if (!assigned) return yield* wrongMove()
       const activation = project.phase
       if ((activation._tag === 'Activating' || activation._tag === 'RollingBack' ||
           activation._tag === 'Active') &&
-          staffOf(project, hostRole(project).key)?.key === assigned.key) return yield* wrongMove()
+          aiStaffOf(project, hostRole(project).key)?.key === assigned.key) return yield* wrongMove()
       const pending = latestSession(project, assigned)
       let state = project
       if (pending?._tag === 'Starting') {
@@ -141,7 +141,7 @@ export const staffSessionOperations = (
         changed(Effect.andThen(provider.child(session, staff, taskKey, child), startChild(journal, project, taskKey, session, work)))
       if (work === 'Review') {
         // A role with its own subagents takes the review itself; only a hosted review queues.
-        if (!task || staffOf(project, task.reviewer)?.subagents !== 0) {
+        if (!task || aiStaffOf(project, task.reviewer)?.subagents !== 0) {
           const queuedIn = yield* checkTaskReview(project, taskKey, session)
           return yield* open({ _tag: 'Review', queuedIn })
         }
@@ -150,7 +150,7 @@ export const staffSessionOperations = (
         return yield* open({ _tag: 'Review', queuedIn })
       }
       if (task?.phase._tag !== 'Sent') return yield* wrongMove()
-      const serving = staffOf(project, taskRole(task))
+      const serving = aiStaffOf(project, taskRole(task))
       if (!serving || serving.key !== staff.key)
         return yield* Effect.fail(refuse('WrongActor', Rationale.make('This staff does not serve the assigned role.')))
       if (subagentCapacity(project, staff).freeSubagents === 0)

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { Result } from 'effect'
 import {
   ApprovedFiles, Markdown, Name, Rationale, Refusal, Submission, approvedProposals, boundHostSession, hostRole, hostSession,
-  projectLine, roleOf, staffingVersion, staffOf,
+  aiStaffOf, projectLine, roleOf, staffingVersion,
   type ApprovedFile, type ApprovedTargets, type Of, type Project, type ProjectPhase, type Proposal,
   type ProposalValue, type Version,
 } from '../../../core/schema/project.ts'
@@ -101,7 +101,7 @@ const hostReadyForStart = (project: Project): boolean => {
   const phase = project.phase
   if (phase._tag !== 'Active' || phase.work._tag !== 'NotStarted') return false
   if (boundHostSession(project)) return true
-  const host = staffOf(project, hostRole(project).key)
+  const host = aiStaffOf(project, hostRole(project).key)
   return [...project.sessions.values()].some((session) =>
     session.staff === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn)
 }

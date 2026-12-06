@@ -9,9 +9,9 @@ import {
   create, open, session, staff, startFixtureSession, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import {
-  ProposalKey, ProposalValue, projectStaff, RoleKey, Staff, StaffingPlan, TaskKey,
+  ProposalKey, ProposalValue, projectStaff, RoleKey, StaffingPlan, TaskKey,
   type Of, type Project,
-} from '../../../schema/project.ts'
+  AiStaff } from '../../../schema/project.ts'
 import { readTrace } from './driver.ts'
 
 const check = 'roleAddition'
@@ -24,7 +24,7 @@ const newRole = Schema.decodeUnknownSync(ProposalValue)({
 const traceOf = (kind: (typeof kinds)[number]) =>
   readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
 const coverAll = (project: Project): Of<typeof StaffingPlan> => {
-  const assigned = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [...project.roles.keys()] })
+  const assigned = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [...project.roles.keys()] })
   return { staff: new Map([[staff.key, assigned]]), subscriptions: new Map([[subscription.key, subscription]]) }
 }
 const roleFor = (modeled: unknown) => {
@@ -112,7 +112,7 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
           const key = roleFor(step.state.lastRole)
           const remaining = [...state.roles.keys()].filter((item) => item !== key)
           if (!state.roles.has(key) || remaining.length === 0) break
-          const assigned = Schema.decodeUnknownSync(Staff)({ ...staff, roles: remaining })
+          const assigned = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: remaining })
           const refused = yield* Effect.result(proposeStaffing(journal, state, {
             staff: new Map([[staff.key, assigned]]), subscriptions: new Map([[subscription.key, subscription]]),
           }, ProposalKey.make('proposal:omit-' + ++plans)))

@@ -16,9 +16,9 @@ import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import { assignTaskReview } from '../../../actions/task-review.ts'
 import {
-  ContractText, Direction, GuidanceText, ProposalKey, Rationale, Staff, TaskKey, taskPromptCriteria,
+  ContractText, Direction, GuidanceText, ProposalKey, Rationale, TaskKey, taskPromptCriteria,
   type Of, type Project,
-} from '../../../schema/project.ts'
+  AiStaff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { digest } from '../../../services/project.ts'
 import {
@@ -48,7 +48,7 @@ const promises = (version: string) => [
   ContractText.make(`${version}: the earlier part supplies its result to the later part before integration.`),
   ContractText.make(`${version}: the later part reports the integrated change to the parent review.`),
 ]
-const shellStaff = Schema.decodeUnknownSync(Staff)({ ...staff, launch: 'sh -c "sleep 90"' })
+const shellStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, launch: 'sh -c "sleep 90"' })
 const shellProjectFor = (journal: Journal) => Effect.gen(function* () {
   const opened = yield* create(journal, [], shellStaff)
   const staffed = yield* acceptStaffing(journal, opened.state, {

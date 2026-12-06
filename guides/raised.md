@@ -35,6 +35,14 @@ fresh review. If the owner sends it back, read the reason with
 with `move: submit` and `input: { value }` on the same proposal. If the assessment changes the
 cause, the old draft is withdrawn.
 
+## A workflow stage served by a person
+
+When the stage's reviewer role is served by a Human, a break is ordinary review feedback, not a
+raise: the person reports `Breaks` with its evidence and the stage returns next or back by the
+normal review derivation (work guide live-work). The owner's choices here — take as is, drop,
+accept a proposal — remain coordination decisions; they never substitute for the person's
+review facts.
+
 ## The owner's choices
 
 The owner can take a finished result as is with

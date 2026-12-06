@@ -7,9 +7,9 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { runTaskCommands } from '../../../effects/project-commands.ts'
 import {
-  Direction, EventNumber, ReadPosition, Staff, TaskKey, taskPromptCriteria,
+  Direction, EventNumber, ReadPosition, TaskKey, taskPromptCriteria,
   type LiveSession, type Of, type Project,
-} from '../../../schema/project.ts'
+  AiStaff } from '../../../schema/project.ts'
 import { digest, type Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
@@ -100,7 +100,7 @@ const recorded = (project: Project, key: Key) => {
   if (phase?._tag !== 'Reviewing' || !phase.outcomes[0]) throw new Error('Expected a recorded command outcome')
   return phase.outcomes[0]
 }
-const shellStaff = Schema.decodeUnknownSync(Staff)({ ...staff, launch: 'sh -c "sleep 90"' })
+const shellStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, launch: 'sh -c "sleep 90"' })
 const nested = (journal: Journal) => Effect.gen(function* () {
   const opened = yield* create(journal, [], shellStaff)
   const staffed = yield* acceptStaffing(journal, opened.state, {

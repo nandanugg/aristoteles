@@ -13,9 +13,9 @@ import {
   create, open, owner, ownerInput, role, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import {
-  Goal, Name, Rationale, ReadPosition, RelayedActKey, Staff, StaffSessionKey, StoredEvent, TaskKey,
+  Goal, Name, Rationale, ReadPosition, RelayedActKey, StaffSessionKey, StoredEvent, TaskKey,
   boundHostSession, relayedRisk, relayedTarget, staffedIn, type Of, type Project,
-} from '../../../schema/project.ts'
+  AiStaff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { expectConsistent } from './derivation.probe.ts'
 
@@ -26,7 +26,7 @@ import { expectConsistent } from './derivation.probe.ts'
 // human drop event.
 
 const makerRole = role('maker')
-const maker = Schema.decodeUnknownSync(Staff)({
+const maker = Schema.decodeUnknownSync(AiStaff)({
   _tag: 'Staff', key: 'staff:maker', name: 'Maker', roles: [makerRole.key], subagents: 0,
   model: 'test-model', launch: 'agent', why: 'Do the part.', subscription: { key: subscription.key },
 })

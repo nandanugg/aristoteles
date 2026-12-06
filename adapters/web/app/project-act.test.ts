@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { Schema } from 'effect'
 import {
   DutyText, EventNumber, FilePath, Found, Goal, Owner, Introduction, LaunchText, LineNumber, Lines, Markdown, ModelName,
-  Name, PartDraft, PartitionDraft, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey, Staff,
+  AiStaff, Name, PartDraft, PartitionDraft, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey,
   StaffKey, StaffSessionKey, Starting, SubagentCount, Subscription, SubscriptionKey, Summary, TaskKey, TaskQuote,
   type ActTarget, type Of,
 } from '../../../core/schema/project.ts'
@@ -78,7 +78,7 @@ describe('a drop ask', () => {
 })
 
 const owner = Owner.make({ _tag: 'Human', name: Name.make('Nanda') })
-const worker = Staff.make({
+const worker = AiStaff.make({
   _tag: 'Staff', key: StaffKey.make('staff:worker'), name: Name.make('Worker'),
   model: ModelName.make('test-model'), launch: LaunchText.make('agent'),
   subagents: SubagentCount.make(1), roles: [RoleKey.make('role:host')],

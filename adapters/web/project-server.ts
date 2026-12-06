@@ -131,7 +131,7 @@ const pageOwner = (journal: Parameters<typeof activationOwner>[0], name: string)
       if (failure.code !== 'WrongMove' || !failure.why.startsWith('Open the project first')) return Effect.fail(failure)
       if (!Schema.is(Name)(name))
         return Effect.fail(refuse('WrongActor', Rationale.make('Set the directory’s Git user name before opening the project.')))
-      return Effect.succeed({ _tag: 'Human' as const, actor: Owner.make({ _tag: 'Human', name }) })
+      return Effect.succeed({ _tag: 'Human' as const, actor: Owner.make({ _tag: 'Human', name }), name })
     },
     onSuccess: (actor) => Effect.succeed(actor),
   })

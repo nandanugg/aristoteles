@@ -10,7 +10,7 @@ import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
 import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
-import { Staff, TaskKey, type Of } from '../../../schema/project.ts'
+import { TaskKey, type Of , AiStaff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { digest } from '../../../services/project.ts'
 import {
@@ -21,7 +21,7 @@ import {
 // reconciled after a restart. These replays use the real run-record area, real tmux panes,
 // and the shipped `projectRuns` reconciler, not a rewritten state.
 
-const shellStaff = Schema.decodeUnknownSync(Staff)({ ...staff, launch: 'sh -c "sleep 90"' })
+const shellStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, launch: 'sh -c "sleep 90"' })
 
 const token = (run: string) => 'run.' + run + '.' + '8'.repeat(64)
 const runArea = (dir: string, journal: Journal, path: string) =>
@@ -95,11 +95,11 @@ const groupHead = TaskKey.make('task:group-first')
 const groupSecond = TaskKey.make('task:group-second')
 const groupThird = TaskKey.make('task:group-third')
 const groupWaiting = (journal: Journal) => Effect.gen(function* () {
-  const hostStaff = Schema.decodeUnknownSync(Staff)({
+  const hostStaff = Schema.decodeUnknownSync(AiStaff)({
     ...staff, roles: [host.key], subagents: 2, launch: 'sh -c "sleep 90"',
   })
-  const makerStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
-  const pipelineStaff = Schema.decodeUnknownSync(Staff)({
+  const makerStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
+  const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({
     ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1,
   })
   const opened = yield* create(journal, [maker], hostStaff)

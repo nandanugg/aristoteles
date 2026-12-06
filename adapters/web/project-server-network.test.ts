@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { Schema } from 'effect'
-import { Staff } from '../../core/schema/project.ts'
+import { AiStaff } from '../../core/schema/project.ts'
 import { startProjectServer, ownHost, ownOrigin, networkAddresses } from './project-server.ts'
 import { host, owner, pipeline, staff, subscription, withJournal } from '../../src/store/project.probe.ts'
 
@@ -79,7 +79,7 @@ test('the empty served page opens only for the configured Git owner', () => with
   try {
     const snapshot = new URL('api/project/snapshot', server.url)
     expect(await (await fetch(snapshot)).json()).toEqual({ project: null, events: [] })
-    const opening = { owner, roles: [host, pipeline], staff: Schema.encodeSync(Staff)(staff), subscription }
+    const opening = { owner, roles: [host, pipeline], staff: Schema.encodeSync(AiStaff)(staff), subscription }
     const post = (name: string) => fetch(new URL('api/project/submissions', server.url), {
       method: 'POST', headers: { origin: server.url.origin, 'content-type': 'application/json' },
       body: JSON.stringify({ line: 'Project', move: 'open', read: 0, input: {

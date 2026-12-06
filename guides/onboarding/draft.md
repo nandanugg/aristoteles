@@ -21,10 +21,13 @@ The owner's name must equal the project's Git user name (`git config user.name`)
 says which name the file has and which name the directory uses.
 
 The opening file has `owner`, `roles` (exactly one Host and one Pipeline; a Work role may be
-listed too), `staff` (the initial staff assigned to the host), and `subscription`. Use the checked
-records. Opening needs only the Host and Pipeline roles; a Work role that the assessment shows is
-added later as a Role proposal. This complete example needs only the owner name and the CLI
-values replaced:
+listed too), `staff` (the initial AI staff assigned to the host), and `subscription`. Use the
+checked records. Opening needs only the Host and Pipeline roles; a Work role that the assessment
+shows is added later as a Role proposal. A later staffing proposal may assign that Work role to a
+Human (`_tag: Human` with a key, name and roles) as a workflow reviewer; the Host and Pipeline
+stay AI. The owner is the only human who can access the project, so that Human is the owner;
+there is no identity, login, or invite for anyone else, ever. This complete example needs only
+the owner name and the CLI values replaced:
 
 ```yaml
 # schema: Opening
@@ -61,6 +64,18 @@ roles:
         summary: Write the result
         introduction: Read the brief and the accepted direction.
         duties: [Write the assigned result.]
+  # A Work role the staffing proposal gives to a Human. It is declared here and left
+  # uncovered until that proposal assigns it.
+  - _tag: Work
+    key: role:reviewer
+    name: Reviewer
+    responsibility:
+      number: 1
+      acceptedIn: 1
+      value:
+        summary: Review the result
+        introduction: Read the result and its evidence.
+        duties: [Confirm the result against the pinned criteria.]
 staff:
   _tag: Staff
   key: staff:host
@@ -130,9 +145,11 @@ key names the new role key: `proposal:writer` adds `role:writer`. Accepting it a
 the roles map; it never changes or removes an existing role. A role is edited only by a
 Responsibility proposal and is never deleted.
 
-The new role is uncovered until a staffing proposal assigns it to staff. No task may be sent to
-an uncovered role, so propose the staffing change after the role is accepted. A role given in
-the opening file counts the same way and needs staffing before tasks use it.
+The new role is uncovered until a staffing proposal assigns it to an AI staff or a Human. No
+task may be sent to an uncovered role, so propose the staffing change after the role is accepted.
+A role given in the opening file counts the same way and needs staffing before tasks use it. A
+Human serves a workflow role as the stage's reviewer; the work role of a task still needs an AI
+staff.
 
 ## The page and activation
 

@@ -1,5 +1,5 @@
 import {
-  staffOf, taskDepth, taskStandards, type EventNumber, type Project, type Proposal, type StaffSessionKey, type Task, type TaskKey, type Of,
+  aiStaffOf, taskDepth, taskStandards, type EventNumber, type Project, type Proposal, type StaffSessionKey, type Task, type TaskKey, type Of,
 } from '../schema/project.ts'
 
 // The host's review queue is derived in one place, from the items themselves: a review's own
@@ -10,7 +10,7 @@ import {
 const entryOf = (task: Task): Of<typeof EventNumber> | undefined =>
   task.phase._tag === 'Reviewing' ? task.phase.assignment.queuedIn : undefined
 
-const hosted = (project: Project, task: Task) => staffOf(project, task.reviewer)?.subagents === 0
+const hosted = (project: Project, task: Task) => aiStaffOf(project, task.reviewer)?.subagents === 0
 
 const waiting = (task: Task): boolean =>
   task.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Waiting'

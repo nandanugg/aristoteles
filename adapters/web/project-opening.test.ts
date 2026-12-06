@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Schema } from 'effect'
-import { Staff } from '../../core/schema/project.ts'
+import { AiStaff } from '../../core/schema/project.ts'
 import { host, owner, pipeline, staff, subscription, withJournal } from '../../src/store/project.probe.ts'
 import { startProjectServer } from './project-server.ts'
 
@@ -18,7 +18,7 @@ test('the empty served page can open once for the configured owner', () => withJ
     expect(await (await fetch(snapshot)).json()).toEqual({ project: null, events: [] })
     // The opening form's owner gate reads this route: the name is the directory's Git user.
     expect(await (await fetch(new URL('api/project/owner', server.url))).json()).toEqual({ owner: owner.name })
-    const opening = { owner, roles: [host, pipeline], staff: Schema.encodeSync(Staff)(staff), subscription }
+    const opening = { owner, roles: [host, pipeline], staff: Schema.encodeSync(AiStaff)(staff), subscription }
     const post = (name: string) => fetch(new URL('api/project/submissions', server.url), {
       method: 'POST', headers: { origin: server.url.origin, 'content-type': 'application/json' },
       body: JSON.stringify({ line: 'Project', move: 'open', read: 0, input: {
