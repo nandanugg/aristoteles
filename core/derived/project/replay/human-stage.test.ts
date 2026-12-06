@@ -38,20 +38,15 @@ const model = (step: { readonly state: unknown }): ModelState => step.state as M
 
 const maker = role('maker')
 const checker = Schema.decodeUnknownSync(Role)({ ...role('maker'), key: 'role:checker', name: 'checker' })
-// The owner is the only Human who can access the project; the second Human exists only to
-// prove the guard that refuses a review which is not the assigned person's.
+// The owner is the only Human who can access the project. The second stage is served by AI
+// staff, so the owner's attempt to review it is the refusal this witness proves.
 const ownerHuman = Schema.decodeUnknownSync(HumanMember)({
   _tag: 'Human', key: 'staff:owner', name: owner.name, roles: [maker.key],
 })
-const namedHuman = Schema.decodeUnknownSync(HumanMember)({
-  _tag: 'Human', key: 'staff:named', name: 'Named', roles: [checker.key],
-})
-const ai = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key, pipeline.key], subagents: 2 })
+const ai = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key, pipeline.key, checker.key], subagents: 2 })
 type StaffEntry = StaffingPlanValue['staff'] extends ReadonlyMap<infer K, infer V> ? readonly [K, V] : never
 const plan: StaffingPlanValue = {
-  staff: new Map<StaffEntry[0], StaffEntry[1]>([
-    [ai.key, ai], [ownerHuman.key, ownerHuman], [namedHuman.key, namedHuman],
-  ]),
+  staff: new Map<StaffEntry[0], StaffEntry[1]>([[ai.key, ai], [ownerHuman.key, ownerHuman]]),
   subscriptions: new Map([[subscription.key, subscription]]),
 }
 
@@ -158,7 +153,7 @@ for (const kind of kinds) test('human stage witness — ' + kind, () => withJour
           if (project.tasks.get(second)?.phase._tag !== 'Reviewing')
             project = yield* finishWork(journal, project, second)
           const result = yield* Effect.result(review(journal, project, second, 'Holds', ownerAuthority))
-          if (Result.isSuccess(result)) throw new Error('The owner reviewed a stage served by another Human')
+          expect(refusalCode(result)).toBe('WrongActor')
           refused.add(2)
           if (kind === 'mutant') mutantRefused = true
           break

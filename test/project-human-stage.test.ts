@@ -4,7 +4,7 @@
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
-import { Authority, submit, type AuthenticatedActor } from '../core/actions/project.ts'
+import { Authority, submit } from '../core/actions/project.ts'
 import { startProjectServer } from '../adapters/web/project-server.ts'
 import { readOpenProject } from '../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../core/actions/task.ts'
@@ -189,6 +189,7 @@ test('only the project owner may review a Human-served stage', () =>
     const journal = yield* open(path)
     gitOwner(dirname(path))
     const created = (yield* create(journal, [maker])).state
+    // (a) Staffing refuses a non-owner Human: the sole person is the owner.
     const reviewer = Schema.decodeUnknownSync(HumanMember)({
       _tag: 'Human', key: 'staff:reviewer', name: 'Reviewer', roles: [maker.key],
     })
@@ -196,24 +197,38 @@ test('only the project owner may review a Human-served stage', () =>
       staff: new Map([[hostStaff.key, hostStaff], [reviewer.key, reviewer]]),
       subscriptions: new Map([[subscription.key, subscription]]),
     }
-    const staffed = yield* acceptStaffing(journal, created, reviewerPlan)
+    const refused = yield* Effect.result(acceptStaffing(journal, created, reviewerPlan))
+    expect(Result.isFailure(refused) ? refused.failure.code : 'Allowed').toBe('InvalidInput')
+
+    // (b) The owner serves the Human reviewer role; another Human cannot answer for them.
+    const staffed = yield* acceptStaffing(journal, created, plan)
     const active = yield* activateTasks(journal, staffed, promptDirection)
     const started = (yield* startWork(journal, active)).state
     const waiting = yield* stage(journal, started, taskKey)
     const task = waiting.tasks.get(taskKey)!
-    expect(taskReviewHuman(waiting, task)).toMatchObject({ name: 'Reviewer' })
-    // The page form and the review step are the owner's only. Here the assigned person is
-    // not the owner, so the owner gets no form and keeps the coordination controls.
-    expect(humanReviewFor(waiting, task)).toBeUndefined()
-    expect(ownerCoordinates(waiting, task)).toBe(true)
-    expect(availableSteps(waiting, owner).some((step) =>
-      step.for === 'Review' && step.subject._tag === 'Task' && step.subject.task.key === taskKey)).toBe(false)
-    const review = (actor: AuthenticatedActor) => Effect.result(submit(journal, {
+    expect(taskReviewHuman(waiting, task)).toMatchObject({ name: 'Owner' })
+    const byOtherHuman = yield* Effect.result(submit(journal, {
       read: waiting.read, ...line(taskKey), move: 'review', input: { facts: facts(waiting, taskKey, 'Holds') },
-    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) })))
-    // The owner cannot answer for another person, and that person has no owner credential.
-    const byOwner = yield* review(ownerAuthority)
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed({
+      _tag: 'Human' as const, actor: { _tag: 'Human' as const }, name: Name.make('Someone else'),
+    }) })))
+    expect(Result.isFailure(byOtherHuman) ? byOtherHuman.failure.code : 'Allowed').toBe('WrongActor')
+
+    // (c) When AI staff serves the reviewer role, the owner cannot take that review.
+    const aiReviewer = Schema.decodeUnknownSync(AiStaff)({
+      ...hostStaff, key: 'staff:ai-reviewer', name: 'AI reviewer', roles: [maker.key],
+    })
+    const aiPlan: StaffingPlanValue = {
+      staff: new Map([[hostStaff.key, hostStaff], [aiReviewer.key, aiReviewer]]),
+      subscriptions: new Map([[subscription.key, subscription]]),
+    }
+    const aiStaffed = yield* acceptStaffing(journal, yield* readOpenProject(journal), aiPlan)
+    const aiStage = yield* stage(journal, aiStaffed, TaskKey.make('task:ai-stage'))
+    const aiTask = aiStage.tasks.get(TaskKey.make('task:ai-stage'))!
+    expect(taskReviewHuman(aiStage, aiTask)).toBeUndefined()
+    const byOwner = yield* Effect.result(submit(journal, {
+      read: aiStage.read, ...line(TaskKey.make('task:ai-stage')), move: 'review',
+      input: { facts: facts(aiStage, TaskKey.make('task:ai-stage'), 'Holds') },
+    }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(ownerAuthority) })))
     expect(Result.isFailure(byOwner) ? byOwner.failure.code : 'Allowed').toBe('WrongActor')
-    const byPerson = yield* review({ _tag: 'Human', actor: { _tag: 'Human' }, name: Name.make('Reviewer') })
-    expect(Result.isFailure(byPerson) ? byPerson.failure.code : 'Allowed').toBe('WrongActor')
   })))))

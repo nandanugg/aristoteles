@@ -84,8 +84,8 @@ names the template; check the executable and its flags against the CLI's own `--
 ## A complete staffing proposal
 
 This is a complete `proposal.yaml` for `work onboard submit`. Replace the model, launch
-template, and account with the project's values. The `staff` list is the whole plan, and every
-role is assigned exactly once.
+template, account, and the owner's name with the project's values. The `staff` list is the whole
+plan, and every role is assigned exactly once.
 
 ```yaml
 # schema: ProposalSubmission
@@ -109,7 +109,7 @@ input:
         subscription: { key: subscription:local }
       - _tag: Human
         key: staff:reviewer
-        name: The person who confirms this stage
+        name: your-git-user-name
         roles: [role:reviewer]
     subscriptions:
       - key: subscription:local

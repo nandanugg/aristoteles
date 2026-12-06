@@ -289,9 +289,15 @@ const validatePlanRoles = (
 }
 
 // The opening has no Project yet; its roles and one-staff plan carry the same check.
+// Nobody other than the owner can access the project, and the opening admits only the
+// initial AI staff: the owner joins a workflow role through a staffing proposal.
 export const validateOpening = (
   roles: ReadonlyMap<Of<typeof RoleKey>, Role>, plan: StaffingPlan,
-): Result.Result<StaffingPlan, Refusal> => validatePlanRoles(roles, plan)
+): Result.Result<StaffingPlan, Refusal> => {
+  if ([...plan.staff.values()].some((member) => member._tag === 'Human'))
+    return Result.fail(refuse('InvalidInput', Rationale.make('The opening admits only AI staff; the owner joins by staffing.')))
+  return validatePlanRoles(roles, plan)
+}
 
 export const validateStaffing = (
   project: Project, plan: StaffingPlan, move: 'open' | 'submit' | 'accept',
@@ -301,6 +307,11 @@ export const validateStaffing = (
   const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))
   for (const member of plan.staff.values()) {
     if (member._tag === 'Human') {
+      // B51: nobody other than the owner can access the project, so a Human workflow
+      // role is the owner's. Duplicate names are refused by validatePlanRoles, so this
+      // leaves at most one Human, the owner.
+      if (member.name !== project.owner.name)
+        return invalid(Rationale.make('Only the project owner may serve a Human workflow role.'))
       if (move === 'accept') {
         // A session under this key would outlive the AI staff kind it was launched for:
         // staffOfSession cannot resolve a session under a Human key. Refuse the kind change

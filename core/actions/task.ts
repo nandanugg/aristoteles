@@ -35,7 +35,11 @@ export const taskBrief = (journal: Journal, key: Of<typeof TaskKey>): Effect.Eff
     const task = project.tasks.get(key)
     if (!task || !activeWork(project))
       return yield* Effect.fail(refuse('WrongMove', Rationale.make('This task is unavailable.')))
-    if (actor._tag === 'Human') return { project, task, history }
+    if (actor._tag === 'Human') {
+      if (actor.name !== project.owner.name)
+        return yield* Effect.fail(refuse('WrongActor', Rationale.make('Only the project owner may read this brief as a human.')))
+      return { project, task, history }
+    }
     if (actor._tag === 'Host' && project.phase._tag === 'Started' &&
       actor.session.key === boundHostSession(project)?.key) return { project, task, history }
     if (actor._tag === 'Staff' || actor._tag === 'Review') {

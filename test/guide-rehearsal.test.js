@@ -103,6 +103,9 @@ test('a fake host onboards using only work guide topics and their examples', () 
 
       const direction = proposal(block(onboarding, 'ProposalSubmission'), 'proposal:direction')
       const plan = proposal(block(staffing, 'ProposalSubmission'), 'proposal:staffing')
+      // The guide says to replace the owner's name: a Human staffing entry is the owner.
+      for (const member of plan.input.value.staff)
+        if (member._tag === 'Human') member.name = opening.owner.name
       const directed = yield* submitAndAccept(journal, started.state, direction, live, 'Direction')
       const staffed = yield* submitAndAccept(journal, directed, plan, live, 'Staffing')
 
