@@ -42,7 +42,7 @@ const split = (...parts: ReturnType<typeof part>[]) => ({
 const file = (contents: string, changed: number) => ({
   path: shared, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
-const quote = (line: number, contents: string) => ({
+const quote = (line: number, contents: string) => ({ target: { _tag: 'None' },
   _tag: 'Quote' as const, file: shared, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
 })
 

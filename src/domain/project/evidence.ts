@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { CommandExit, CommandText, CommandTextOutput, EventNumber, FilePath, LineNumber, QuoteText, TaskKey, type Of } from './values.ts'
+import { CommandExit, CommandText, CommandTextOutput, EventNumber, FilePath, LineNumber, Name, QuoteText, TaskKey, type Of } from './values.ts'
 
 export const Lines = Schema.Struct({ first: LineNumber, last: LineNumber })
   .check(Schema.makeFilter(({ first, last }) => first <= last))
@@ -15,8 +15,13 @@ const Source = Schema.Union([
   Schema.TaggedStruct('None', {}),
   Schema.TaggedStruct('Part', PartResult.fields),
 ])
-export const TaskQuote = Schema.TaggedStruct('Quote', { ...Quote.fields, source: Source })
-const TaskCommand = Schema.TaggedStruct('CommandOutput', { ...CommandOutput.fields, source: Source })
+export const TargetCitation = Schema.Union([
+  Schema.TaggedStruct('None', {}),
+  Schema.TaggedStruct('Target', { name: Name }),
+])
+export type TargetCitation = Of<typeof TargetCitation>
+export const TaskQuote = Schema.TaggedStruct('Quote', { ...Quote.fields, source: Source, target: TargetCitation })
+const TaskCommand = Schema.TaggedStruct('CommandOutput', { ...CommandOutput.fields, source: Source, target: TargetCitation })
 export const Evidence = Schema.Union([TaskQuote, TaskCommand])
 type Observation = Of<typeof Evidence>
 const observation = (evidence: Observation) => evidence._tag === 'CommandOutput'

@@ -34,7 +34,7 @@ const v2 = revised('Use clearer wording.')
 const v3 = revised('Use the clearest wording.')
 const unrelated = Schema.decodeUnknownSync(Direction)({ ...promptDirection, summary: 'A different summary only.' })
 
-const quoteFor = (file: string) => ({ _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } })
+const quoteFor = (file: string) => ({ target: { _tag: 'None' }, _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } })
 const reviewFacts = (
   criteria: readonly ReturnType<typeof taskPromptCriteria>[number][],
   verdict: 'Holds' | 'Breaks' = 'Holds', evidence: unknown = artifactQuote,
@@ -295,7 +295,7 @@ const mixedDirection = (commandText: string): Direction => Schema.decodeUnknownS
     ],
   })),
 })
-const quoteForText = (file: string, text: string) => ({ _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text, source: { _tag: 'None' } })
+const quoteForText = (file: string, text: string) => ({ target: { _tag: 'None' }, _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text, source: { _tag: 'None' } })
 // One prompt rule beside the live command observation a recheck must renew.
 const observedRule = {
   _tag: 'Rule' as const, name: 'Observed marker', text: 'Observe the live target.',

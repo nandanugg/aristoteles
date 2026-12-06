@@ -192,7 +192,7 @@ outcomes:
         holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
         breaks: [{ _tag: MadeUp, text: The queue changed. }]
       knownBreaks: []
-    evidence: { _tag: Quote, file: proposal.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order., source: { _tag: None } }
+    evidence: { _tag: Quote, file: proposal.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order., source: { _tag: None }, target: { _tag: None } }
 findings: []
 ```
 
@@ -219,7 +219,7 @@ why: The brief did not state the required evidence.
 # schema: Found
 _tag: Partly
 evidence:
-  - { _tag: Quote, file: notes.md, lines: { first: 1, last: 1 }, text: The first section is written., source: { _tag: None } }
+  - { _tag: Quote, file: notes.md, lines: { first: 1, last: 1 }, text: The first section is written., source: { _tag: None }, target: { _tag: None } }
 ```
 
 ```yaml

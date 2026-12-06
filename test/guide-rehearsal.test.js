@@ -112,7 +112,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
       writeFileSync(join(dir, 'AGENTS.md'), 'Review the local output.\n')
       const approved = yield* projectActivationFiles(dir)
       const activating = yield* ownerInput(journal, {
-        read: staffed.read, line: 'Project', move: 'next', input: { files: approved },
+        read: staffed.read, line: 'Project', move: 'next', input: { files: approved, targets: [] },
       })
       const provider = {
         observe: () => Effect.succeed('Ended'), pane: () => Effect.succeed(null),

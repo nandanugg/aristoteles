@@ -119,7 +119,7 @@ test('B4/B8: each broken promise keeps its own text on the part’s Done.back', 
 
     const parentLine = { line: 'Task', key: parentKey } as const
     const assigned = yield* startChild(journal, project, parentKey, session, 'Review')
-    const quote = { _tag: 'Quote', file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
+    const quote = { target: { _tag: 'None' }, _tag: 'Quote', file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
     const broken = promises('v1')[0]!
     const other = { ...quote, file: 'break-first.txt' }
     const raised = yield* submit(journal, {

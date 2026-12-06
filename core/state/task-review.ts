@@ -5,7 +5,7 @@ import {
   routeBack, reviewFiles,
 } from './parent-review.ts'
 import {
-  Rationale, acceptedContract, brokenPromise, promptOutcomes, refuse,
+  Rationale, acceptedContract, brokenPromise, promptOutcomes, refuse, targetAdmissionProblem,
   reviewRetryLimit, sameObservation, taskPromptCriteria,
   type BreakingOutcome, type Evidence, type Of, type TaskQuote, type WholeFile, type Refusal, type RaiseReason, type Project, type Task, type TaskPhase, type TaskReviewFacts, type ReviewFeedback,
 } from '../schema/project.ts'
@@ -96,6 +96,12 @@ export const reviewTask = (
       facts.findings.some(({ evidence }) => !supported(evidence, false))) {
     return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite a passage in the result or its captured command output.')))
   }
+  const approved = project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended'
+    ? [] : project.phase.targets
+  const target = targetAdmissionProblem(task.direction.value, task.facts, [
+    ...facts.outcomes.map(({ evidence }) => evidence), ...facts.findings.map(({ evidence }) => evidence),
+  ], approved, false)
+  if (target !== undefined) return Result.fail(refuse('InvalidInput', target))
 
   const outcomes = [...phase.outcomes, ...carried, ...facts.outcomes]
   const [first, ...rest] = outcomes.filter((outcome): outcome is BreakingOutcome =>

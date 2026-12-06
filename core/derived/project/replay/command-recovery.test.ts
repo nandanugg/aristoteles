@@ -104,7 +104,7 @@ for (const kind of kinds) test('command recovery witness — ' + kind, () => wit
       capture: async (rule) => {
         const { receipt, release } = run(rule)
         const evidence = await Effect.runPromise(commands.run(commandOf(receipt)))
-        const outcome = { _tag: evidence.exit === 0 ? 'Holds' : 'Breaks', evidence: { ...evidence, source: { _tag: 'None' } }, criterion: receipt.rule } as CommandOutcome
+        const outcome = { _tag: evidence.exit === 0 ? 'Holds' : 'Breaks', evidence: { ...evidence, source: { _tag: 'None' }, target: { _tag: 'None' } }, criterion: receipt.rule } as CommandOutcome
         await Effect.runPromise(commands.save(receipt, outcome))
         await Effect.runPromise(release)
         held.delete(rule)

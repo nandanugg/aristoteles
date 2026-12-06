@@ -43,7 +43,7 @@ const split = (...parts: ReturnType<typeof part>[]) => ({
 const file = (contents: string, changed: number, path = shared) => ({
   path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
-const quote = (line: number, contents: string, path = shared) => ({
+const quote = (line: number, contents: string, path = shared) => ({ target: { _tag: 'None' },
   _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
 })
 
@@ -55,8 +55,12 @@ const report = (
 ) => staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {
   attempt, summary: 'Checked result', files: [result],
 } }, live)
-const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
-  Effect.map(startChild(journal, project, key, session, 'Review'), ({ state }) => state)
+const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) => {
+  const phase = project.tasks.get(key)?.phase
+  // A hosted reviewer with subagents may already have the review dispatch it collected.
+  if (phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned') return Effect.succeed(project)
+  return Effect.map(startChild(journal, project, key, session, 'Review'), ({ state }) => state)
+}
 const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, facts: unknown) =>
   submit(journal, { ...taskLine(key), read: project.read, move: 'review', input: { facts } }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(project, taskLine(key))) }),

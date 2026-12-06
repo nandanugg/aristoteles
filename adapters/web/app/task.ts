@@ -69,7 +69,7 @@ export const dropFindingFromForm = (
   if (!/^\d+$/u.test(first) || !/^\d+$/u.test(last)) return refusal()
   const value = {
     _tag: tag,
-    evidence: [{
+    evidence: [{ target: { _tag: 'None' },
       _tag: 'Quote', file: file.trim(),
       lines: { first: Number(first), last: Number(last) },
       text: text.trim(), source: { _tag: 'None' },

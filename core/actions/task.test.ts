@@ -16,7 +16,7 @@ import { cliProposal, direction, evidence } from '../../src/store/proposal.probe
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { acceptDirection, activateTasks, boundHost, draftFor, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { runTaskCommands } from '../effects/project-commands.ts'
-import { Direction, Fact, Goal, ProposalKey, ReadPosition, responsibilityOf, RoleKey, StaffSessionKey, Summary, TaskKey, taskRole, taskStandards, type Project } from '../schema/project.ts'
+import { Direction, Fact, Goal, Name, ProposalKey, ReadPosition, responsibilityOf, RoleKey, StaffSessionKey, Summary, TaskKey, taskRole, taskStandards, type Project } from '../schema/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
 import { readOpenProject } from './staff-session.ts'
@@ -190,6 +190,92 @@ test('HTTP refuses an undeclared task fact at the fold, not only at the CLI', ()
     expect(response.status).toBe(400)
     expect(yield* Effect.promise(() => response.json())).toMatchObject({ code: 'InvalidInput' })
     expect((yield* readOpenProject(journal)).tasks.size).toBe(0)
+  }))),
+))
+
+test('a write result names an approved Write target and cites it', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const declared = Schema.decodeUnknownSync(Direction)({
+      ...direction,
+      facts: ['Audience'],
+      targets: [
+        { name: 'Report', summary: 'The published report', access: 'Write', count: 'One' },
+        { name: 'Source', summary: 'The source read', access: 'Read', count: 'Many' },
+        { name: 'Draft', summary: 'An unapproved draft', access: 'Write', count: 'One' },
+      ],
+    })
+    const opened = yield* create(journal)
+    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, declared,
+      [Name.make('Report'), Name.make('Source')]))
+    yield* startFixtureSession(journal, started)
+    const fact = (name: string, value = 'the target') =>
+      Schema.decodeUnknownSync(Fact)({ name, value })
+    const send = (key: typeof TaskKey.Type, names: readonly string[]) => Effect.gen(function* () {
+      const project = yield* readOpenProject(journal)
+      return yield* sendDraft(journal, project, { ...draftFor(project, key), facts: names.map((name) => fact(name)) })
+    })
+    const begin = (key: typeof TaskKey.Type, read: typeof started.read) =>
+      staffInput(journal, { read, line: 'Task', key, move: 'next', input: {} })
+    const report = (key: typeof TaskKey.Type, read: typeof started.read, input: unknown) =>
+      projectReportCommand(journal, key, read, Bun.YAML.stringify(input)).pipe(auth(staffAuthorityOf()))
+    const files = [{ path: 'report.md', image: { _tag: 'Present' as const, contents: 'published\n' },
+      changed: [{ first: 1, last: 1 }] }]
+    const evidence = (target: string) => ({ _tag: 'Finished' as const, evidence: [{
+      _tag: 'Quote' as const, file: 'report.md', lines: { first: 1, last: 1 }, text: 'published',
+      source: { _tag: 'None' as const }, target: { _tag: 'Target', name: target },
+    }] })
+
+    const write = TaskKey.make('task:approved-write')
+    const sent = yield* send(write, ['Report'])
+    const begun = yield* begin(write, sent.state.read)
+    const reported = yield* report(write, begun.state.read, {
+      attempt: 1, summary: 'Published', files, found: evidence('Report'),
+    })
+    expect(reported.state.tasks.get(write)?.phase._tag).toBe('ReadyToReview')
+
+    const readOnly = TaskKey.make('task:read-target')
+    const readSent = yield* send(readOnly, ['Source'])
+    const readBegun = yield* begin(readOnly, readSent.state.read)
+    const readFailure = yield* Effect.result(report(readOnly, readBegun.state.read, {
+      attempt: 1, summary: 'Wrote a read target', files,
+    }))
+    expect(readFailure).toMatchObject(refused('InvalidInput'))
+    expect(readFailure._tag === 'Failure' ? readFailure.failure.why : '').toContain('Source')
+
+    const unapproved = TaskKey.make('task:unapproved-target')
+    const unapprovedSent = yield* send(unapproved, ['Draft'])
+    const unapprovedBegun = yield* begin(unapproved, unapprovedSent.state.read)
+    expect(yield* Effect.result(report(unapproved, unapprovedBegun.state.read, {
+      attempt: 1, summary: 'Wrote an unapproved target', files,
+    }))).toMatchObject(refused('InvalidInput'))
+
+    const unnamed = TaskKey.make('task:no-target')
+    const unnamedSent = yield* send(unnamed, [])
+    const unnamedBegun = yield* begin(unnamed, unnamedSent.state.read)
+    expect(yield* Effect.result(report(unnamed, unnamedBegun.state.read, {
+      attempt: 1, summary: 'Wrote no target', files,
+    }))).toMatchObject(refused('InvalidInput'))
+
+    const uncited = TaskKey.make('task:uncited-write')
+    const uncitedSent = yield* send(uncited, ['Report'])
+    const uncitedBegun = yield* begin(uncited, uncitedSent.state.read)
+    const uncitedFailure = yield* Effect.result(report(uncited, uncitedBegun.state.read, {
+      attempt: 1, summary: 'Wrote without a citation', files,
+    }))
+    expect(uncitedFailure).toMatchObject(refused('InvalidInput'))
+    expect(uncitedFailure._tag === 'Failure' ? uncitedFailure.failure.why : '')
+      .toContain('Cite target Report')
+
+    const wrong = TaskKey.make('task:wrong-evidence')
+    const wrongSent = yield* send(wrong, ['Report'])
+    const wrongBegun = yield* begin(wrong, wrongSent.state.read)
+    const wrongFailure = yield* Effect.result(report(wrong, wrongBegun.state.read, {
+      attempt: 1, summary: 'Cited another target', files, found: evidence('Source'),
+    }))
+    expect(wrongFailure).toMatchObject(refused('InvalidInput'))
+    expect(wrongFailure._tag === 'Failure' ? wrongFailure.failure.why : '')
+      .toContain('Evidence cites target Source, but this task names Report.')
   }))),
 ))
 

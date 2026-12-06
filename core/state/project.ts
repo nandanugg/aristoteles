@@ -10,7 +10,7 @@ import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
 import { hostRole,
-  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
+  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, namedTargets, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
   type LiveSession, type Of, type PartitionDraft, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
@@ -81,6 +81,8 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     if (!draft.facts.every(({ name }) => declaredNames(draft.direction.value).has(name)))
       return Result.fail(refuse('InvalidInput', Rationale.make(
         'A task fact is not declared by its direction. Add it to the direction or use a declared fact.')))
+    if (namedTargets(draft.direction.value, draft.facts).length > 1)
+      return Result.fail(refuse('InvalidInput', Rationale.make('A task may name only one target.')))
     const role = roleOf(project, draft.role)
     const reviewer = roleOf(project, draft.reviewer)
     if (!role || !reviewer) return wrongActor()
@@ -452,7 +454,7 @@ const foldJournal = (
       const following = events[++index]
       if (following?.line !== 'Task' || following.key !== partReturn.key ||
           following.from !== 'Done' || following.move !== 'back' ||
-          JSON.stringify(following.input) !== JSON.stringify(partReturn.reason)) return wrongMove()
+          !Schema.toEquivalence(Schema.Unknown)(following.input, partReturn.reason)) return wrongMove()
       const returned = applyStoredEvent(state, following, history)
       if (Result.isFailure(returned)) return Result.fail(returned.failure)
       state = returned.success

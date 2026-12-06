@@ -13,7 +13,7 @@ import { agree, approvedText, hostKey, newerText, readyActivation, readyProject,
 import { create, open, ownerInput, staff, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority } from '../../src/store/question.probe.ts'
-import { ApprovedFiles, LaunchText, ProposalKey, Rationale, ReadPosition } from '../schema/project.ts'
+import { ApprovedFiles, Direction, LaunchText, Name, ProposalKey, Rationale, ReadPosition } from '../schema/project.ts'
 import { HostCredential, LaunchNonce } from '../services/project.ts'
 import { applyEvent } from '../state/project.ts'
 import { Authority } from './project.ts'
@@ -32,6 +32,23 @@ test('activation requires accepted proposals and pins a checked inventory of fil
     expect(yield* Effect.result(agree(journal, state, files))).toMatchObject(refused('WrongMove'))
     expect(yield* Effect.result(startWork(journal, state))).toMatchObject(refused('WrongMove'))
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
+  }))),
+))
+
+test('activation approves only the targets an accepted direction declares', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const declared = Schema.decodeUnknownSync(Direction)({
+      ...direction,
+      targets: [
+        { name: 'Report', summary: 'The published report', access: 'Write', count: 'One' },
+        { name: 'Source', summary: 'The source read', access: 'Read', count: 'Many' },
+      ],
+    })
+    const f = yield* readyProject(path, staff, undefined, declared)
+    expect(yield* Effect.result(agree(f.journal, f.project, f.files, [Name.make('Missing')])))
+      .toMatchObject(refused('InvalidInput'))
+    const approved = yield* agree(f.journal, f.project, f.files, [Name.make('Report'), Name.make('Source')])
+    expect(approved.state.phase).toMatchObject({ _tag: 'Activating', targets: ['Report', 'Source'] })
   }))),
 ))
 

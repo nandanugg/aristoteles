@@ -70,7 +70,7 @@ test('a recorded command failure still returns work when every prompt holds', ()
     const journal = yield* open(path)
     const commandRule = Schema.decodeUnknownSync(CommandOutcome)({
       _tag: 'Breaks', criterion: { ...rule, verification: { _tag: 'Command', text: 'test -f artifact' } },
-      evidence: { _tag: 'CommandOutput', source: { _tag: 'None' }, command: { _tag: 'Command', text: 'test -f artifact' }, exit: 1, stdout: '', stderr: 'missing' },
+      evidence: { target: { _tag: 'None' }, _tag: 'CommandOutput', source: { _tag: 'None' }, command: { _tag: 'Command', text: 'test -f artifact' }, exit: 1, stdout: '', stderr: 'missing' },
     })
     const direction = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
@@ -94,7 +94,7 @@ test('evidence without a source is refused', () => {
 
 test('a command outcome is this review’s own capture, never a part’s', () => {
   const command = { ...rule, verification: { _tag: 'Command' as const, text: 'test -f artifact' } }
-  const part = {
+  const part = { target: { _tag: 'None' },
     _tag: 'CommandOutput' as const,
     source: { _tag: 'Part' as const, task: taskKey, doneIn: 1 },
     command: { _tag: 'Command' as const, text: 'test -f artifact' }, exit: 0, stdout: '', stderr: '',

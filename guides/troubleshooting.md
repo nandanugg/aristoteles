@@ -30,7 +30,7 @@ project's files to guess an input shape.
 - **`Unavailable`** — the command is valid but the target cannot do it now, for example a
   task that is not raised or a question that is already answered.
 - **`ProjectEnded`** — the project has ended. Read `work status`; there is no work to start.
-- **`InvalidInput · The file is not a format 53 project journal`** — the database file belongs
+- **`InvalidInput · The file is not a format 55 project journal`** — the database file belongs
   to another format or another application. Use a fresh file or the current project's journal.
   Do not edit the database by hand.
 

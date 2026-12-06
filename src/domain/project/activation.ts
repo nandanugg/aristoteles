@@ -4,7 +4,7 @@ import { acceptedVersions, type ProposalValue } from './proposal.ts'
 import type { Version } from './version.ts'
 import type { Project } from './records.ts'
 import { latestSession, staffOf } from './staff.ts'
-import { EventNumber, FilePath, Rationale, type Of } from './values.ts'
+import { EventNumber, FilePath, Name, Rationale, type Of } from './values.ts'
 
 const FileHash = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)).pipe(Schema.brand('FileHash'))
 export const ApprovedFile = Schema.Struct({
@@ -14,9 +14,13 @@ export type ApprovedFile = Of<typeof ApprovedFile>
 export const ApprovedFiles = Schema.NonEmptyArray(ApprovedFile).check(
   Schema.makeFilter((files) => new Set(files.map(({ path }) => path)).size === files.length),
 )
-// The phase keeps only the approval instant and the approved files. The approved proposal
-// versions are derived from the proposals accepted before that instant (L9).
-const approved = { approvedIn: EventNumber, files: ApprovedFiles }
+// The owner approves the files the host marks and the target set a task may write. The
+// approved proposal versions are derived from the proposals accepted before that instant.
+export const ApprovedTargets = Schema.Array(Name).check(
+  Schema.makeFilter((targets) => new Set(targets).size === targets.length),
+)
+export type ApprovedTargets = Of<typeof ApprovedTargets>
+const approved = { approvedIn: EventNumber, files: ApprovedFiles, targets: ApprovedTargets }
 export const ProjectPhase = Schema.Union([
   Schema.TaggedStruct('Onboarding', {}),
   Schema.TaggedStruct('Activating', approved),

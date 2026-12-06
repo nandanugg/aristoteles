@@ -211,7 +211,7 @@ const reviewFacts = (project: Project, key: Of<typeof TaskKey>) => {
   return {
     outcomes: taskPromptCriteria(project, task).map((criterion) => ({
       _tag: 'Holds' as const, criterion,
-      evidence: { _tag: 'Quote' as const, file: 'first.txt', text: '7', lines: { first: 1, last: 1 }, source: { _tag: 'None' } },
+      evidence: { target: { _tag: 'None' }, _tag: 'Quote' as const, file: 'first.txt', text: '7', lines: { first: 1, last: 1 }, source: { _tag: 'None' } },
     })),
     findings: [],
   }

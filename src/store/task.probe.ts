@@ -4,7 +4,7 @@ import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../../core/actions/task.ts'
 import { hostRole, staffedIn, staffingVersion,
-  ApprovedFiles, Direction, rolesOf, ProposalKey, StaffSessionKey, Submission, TaskDraft, TaskKey, staffOf,
+  ApprovedFiles, Direction, Name, rolesOf, ProposalKey, StaffSessionKey, Submission, TaskDraft, TaskKey, staffOf,
   type Of, type Project, type ReadPosition,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
@@ -39,7 +39,9 @@ export const acceptDirection = (journal: Journal, project: Project, value: Direc
 })
 
 const files = Schema.decodeUnknownSync(ApprovedFiles)([{ path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' }])
-export const activateTasks = (journal: Journal, project: Project, value?: Direction) => Effect.gen(function* () {
+export const activateTasks = (
+  journal: Journal, project: Project, value?: Direction, targets: readonly Of<typeof Name>[] = [],
+) => Effect.gen(function* () {
   const staffed = staffingVersion(project) ? project : yield* acceptStaffing(journal, project,
     { staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) })
   const selected = value ?? Schema.decodeUnknownSync(Direction)({
@@ -49,7 +51,7 @@ export const activateTasks = (journal: Journal, project: Project, value?: Direct
   })
   const ready = yield* acceptDirection(journal, staffed, selected)
   const line = { line: 'Project' } as const
-  const authorized = yield* ownerInput(journal, { read: ready.read, ...line, move: 'next', input: { files } })
+  const authorized = yield* ownerInput(journal, { read: ready.read, ...line, move: 'next', input: { files, targets } })
   const assigned = staffOf(authorized.state, hostRole(authorized.state).key)!
   return (yield* startSession(journal, authorized.state, {
     key: boundHost, staff: assigned.key, pane: session.pane, staffedIn: staffedIn(authorized.state),
@@ -109,7 +111,7 @@ export const promptDirection = Schema.decodeUnknownSync(Direction)({
     knownBreaks: [], examples: { holds: [{ _tag: 'MadeUp', text: 'Use a clear result.' }], breaks: [{ _tag: 'MadeUp', text: 'Done, details omitted.' }] },
   }] })),
 })
-export const artifactQuote = { _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
+export const artifactQuote = { _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' }, target: { _tag: 'None' } } as const
 
 export const directionOutcome = (value: Direction) => ({
   _tag: 'Holds', criterion: { _tag: 'Direction', name: value.name, text: value.text }, evidence: artifactQuote,

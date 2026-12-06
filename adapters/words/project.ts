@@ -22,9 +22,11 @@ const observationWords = (attempt: Of<typeof AttemptNumber>, subject = ''): read
   '  Partly done: report what stands first, then finish it.',
 ]
 
+const targetWords = (evidence: Of<typeof Quote> | Of<typeof Evidence>) =>
+  'target' in evidence && evidence.target._tag === 'Target' ? ` · target ${evidence.target.name}` : ''
 const taskEvidenceWords = (evidence: Of<typeof Quote> | Of<typeof Evidence>) => evidence._tag === 'Quote'
-  ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
-  : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}` +
+  ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${targetWords(evidence)}${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
+  : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}${targetWords(evidence)}` +
     `${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
 
 

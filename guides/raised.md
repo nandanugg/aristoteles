@@ -66,7 +66,7 @@ why: The brief did not state the required evidence.
 # schema: Found
 _tag: Partly
 evidence:
-  - { _tag: Quote, file: notes.md, lines: { first: 1, last: 1 }, text: The first section is written., source: { _tag: None } }
+  - { _tag: Quote, file: notes.md, lines: { first: 1, last: 1 }, text: The first section is written., source: { _tag: None }, target: { _tag: None } }
 ```
 
 ## A complete fix proposal

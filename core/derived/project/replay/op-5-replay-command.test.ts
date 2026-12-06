@@ -62,7 +62,7 @@ const receiptsFor = (journal: Journal, project: Project) => {
 }
 const count = (items: readonly number[], rule: number) => items.filter((entry) => entry === rule).length
 const runOutcome = (receipt: CommandRecord, evidence: Of<typeof CommandOutput>) =>
-  ({ _tag: evidence.exit === 0 ? 'Holds' : 'Breaks', evidence: { ...evidence, source: { _tag: 'None' } }, criterion: receipt.rule }) as CommandOutcome
+  ({ _tag: evidence.exit === 0 ? 'Holds' : 'Breaks', evidence: { ...evidence, source: { _tag: 'None' }, target: { _tag: 'None' } }, criterion: receipt.rule }) as CommandOutcome
 const lines = (directory: string) => {
   try { return readFileSync(join(directory, 'runs'), 'utf8').trim().split('\n').filter(Boolean).length }
   catch { return 0 }

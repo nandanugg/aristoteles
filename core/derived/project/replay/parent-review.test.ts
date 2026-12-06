@@ -80,7 +80,7 @@ const report = (
     path, image: { _tag: 'Present', contents }, changed: [{ first: changed, last: changed }],
   })),
 } }, live)
-const quote = (file: string) => ({
+const quote = (file: string) => ({ target: { _tag: 'None' },
   _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' },
 }) as const
 const facts = (project: Project, key: typeof TaskKey.Type, file: string, outcome: 'Holds' | 'Breaks') => ({

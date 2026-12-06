@@ -248,7 +248,7 @@ test('a parent whose own command fails raises with that capture instead of 400',
         // capture is the break. It is the parent's observation, so the review raises.
         const said = yield* Effect.promise(() => post(server, token(reviewKey), {
           read: state.read, ...line(parent), move: 'review',
-          input: { facts: factsFor(state, parent, { _tag: 'Quote', source: { _tag: 'None' }, file: first + '.txt',
+          input: { facts: factsFor(state, parent, { target: { _tag: 'None' }, _tag: 'Quote', source: { _tag: 'None' }, file: first + '.txt',
             lines: { first: 1, last: 1 }, text: '7' }) },
         }))
         expect(said.status).toBe(200)

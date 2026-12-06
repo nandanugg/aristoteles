@@ -48,7 +48,7 @@ const serialSplit = (...parts: ReturnType<typeof serialPart>[]) => ({
 const file = (contents: string, changed: number, path = shared) => ({
   path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
-const quote = (line: number, contents: string, path = shared) => ({
+const quote = (line: number, contents: string, path = shared) => ({ target: { _tag: 'None' },
   _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
 })
 
@@ -59,8 +59,12 @@ const report = (
 ) => staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {
   attempt, summary: 'Checked result', files: [result],
 } })
-const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
-  Effect.map(startChild(journal, project, key, session, 'Review'), ({ state }) => state)
+const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) => {
+  const phase = project.tasks.get(key)?.phase
+  // A hosted reviewer with subagents may already have the review dispatch it collected.
+  if (phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned') return Effect.succeed(project)
+  return Effect.map(startChild(journal, project, key, session, 'Review'), ({ state }) => state)
+}
 const brief = (journal: Journal, key: typeof TaskKey.Type) =>
   projectBriefCommand(journal, key).pipe(Effect.provideService(Authority, {
     actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' } } as const),
@@ -246,7 +250,7 @@ test('a single returned part keeps every broken promise in its event, feedback a
 
     const parentLine = { line: 'Task', key: parentKey } as const
     const assignedReview = yield* startChild(journal, project, parentKey, session, 'Review')
-    const cite = { _tag: 'Quote' as const, file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }
+    const cite = { target: { _tag: 'None' }, _tag: 'Quote' as const, file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }
     const [firstPromise, secondPromise] = promises('v1') as [Of<typeof ContractText>, Of<typeof ContractText>]
     const raised = yield* submit(journal, {
       ...parentLine, read: assignedReview.state.read, move: 'review', input: { facts: {
@@ -338,7 +342,7 @@ test('a superseded quote is returned as the current owner’s text', () =>
     const evidence = { ...quote(1, 'OLD-TEXT'), source: { _tag: 'Part', task: first, doneIn: a.event.number } }
     const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence, 'Breaks'))
 
-    const current = { _tag: 'Quote' as const, file: shared, lines: { first: 1, last: 1 }, text: 'NEW-TEXT',
+    const current = { target: { _tag: 'None' }, _tag: 'Quote' as const, file: shared, lines: { first: 1, last: 1 }, text: 'NEW-TEXT',
       source: { _tag: 'Part', task: second, doneIn: b.event.number } }
     expect(returned.following).toContainEqual(expect.objectContaining({
       key: second, from: 'Done', move: 'back',

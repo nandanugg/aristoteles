@@ -132,7 +132,7 @@ target:
   _tag: Drop
   task: task:example
   why: The owner drops this task.
-  found: { _tag: NotStarted, evidence: [{ _tag: Quote, file: notes.md, lines: { first: 1, last: 1 }, text: Nothing was written., source: { _tag: None } }] }
+  found: { _tag: NotStarted, evidence: [{ _tag: Quote, file: notes.md, lines: { first: 1, last: 1 }, text: Nothing was written., source: { _tag: None }, target: { _tag: None } }] }
 ```
 
 A relayed drop of a started attempt carries the same `found` observation as a direct drop:

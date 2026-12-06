@@ -93,6 +93,11 @@ A target is declared the same way: `name`, `summary`, `access` (`Read` or `Write
 the target instance. Never invent a target in the task file. The owner approves the target set
 at activation, so a task can cite only a target the project already holds.
 
+A write result must name an approved `Write` target; a result that writes a `Read` target, an
+unapproved target, or no target while the direction declares one is refused. Evidence names the
+target it observed with `target`, and a citation from another target is refused. A task may name
+only one target.
+
 ## Sized to one attempt
 
 One attempt is one agent in one session producing one result for one review. If the task

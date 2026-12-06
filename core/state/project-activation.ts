@@ -44,7 +44,13 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
     const staff = staffOf(project, hostRole(project).key)
     if (!proposals || !staff) return wrong()
     if (project.changedIn > read || proposals.some(({ acceptedIn }) => acceptedIn > read)) return stale()
-    return commit({ _tag: 'Activating', approvedIn: number, files: event.input.files })
+    const declared = new Set(proposals.flatMap(({ value }) =>
+      value._tag === 'Direction' ? value.targets.map(({ name }) => name) : []))
+    const unknown = event.input.targets.find((name) => !declared.has(name))
+    if (unknown !== undefined) return Result.fail(refuse('InvalidInput', Rationale.make(
+      'The owner can approve only a target an accepted direction declares: ' + unknown + '.')))
+    return commit({ _tag: 'Activating', approvedIn: number, files: event.input.files,
+      targets: event.input.targets })
   }
   if (phase._tag === 'Activating' && from === 'Activating') {
     if (move === 'back') return commit({ ...phase, _tag: 'RollingBack', why: event.input.why })

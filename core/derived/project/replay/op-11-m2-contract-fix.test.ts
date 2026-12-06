@@ -132,7 +132,7 @@ test('a leaf’s broken promise is fixed by the parent role’s replacement cont
       throw new Error('Expected the pinned part to recheck')
     const assigned = yield* startChild(journal, project, firstPart, session, 'Review')
     const line = { line: 'Task', key: firstPart } as const
-    const quote = { _tag: 'Quote', file: 'contract-fix-first.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
+    const quote = { target: { _tag: 'None' }, _tag: 'Quote', file: 'contract-fix-first.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
     const raised = yield* submit(journal, {
       ...line, read: assigned.state.read, move: 'review', input: { facts: {
         outcomes: taskPromptCriteria(assigned.state, assigned.state.tasks.get(firstPart)!).map((criterion, index) =>

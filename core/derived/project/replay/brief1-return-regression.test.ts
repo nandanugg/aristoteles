@@ -58,7 +58,7 @@ const deleted = (previousContents: string, changed: number, path = shared) => ({
   path, image: { _tag: 'Deleted' as const, previousContents }, changed: [{ first: changed, last: changed }],
 })
 type TestFile = ReturnType<typeof file> | ReturnType<typeof deleted>
-const quote = (line: number, contents: string, path = shared) => ({
+const quote = (line: number, contents: string, path = shared) => ({ target: { _tag: 'None' },
   _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
 })
 

@@ -598,7 +598,7 @@ const currentCitation = (
   if (currentQuoteAt(file, evidence)) return { direct, evidence }
   const text = linesAt(fileText(file.file), evidence.lines)
   if (!text) return undefined
-  const current = { _tag: 'Quote' as const, file: evidence.file, lines: evidence.lines, text: QuoteText.make(text.join('\n')) }
+  const current = { _tag: 'Quote' as const, file: evidence.file, lines: evidence.lines, target: evidence.target, text: QuoteText.make(text.join('\n')) }
   const owner = sources.find(({ direct: part, file: own }) =>
     samePart(part, direct) && quoteAt(own, current) === 'Found' &&
     own.changed.some(({ first, last }) => first <= evidence.lines.first && evidence.lines.last <= last))

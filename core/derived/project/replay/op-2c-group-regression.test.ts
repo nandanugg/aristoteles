@@ -64,7 +64,7 @@ const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, liv
 const facts = (project: Project, key: Of<typeof TaskKey>, file = key + '.txt') => {
   const task = project.tasks.get(key)
   if (!task) throw new Error('Missing reviewed task')
-  const evidence = { _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
+  const evidence = { target: { _tag: 'None' }, _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
   return {
     outcomes: taskReviewCriteria(project, task).map((criterion) => criterion._tag === 'Rule'
       ? { _tag: 'Holds', criterion, evidence }
@@ -239,7 +239,7 @@ test('stopping the group head through the installed CLI returns the peer to the 
     const { journal, live, state, a, b, token, read } = yield* stopHead(path)
     writeFileSync(join(dirname(path), 'stopped.yaml'), Bun.YAML.stringify({
       _tag: 'NotStarted',
-      evidence: [{ _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }],
+      evidence: [{ target: { _tag: 'None' }, _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }],
     }))
     realCli(path, journal, live, a, token, (cli) => {
       const wait = cli(['wait'])

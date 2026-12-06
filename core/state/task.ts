@@ -7,7 +7,7 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, reviewReturn, raisedReason, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, reviewReturn, raisedReason, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
@@ -391,6 +391,15 @@ export const applyTaskMove = (
       // the result (or raise) rather than on a separate observation move.
       const toObserve = attemptToObserve(project, task)
       if (toObserve !== undefined && event.input.found._tag === 'None') return missingFound(toObserve)
+      const approved = project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended'
+        ? [] : project.phase.targets
+      const cited = [
+        ...(event.input.found._tag === 'None' ? [] : event.input.found.evidence),
+        ...(event.move === 'raise' ? event.input.evidence : []),
+      ]
+      const target = targetAdmissionProblem(task.direction.value, task.facts, cited, approved,
+        event.move === 'next' && event.input.files.length > 0)
+      if (target !== undefined) return Result.fail(refuse('InvalidInput', target))
       if (event.move === 'raise') return enterLeaf({
         _tag: 'Raised', attempt: { _tag: 'Attempted', number: attempt.number },
         cause: { _tag: 'Work', reason: event.input.reason, evidence: event.input.evidence },

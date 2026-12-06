@@ -11,7 +11,8 @@ field: a Rule or a Standard, Direction or Contract criterion. The journal alread
 command outcomes. An outcome's evidence is a Quote or a CommandOutput; a Quote names the file
 and lines, and a CommandOutput must be the exact recorded command evidence. Task evidence also
 names its `source`: `{ _tag: 'None' }` for this review's own observation, or
-`{ _tag: 'Part', task, doneIn }` when it cites a part's captured result.
+`{ _tag: 'Part', task, doneIn }` when it cites a part's captured result. When the task names a
+target, the evidence also names it with `target`; a citation from another target is refused.
 
 A result needs no files. A prompt criterion is judged from a quoted file image when the result
 reports one, and from the review's recorded command output when the criterion's command proves
@@ -36,7 +37,7 @@ outcomes:
         holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
         breaks: [{ _tag: MadeUp, text: The queue changed. }]
       knownBreaks: []
-    evidence: { _tag: Quote, file: result.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order., source: { _tag: None } }
+    evidence: { _tag: Quote, file: result.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order., source: { _tag: None }, target: { _tag: None } }
 findings: []
 ```
 

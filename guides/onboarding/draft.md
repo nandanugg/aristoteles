@@ -142,8 +142,9 @@ not a terminal. Share the printed local page address with the owner.
 
 `work session start` in the pasted AI's own pane reserves that pane as the host session and
 prints its token; there is no second host pane. The host uses that token for setup. The owner reviews the
-instruction-file inventory and approves activation from the page; the engine binds the host
-session already running in that pane. The owner never runs a setup or session command. Staff
+instruction-file inventory and the target set the accepted directions declare, then approves
+activation from the page; the engine binds the host session already running in that pane. A task
+may write only an approved `Write` target. The owner never runs a setup or session command. Staff
 sessions are launched by the host; each launched agent runs its own `work session ack` and
 collects its own credential in its pane.
 
