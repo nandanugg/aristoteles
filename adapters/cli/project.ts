@@ -23,8 +23,8 @@ import { commandHelp, guideLines } from './guide.ts'
 import { guideText, refusalHint } from '../../guides/registry.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import {
-  projectBriefCommand, projectOnboard, projectQuestionCommand, projectReportCommand, 
-  projectSendCommand, projectActCommand, projectUsageWords, waitOnProject, waitOnTaskReview,
+  projectBriefCommand, projectOnboard, projectQuestionCommand, projectReportCommand,
+  projectSendCommand, projectTrackCommand, projectActCommand, projectUsageWords, waitOnProject, waitOnTaskReview,
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
 import { contractBasisWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords, TaskBriefText, taskCriterionWords } from '../words/project.ts'
@@ -304,7 +304,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     return [...commitWords(result), ...(yield* startingWords(journal, result.state, subject))]
   }
 
-  const allowed = ['onboard', 'status', 'project', 'activation', 'session', 'usage', 'wait', 'send', 'brief', 'report', 'review', 'stopped', 'question', 'answer', 'assess', 'try-again', 'take-as-is', 'drop', 'split', 'join-parts', 'redistribute', 'send-back', 'act']
+  const allowed = ['onboard', 'status', 'project', 'activation', 'session', 'usage', 'wait', 'send', 'brief', 'report', 'track', 'review', 'stopped', 'question', 'answer', 'assess', 'try-again', 'take-as-is', 'drop', 'split', 'join-parts', 'redistribute', 'send-back', 'act']
   if (!allowed.includes(command)) return yield* Effect.fail(invalid())
   const journal = yield* openProjectJournal(directory, 'Write')
   const runs = projectRuns(io.cwd, env.ARISTOTELES_DB, journal)
@@ -626,6 +626,8 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     return commitWords(yield* projectSendCommand(journal, basis, yield* file()).pipe(asActor))
   if (command === 'report' && act && !subject)
     return [words((yield* projectReportCommand(journal, act, basis, yield* file(), projectCommands).pipe(asActor)).event)]
+  if (command === 'track' && act && !subject)
+    return commitWords(yield* projectTrackCommand(journal, act, basis, yield* file()).pipe(asActor))
   if (command === 'review' && act && !subject) {
     const name = parsed.one('file') ?? 'the input file'
     const content = yield* file()

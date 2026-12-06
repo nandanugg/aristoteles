@@ -1,0 +1,51 @@
+import {
+  type Name, type Of, type Operation, type Project, type Task,
+} from '../../schema/project.ts'
+
+// The operations the task's current record still carries. A Working attempt owns its own;
+// a Sent, Split or Dropped task carries the attempt that just died in `lastAttempt`; a
+// reported result carries its attempt. A Raised task keeps both the raised attempt and the
+// retained result, so both are shown; equal handles appear once.
+export const taskOperations = (task: Task): readonly Operation[] => {
+  const phase = task.phase
+  const operations = phase._tag === 'Working'
+    ? [
+      ...(phase.lastAttempt._tag === 'Attempted' ? phase.lastAttempt.operations : []),
+      ...phase.attempt.operations,
+    ]
+    : phase._tag === 'Sent' || phase._tag === 'Split' || phase._tag === 'Dropped'
+      ? phase.lastAttempt._tag === 'Attempted' ? phase.lastAttempt.operations : []
+      : phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing' || phase._tag === 'Done'
+        ? phase.result._tag === 'Attempt' ? phase.result.attempt.operations : []
+        : phase._tag === 'Raised'
+          ? [
+            ...(phase.retained._tag === 'Retained' && phase.retained.result._tag === 'Attempt'
+              ? phase.retained.result.attempt.operations : []),
+            ...(phase.attempt._tag === 'Attempted' ? phase.attempt.operations : []),
+          ]
+          : []
+  const seen = new Set<string>()
+  return operations.filter(({ handle }) => {
+    if (seen.has(handle)) return false
+    seen.add(handle)
+    return true
+  })
+}
+
+export type OperationFailure = Readonly<{ readonly kind: Of<typeof Name>; readonly failures: number }>
+
+// Failed operations by kind across every task's current record. The pipeline reads this as
+// evidence for a guidance fix at the task's tier; it never decides a move.
+export const operationFailures = (project: Project): readonly OperationFailure[] => {
+  const counts = new Map<string, OperationFailure>()
+  for (const task of project.tasks.values())
+    for (const operation of taskOperations(task))
+      if (operation.status._tag === 'Failed') {
+        const seen = counts.get(operation.kind)
+        counts.set(operation.kind, seen
+          ? { kind: seen.kind, failures: seen.failures + 1 }
+          : { kind: operation.kind, failures: 1 })
+      }
+  return [...counts.values()].sort((left, right) =>
+    right.failures - left.failures || left.kind.localeCompare(right.kind))
+}

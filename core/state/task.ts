@@ -7,7 +7,7 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, reviewReturn, raisedReason, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, ReadPosition, RetryCount, ReviewAssignment, applicableContract, reviewReturn, raisedReason, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskState,
 } from '../schema/project.ts'
 
@@ -29,6 +29,52 @@ const contractFor = (project: Project, task: Task, read: Of<typeof ReadPosition>
 const pinnedAttempt = (project: Project, task: Task, attempt: Of<typeof Attempt>, read: Of<typeof ReadPosition>) => {
   const contract = contractFor(project, task, read)
   return contract._tag === 'Present' ? { ...attempt, contract } : attempt
+}
+
+// One `track` event is one status change. A new handle begins NotStarted; an existing handle
+// moves NotStarted -> Running -> Succeeded | Failed and never leaves a terminal status. A
+// retry is a new handle that names the failed operation it replaces, so a failed kind is
+// never silently restarted as a fresh operation.
+const earlierOperations = (task: Task): readonly Of<typeof Operation>[] => {
+  if (task.phase._tag !== 'Working') return []
+  return [
+    ...(task.phase.lastAttempt._tag === 'Attempted' ? task.phase.lastAttempt.operations : []),
+    ...(task.phase.previous._tag === 'Present' ? task.phase.previous.result.attempt.operations : []),
+  ]
+}
+
+const runningOperation = (attempt: Of<typeof Attempt>): Of<typeof Operation> | undefined =>
+  attempt.operations.find(({ status }) => status._tag === 'Running')
+const settleRunning = () => Result.fail(refuse('InvalidEvidence', Rationale.make(
+  'Settle the attempt’s Running operation with work track before the result: report it Succeeded or Failed with evidence.')))
+
+const trackOperation = (
+  attempt: Of<typeof Attempt>, operation: Of<typeof Operation>, earlier: readonly Of<typeof Operation>[],
+): Of<typeof Attempt> | undefined => {
+  const existing = attempt.operations.find(({ handle }) => handle === operation.handle)
+  if (existing) {
+    if (existing.kind !== operation.kind) return undefined
+    if (existing.status._tag === operation.status._tag) return undefined
+    const tracked = { ...existing, status: operation.status }
+    if (existing.status._tag === 'NotStarted' && operation.status._tag === 'Running')
+      return { ...attempt, operations: attempt.operations.map((candidate) =>
+        candidate.handle === operation.handle ? tracked : candidate) }
+    if (existing.status._tag === 'Running' && (operation.status._tag === 'Succeeded' || operation.status._tag === 'Failed'))
+      return { ...attempt, operations: attempt.operations.map((candidate) =>
+        candidate.handle === operation.handle ? tracked : candidate) }
+    return undefined
+  }
+  if (operation.status._tag !== 'NotStarted') return undefined
+  const known = [...earlier, ...attempt.operations]
+  if (known.some(({ handle }) => handle === operation.handle)) return undefined
+  if (operation.previous._tag === 'Present') {
+    const previousHandle = operation.previous.handle
+    const previous = known.find(({ handle }) => handle === previousHandle)
+    if (!previous || previous.kind !== operation.kind || previous.status._tag !== 'Failed') return undefined
+  } else if (known.some(({ kind, status }) => kind === operation.kind && status._tag === 'Failed')) {
+    return undefined
+  }
+  return { ...attempt, operations: [...attempt.operations, operation] }
 }
 
 // A later parent part returns to its fresh Split and collects its own parts again.
@@ -90,11 +136,13 @@ export const applyTaskMove = (
         : before._tag === 'Raised' && before.retained._tag === 'Retained' && before.retained.result._tag === 'Attempt'
           ? { _tag: 'Present' as const, result: before.retained.result } : { _tag: 'None' as const }
     const lastAttempt = before._tag === 'Sent' || before._tag === 'Split' ? before.lastAttempt
-      : before._tag === 'Working' ? { _tag: 'Attempted' as const, number: before.attempt.number }
+      : before._tag === 'Working' ? { _tag: 'Attempted' as const, number: before.attempt.number,
+        operations: before.attempt.operations }
         : before._tag === 'Raised' ? before.attempt
           : before._tag === 'ReadyToReview' || before._tag === 'Reviewing'
             ? before.result._tag === 'Attempt'
-              ? { _tag: 'Attempted' as const, number: before.result.attempt.number } : { _tag: 'None' as const }
+              ? { _tag: 'Attempted' as const, number: before.result.attempt.number,
+                operations: before.result.attempt.operations } : { _tag: 'None' as const }
             : { _tag: 'None' as const }
     const phase = { _tag: 'Dropped', why, observed, found, lastAttempt } as const
     return task.work._tag === 'Parent' ? enterParent(phase) : enterLeaf(phase)
@@ -124,7 +172,8 @@ export const applyTaskMove = (
       // the staff's own `stopped`; a crash before it leaves the drop unsettled.
       return enterLeaf({
         _tag: 'Requested', why: event.input.why,
-        target: { _tag: 'Work', attempt: before.attempt.number, session: before.attempt.actor.key },
+        target: { _tag: 'Work', attempt: before.attempt.number, session: before.attempt.actor.key,
+          operations: before.attempt.operations },
       })
     }
     if (before._tag === 'Reviewing' && task.work._tag === 'Parent' && before.assignment._tag === 'Assigned') {
@@ -155,7 +204,8 @@ export const applyTaskMove = (
     // The staff confirms the stop with what the stopped attempt left. The request's target
     // is the one place its attempt number is held.
     const lastAttempt = target._tag === 'Work'
-      ? { _tag: 'Attempted' as const, number: target.attempt } : { _tag: 'None' as const }
+      ? { _tag: 'Attempted' as const, number: target.attempt, operations: target.operations }
+      : { _tag: 'None' as const }
     if (lastAttempt._tag === 'Attempted' && event.input.found._tag === 'None')
       return missingFound(lastAttempt.number)
     // The stopped attempt had no report of its own: the finding arrives with this move.
@@ -171,7 +221,8 @@ export const applyTaskMove = (
     // The session ended before the staff confirmed: the drop records no finding (B13). The
     // target still names the started attempt, so the sender can settle it later.
     const lastAttempt = before.target._tag === 'Work'
-      ? { _tag: 'Attempted' as const, number: before.target.attempt } : { _tag: 'None' as const }
+      ? { _tag: 'Attempted' as const, number: before.target.attempt, operations: before.target.operations }
+      : { _tag: 'None' as const }
     const phase = { _tag: 'Dropped', why: before.why, observed: { _tag: 'None' as const },
       found: { _tag: 'None' }, lastAttempt } as const
     return task.work._tag === 'Parent' ? enterParent(phase) : enterLeaf(phase)
@@ -262,7 +313,8 @@ export const applyTaskMove = (
         const fields = { ...(parent ? { direction: parent.direction } : {}) }
         return enterLeaf({ _tag: 'Sent', feedback,
           previous: { _tag: 'Present', result: before.result },
-          lastAttempt: { _tag: 'Attempted', number: before.result.attempt.number } }, fields)
+          lastAttempt: { _tag: 'Attempted', number: before.result.attempt.number,
+            operations: before.result.attempt.operations } }, fields)
       }
       if (event.input._tag === 'Reuse') {
         const part = parent?.work._tag === 'Parent'
@@ -365,7 +417,8 @@ export const applyTaskMove = (
       return enterLeaf({ _tag: 'Working', attempt: {
         number: next, actor, where, feedback: before.feedback,
         contract: contractFor(project, task, read), retryLimit: settingsOf(project).retryLimit,
-      }, previous: before.previous }, {
+        operations: [],
+      }, previous: before.previous, lastAttempt: before.lastAttempt }, {
         ...(latest ? { direction: latest } : {}),
       })
     }
@@ -382,20 +435,27 @@ export const applyTaskMove = (
         // the Sent record owe the attempt.
         return enterLeaf({ _tag: 'Sent', feedback: attempt.feedback,
           previous: reviewReturn(before)._tag === 'Attempted' ? { _tag: 'None' } : before.previous,
-          lastAttempt: { _tag: 'Attempted', number: attempt.number } })
+          lastAttempt: { _tag: 'Attempted', number: attempt.number, operations: attempt.operations } })
       }
       if (actor._tag !== 'Session') return wrongActor()
       if (session?.key !== attempt.actor.key) return retired()
+      if (event.move === 'track') {
+        const tracked = trackOperation(attempt, event.input, earlierOperations(task))
+        if (tracked === undefined) return Result.fail(refuse('InvalidEvidence', Rationale.make(
+          'Track one status change: start NotStarted, run it, then Succeed or Fail with evidence; a retry names its failed operation.')))
+        return enterLeaf({ ...before, attempt: tracked })
+      }
       if (event.input.attempt !== attempt.number) return stale()
       // A report after an unsettled attempt states what it found; the finding rides on
       // the result (or raise) rather than on a separate observation move.
       const toObserve = attemptToObserve(project, task)
       if (toObserve !== undefined && event.input.found._tag === 'None') return missingFound(toObserve)
       if (event.move === 'raise') return enterLeaf({
-        _tag: 'Raised', attempt: { _tag: 'Attempted', number: attempt.number },
+        _tag: 'Raised', attempt: { _tag: 'Attempted', number: attempt.number, operations: attempt.operations },
         cause: { _tag: 'Work', reason: event.input.reason, evidence: event.input.evidence },
         found: event.input.found, retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
       })
+      if (runningOperation(attempt) !== undefined) return settleRunning()
       const latest = latestApplicable(project, task)
       if (event.input.files.length > 0 && !event.input.files.some((file) =>
         (file.image._tag === 'Present' ? file.image.contents : file.image.previousContents).trim().length > 0))
@@ -428,6 +488,8 @@ export const applyTaskMove = (
         return enterLeaf({ _tag: 'ReadyToReview', result: before.result, basis },
           { direction: latest!, retryCount: RetryCount.make(0) })
       }
+      if (before.result._tag === 'Attempt' && runningOperation(before.result.attempt) !== undefined)
+        return settleRunning()
       const applicable = taskCommandRules(project, task).filter(({ verification }) => verification._tag === 'Command')
       const { outcomes } = event.input
       if (applicable.length !== outcomes.length || applicable.some((rule, index) =>
@@ -516,6 +578,8 @@ export const applyTaskMove = (
       if (!session || read < session.startedIn || session.key !== assignment.actor.key) return retired()
       // The review reads the limit the work pinned when its attempt began.
       return Result.flatMap(reviewTask(project, task, before, facts, history), (phase) => {
+        if (phase._tag === 'Done' && phase.result._tag === 'Attempt' &&
+            runningOperation(phase.result.attempt) !== undefined) return settleRunning()
         if (reviewMove(phase) !== event.move || (event.move === 'raise' && (phase._tag !== 'Raised' || raisedReason(phase) !== submittedReason)))
           return wrongMove()
         if (phase._tag === 'Working') {

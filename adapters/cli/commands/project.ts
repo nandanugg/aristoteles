@@ -9,7 +9,7 @@ import { Authority as ProjectAuthority, submit, submitChecked, type Authenticate
 import { reportTaskReview } from '../../../core/actions/task-review.ts'
 import { decodeQuestionInput } from '../../../core/actions/question.ts'
 import {
-  Answer as ProjectAnswer, FileContents, ProposalSubmission, ReadPosition, RelayedActDraft, RelayedActKey, StaffSessionKey, Rationale, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, taskLine, refuse as projectRefuse,
+  Answer as ProjectAnswer, FileContents, Operation, ProposalSubmission, ReadPosition, RelayedActDraft, RelayedActKey, StaffSessionKey, Rationale, questionLine, TaskDraft, TaskDraftWithPartition, TaskKey, TaskReviewFacts, taskLine, refuse as projectRefuse,
   type Of, type Project, type Refusal as ProjectRefusal, type StoredEvent,
 } from '../../../core/schema/project.ts'
 import type { Committed, Journal } from '../../../core/services/project.ts'
@@ -77,6 +77,16 @@ export const projectReportCommand = (
   if (commands && Schema.is(taskLine.Working.moves.next.submission.input)(report))
     yield* Effect.result(runTaskCommands(journal, key, commands))
   return committed
+})
+
+// One track event is one operation status change; the staff session that owns the attempt
+// reports it, and the engine checks the transition.
+export const projectTrackCommand = (
+  journal: Journal, target: string, read: Of<typeof ReadPosition>, yaml: string,
+): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> => Effect.gen(function* () {
+  const key = yield* checkedTaskInput(TaskKey, target)
+  const operation = yield* checkedTaskInput(Operation, yield* loadTaskYaml(yaml))
+  return yield* submit(journal, { read, line: 'Task', key, move: 'track', input: operation })
 })
 
 export const projectReviewCommand = (

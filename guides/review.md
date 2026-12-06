@@ -20,6 +20,10 @@ not need.
 
 A finding carries `{ text, evidence }` and names a problem the criteria do not cover.
 
+The result's operation list is part of the evidence. A `Failed` operation carries the evidence
+that failed, and a `Succeeded` one carries the handle of the effect that now stands. Judge the
+failure's evidence like any other claim; do not ask the worker to redo a succeeded operation.
+
 ```yaml
 # schema: TaskReviewFacts
 outcomes:

@@ -48,6 +48,13 @@ the drop settles the attempt on it, so a `Serial` part with `needs: Finished` pr
 that fact. A result, raise or started drop that reports no finding, or a finding with no
 observation evidence, is refused.
 
+An attempt's operations follow the same rule. A publish, PR, deploy, or checker run is
+reported with `work track`; if the attempt dies with an operation `Running`, the record keeps
+it and the next attempt's `found` must state what happened. A retried operation is a new
+operation whose `previous` names the failed one, so a failure is never silently replaced by a
+fresh handle. `work track` is one status change per event: NotStarted, Running, then Succeeded
+or Failed with evidence.
+
 The same rule covers a restart after a crash, a `try-again`, a re-split or a correction (the
 brief says the work may be partly done). A re-split part inherits the parent's started attempt
 and must report what it found for its slice. After a confirmed crash without a checkpoint,

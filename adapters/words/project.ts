@@ -5,7 +5,8 @@ import { collectedReview, currentCollectedFiles, type CollectedReview, type Curr
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
 export const TaskBriefText = Schema.String
@@ -21,6 +22,20 @@ const observationWords = (attempt: Of<typeof AttemptNumber>, subject = ''): read
   '  Not done: do it.',
   '  Partly done: report what stands first, then finish it.',
 ]
+
+// One operation line names its kind and handle, its status, and the evidence a failure
+// rests on. The list is the attempt's own record; a Running operation is never hidden.
+const operationWords = (operations: readonly Of<typeof Operation>[]): readonly string[] =>
+  operations.length === 0 ? [] : ['Operations:', ...operations.map(({ kind, handle, status, previous }) =>
+    `- ${kind} · ${handle} · ${status._tag}` +
+    (previous._tag === 'Present' ? ` · retries ${previous.handle}` : '') +
+    (status._tag === 'Failed' ? ' · ' + status.evidence.map(taskEvidenceWords).join('; ') : ''))]
+
+const failureWords = (project: Project): readonly string[] => {
+  const failures = operationFailures(project)
+  return failures.length === 0 ? [] : ['Operation failures by kind: ' +
+    failures.map(({ kind, failures: count }) => `${kind} ×${count}`).join(', ')]
+}
 
 const taskEvidenceWords = (evidence: Of<typeof Quote> | Of<typeof Evidence>) => evidence._tag === 'Quote'
   ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
@@ -173,6 +188,7 @@ export const projectTaskWords = (
     ...(collected ? Result.isSuccess(collected) ? collectedWords(collected.success) : [collected.failure.why] : []),
     ...(current && Result.isSuccess(current) ? currentWords(current.success) : []),
     ...(phase._tag === 'Working' ? [`Attempt ${phase.attempt.number}`] : []),
+    ...operationWords(taskOperations(task)),
     ...(result?._tag === 'Attempt' && result.found._tag !== 'None'
       ? [`Found: ${result.found._tag} · ${result.found.evidence.map(taskEvidenceWords).join('; ')}`] : []),
     ...((phase._tag === 'Working' || phase._tag === 'Sent') ? previousWords(phase.previous) : []),
@@ -188,6 +204,7 @@ export const projectTaskWords = (
     ...(phase._tag === 'Split' && phase.feedback._tag === 'BrokenPromise' ? brokenPromiseWords(phase.feedback.promises) : []),
     ...(phase._tag === 'Raised' ? [
       `Reason: ${raisedReason(phase)}`,
+      ...failureWords(project),
       ...(phase.cause._tag === 'Brief' ? [phase.cause.why] : phase.cause.evidence.map(taskEvidenceWords)),
       ...(phase.found._tag === 'None'
         ? [] : [`Found: ${phase.found._tag} · ${phase.found.evidence.map(taskEvidenceWords).join('; ')}`]),
@@ -445,6 +462,12 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         if (event.move === 'raise') return [`Task ${event.key} raised · ${event.input.reason}`,
           ...(event.from === 'Sent' ? [event.input.why] : event.input.evidence.map(taskEvidenceWords))].join('\n')
         if (event.move === 'restart') return `Task ${event.key} sent for a fresh attempt.`
+        if (event.from === 'Working' && event.move === 'track') {
+          const { kind, handle, status, previous } = event.input
+          return `Task ${event.key} operation ${kind} ${handle} · ${status._tag}` +
+            (previous._tag === 'Present' ? ` · retries ${previous.handle}` : '') +
+            (status._tag === 'Failed' ? ' · ' + status.evidence.map(taskEvidenceWords).join('; ') : '')
+        }
         return `Task ${event.key} assigned for review.`
       }
     }

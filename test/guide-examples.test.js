@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Schema } from 'effect'
 import {
-  Answer, AnswerKind, Assessment, Found, Goal, LaunchText, Markdown, Owner, PartitionDraft,
+  Answer, AnswerKind, Assessment, Found, Goal, LaunchText, Markdown, Operation, Owner, PartitionDraft,
   ProposalSubmission, ProposalValue, QuestionKey, QuestionOwner, Rationale, RelayedActDraft, Rule,
   ReviewSubmission, Roles, Staff, Subscription, TaskDraft, TaskDraftWithPartition, TaskKey,
   TaskReviewFacts, WorkResult,
@@ -32,6 +32,7 @@ const schemas = {
   Found,
   LaunchTemplate,
   Opening,
+  Operation,
   PartitionDraft,
   ProposalSubmission,
   ProposalValue,

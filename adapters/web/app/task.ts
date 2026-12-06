@@ -12,6 +12,7 @@ import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
 import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskRole, taskReviewCriteria, unsettledAttempt, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type Submission, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
 // due, from the task line's owed party. The card never picks a move the line table does not owe.
@@ -297,6 +298,7 @@ function TaskPanel({ task, project, history, submit }: {
     ? unsettledAttempt(task) === undefined ? 'Unavailable' : 'Immediate'
     : taskDropDisposition(project, task)
   const raised = phase._tag === 'Raised' ? phase : undefined
+  const failures = raised ? operationFailures(project) : []
   const retained = raised?.retained._tag === 'Retained' ? raised.retained : undefined
   const proposal = raised ? pendingFix(project, task.key) : undefined
   const result = phase._tag === 'ReadyToReview' || phase._tag === 'Reviewing' || phase._tag === 'Done' ? phase.result
@@ -401,6 +403,12 @@ function TaskPanel({ task, project, history, submit }: {
       })}</ol>
     </section>` : null}
     ${phase._tag === 'Working' ? html`<p>Attempt ${phase.attempt.number}</p>` : null}
+    ${taskOperations(task).length ? html`<section aria-label="Operations">
+      <h4>Operations</h4>
+      <ul aria-label="Operations">${taskOperations(task).map(({ kind, handle, status, previous: prior }) =>
+        html`<li key=${handle}><strong>${kind}</strong> · ${handle} · ${status._tag}${prior._tag === 'Present' ? html` · retries ${prior.handle}` : null}
+          ${status._tag === 'Failed' ? status.evidence.map((evidence, index) => reviewEvidence({ evidence }, index)) : null}</li>`)}</ul>
+    </section>` : null}
     ${previous ? previousResult({ previous }) : null}
     ${priorCompletions.length ? html`<details class="task-history">
       <summary>Earlier results from the journal · ${priorCompletions.length}</summary>
@@ -454,6 +462,8 @@ function TaskPanel({ task, project, history, submit }: {
         ${raised.found.evidence.map((evidence, index) => reviewEvidence({ evidence }, index))}`}
       ${raised.cause._tag === 'Work'
         ? raised.cause.evidence.map((evidence) => reviewEvidence({ evidence })) : null}
+      ${failures.length ? html`<p>Operation failures by kind: ${failures
+        .map(({ kind, failures: count }) => `${kind} ×${count}`).join(', ')}</p>` : null}
       ${raised.fix._tag === 'Unassessed'
         ? html`<p class="muted">The fix is not assessed yet.</p>`
         : html`<p><strong>Missed</strong> · ${raised.fix.assessment.missed} · ${raised.fix.assessment.why}</p>

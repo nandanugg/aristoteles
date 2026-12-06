@@ -383,6 +383,11 @@ const moveFor = (
     if (task?.phase._tag === 'Working' && task.phase.attempt.actor.key !== current.key) return Result.fail(retired())
     if (request.move === 'raise')
       return moved({ line, key, from: 'Working', move: 'raise', input: request.input })
+    if (request.move === 'track') {
+      if (task?.phase._tag !== 'Working') return Result.fail(refuse('WrongMove', Rationale.make(
+        'Record an operation only while this attempt is working.')))
+      return moved({ line, key, from: 'Working', move: 'track', input: request.input })
+    }
     const { input } = request
     if (Schema.is(taskLine.Working.moves.next.submission.input)(input))
       return moved({ line, key, from: 'Working', move: 'next', input })

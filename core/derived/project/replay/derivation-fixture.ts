@@ -221,7 +221,7 @@ export const fixtureFor = (project: ProjectType) => {
         return {
           _tag: 'Requested', why: 'Stop it.',
           target: facts.target === 'WorkTarget'
-            ? { _tag: 'Work', attempt: Math.max(1, facts.attempt), session: LIVE }
+            ? { _tag: 'Work', attempt: Math.max(1, facts.attempt), session: LIVE, operations: [] }
             : { _tag: 'Review', assignment: {
                 _tag: 'Assigned', actor: { _tag: 'Session', key: LIVE }, queuedIn: 1 } },
         }

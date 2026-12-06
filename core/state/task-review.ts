@@ -106,7 +106,9 @@ export const reviewTask = (
     feedback: Of<typeof ReviewFeedback> = retainedFeedback,
   ) => ({
     _tag: 'Raised',
-    attempt: retained._tag === 'Attempt' ? { _tag: 'Attempted' as const, number: retained.attempt.number } : { _tag: 'None' as const },
+    attempt: retained._tag === 'Attempt'
+      ? { _tag: 'Attempted' as const, number: retained.attempt.number, operations: retained.attempt.operations }
+      : { _tag: 'None' as const },
     cause: { _tag: 'Work', reason, evidence: [evidence[0]!, ...evidence.slice(1)] }, fix: { _tag: 'Unassessed' },
     found: { _tag: 'None' },
     retained: { _tag: 'Retained', result: retained, outcomes, feedback },
@@ -163,8 +165,9 @@ export const reviewTask = (
   // a fresh attempt from Sent, which joins the work queue for the task's role.
   const session = project.sessions.get(result.attempt.actor.key)
   if (session?._tag !== 'Live' && session?._tag !== 'Paused') return Result.succeed({ _tag: 'Sent', feedback: attempt.feedback, previous: { _tag: 'Present', result },
-    lastAttempt: { _tag: 'Attempted', number: attempt.number } })
-  return Result.succeed({ _tag: 'Working', previous: { _tag: 'Present', result }, attempt })
+    lastAttempt: { _tag: 'Attempted', number: attempt.number, operations: attempt.operations } })
+  return Result.succeed({ _tag: 'Working', previous: { _tag: 'Present', result }, attempt,
+    lastAttempt: { _tag: 'None' } })
 }
 
 export const reviewMove = (phase: ReviewedPhase) =>

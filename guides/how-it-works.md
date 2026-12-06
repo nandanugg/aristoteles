@@ -24,6 +24,7 @@ A move states the checked input it accepts and the party that owes it. The lines
 - **Proposal** — draft, submit, fresh review, owner acceptance or send-back, removal.
 - **Question** — open, answer, drop.
 - **Task** — sent, working, ready to review, reviewing, done, split, raised, requested, dropped.
+  A working attempt records one operation status change per `track` event.
 - **Session** — starting, live, paused, ended.
 - **Act** — a relayed owner instruction: asked, applied, declined.
 

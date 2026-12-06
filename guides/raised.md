@@ -16,7 +16,9 @@ evidence. Raised preserves the list and stops work.
 The pipeline reads the task's evidence and records its assessment with
 `work assess <token> <task-key> --on=<read> --file=assessment.yaml`. Write
 `{ missed: Staff | Guidance | MovingTarget, why }`. Explain the cause with the recorded breaks
-and any relevant prior work.
+and any relevant prior work. The raised brief also lists operation failures by kind across the
+project's tasks and runs; repeated `Failed` operations of one kind are evidence for a guidance
+fix at the task's tier, not only for a retry.
 
 - **Staff** runs `work try-again <token> <task-key> --on=<read>` once per task. The task
   returns with the breaks and a fresh review retry count. On a second Staff miss, propose
