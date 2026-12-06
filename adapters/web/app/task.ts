@@ -12,7 +12,7 @@ import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, humanByName, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskReviewHuman, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, TokenCount, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type TargetCitation, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, humanByName, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskReviewHuman, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, TokenCount, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type TargetCitation, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
@@ -495,9 +495,10 @@ function TaskPanel({ task, project, history, events, submit }: {
     <p class="for">for ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · next: ${taskNextWords(project, task)}
       ${waitReasonChip({ project, task })}</p>
     ${(() => {
-      const run = task.facts.filter(({ name }) => name === 'budget' || name === 'concurrency' || name === 'mode')
+      const root = runRoot(project, task)
+      const run = root.facts.filter(({ name }) => name === 'budget' || name === 'concurrency' || name === 'mode')
       if (run.length === 0) return null
-      const meter = events === undefined ? undefined : runBudgetStatus(project, task, events)
+      const meter = events === undefined || runBudgetFact(root) === undefined ? undefined : runBudgetStatus(project, task, events)
       return html`<p class="run-facts">
         ${run.map(({ name, value }) => `${name}=${factValueWords(value)}`).join(' · ')}
         ${meter === undefined ? null

@@ -526,8 +526,12 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     // Extending a limit is the owner's choice, like take-as-is and drop.
     yield* requireOwnerTerminal()
     const key = yield* decode(TaskKey, act)
-    const tokens = yield* decode(TokenCount, Number(parsed.one('tokens')))
-    const minutes = yield* decode(BudgetMinutes, Number(parsed.one('minutes')))
+    const rawTokens = parsed.one('tokens')
+    const rawMinutes = parsed.one('minutes')
+    if (rawTokens === undefined || rawMinutes === undefined || !/^\d+$/u.test(rawTokens) || !/^\d+$/u.test(rawMinutes))
+      return yield* Effect.fail(invalid())
+    const tokens = yield* decode(TokenCount, Number(rawTokens))
+    const minutes = yield* decode(BudgetMinutes, Number(rawMinutes))
     if (tokens === 0 && minutes === 0) return yield* Effect.fail(invalid())
     return commitWords(yield* projectAddBudgetCommand(journal, key, yield* read(), { tokens, minutes }).pipe(asActor))
   }

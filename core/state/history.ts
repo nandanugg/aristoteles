@@ -1,8 +1,8 @@
-import type {
-  Budget, CompletedResult, EventNumber, Of, PartResult, Project, StaffSessionKey, StoredEvent,
-  TaskKey, TokenCount,
+import {
+  addBudgets, noBudget, runRoot, spentFrom,
+  type Budget, type CompletedResult, type EventNumber, type Of, type PartResult, type Project,
+  type StaffSessionKey, type StoredEvent, type TaskKey, type TokenCount,
 } from '../schema/project.ts'
-import { addBudgets, noBudget, runRoot, spentFrom } from '../../src/domain/project/budget.ts'
 
 // The journal owns history: every Done result is resolved by its own event. The map's
 // entry names the task that completed; the immutable result does not repeat its own key.

@@ -1,4 +1,4 @@
-import { Result, Schema } from 'effect'
+import { DateTime, Result, Schema } from 'effect'
 import {
   Projection, Refusal, StoredEvents, Rationale, refuse, type StoredEvent,
 } from '../../../core/schema/project.ts'
@@ -14,6 +14,7 @@ const invalidPayload = () => refuse('InvalidInput', Rationale.make('The page rec
 // next fold continues from.
 const detached = <T>(value: T, seen: Map<object, unknown> = new Map()): T => {
   if (value === null || typeof value !== 'object') return value
+  if (DateTime.isDateTime(value)) return value
   if (seen.has(value)) return seen.get(value) as T
   if (value instanceof Map) {
     const copy = new Map<unknown, unknown>()

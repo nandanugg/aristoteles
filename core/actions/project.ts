@@ -248,7 +248,7 @@ const ownerActor = (
   if (authenticated._tag !== 'Human') return true
   if (request.line === 'Project' && request.move === 'open')
     return request.input.owner.name === authenticated.name
-  return project !== null && authenticated.name === project.owner.name
+  return project === null ? true : authenticated.name === project.owner.name
 }
 const retired = () => refuse('RetiredSession', Rationale.make(guideText('pointer/Retired')))
 const readSubmission = Schema.decodeUnknownEffect(Submission, { onExcessProperty: 'error' })
@@ -352,8 +352,11 @@ const moveFor = (
     }
     // A parent run in Split raises for its sender, who may be a human owner with no session.
     const task = project.tasks.get(request.key)
-    if (request.move === 'raise' && task?.phase._tag === 'Split')
-      return moved({ line: request.line, key: request.key, from: 'Split', move: 'raise', input: request.input })
+    if (request.move === 'raise') {
+      if (task?.phase._tag === 'Split')
+        return moved({ line: request.line, key: request.key, from: 'Split', move: 'raise', input: request.input })
+      if (authenticated._tag === 'Human') return Result.fail(wrongActor())
+    }
     if (!current) return Result.fail(retired())
     const { line, key } = request
     if (request.move === 'stopped') {
@@ -422,13 +425,8 @@ const moveFor = (
       return Result.succeed(moves)
     }
     if (task?.phase._tag === 'Working' && task.phase.attempt.actor.key !== current.key) return Result.fail(retired())
-    if (request.move === 'raise') {
-      // One checked raise input: a working attempt raises from Working, a run in Split raises
-      // from Split so its owner can raise Budget.
-      if (task?.phase._tag === 'Split')
-        return moved({ line, key, from: 'Split', move: 'raise', input: request.input })
+    if (request.move === 'raise')
       return moved({ line, key, from: 'Working', move: 'raise', input: request.input })
-    }
     if (request.move === 'track') {
       if (task?.phase._tag !== 'Working') return Result.fail(refuse('WrongMove', Rationale.make(
         'Record an operation only while this attempt is working.')))
