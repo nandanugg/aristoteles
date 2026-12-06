@@ -1,7 +1,8 @@
 # Staffing
 
-Staff weight is a judgment about whether a model can do the work the role owns. Use one real
-unit of work and its review as the evidence (work guide roles).
+Staff weight is a judgment about whether a model can do the work the role owns against the
+targets it reads and writes. Use one real unit of work and its review as the evidence
+(work guide roles).
 
 Compare the judgment the work needs with the staff's model, sessions, and subagents.
 Back a usage estimate with named evidence, or write No estimate.
@@ -40,6 +41,10 @@ refused with `WrongActor`.
 
 State in `why` what the model must judge for its roles, and name the evidence for a usage
 estimate. An estimate without evidence is `NoEstimate`.
+
+A run's `budget` (`tokens`, `minutes`) and its `concurrency` live in the direction's facts, not
+in the staff record. The staffing choice decides whether the assigned staff has the sessions and
+subagents to honor them.
 
 ## When the fit is wrong
 
@@ -85,7 +90,8 @@ names the template; check the executable and its flags against the CLI's own `--
 
 This is a complete `proposal.yaml` for `work onboard submit`. Replace the model, launch
 template, account, and the owner's name with the project's values. The `staff` list is the whole
-plan, and every role is assigned exactly once.
+plan, and every role is assigned exactly once. The Human entry is the owner, who serves the
+workflow reviewer role.
 
 ```yaml
 # schema: ProposalSubmission
@@ -101,7 +107,7 @@ input:
       - _tag: Staff
         key: staff:host
         name: Host staff
-        roles: [role:host, role:pipeline, role:writer]
+        roles: [role:host, role:pipeline, role:builder]
         subagents: 2
         model: claude-sonnet-4
         launch: "claude --model {model} --session-id {session} {prompt}"

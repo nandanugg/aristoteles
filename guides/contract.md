@@ -8,6 +8,11 @@ Each promise states what one part provides another, never how.
 Write each promise so the parent's review can check it.
 Cover every dependency between the parallel parts.
 
+A promise names the deliverable one part hands to another and the target it lands in. "The
+catalog part supplies the checked schema to the report part" is checkable; "the catalog part
+runs first" is not. In a multi-repo ticket (Shape C), each promise says which part provides
+which target's result, and a part that writes a target writes only an approved `Write` target.
+
 ```yaml
 # schema: ProposalSubmission
 line: Proposal
@@ -15,14 +20,16 @@ key: proposal:contract-one
 move: submit
 input:
   subject: { _tag: Contract, parent: task:parent }
-  value: { _tag: Contract, promises: ["The catalog part supplies the schema to the report part."], basis: { _tag: None } }
+  value: { _tag: Contract, promises: ["The catalog part supplies the checked schema to the report part."], basis: { _tag: None } }
 ```
 
 A contract is accepted by a fresh review with no owner gate. A broken promise is a
 parent-review finding whose text is exactly one promise, and the parent's return carries
 every broken promise with its evidence. It raises the parent with `ContractWrong`, which you
 fix with a new `Contract` proposal through the same path. A partition change needs a new
-contract: the earlier accepted version no longer admits dependent starts.
+contract: the earlier accepted version no longer admits dependent starts. Under B51 the owner
+is the only person who can access the project, so a role served by a Human is served by the
+owner; an AI staff cannot submit the person's review.
 
 Wait prints `work onboard submit` when a dependent part waits for its promises. Submit the
 contract as an ordinary proposal. A dependent parallel part starts only under the latest

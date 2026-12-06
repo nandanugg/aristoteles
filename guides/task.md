@@ -1,12 +1,12 @@
 # Make a task
 
-A task is one goal for one role under one accepted direction version, with the facts that
-place it and a review that decides it. Everything here is about making a task that one
-attempt can finish and one review can judge.
+A task is one deliverable for one role under one accepted direction version, with the facts
+that place it, the target it touches, and a review that decides it. Everything here is about
+making a task that one attempt can finish and one review can judge.
 
-## One goal
+## One deliverable
 
-State the result in `goal`: what is true when the task is done, in the project's own words.
+State it in `goal`: what is true when the task is done, in the project's own words.
 The method, the standards, and the checks belong to the direction, not to the goal. If the
 goal needs "and" to join two outcomes, it is two tasks.
 
@@ -15,45 +15,56 @@ goal needs "and" to join two outcomes, it is two tasks.
 `work send <token> --on=<read> --file=task.yaml` sends a root task; a part is sent inside a
 partition (work guide split). The file carries `key`, `name`, `goal`, `role` (the
 worker's role key), `reviewer` (a role key), the complete accepted
-`direction: { number, value, acceptedIn }`, and the attached `facts`. Sending pins the
-worker's and the reviewer's responsibility versions.
+`direction: { number, value, acceptedIn }`, and the attached `facts` that place the deliverable
+and name its target. Sending pins the worker's and the reviewer's responsibility versions.
 
-## A complete task file
+## A complete task file (Shape A: a region deliverable)
 
 Send a leaf task with `work send`; add `partition` when the task has parts (work guide split).
-Replace the keys, goal, role, reviewer, and direction with the accepted values.
+Replace the keys, goal, role, reviewer, facts, and direction with the accepted values. This
+region deliverable reads a `Read` target, writes one approved `Write` target, and has a Human
+confirmation stage served by the owner (B51: the owner is the only person who can access the
+project). After confirmation the attempt publishes and reports the publish as an `Operation`.
 
 ```yaml
 # schema: TaskDraft
-key: task:example
-name: Write the example
-goal: Publish the example.
-role: role:writer
+key: task:region
+name: Publish the pricing region
+goal: Publish the pricing region and its review note.
+role: role:editor
 reviewer: role:pipeline
 direction:
   number: 1
   acceptedIn: 1
   value:
     _tag: Direction
-    name: Write a document
-    summary: Show the evidence
-    text: A direction with a scoped rule.
+    name: Publish a region
+    summary: One region of the site, read then written
+    text: A direction with a scoped rule and a target.
     source: { _tag: Local }
-    facts: [Field, Audience]
+    facts: [Region, Audience, Source, Site]
     targets:
-      - name: Report
-        summary: The published result
+      - name: Source
+        summary: The region to read
+        access: Read
+        count: One
+      - name: Site
+        summary: The published region
         access: Write
         count: One
     stages:
-      - name: Write
-        role: role:writer
-        work: Write the document.
+      - name: Edit
+        role: role:editor
+        work: Edit the region.
+        where: { _tag: Project }
+      - name: Confirm
+        role: role:owner
+        work: Confirm the region before publishing.
         where: { _tag: Project }
     standards:
       - _tag: Standard
         name: Evidence
-        text: Report what the tests show.
+        text: Report what the checks show.
         scope: { _tag: Everywhere }
         rules:
           - _tag: Rule
@@ -62,14 +73,20 @@ direction:
             verification:
               _tag: Prompt
               question: Does the result explain why?
-              source: { _tag: Quote, file: docs/format.md, lines: { first: 8, last: 8 }, text: Explain why. }
+              source: { _tag: Quote, file: region.md, lines: { first: 2, last: 2 }, text: Explain why. }
             examples:
               holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
               breaks: [{ _tag: MadeUp, text: The queue changed. }]
             knownBreaks: []
 facts:
-  - name: Field
-    value: Documentation
+  - name: Region
+    value: pricing
+  - name: Audience
+    value: customers
+  - name: Source
+    value: pricing-docs
+  - name: Site
+    value: website
 ```
 
 ## The right stages
@@ -96,7 +113,7 @@ at activation, so a task can cite only a target the project already holds.
 A write result must name an approved `Write` target; a result that writes a `Read` target, an
 unapproved target, or no target while the direction declares one is refused. Evidence names the
 target it observed with `target`, and a citation from another target is refused. A task may name
-only one target.
+only one target; a ticket over several repositories gives each part its own target.
 
 ## Runs and a basis
 
@@ -104,11 +121,14 @@ A run is a root task whose facts include `basis`, naming the previous run's task
 direction declares `basis` like any other fact and names a change-set stage. The app's own
 command computes the diff; the host or sender submits the stage's item list as the partition
 (work guide split). A changed item gets a fresh part and its current facts; an unchanged item
-keeps its basis key and is carried from the basis run's Done result with no task and no tokens.
-The run's parent review judges the changed parts and the carried results together.
+keeps its basis key and is carried from the basis run's Done collection with no task and no
+tokens. The run's parent review judges the changed parts and the carried results together.
 
 A part's `facts` are the item values the part works on, not a copy of the parent's facts. A
-split without a `basis` fact is ordinary fan-out; the engine does not carry items for it.
+split without a `basis` fact is ordinary fan-out; the engine does not carry items for it. A run
+may also declare `budget` and `concurrency`: the budget caps the whole fan-out and the
+concurrency caps how many changed items work at once, while carried items spend neither (see
+Run facts and budgets).
 
 ## Sized to one attempt
 
@@ -142,19 +162,19 @@ A long-running external effect â€” a publish, a PR, a deploy, or a checker run â
 `Operation` owned by the attempt that started it. Report each status change with
 `work track <token> <task-key> --on=<read> --file=operation.yaml`: one `NotStarted`, then
 `Running`, then `Succeeded` or `Failed` with the evidence that failed. The handle is the app's
-own id (a PR number, a release tag, a deploy id), so a later attempt can find it.
+own id (a PR number, a commit sha, a deploy id), so a later attempt can find it.
 
 A failed operation that you retry is a new operation. Name the failed operation's handle in
 `previous`; the engine refuses a retry that silently replaces a failed operation of the same
-kind. A status change is its own journal event, and the attempt's operation list is what the
-page and the next attempt's brief show.
+kind. A first operation has `previous: { _tag: None }`. A status change is its own journal
+event, and the attempt's operation list is what the page and the next attempt's brief show.
 
 ```yaml
 # schema: Operation
 kind: Publish
-handle: release-42
+handle: site-publish-17
 status: { _tag: Running }
-previous: { _tag: None }
+previous: { _tag: Present, handle: site-publish-16 }
 ```
 
 If the attempt dies while an operation is `Running`, the record keeps the operation. The next
@@ -173,9 +193,9 @@ are inclusive, one-based, ordered, and nonoverlapping; a deletion uses
 ```yaml
 # schema: WorkResult
 attempt: 1
-summary: Added the rationale
+summary: Added the region rationale
 files:
-  - path: proposal.md
+  - path: region.md
     image: { _tag: Present, contents: "A shorter queue preserves order.\n" }
     changed: [{ first: 1, last: 1 }]
 ```
@@ -237,7 +257,7 @@ text: State why the change is needed. Reread work guide task.
 verification:
   _tag: Prompt
   question: Does the result explain why this change is needed?
-  source: { _tag: Quote, file: docs/format.md, lines: { first: 8, last: 8 }, text: Explain why. }
+  source: { _tag: Quote, file: region.md, lines: { first: 2, last: 2 }, text: Explain why. }
 examples:
   holds:
     - { _tag: MadeUp, text: A shorter queue keeps requests in order. }
@@ -282,7 +302,10 @@ criterion the current review checks.
 ## Run facts and budgets
 
 A run is a root task, and three facts describe the run itself: `mode`, `budget`, and
-`concurrency`. The direction declares each name like any other fact.
+`concurrency`. The direction declares each name like any other fact. Shape B is a recurring
+fan-out refresh: the change-set stage generates a part per changed item with that item's
+facts, carries each unchanged item from the basis run's Done collection, and the run's budget
+and concurrency bound the generated work.
 
 - `mode` is one `ContextValue` word.
 - `concurrency` is a positive whole number written as a word: `"1"`, `"2"`. Zero and words that

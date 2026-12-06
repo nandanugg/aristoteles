@@ -1,11 +1,12 @@
 # Roles
 
 Use one real unit of work and its review to test the responsibility. Inspect the pinned task
-brief, the expected output, and the checks in its direction.
+brief, the deliverable and target it names, and the checks in its direction.
 
 - Identify the concrete work and output the role owns. Put the method and independent checks
   in the direction.
-- Check that the brief and evidence are sufficient to do and review the work.
+- Check that the brief, its target references, and the evidence are sufficient to do and review
+  the work.
 - Compare the judgment required with the staff model and available sessions and subagents
   (work guide staffing). If the task is overscoped, identify how its work should be
   split by meaning and deliverable (work guide split).
@@ -34,7 +35,7 @@ for anyone else, ever.
 The assessment comes first. When its evidence shows work that no existing role owns, propose a
 new Work role. The proposal value is a Role: its name and the same summary, introduction, and
 duties a responsibility proposal carries. The proposal key names the new role key, so
-`proposal:writer` adds `role:writer`. R1–R3 review the value like a responsibility.
+`proposal:builder` adds `role:builder`. R1–R3 review the value like a responsibility.
 
 Accepting the Role adds one role to the project. It never changes or removes another role; an
 accepted Responsibility proposal edits a role, and no proposal deletes one. The new role is
@@ -46,36 +47,36 @@ role.
 ```yaml
 # schema: ProposalSubmission
 line: Proposal
-key: proposal:writer-responsibility
+key: proposal:builder-responsibility
 move: open
 input:
   subject: { _tag: Onboarding }
   previous: { _tag: None }
   value:
     _tag: Responsibility
-    role: role:writer
-    summary: Write the result
+    role: role:builder
+    summary: Build the deliverable
     introduction: Read the brief and the accepted direction.
-    duties: [Write the assigned result.]
+    duties: [Build the assigned deliverable against its targets.]
 ```
 
 ## A complete role proposal
 
-The key names the new role: `proposal:writer` adds `role:writer`. The staffing proposal must
+The key names the new role: `proposal:builder` adds `role:builder`. The staffing proposal must
 then assign it to staff.
 
 ```yaml
 # schema: ProposalSubmission
 line: Proposal
-key: proposal:writer
+key: proposal:builder
 move: open
 input:
   subject: { _tag: Onboarding }
   previous: { _tag: None }
   value:
     _tag: Role
-    name: Writer
-    summary: Write the result
+    name: Builder
+    summary: Build the deliverable
     introduction: Read the brief and the accepted direction.
-    duties: [Write the assigned result.]
+    duties: [Build the assigned deliverable against its targets.]
 ```

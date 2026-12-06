@@ -9,7 +9,7 @@ opening file without writing the journal, and it fails while any `REPLACE` value
 naming the fields.
 
 The host runs setup from its own shell; no TTY is required. The host runs `work session start` in its own pane once. The owner's choices — proposals,
-staffing, and activation — are made on the page, with no owner terminal and no copy-paste
+staffing, activation, and the target set — are made on the page, with no owner terminal and no copy-paste
 blocks. The owner never runs a setup or session command. The journal defaults to `<project>/.work/journal.db`; `ARISTOTELES_DB` is optional.
 
 ```sh
@@ -55,17 +55,17 @@ roles:
         introduction: Read the raised result and its evidence.
         duties: [Record the cause of a raised finding.]
   - _tag: Work
-    key: role:writer
-    name: Writer
+    key: role:builder
+    name: Builder
     responsibility:
       number: 1
       acceptedIn: 1
       value:
-        summary: Write the result
+        summary: Build the deliverable
         introduction: Read the brief and the accepted direction.
-        duties: [Write the assigned result.]
-  # A Work role the staffing proposal gives to a Human. It is declared here and left
-  # uncovered until that proposal assigns it.
+        duties: [Build the assigned deliverable against its targets.]
+  # A Work role the staffing proposal gives to the owner as a Human workflow reviewer.
+  # It is declared here and left uncovered until that proposal assigns it.
   - _tag: Work
     key: role:reviewer
     name: Reviewer
@@ -73,14 +73,14 @@ roles:
       number: 1
       acceptedIn: 1
       value:
-        summary: Review the result
-        introduction: Read the result and its evidence.
-        duties: [Confirm the result against the pinned criteria.]
+        summary: Confirm the deliverable
+        introduction: Read the deliverable and its evidence.
+        duties: [Confirm the deliverable against the pinned criteria.]
 staff:
   _tag: Staff
   key: staff:host
   name: Host staff
-  roles: [role:host, role:pipeline, role:writer]
+  roles: [role:host, role:pipeline, role:builder]
   subagents: 2
   model: claude-sonnet-4
   launch: "claude --model {model} --session-id {session} {prompt}"
@@ -133,15 +133,15 @@ responsibility fields as a responsibility change:
 ```yaml
 # schema: ProposalValue
 _tag: Role
-name: Writer
-summary: Write the result
+name: Builder
+summary: Build the deliverable
 introduction: Read the brief and the accepted direction.
-duties: [Write the assigned result.]
+duties: [Build the assigned deliverable against its targets.]
 ```
 
 A Role proposal is reviewed like every proposal, with the built-in rules R1–R3 from
 `work onboard rules` (a wide verb and object, no method, and the output it owns). The proposal
-key names the new role key: `proposal:writer` adds `role:writer`. Accepting it adds one entry to
+key names the new role key: `proposal:builder` adds `role:builder`. Accepting it adds one entry to
 the roles map; it never changes or removes an existing role. A role is edited only by a
 Responsibility proposal and is never deleted.
 
@@ -180,6 +180,14 @@ about the staffing proposal at its current basis. Use `work question owner` and 
 proposal as the question's `owner` in YAML. Wait for the owner's answer before submitting the
 draft.
 
+```yaml
+# schema: QuestionDraft
+key: question:staffing-basis
+owner: { _tag: Proposal, key: proposal:staffing }
+text: Which model should serve the reviewer role?
+expects: { _tag: ShortAnswer }
+```
+
 Keep authored drafts in a local folder such as `.work/drafts/`. Submit each through
 `work onboard submit "$ARISTOTELES_TOKEN" --on=<read> --file=<draft.yaml>`. The file gives the
 line, proposal key, move, and input. Open with `move: open` and
@@ -197,31 +205,45 @@ input:
   previous: { _tag: None }
   value:
     _tag: Direction
-    name: Write a document
-    summary: Show the evidence
-    text: A direction with a scoped rule.
+    name: Deliver the result
+    summary: Produce the deliverable in its declared target
+    text: One direction for the deliverable, its targets, and its confirmation.
     source: { _tag: Local }
+    facts: [item, region, basis]
+    targets:
+      - name: deliverable
+        summary: The result the owner reads and approves
+        access: Write
+        count: One
+      - name: source
+        summary: The material the deliverable is built from
+        access: Read
+        count: Many
     stages:
-      - name: Write
-        role: role:writer
-        work: Write the document.
+      - name: Build
+        role: role:builder
+        work: Build the deliverable from the source.
+        where: { _tag: Project }
+      - name: Confirm
+        role: role:reviewer
+        work: Confirm the deliverable before it is published.
         where: { _tag: Project }
     standards:
       - _tag: Standard
         name: Evidence
-        text: Report what the tests show.
+        text: Report what the check shows, with the target it came from.
         scope: { _tag: Everywhere }
         rules:
           - _tag: Rule
-            name: Give the rationale
-            text: State why the change is needed.
+            name: Cite the target
+            text: Cite the target each observation came from.
             verification:
               _tag: Prompt
-              question: Does the result explain why?
-              source: { _tag: Quote, file: docs/format.md, lines: { first: 8, last: 8 }, text: Explain why. }
+              question: Does each observation cite its target?
+              source: { _tag: Quote, file: notes/brief.md, lines: { first: 8, last: 8 }, text: Cite the target. }
             examples:
-              holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
-              breaks: [{ _tag: MadeUp, text: The queue changed. }]
+              holds: [{ _tag: MadeUp, text: The result cites the source target. }]
+              breaks: [{ _tag: MadeUp, text: The result names no target. }]
             knownBreaks: []
 ```
 
@@ -234,10 +256,10 @@ summary, introduction, and duties.
 ```yaml
 # schema: ProposalValue
 _tag: Responsibility
-role: role:writer
-summary: Write the result
+role: role:builder
+summary: Build the deliverable
 introduction: Read the brief and the accepted direction.
-duties: [Write the assigned result.]
+duties: [Build the assigned deliverable against its targets.]
 ```
 
 A staffing value uses `_tag: Staffing`, the single subscriptions list, and all staff

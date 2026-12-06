@@ -1,10 +1,14 @@
 # Aristoteles
 
-Aristoteles coordinates project work between an owner, a host, and assigned staff.
-The `work` CLI and the local Project page read the same SQLite journal. The owner
-accepts reviewed directions and staffing, approves activation, and opens work. A
-bound host sends a leaf task, and its assigned staff and reviewer work from the
-same accepted versions.
+Aristoteles coordinates project work between an owner, a host, and assigned staff. The work is a
+deliverable produced against declared targets: a document region, a data set, a deployment, a
+ticket over several repositories. The `work` CLI and the local Project page read the same SQLite
+journal. The owner accepts reviewed directions and staffing, approves activation and the target
+set, and opens work. A bound host sends a leaf task, and its assigned staff and reviewer work
+from the same accepted versions.
+
+Only the one owner can access the project. There is no identity, login, or invite for anyone
+else, so a Human-served workflow role is served by the owner.
 
 ## Start from your AI CLI
 
@@ -63,7 +67,7 @@ Plain `work` prints the next step for this folder. Before a project exists it
 starts the page and tells the host to onboard there; during onboarding it prints
 the current step; on an active project it points to `work wait`. `work start`
 starts the page directly, and `work stop` stops it. The host runs every setup
-command itself; the owner's choices (proposals, staffing, activation) are made on
+command itself; the owner's choices (proposals, staffing, activation, targets) are made on
 the page, with no owner terminal and no copy-paste blocks.
 
 `work onboard check --file=project.yaml` is optional: it reads an opening file
@@ -84,6 +88,7 @@ A complete opening file looks like this. Replace the owner name, model, and
 launch template with the project’s values.
 
 ```yaml
+# schema: Opening
 # owner.name must equal `git config user.name` in this directory.
 owner: { _tag: Human, name: your-git-user-name }
 roles:
@@ -108,20 +113,20 @@ roles:
         introduction: Read the raised result and its evidence.
         duties: [Record the cause of a raised finding.]
   - _tag: Work
-    key: role:writer
-    name: Writer
+    key: role:builder
+    name: Builder
     responsibility:
       number: 1
       acceptedIn: 1
       value:
-        summary: Write the result
+        summary: Build the deliverable
         introduction: Read the brief and the accepted direction.
-        duties: [Write the assigned result.]
+        duties: [Build the assigned deliverable against its targets.]
 staff:
   _tag: Staff
   key: staff:host
   name: Host staff
-  roles: [role:host]
+  roles: [role:host, role:pipeline, role:builder]
   subagents: 2
   model: claude-sonnet-4
   launch: "claude --model {model} --session-id {session} {prompt}"
@@ -143,8 +148,13 @@ session UUID; `{model}` and `{prompt}` are shell-quoted. When the template has n
 `{prompt}`, the launch appends it as the last argument. Examples:
 
 ```yaml
+# schema: LaunchTemplate
 # Claude Code
 launch: "claude --model {model} --session-id {session} {prompt}"
+```
+
+```yaml
+# schema: LaunchTemplate
 # Codex
 launch: "codex --model {model} {prompt}"
 ```
@@ -153,6 +163,7 @@ An `aristoteles.yaml` file is optional. Create it when you want `work start` to
 link the /aristoteles skill into a folder of your CLI’s choice:
 
 ```yaml
+# schema: AristoteleseYaml
 models:
   local:
     skills: .claude/skills
@@ -172,18 +183,36 @@ fresh `ARISTOTELES_DB` does not isolate them.
    host shell. The launched agent acknowledges and collects in its own pane with
    `work session ack` and `work session collect`; the owner runs no setup or
    session command. The host submits direction, staffing, and responsibility
-   proposals at the current read position. `work status` and
+   proposals at the current read position. A direction declares its facts and
+   targets, its stages, and its standards. `work status` and
    `work onboard status` show the read basis. A fresh review records facts
    before the owner can accept a proposal.
-2. Approve the instruction-file inventory on the page. The pasted AI runs `work` in
+2. Approve the instruction-file inventory and the target set on the page. The pasted AI runs `work` in
    its own pane; that pane is the bound host session and activation binds it. There
    is no second host pane. The owner never runs a setup or session command. The
    owner chooses **Start work** once the host session is Live.
-3. Send a leaf task with one role and a pinned accepted direction.
+3. Send a leaf task with one role, one reviewer, and a pinned accepted direction.
    Staff use `work wait` and `work brief` to read the current task, then report
-   their result. The engine records command outcomes. A fresh reviewer supplies
-   the assigned prompt outcomes and evidence. The task reaches Done, returns with
-   feedback, or reaches Raised with a checked reason and evidence.
+   their result against the task's targets. The engine records command outcomes.
+   A fresh reviewer supplies the assigned prompt outcomes and evidence. The task
+   reaches Done, returns with feedback, or reaches Raised with a checked reason
+   and evidence.
+
+Long work records each operation with `work track`: a handle moves from
+`NotStarted` to `Running` to `Succeeded` or `Failed`, and a retry names the
+`previous` operation it replaces.
+
+```yaml
+# schema: Operation
+kind: publish
+handle: publish-1
+status: { _tag: Running }
+previous: { _tag: None }
+```
+
+A run may declare a `budget` in `tokens` and `minutes` and a `concurrency` limit.
+A recurring run names its `basis` run and carries unchanged items instead of
+regenerating them.
 
 See `work guide` for the topics and `work guide cli` for every command form and checked input;
 each command prints a short guide and points to its topic. `work session observe <session>` reports whether the

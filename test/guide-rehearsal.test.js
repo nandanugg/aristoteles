@@ -124,6 +124,58 @@ test('a fake host onboards using only work guide topics and their examples', () 
       const ops = projectActivationOperations(dir, journal, provider)
       const resumed = yield* Effect.result(resumeProjectActivation(journal, ops, 'resume'))
       expect((yield* readOpenProject(journal)).phase._tag).toBe('Active')
+
+      // Start work, then rehearse a run/target example with the host token already bound
+      // to its pane. The guide says to replace the keys, goal, role, reviewer, facts, and
+      // direction with the project's accepted values.
+      const activated = yield* readOpenProject(journal)
+      const working = yield* ownerInput(journal, {
+        read: activated.read, line: 'Project', move: 'start', input: {},
+      })
+      const task = block(run(['guide', 'task'], ROOT).stdout.toString(), 'TaskDraft')
+      const acceptedDirection = staffed.proposals.get(ProposalKey.make('proposal:direction'))
+      if (acceptedDirection?.phase._tag !== 'Accepted') throw new Error('The direction was not accepted')
+      Object.assign(task, {
+        key: 'task:region',
+        goal: 'Publish the pricing region and its review note.',
+        role: 'role:builder',
+        reviewer: 'role:pipeline',
+        direction: {
+          number: acceptedDirection.phase.number,
+          acceptedIn: acceptedDirection.phase.acceptedIn,
+          value: acceptedDirection.subject.value,
+        },
+        facts: [
+          { name: 'item', value: 'pricing-region' },
+          { name: 'region', value: 'eu' },
+          { name: 'deliverable', value: 'pricing-site' },
+        ],
+      })
+      writeFileSync(join(dir, 'task.yaml'), Bun.YAML.stringify(task))
+      const sent = run(['send', '--on=' + String(working.state.read), '--file=task.yaml', '--noguide'], dir,
+        { ...env, TMUX: socket, TMUX_PANE: pane, ARISTOTELES_TOKEN: token })
+      expect({ code: sent.exitCode, err: sent.stderr.toString() }).toMatchObject({ code: 0 })
+      expect(sent.stdout.toString()).toContain('Committed event')
       Bun.spawnSync(['tmux', '-L', socketName, 'kill-server'])
     } finally { rmSync(dir, { recursive: true, force: true }) }
   }))), 60_000)
+
+// The workload names stay out of every tracked file outside plan/. The Quint trace test double
+// in derivation-conformance.test.ts may keep its own trace-check identifiers.
+test('no private workload name appears outside plan/', () => {
+  const names = ['Me' + 'tis', 'Demi' + 'urge', 'Dur' + 'ian', 'ora' + 'cle']
+  const privateName = new RegExp(names.join('|'), 'giu')
+  const binary = /\.(?:gz|png|jpe?g|gif|webp|ico|woff2?|ttf|otf|pdf|zip|db|sqlite)$/iu
+  const allowedFile = 'core/derived/project/replay/derivation-conformance.test.ts'
+  const tracked = Bun.spawnSync(['git', 'ls-files'], { cwd: ROOT }).stdout.toString().split('\n')
+  const found = []
+  for (const path of tracked.filter((file) =>
+    file.length > 0 && !file.startsWith('plan/') && !binary.test(file))) {
+    const text = readFileSync(join(ROOT, path), 'utf8')
+    const scanned = path === allowedFile
+      ? text.replaceAll(new RegExp('[A-Za-z_]*' + names[3] + '[A-Za-z_]*', 'giu'), '')
+      : text
+    for (const match of scanned.matchAll(privateName)) found.push(path + ': ' + match[0])
+  }
+  expect(found).toEqual([])
+})

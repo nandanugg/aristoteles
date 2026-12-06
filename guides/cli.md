@@ -108,29 +108,30 @@ The `# schema:` comment is for the guide test; it is harmless YAML and may stay.
 | `fix.yaml` | `work onboard submit` | `work guide raised` (Fix proposal) |
 | `settings.yaml` | `work onboard submit` | `work guide how-it-works` (Settings proposal) |
 
-A complete task file, so the shape is visible here too:
+A complete task file, so the shape is visible here too. It is a ticket over a two-item target
+set, with a partition and a run budget:
 
 ```yaml
 # schema: TaskDraftWithPartition
-key: task:example
-name: Write the example
-goal: Publish the example.
-role: role:writer
+key: task:billing-fix
+name: Fix the billing queue
+goal: Preserve billing order under load.
+role: role:engineer
 reviewer: role:pipeline
 direction:
   number: 1
   acceptedIn: 1
   value:
     _tag: Direction
-    name: Write a document
+    name: Ship the billing fix
     summary: Show the evidence
     text: A direction with a scoped rule.
     source: { _tag: Local }
-    facts: [Field]
+    facts: [repository, ticket, budget, concurrency]
     stages:
-      - name: Write
-        role: role:writer
-        work: Write the document.
+      - name: Build
+        role: role:engineer
+        work: Build the billing fix.
         where: { _tag: Project }
     standards:
       - _tag: Standard
@@ -147,8 +148,10 @@ direction:
               holds: [{ _tag: MadeUp, text: All tests pass. }]
               breaks: [{ _tag: MadeUp, text: One test fails. }]
 facts:
-  - name: Field
-    value: Documentation
+  - name: repository
+    value: billing-service
+  - name: ticket
+    value: TICKET-4821
   - name: budget
     value: { tokens: 50000, minutes: 120 }
   - name: concurrency
@@ -157,24 +160,24 @@ partition:
   why: The result has two independent deliverables.
   reviewFit: The parent reviews both parts together.
   parts:
-    - task: task:example
-      name: Write the example
-      goal: Publish the example.
-      role: role:writer
+    - task: task:billing-fix
+      name: Fix the billing queue
+      goal: Preserve billing order under load.
+      role: role:engineer
       order: { _tag: Independent }
-      why: The example is one deliverable.
+      why: The fix is one deliverable.
       facts:
-        - name: Field
-          value: Documentation
-    - task: task:example-report
-      name: Write the report
-      goal: Publish the report.
-      role: role:writer
-      order: { _tag: Serial, after: [task:example], needs: Result }
-      why: The report uses the example.
+        - name: repository
+          value: billing-service
+    - task: task:billing-check
+      name: Check the billing queue
+      goal: Prove billing order under load.
+      role: role:verifier
+      order: { _tag: Serial, after: [task:billing-fix], needs: Result }
+      why: The check uses the fix.
       facts:
-        - name: Field
-          value: Documentation
+        - name: repository
+          value: billing-service
 ```
 
 A complete report file:
@@ -182,10 +185,10 @@ A complete report file:
 ```yaml
 # schema: WorkResult
 attempt: 1
-summary: Added the rationale
+summary: Preserved billing order
 files:
-  - path: proposal.md
-    image: { _tag: Present, contents: "A shorter queue preserves order.\n" }
+  - path: src/billing/queue.ts
+    image: { _tag: Present, contents: "export const order = 1\n" }
     changed: [{ first: 1, last: 1 }]
 found: { _tag: None }
 ```
@@ -200,12 +203,12 @@ outcomes:
       _tag: Rule
       name: Give the rationale
       text: State why the change is needed.
-      verification: { _tag: Prompt, question: Does the result explain why? , source: { _tag: Quote, file: docs/format.md, lines: { first: 8, last: 8 }, text: Explain why. } }
+      verification: { _tag: Prompt, question: Does the result explain why?, source: { _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: export const order = 1 } }
       examples:
         holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
         breaks: [{ _tag: MadeUp, text: The queue changed. }]
       knownBreaks: []
-    evidence: { _tag: Quote, file: proposal.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order., source: { _tag: None }, target: { _tag: None } }
+    evidence: { _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: export const order = 1, source: { _tag: None }, target: { _tag: Target, name: billing-service } }
 findings: []
 ```
 
@@ -214,9 +217,9 @@ A grouped review wraps one facts set per task:
 ```yaml
 # schema: ReviewSubmission
 members:
-  - task: task:example
+  - task: task:billing-fix
     facts: { outcomes: [], findings: [] }
-  - task: task:example-report
+  - task: task:billing-check
     facts: { outcomes: [], findings: [] }
 ```
 
@@ -232,7 +235,7 @@ why: The brief did not state the required evidence.
 # schema: Found
 _tag: Partly
 evidence:
-  - { _tag: Quote, file: notes.md, lines: { first: 1, last: 1 }, text: The first section is written., source: { _tag: None }, target: { _tag: None } }
+  - { _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: The first section is written., source: { _tag: None }, target: { _tag: Target, name: billing-service } }
 ```
 
 ```yaml
@@ -253,8 +256,8 @@ picked: 0
 
 ```yaml
 # schema: Correction
-goal: Publish the example with the local catalog.
-why: The brief named the wrong catalog.
+goal: Preserve billing order under load.
+why: The brief named the wrong order.
 ```
 
 ## Refusals

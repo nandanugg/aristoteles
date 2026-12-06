@@ -15,6 +15,26 @@ The page and `work status` show the current projection and its read basis. The j
 source of truth; `.work/assess` and `.work/drafts` are local working folders, not journal data.
 A fresh `ARISTOTELES_DB` does not isolate those folders.
 
+## Deliverables and targets
+
+Work is one **deliverable** against a **target set**. A target is a named thing the project may
+read or write: a repository, a region of a document, a service, a ticket. The Direction declares
+each target with `access: Read | Write` and `count: One | Many`; a task names the targets it
+uses through facts. The owner approves the target set at activation, so a task never reaches
+outside it. A deliverable is the result one task owes; the target is where it lands.
+
+Three shapes cover most work:
+
+- **A document region** (Shape A) is a region deliverable with `Read`/`Write` targets, a `Human`
+  confirmation stage served by the owner, and a publish `Operation`.
+- **A recurring fan-out refresh** (Shape B) is a root run with `basis`, a change-set stage that
+  computes changed versus unchanged items, generated parts carrying item `facts`, carried
+  unchanged items from the basis run's `Done` collection, and a run `budget` (`tokens`,
+  `minutes`) plus `concurrency`.
+- **A live-runtime ticket** (Shape C) is a ticket over a multi-repo target set (`Read`/`Write`
+  targets), `Operation` tracking (`work track` with `NotStarted` → `Running` →
+  `Succeeded | Failed`, and a retry naming `previous`), and `Human` review stages.
+
 ## Lines and moves
 
 The engine is a set of line tables. Each line has phases and moves from one phase to another.
@@ -93,9 +113,9 @@ it would change as a finding.
 ## Tasks and attempts
 
 A task is one goal for one role under one accepted direction version, with the facts that place
-it and a review that decides it. A task has a key, name, goal, role, reviewer, direction
-version, facts, and questions. A leaf task is one attempt. A parent task owns a partition of
-parts.
+it and a review that decides it. Its facts name the deliverable and the targets it works on. A
+task has a key, name, goal, role, reviewer, direction version, facts, and questions. A leaf task
+is one attempt. A parent task owns a partition of parts.
 
 An attempt is one agent in one session producing one result for one review. The attempt record
 pins its number, actor, location, feedback, contract, and retry limit when it begins. A later
@@ -158,7 +178,8 @@ A run is a root task whose facts include `basis`. Its partition is the change se
 items get fresh parts and their current facts, unchanged items keep their basis item keys. The
 engine records those carried keys in the parent's `previous` and collects their basis Done
 results without opening a task. The parent review judges the changed parts and the carried
-results together.
+results together. That is Shape B: a recurring fan-out whose change set keeps unchanged items
+from the basis run's `Done` collection.
 
 A split parent reviews the exact current Done results in partition order. `work join-parts`
 merges adjacent parts into fewer parts; `work redistribute` changes the parts while keeping the
@@ -191,7 +212,7 @@ the acceptance reads the accepted settings and pins the new limit. The host wait
 on a session: `work session launch` reads the accepted value once when its wait begins, so a
 later acceptance does not move a wait already under way.
 
-Change the retry limit when reviews show a task reworked beyond what its work needs, and change
+Change the retry limit when reviews show a task reworked beyond what its work needs. Change
 the host wait when a pane takes longer than the owner is willing to wait. Give the person the
 evidence for the change and let them decide.
 
@@ -249,8 +270,9 @@ input:
 ## Run facts
 
 A run is a root task, and its facts describe the run itself. `mode` is a declared context word;
-`concurrency` is a positive whole number written as a word; `budget` is `{ tokens, minutes }`,
-a token limit and a wall-minute limit measured from the instant the run's root task opened.
-A run without a budget fact has no limit. Every item start reads them: a full run refuses with
-`NoCapacity`, and a spent run refuses until its sender raises Budget and the owner extends it.
-The page, the brief and `work wait` show the same meter, and the journal's format is 56.
+`concurrency` is a positive whole number written as a word; `budget` is a `Budget` of
+`{ tokens, minutes }`, a token limit and a wall-minute limit measured from the instant the run's
+root task opened. A run without a budget fact has no limit. Every item start reads them: a full
+run refuses with `NoCapacity`, and a spent run raises `Budget` until its sender requests more
+and the owner extends it with `work add-budget`. The page, the brief and `work wait` show the
+same meter, and the journal's format 56 holds every move and operation.
