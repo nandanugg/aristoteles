@@ -12,7 +12,7 @@ import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, PositiveTokens, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, TokenCount, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
@@ -405,7 +405,7 @@ function TaskPanel({ task, project, history, events, submit }: {
     // The checked factory is the only shape the journal accepts; a blank field is Unlimited.
     const input = addBudgetInput.make({
       value: {
-        tokens: rawTokens === '' ? { _tag: 'Unlimited' as const } : { _tag: 'Limited' as const, max: PositiveTokens.make(tokens) },
+        tokens: rawTokens === '' ? { _tag: 'Unlimited' as const } : { _tag: 'Limited' as const, max: TokenCount.make(tokens) },
         minutes: rawMinutes === '' ? { _tag: 'Unlimited' as const } : { _tag: 'Limited' as const, max: BudgetMinutes.make(minutes) },
       },
     })
@@ -440,6 +440,8 @@ function TaskPanel({ task, project, history, events, submit }: {
     ? unsettledAttempt(task) === undefined ? 'Unavailable' : 'Immediate'
     : taskDropDisposition(project, task)
   const raised = phase._tag === 'Raised' ? phase : undefined
+  // The run's effective limit: the owner may add only to a dimension the run limits.
+  const budgetLimit = runBudgetStatus(project, task, events, undefined, history).limit
   const failures = raised ? operationFailures(events) : []
   const retained = raised?.retained._tag === 'Retained' ? raised.retained : undefined
   const proposal = raised ? pendingFix(project, task.key) : undefined
@@ -512,7 +514,7 @@ function TaskPanel({ task, project, history, events, submit }: {
       return html`<p class="run-facts">
         ${run.map(({ name, value }) => `${name}=${factValueWords(value)}`).join(' · ')}
         ${meter === undefined ? null
-          : ` · budget ${meter.used.tokens} tokens, ${meter.used.minutes}m used · limit ${limitWords}${meter.spent === 'Used' ? ' spent' : ''}`}
+          : ` · budget ${meter.used.tokens} tokens, ${meter.used.minutes}m used · limit ${limitWords}${meter.spent._tag === 'Used' ? ' spent' : ''}`}
       </p>`
     })()}
     <details>
@@ -660,12 +662,12 @@ function TaskPanel({ task, project, history, events, submit }: {
       ` : null}
       ${submit && current && raisedReason(raised) === 'Budget' ? html`
         <form class="review-input" onSubmit=${async (event: Event) => { event.preventDefault(); await addBudget() }}>
-          <label class="field">Tokens to add
+          ${budgetLimit.tokens._tag === 'Limited' ? html`<label class="field">Tokens to add
             <input aria-label="Tokens to add" value=${budgetTokens}
-              onInput=${(event: Event) => setBudgetTokens((event.currentTarget as HTMLInputElement).value)} /></label>
-          <label class="field">Minutes to add
+              onInput=${(event: Event) => setBudgetTokens((event.currentTarget as HTMLInputElement).value)} /></label>` : null}
+          ${budgetLimit.minutes._tag === 'Limited' ? html`<label class="field">Minutes to add
             <input aria-label="Minutes to add" value=${budgetMinutes}
-              onInput=${(event: Event) => setBudgetMinutes((event.currentTarget as HTMLInputElement).value)} /></label>
+              onInput=${(event: Event) => setBudgetMinutes((event.currentTarget as HTMLInputElement).value)} /></label>` : null}
           <button type="submit">Add budget</button>
         </form>
       ` : null}

@@ -2,6 +2,12 @@ import { Schema, SchemaGetter } from 'effect'
 
 export type Of<S> = S extends { readonly Type: infer Value } ? Value : never
 
+// One shape for every dimension that is either absent (Unlimited) or a checked maximum.
+export const limitOf = <S extends Schema.Top>(max: S) => Schema.Union([
+  Schema.TaggedStruct('Unlimited', {}),
+  Schema.TaggedStruct('Limited', { max }),
+])
+
 export const recordsByKey = <S extends Schema.Top, K extends Schema.Top>(
   value: S & { readonly Type: { readonly key: K['Type'] }; readonly DecodingServices: never; readonly EncodingServices: never },
   key: K,
@@ -80,11 +86,9 @@ export const RetryCount = countFrom(0).pipe(Schema.brand('RetryCount'))
 export const RetryLimit = countFrom(0).pipe(Schema.brand('RetryLimit'))
 export const SubagentCount = countFrom(0).pipe(Schema.brand('SubagentCount'))
 export const TokenCount = countFrom(0).pipe(Schema.brand('TokenCount'))
-// A declared limit is always positive: a dimension at 0 is not a limit, it is absent.
-export const PositiveTokens = countFrom(1).pipe(Schema.brand('PositiveTokens'))
-export const BudgetMinutes = countFrom(1).pipe(Schema.brand('BudgetMinutes'))
-// Measured wall time is a spend, so 0 is a real reading.
-export const SpentMinutes = countFrom(0).pipe(Schema.brand('SpentMinutes'))
+// Wall minutes are a measured spend and a declared limit: 0 is a real reading, so a limit
+// schema adds its own >= 1 check where a dimension is declared.
+export const BudgetMinutes = countFrom(0).pipe(Schema.brand('BudgetMinutes'))
 export const ConcurrencyLimit = countFrom(1).pipe(Schema.brand('ConcurrencyLimit'))
 export const SessionCount = countFrom(1).pipe(Schema.brand('SessionCount'))
 export const WindowMinutes = countFrom(1).pipe(Schema.brand('WindowMinutes'))

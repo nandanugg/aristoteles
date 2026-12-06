@@ -395,6 +395,7 @@ export const withCompletion = (history: History, project: Project, event: Stored
     openedAt: meter?.openedAt ?? history.openedAt,
     spent: meter?.spent ?? history.spent,
     added: meter?.added ?? history.added,
+    lastHeld: meter?.lastHeld ?? history.lastHeld,
   })
 }
 
@@ -419,6 +420,7 @@ const headsFrom = new WeakMap<Folded, ReadonlyMap<string, Of<typeof TaskKey>>>()
 const sealed = (state: Projection, history: History, heads: ReadonlyMap<string, Of<typeof TaskKey>>): Folded => {
   const folded = { state, history: Object.assign(new Map(history), {
     reported: history.reported, openedAt: history.openedAt, spent: history.spent, added: history.added,
+    lastHeld: history.lastHeld,
   }) }
   foldedFrom.set(folded, history)
   headsFrom.set(folded, new Map(heads))

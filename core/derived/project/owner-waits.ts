@@ -4,7 +4,7 @@
 import { raisedReason,
   approvedProposals, Rationale, unsettledAttempt,
   type Assessment, type EventNumber, type LiveSession, type Of, type Owner, type Project,
-  type RaiseReason, type Task,
+  type RaiseReason, type StoredEvent, type Task, type Timestamp,
 } from '../../schema/project.ts'
 import { availableSteps, type AvailableStep } from './next-step.ts'
 
@@ -69,13 +69,14 @@ const activationDueIn = (
 
 export const ownerWaits = (
   project: Project, authority: LiveSession | Of<typeof Owner>,
+  events: readonly StoredEvent[] = [], now?: Of<typeof Timestamp>,
 ): readonly OwnerWait[] => {
   // Activation is the one project move the due-step list does not carry: it is owed only after
   // every proposal is accepted, and it is read from the phase itself.
   const approved = project.phase._tag === 'Onboarding' ? approvedProposals(project) : null
   const activation: readonly OwnerWait[] = approved
     ? [{ subject: { _tag: 'Project' }, for: 'Choose', changedIn: activationDueIn(approved) }] : []
-  const steps = availableSteps(project, authority).map((step) => ({
+  const steps = availableSteps(project, authority, events, now).map((step) => ({
     subject: step.subject, for: step.for, changedIn: changedInOf(step),
   }))
   return [...activation, ...steps].sort((left, right) => left.changedIn - right.changedIn)

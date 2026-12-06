@@ -1,14 +1,15 @@
 import { checkSender } from './task-tree.ts'
+import { addedBudget, type History } from './history.ts'
 import { Result } from 'effect'
 import {
-  Rationale, RetryCount, acceptedVersion, assessmentEligibility, takeAsIsEligibility, isParentTask, liveSession, pendingFix, pipelineStaff, raisedReason, refuse, relayedTarget, staffedIn, taskRole,
+  Rationale, RetryCount, acceptedVersion, assessmentEligibility, budgetAddProblem, takeAsIsEligibility, isParentTask, liveSession, pendingFix, pipelineStaff, raisedReason, refuse, relayedTarget, runLimit, runRoot, staffedIn, taskRole,
   type Project, type ProposalValue, type Refusal, type Staff, type Task, type TaskEvent, type LeafTask, type ParentTask,
 } from '../schema/project.ts'
 
 type RaisedMove = Exclude<Extract<TaskEvent, { from: 'Raised' }>, { move: 'split' | 'back' }>
 
 export const applyRaisedMove = (
-  project: Project, task: Task, event: RaisedMove,
+  project: Project, task: Task, event: RaisedMove, history: History,
   enterLeaf: (phase: LeafTask['phase'], fields?: Partial<Pick<Task, 'direction' | 'retryCount' | 'automaticRetry'>>) => Result.Result<Task, Refusal>,
   enterParent: (phase: ParentTask['phase'], fields?: Partial<Pick<Task, 'direction' | 'retryCount'>>) => Result.Result<Task, Refusal>,
 ): Result.Result<Task, Refusal> => {
@@ -50,6 +51,9 @@ export const applyRaisedMove = (
     const { tokens, minutes } = event.input.value
     if (tokens._tag === 'Unlimited' && minutes._tag === 'Unlimited')
       return Result.fail(refuse('InvalidInput', Rationale.make('Add a positive token or minute amount to extend the budget.')))
+    const root = runRoot(project, task)
+    const problem = budgetAddProblem(runLimit(root, addedBudget(history, root.key)), event.input.value)
+    if (problem !== undefined) return Result.fail(refuse('InvalidInput', problem))
     if (isParentTask(task))
       return enterParent({ _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: raised.attempt })
     const { retained } = raised

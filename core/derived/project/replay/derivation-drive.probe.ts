@@ -158,7 +158,7 @@ export const drive = (
           why: phase.why, found: finding,
         })) }
       if (phase._tag === 'Requested') {
-        if (phase.target._tag === 'Work')
+        if (phase.target._tag !== 'Review')
           return { step, result: apply(taskEvent(project, task,
             liveSession(project, phase.target.session) ? { _tag: 'Session', key: phase.target.session } : { _tag: 'Human' },
             'Requested', 'stopped', { _tag: 'Work', attempt: phase.target.attempt, found: finding })) }

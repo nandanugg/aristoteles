@@ -1,7 +1,7 @@
 import { hostRole } from './roles.ts'
 import { Effect, Schema } from 'effect'
 import { applicableContract, ContractValue } from './contract.ts'
-import { DirectionVersion, Fact, Reviewer, Rule, Standard } from './direction.ts'
+import { DirectionVersion, Fact, Rule, Standard } from './direction.ts'
 import { Evidence, Lines, PartResult, outcomeOf } from './evidence.ts'
 import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
 import { versionOf, type Version } from './version.ts'
@@ -55,12 +55,11 @@ export const ItemState = Schema.Union([
   Schema.TaggedStruct('Snapshot', { evidence: Evidence }),
 ])
 export type ItemState = Of<typeof ItemState>
-export const ItemStateField = ItemState.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const })))
 export const WorkResult = Schema.Struct({
   attempt: AttemptNumber, summary: Summary,
   files: WholeFiles.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   found: FoundField,
-  state: ItemStateField,
+  state: ItemState.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const }))),
 })
 // One outcome shape for a command observation and a prompt judgment: the criterion names what
 // was checked, and the evidence proves it. A command outcome is the Rule's own observation.
@@ -136,7 +135,7 @@ export const SplitFeedback = Schema.Union([Schema.TaggedStruct('None', {}), Feed
 export type SplitFeedback = Of<typeof SplitFeedback>
 const AttemptResult = Schema.TaggedStruct('Attempt', {
   summary: Summary, files: WholeFiles, reportedIn: EventNumber, attempt: Attempt,
-  found: FoundField, state: ItemStateField,
+  found: FoundField, state: ItemState.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const }))),
 })
 export const PreviousResult = Schema.Union([
   Schema.TaggedStruct('None', {}),
@@ -188,10 +187,15 @@ export type RecheckBasis = Extract<ReviewBasis, { _tag: 'Recheck' }>
 
 // A requested stop names what is being stopped, so the staff's confirmation reaches the
 // exact attempt or review assignment without probing a field. `found` arrives with the
-// staff's `stopped`; a session that ends first leaves the drop unsettled (B13).
+// staff's `stopped`; a session that ends first leaves the drop unsettled (B13). A Budget
+// stop keeps the attempt's carried result and feedback so the raised task can offer them.
 export const StopTarget = Schema.Union([
   Schema.TaggedStruct('Work', { attempt: AttemptNumber, session: StaffSessionKey, operations: Operations }),
   Schema.TaggedStruct('Review', { assignment: ReviewAssignment.members[1] }),
+  Schema.TaggedStruct('Budget', {
+    attempt: AttemptNumber, session: StaffSessionKey, operations: Operations,
+    previous: PreviousResult, feedback: ReviewFeedback,
+  }),
 ])
 export type StopTarget = Of<typeof StopTarget>
 
@@ -232,7 +236,8 @@ const parent = {
 }
 
 const taskFields = {
-  key: TaskKey, name: Name, goal: Goal, role: RoleKey, reviewer: Reviewer,
+  key: TaskKey, name: Name, goal: Goal, role: RoleKey,
+  reviewer: Schema.Union([Schema.TaggedStruct('Role', { key: RoleKey }), Schema.TaggedStruct('Owner', {})]),
   responsibility: versionOf(Responsibility), direction: DirectionVersion,
   // The review a task owes: none when the owner reviews it, or the reviewer's responsibility
   // version when AI staff serves the reviewer role.
@@ -253,8 +258,10 @@ export type TaskPhase = Task['phase']
 export const taskDropRequest = (task: Task) =>
   task.phase._tag === 'Requested' ? task.phase : undefined
 
-export const taskDropNotice = ({ why }: Extract<Task['phase'], { _tag: 'Requested' }>) =>
-  Rationale.make('The sender requested a stop. Stop this assignment. Confirm the stop before dropping the task. Reason: ' + why)
+export const taskDropNotice = ({ why, target }: Extract<Task['phase'], { _tag: 'Requested' }>) =>
+  target._tag === 'Budget'
+    ? Rationale.make('The run spent its budget. Confirm the stop before the owner raises the limit. Reason: ' + why)
+    : Rationale.make('The sender requested a stop. Stop this assignment. Confirm the stop before dropping the task. Reason: ' + why)
 
 export type LeafTask = Of<typeof LeafTask>
 export type ParentTask = Of<typeof ParentTask>
@@ -317,10 +324,10 @@ const recordAttempt = (project: Project, task: Task): Of<typeof AttemptNumber> |
     return phase.lastAttempt._tag === 'Attempted' && !settled(phase.previous, phase.lastAttempt.number)
       ? phase.lastAttempt.number : inherited
   if (phase._tag === 'Raised') {
-    // A Brief raise's finding observes the started attempt the raise names, so it settles that
-    // attempt. A Work raise's finding observes the attempt the raise replaced (n-1), not the
-    // raised attempt (n), so it never settles the attempt the raised record holds.
-    if (phase.cause._tag === 'Brief' && phase.found._tag !== 'None') return undefined
+    // A Brief or Budget raise's finding observes the started attempt the raise names, so it
+    // settles that attempt. A Work raise's finding observes the attempt the raise replaced
+    // (n-1), not the raised attempt (n), so it never settles the attempt the raised record holds.
+    if ((phase.cause._tag === 'Brief' || phase.cause._tag === 'Budget') && phase.found._tag !== 'None') return undefined
     if (phase.attempt._tag !== 'Attempted') return inherited
     return phase.retained._tag === 'Retained' && phase.retained.result._tag === 'Attempt' &&
       Number(phase.retained.result.attempt.number) === Number(phase.attempt.number)

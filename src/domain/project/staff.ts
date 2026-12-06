@@ -6,7 +6,7 @@ import type { Project } from './records.ts'
 import {
   AccountName, Address, DutyText, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, ProviderName, Rationale,
   SessionCount, StaffSessionKey, StaffKey, SubagentCount, SubscriptionKey, TokenCount, WindowMinutes, WindowShare,
-  recordsByKey, refuse, type Of, type Refusal, RoleKey,
+  limitOf, recordsByKey, refuse, type Of, type Refusal, RoleKey,
 } from './values.ts'
 
 // The project's owner identity: one named Human. The journal's actor references stay the
@@ -31,7 +31,7 @@ export const Subscription = Schema.Struct({
   account: AccountName,
   plan: PlanName,
   usageWindow: WindowMinutes,
-  sessions: Schema.Union([Schema.TaggedStruct('Unlimited', {}), Schema.TaggedStruct('Limited', { max: SessionCount })]),
+  sessions: limitOf(SessionCount),
   estimate: Schema.Union([
     Schema.TaggedStruct('NoEstimate', {}),
     Schema.TaggedStruct('Estimated', { share: WindowShare, why: Rationale }),

@@ -145,7 +145,7 @@ export const waitReason = (
       return { _tag: 'Capacity', staff: staff.key }
   }
   if (task.phase._tag === 'Sent' && events !== undefined && events.length > 0
-      && runBudgetStatus(project, task, events, now).spent === 'Used')
+      && runBudgetStatus(project, task, events, now).spent._tag === 'Used')
     return { _tag: 'Budget' }
 
   // The report is refused until the earlier attempt is observed, and only a Working attempt

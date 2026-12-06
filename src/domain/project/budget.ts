@@ -3,7 +3,7 @@ import { Budget, type Fact } from './direction.ts'
 import { parentOf, TASK_DEPTH_CAP, taskMembership } from './task-tree.ts'
 import type { Project } from './records.ts'
 import type { Task } from './task.ts'
-import { BudgetMinutes, ConcurrencyLimit, PositiveTokens, Rationale, TokenCount, type Of } from './values.ts'
+import { BudgetMinutes, ConcurrencyLimit, Rationale, TokenCount, type Of } from './values.ts'
 
 // A run's budget is one fact on its root task: tokens and wall minutes, each either Unlimited
 // (the dimension is absent) or a positive Limited limit. The same schemas meter it everywhere:
@@ -11,22 +11,32 @@ import { BudgetMinutes, ConcurrencyLimit, PositiveTokens, Rationale, TokenCount,
 export const noBudget: Budget = { tokens: { _tag: 'Unlimited' }, minutes: { _tag: 'Unlimited' } }
 
 const addTokens = (current: Budget['tokens'], added: Budget['tokens']): Budget['tokens'] => {
-  if (added._tag === 'Unlimited') return current
-  const total = (current._tag === 'Limited' ? Number(current.max) : 0) + Number(added.max)
-  return { _tag: 'Limited', max: PositiveTokens.make(total) }
+  if (current._tag === 'Unlimited' || added._tag === 'Unlimited') return current
+  return { _tag: 'Limited', max: TokenCount.make(Number(current.max) + Number(added.max)) }
 }
 const addMinutes = (current: Budget['minutes'], added: Budget['minutes']): Budget['minutes'] => {
-  if (added._tag === 'Unlimited') return current
-  const total = (current._tag === 'Limited' ? Number(current.max) : 0) + Number(added.max)
-  return { _tag: 'Limited', max: BudgetMinutes.make(total) }
+  if (current._tag === 'Unlimited' || added._tag === 'Unlimited') return current
+  return { _tag: 'Limited', max: BudgetMinutes.make(Number(current.max) + Number(added.max)) }
 }
 
 // Adding is per dimension: an Unlimited addition leaves the current dimension alone, and a
-// Limited addition extends a Limited dimension or becomes the first limit. It never creates 0.
+// Limited addition extends a Limited dimension. It never creates a limit where the run has
+// none: an Unlimited dimension stays Unlimited.
 export const addBudgetLimit = (current: Budget, added: Budget): Budget => ({
   tokens: addTokens(current.tokens, added.tokens),
   minutes: addMinutes(current.minutes, added.minutes),
 })
+
+// Why an owner's addition cannot extend this run: there is no limit at all, or the addition
+// names a dimension the run leaves Unlimited.
+export const budgetAddProblem = (limit: Budget | undefined, added: Budget): Of<typeof Rationale> | undefined => {
+  if (limit === undefined) return Rationale.make('The run has no budget to extend.')
+  if (added.tokens._tag === 'Limited' && limit.tokens._tag === 'Unlimited')
+    return Rationale.make('The run’s tokens are Unlimited; add only to a limited dimension.')
+  if (added.minutes._tag === 'Limited' && limit.minutes._tag === 'Unlimited')
+    return Rationale.make('The run’s minutes are Unlimited; add only to a limited dimension.')
+  return undefined
+}
 
 // A run is limited only when it declared a budget or an owner added to it. An absent budget
 // fact is no limit, never a zero limit that would refuse the first start.
@@ -100,9 +110,12 @@ export const activeRunCount = (project: Project, root: Task): 0 | Of<typeof Conc
 
 // The run is spent when a Limited dimension is reached: tokens at the limit or wall time at
 // the minute limit. An Unlimited dimension is never spent, so a missing dimension never
-// crosses. The answer uses the ruled Available/Used words: the domain gate refuses a bare
+// crosses. The answer is the ruled Available/Used tag: the domain gate refuses a bare
 // boolean on an exported contract, and these are the everyday words the automatic retry uses.
-export const BudgetState = Schema.Literals(['Available', 'Used'])
+export const BudgetState = Schema.Union([
+  Schema.TaggedStruct('Available', {}),
+  Schema.TaggedStruct('Used', {}),
+])
 export type BudgetState = Of<typeof BudgetState>
 
 export const budgetSpent = (
@@ -110,4 +123,4 @@ export const budgetSpent = (
 ): BudgetState =>
   (limit.tokens._tag === 'Limited' && spentTokens >= limit.tokens.max) ||
   (limit.minutes._tag === 'Limited' && elapsedMs >= Number(limit.minutes.max) * 60_000)
-    ? 'Used' : 'Available'
+    ? { _tag: 'Used' } : { _tag: 'Available' }

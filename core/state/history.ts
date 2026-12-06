@@ -1,5 +1,5 @@
 import {
-  addBudgetLimit, noBudget, runRoot, TokenCount,
+  BudgetMinutes, noBudget, runRoot, TokenCount,
   type Budget, type CompletedResult, type EventNumber, type Of, type PartResult, type Project,
   type StaffSessionKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
 } from '../schema/project.ts'
@@ -9,18 +9,22 @@ import {
 export type Completed = Readonly<{ task: Of<typeof TaskKey>; result: CompletedResult }>
 
 // The run meter is pure fold state, never stored on the Project: each session's latest
-// reported total, the instant each root run opened, the tokens credited to each run, and the
-// budget its owner added. A report is a total, so only its growth since the last report is
-// credited, and only to the runs holding a task of that session at that instant.
+// reported total, the instant each root run opened, the tokens credited to each run, the
+// budget its owner added, and the tasks each session last held while it reported. A report
+// is a total, so only its growth since the last report is credited, split across the runs
+// that held a task of that session at that instant.
 export type RunMeter = Readonly<{
   readonly reported: ReadonlyMap<Of<typeof StaffSessionKey>, Of<typeof TokenCount>>
   readonly openedAt: ReadonlyMap<Of<typeof TaskKey>, Of<typeof Timestamp>>
   readonly spent: ReadonlyMap<Of<typeof TaskKey>, Of<typeof TokenCount>>
   readonly added: ReadonlyMap<Of<typeof TaskKey>, Budget>
+  readonly lastHeld: ReadonlyMap<Of<typeof StaffSessionKey>, readonly Of<typeof TaskKey>[]>
 }>
 export type History = ReadonlyMap<Of<typeof EventNumber>, Completed> & RunMeter
 
-const emptyMeter: RunMeter = { reported: new Map(), openedAt: new Map(), spent: new Map(), added: new Map() }
+const emptyMeter: RunMeter = {
+  reported: new Map(), openedAt: new Map(), spent: new Map(), added: new Map(), lastHeld: new Map(),
+}
 export const noHistory: History = Object.assign(new Map<Of<typeof EventNumber>, Completed>(), emptyMeter)
 
 // The one reading of a session event's reported total: a manual report and a Paused/Ended
@@ -44,9 +48,9 @@ const heldBy = (task: Task, session: Of<typeof StaffSessionKey>): boolean => {
     return phase.assignment._tag === 'Assigned' && phase.assignment.actor._tag === 'Session' &&
       phase.assignment.actor.key === session
   if (phase._tag === 'Requested')
-    return phase.target._tag === 'Work'
-      ? phase.target.session === session
-      : phase.target.assignment.actor._tag === 'Session' && phase.target.assignment.actor.key === session
+    return phase.target._tag === 'Review'
+      ? phase.target.assignment.actor._tag === 'Session' && phase.target.assignment.actor.key === session
+      : phase.target.session === session
   return false
 }
 
@@ -54,6 +58,16 @@ const heldBy = (task: Task, session: Of<typeof StaffSessionKey>): boolean => {
 // them: a working attempt, an assigned review, or a requested stop naming that session.
 export const heldTasks = (project: Project, session: Of<typeof StaffSessionKey>): readonly Task[] =>
   [...project.tasks.values()].filter((task) => heldBy(task, session))
+
+// Owner additions accumulate per dimension; an Unlimited addition adds nothing.
+const sumBudget = (current: Budget, added: Budget): Budget => ({
+  tokens: added.tokens._tag === 'Unlimited' ? current.tokens
+    : { _tag: 'Limited', max: TokenCount.make(
+      Number(current.tokens._tag === 'Limited' ? current.tokens.max : 0) + Number(added.tokens.max)) },
+  minutes: added.minutes._tag === 'Unlimited' ? current.minutes
+    : { _tag: 'Limited', max: BudgetMinutes.make(
+      Number(current.minutes._tag === 'Limited' ? current.minutes.max : 0) + Number(added.minutes.max)) },
+})
 
 // The budget added to a run by its owner's addBudget events, on the root or any descendant.
 export const addedAfter = (
@@ -63,23 +77,38 @@ export const addedAfter = (
   for (const event of events) {
     if (event.line !== 'Task' || event.from !== 'Raised' || event.move !== 'addBudget') continue
     const task = project.tasks.get(event.key)
-    if (task !== undefined && runRoot(project, task).key === root) added = addBudgetLimit(added, event.input.value)
+    if (task !== undefined && runRoot(project, task).key === root) added = sumBudget(added, event.input.value)
   }
   return added
 }
 
 // The meter a fold event leaves, or undefined when the event does not move it. A root run's
 // open records the instant it began; a session's reported total credits its growth to every
-// run holding one of that session's tasks; an addBudget extends its root's limit.
+// run holding one of that session's tasks; an addBudget extends its root's limit; a start
+// records the tasks a session holds so a later report at Paused/Ended still credits them.
 export const meterEvent = (project: Project, history: History, event: StoredEvent): RunMeter | undefined => {
   let reported = history.reported
   let openedAt = history.openedAt
   let spent = history.spent
   let added = history.added
+  let lastHeld = history.lastHeld
   let changed = false
   if (event.line === 'Task' && event.from === null) {
     openedAt = new Map(openedAt).set(event.key, event.at)
     changed = true
+  }
+  if (event.line === 'Task' && ((event.from === 'Sent' && event.move === 'next') ||
+      (event.from === 'Reviewing' && event.move === 'assign'))) {
+    const task = project.tasks.get(event.key)
+    const sessionKey = task?.phase._tag === 'Working' ? task.phase.attempt.actor.key
+      : task?.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Assigned'
+        ? task.phase.assignment.actor.key : undefined
+    if (sessionKey !== undefined) {
+      const heldNow = heldTasks(project, sessionKey).map((held) => held.key)
+      lastHeld = new Map(lastHeld).set(sessionKey, heldNow.length <= 1
+        ? [event.key] : [...new Set([...(lastHeld.get(sessionKey) ?? []), ...heldNow])])
+      changed = true
+    }
   }
   const tokens = reportedIn(event)
   if (tokens !== undefined && event.line === 'Session') {
@@ -87,27 +116,33 @@ export const meterEvent = (project: Project, history: History, event: StoredEven
     const growth = Math.max(0, Number(tokens) - Number(previous))
     reported = new Map(reported).set(event.key, tokens)
     changed = true
+    const heldNow = heldTasks(project, event.key).map((held) => held.key)
     if (growth > 0) {
-      const roots = new Set<Of<typeof TaskKey>>()
-      for (const task of project.tasks.values())
-        if (heldBy(task, event.key)) roots.add(runRoot(project, task).key)
-      if (roots.size > 0) {
-        const credited = new Map(spent)
-        for (const root of roots)
-          credited.set(root, TokenCount.make(Number(credited.get(root) ?? 0) + growth))
-        spent = credited
+      const credited = lastHeld.get(event.key) ?? heldNow
+      const roots = [...new Set(credited.flatMap((key) => {
+        const task = project.tasks.get(key)
+        return task ? [runRoot(project, task).key] : []
+      }))].sort()
+      if (roots.length > 0) {
+        const base = Math.floor(growth / roots.length)
+        const remainder = growth % roots.length
+        const creditedSpent = new Map(spent)
+        roots.forEach((root, index) => creditedSpent.set(root, TokenCount.make(
+          Number(creditedSpent.get(root) ?? 0) + base + (index < remainder ? 1 : 0))))
+        spent = creditedSpent
       }
     }
+    if (heldNow.length > 0) lastHeld = new Map(lastHeld).set(event.key, heldNow)
   }
   if (event.line === 'Task' && event.from === 'Raised' && event.move === 'addBudget') {
     const task = project.tasks.get(event.key)
     if (task !== undefined) {
       const root = runRoot(project, task)
-      added = new Map(added).set(root.key, addBudgetLimit(added.get(root.key) ?? noBudget, event.input.value))
+      added = new Map(added).set(root.key, sumBudget(added.get(root.key) ?? noBudget, event.input.value))
       changed = true
     }
   }
-  return changed ? { reported, openedAt, spent, added } : undefined
+  return changed ? { reported, openedAt, spent, added, lastHeld } : undefined
 }
 
 // A current result is the task's own Done. A past result is the journal entry for the

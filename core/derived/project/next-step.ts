@@ -54,8 +54,8 @@ const pendingStop = (project: Project, current: LiveSession | undefined): Task |
     const phase = task.phase
     // A replaced part is off the line; a pending stop on it owes nobody.
     if (phase._tag !== 'Requested' || taskMembership(project, task) !== 'Current') return false
-    return phase.target._tag === 'Work' ? phase.target.session === current.key
-      : phase.target.assignment.actor.key === current.key
+    return phase.target._tag === 'Review' ? phase.target.assignment.actor.key === current.key
+      : phase.target.session === current.key
   })
 }
 
@@ -82,7 +82,7 @@ export const availableSteps = (
           const root = runRoot(project, task)
           const limit = runConcurrency(root)
           if (limit !== undefined && activeRunCount(project, root) >= limit) return false
-          if (events.length > 0 && runBudgetStatus(project, task, events, now).spent === 'Used') return false
+          if (events.length > 0 && runBudgetStatus(project, task, events, now).spent._tag === 'Used') return false
         }
         return taskStart(project, task).mayStart === 'Ready' &&
           staffOf(project, taskRole(task))?.key === current.staff
