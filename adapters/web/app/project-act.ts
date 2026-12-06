@@ -138,7 +138,9 @@ export const acceptEffectLines = (
     case 'Staffing': return [
       Markdown.make('Accept the staffing arrangement'),
       ...[...value.staff.values()].map((staff) => Markdown.make(
-        `${staff.name} · ${staff.model} · ${staff.roles.map((key) => roleLabel(project, key)).join(', ')}`)),
+        staff._tag === 'Staff'
+          ? `${staff.name} · ${staff.model} · ${staff.roles.map((key) => roleLabel(project, key)).join(', ')}`
+          : `${staff.name} · Human · ${staff.roles.map((key) => roleLabel(project, key)).join(', ')}`)),
     ]
     case 'Settings': return [
       Markdown.make('Accept the project settings'),

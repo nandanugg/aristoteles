@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 import { acceptedContract } from './contract.ts'
 import { rolesOf } from './roles.ts'
-import { staffOf } from './staff.ts'
+import { aiStaffOf } from './staff.ts'
 import { parentOf } from './task-tree.ts'
 import type { Task, TaskPhase } from './task.ts'
 import type { Project } from './records.ts'
@@ -19,7 +19,7 @@ export type Fix = Of<typeof Fix>
 
 export const pipelineStaff = (project: Project) => {
   const role = rolesOf(project).find(({ _tag }) => _tag === 'Pipeline')
-  return role && staffOf(project, role.key)
+  return role && aiStaffOf(project, role.key)
 }
 
 export const assessmentEligibility = ({ cause, retained }: Extract<TaskPhase, { _tag: 'Raised' }>) => {

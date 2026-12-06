@@ -2,7 +2,7 @@ import { checkSender } from './task-tree.ts'
 import { Result } from 'effect'
 import {
   Rationale, RetryCount, acceptedVersion, assessmentEligibility, takeAsIsEligibility, isParentTask, liveSession, pendingFix, pipelineStaff, raisedReason, refuse, relayedTarget, staffedIn, taskRole,
-  type Project, type ProposalValue, type Refusal, type Task, type TaskEvent, type LeafTask, type ParentTask,
+  type Project, type ProposalValue, type Refusal, type Staff, type Task, type TaskEvent, type LeafTask, type ParentTask,
 } from '../schema/project.ts'
 
 type RaisedMove = Exclude<Extract<TaskEvent, { from: 'Raised' }>, { move: 'split' | 'back' }>
@@ -133,4 +133,5 @@ export const fixKind = (task: Task) => {
 }
 
 export const staffForFix = (task: Task, value: Extract<ProposalValue, { _tag: 'Staffing' }>) =>
-  [...value.staff.values()].find(({ roles }) => roles.includes(taskRole(task)))
+  [...value.staff.values()].find((member): member is Staff =>
+    member._tag === 'Staff' && member.roles.includes(taskRole(task)))

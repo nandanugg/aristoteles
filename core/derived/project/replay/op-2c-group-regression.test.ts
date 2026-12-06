@@ -16,9 +16,9 @@ import { observeSession, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import { digest } from '../../../services/project.ts'
 import {
-  Direction, ReadPosition, Staff, StaffSessionKey, TaskKey, staffedIn, taskReviewCriteria,
+  Direction, ReadPosition, StaffSessionKey, TaskKey, staffedIn, taskReviewCriteria,
   type LiveSession, type Project, type Of,
-} from '../../../schema/project.ts'
+  AiStaff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { hostTaskGroups, nextHostReview } from '../../../state/host-review.ts'
 import { fold } from '../../../state/project.ts'
@@ -28,9 +28,9 @@ import { assignTaskReview } from '../../../actions/task-review.ts'
 // the CLI, the shared submission handler and replay; stopping the group's head returns the
 // remaining members to the queue at the group's place in the same append.
 
-const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
-const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
-const pipelineStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
+const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: 2 })
+const queueStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
+const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
 const staged = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
   stages: [1, 2, 3, 4].map((index) => ({ ...promptDirection.stages[0], name: 'Stage ' + index, role: host.key })),

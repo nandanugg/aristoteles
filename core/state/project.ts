@@ -10,7 +10,7 @@ import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
 import { hostRole,
-  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
+  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, aiStaffByKey, aiStaffOf, humanOf, staffOf,
   type LiveSession, type Of, type PartitionDraft, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
@@ -84,6 +84,9 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     const role = roleOf(project, draft.role)
     const reviewer = roleOf(project, draft.reviewer)
     if (!role || !reviewer) return wrongActor()
+    if (humanOf(project, draft.role))
+      return Result.fail(refuse('InvalidInput', Rationale.make(
+        'A person serves a workflow role as the stage’s reviewer, not as its work role.')))
     const responsibility = responsibilityOf(project, role.key)
     const reviewerResponsibility = responsibilityOf(project, reviewer.key)
     if (!responsibility || !reviewerResponsibility) return wrongActor()
@@ -151,7 +154,7 @@ const applySessionMove = (project: Project, event: SessionEvent): Result.Result<
       return Result.succeed({ ...project, sessions })
     }
     const activation = project.phase
-    const host = staffOf(project, hostRole(project).key)
+    const host = aiStaffOf(project, hostRole(project).key)
     if (activation._tag === 'RollingBack' && host?.key === staff) return wrongMove()
     const live: LiveSession = { _tag: 'Live', key, staff, staffedIn, startedIn: number, changedIn: number, pane: event.input.pane }
     sessions.set(key, live)
@@ -189,7 +192,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
     if (event.from === null) {
       if (existing) return stale()
       const { to: recipient, text, expects } = event.input
-      if (recipient._tag === 'Staff' && !staffByKey(project, recipient.key)) return wrongActor()
+      if (recipient._tag === 'Staff' && !aiStaffByKey(project, recipient.key)) return wrongActor()
       const question = { key, from: actor, to: recipient, text, state: { _tag: 'Open' }, changedIn: number } as const
       switch (expects._tag) {
         case 'ShortAnswer': return store({ ...question, expects })
@@ -254,7 +257,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
       const proposal = project.proposals.get(owner.key)
       if (!proposal || proposal.subject.value._tag !== 'Staffing') return wrongMove()
       if (event.from === null) {
-        if (actor._tag !== 'Staff' || actor.key !== staffOf(project, hostRole(project).key)?.key || event.input.to._tag !== 'Human')
+        if (actor._tag !== 'Staff' || actor.key !== aiStaffOf(project, hostRole(project).key)?.key || event.input.to._tag !== 'Human')
           return wrongActor()
         if (proposal.phase._tag !== 'Drafting' || proposal.changedIn > read ||
             [...proposal.questions.values()].some((question) => currentQuestion(proposal, question))) return stale()
@@ -395,7 +398,7 @@ const dispatchCohort = (
 ): Readonly<{ token: Of<typeof EventNumber>; members: readonly Of<typeof TaskKey>[] }> | undefined => {
   if (!before || event.line !== 'Task' || event.from !== 'Reviewing' || event.move !== 'assign') return undefined
   const task = before.tasks.get(event.key)
-  if (!task || staffOf(before, task.reviewer)?.subagents !== 0) return undefined
+  if (!task || aiStaffOf(before, task.reviewer)?.subagents !== 0) return undefined
   const [group] = hostTaskGroups(before)
   if (!group || group.head.key !== event.key || group.members.length < 2 ||
       nextHostReview(before)?.key !== event.key) return undefined

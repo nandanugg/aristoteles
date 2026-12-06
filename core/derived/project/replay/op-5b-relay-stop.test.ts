@@ -10,7 +10,7 @@ import { acceptSettings, acceptStaffing, cliProposal, settingsValue } from '../.
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
-import { Direction, GuidanceText, ProposalKey, Rationale, RelayedActKey, Staff, boundHostSession } from '../../../schema/project.ts'
+import { Direction, GuidanceText, ProposalKey, Rationale, RelayedActKey, boundHostSession , AiStaff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { digest } from '../../../services/project.ts'
 import {
@@ -27,7 +27,7 @@ const proposalKey = ProposalKey.make('proposal:fix')
 const proposalLine = { line: 'Proposal', key: proposalKey } as const
 const act = RelayedActKey.make('act:owner-drop')
 const why = Rationale.make('The pending fix does not change the result.')
-const shellStaff = Schema.decodeUnknownSync(Staff)({ ...staff, launch: 'sh -c "sleep 90"' })
+const shellStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, launch: 'sh -c "sleep 90"' })
 const fixValue = Direction.make({
   ...promptDirection,
   standards: promptDirection.standards.map((standard) => ({ ...standard,

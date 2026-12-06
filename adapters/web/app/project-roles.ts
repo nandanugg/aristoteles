@@ -65,14 +65,16 @@ function RoleCard({ project, submit }: {
       const tasks = [...project.tasks.values()].filter((task) =>
         task.role === role.key && taskMembership(project, task) === 'Current')
       const assignedStaff = row?._tag === 'Staffed' ? row.staff : undefined
+      const assignedHuman = row?._tag === 'Human' ? row.staff : undefined
       const session = row?._tag === 'Staffed' && row.session._tag === 'Session' ? row.session.session : undefined
       return html`<details class="role-directory-card" key=${role.key}>
         <summary><span class="role-mark">${role.name.slice(0, 1)}</span><span><strong>${role.name}</strong>
           <small>${role._tag} · ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}</small></span><span class="role-disclosure">Details</span></summary>
         <div class="role-directory-content">
           <p class="role-introduction">${value.introduction}</p>
-          <div class="role-assignment"><span class="k">Staff</span><strong>${assignedStaff?.name ?? 'Unstaffed'}</strong>
+          <div class="role-assignment"><span class="k">${assignedHuman ? 'Person' : 'Staff'}</span><strong>${assignedStaff?.name ?? assignedHuman?.name ?? 'Unstaffed'}</strong>
             ${assignedStaff ? html`<span>${assignedStaff.model}</span>` : null}
+            ${assignedHuman ? html`<span>Human</span>` : null}
             ${session ? html`<span class=${`status ${sessionStatusClass(session)}`}>${session._tag}</span>` : null}
           </div>
           <h3>Responsibilities</h3><p>${value.summary}</p><ul>${value.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>

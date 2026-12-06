@@ -19,6 +19,9 @@ export const WaitReason = Schema.Union([
   Schema.TaggedStruct('Capacity', { staff: StaffKey }),
   Schema.TaggedStruct('Paused', { staff: StaffKey }),
   Schema.TaggedStruct('NoSession', { staff: StaffKey }),
+  // A stage whose reviewer role is served by a Human: the person owes the review itself, so
+  // there is no session to launch.
+  Schema.TaggedStruct('Human', { staff: StaffKey }),
   Schema.TaggedStruct('Unsettled', { task: TaskKey, attempt: AttemptNumber }),
 ])
 export type WaitReason = Of<typeof WaitReason>
@@ -94,7 +97,7 @@ export const senderOf = (project: Project, task: Task): QuestionRecipient | unde
   const parent = parentOf(project, task.key)
   if (!parent) return { _tag: 'Human' }
   const sender = staffOf(project, parent.role)
-  return sender && { _tag: 'Staff', key: sender.key }
+  return sender && (sender._tag === 'Human' ? { _tag: 'Human' } : { _tag: 'Staff', key: sender.key })
 }
 
 export const finishedParts = (project: Project, parent: Task, closed: readonly Of<typeof TaskKey>[] = []) => {

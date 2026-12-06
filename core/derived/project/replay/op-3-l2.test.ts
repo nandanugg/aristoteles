@@ -12,9 +12,9 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { projectReportCommand } from '../../../../adapters/cli/commands/project.ts'
 import { runProjectCli } from '../../../../adapters/cli/project.ts'
 import {
-  Direction, DirectionVersion, ReadPosition, Staff, SubagentCount, TaskKey, acceptedVersion, taskPromptCriteria,
+  Direction, DirectionVersion, ReadPosition, SubagentCount, TaskKey, acceptedVersion, taskPromptCriteria,
   type LiveSession, type Of, type Project, type StaffingPlan,
-} from '../../../schema/project.ts'
+  AiStaff } from '../../../schema/project.ts'
 import { digest, type Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
@@ -160,11 +160,11 @@ const openNested = (journal: Journal, value: Direction, parts = [part(first), pa
 })
 
 // A hosted reviewer (no subagents of its own) groups the waiting reviews of one direction.
-const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: SubagentCount.make(2) })
-const hostedReviewer = Schema.decodeUnknownSync(Staff)({
+const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: SubagentCount.make(2) })
+const hostedReviewer = Schema.decodeUnknownSync(AiStaff)({
   ...staff, key: 'staff:queue', roles: [maker.key], subagents: SubagentCount.make(0),
 })
-const pipelineStaff = Schema.decodeUnknownSync(Staff)({
+const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({
   ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: SubagentCount.make(1),
 })
 const hostedPlan: StaffingPlan = {

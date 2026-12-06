@@ -2,7 +2,7 @@ import { Result, Schema } from 'effect'
 import { fixKind, staffForFix } from './raised.ts'
 import { nextHostEntry } from './host-review.ts'
 import { hostRole,
-  ContractSubject, ContractValue, Direction, ProjectProposal, Proposal, ProposalKey, ProposalValue, Rationale, Standard, acceptedContract, acceptedVersion, raisedReason, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, staffOf, subagentCapacity, taskDepth, taskStandards,
+  ContractSubject, ContractValue, Direction, ProjectProposal, Proposal, ProposalKey, ProposalValue, Rationale, Standard, acceptedContract, acceptedVersion, raisedReason, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, aiStaffOf, staffOf, subagentCapacity, taskDepth, taskStandards,
   validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, responsibilityOf, roleOf, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, settingsVersion, staffingVersion, staffOfSession, taskRules, proposalSubjectWithValue, type Of, type Task, type Project, type ProposalEvent, type Refusal, type Version, proposalText, versionOf,
 } from '../schema/project.ts'
 
@@ -415,7 +415,7 @@ export const applyProposalMove = (
       }
       return move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: phase.assignment.queuedIn } })
     }
-    const reviewer = staffOf(project, hostRole(project).key)
+    const reviewer = aiStaffOf(project, hostRole(project).key)
     if (!session || actor._tag !== 'Session' || !reviewer || reviewer.key !== session.staff)
       return Result.fail(refuse('RetiredSession', Rationale.make('Review from the assigned host’s live session.')))
     if (event.move === 'assign') {

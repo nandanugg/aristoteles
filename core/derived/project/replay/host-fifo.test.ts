@@ -12,9 +12,9 @@ import { assignProposalReview } from '../../../actions/proposal.ts'
 import { assignTaskReview } from '../../../actions/task-review.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  ContractText, Direction, EventNumber, ProposalKey, ReadPosition, Staff, StaffSessionKey, TaskKey, staffOfSession, staffedIn, subagentCapacity, taskReviewCriteria,
+  ContractText, Direction, EventNumber, ProposalKey, ReadPosition, StaffSessionKey, TaskKey, staffOfSession, staffedIn, subagentCapacity, taskReviewCriteria,
   type LiveSession, type Project, type Task, type Of,
-} from '../../../schema/project.ts'
+  AiStaff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { mayAssignTaskReview } from '../../../derived/project/review.ts'
 import { hostTaskGroups, hostTaskQueue, nextHostReview } from '../../../state/host-review.ts'
@@ -32,9 +32,9 @@ const kinds = ['success', 'fault', 'mutant'] as const
 const fixture = (check: string, kind: typeof kinds[number]) =>
   join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz')
 
-const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
-const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
-const pipelineStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
+const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: 2 })
+const queueStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
+const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
 const staged = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
   stages: [1, 2, 3, 4].map((index) => ({ ...promptDirection.stages[0], name: 'Stage ' + index, role: host.key })),

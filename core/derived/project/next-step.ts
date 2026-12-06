@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  actorFor, type ReadPosition, currentQuestion, parentOf, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork, unsettledAttempt,
+  actorFor, type ReadPosition, currentQuestion, parentOf, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, humanByName, taskReviewHuman, activeWork, unsettledAttempt,
   contractFixParent, fixDuty, pendingContract, pendingFix, pipelineStaff, raisedReason, senderOf, takeAsIsEligibility, taskMembership, taskRole, taskStart, type LiveSession, type Owner, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent,
 } from '../../schema/project.ts'
 import { lastSessionAct } from './session-read.ts'
@@ -14,7 +14,7 @@ export type Selection =
       readonly _tag: 'Available'
       readonly subject: { readonly _tag: 'Task'; readonly task: Task } | { readonly _tag: 'Question'; readonly question: Question; readonly owner: QuestionEvent['owner'] }
         | { readonly _tag: 'Proposal'; readonly proposal: Proposal } | { readonly _tag: 'Act'; readonly act: RelayedAct }
-      readonly for: 'Report' | 'Answer' | 'Choose' | 'Assign' | 'Split' | 'Assess' | 'TryAgain' | 'DraftFix' | 'Contract' | 'Stop' | 'Interference'
+      readonly for: 'Report' | 'Answer' | 'Choose' | 'Review' | 'Assign' | 'Split' | 'Assess' | 'TryAgain' | 'DraftFix' | 'Contract' | 'Stop' | 'Interference'
       readonly read: Of<typeof ReadPosition>
     }
 
@@ -131,6 +131,15 @@ export const availableSteps = (
       due.push({ _tag: 'Available', subject, for: 'Choose', read: project.read })
     else if (settling) due.push({ _tag: 'Available', subject, for: 'Stop', read: project.read })
     else if (owes(task)) due.push({ _tag: 'Available', subject, for: 'Report', read: project.read })
+    // A stage whose reviewer role is served by this person owes that person's review facts.
+    // The owner is the only human who can access the project, so only the owner has a review step.
+    // Both lookups must name a member: two missing people are not the same person.
+    else if (authority._tag === 'Human' && authority.name === project.owner.name &&
+        task.phase._tag === 'Reviewing' &&
+        task.phase.assignment._tag === 'Waiting' &&
+        taskReviewHuman(project, task) !== undefined &&
+        humanByName(project, authority.name)?.key === taskReviewHuman(project, task)?.key)
+      due.push({ _tag: 'Available', subject, for: 'Review', read: project.read })
     else if (current && Result.isSuccess(mayAssignTaskReview(project, task, current)))
       due.push({ _tag: 'Available', subject, for: 'Assign', read: project.read })
   }

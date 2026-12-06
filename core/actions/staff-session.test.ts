@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { Effect, Result } from 'effect'
+import { Effect, Result, Schema } from 'effect'
 import { waitOnProject } from '../../adapters/cli/commands/project.ts'
 import { startSession, open, session, staff, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { begin, commandOutcomes, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { initialStaffing, launchStaff, sharedStaffing } from '../../src/store/staff-session.probe.ts'
 import { staffedIn,
-  ReadPosition, SessionCount, StaffSessionKey, SubagentCount, TaskKey, capacity, staffByKey, type Staff, type StaffingPlan,
+  HumanMember, ReadPosition, SessionCount, StaffSessionKey, SubagentCount, TaskKey, capacity, staffByKey, type Staff, type StaffingPlan,
 } from '../schema/project.ts'
 import { applyEvent, readPosition } from '../state/project.ts'
 import { acceptStaffing } from '../../src/store/proposal.probe.ts'
@@ -21,11 +21,12 @@ test('shared staff covers both roles and a stale staffing plan or a duplicate li
     const project = yield* sharedStaffing(journal)
     const plan = initialStaffing()
     const [host, other] = [...plan.staff.values()]
-    const equalRoles: Staff = { ...other!, roles: host!.roles }
+    if (host?._tag !== 'Staff' || other?._tag !== 'Staff') throw new Error('Expected AI staff')
+    const equalRoles: Staff = { ...other, roles: host.roles }
     const noSubagents = { ...host!, subagents: SubagentCount.make(0) }
-    expect(yield* Effect.result(acceptStaffing(journal, project, { ...plan, staff: new Map([[noSubagents.key, noSubagents], [other!.key, other!]]) })))
+    expect(yield* Effect.result(acceptStaffing(journal, project, { ...plan, staff: new Map([[noSubagents.key, noSubagents], [other.key, other]]) })))
       .toMatchObject(rejected('StaffingMinimum'))
-    expect(yield* Effect.result(acceptStaffing(journal, project, { ...plan, staff: new Map([[host!.key, host!], [equalRoles.key, equalRoles]]) })))
+    expect(yield* Effect.result(acceptStaffing(journal, project, { ...plan, staff: new Map([[host.key, host], [equalRoles.key, equalRoles]]) })))
       .toMatchObject(rejected('InvalidInput'))
     const launched = yield* launchStaff(journal, project, 0, 1)
     const current = yield* readOpenProject(journal)
@@ -71,6 +72,31 @@ test('pause holds the attempt and its slot, and reset requires a fresh read on t
     expect(reported.event.actor).toEqual({ _tag: 'Session', key: session.key })
     expect(applyEvent(resumed, { ...reported.event, read: ReadPosition.make(project.read) })).toMatchObject(rejected('Stale'))
     expect((yield* readOpenProject(journal)).read).toBe(reported.state.read)
+  }))),
+))
+
+test('a live AI staff key cannot change into a Human', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = yield* sharedStaffing(journal)
+    yield* launchStaff(journal, project, 1, 1)
+    yield* launchStaff(journal, project, 0, 2)
+    const key = StaffSessionKey.make('session:1')
+    const current = yield* readOpenProject(journal)
+    expect(current.sessions.get(key)).toMatchObject({ _tag: 'Live' })
+    const plan = initialStaffing()
+    const other = [...plan.staff.values()].find((member) => String(member.key) === 'staff:other')
+    if (other?._tag !== 'Staff') throw new Error('Expected AI staff')
+    const person = Schema.decodeUnknownSync(HumanMember)({
+      _tag: 'Human', key: other.key, name: 'The person', roles: other.roles,
+    })
+    const changed: StaffingPlan = { ...plan, staff: new Map([...plan.staff]).set(person.key, person) }
+    expect(yield* Effect.result(acceptStaffing(journal, current, changed)))
+      .toMatchObject(rejected('InvalidInput'))
+    // Ending the session releases the key for the kind change.
+    yield* observeSession(journal, current, key, 'Ended')
+    const accepted = yield* acceptStaffing(journal, yield* readOpenProject(journal), changed)
+    expect(staffByKey(accepted, person.key)).toMatchObject({ _tag: 'Human', name: 'The person' })
   }))),
 ))
 

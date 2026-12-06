@@ -8,14 +8,14 @@ import { create, host, open, pipeline, session, staff, subscription, withJournal
 import { activateTasks, send } from '../../../../src/store/task.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
 import { startChild } from '../../../actions/staff-session.ts'
-import { ReadPosition, Staff, TaskKey, staffOfSession, staffedIn, subagentCapacity, type Of, type Project } from '../../../schema/project.ts'
+import { ReadPosition, TaskKey, staffOfSession, staffedIn, subagentCapacity, type Of, type Project , AiStaff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { expectConsistent } from './derivation.probe.ts'
 
-const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
-const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:capacity-queue', roles: [maker.key], subagents: 0 })
-const pipelineStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:capacity-pipeline', roles: [pipeline.key], subagents: 1 })
+const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: 2 })
+const queueStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:capacity-queue', roles: [maker.key], subagents: 0 })
+const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:capacity-pipeline', roles: [pipeline.key], subagents: 1 })
 
 const ready = (path: string) => Effect.gen(function* () {
   const journal = yield* open(path)

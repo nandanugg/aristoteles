@@ -58,6 +58,9 @@ const wait = (value: ReturnType<typeof waitReasonOf>): unknown => {
     case 'Capacity': return 'WCapacity'
     case 'Paused': return 'WPaused'
     case 'NoSession': return 'WNoSession'
+    // The model has no Human wait; a Human state in a derivation witness is a mismatch,
+    // never the undefined answer an unhandled tag used to produce.
+    case 'Human': return 'WHuman'
     case 'Unsettled': return { tag: 'WUnsettled', value: Number(value.attempt) }
   }
 }
@@ -726,5 +729,5 @@ test('every registered check says which derivation it witnesses or why it has no
   const sharedHighRisk = Object.keys(highRisk).filter((row) => shared.has(row)).length
   expect(highRiskOnly.length).toBe(Object.keys(highRisk).length - sharedHighRisk)
   expect(derivationRows.length + sharedRows.length + highRiskOnly.length + moveRows.length).toBe(rows.length)
-  expect(rows.length).toBe(79)
+  expect(rows.length).toBe(80)
 })

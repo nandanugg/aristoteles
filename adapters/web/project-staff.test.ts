@@ -26,7 +26,7 @@ import type { Journal } from '../../core/services/project.ts'
 import {
   Direction, ProposalKey, Staff, StaffingPlan, StaffSessionKey, TaskKey, staffedIn,
   type LiveSession, type Of, type Project,
-} from '../../core/schema/project.ts'
+  AiStaff } from '../../core/schema/project.ts'
 
 test('staff screen derives one row for each project role, including roles sharing staff', () =>
   withJournal(async (path) => {
@@ -61,9 +61,9 @@ test('a review assigned to staff with its own subagents is not a host group', ()
   }))
 
 // A host with two slots and a maker role whose reviewer has none, so its review is hosted.
-const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
-const pipelineStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
-const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
+const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: 2 })
+const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
+const queueStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
 const line = (key: Of<typeof TaskKey>) => ({ line: 'Task', key } as const)
 const staged = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,

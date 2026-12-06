@@ -23,11 +23,20 @@ A staffing value uses `_tag: Staffing`, the single subscriptions list, and all s
 assignments. Reference the subscription records from their assignments, and assign each role
 exactly once.
 
-The host staff is written in the opening file (work guide onboarding). Each assignment
+The host staff is written in the opening file (work guide onboarding). An AI assignment
 has a key, name, its list of assigned roles as role keys such as `role:host`, `subagents`,
 `model`, `launch`, `why`, and a `subscription` reference. The subscription record has a key,
 provider, account, plan, usage window, a session limit or Unlimited, and an estimate or
 `NoEstimate`.
+
+A Work role may instead be served by a person. That assignment has `_tag: Human`, a key, a
+name, and its `roles`; it has no model, launch, subagents or subscription because no agent runs
+for it. The Host and Pipeline always need an AI staff session. A task whose reviewer role is a
+Human is a workflow stage: it reaches that person as **Waits for you**, and their ordinary review
+facts (holds or breaks, each with its evidence) move it next or back
+(work guide live-work). An AI staff cannot submit that person's review. The owner is the only
+human who can access the project, so a Human-served role is served by the owner; anyone else is
+refused with `WrongActor`.
 
 State in `why` what the model must judge for its roles, and name the evidence for a usage
 estimate. An estimate without evidence is `NoEstimate`.
@@ -98,6 +107,10 @@ input:
         launch: "claude --model {model} --session-id {session} {prompt}"
         why: The host runs the project and its reviews.
         subscription: { key: subscription:local }
+      - _tag: Human
+        key: staff:reviewer
+        name: The person who confirms this stage
+        roles: [role:reviewer]
     subscriptions:
       - key: subscription:local
         provider: Claude

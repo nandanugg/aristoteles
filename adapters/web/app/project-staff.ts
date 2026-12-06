@@ -5,7 +5,7 @@ import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../cor
 import { capacityWords, paneAddress, rowRoleWords, sessionStatusClass } from './model.ts'
 import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState } from '../../words/project.ts'
 import {
-  hostRole, staffOf, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type Task,
+  aiStaffOf, hostRole, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { staffWaitChip, waitReasonChip } from './project-reasons.ts'
@@ -84,6 +84,11 @@ function StaffRoleCard({ project, row }: {
       ${row._tag === 'Unstaffed' ? html`
         <div class="kv"><span class="k">Staff</span><span class="v muted">No staff yet</span></div>
         <div class="kv"><span class="k">Estimate</span><span class="v">${estimateWords(undefined)}</span></div>`
+        : row._tag === 'Human' ? html`
+        <div class="kv"><span class="k">Person</span><span class="v" title=${row.staff.name}>${row.staff.name}</span></div>
+        <div class="kv"><span class="k">Roles</span><span class="v" title=${rowRoleWords(project, row).join(', ')}>
+          ${rowRoleWords(project, row).length ? rowRoleWords(project, row).join(', ') : '—'}</span></div>
+        <p class="muted">A person serves this workflow role; no session or subscription runs for it.</p>`
         : html`
         <div class="kv"><span class="k">Staff</span><span class="v" title=${row.staff.name}>${row.staff.name}</span></div>
         <div class="kv"><span class="k">Model</span><span class="v">${row.staff.model}</span></div>
@@ -196,7 +201,7 @@ export const reviewGroupCards = (props: Parameters<typeof ReviewGroupCards>[0], 
 function StaffView({ project, events, openTerminal }: Pick<ScreenProps, 'project' | 'events' | 'openTerminal'>) {
   const rows = staffingRows(project, events)
   const subscriptions = subscriptionsOf(project)
-  const host = staffOf(project, hostRole(project).key)
+  const host = aiStaffOf(project, hostRole(project).key)
   return html`<div class="staff-stage">
     <section class="staff-grid" aria-label="Roles">
       ${rows.map((row) => staffRoleCard({ project, row }, row.role.key))}

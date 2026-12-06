@@ -4,8 +4,8 @@
 // is silent (B30); a held command guard is an effects-layer transient and is refused, not waited
 // on (see the S5 fix report, D8).
 import {
-  TaskKey, attemptToObserve, latestSession, parentOf, senderOf, staffOf,
-  subagentCapacity, taskLine, taskMembership, taskReviewStaff, taskRole, taskStart, unsettledAttempt,
+  TaskKey, aiStaffOf, attemptToObserve, latestSession, parentOf, senderOf, staffOf,
+  subagentCapacity, taskLine, taskMembership, taskReviewStaff, taskReviewHuman, taskRole, taskStart, unsettledAttempt,
   type Of, type Party, type Project, type Staff, type Task, type WaitReason,
 } from '../../schema/project.ts'
 import { hostRunningGroupFor, nextHostEntry } from '../../state/host-review.ts'
@@ -22,7 +22,7 @@ export type StaffWaitReason = Extract<WaitReason, { _tag: 'Ready' | 'NoSession' 
 const nextStaff = (project: Project, task: Task): Staff | undefined => {
   switch (task.phase._tag) {
     case 'Sent':
-    case 'Working': return staffOf(project, taskRole(task))
+    case 'Working': return aiStaffOf(project, taskRole(task))
     case 'Reviewing': return taskReviewStaff(project, task)
     default: return undefined
   }
@@ -36,7 +36,7 @@ const nextStaff = (project: Project, task: Task): Staff | undefined => {
 const hostQueueWait = (project: Project, task: Task): boolean => {
   const phase = task.phase
   if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting') return false
-  if (staffOf(project, task.reviewer)?.subagents !== 0) return false
+  if (aiStaffOf(project, task.reviewer)?.subagents !== 0) return false
   if (hostRunningGroupFor(project, task)) return true
   const head = nextHostEntry(project)
   if (head === undefined) return false
@@ -100,6 +100,12 @@ export const waitReason = (project: Project, task: Task): WaitReason => {
   }
 
   if (hostQueueWait(project, task)) return { _tag: 'ReviewQueue' }
+
+  // A stage whose reviewer role is served by a Human owes the person's review facts; no
+  // session or subagent slot holds it.
+  const human = task.phase._tag === 'Reviewing' && waitingReview(task)
+    ? taskReviewHuman(project, task) : undefined
+  if (human) return { _tag: 'Human', staff: human.key }
 
   // The engine's own order: a paused session cannot take the move at all, because the move
   // needs a live session; a missing or ended session is refused with RetiredSession before

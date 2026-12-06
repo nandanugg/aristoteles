@@ -5,6 +5,13 @@
 A submitted proposal or a reported result goes to a fresh child of the staff that serves the
 reviewer's role. Run the command printed by `work wait` for your fresh child.
 
+When the reviewer role is served by a Human, there is no fresh child: the stage waits for that
+person as **Waits for you**, and the person reports the same task review facts from the page or
+with `work review`. `Holds` moves the stage to Done and `Breaks` returns it with the break as
+feedback. An AI staff cannot submit the person's review. The owner is the only human who can
+access the project, so the person is the owner; a Human other than the owner is refused with
+`WrongActor`.
+
 Quote exact passages in the reviewed file images. A task report gives one outcome for each
 criterion printed by wait, with the complete pinned criterion in the outcome's `criterion`
 field: a Rule or a Standard, Direction or Contract criterion. The journal already has the

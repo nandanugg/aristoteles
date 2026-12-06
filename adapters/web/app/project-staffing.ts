@@ -37,6 +37,7 @@ function StaffingView({ plan, project }: {
     readonly d: string
     readonly x: number
     readonly y: number
+    readonly person: boolean
   }>>([])
   // The old staffing graph measured each role box and its staff card and drew a curve through
   // the reserved gap. The measurement is the same; the only route the new domain has for a
@@ -54,17 +55,20 @@ function StaffingView({ plan, project }: {
         .flatMap((box) => box.dataset.staffRole === undefined ? [] : [[box.dataset.staffRole, box.getBoundingClientRect()] as const]))
       const cards = new Map([...element.querySelectorAll<HTMLElement>('[data-staff-card]')]
         .flatMap((card) => card.dataset.staffCard === undefined ? [] : [[card.dataset.staffCard, card.getBoundingClientRect()] as const]))
-      const next: Array<{ role: string; d: string; x: number; y: number }> = []
+      const next: Array<{ role: string; d: string; x: number; y: number; person: boolean }> = []
       for (const [role, start] of boxes) {
         const staffKey = owners.get(role)
-        const end = staffKey === undefined ? undefined : cards.get(staffKey)
+        if (staffKey === undefined) continue
+        const end = cards.get(staffKey)
         if (!end || start.right >= end.left) continue
         const x1 = start.right - frame.left
         const y1 = start.top + start.height / 2 - frame.top
         const x2 = end.left - frame.left - 5
         const y2 = Math.min(end.bottom - 16, Math.max(end.top + 16, start.top + start.height / 2)) - frame.top
         const mid = (x1 + x2) / 2
-        next.push({ role, x: mid, y: (y1 + y2) / 2, d: `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}` })
+        const member = [...plan.staff.entries()].find(([key]) => key === staffKey)?.[1]
+        next.push({ role, person: member?._tag === 'Human', x: mid, y: (y1 + y2) / 2,
+          d: `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}` })
       }
       setArrows(next)
     }
@@ -103,10 +107,10 @@ function StaffingView({ plan, project }: {
         <defs><marker id=${marker} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
           <path d="M 0 0 L 8 4 L 0 8 z" fill="currentColor" />
         </marker></defs>
-        ${arrows.map(({ role, d, x, y }) => html`<g key=${role}>
+        ${arrows.map(({ role, d, x, y, person }) => html`<g key=${role}>
           <path data-arrow-role=${role} d=${d} fill="none" stroke="currentColor" stroke-width="1.5"
             marker-end=${`url(#${marker})`} />
-          <text data-arrow-label=${role} x=${x} y=${y - 6} text-anchor="middle">as subagent</text>
+          <text data-arrow-label=${role} x=${x} y=${y - 6} text-anchor="middle">${person ? 'as person' : 'as subagent'}</text>
         </g>`)}
       </svg>
       ${pairs.map(({ staff: member, roles }) => html`<div class="staffing-pair" key=${member.key}>
@@ -117,15 +121,19 @@ function StaffingView({ plan, project }: {
         </div>
         <article class="staffing-card" data-staff-card=${member.key} aria-label=${`Staff ${member.name}`}>
           <div class="staffing-card-head"><h3>${member.name}</h3><span class="muted">${member.key}</span></div>
-          <div class="kv"><span class="k">Model</span><span class="v">${member.model}</span></div>
-          <div class="kv"><span class="k">Launch</span><span class="v"><code>${member.launch}</code></span></div>
-          <div class="kv"><span class="k">Allowed subagents</span><span class="v">${member.subagents}</span></div>
-          ${plan.subscriptions.get(member.subscription.key) === undefined
-            ? html`<p class="muted">The plan has no subscription for this staff.</p>`
-            : html`<div class="kv"><span class="k">Subscription</span>
-                <span class="v">${subscriptionWords(plan.subscriptions.get(member.subscription.key)!)}</span></div>
-              <div class="kv"><span class="k">Estimate</span>
-                <span class="v">${estimateWords(plan.subscriptions.get(member.subscription.key)!.estimate)}</span></div>`}
+          ${member._tag === 'Human' ? html`
+            <div class="kv"><span class="k">Kind</span><span class="v">Human</span></div>
+            <p class="muted">A person serves a workflow role; no model, launch, subagents or subscription runs for it.</p>`
+          : html`
+            <div class="kv"><span class="k">Model</span><span class="v">${member.model}</span></div>
+            <div class="kv"><span class="k">Launch</span><span class="v"><code>${member.launch}</code></span></div>
+            <div class="kv"><span class="k">Allowed subagents</span><span class="v">${member.subagents}</span></div>
+            ${plan.subscriptions.get(member.subscription.key) === undefined
+              ? html`<p class="muted">The plan has no subscription for this staff.</p>`
+              : html`<div class="kv"><span class="k">Subscription</span>
+                  <span class="v">${subscriptionWords(plan.subscriptions.get(member.subscription.key)!)}</span></div>
+                <div class="kv"><span class="k">Estimate</span>
+                  <span class="v">${estimateWords(plan.subscriptions.get(member.subscription.key)!.estimate)}</span></div>`}`}
           <ul class="staffing-card-roles" aria-label="Assigned roles">
             ${roles.map((role) => html`<li key=${role.key}>${role.name}</li>`)}
           </ul>
@@ -189,9 +197,15 @@ function StaffingEditor({ project, plan, draftKey, submit, onClose }: {
   const [busy, setBusy] = useState(false)
   const [extraStaff, setExtraStaff] = useState<readonly Of<typeof StaffKey>[]>([])
   const [extraSubscriptions, setExtraSubscriptions] = useState<readonly Of<typeof SubscriptionKey>[]>([])
+  const [kinds, setKinds] = useState<Readonly<Record<string, 'Staff' | 'Human'>>>(() => Object.fromEntries(
+    [...plan.staff.entries()].map(([key, member]) => [key, member._tag])))
   const staff = [...plan.staff.values()]
   const staffKeys = [...plan.staff.keys(), ...extraStaff]
   const subscriptionKeys = [...plan.subscriptions.keys(), ...extraSubscriptions]
+  const kindOf = (key: Of<typeof StaffKey>): 'Staff' | 'Human' => {
+    const member = plan.staff.get(key)
+    return kinds[key] ?? (member?._tag === 'Human' ? 'Human' : 'Staff')
+  }
   const nextKey = (prefix: string, existing: readonly string[]): string => {
     let index = 1
     while (existing.includes(prefix + index)) index++
@@ -199,30 +213,47 @@ function StaffingEditor({ project, plan, draftKey, submit, onClose }: {
   }
   const nameOf = (key: Of<typeof StaffKey>) => plan.staff.get(key)?.name ?? 'New staff'
   const currentStaff = (key: Of<typeof RoleKey>) => staff.find((member) => member.roles.includes(key))?.key ?? ''
-  const subscriptionOf = (key: Of<typeof StaffKey>) => plan.staff.get(key)?.subscription.key ?? subscriptionKeys[0] ?? ''
+  const subscriptionOf = (key: Of<typeof StaffKey>) => {
+    const member = plan.staff.get(key)
+    return member?._tag === 'Staff' ? member.subscription.key : subscriptionKeys[0] ?? ''
+  }
   const send = async (event: SubmitEvent) => {
     event.preventDefault()
     const element = event.currentTarget
     if (!(element instanceof HTMLFormElement) || busy) return
     const data = new FormData(element)
+    const memberKind = (key: Of<typeof StaffKey>): 'Staff' | 'Human' => {
+      const value = text(data, `staff~${key}~kind`)
+      return value === 'Human' ? 'Human' : 'Staff'
+    }
     const missing = staffKeys.find((key) =>
-      ['name', 'model', 'launch'].some((field) => !text(data, `staff~${key}~${field}`)))
+      !text(data, `staff~${key}~name`) ||
+      (memberKind(key) === 'Staff' && ['model', 'launch'].some((field) => !text(data, `staff~${key}~${field}`))))
     if (missing !== undefined) {
-      setFailure('Name every staff, its model and its launch template.')
+      setFailure('Name every member; an AI staff also needs its model and launch template.')
       return
+    }
+    const existingWhy = (key: Of<typeof StaffKey>) => {
+      const member = plan.staff.get(key)
+      return member?._tag === 'Staff' ? member.why : Rationale.make('Runs the roles this plan assigns.')
     }
     const candidate = {
       _tag: 'Staffing',
-      staff: staffKeys.map((key) => ({
-        _tag: 'Staff', key,
-        name: text(data, `staff~${key}~name`),
-        model: text(data, `staff~${key}~model`),
-        launch: text(data, `staff~${key}~launch`),
-        subagents: count(data, `staff~${key}~subagents`),
-        roles: rolesOf(project).filter((role) => text(data, `role~${role.key}`) === key).map((role) => role.key),
-        subscription: { key: text(data, `staff~${key}~subscription`) },
-        why: plan.staff.get(key)?.why ?? Rationale.make('Runs the roles this plan assigns.'),
-      })),
+      staff: staffKeys.map((key) => {
+        const roles = rolesOf(project).filter((role) => text(data, `role~${role.key}`) === key).map((role) => role.key)
+        if (memberKind(key) === 'Human')
+          return { _tag: 'Human', key, name: text(data, `staff~${key}~name`), roles }
+        return {
+          _tag: 'Staff', key,
+          name: text(data, `staff~${key}~name`),
+          model: text(data, `staff~${key}~model`),
+          launch: text(data, `staff~${key}~launch`),
+          subagents: count(data, `staff~${key}~subagents`),
+          roles,
+          subscription: { key: text(data, `staff~${key}~subscription`) },
+          why: existingWhy(key),
+        }
+      }),
       subscriptions: subscriptionKeys.map((key) => ({
         key,
         provider: text(data, `subscription~${key}~provider`),
@@ -344,16 +375,22 @@ function StaffingEditor({ project, plan, draftKey, submit, onClose }: {
           const existing = plan.staff.get(key)
           return html`<article class="staffing-card" key=${key} aria-label=${`Staff ${nameOf(key)}`}>
             <div class="staffing-card-head"><h3>${nameOf(key)}</h3><span class="muted">${key}</span></div>
+            <label class="field">Kind
+              <select name=${`staff~${key}~kind`} value=${kindOf(key)}
+                onChange=${(event: Event) => setKinds({ ...kinds, [key]: (event.currentTarget as HTMLSelectElement).value === 'Human' ? 'Human' : 'Staff' })}>
+                <option value="Staff">AI staff</option><option value="Human">Human</option>
+              </select></label>
             <label class="field">Name<input name=${`staff~${key}~name`} defaultValue=${existing?.name ?? ''} required /></label>
-            <label class="field">Model<input name=${`staff~${key}~model`} defaultValue=${existing?.model ?? ''} required /></label>
+            ${kindOf(key) === 'Human' ? html`<p class="muted">A person serves a workflow role with a name and roles; no model, launch, subagents or subscription runs for it.</p>` : html`
+            <label class="field">Model<input name=${`staff~${key}~model`} defaultValue=${existing?._tag === 'Staff' ? existing.model : ''} required /></label>
             <label class="field">Launch template<input class="staffing-launch" name=${`staff~${key}~launch`}
-              defaultValue=${existing?.launch ?? ''} placeholder="Command with {session}" required /></label>
+              defaultValue=${existing?._tag === 'Staff' ? existing.launch : ''} placeholder="Command with {session}" required /></label>
             <label class="field">Allowed subagents
-              <input type="number" min="0" name=${`staff~${key}~subagents`} defaultValue=${existing?.subagents ?? 0} required /></label>
+              <input type="number" min="0" name=${`staff~${key}~subagents`} defaultValue=${existing?._tag === 'Staff' ? existing.subagents : 0} required /></label>
             <label class="field">Subscription
               ${initialSelect({ name: `staff~${key}~subscription`, value: subscriptionOf(key), required: true,
                 children: html`${subscriptionKeys.map((entry) => html`<option key=${entry} value=${entry}>${entry}</option>`)}` })}
-            </label>
+            </label>`}
             <ul class="staffing-card-roles" aria-label="Assigned roles">
               ${rolesOf(project).filter((role) => existing !== undefined && existing.roles.includes(role.key)).map((role) =>
                 html`<li key=${role.key}>${role.name}</li>`)}

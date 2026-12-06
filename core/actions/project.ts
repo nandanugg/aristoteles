@@ -1,6 +1,6 @@
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, ReadPosition, Rationale, hostSession, partyFor, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest,
+  EventNumber, Name, ReadPosition, Rationale, hostSession, partyFor, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, humanByName, taskReviewHuman,
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
@@ -13,7 +13,7 @@ import { applyEvent, continueFolded, foldWithHistory, readPosition, withCompleti
 import { guideText } from '../../guides/short.ts'
 
 export type AuthenticatedActor =
-  | { readonly _tag: 'Human'; readonly actor: Extract<StoredActor, { _tag: 'Human' }> }
+  | { readonly _tag: 'Human'; readonly actor: Extract<StoredActor, { _tag: 'Human' }>; readonly name: Of<typeof Name> }
   | { readonly _tag: 'Staff'; readonly session: LiveSession }
   | { readonly _tag: 'Host'; readonly session: LiveSession }
   | { readonly _tag: 'Review'; readonly session: LiveSession; readonly queuedIn: Of<typeof EventNumber> } & (
@@ -248,7 +248,7 @@ const maySubmit = (actor: AuthenticatedActor, party: Party | undefined) => {
     case 'Sender': return actor._tag === 'Human' || actor._tag === 'Staff'
     case 'Owner': return actor._tag === 'Human'
     case 'Host': return actor._tag === 'Host'
-    case 'Reviewer': return actor._tag === 'Review'
+    case 'Reviewer': return actor._tag === 'Review' || actor._tag === 'Human'
     case 'Pipeline':
     case 'Assignee': return actor._tag === 'Staff'
     case 'Anyone':
@@ -312,6 +312,32 @@ const moveFor = (
     }
     if (request.move === 'assess' || request.move === 'tryAgain' || request.move === 'takeAsIs')
       return moved({ ...request, from: 'Raised' })
+    // A stage whose reviewer role is a Human takes that person's ordinary review facts.
+    // The owner is the only human who can access the project, so the assigned person must be
+    // the owner's own staffing member; an AI staff or anyone else is refused.
+    if (request.move === 'review' && authenticated._tag === 'Human') {
+      const head = project.tasks.get(request.key)
+      const person = head ? taskReviewHuman(project, head) : undefined
+      const byName = humanByName(project, authenticated.name)
+      const phase = head?.phase
+      if (!head || !person || authenticated.name !== project.owner.name ||
+          byName?.key !== person.key ||
+          phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting')
+        return Result.fail(wrongActor())
+      const group = request.input.members
+      if (group.length !== 1 || group[0]!.task !== head.key)
+        return Result.fail(refuse('InvalidEvidence', Rationale.make('A person reviews one workflow stage at a time.')))
+      const facts = group[0]!.facts
+      const report = { queuedIn: phase.assignment.queuedIn, facts }
+      const reviewed = reviewTask(project, head, phase, facts, history)
+      if (Result.isFailure(reviewed)) return Result.fail(reviewed.failure)
+      switch (reviewed.success._tag) {
+        case 'Raised': return moved({ line: 'Task', key: head.key, from: 'Reviewing', move: 'raise',
+          input: { _tag: 'Review', ...report, reason: raisedReason(reviewed.success) } })
+        case 'Done': return moved({ line: 'Task', key: head.key, from: 'Reviewing', move: 'next', input: report })
+        default: return moved({ line: 'Task', key: head.key, from: 'Reviewing', move: 'back', input: { _tag: 'Review', ...report } })
+      }
+    }
     if (!current) return Result.fail(retired())
     const { line, key } = request
     const task = project.tasks.get(key)

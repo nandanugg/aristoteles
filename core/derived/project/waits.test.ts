@@ -13,17 +13,17 @@ import { observeSession, readOpenProject, reserveSession, startChild } from '../
 import { recordTaskCommands } from '../../actions/task.ts'
 import { Authority, submit } from '../../actions/project.ts'
 import {
-  AttemptNumber, Direction, ProposalKey, Staff, StaffingPlan, StaffSessionKey, TaskKey, observationWaits, staffedIn,
+  AttemptNumber, Direction, ProposalKey, StaffingPlan, StaffSessionKey, TaskKey, observationWaits, staffedIn,
   taskPromptCriteria, unsettledAttempt, type LiveSession, type Of, type Project,
-} from '../../schema/project.ts'
+  AiStaff } from '../../schema/project.ts'
 import { hostReviewQueue, hostTaskGroups } from '../../state/host-review.ts'
 import { staffWaitWords, staffWaitingWords, waitReasonWords } from '../../../adapters/words/project.ts'
 import type { Journal } from '../../services/project.ts'
 import { staffWaitReason, taskDuty, waitReason } from './waits.ts'
 
-const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
-const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
-const pipelineStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
+const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: 2 })
+const queueStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
+const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
 const line = (key: Of<typeof TaskKey>) => ({ line: 'Task', key } as const)
 const staged = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,

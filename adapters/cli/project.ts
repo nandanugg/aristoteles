@@ -4,9 +4,10 @@ import { Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
 import { nextStep, type Selection } from '../../core/derived/project/next-step.ts'
+import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, approvedProposals, hostRole, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffByKey, staffOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
+  Assessment, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, approvedProposals, hostRole, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -270,7 +271,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     const user = yield* ownerName()
     if (configuration.owner.name !== user) return yield* Effect.fail(ownerMismatch(configuration.owner.name, user))
     const journal = yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Create')
-    const actor = { _tag: 'Human', actor: { _tag: 'Human' } } as const
+    const actor = { _tag: 'Human', actor: { _tag: 'Human' }, name: configuration.owner.name } as const
     const result = yield* submit(journal, { read: 0, line: 'Project', move: 'open', input }).pipe(
       Effect.provideService(Authority, { actor: Effect.succeed(actor) }),
     )
@@ -319,7 +320,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     const pane = currentPane()
     if (!pane) return yield* Effect.fail(refuse('Unavailable', Rationale.make(
       'The host must run this in a tmux pane; no current pane was found.')))
-    const host = staffOf(project, hostRole(project).key)
+    const host = aiStaffOf(project, hostRole(project).key)
     if (!host) return yield* Effect.fail(invalid())
     const latest = [...project.sessions.values()].findLast((session) => session.staff === host.key)
     const existing = latest ? project.sessions.get(latest.key) : undefined
@@ -387,7 +388,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
         if (phase === 'Live' || Date.now() >= deadline) break
         if (observeBootstrap(io.cwd, key.slice(8)) === 'ended') {
           return ['Staff session ' + key, words(result.event),
-            `The session was created, but its pane exited. Check the staff launch template ${staffByKey(project, staff)?.launch ?? '(unknown)'}.`]
+            `The session was created, but its pane exited. Check the staff launch template ${aiStaffByKey(project, staff)?.launch ?? '(unknown)'}.`]
         }
         yield* Effect.promise(() => Bun.sleep(100))
       }
@@ -421,7 +422,13 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     const by = yield* actor
     // Resume any review whose command run was interrupted, not only its reporter.
     yield* Effect.result(runReadyTaskCommands(journal, projectCommands))
-    if (by._tag === 'Human') return ['Open the Project page to see what needs your attention.']
+    if (by._tag === 'Human') {
+      const view = yield* readProject(journal)
+      const person = ownerWaits(view, view.owner).flatMap((wait) =>
+        wait.for === 'Review' && wait.subject._tag === 'Task'
+          ? [`A person owes the review of ${wait.subject.task.name} (${wait.subject.task.key}).`] : [])
+      return [...person, 'Open the Project page to see what needs your attention.']
+    }
     const ahead = () => refuse('Stale', Rationale.make(guideText('pointer/ReadAhead')))
     const continuation = (position: Of<typeof ReadPosition>) => guideText('pointer/ContinueWait', { read: position })
     if (by._tag === 'Review') {

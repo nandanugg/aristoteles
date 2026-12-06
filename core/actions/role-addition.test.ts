@@ -6,9 +6,9 @@ import { startWork } from '../../src/store/project-activation.probe.ts'
 import { acceptStaffing, cliProposal, evidence, proposeStaffing } from '../../src/store/proposal.probe.ts'
 import { create, open, session, staff, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
 import {
-  ProposalKey, ProposalValue, responsibilityOf, RoleKey, Staff, StaffingPlan, TaskKey,
+  ProposalKey, ProposalValue, responsibilityOf, RoleKey, StaffingPlan, TaskKey,
   type Of, type Project,
-} from '../schema/project.ts'
+  AiStaff } from '../schema/project.ts'
 
 const roleKey = RoleKey.make('role:writer')
 const newRole = Schema.decodeUnknownSync(ProposalValue)({
@@ -16,7 +16,7 @@ const newRole = Schema.decodeUnknownSync(ProposalValue)({
   duties: ['Write the assigned result.'],
 })
 const coverAll = (project: Project): Of<typeof StaffingPlan> => {
-  const assigned = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [...project.roles.keys()] })
+  const assigned = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [...project.roles.keys()] })
   return { staff: new Map([[staff.key, assigned]]), subscriptions: new Map([[subscription.key, subscription]]) }
 }
 const proposeRole = (journal: Parameters<typeof cliProposal>[0], project: Project, key: Of<typeof ProposalKey>) => Effect.gen(function* () {
@@ -63,7 +63,7 @@ test('a work role is added by an accepted proposal and needs staffing before a t
 
     // A staffing plan that omits the new role cannot be proposed, so no role is removed.
     const keep = coverAll(accepted.state)
-    const missing = { staff: new Map([[staff.key, Schema.decodeUnknownSync(Staff)({ ...staff,
+    const missing = { staff: new Map([[staff.key, Schema.decodeUnknownSync(AiStaff)({ ...staff,
       roles: [...accepted.state.roles.keys()].filter((key) => key !== roleKey) })]]) }
     const refusedPlan = yield* Effect.result(proposeStaffing(journal, accepted.state,
       { ...missing, subscriptions: keep.subscriptions }, ProposalKey.make('proposal:drop-writer')))

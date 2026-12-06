@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 import { acceptedVersions, type ProposalValue } from './proposal.ts'
 import type { Version } from './version.ts'
 import type { Project } from './records.ts'
-import { latestSession, staffOf } from './staff.ts'
+import { aiStaffOf, latestSession } from './staff.ts'
 import { EventNumber, FilePath, Rationale, type Of } from './values.ts'
 
 const FileHash = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)).pipe(Schema.brand('FileHash'))
@@ -54,7 +54,7 @@ export const approvedProposals = (
 
 export const hostSession = (project: Project) => {
   if (project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended') return undefined
-  const staff = staffOf(project, hostRole(project).key)
+  const staff = aiStaffOf(project, hostRole(project).key)
   return staff && latestSession(project, staff)
 }
 

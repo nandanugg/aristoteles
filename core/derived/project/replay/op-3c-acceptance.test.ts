@@ -19,9 +19,9 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { hostTaskGroups } from '../../../state/host-review.ts'
 import { mayAssignTaskReview } from '../review.ts'
 import {
-  ContractText, Direction, EventNumber, ProposalKey, Rationale, ReadPosition, Staff, TaskKey, taskPromptCriteria,
+  ContractText, Direction, EventNumber, ProposalKey, Rationale, ReadPosition, TaskKey, taskPromptCriteria,
   type Of, type Project,
-} from '../../../schema/project.ts'
+  AiStaff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { digest } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
@@ -64,7 +64,7 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
 })
 // The same project with a launch the test can really spawn: the recovery below must start a
 // fresh review child through the provider, not just rewrite a record.
-const shellStaff = Schema.decodeUnknownSync(Staff)({ ...staff, launch: 'sh -c "sleep 90"' })
+const shellStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, launch: 'sh -c "sleep 90"' })
 const shellProjectFor = (journal: Journal) => Effect.gen(function* () {
   const opened = yield* create(journal, [], shellStaff)
   const staffed = yield* acceptStaffing(journal, opened.state, {
@@ -77,9 +77,9 @@ const shellProjectFor = (journal: Journal) => Effect.gen(function* () {
 // A hosted review needs the reviewer's staff to have no subagents: every 0-slot reviewer's
 // rechecks under the same guidance parent form one group served by one fresh child.
 const groupProjectFor = (journal: Journal) => Effect.gen(function* () {
-  const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: 2 })
-  const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
-  const pipelineStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
+  const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: 2 })
+  const queueStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
+  const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
   const opened = yield* create(journal, [maker], hostStaff)
   const staffed = yield* acceptStaffing(journal, opened.state, {
     staff: new Map([[hostStaff.key, hostStaff], [queueStaff.key, queueStaff], [pipelineStaff.key, pipelineStaff]]),

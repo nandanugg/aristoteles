@@ -9,7 +9,7 @@ import { Partition, TASK_DEPTH_CAP, parentOf, taskAdmission, taskDepth, taskMemb
 import { Fix } from './fix.ts'
 import { Question } from './question.ts'
 import type { Project } from './records.ts'
-import { Responsibility, staffOf } from './staff.ts'
+import { Responsibility, aiStaffOf, humanOf, staffOf } from './staff.ts'
 import {
   AttemptNumber, ContractText, EventNumber, FileContents, FilePath, Goal, Name,
   QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, RoleKey, StaffSessionKey, StoredActor,
@@ -448,7 +448,11 @@ export const taskCommandRules = (project: Project, task: Task) =>
 
 export const taskRole = (task: Task) => task.role
 
+// The member staffing the reviewer role: an AI Staff or a Human serving a workflow stage.
+export const taskReviewer = (project: Project, task: Task) => staffOf(project, task.reviewer)
+export const taskReviewHuman = (project: Project, task: Task) => humanOf(project, task.reviewer)
+// The AI staff a review runs in. A Human reviewer has no session, so it is not this value.
 export const taskReviewStaff = (project: Project, task: Task) => {
-  const reviewer = staffOf(project, task.reviewer)
-  return reviewer?.subagents === 0 ? staffOf(project, hostRole(project).key) : reviewer
+  const reviewer = aiStaffOf(project, task.reviewer)
+  return reviewer?.subagents === 0 ? aiStaffOf(project, hostRole(project).key) : reviewer
 }
