@@ -7,7 +7,7 @@ import { collectParts, resolveResult, reusable } from './parent-review.ts'
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, carriedKeys, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, humanOf, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, carriedKeys, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot,
   type LeafTask, type Of, type ParentTask, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskPhase, type TaskState,
 } from '../schema/project.ts'
 
@@ -590,7 +590,7 @@ export const applyTaskMove = (
         if (!session || actor._tag !== 'Session' || read < session.startedIn) return retired()
         const reviewer = taskReviewStaff(project, task)
         if (!reviewer || reviewer.key !== session.staff) return wrongActor()
-        const hostedReview = aiStaffOf(project, task.reviewer)?.subagents === 0
+        const hostedReview = task.reviewer._tag === 'Role' && aiStaffOf(project, task.reviewer.key)?.subagents === 0
         // The group's token comes from the dispatch batch, not from the projection a
         // single assign leaves behind. A member that is not part of such a batch is only
         // a lone hosted group of one.
@@ -642,12 +642,12 @@ export const applyTaskMove = (
           ? enterLeaf({ ...phase, retained: { ...retained, result } })
           : enterParent({ ...phase, retained: { ...retained, result } })
       }
-      // A stage whose reviewer role is a Human owes the person's ordinary review facts; the
-      // review waits unassigned because no session takes it. Any other actor is refused.
-      const human = humanOf(project, task.reviewer)
-      if (human) {
+      // A stage the owner reviews owes the owner's ordinary review facts; the review waits
+      // unassigned because no session takes it. Any other actor is refused.
+      if (task.reviewer._tag === 'Owner') {
         if (actor._tag !== 'Human') return wrongActor()
-        if (assignment._tag !== 'Waiting' || queuedIn !== assignment.queuedIn) return retired()
+        if (assignment._tag !== 'Waiting') return wrongMove()
+        if (queuedIn !== assignment.queuedIn) return retired()
         return Result.flatMap(reviewTask(project, task, before, facts, history), finishReview)
       }
       if (assignment._tag !== 'Assigned' || queuedIn !== assignment.queuedIn) return retired()

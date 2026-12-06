@@ -22,13 +22,11 @@ Name the output the role owns and is answerable for.
 A sharper responsibility belongs to a responsibility proposal. A staffing change belongs to
 the staffing proposal. The owner decides between them after reviewing the evidence.
 
-A Work role may be served by a Human instead of an AI staff: the staffing assignment is
-`_tag: Human` with a key, name and roles, and no model, launch, subagents or subscription.
-That person takes the stage's **reviewer** role, not its work role. Host and Pipeline stay AI.
-When the stage reaches the person it appears as **Waits for you**; their ordinary review facts
-move it next or back (work guide live-work). The owner is the only human who can access the
-project, so a Human-served role is served by the owner; there is no identity, login, or invite
-for anyone else, ever.
+Every role is served by AI staff; staffing admits no person. A stage's direction may mark its
+reviewer as `Owner` instead of a role: the project owner then owes that review. When the stage
+reaches the owner it appears as **Waits for you**; the owner's ordinary review facts move it
+next or back (work guide live-work). There is no identity, login, or invite for anyone else,
+ever.
 
 ## A role that is not there yet
 

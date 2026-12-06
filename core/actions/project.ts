@@ -1,6 +1,6 @@
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, Name, ReadPosition, Rationale, hostSession, partyFor, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, humanByName, taskReviewHuman,
+  EventNumber, Name, ReadPosition, Rationale, hostSession, partyFor, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest,
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
@@ -324,16 +324,12 @@ const moveFor = (
     if (request.move === 'assess' || request.move === 'tryAgain' || request.move === 'takeAsIs' ||
         request.move === 'addBudget')
       return moved({ ...request, from: 'Raised' })
-    // A stage whose reviewer role is a Human takes that person's ordinary review facts.
-    // The owner is the only human who can access the project, so the assigned person must be
-    // the owner's own staffing member; an AI staff or anyone else is refused.
+    // A stage the owner reviews takes the owner's ordinary review facts. The owner is the
+    // only human who can access the project; an AI staff or anyone else is refused.
     if (request.move === 'review' && authenticated._tag === 'Human') {
       const head = project.tasks.get(request.key)
-      const person = head ? taskReviewHuman(project, head) : undefined
-      const byName = humanByName(project, authenticated.name)
       const phase = head?.phase
-      if (!head || !person || authenticated.name !== project.owner.name ||
-          byName?.key !== person.key ||
+      if (!head || head.reviewer._tag !== 'Owner' || authenticated.name !== project.owner.name ||
           phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting')
         return Result.fail(wrongActor())
       const group = request.input.members

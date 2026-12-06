@@ -8,14 +8,14 @@ import { staffedIn,
   type ProposalValue, type Refusal, StaffSessionKey, type Of, type Project, StaffingPlan,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
-import { startSession, host, session, staff } from './project.probe.ts'
+import { startSession, host, pipeline, session, staff } from './project.probe.ts'
 import { ownerAuthority } from './question.probe.ts'
 
 export const direction = Schema.decodeUnknownSync(Direction)({
   _tag: 'Direction', name: 'Write a document',
   summary: 'Show the evidence', text: 'A direction with a scoped rule.',
   source: { _tag: 'Company', repository: 'https://example.test/directions', commit: 'a'.repeat(40), folder: 'docs' },
-  stages: [{ name: 'Write', role: host.key, work: 'Write the document.', where: { _tag: 'Project' } }],
+  stages: [{ name: 'Write', role: host.key, reviewer: { _tag: 'Role', key: pipeline.key }, work: 'Write the document.', where: { _tag: 'Project' } }],
   standards: [{
     _tag: 'Standard', name: 'Evidence', text: 'Report what the tests show.', scope: { _tag: 'Everywhere' },
     rules: [{

@@ -84,11 +84,6 @@ function StaffRoleCard({ project, row }: {
       ${row._tag === 'Unstaffed' ? html`
         <div class="kv"><span class="k">Staff</span><span class="v muted">No staff yet</span></div>
         <div class="kv"><span class="k">Estimate</span><span class="v">${estimateWords(undefined)}</span></div>`
-        : row._tag === 'Human' ? html`
-        <div class="kv"><span class="k">Person</span><span class="v" title=${row.staff.name}>${row.staff.name}</span></div>
-        <div class="kv"><span class="k">Roles</span><span class="v" title=${rowRoleWords(project, row).join(', ')}>
-          ${rowRoleWords(project, row).length ? rowRoleWords(project, row).join(', ') : '—'}</span></div>
-        <p class="muted">A person serves this workflow role; no session or subscription runs for it.</p>`
         : html`
         <div class="kv"><span class="k">Staff</span><span class="v" title=${row.staff.name}>${row.staff.name}</span></div>
         <div class="kv"><span class="k">Model</span><span class="v">${row.staff.model}</span></div>

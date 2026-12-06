@@ -117,7 +117,7 @@ key: task:billing-fix
 name: Fix the billing queue
 goal: Preserve billing order under load.
 role: role:engineer
-reviewer: role:pipeline
+reviewer: { _tag: Role, key: role:pipeline }
 direction:
   number: 1
   acceptedIn: 1
@@ -131,6 +131,7 @@ direction:
     stages:
       - name: Build
         role: role:engineer
+        reviewer: { _tag: Role, key: role:pipeline }
         work: Build the billing fix.
         where: { _tag: Project }
     standards:

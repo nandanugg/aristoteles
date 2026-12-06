@@ -50,7 +50,7 @@ test('the host sends a checked brief only after work starts and its basis stays 
     })))).toMatchObject(refused('RetiredSession'))
     expect(yield* Effect.result(sendDraft(journal, started, { ...draft, role: RoleKey.make('role:missing') })))
       .toMatchObject(refused('WrongActor'))
-    expect(yield* Effect.result(sendDraft(journal, started, { ...draft, reviewer: RoleKey.make('role:missing') })))
+    expect(yield* Effect.result(sendDraft(journal, started, { ...draft, reviewer: { _tag: 'Role', key: RoleKey.make('role:missing') } })))
       .toMatchObject(refused('WrongActor'))
     const sent = yield* sendDraft(journal, started)
     expect(sent.event).toMatchObject({ line: 'Task', key: draft.key, from: null, move: 'open' })
@@ -64,8 +64,8 @@ test('the host sends a checked brief only after work starts and its basis stays 
     expect(task).not.toHaveProperty('omitted')
     expect(taskRole(task)).toBe(host.key)
     expect(task.responsibility).toEqual(host.responsibility)
-    expect(task.reviewer).toBe(pipeline.key)
-    expect(task.reviewerResponsibility).toEqual(pipeline.responsibility)
+    expect(task.reviewer).toEqual({ _tag: 'Role', key: pipeline.key })
+    expect(task.reviewerResponsibility).toEqual({ _tag: 'Present', version: pipeline.responsibility })
     const line = { line: 'Proposal', key: ProposalKey.make('proposal:new-worker-responsibility') } as const
     const value = { _tag: 'Responsibility', role: host.key, ...host.responsibility.value,
       summary: Summary.make('A newer role summary') }

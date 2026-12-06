@@ -14,17 +14,17 @@ goal needs "and" to join two outcomes, it is two tasks.
 
 `work send <token> --on=<read> --file=task.yaml` sends a root task; a part is sent inside a
 partition (work guide split). The file carries `key`, `name`, `goal`, `role` (the
-worker's role key), `reviewer` (a role key), the complete accepted
+worker's role key), `reviewer` (a role key or the owner), the complete accepted
 `direction: { number, value, acceptedIn }`, and the attached `facts` that place the deliverable
-and name its target. Sending pins the worker's and the reviewer's responsibility versions.
+and name its target. Sending pins the reviewer's responsibility version when staff serves it.
 
 ## A complete task file (Shape A: a region deliverable)
 
 Send a leaf task with `work send`; add `partition` when the task has parts (work guide split).
 Replace the keys, goal, role, reviewer, facts, and direction with the accepted values. This
-region deliverable reads a `Read` target, writes one approved `Write` target, and has a Human
-confirmation stage served by the owner (B51: the owner is the only person who can access the
-project). After confirmation the attempt publishes and reports the publish as an `Operation`.
+region deliverable reads a `Read` target, writes one approved `Write` target, and has an owner-
+reviewed confirmation stage. After confirmation the attempt publishes and reports the publish
+as an `Operation`.
 
 ```yaml
 # schema: TaskDraft
@@ -32,7 +32,7 @@ key: task:region
 name: Publish the pricing region
 goal: Publish the pricing region and its review note.
 role: role:editor
-reviewer: role:pipeline
+reviewer: { _tag: Role, key: role:pipeline }
 direction:
   number: 1
   acceptedIn: 1
@@ -55,10 +55,12 @@ direction:
     stages:
       - name: Edit
         role: role:editor
+        reviewer: { _tag: Role, key: role:pipeline }
         work: Edit the region.
         where: { _tag: Project }
       - name: Confirm
         role: role:owner
+        reviewer: { _tag: Owner }
         work: Confirm the region before publishing.
         where: { _tag: Project }
     standards:

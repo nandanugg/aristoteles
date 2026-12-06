@@ -58,7 +58,8 @@ function validateValue(
   }
   if (value._tag === 'Contract') return Result.succeed(value)
   if (value._tag === 'Role') return Result.succeed(value)
-  if (value.stages.some(({ role }) => !roleOf(project, role))) return wrongActor()
+  if (value.stages.some(({ role, reviewer }) =>
+    !roleOf(project, role) || (reviewer._tag === 'Role' && !roleOf(project, reviewer.key)))) return wrongActor()
   return Result.succeed(value)
 }
 

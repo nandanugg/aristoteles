@@ -27,9 +27,9 @@ A contract is accepted by a fresh review with no owner gate. A broken promise is
 parent-review finding whose text is exactly one promise, and the parent's return carries
 every broken promise with its evidence. It raises the parent with `ContractWrong`, which you
 fix with a new `Contract` proposal through the same path. A partition change needs a new
-contract: the earlier accepted version no longer admits dependent starts. Under B51 the owner
-is the only person who can access the project, so a role served by a Human is served by the
-owner; an AI staff cannot submit the person's review.
+contract: the earlier accepted version no longer admits dependent starts. The owner is the
+only person who can access the project, so an owner-reviewed stage is the owner's; AI staff
+cannot take that review.
 
 Wait prints `work onboard submit` when a dependent part waits for its promises. Submit the
 contract as an ordinary proposal. A dependent parallel part starts only under the latest

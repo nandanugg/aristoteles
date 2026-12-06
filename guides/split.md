@@ -1,8 +1,8 @@
 # Split work
 
 The sender judges what fits the assignee's staff and model. For a root task, the owner is the
-sender. For a part, the staff serving the parent's role is the sender. Under B51 the owner is
-the only person who can access the project, so a role served by a Human is served by the owner.
+sender. For a part, the staff serving the parent's role is the sender. The owner is the only
+person who can access the project, and staffing is AI staff only.
 
 To send a root with parts, use `work send --on=<read> --file=split.yaml` from the owner's
 terminal. Include `partition` in the normal brief, along with the coordination `role`. For a
@@ -76,7 +76,7 @@ key: task:catalog-run-2
 name: Refresh the catalog
 goal: Refresh the changed catalog items and carry the unchanged ones.
 role: role:editor
-reviewer: role:pipeline
+reviewer: { _tag: Role, key: role:pipeline }
 direction:
   number: 1
   acceptedIn: 1
@@ -95,10 +95,12 @@ direction:
     stages:
       - name: Diff
         role: role:host
+        reviewer: { _tag: Role, key: role:pipeline }
         work: Compute the change set against the basis.
         where: { _tag: Project }
       - name: Refresh
         role: role:editor
+        reviewer: { _tag: Role, key: role:pipeline }
         work: Regenerate one changed item.
         where: { _tag: Project }
     standards: []

@@ -1,9 +1,10 @@
-// The singleOwner witness: one accountable owner makes every coordination decision,
-// and nobody else can access the project. Each trace action is driven against the real
-// engine: a coordination act is a real owner move (proposal accept, settings change,
-// start, wide relay, budget decision, end), staffing re-plans with the owner or a second
-// person, and the workflow review is a Human-served stage. The mutant lets another
-// Human perform a coordination act; the engine's refusal is the disagreement it proves.
+// The singleOwner witness: one accountable owner makes every coordination decision, staffing
+// is AI staff only, and nobody else can access the project. Each trace action is driven
+// against the real engine: a coordination act is a real owner move (proposal accept, settings
+// change, start, wide relay, budget decision, end), a person trying to serve a workflow role
+// is refused by the staffing schema, and the workflow review is an owner-reviewed stage. The
+// mutant lets another Human perform a coordination act; the engine's refusal is the
+// disagreement it proves.
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
@@ -15,16 +16,16 @@ import {
   acceptStaffing, cliProposal, evidence, proposeSettings, settingsValue,
 } from '../../../../src/store/proposal.probe.ts'
 import {
-  activateTasks, artifactQuote, promptDirection, send,
+  activateTasks, artifactQuote, draftFor, promptDirection,
 } from '../../../../src/store/task.probe.ts'
 import {
   create, host, open, owner, pipeline, role, session, staff, staffInput, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import { ownerAuthority } from '../../../../src/store/question.probe.ts'
 import {
-  AiStaff, HumanMember, Markdown, Name, ProposalKey, Rationale, RelayedActKey, TaskKey, hostRole,
+  AiStaff, Direction, Markdown, Name, ProposalKey, Rationale, RelayedActKey, StaffingPlan, TaskKey, hostRole,
   staffOf, taskPromptCriteria,
-  type Of, type Project, type StaffingPlan as StaffingPlanValue,
+  type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { readTrace } from './driver.ts'
@@ -36,17 +37,15 @@ const kinds = ['success', 'fault', 'mutant'] as const
 const actOrder = ['Accept', 'Settings', 'Start', 'Relay', 'Budget', 'End'] as const
 
 const maker = role('maker')
-const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key, pipeline.key], subagents: 2 })
-const ownerHuman = Schema.decodeUnknownSync(HumanMember)({
-  _tag: 'Human', key: 'staff:owner', name: owner.name, roles: [maker.key],
-})
-const otherHuman = Schema.decodeUnknownSync(HumanMember)({
-  _tag: 'Human', key: 'staff:other', name: 'Other', roles: [maker.key],
-})
-type StaffEntry = StaffingPlanValue['staff'] extends ReadonlyMap<infer K, infer V> ? readonly [K, V] : never
-const planWith = (member: HumanMember): StaffingPlanValue => ({
-  staff: new Map<StaffEntry[0], StaffEntry[1]>([[hostStaff.key, hostStaff], [member.key, member]]),
+const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key, pipeline.key, maker.key], subagents: 2 })
+const plan: StaffingPlan = {
+  staff: new Map([[hostStaff.key, hostStaff]]),
   subscriptions: new Map([[subscription.key, subscription]]),
+}
+// The direction's stage is reviewed by the owner.
+const ownerDirection = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  stages: promptDirection.stages.map((stage) => ({ ...stage, reviewer: { _tag: 'Owner' as const } })),
 })
 
 const tagOf = (value: Plain | null): string => {
@@ -104,9 +103,9 @@ const proposeDirection = (journal: Journal, project: Project, key: Of<typeof Pro
   if (live?._tag !== 'Live') throw new Error('Missing the host session')
   const at = { line: 'Proposal', key } as const
   const opened = yield* cliProposal(journal, project, { ...at, move: 'open', input: {
-    subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: promptDirection,
+    subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: ownerDirection,
   } })
-  const submitted = yield* cliProposal(journal, opened.state, { ...at, move: 'submit', input: { value: promptDirection } })
+  const submitted = yield* cliProposal(journal, opened.state, { ...at, move: 'submit', input: { value: ownerDirection } })
   const proposal = submitted.state.proposals.get(key)
   if (!proposal) throw new Error('Missing the direction proposal')
   const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
@@ -120,9 +119,9 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const created = (yield* create(journal, [maker])).state
-    let project: Project = yield* acceptStaffing(journal, created, planWith(ownerHuman))
-    project = yield* activateTasks(journal, project, promptDirection)
-    // The owner serves the Human workflow role from here on; a second person never does.
+    let project: Project = yield* acceptStaffing(journal, created, plan)
+    project = yield* activateTasks(journal, project, ownerDirection)
+    // No person serves a workflow role: staffing is AI staff only.
     let staffed = 'Owner'
     let done = 0
     const actors = new Set<string>()
@@ -218,16 +217,17 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
       if (step.action === '') continue
       switch (step.action) {
         case 'staff': {
+          // A person cannot serve a workflow role: the staffing schema refuses the entry.
           const person = tagOf(picked(step.picks.person))
-          if (person === 'OtherHuman') {
-            const tried = yield* Effect.result(acceptStaffing(journal, project, planWith(otherHuman)))
-            expect(Result.isFailure(tried) ? tried.failure.code : 'Allowed').toBe('InvalidInput')
-            refused.add(3)
-          } else {
-            // The one owner is the only Human the plan admits; re-planning with the owner holds.
-            project = yield* acceptStaffing(journal, project, planWith(ownerHuman))
-            staffed = 'Owner'
-          }
+          const attempted = Schema.decodeUnknownResult(StaffingPlan)({
+            staff: new Map<unknown, unknown>([
+              [hostStaff.key, hostStaff],
+              ['staff:person', { _tag: 'Human', key: 'staff:person', name: person === 'Owner' ? owner.name : 'Other', roles: [maker.key] }],
+            ]),
+            subscriptions: new Map([[subscription.key, subscription]]),
+          })
+          expect(Result.isFailure(attempted)).toBe(true)
+          refused.add(3)
           break
         }
         case 'ownerAct': {
@@ -245,10 +245,14 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
         case 'review': {
           if (stageKey === undefined) {
             const key = TaskKey.make('task:single-owner-review')
-            let state = (yield* send(journal, project.read, key, host, maker)).state
-            state = (yield* staffInput(journal, { read: state.read, ...line(key), move: 'next', input: {} }, session)).state
-            state = (yield* staffInput(journal, resultAt(state.read, key), session)).state
-            project = (yield* recordTaskCommands(journal, key, state.read, [])).state
+            const { key: task, ...draft } = draftFor(project, key, host, pipeline)
+            const sent = (yield* submit(journal, {
+              read: project.read, line: 'Task', key: task, move: 'open',
+              input: { _tag: 'Brief', ...draft, reviewer: { _tag: 'Owner' } },
+            }).pipe(as({ _tag: 'Host', session }))).state
+            const begun = (yield* staffInput(journal, { read: sent.read, ...line(key), move: 'next', input: {} }, session)).state
+            const finished = (yield* staffInput(journal, resultAt(begun.read, key), session)).state
+            project = (yield* recordTaskCommands(journal, key, finished.read, [])).state
             stageKey = key
           }
           const took = yield* Effect.result(submit(journal, {

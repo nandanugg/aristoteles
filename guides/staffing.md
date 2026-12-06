@@ -24,20 +24,16 @@ A staffing value uses `_tag: Staffing`, the single subscriptions list, and all s
 assignments. Reference the subscription records from their assignments, and assign each role
 exactly once.
 
-The host staff is written in the opening file (work guide onboarding). An AI assignment
-has a key, name, its list of assigned roles as role keys such as `role:host`, `subagents`,
-`model`, `launch`, `why`, and a `subscription` reference. The subscription record has a key,
-provider, account, plan, usage window, a session limit or Unlimited, and an estimate or
-`NoEstimate`.
+The host staff is written in the opening file (work guide onboarding). Every assignment is
+AI staff: a key, name, its list of assigned roles as role keys such as `role:host`,
+`subagents`, `model`, `launch`, `why`, and a `subscription` reference. The subscription record
+has a key, provider, account, plan, usage window, a session limit or Unlimited, and an estimate
+or `NoEstimate`. Staffing admits no person; the project owner is a party, not a staff member.
 
-A Work role may instead be served by a person. That assignment has `_tag: Human`, a key, a
-name, and its `roles`; it has no model, launch, subagents or subscription because no agent runs
-for it. The Host and Pipeline always need an AI staff session. A task whose reviewer role is a
-Human is a workflow stage: it reaches that person as **Waits for you**, and their ordinary review
-facts (holds or breaks, each with its evidence) move it next or back
-(work guide live-work). An AI staff cannot submit that person's review. The owner is the only
-human who can access the project, so a Human-served role is served by the owner; anyone else is
-refused with `WrongActor`.
+A stage whose direction marks its reviewer as `Owner` is reviewed by the project owner. It
+reaches the owner as **Waits for you**, and the owner's ordinary review facts (holds or breaks,
+each with its evidence) move it next or back (work guide live-work). AI staff cannot take an
+owner-reviewed stage; a person other than the owner is refused with `WrongActor`.
 
 State in `why` what the model must judge for its roles, and name the evidence for a usage
 estimate. An estimate without evidence is `NoEstimate`.
@@ -89,9 +85,8 @@ names the template; check the executable and its flags against the CLI's own `--
 ## A complete staffing proposal
 
 This is a complete `proposal.yaml` for `work onboard submit`. Replace the model, launch
-template, account, and the owner's name with the project's values. The `staff` list is the whole
-plan, and every role is assigned exactly once. The Human entry is the owner, who serves the
-workflow reviewer role.
+template, and account with the project's values. The `staff` list is the whole plan, and every
+role is assigned exactly once.
 
 ```yaml
 # schema: ProposalSubmission
@@ -107,16 +102,12 @@ input:
       - _tag: Staff
         key: staff:host
         name: Host staff
-        roles: [role:host, role:pipeline, role:builder]
+        roles: [role:host, role:pipeline, role:builder, role:reviewer]
         subagents: 2
         model: claude-sonnet-4
         launch: "claude --model {model} --session-id {session} {prompt}"
         why: The host runs the project and its reviews.
         subscription: { key: subscription:local }
-      - _tag: Human
-        key: staff:reviewer
-        name: your-git-user-name
-        roles: [role:reviewer]
     subscriptions:
       - key: subscription:local
         provider: Claude

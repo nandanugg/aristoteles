@@ -3,7 +3,7 @@ import { Result } from 'effect'
 import { raisedReason } from '../../../core/schema/project.ts'
 import { ownerWaits, taskProblemWords, type OwnerWait } from '../../../core/derived/project/owner-waits.ts'
 import {
-  roleOf, taskReviewHuman, taskRole, type ProposalValue, type QuestionEvent, type Refusal, type Submission, type Task,
+  roleOf, taskRole, type ProposalValue, type QuestionEvent, type Refusal, type Submission, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { actCard } from './project-act.ts'
@@ -14,10 +14,10 @@ import { questionCard } from './project-question.ts'
 // guidance problem when the fault is in a rule, a contract, a task brief or the app the
 // guidance describes; a staff failure, an interference or a result the owner rejected is a
 // system problem. The pipeline's own assessment decides when it has one.
-export type WaitKind = 'System' | 'Guidance' | 'Human' | 'Relay' | 'Question' | 'Proposal' | 'Activation' | 'End'
+export type WaitKind = 'System' | 'Guidance' | 'Owner' | 'Relay' | 'Question' | 'Proposal' | 'Activation' | 'End'
 
 const taskKind = (task: Task, duty: OwnerWait['for']): WaitKind => {
-  if (duty === 'Review') return 'Human'
+  if (duty === 'Review') return 'Owner'
   if (task.phase._tag === 'Raised') {
     if (task.phase.fix._tag === 'Assessed')
       return task.phase.fix.assessment.missed === 'Staff' ? 'System' : 'Guidance'
@@ -46,7 +46,7 @@ export const waitKind = (wait: OwnerWait): WaitKind => {
 
 const kindWord = (kind: WaitKind) => kind === 'System' ? 'system problem'
   : kind === 'Guidance' ? 'guidance problem'
-    : kind === 'Human' ? 'human review'
+    : kind === 'Owner' ? 'owner review'
     : kind === 'Relay' ? 'relay to confirm'
       : kind === 'Question' ? 'question'
         : kind === 'Proposal' ? 'proposal'
@@ -127,7 +127,6 @@ function WaitRow({ project, wait, submit, go, openDirection }: {
       ${actCard({ act: wait.subject.act, project, read: project.read, submit })}
     </li>`
   const { task } = wait.subject
-  const person = taskReviewHuman(project, task)
   const openTask = (subject: Task) => {
     go('board')
     // The board renders the task by its domain key; move it into view after the screen paints.
@@ -139,7 +138,7 @@ function WaitRow({ project, wait, submit, go, openDirection }: {
       <p class="decision">${task.name}</p>
       ${taskProblemWords(task).map((words, at) => html`<p key=${at} class=${at === 0 ? '' : 'muted'}>${words}</p>`)}
       <p class="muted">${roleOf(project, taskRole(task))?.name ?? taskRole(task)}</p>
-      ${wait.for === 'Review' && person ? html`<p class="muted">A person owes this review: ${person.name}.</p>` : null}
+      ${wait.for === 'Review' ? html`<p class="muted">The owner owes this review.</p>` : null}
     </div>
     <div class="wait-acts"><button class="btn primary" onClick=${() => openTask(task)}>
       ${wait.for === 'Review' ? 'Review the stage' : 'Review the task on the board'}</button></div>

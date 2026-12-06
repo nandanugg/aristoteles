@@ -65,7 +65,7 @@ export const draftFor = (project: Project, key = taskKey, role = host, reviewer 
   if (accepted?.phase._tag !== 'Accepted' || accepted.subject.value._tag !== 'Direction')
     throw new Error('Missing task direction')
   return Schema.decodeUnknownSync(Schema.Struct({ key: TaskKey, ...TaskDraft.fields }))({
-    key, name: 'First work', goal: 'Supply a result', role: role.key, reviewer: reviewer.key,
+    key, name: 'First work', goal: 'Supply a result', role: role.key, reviewer: { _tag: 'Role', key: reviewer.key },
     direction: {
       number: accepted.phase.number, acceptedIn: accepted.phase.acceptedIn, value: accepted.subject.value,
     },

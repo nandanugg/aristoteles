@@ -6,8 +6,14 @@ import {
   Name, QuestionText, RoleKey, Summary, TokenCount, type Of,
 } from './values.ts'
 
+// Who reviews a stage: the AI staff serving a role, or the project's owner.
+export const Reviewer = Schema.Union([
+  Schema.TaggedStruct('Role', { key: RoleKey }),
+  Schema.TaggedStruct('Owner', {}),
+])
+export type Reviewer = Of<typeof Reviewer>
 export const Stage = Schema.Struct({
-  name: Name, role: RoleKey, work: Goal,
+  name: Name, role: RoleKey, reviewer: Reviewer, work: Goal,
   where: Schema.Union([
     Schema.TaggedStruct('Project', {}),
     Schema.TaggedStruct('File', { file: FilePath }),

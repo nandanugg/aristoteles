@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  actorFor, type ReadPosition, activeRunCount, currentQuestion, parentOf, runConcurrency, runRoot, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, humanByName, taskReviewHuman, activeWork, unsettledAttempt,
+  actorFor, type ReadPosition, activeRunCount, currentQuestion, parentOf, runConcurrency, runRoot, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork, unsettledAttempt,
   contractFixParent, fixDuty, pendingContract, pendingFix, pipelineStaff, raisedReason, senderOf, takeAsIsEligibility, taskMembership, taskRole, taskStart, type LiveSession, type Owner, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent, type Timestamp,
 } from '../../schema/project.ts'
 import { lastSessionAct } from './session-read.ts'
@@ -142,14 +142,12 @@ export const availableSteps = (
       due.push({ _tag: 'Available', subject, for: 'Choose', read: project.read })
     else if (settling) due.push({ _tag: 'Available', subject, for: 'Stop', read: project.read })
     else if (owes(task)) due.push({ _tag: 'Available', subject, for: 'Report', read: project.read })
-    // A stage whose reviewer role is served by this person owes that person's review facts.
-    // The owner is the only human who can access the project, so only the owner has a review step.
-    // Both lookups must name a member: two missing people are not the same person.
+    // A stage the owner reviews owes the owner's review facts. The owner is the only human
+    // who can access the project, so only the owner has this review step.
     else if (authority._tag === 'Human' && authority.name === project.owner.name &&
         task.phase._tag === 'Reviewing' &&
         task.phase.assignment._tag === 'Waiting' &&
-        taskReviewHuman(project, task) !== undefined &&
-        humanByName(project, authority.name)?.key === taskReviewHuman(project, task)?.key)
+        task.reviewer._tag === 'Owner')
       due.push({ _tag: 'Available', subject, for: 'Review', read: project.read })
     else if (current && Result.isSuccess(mayAssignTaskReview(project, task, current)))
       due.push({ _tag: 'Available', subject, for: 'Assign', read: project.read })

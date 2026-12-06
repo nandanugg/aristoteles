@@ -326,9 +326,9 @@ exec sleep 900
       text: 'A direction for the local walkthrough.',
       source: { _tag: 'Local' },
       stages: [
-        { name: 'Prepare the result', role: writer.key, work: 'Prepare the result.', where: { _tag: 'Project' } },
-        { name: 'Write the result', role: writer.key, work: 'Write the result.', where: { _tag: 'Project' } },
-        { name: 'Check the result', role: pipeline.key, work: 'Check the result.', where: { _tag: 'Project' } },
+        { name: 'Prepare the result', role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, work: 'Prepare the result.', where: { _tag: 'Project' } },
+        { name: 'Write the result', role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, work: 'Write the result.', where: { _tag: 'Project' } },
+        { name: 'Check the result', role: pipeline.key, reviewer: { _tag: 'Role', key: pipeline.key }, work: 'Check the result.', where: { _tag: 'Project' } },
       ],
       standards: [{
         _tag: 'Standard', name: 'Local evidence', text: 'Show the evidence.', scope: { _tag: 'Everywhere' },
