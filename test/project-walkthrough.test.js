@@ -23,7 +23,7 @@ const until = async (read, description) => {
 const quote = (word) => "'" + word.replaceAll("'", "'\\''") + "'"
 const git = (cwd, ...args) => expect(Bun.spawnSync(['git', '-C', cwd, ...args]).exitCode).toBe(0)
 const excerpt = (text) => ({ _tag: 'Quote', file: 'sample.md', lines: { first: 1, last: 1 }, text })
-const taskEvidence = (text) => ({ ...excerpt(text), source: { _tag: 'None' }, target: { _tag: 'None' } })
+const taskEvidence = (text) => ({ ...excerpt(text), source: { _tag: 'None' } })
 const plainQuote = (text) => ({ _tag: 'Quote', file: 'sample.md', lines: { first: 1, last: 1 }, text })
 
 test('the page walks the whole onboarding and task flow with fake agents', async () => {

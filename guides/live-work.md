@@ -51,7 +51,7 @@ handle: deploy-4822
 status:
   _tag: Failed
   evidence:
-    - { _tag: CommandOutput, command: { _tag: Command, text: "bun run deploy" }, exit: 1, stdout: "", stderr: "the deploy was refused", source: { _tag: None }, target: { _tag: Target, name: billing-service } }
+    - { _tag: CommandOutput, command: { _tag: Command, text: "bun run deploy" }, exit: 1, stdout: "", stderr: "the deploy was refused", source: { _tag: Target, name: billing-service } }
 previous: { _tag: Present, handle: deploy-4821 }
 ```
 

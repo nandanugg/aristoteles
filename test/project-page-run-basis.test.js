@@ -94,7 +94,7 @@ const dropPart = (journal, project, key) => Effect.map(staffInput(journal, {
 const directionCriterion = { _tag: 'Direction', name: runDirection.name, text: runDirection.text }
 const quote = (item) => ({
   _tag: 'Quote', file: 'artifact-' + item, lines: { first: 1, last: 1 }, text: item,
-  source: { _tag: 'None' }, target: { _tag: 'None' },
+  source: { _tag: 'None' },
 })
 const parentFacts = (item) => ({
   outcomes: [{ _tag: 'Holds', criterion: directionCriterion, evidence: quote(item) }],

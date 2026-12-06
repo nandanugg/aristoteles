@@ -81,7 +81,7 @@ test('the owner approves a later target on the page and a task runs against it',
     const reported = yield* staffInput(journal, {
       read: begun.state.read, line: 'Task', key, move: 'next',
       input: { attempt: 1, summary: 'Result', found: { _tag: 'Partly', evidence: [
-        { ...artifactQuote, target: { _tag: 'Target', name: Name.make('Report') } }] },
+        { ...artifactQuote, source: { _tag: 'Target', name: Name.make('Report') } }] },
       files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }] },
     }, second)
     expect(reported.state.tasks.get(key).phase._tag).toBe('ReadyToReview')

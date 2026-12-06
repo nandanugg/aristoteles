@@ -101,8 +101,7 @@ const leafContractWrong = (task: Task): boolean => {
     phase.fix.assessment.missed === 'Guidance'
 }
 
-const finding = { _tag: 'Finished', evidence: [{ target: { _tag: 'None' },
-  _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' },
+const finding = { _tag: 'Finished', evidence: [{ _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' },
 }] } as const
 
 const part = (task: Task, key: string) => ({

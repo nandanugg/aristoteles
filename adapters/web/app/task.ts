@@ -12,7 +12,7 @@ import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, PositiveTokens, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type TargetCitation, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, PositiveTokens, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
@@ -76,7 +76,7 @@ export const dropFindingFromForm = (
   if (!/^\d+$/u.test(first) || !/^\d+$/u.test(last)) return refusal()
   const value = {
     _tag: tag,
-    evidence: [{ target: { _tag: 'None' },
+    evidence: [{
       _tag: 'Quote', file: file.trim(),
       lines: { first: Number(first), last: Number(last) },
       text: text.trim(), source: { _tag: 'None' },
@@ -273,7 +273,6 @@ export const humanReviewFacts = (
     readonly lines: { readonly first: number; readonly last: number }
     readonly text: string
     readonly source: { readonly _tag: 'None' }
-    readonly target: TargetCitation
   },
   finding = '',
 ) => Schema.decodeUnknownResult(TaskReviewFacts)({
@@ -317,7 +316,7 @@ function HumanReviewInput({ project, task, submit }: {
     }
     const evidence = {
       _tag: 'Quote' as const, file: path.trim(), lines: { first: firstLine, last: lastLine },
-      text: text.trim(), source: { _tag: 'None' as const }, target: { _tag: 'None' as const },
+      text: text.trim(), source: { _tag: 'None' as const },
     }
     const facts = humanReviewFacts(project, task, verdict, evidence, finding)
     if (Result.isFailure(facts)) {

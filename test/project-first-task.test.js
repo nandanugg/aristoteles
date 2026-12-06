@@ -21,7 +21,7 @@ const until = async (read, description) => {
 }
 const git = (cwd, ...args) => expect(Bun.spawnSync(['git', '-C', cwd, ...args]).exitCode).toBe(0)
 const excerpt = (text) => ({ _tag: 'Quote', file: 'sample.md', lines: { first: 1, last: 1 }, text })
-const taskEvidence = (text) => ({ ...excerpt(text), source: { _tag: 'None' }, target: { _tag: 'None' } })
+const taskEvidence = (text) => ({ ...excerpt(text), source: { _tag: 'None' } })
 const quote = (word) => "'" + word.replaceAll("'", "'\\''") + "'"
 
 test('shipped work refuses an older SQLite format before writing', () => {
@@ -502,7 +502,6 @@ exec sleep 90
       '    lines: { first: 1, last: 1 }',
       '    text: Local first result',
       '    source: { _tag: None }',
-      '    target: { _tag: None }',
     ].join('\n'))
     await apply(['stopped', dropKey, await basis(), '--file=' + foundFile], live.token, 'confirm work stopped')
     await browser.phase(dropName, pipeline.name, 'Dropped')

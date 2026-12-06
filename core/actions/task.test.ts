@@ -223,7 +223,7 @@ test('a write result names an approved Write target and cites it', () => withJou
       changed: [{ first: 1, last: 1 }] }]
     const evidence = (target: string) => ({ _tag: 'Finished' as const, evidence: [{
       _tag: 'Quote' as const, file: 'report.md', lines: { first: 1, last: 1 }, text: 'published',
-      source: { _tag: 'None' as const }, target: { _tag: 'Target', name: target },
+      source: { _tag: 'Target', name: target },
     }] })
 
     const write = TaskKey.make('task:approved-write')

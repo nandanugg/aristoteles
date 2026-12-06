@@ -77,7 +77,7 @@ const revision = (ref: string) => ({ _tag: 'Revision' as const, ref: ShortAnswer
 const snapshot = (file: string, text: string) => ({
   _tag: 'Snapshot' as const,
   evidence: { _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text,
-    source: { _tag: 'None' as const }, target: { _tag: 'None' as const } },
+    source: { _tag: 'None' as const } },
 })
 const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, item: string,
   state: unknown = revision('v-' + item)) => Effect.gen(function* () {
@@ -105,7 +105,7 @@ const reviewParent = (journal: Journal, project: Project, key: Of<typeof TaskKey
     const task = project.tasks.get(key)
     if (!task) throw new Error('Missing the parent')
     const criterion = { _tag: 'Direction' as const, name: task.direction.value.name, text: task.direction.value.text }
-    const evidence = { _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text, source: { _tag: 'None' as const }, target: { _tag: 'None' as const } }
+    const evidence = { _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text, source: { _tag: 'None' as const } }
     const assigned = (yield* startChild(journal, project, key, session, 'Review')).state
     return (yield* submit(journal, { ...line(key), read: assigned.read, move: 'review',
       input: { facts: { outcomes: [{ _tag: 'Holds', criterion, evidence }], findings: [] } } })

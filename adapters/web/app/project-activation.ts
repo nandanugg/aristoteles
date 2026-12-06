@@ -175,8 +175,9 @@ function ActivationPanel({ project, submit, markerFiles }: {
   const versions = approvedVersions(project, activation)
   const onboardingTargets = versions.flatMap(({ value }) => value._tag === 'Direction' ? value.targets : [])
   const chosen = reviewTargets ?? onboardingTargets.map(({ name }) => Name.make(name))
+  const declaredNames = new Set(declared.map(({ name }) => name))
   const approved: Of<typeof ApprovedTargets> = approvedTargets ?? (activation._tag === 'Active' || activation._tag === 'Started'
-    ? activation.targets : [])
+    ? activation.targets.filter((name) => declaredNames.has(name)) : [])
   const gate = activation._tag === 'Onboarding' ? gateWords(project) : []
   const canReview = activation._tag === 'Onboarding' && approvedProposals(project) !== null
   return html`<section aria-label="Activation" class="activation">
@@ -242,9 +243,7 @@ function ActivationPanel({ project, submit, markerFiles }: {
             <span class="chip">${target.access}</span><span class="chip">${target.count}</span></label>
           <span class="muted">${target.summary}</span></li>`)}</ul>
         <button class="btn primary" disabled=${busy} onClick=${() =>
-          void send(activation._tag === 'Started'
-            ? { read, line: 'Project', move: NEXT_TARGETS.move, from: 'Started', input: { targets: approved } } as NextSubmission
-            : { read, line: 'Project', move: NEXT_TARGETS.move, from: 'Active', input: { targets: approved } } as NextSubmission)}>Approve targets</button>
+          void send({ read, line: 'Project', move: NEXT_TARGETS.move, input: { targets: approved } } as NextSubmission)}>Approve targets</button>
       </div>` : null}
     ${activation._tag === 'Active' ? html`<div class="activation-actions">
       <p>${hostWords(project)}</p>

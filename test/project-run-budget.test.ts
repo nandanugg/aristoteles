@@ -105,7 +105,7 @@ const finishWorking = (journal: Parameters<typeof create>[0], project: Project, 
 
 const evidence = {
   _tag: 'Quote' as const, file: 'artifact-A', lines: { first: 1, last: 1 }, text: 'A',
-  source: { _tag: 'None' as const }, target: { _tag: 'None' as const },
+  source: { _tag: 'None' as const },
 }
 const raiseBudget = (journal: Parameters<typeof create>[0], project: Project) => ownerInput(journal, {
   read: project.read, line: 'Task', key: runKey, move: 'raise',

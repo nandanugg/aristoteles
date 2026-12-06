@@ -18,8 +18,7 @@ import { settingsValue } from '../../../../src/store/proposal.probe.ts'
 const replacementKey = StaffSessionKey.make('session:' + '2'.repeat(32))
 const replacementToken = 'run.' + '2'.repeat(32) + '.' + '5'.repeat(64)
 const tokenFor = (key: typeof replacementKey) => 'run.' + key.slice('session:'.length) + '.' + '5'.repeat(64)
-const artifactQuote = { target: { _tag: 'None' },
-  _tag: 'Quote' as const, file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' as const },
+const artifactQuote = { _tag: 'Quote' as const, file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' as const },
 }
 // The run record the live adapter reads: the staff session's own credential.
 const runRecord = (dir: string, path: string, directory: string, key: typeof replacementKey = replacementKey) => {

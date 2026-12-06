@@ -584,7 +584,7 @@ export const applyTaskMove = (
         const targetProblem = targetAdmissionProblem(
           task.direction.value, task.facts, [evidence], approved, false)
         const quoteProblem = evidence._tag !== 'Quote' ? undefined
-          : evidence.source._tag !== 'None'
+          : evidence.source._tag === 'Part'
             ? Rationale.make('Cite this task’s own observation, not a part result.')
             : !event.input.files.some((file) => quoteAt(file, evidence) === 'Found')
               ? Rationale.make('Cite a passage in the reported files.')

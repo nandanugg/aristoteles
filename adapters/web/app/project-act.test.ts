@@ -51,7 +51,7 @@ const quote = TaskQuote.make({
   _tag: 'Quote', file: FilePath.make('src/board.ts'),
   lines: Lines.make({ first: LineNumber.make(4), last: LineNumber.make(5) }),
   text: QuoteText.make('export const done = true'),
-  source: { _tag: 'None' }, target: { _tag: 'None' },
+  source: { _tag: 'None' },
 })
 
 describe('a drop ask', () => {

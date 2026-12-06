@@ -25,7 +25,7 @@ const observationWords = (attempt: Of<typeof AttemptNumber>, subject = ''): read
 ]
 
 const targetWords = (evidence: Of<typeof Quote> | Of<typeof Evidence>) =>
-  'target' in evidence && evidence.target._tag === 'Target' ? ` · target ${evidence.target.name}` : ''
+  'source' in evidence && evidence.source._tag === 'Target' ? ` · target ${evidence.source.name}` : ''
 
 // One operation line names its kind and handle, its status, and the evidence a failure
 // rests on. The list is the attempt's own record; a Running operation is never hidden.
@@ -96,7 +96,7 @@ const collectedWords = (items: readonly CollectedReview[]): readonly string[] =>
       ? [`Item state ${reference.task}: ${itemStateWords(completion.result.state)}`] : []),
     ...completion.outcomes.map((outcome) =>
       `${criterionWords(outcome.criterion)}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}` +
-      `${outcome.evidence._tag === 'CommandOutput' && outcome.evidence.source._tag === 'None'
+      `${outcome.evidence._tag === 'CommandOutput' && outcome.evidence.source._tag !== 'Part'
         ? ` (source ${reference.task} at ${reference.doneIn})` : ''}`),
     ...collectedWords(inputs),
   ])

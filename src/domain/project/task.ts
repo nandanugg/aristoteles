@@ -65,7 +65,7 @@ export const WorkResult = Schema.Struct({
 // One outcome shape for a command observation and a prompt judgment: the criterion names what
 // was checked, and the evidence proves it. A command outcome is the Rule's own observation.
 export const CommandOutcome = outcomeOf({ criterion: Rule, evidence: Evidence }).check(Schema.makeFilter((outcome) =>
-  outcome.evidence._tag === 'CommandOutput' && outcome.evidence.source._tag === 'None' &&
+  outcome.evidence._tag === 'CommandOutput' && outcome.evidence.source._tag !== 'Part' &&
   (outcome._tag === 'Holds') === (outcome.evidence.exit === 0) &&
   outcome.criterion.verification._tag === 'Command' &&
   outcome.criterion.verification.text === outcome.evidence.command.text))

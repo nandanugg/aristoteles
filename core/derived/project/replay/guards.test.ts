@@ -20,7 +20,7 @@ const line = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
 const proposalLine = { line: 'Proposal', key: ProposalKey.make('proposal:fix') } as const
 const byPipeline = { _tag: 'Staff', session } as const
 const why = Rationale.make('The review evidence identifies the cause.')
-const quote = (file: string) => ({ target: { _tag: 'None' }, _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }) as const
+const quote = (file: string) => ({ _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }) as const
 const part = (key: typeof TaskKey.Type) => ({
   task: key, name: key, goal: 'Complete the part.', role: host.key,
   order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
@@ -107,7 +107,7 @@ test('a depth-3 parent collects under an Everywhere command rule and observes it
     const rule = taskCommandRules(reported, reported.tasks.get(t4)!)[0]
     if (!rule) throw new Error('Expected the depth-4 command rule')
     const outcome = Schema.decodeUnknownSync(CommandOutcome)({ _tag: 'Holds', criterion: rule,
-      evidence: { target: { _tag: 'None' }, _tag: 'CommandOutput', source: { _tag: 'None' }, command: rule.verification, exit: 0, stdout: 'ok', stderr: '' },
+      evidence: { _tag: 'CommandOutput', source: { _tag: 'None' }, command: rule.verification, exit: 0, stdout: 'ok', stderr: '' },
     })
     const queued = (yield* recordTaskCommands(journal, t4, reported.read, [outcome])).state
     const reviewer = yield* startChild(journal, queued, t4, session, 'Review')
@@ -153,7 +153,7 @@ test('a parent with no command criterion cannot reuse a part’s capture', () =>
     const reported = (yield* report(journal, working, t3, [])).state
     const rule = taskCommandRules(reported, reported.tasks.get(t3)!)[0]!
     const outcome = Schema.decodeUnknownSync(CommandOutcome)({ _tag: 'Holds', criterion: rule,
-      evidence: { target: { _tag: 'None' }, _tag: 'CommandOutput', source: { _tag: 'None' }, command: rule.verification, exit: 0, stdout: 'ok', stderr: '' },
+      evidence: { _tag: 'CommandOutput', source: { _tag: 'None' }, command: rule.verification, exit: 0, stdout: 'ok', stderr: '' },
     })
     const queued = (yield* recordTaskCommands(journal, t3, reported.read, [outcome])).state
     const leafReviewer = yield* startChild(journal, queued, t3, session, 'Review')

@@ -27,14 +27,14 @@ export const targetAdmissionProblem = (
   if (target !== undefined && !approved.includes(target.name))
     return Rationale.make(`The owner has not approved target ${target.name}.`)
   for (const item of evidence) {
-    if (item.target._tag === 'None') continue
-    if (!approved.includes(item.target.name))
-      return Rationale.make(`The owner has not approved target ${item.target.name}.`)
-    if (target === undefined || item.target.name !== target.name)
-      return Rationale.make(`Evidence cites target ${item.target.name}, but this task names ${target === undefined ? 'no target' : target.name}.`)
+    if (item.source._tag !== 'Target') continue
+    if (!approved.includes(item.source.name))
+      return Rationale.make(`The owner has not approved target ${item.source.name}.`)
+    if (target === undefined || item.source.name !== target.name)
+      return Rationale.make(`Evidence cites target ${item.source.name}, but this task names ${target === undefined ? 'no target' : target.name}.`)
   }
   if (writing && target !== undefined &&
-      !evidence.some((item) => item.target._tag === 'Target' && item.target.name === target.name))
+      !evidence.some((item) => item.source._tag === 'Target' && item.source.name === target.name))
     return Rationale.make(`Cite target ${target.name} in the evidence for this write.`)
   return undefined
 }

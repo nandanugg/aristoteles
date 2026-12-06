@@ -124,7 +124,7 @@ export const runTaskCommands = (
           const evidence = yield* commands.run(command)
           yield* commands.files(files)
           const captured = { _tag: evidence.exit === 0 ? 'Holds' : 'Breaks',
-            evidence: { ...evidence, source: { _tag: 'None' as const }, target: { _tag: 'None' as const } }, criterion: rule } as const
+            evidence: { ...evidence, source: { _tag: 'None' as const } }, criterion: rule } as const
           if (!Schema.is(CommandOutcome)(captured)) return yield* Effect.fail(invalid())
           // Keep the captured outcome even when the basis is replaced mid-run: the receipt
           // belongs to its observation moment, while the append below is refused.

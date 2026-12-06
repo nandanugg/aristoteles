@@ -501,24 +501,24 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       // A requested stop is confirmed by the staff whose attempt runs; a dropped task's
       // missing finding is settled by its sender with the drop's own move.
       const settle = task.phase._tag === 'Dropped'
-      return [...updates, projectTaskWords(view, task, null, history),
+      return [...updates, projectTaskWords(view, task, null, history, events),
         settle
           ? guideText('pointer/DropSettled', { task: task.key, read: view.read })
           : guideText('pointer/Stopped', { task: task.key, read: view.read }), follow]
     }
-    if (step.for === 'Interference') return [...updates, projectTaskWords(view, task, null, history),
+    if (step.for === 'Interference') return [...updates, projectTaskWords(view, task, null, history, events),
       'Review the reported interference; the sender and app decide how to handle the shared checkout.', follow]
-    if (step.for === 'Split') return [...updates, projectTaskWords(view, task, null, history),
+    if (step.for === 'Split') return [...updates, projectTaskWords(view, task, null, history, events),
       guideText('pointer/Split', { task: task.key, read: basis }), follow]
-    if (step.for === 'Assess') return [...updates, projectTaskWords(view, task, null, history),
+    if (step.for === 'Assess') return [...updates, projectTaskWords(view, task, null, history, events),
       guideText('pointer/Assess', { task: task.key, read: basis }), follow]
-    if (step.for === 'TryAgain') return [...updates, projectTaskWords(view, task, null, history),
+    if (step.for === 'TryAgain') return [...updates, projectTaskWords(view, task, null, history, events),
       guideText('pointer/TryAgain', { task: task.key, read: basis }), follow]
-    if (step.for === 'DraftFix') return [...updates, projectTaskWords(view, task, null, history),
+    if (step.for === 'DraftFix') return [...updates, projectTaskWords(view, task, null, history, events),
       guideText('pointer/Fix', { read: basis }), follow]
-    if (step.for === 'Contract') return [...updates, projectTaskWords(view, task, null, history),
+    if (step.for === 'Contract') return [...updates, projectTaskWords(view, task, null, history, events),
       guideText('pointer/Contract', { read: basis }), follow]
-    return [...updates, projectTaskWords(view, task, null, history),
+    return [...updates, projectTaskWords(view, task, null, history, events),
       guideText('pointer/Report', { task: task.key, read: basis }), follow]
   }
   if (command === 'brief' && act && !subject && known([]))

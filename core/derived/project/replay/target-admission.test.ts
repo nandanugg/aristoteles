@@ -16,13 +16,68 @@ import { readTrace, registeredChecks } from './driver.ts'
 
 const kinds = ['success', 'fault', 'mutant'] as const
 
-test('target admission is registered and each witness set has a common model revision', () => {
-  expect(registeredChecks(resolve(import.meta.dir, '../../../..'))).toContain('targetAdmission')
-  const revisions = kinds.map((kind) => readTrace(
-    join(import.meta.dir, 'traces', 'targetAdmission-' + kind + '.itf.json.gz'), 'targetAdmission', kind,
-  ).modelRevision)
-  expect(new Set(revisions).size).toBe(1)
-})
+test('target admission replays success, fault and mutant witnesses against the engine', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    expect(registeredChecks(resolve(import.meta.dir, '../../../..'))).toContain('targetAdmission')
+    const traces = kinds.map((kind) => ({
+      kind,
+      trace: readTrace(
+        join(import.meta.dir, 'traces', 'targetAdmission-' + kind + '.itf.json.gz'), 'targetAdmission', kind,
+      ),
+    }))
+    expect(new Set(traces.map(({ trace }) => trace.modelRevision)).size).toBe(1)
+    for (const { kind, trace } of traces) {
+      expect(trace.states.length).toBeGreaterThan(1)
+      const last = trace.states[trace.states.length - 1]!.state as {
+        readonly approved: readonly number[]
+        readonly late: readonly number[]
+        readonly lost: readonly number[]
+        readonly writes: readonly number[]
+        readonly refused: readonly number[]
+      }
+      if (kind === 'success') {
+        expect(last.approved).toContain(11)
+        expect(last.writes).toContain(11)
+      }
+      if (kind === 'fault') {
+        expect(last.refused).toContain(10)
+        expect(last.refused).toContain(12)
+        expect(last.lost).toContain(12)
+      }
+      if (kind === 'mutant') {
+        expect(last.late).toContain(13)
+        expect(last.writes).toContain(13)
+      }
+    }
+    // Replay Active -> Active approval, dropping an approved target (replaceApproval),
+    // and refusing an undeclared late target (what the mutant allows).
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const withThree = Schema.decodeUnknownSync(Direction)({
+      ...Schema.encodeSync(Direction)(declared),
+      targets: [...declared.targets, { name: 'Ledger', summary: 'The ledger write', access: 'Write', count: 'One' }],
+    })
+    const active = yield* activateTasks(journal, opened.state, withThree, [Name.make('Source'), Name.make('Report')])
+    // Active -> Active keeps Active and updates targets.
+    const activeUpdated = yield* approveTargets(journal, active, ['Source', 'Report', 'Ledger'])
+    expect(activeUpdated.state.phase._tag).toBe('Active')
+    // Undeclared target 13 ("Ghost") is refused on post-activation approval (mutant allows it).
+    const ghost = yield* Effect.result(approveTargets(journal, activeUpdated.state, ['Source', 'Ghost']))
+    if (ghost._tag !== 'Failure') throw new Error('Undeclared target must be refused')
+    expect(ghost.failure.code).toBe('InvalidInput')
+    // Start work, then drop Ledger (replaceApproval): a write citing Ledger is now refused.
+    const started = yield* startWork(journal, activeUpdated.state)
+    const dropped = yield* approveTargets(journal, started.state, ['Source', 'Report'])
+    expect(dropped.state.phase._tag).toBe('Started')
+    const { key, project } = yield* nameTarget(journal, dropped.state, 'Ledger')
+    const report = { ...resultInput(project.read, 7, 1, 'Partly'), key }
+    const refused = yield* Effect.result(staffInput(journal, { ...report, input: { ...(report.input as object),
+      found: { _tag: 'Partly', evidence: [{ ...artifactQuote, source: { _tag: 'Target', name: Name.make('Ledger') } }] },
+      files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+    } } as never))
+    if (refused._tag !== 'Failure') throw new Error('Dropped target must be refused')
+    expect(refused.failure.code).toBe('InvalidInput')
+  })))))
 
 const declared = Schema.decodeUnknownSync(Direction)({
   ...Schema.encodeSync(Direction)(direction),
@@ -91,7 +146,7 @@ test('a declared target is admitted to a task report only after the owner approv
     expect(phase.targets).toEqual([Name.make('Source'), Name.make('Report')])
     const report = { ...resultInput(approved.state.read, 7, 1, 'Partly'), key }
     const reported = yield* staffInput(journal, { ...report, input: { ...(report.input as object),
-      found: { _tag: 'Partly', evidence: [{ ...artifactQuote, target: { _tag: 'Target', name: Name.make('Report') } }] },
+      found: { _tag: 'Partly', evidence: [{ ...artifactQuote, source: { _tag: 'Target', name: Name.make('Report') } }] },
       files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
     } } as never)
     expect(reported.state.tasks.get(key)!.phase._tag).toBe('ReadyToReview')
@@ -107,7 +162,7 @@ test('a Read target is refused for a write even when the owner approves it', () 
     const refused = yield* Effect.result(staffInput(journal, { ...report, input: {
       ...(report.input as object),
       found: { _tag: 'Partly', evidence: [{ ...artifactQuote,
-        target: { _tag: 'Target', name: Name.make('Source') } }] },
+        source: { _tag: 'Target', name: Name.make('Source') } }] },
       files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
     } } as never))
     if (refused._tag !== 'Failure') throw new Error('The write to a Read target must be refused')

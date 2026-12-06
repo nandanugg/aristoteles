@@ -48,7 +48,7 @@ export const findQuotedFile = <Source extends ReturnType<typeof reviewFiles>[num
   sources: readonly Source[], quote: Of<typeof TaskQuote>,
 ): Source | undefined => {
   const matches = sources.filter(({ file, source }) =>
-    (quote.source._tag === 'None' || sameResult(source, quote.source)) && quoteAt(file, quote) === 'Found')
+    (quote.source._tag !== 'Part' || sameResult(source, quote.source)) && quoteAt(file, quote) === 'Found')
   return matches.length === 1 ? matches[0] : undefined
 }
 
@@ -313,7 +313,7 @@ export const findCurrentQuote = <Source extends { readonly source: Of<typeof Par
       (file.writers.get(line) ?? []).some((writer) => sameResult(writer, source)) ||
       (file.owners.get(line) ?? []).some((owner) => sameResult(owner, source)))
   const matches = sources.filter(({ source, file: own }) =>
-    (quote.source._tag === 'None' || sameResult(source, quote.source)) && quoteAt(own, quote) === 'Found')
+    (quote.source._tag !== 'Part' || sameResult(source, quote.source)) && quoteAt(own, quote) === 'Found')
     .filter(({ source }) => written(source))
   return matches.length === 1 ? { file, source: matches[0]!, ...view } : undefined
 }
@@ -531,7 +531,7 @@ const directReview = (reviews: readonly CollectedReview[], reference: Of<typeof 
 export const namedPart = (
   reviews: readonly CollectedReview[], evidence: Of<typeof Evidence>,
 ): Of<typeof PartResult> | undefined => {
-  if (evidence._tag !== 'CommandOutput' || evidence.source._tag === 'None') return undefined
+  if (evidence._tag !== 'CommandOutput' || evidence.source._tag !== 'Part') return undefined
   return exactReview(reviews, evidence.source) ? directReview(reviews, evidence.source)?.reference : undefined
 }
 
@@ -540,7 +540,7 @@ export const namedPart = (
 // reference never obtains a return from genuine output (C7).
 const capturedBy = (review: CollectedReview, evidence: Of<typeof Evidence>): boolean =>
   review.completion.outcomes.some((outcome) =>
-    outcome.evidence._tag === 'CommandOutput' && outcome.evidence.source._tag === 'None' &&
+    outcome.evidence._tag === 'CommandOutput' && outcome.evidence.source._tag !== 'Part' &&
     sameObservation(outcome.evidence, evidence) === 'Same')
 
 // The part a routed command break returns: the named exact result and the observation it
@@ -548,7 +548,7 @@ const capturedBy = (review: CollectedReview, evidence: Of<typeof Evidence>): boo
 export const boundPart = (
   reviews: readonly CollectedReview[], evidence: Of<typeof Evidence>,
 ): Of<typeof PartResult> | undefined => {
-  if (evidence._tag !== 'CommandOutput' || evidence.source._tag === 'None') return undefined
+  if (evidence._tag !== 'CommandOutput' || evidence.source._tag !== 'Part') return undefined
   const review = exactReview(reviews, evidence.source)
   return review && capturedBy(review, evidence) ? directReview(reviews, evidence.source)?.reference : undefined
 }
@@ -575,7 +575,7 @@ const citedOwner = (
   // The quoted text no longer stands. The current owner of those lines decides, so a
   // pinned historical quote cannot return the part whose edit was replaced.
   const found = sources.filter(({ source, file: own }) =>
-    (evidence.source._tag === 'None' || sameResult(source, evidence.source)) && quoteAt(own, evidence) === 'Found')
+    (evidence.source._tag !== 'Part' || sameResult(source, evidence.source)) && quoteAt(own, evidence) === 'Found')
   const covers = ({ file: own }: { readonly file: WholeFile }) =>
     own.changed.some(({ first, last }) => first <= evidence.lines.first && last >= evidence.lines.last)
   if (!found.length) return undefined
@@ -607,7 +607,7 @@ const currentCitation = (
   if (currentQuoteAt(file, evidence)) return { direct, evidence }
   const text = linesAt(fileText(file.file), evidence.lines)
   if (!text) return undefined
-  const current = { _tag: 'Quote' as const, file: evidence.file, lines: evidence.lines, target: evidence.target, text: QuoteText.make(text.join('\n')) }
+  const current = { _tag: 'Quote' as const, file: evidence.file, lines: evidence.lines, text: QuoteText.make(text.join('\n')) }
   const owner = sources.find(({ direct: part, file: own }) =>
     samePart(part, direct) && quoteAt(own, current) === 'Found' &&
     own.changed.some(({ first, last }) => first <= evidence.lines.first && evidence.lines.last <= last))

@@ -39,7 +39,7 @@ handle: site-publish-17
 status:
   _tag: Failed
   evidence:
-    - { _tag: Quote, file: publish.log, lines: { first: 4, last: 4 }, text: 503 from the origin., source: { _tag: None }, target: { _tag: Target, name: Site } }
+    - { _tag: Quote, file: publish.log, lines: { first: 4, last: 4 }, text: 503 from the origin., source: { _tag: Target, name: Site } }
 previous: { _tag: None }
 ```
 
@@ -98,7 +98,7 @@ why: The brief did not state the required evidence.
 # schema: Found
 _tag: Partly
 evidence:
-  - { _tag: Quote, file: notes.md, lines: { first: 1, last: 1 }, text: The first section is written., source: { _tag: None }, target: { _tag: None } }
+  - { _tag: Quote, file: notes.md, lines: { first: 1, last: 1 }, text: The first section is written., source: { _tag: None } }
 ```
 
 ## A complete fix proposal

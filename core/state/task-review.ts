@@ -91,7 +91,7 @@ export const reviewTask = (
       phase.outcomes.some((outcome) => sameObservation(outcome.evidence, evidence) === 'Same') &&
       (result._tag === 'CollectedResults'
         ? currentClaim || (evidence.source._tag === 'Part' && namedPart(collected.success, evidence) !== undefined)
-        : evidence.source._tag === 'None')
+        : evidence.source._tag !== 'Part')
   if (facts.outcomes.some((outcome) => !supported(outcome.evidence, outcome._tag === 'Holds')) ||
       facts.findings.some(({ evidence }) => !supported(evidence, false))) {
     return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite a passage in the result or its captured command output.')))
@@ -160,7 +160,7 @@ export const reviewTask = (
     const breaks = [first, ...rest] as const
     // A parent's own command capture belongs to this review, not to a part, so it has no
     // source to route a return. Raise it as the parent's own breach instead.
-    if (breaks.some(({ evidence }) => evidence._tag === 'CommandOutput' && evidence.source._tag === 'None'))
+    if (breaks.some(({ evidence }) => evidence._tag === 'CommandOutput' && evidence.source._tag !== 'Part'))
       return raise('NoRule', breaks.map(({ evidence }) => evidence))
     return Result.map(routeBack(project, history, task, result, { _tag: 'Break', breaks }), () =>
       ({ _tag: 'Split', feedback: { _tag: 'Review', result, breaks }, lastAttempt: { _tag: 'None' } }))

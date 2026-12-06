@@ -45,8 +45,7 @@ const split = (...parts: ReturnType<typeof part>[]) => ({
 const file = (contents: string, changed: number, path = shared) => ({
   path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
-const quote = (line: number, contents: string, path = shared) => ({ target: { _tag: 'None' },
-  _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
+const quote = (line: number, contents: string, path = shared) => ({ _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
 })
 
 const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type, live = session) =>
@@ -193,7 +192,7 @@ test('B12: a prompt outcome accepts captured command output', () =>
     // The task’s Rule set includes a command, so the captured outcome is available to the review.
     const outcome = Schema.decodeUnknownSync(CommandOutcome)({
       _tag: 'Holds', criterion: commandRule,
-      evidence: { target: { _tag: 'None' }, _tag: 'CommandOutput', source: { _tag: 'None' }, command: { _tag: 'Command', text: 'bun test' }, exit: 0, stdout: 'ok', stderr: '' },
+      evidence: { _tag: 'CommandOutput', source: { _tag: 'None' }, command: { _tag: 'Command', text: 'bun test' }, exit: 0, stdout: 'ok', stderr: '' },
     })
     const ready = (yield* recordTaskCommands(journal, taskKey, written.state.read, [outcome])).state
     const reviewer = yield* assigned(journal, ready, taskKey)
