@@ -261,10 +261,10 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('settled drop w
     let unsettledDrop = false
     const stop = (tag: 'Finished' | 'NotStarted' | 'Partly') => Effect.gen(function* () {
       const requested = project.tasks.get(first)?.phase
-      if (requested?._tag !== 'Requested' || requested.target._tag !== 'Work')
+      if (requested?._tag !== 'Requested' || requested.work._tag !== 'Attempt')
         throw new Error('Expected a requested stop')
       project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'stopped',
-        input: { _tag: 'Work', attempt: requested.target.attempt, found: finding(tag) } }, sender)).state
+        input: { _tag: 'Work', attempt: requested.work.attempt, found: finding(tag) } }, sender)).state
       expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'Dropped', found: { _tag: tag } })
       expect(observationWaits(project, project.tasks.get(second)!)).toEqual([])
       expect(taskAdmission(project, project.tasks.get(second)!)).toBe('Ready')

@@ -186,7 +186,7 @@ test('a stop request and its confirmation keep the dead attempt operations', () 
       move: 'drop', input: { why: 'Owner stopped the run.', found: { _tag: 'None' } } })).state
     const requesting = requested.tasks.get(taskKey)
     expect(requesting.phase._tag).toBe('Requested')
-    expect(requesting.phase.target).toMatchObject({ _tag: 'Work', attempt: 1,
+    expect(requesting.phase.work).toMatchObject({ _tag: 'Attempt', attempt: 1,
       operations: [{ kind: 'Deploy', handle: 'deploy-7', status: { _tag: 'Running' } }] })
     const stopped = (yield* staffInput(journal, { read: requested.read, line: 'Task', key: taskKey,
       move: 'stopped', input: { _tag: 'Work', attempt: 1,

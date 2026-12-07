@@ -38,6 +38,7 @@ const OWES_WORDS: Readonly<Record<Party, string>> = {
   Assignee: 'the assignee reports',
   Reviewer: 'the reviewer checks it',
   Sender: 'the sender moves next',
+  Staff: 'the staff moves next',
   Engine: 'the engine moves it on',
   Host: 'the host relays',
   Pipeline: 'the pipeline decides',
@@ -58,8 +59,8 @@ export const taskNextWords = (
     ? 'you report what was found'
     : 'you ' + NEXT_WORDS[step.for]
   if (task.reviewer._tag === 'Owner') return 'you review it'
-  // A requested stop names its own target's duty; a dropped task owes nobody once settled.
-  if (task.phase._tag === 'Requested') return task.phase.target._tag === 'Review'
+  // A requested stop names the work it stops; a dropped task owes nobody once settled.
+  if (task.phase._tag === 'Requested') return task.phase.work._tag === 'Review'
     ? 'the reviewer confirms the stop' : 'the assignee confirms the stop'
   if (task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined)
     return 'the sender reports the finding'
@@ -693,7 +694,7 @@ function TaskPanel({ task, project, history, events, submit }: {
         <button type="submit">Add budget</button>
       </form>
     ` : null}
-    ${pending ? html`<p role="status">${pending.target._tag === 'Budget'
+    ${pending ? html`<p role="status">${pending.reason._tag === 'Budget'
       ? `Stop requested · run budget spent · ${pending.why}`
       : `Stop requested · dropped by sender · ${pending.why}`}</p>` : null}
     ${submit && drop !== 'Unavailable' && ownerMayAct ? html`

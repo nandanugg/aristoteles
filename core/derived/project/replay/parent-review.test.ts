@@ -959,8 +959,8 @@ for (const path of ['confirm', 'end', 'report'] as const) test('assigned parent 
     const request = yield* ownerInput(journal, dropInput(assignment, taskKey))
     expect(request.state.tasks.get(taskKey)?.phase._tag).toBe('Requested')
     expect(taskDropRequest(request.state.tasks.get(taskKey)!)).toMatchObject({ _tag: 'Requested' })
-    // A requested Review stop owes its reviewer, not the working assignee.
-    expect(taskDuty(request.state.tasks.get(taskKey)!)).toBe('Reviewer')
+    // A requested Review stop owes the staff whose session runs the review.
+    expect(taskDuty(request.state.tasks.get(taskKey)!)).toBe('Staff')
     const blocked = yield* Effect.result(submit(journal, { ...taskLine(taskKey), read: assignment.read,
       move: 'review', input: { facts: reviewed },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) })))

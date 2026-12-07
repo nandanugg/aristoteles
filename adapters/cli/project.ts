@@ -577,18 +577,18 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     const target = { read: basis, line: 'Task', key, move: 'stopped' } as const
     if (!task || !pending) return yield* Effect.fail(invalid())
     const found = yield* decode(Found, yield* yaml(yield* file(), parsed.one('file') ?? 'the finding'))
-    if (pending.target._tag !== 'Review') {
-      if (by._tag !== 'Staff' || by.session.key !== pending.target.session) return yield* Effect.fail(invalid())
+    const work = pending.work
+    if (work._tag === 'Attempt') {
+      if (by._tag !== 'Staff' || by.session.key !== work.session) return yield* Effect.fail(invalid())
       return commitWords(yield* write({ ...target,
-        input: { _tag: 'Work', attempt: pending.target.attempt, found } }))
+        input: { _tag: 'Work', attempt: work.attempt, found } }))
     }
+    const { assignment } = work
     const reviewStop = by._tag === 'Review' && by.line === 'Task'
       ? { key: by.session.key, queuedIn: by.queuedIn }
-      : (by._tag === 'Staff' || by._tag === 'Host') && by.session.key === pending.target.assignment.actor.key
-        ? { key: by.session.key, queuedIn: pending.target.assignment.queuedIn }
-        : undefined
-    if (reviewStop && reviewStop.key === pending.target.assignment.actor.key &&
-        reviewStop.queuedIn === pending.target.assignment.queuedIn) {
+      : undefined
+    if (reviewStop && reviewStop.key === assignment.actor.key &&
+        reviewStop.queuedIn === assignment.queuedIn) {
       const committed = yield* write({ ...target,
         input: { _tag: 'Review', queuedIn: reviewStop.queuedIn, found } })
       yield* Effect.result(runs.review)

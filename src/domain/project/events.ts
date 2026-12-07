@@ -208,11 +208,10 @@ export const taskLine = line({
     takeAsIs: { to: ['Done'], input: why, owes: 'Owner', submission: { move: 'takeAsIs', input: why } },
     drop: { to: ['Dropped'], input: taskDrop, owes: 'Sender', submission: { move: 'drop', input: taskDrop } },
   } },
-  // The stop's duty follows its target: the working assignee confirms a Work stop, the
-  // reviewer an assigned Review stop. The phase itself owes neither until the target says.
+  // The stop's duty is the staff whose session runs `work`; the fold checks that session.
+  // The phase itself names no default party: stopped is Staff, close and raise are Engine.
   Requested: { from: Schema.Literal('Requested'), owes: 'None', moves: {
-    stopped: { to: new Map([['Work', ['Dropped', 'Raised']], ['Review', ['Dropped']]] as const), input: stopped,
-      owes: new Map([['Work', 'Assignee'], ['Review', 'Reviewer']] as const),
+    stopped: { to: ['Dropped', 'Raised'], input: stopped, owes: 'Staff',
       submission: { move: 'stopped', input: stopped } },
     close: { to: ['Dropped'], input: session, owes: 'Engine' },
     raise: { to: ['Raised'], input: budgetProblem, owes: 'Engine' },

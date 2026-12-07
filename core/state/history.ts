@@ -1,5 +1,5 @@
 import {
-  BudgetMinutes, noBudget, runRoot, TokenCount,
+  BudgetMinutes, noBudget, runRoot, TokenCount, workSession,
   type Budget, type CompletedResult, type EventNumber, type Of, type PartResult, type Project,
   type StaffSessionKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
 } from '../schema/project.ts'
@@ -47,10 +47,7 @@ const heldBy = (task: Task, session: Of<typeof StaffSessionKey>): boolean => {
   if (phase._tag === 'Reviewing')
     return phase.assignment._tag === 'Assigned' && phase.assignment.actor._tag === 'Session' &&
       phase.assignment.actor.key === session
-  if (phase._tag === 'Requested')
-    return phase.target._tag === 'Review'
-      ? phase.target.assignment.actor._tag === 'Session' && phase.target.assignment.actor.key === session
-      : phase.target.session === session
+  if (phase._tag === 'Requested') return workSession(phase) === session
   return false
 }
 

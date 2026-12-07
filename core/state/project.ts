@@ -543,8 +543,8 @@ const foldJournal = (
     // The stop drops the head, so its identity is read from the requested target before the
     // event and from the dispatch heads the journal recorded.
     const beforeStop = phaseBefore
-    const requestedHead = beforeStop?._tag === 'Requested' && beforeStop.target._tag === 'Review'
-      ? heads.get(groupKey(beforeStop.target.assignment.actor.key, beforeStop.target.assignment.queuedIn))
+    const requestedHead = beforeStop?._tag === 'Requested' && beforeStop.work._tag === 'Review'
+      ? heads.get(groupKey(beforeStop.work.assignment.actor.key, beforeStop.work.assignment.queuedIn))
       : undefined
     const stopped = state && event.line === 'Task' && event.move === 'stopped'
       ? state.tasks.get(event.key)?.phase : undefined

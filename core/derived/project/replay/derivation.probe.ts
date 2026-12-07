@@ -9,7 +9,7 @@ import { LiveSession, taskLine } from '../../../schema/project.ts'
 import {
   attemptToDrop, attemptToObserve, observationWaits, parentOf, pipelineStaff, senderOf, staffOf,
   taskAdmission, taskDepth, taskDropDisposition, taskMembership, taskReviewStaff,
-  unsettledAttempt,
+  unsettledAttempt, liveSession, workSession,
   type Of, type Owner, type Party, type Project, type Task,
 } from '../../../schema/project.ts'
 import { availableSteps } from '../next-step.ts'
@@ -22,7 +22,7 @@ import { waitReasonWords } from '../../../../adapters/words/project.ts'
 const expectedDuty = (project: Project, task: Task): Party => {
   if (taskMembership(project, task) !== 'Current') return 'None'
   const { phase } = task
-  if (phase._tag === 'Requested') return phase.target._tag === 'Review' ? 'Reviewer' : 'Assignee'
+  if (phase._tag === 'Requested') return 'Staff'
   if (phase._tag === 'Dropped') return unsettledAttempt(task) === undefined ? 'None' : 'Sender'
   return taskLine[phase._tag].owes
 }
@@ -32,8 +32,7 @@ const engineParties = (project: Project, task: Task): readonly string[] => {
   if (taskMembership(project, task) !== 'Current') return []
   const { phase } = task
   if (phase._tag === 'Dropped') return unsettledAttempt(task) === undefined ? [] : ['Sender']
-  if (phase._tag === 'Requested')
-    return phase.target._tag === 'Review' ? ['Reviewer', 'Engine'] : ['Assignee', 'Engine']
+  if (phase._tag === 'Requested') return ['Staff', 'Engine']
   const row = taskLine[phase._tag]
   const duties = Object.values(row.moves).flatMap((move) => {
     const owes: string | ReadonlyMap<string, string> = move.owes ?? row.owes
@@ -72,8 +71,7 @@ export const stepParties = (project: Project, task: Task, step: { readonly for: 
     case 'Assess': case 'TryAgain': case 'DraftFix': return ['Pipeline']
     case 'Choose': return ['Owner']
     case 'Stop':
-      if (task.phase._tag === 'Requested')
-        return [task.phase.target._tag === 'Review' ? 'Reviewer' : 'Assignee']
+      if (task.phase._tag === 'Requested') return ['Staff']
       return senderOf(project, task)?._tag === 'Human' ? ['Sender', 'Owner'] : ['Sender']
     default: return []
   }
@@ -86,12 +84,14 @@ export const codeAuthorities = (project: Project, task: Task): ReadonlyArray<Liv
   const reviewer = taskReviewStaff(project, task)
   const pipeline = pipelineStaff(project)
   const sender = senderOf(project, task)
+  const stopped = task.phase._tag === 'Requested' ? liveSession(project, workSession(task.phase)) : undefined
   return [
     project.owner,
     ...(assignee ? [authoritySession(project, assignee.key)] : []),
     ...(reviewer ? [authoritySession(project, reviewer.key)] : []),
     ...(sender?._tag === 'Staff' ? [authoritySession(project, sender.key)] : []),
     ...(pipeline ? [authoritySession(project, pipeline.key)] : []),
+    ...(stopped ? [stopped] : []),
   ]
 }
 

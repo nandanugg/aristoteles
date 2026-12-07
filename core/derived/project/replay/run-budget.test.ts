@@ -16,7 +16,7 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../../../actions/task.ts'
 import {
-  Budget, BudgetMinutes, Direction, TaskKey, TokenCount, addBudgetLimit, budgetSpent,
+  Budget, BudgetMinutes, Direction, TaskKey, TokenCount, addBudgetLimit, budgetSpent, type Requested,
   type Of, type Project,
 } from '../../../schema/project.ts'
 import { runOpenedAt, runSpentTokens } from '../../../state/history.ts'
@@ -69,6 +69,22 @@ const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
   why: 'The run works the items.', reviewFit: 'One review reads them.', parts,
 })
 const line = (key: Of<typeof TaskKey>) => ({ line: 'Task', key } as const)
+
+// A Budget stop's confirmation raises the task with the stopped attempt and the result the
+// request carried, so the raise keeps the dead attempt's operations and its feedback.
+const expectBudgetConfirmed = (
+  stopped: Project,
+  work: Extract<Of<typeof Requested>['work'], { _tag: 'Attempt' }>,
+  reason: Extract<Of<typeof Requested>['reason'], { _tag: 'Budget' }>,
+): void => {
+  expect(stopped.tasks.get(runKey)?.phase).toMatchObject({
+    _tag: 'Raised',
+    attempt: { _tag: 'Attempted', number: work.attempt, operations: work.operations },
+    retained: reason.previous._tag === 'Present'
+      ? { _tag: 'Retained', result: reason.previous.result, outcomes: [], feedback: reason.feedback }
+      : { _tag: 'NoResult' },
+  })
+}
 
 const runKey = TaskKey.make('task:run-budget')
 const itemA = TaskKey.make('task:item-a')
@@ -220,7 +236,7 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
       const root = (yield* readOpenProject(journal)).tasks.get(runKey)
       if (next.aPhase === 'ARequested' && previous.aPhase === 'AWork') {
         expect(root?.phase._tag).toBe('Requested')
-        if (root?.phase._tag === 'Requested') expect(root.phase.target._tag).toBe('Budget')
+        if (root?.phase._tag === 'Requested') expect(root.phase.reason._tag).toBe('Budget')
       }
       return
     }
@@ -237,12 +253,12 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
       const phase = project.tasks.get(runKey)?.phase
       if (phase?._tag === 'Working') {
         yield* finishWorking(journal, project, runKey, 'A')
-      } else if (phase?._tag === 'Requested' && phase.target._tag === 'Budget') {
+      } else if (phase?._tag === 'Requested' && phase.reason._tag === 'Budget' && phase.work._tag === 'Attempt') {
         const stopped = (yield* submit(journal, {
           read: project.read, line: 'Task', key: runKey, move: 'stopped',
-          input: { _tag: 'Work', attempt: phase.target.attempt, found: { _tag: 'Finished', evidence: [evidence] } },
+          input: { _tag: 'Work', attempt: phase.work.attempt, found: { _tag: 'Finished', evidence: [evidence] } },
         }).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Staff' as const, session: liveSession(project) }) }))).state
-        expect(stopped.tasks.get(runKey)?.phase._tag).toBe('Raised')
+        expectBudgetConfirmed(stopped, phase.work, phase.reason)
       }
       return
     }
@@ -252,14 +268,14 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
     }
     case 'StopWorking': {
       const root = project.tasks.get(runKey)
-      if (root?.phase._tag !== 'Requested' || root.phase.target._tag !== 'Budget')
+      if (root?.phase._tag !== 'Requested' || root.phase.reason._tag !== 'Budget' || root.phase.work._tag !== 'Attempt')
         throw new Error('Expected the run to ask its session to stop')
-      const target = root.phase.target
+      const work = root.phase.work
       const stopped = (yield* submit(journal, {
         read: project.read, line: 'Task', key: runKey, move: 'stopped',
-        input: { _tag: 'Work', attempt: target.attempt, found: { _tag: 'Finished', evidence: [evidence] } },
+        input: { _tag: 'Work', attempt: work.attempt, found: { _tag: 'Finished', evidence: [evidence] } },
       }).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Staff' as const, session: liveSession(project) }) }))).state
-      expect(stopped.tasks.get(runKey)?.phase._tag).toBe('Raised')
+      expectBudgetConfirmed(stopped, work, root.phase.reason)
       return
     }
     case 'AddBudget': {

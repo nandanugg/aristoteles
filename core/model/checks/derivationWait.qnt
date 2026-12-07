@@ -42,7 +42,7 @@ module derivationWaitCase {
     { ...baseFacts, phase: DWorking, attempt: 2 },
     { ...baseFacts, phase: DWorking, attempt: 2, previous: Carried(2), feedbackCarried: true },
     { ...baseFacts, phase: DWorking, attempt: 2, previous: Carried(1) },
-    { ...baseFacts, phase: DRequested, target: WorkTarget },
+    { ...baseFacts, phase: DRequested, work: WorkAttempt },
     { ...baseFacts, phase: DReadyToReview, attempt: 1 },
     { ...baseFacts, phase: DDone },
     splitParent,

@@ -195,8 +195,8 @@ export const projectTaskWords = (
     })(),
     ...(pending ? [taskDropNotice(pending)] : []),
     ...(pending
-      ? [pending.target._tag !== 'Review'
-        ? `Stopping attempt ${pending.target.attempt} needs its finding; without it the drop stays unsettled.`
+      ? [pending.work._tag === 'Attempt'
+        ? `Stopping attempt ${pending.work.attempt} needs its finding; without it the drop stays unsettled.`
         : 'Stopping this review needs its finding.'] : []),
     ...(phase._tag === 'Dropped' && unsettled !== undefined
       ? [`Attempt ${unsettled} has no reported result; its sender reports what it found to settle the drop.`] : []),
@@ -555,6 +555,7 @@ const partyWords = (party: Party): string => {
     case 'Recipient': return 'Its recipient'
     case 'Proposer': return 'Its proposer'
     case 'Host': return 'The host'
+    case 'Staff': return 'Its staff'
     case 'Engine': return 'The engine'
     case 'Anyone': return 'Anyone'
     case 'None': return 'Nobody'

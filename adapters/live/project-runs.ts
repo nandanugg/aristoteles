@@ -66,8 +66,8 @@ const assigned = (project: Project, run: Extract<Of<typeof Run>, { _tag: 'Review
       phase.assignment.actor.key === run.session.key && phase.assignment.queuedIn === queuedIn
   }
   const phase = project.tasks.get(line.key)?.phase
-  if (phase?._tag === 'Requested' && phase.target._tag === 'Review')
-    return phase.target.assignment.actor.key === run.session.key && phase.target.assignment.queuedIn === queuedIn
+  if (phase?._tag === 'Requested' && phase.work._tag === 'Review')
+    return phase.work.assignment.actor.key === run.session.key && phase.work.assignment.queuedIn === queuedIn
   return phase?._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
     phase.assignment.actor.key === run.session.key && phase.assignment.queuedIn === queuedIn
 }

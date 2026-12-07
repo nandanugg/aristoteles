@@ -220,7 +220,7 @@ test('a parent review drop is shown as a request, through HTTP and the session w
     } finally { server.stop() }
 
     project = yield* readOpenProject(journal)
-    expect(project.tasks.get(parentKey)?.phase).toMatchObject({ _tag: 'Requested', target: { _tag: 'Review' } })
+    expect(project.tasks.get(parentKey)?.phase).toMatchObject({ _tag: 'Requested', work: { _tag: 'Review' } })
     const events = yield* journal.eventsAfter(before)
     const drop = events.find((event) => event.line === 'Task' && event.key === parentKey && event.move === 'drop')
     if (drop === undefined) throw new Error('Missing the parent drop event')

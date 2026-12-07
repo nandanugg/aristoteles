@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  actorFor, type ReadPosition, activeRunCount, currentQuestion, parentOf, runConcurrency, runRoot, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork, unsettledAttempt,
+  actorFor, type ReadPosition, activeRunCount, currentQuestion, parentOf, runConcurrency, runRoot, sameActor, liveSession, proposalLine, questionLine, staffOf, taskLine, activeWork, unsettledAttempt, workSession,
   contractFixParent, fixDuty, pendingContract, pendingFix, pipelineStaff, raisedReason, senderOf, takeAsIsEligibility, taskMembership, taskRole, taskStart, type LiveSession, type Owner, type Project, type Proposal, type Question, type QuestionEvent, type Of, type RelayedAct, type Task, type StoredEvent, type Timestamp,
 } from '../../schema/project.ts'
 import { lastSessionAct } from './session-read.ts'
@@ -54,8 +54,7 @@ const pendingStop = (project: Project, current: LiveSession | undefined): Task |
     const phase = task.phase
     // A replaced part is off the line; a pending stop on it owes nobody.
     if (phase._tag !== 'Requested' || taskMembership(project, task) !== 'Current') return false
-    return phase.target._tag === 'Review' ? phase.target.assignment.actor.key === current.key
-      : phase.target.session === current.key
+    return workSession(phase) === current.key
   })
 }
 

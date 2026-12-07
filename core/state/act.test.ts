@@ -468,7 +468,7 @@ test('a Working drop request needs no finding through the Act path', () => withJ
     const asked = yield* relay(journal, state, actKey('drop-request'), dropTarget())
     const accepted = yield* accept(journal, asked.state.read, actKey('drop-request'))
     expect(accepted.state.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'Requested', target: { _tag: 'Work' },
+      _tag: 'Requested', work: { _tag: 'Attempt' },
     })
   }))),
 ))

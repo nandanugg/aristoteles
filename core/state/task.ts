@@ -7,7 +7,7 @@ import { collectParts, quoteAt, resolveResult, reusable } from './parent-review.
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, budgetAddProblem, carriedResults, carriedKeys, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, budgetAddProblem, carriedResults, carriedKeys, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot, workSession,
   type LeafTask, type Of, type ParentTask, type PreviousResult, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskPhase, type TaskState, type Timestamp,
 } from '../schema/project.ts'
 
@@ -152,9 +152,8 @@ export const applyTaskMove = (
   const before = task.phase
   const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined
   type Fields = Partial<Pick<Task, 'direction' | 'retryCount' | 'goal' | 'automaticRetry'>>
-  const tag = '_tag' in event.input ? event.input._tag : undefined
   const entered = (state: TaskState, fields: Fields = {}): Result.Result<Task, Refusal> => {
-    if (edge(taskLine, before._tag, move, state.phase._tag, tag) !== 'Allowed') return wrongMove()
+    if (edge(taskLine, before._tag, move, state.phase._tag) !== 'Allowed') return wrongMove()
     return Result.succeed({ ...task, ...fields, ...state, changedIn: number })
   }
   const enterLeaf = (phase: LeafTask['phase'], fields?: Fields) =>
@@ -162,8 +161,7 @@ export const applyTaskMove = (
   const enterParent = (phase: ParentTask['phase'], fields?: Fields) =>
     task.work._tag === 'Parent' ? entered({ work: task.work, phase }, fields) : wrongMove()
   const pending = taskDropRequest(task)
-  const stopSession = pending === undefined ? undefined
-    : pending.target._tag === 'Review' ? pending.target.assignment.actor.key : pending.target.session
+  const stopSession = pending === undefined ? undefined : workSession(pending)
   if (pending && move !== 'stopped' && move !== 'close' && move !== 'raise') {
     if (session?.key === stopSession) return Result.fail(refuse('WrongMove', taskDropNotice(pending)))
     return wrongMove()
@@ -231,9 +229,10 @@ export const applyTaskMove = (
       const { attempt } = before
       return enterLeaf({
         _tag: 'Requested', why: event.input.why,
-        target: {
-          _tag: 'Budget', attempt: attempt.number, session: attempt.actor.key,
-          operations: attempt.operations, previous: before.previous, feedback: attempt.feedback,
+        reason: { _tag: 'Budget', previous: before.previous, feedback: attempt.feedback },
+        work: {
+          _tag: 'Attempt', attempt: attempt.number, session: attempt.actor.key,
+          operations: attempt.operations,
         },
       })
     }
@@ -243,9 +242,11 @@ export const applyTaskMove = (
     // The staff is still working: the sender asks it to stop. The finding arrives with
     // the staff's own `stopped`; a crash before it leaves the drop unsettled.
     return enterLeaf({
-      _tag: 'Requested', why: event.input.why,
-      target: { _tag: 'Work', attempt: before.attempt.number, session: before.attempt.actor.key,
-        operations: before.attempt.operations },
+      _tag: 'Requested', why: event.input.why, reason: { _tag: 'Drop' },
+      work: {
+        _tag: 'Attempt', attempt: before.attempt.number, session: before.attempt.actor.key,
+        operations: before.attempt.operations,
+      },
     })
   }
   if (event.move === 'drop' && event.from !== 'Raised') {
@@ -257,8 +258,8 @@ export const applyTaskMove = (
       if (taskDropDisposition(project, task, read) !== 'Request')
         return Result.fail(refuse('WrongMove', Rationale.make('The collected parts changed; read the current partition before dropping.')))
       return enterParent({
-        _tag: 'Requested', why: event.input.why,
-        target: { _tag: 'Review', assignment: before.assignment },
+        _tag: 'Requested', why: event.input.why, reason: { _tag: 'Drop' },
+        work: { _tag: 'Review', assignment: before.assignment },
       })
     }
     const found = 'found' in event.input ? event.input.found : { _tag: 'None' as const }
@@ -269,42 +270,40 @@ export const applyTaskMove = (
   }
   if (event.move === 'stopped') {
     if (!session || before._tag !== 'Requested') return wrongMove()
-    const { target } = before
-    if (target._tag === 'Work' || target._tag === 'Budget') {
-      if (event.input._tag !== 'Work' || event.input.attempt !== target.attempt || session.key !== target.session) return stale()
-    } else if (event.input._tag !== 'Review' || event.input.queuedIn !== target.assignment.queuedIn ||
-        session.key !== target.assignment.actor.key) {
+    const { reason, work } = before
+    if (session.key !== workSession(before)) return stale()
+    if (work._tag === 'Attempt') {
+      if (event.input._tag !== 'Work' || event.input.attempt !== work.attempt) return stale()
+      if (event.input.found._tag === 'None') return missingFound(work.attempt)
+    } else if (event.input._tag !== 'Review' || event.input.queuedIn !== work.assignment.queuedIn) {
       return stale()
     }
-    if (target._tag === 'Budget') {
-      if (event.input._tag !== 'Work') return wrongMove()
-      if (event.input.found._tag === 'None') return missingFound(target.attempt)
+    if (reason._tag === 'Budget') {
+      if (work._tag !== 'Attempt' || event.input._tag !== 'Work') return wrongMove()
       return enterLeaf({
         _tag: 'Raised', cause: { _tag: 'Budget', why: before.why }, found: event.input.found,
-        attempt: { _tag: 'Attempted', number: target.attempt, operations: target.operations },
-        retained: leafBudgetRetained({ previous: target.previous, feedback: target.feedback }),
+        attempt: { _tag: 'Attempted', number: work.attempt, operations: work.operations },
+        retained: leafBudgetRetained({ previous: reason.previous, feedback: reason.feedback }),
         fix: { _tag: 'Unassessed' },
       })
     }
-    const lastAttempt = target._tag === 'Work'
-      ? { _tag: 'Attempted' as const, number: target.attempt, operations: target.operations }
+    const lastAttempt = work._tag === 'Attempt'
+      ? { _tag: 'Attempted' as const, number: work.attempt, operations: work.operations }
       : { _tag: 'None' as const }
-    if (lastAttempt._tag === 'Attempted' && event.input.found._tag === 'None')
-      return missingFound(lastAttempt.number)
     // The stopped attempt had no report of its own: the finding arrives with this move.
     const phase = { _tag: 'Dropped', why: before.why, observed: { _tag: 'None' as const },
       found: event.input.found, lastAttempt } as const
     return task.work._tag === 'Parent' ? enterParent(phase) : enterLeaf(phase)
   }
   if (event.move === 'close') {
-    if (actor._tag !== 'Human' || before._tag !== 'Requested' || before.target._tag === 'Budget' ||
+    if (actor._tag !== 'Human' || before._tag !== 'Requested' || before.reason._tag !== 'Drop' ||
         stopSession !== event.input.session || read !== project.read) return wrongMove()
     const ended = project.sessions.get(event.input.session)
     if (ended?._tag !== 'Ended' || ended.changedIn > read) return wrongMove()
     // The session ended before the staff confirmed: the drop records no finding (B13). The
-    // target still names the started attempt, so the sender can settle it later.
-    const lastAttempt = before.target._tag === 'Work'
-      ? { _tag: 'Attempted' as const, number: before.target.attempt, operations: before.target.operations }
+    // work still names the started attempt, so the sender can settle it later.
+    const lastAttempt = before.work._tag === 'Attempt'
+      ? { _tag: 'Attempted' as const, number: before.work.attempt, operations: before.work.operations }
       : { _tag: 'None' as const }
     const phase = { _tag: 'Dropped', why: before.why, observed: { _tag: 'None' as const },
       found: { _tag: 'None' }, lastAttempt } as const
@@ -394,14 +393,14 @@ export const applyTaskMove = (
       // The holding session ended before it confirmed the Budget stop: the engine raises the
       // task for the owner, keeping the attempt and the result it carried.
       if (event.move !== 'raise' || actor._tag !== 'Human' || before._tag !== 'Requested' ||
-          before.target._tag !== 'Budget' || read !== project.read) return wrongMove()
-      const { target } = before
-      const ended = project.sessions.get(target.session)
+          before.reason._tag !== 'Budget' || before.work._tag !== 'Attempt' || read !== project.read) return wrongMove()
+      const { reason, work } = before
+      const ended = project.sessions.get(work.session)
       if (ended?._tag !== 'Ended' || ended.changedIn > read) return wrongMove()
       return enterLeaf({
         _tag: 'Raised', cause: { _tag: 'Budget', why: before.why }, found: { _tag: 'None' },
-        attempt: { _tag: 'Attempted', number: target.attempt, operations: target.operations },
-        retained: leafBudgetRetained({ previous: target.previous, feedback: target.feedback }),
+        attempt: { _tag: 'Attempted', number: work.attempt, operations: work.operations },
+        retained: leafBudgetRetained({ previous: reason.previous, feedback: reason.feedback }),
         fix: { _tag: 'Unassessed' },
       })
     }

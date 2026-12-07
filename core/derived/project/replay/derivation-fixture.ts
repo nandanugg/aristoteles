@@ -11,7 +11,7 @@ import { Project, Task, TaskKey, type Of, type Project as ProjectType } from '..
 
 export type Facts = {
   readonly phase: string
-  readonly work: string
+  readonly taskWork: string
   readonly membership: string
   readonly parent: string
   readonly attempt: number
@@ -27,7 +27,7 @@ export type Facts = {
   readonly order: string
   readonly prior: string
   readonly contract: boolean
-  readonly target: string
+  readonly work: string
   readonly reason: string
   readonly fixPending: boolean
   readonly fixDue: boolean
@@ -72,14 +72,14 @@ const bool = (value: Plain): boolean => {
 export const decodeFacts = (value: Plain): Facts => {
   const facts = record(value)
   return {
-    phase: text(facts.phase!), work: text(facts.work!), membership: text(facts.membership!),
+    phase: text(facts.phase!), taskWork: text(facts.taskWork!), membership: text(facts.membership!),
     parent: text(facts.parent!), attempt: number(facts.attempt!), own: attempt(facts.own!),
     previous: carried(facts.previous!), observed: carried(facts.observed!),
     retained: carried(facts.retained!), found: bool(facts.found!), inherited: attempt(facts.inherited!),
     cause: text(facts.cause!),
     feedbackCarried: bool(facts.feedbackCarried!),
     outer: number(facts.outer!), order: text(facts.order!), prior: text(facts.prior!),
-    contract: bool(facts.contract!), target: text(facts.target!), reason: text(facts.reason!),
+    contract: bool(facts.contract!), work: text(facts.work!), reason: text(facts.reason!),
     fixPending: bool(facts.fixPending!), fixDue: bool(facts.fixDue!),
     fixGuidance: bool(facts.fixGuidance!), contractFixDue: bool(facts.contractFixDue!),
     ownerEligible: bool(facts.ownerEligible!),
@@ -218,9 +218,9 @@ export const fixtureFor = (project: ProjectType) => {
         }
       case 'DRequested':
         return {
-          _tag: 'Requested', why: 'Stop it.',
-          target: facts.target === 'WorkTarget'
-            ? { _tag: 'Work', attempt: Math.max(1, facts.attempt), session: LIVE, operations: [] }
+          _tag: 'Requested', why: 'Stop it.', reason: { _tag: 'Drop' },
+          work: facts.work === 'WorkAttempt'
+            ? { _tag: 'Attempt', attempt: Math.max(1, facts.attempt), session: LIVE, operations: [] }
             : { _tag: 'Review', assignment: {
                 _tag: 'Assigned', actor: { _tag: 'Session', key: LIVE }, queuedIn: 1 } },
         }
@@ -287,21 +287,21 @@ export const fixtureFor = (project: ProjectType) => {
     const parent = facts.parent !== 'NoParent'
     const nested = facts.nested
     const serial = facts.order !== 'Independent' && facts.order !== 'Parallel'
-    const session = facts.phase === 'DReviewing' || (facts.phase === 'DRequested' && facts.target === 'ReviewTarget')
+    const session = facts.phase === 'DReviewing' || (facts.phase === 'DRequested' && facts.work === 'WorkReview')
       ? facts.reviewerSession : facts.assigneeSession
     value.sessions = sessionValue(session)
     if (facts.queue) addReviewStaff(value)
     if (facts.contract) addContract(value)
     if (facts.fixPending) addFix(value)
 
-    const subjectWork = facts.work === 'DParent' ? parentWork([part('task:part')]) : { _tag: 'Leaf' }
+    const subjectWork = facts.taskWork === 'DParent' ? parentWork([part('task:part')]) : { _tag: 'Leaf' }
     const subject = task(SUBJECT, {
       work: subjectWork, phase: subjectPhase(facts),
       reviewer: facts.queue ? { _tag: 'Role', key: 'role:review' } : baseTask.reviewer,
     })
     tasks.push(subject)
     // A parent's collected result names a real Done part; the reference has to resolve.
-    if (facts.collected && facts.work === 'DParent')
+    if (facts.collected && facts.taskWork === 'DParent')
       tasks.push(task('task:part', { changedIn: 5,
         phase: { _tag: 'Done', result: result(1), outcomes: [], accepted: { _tag: 'Reviewed' }, doneIn: 5 } }))
 

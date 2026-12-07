@@ -185,19 +185,26 @@ export const ReviewBasis = Schema.Union([
 export type ReviewBasis = Of<typeof ReviewBasis>
 export type RecheckBasis = Extract<ReviewBasis, { _tag: 'Recheck' }>
 
-// A requested stop names what is being stopped, so the staff's confirmation reaches the
+// A requested stop names the work it stops and why, so the staff's confirmation reaches the
 // exact attempt or review assignment without probing a field. `found` arrives with the
 // staff's `stopped`; a session that ends first leaves the drop unsettled (B13). A Budget
 // stop keeps the attempt's carried result and feedback so the raised task can offer them.
-export const StopTarget = Schema.Union([
-  Schema.TaggedStruct('Work', { attempt: AttemptNumber, session: StaffSessionKey, operations: Operations }),
-  Schema.TaggedStruct('Review', { assignment: ReviewAssignment.members[1] }),
-  Schema.TaggedStruct('Budget', {
-    attempt: AttemptNumber, session: StaffSessionKey, operations: Operations,
-    previous: PreviousResult, feedback: ReviewFeedback,
-  }),
-])
-export type StopTarget = Of<typeof StopTarget>
+export const Requested = Schema.TaggedStruct('Requested', {
+  why: Rationale,
+  reason: Schema.Union([
+    Schema.TaggedStruct('Drop', {}),
+    Schema.TaggedStruct('Budget', { previous: PreviousResult, feedback: ReviewFeedback }),
+  ]),
+  work: Schema.Union([
+    Schema.TaggedStruct('Attempt', { attempt: AttemptNumber, session: StaffSessionKey, operations: Operations }),
+    Schema.TaggedStruct('Review', { assignment: ReviewAssignment.members[1] }),
+  ]),
+})
+export type Requested = Of<typeof Requested>
+
+// The session that serves a requested stop: the attempt's own session or the review's.
+export const workSession = (phase: Requested): Of<typeof StaffSessionKey> =>
+  phase.work._tag === 'Attempt' ? phase.work.session : phase.work.assignment.actor.key
 
 const resultPhases = <const S extends Schema.Constraint, const R extends Schema.Constraint>(result: S, review: R) => [
   Schema.TaggedStruct('ReadyToReview', { result, basis: ReviewBasis }),
@@ -211,7 +218,7 @@ const resultPhases = <const S extends Schema.Constraint, const R extends Schema.
     ]),
   }),
   Schema.TaggedStruct('Dropped', { why: Rationale, observed: PreviousResult, found: FoundField, lastAttempt: LastAttempt }),
-  Schema.TaggedStruct('Requested', { why: Rationale, target: StopTarget }),
+  Requested,
 ] as const
 
 const leaf = {
@@ -258,8 +265,8 @@ export type TaskPhase = Task['phase']
 export const taskDropRequest = (task: Task) =>
   task.phase._tag === 'Requested' ? task.phase : undefined
 
-export const taskDropNotice = ({ why, target }: Extract<Task['phase'], { _tag: 'Requested' }>) =>
-  target._tag === 'Budget'
+export const taskDropNotice = ({ why, reason }: Requested) =>
+  reason._tag === 'Budget'
     ? Rationale.make('The run spent its budget. Confirm the stop before the owner raises the limit. Reason: ' + why)
     : Rationale.make('The sender requested a stop. Stop this assignment. Confirm the stop before dropping the task. Reason: ' + why)
 

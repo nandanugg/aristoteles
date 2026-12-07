@@ -180,8 +180,9 @@ picked: 0
 
 ## Run budget and concurrency
 
-A task whose run has spent its budget is raised with reason `Budget` and shows **Run budget**.
-The owner extends it from the page or with
+A task whose run has spent its budget is first asked to stop: it shows **Stop requested · run
+budget spent** and the staff working it confirms the stop. Only after that confirmation is the task
+raised with reason `Budget` and shows **Run budget**. The owner extends it from the page or with
 `work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`; the added `tokens` and
 `minutes` resume the run. A staff session or any non-owner is refused with WrongActor. A run at
 its concurrency limit shows **Capacity** on pickup: a running item must finish before another

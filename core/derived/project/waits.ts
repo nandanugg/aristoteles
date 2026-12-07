@@ -188,11 +188,11 @@ export const sessionWaits = (
   })
 
 // The duty the line names for a phase; the words use it to say who ends the wait. A
-// Requested stop follows its target: a working attempt is the assignee's, a review is the
-// reviewer's. A dropped task whose attempt is unsettled owes its sender the finding; once
-// settled it owes nobody. The phase rows name no default where the phase's own data decides.
+// requested stop is the staff's whose session runs its work. A dropped task whose attempt is
+// unsettled owes its sender the finding; once settled it owes nobody. The phase rows name no
+// default where the phase's own data decides.
 export const taskDuty = (task: Task): Party => task.phase._tag === 'Requested'
-  ? task.phase.target._tag === 'Review' ? 'Reviewer' : 'Assignee'
+  ? 'Staff'
   : task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined
     ? 'Sender'
     : taskLine[task.phase._tag].owes

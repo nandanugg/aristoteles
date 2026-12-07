@@ -1,9 +1,9 @@
 // Every phase names its default duty and its by-duty set from the one wait line; a requested
-// stop follows its target, a dropped task owes its sender only while its finding is missing,
+// stop is its staff's, a dropped task owes its sender only while its finding is missing,
 // a replaced task owes nobody, and a move is possible only for the authority the due-step
 // guards admit (admission, observation wait, live session, capacity, queue, fix duty). The
-// mutant makes a requested stop owe nobody instead of its target's party. The walk visits
-// every case before it finishes.
+// mutant makes a requested stop owe nobody instead of its staff. The walk visits every case
+// before it finishes.
 //
 // Registered check (human intervention, out of order).
 module derivationOwesCase {
@@ -38,8 +38,8 @@ module derivationOwesCase {
     { ...raised, reason: RTooBig, retained: Carried(1), fixPending: true, fixDue: false },
     { ...childFacts, parent: SplitParent, phase: DRaised, own: Attempted(1), reason: RTooBig },
     { ...raised, retained: Carried(1), ownerEligible: true, fixPending: true, fixDue: true },
-    { ...baseFacts, phase: DRequested, target: WorkTarget },
-    { ...baseFacts, phase: DRequested, target: ReviewTarget },
+    { ...baseFacts, phase: DRequested, work: WorkAttempt },
+    { ...baseFacts, phase: DRequested, work: WorkReview },
     { ...droppedOpen, own: Attempted(1) },
     { ...droppedOpen, own: Attempted(1), observed: Carried(1) },
     { ...baseFacts, membership: ReplacedMember, parent: PreviousParent, own: Attempted(1) },
@@ -77,9 +77,9 @@ module derivationOwesCase {
   action stay = all { state.finished, state' = state }
   action step = any { advance, finish, stay }
 
-  // A requested stop names the party that confirms it, never nobody.
+  // A requested stop names the staff that confirms it, never nobody.
   val Safety = (state.facts.phase == DRequested and state.facts.membership == CurrentMember) implies
-    state.answers.owed == (if (state.facts.target == WorkTarget) PartyAssignee else PartyReviewer)
+    state.answers.owed == PartyStaff
   // The sent assignee reports and the sender may split or drop.
   val Success = state.finished and state.success
   // A raised task has no default duty but names the pipeline and owner among its parties.

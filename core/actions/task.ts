@@ -53,8 +53,8 @@ export const taskBrief = (journal: Journal, key: Of<typeof TaskKey>): Effect.Eff
         if (actor.line === 'Task' && actor.key === key &&
             ((phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
               phase.assignment.actor.key === session.key && phase.assignment.queuedIn === actor.queuedIn) ||
-             (phase._tag === 'Requested' && phase.target._tag === 'Review' &&
-              phase.target.assignment.actor.key === session.key && phase.target.assignment.queuedIn === actor.queuedIn)))
+             (phase._tag === 'Requested' && phase.work._tag === 'Review' &&
+              phase.work.assignment.actor.key === session.key && phase.work.assignment.queuedIn === actor.queuedIn)))
           return { project, task, history, events }
         return yield* Effect.fail(refuse('RetiredSession', Rationale.make('Read from the current fresh review.')))
       }

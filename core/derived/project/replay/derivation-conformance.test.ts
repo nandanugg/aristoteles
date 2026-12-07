@@ -339,7 +339,7 @@ const targetSettled = (task: Parameters<typeof taskDutyOf>[1]): boolean => {
     Number(phase.observed.result.attempt.number) === Number(phase.lastAttempt.number)
 }
 const owesFactKey = (
-  facts: Facts, phase: string, membership: string, target: string,
+  facts: Facts, phase: string, membership: string, work: string,
   reviewWaiting: boolean, settled: boolean,
 ): string => {
   const key: Record<string, unknown> = { phase, membership }
@@ -352,18 +352,18 @@ const owesFactKey = (
     reviewWaiting, reviewerSession: facts.reviewerSession, capacity: facts.capacity, queue: facts.queue,
   })
   if (phase === 'DRaised') Object.assign(key, {
-    reason: facts.reason, work: facts.work, fixPending: facts.fixPending, fixDue: facts.fixDue,
+    reason: facts.reason, taskWork: facts.taskWork, fixPending: facts.fixPending, fixDue: facts.fixDue,
     contractFixDue: facts.contractFixDue, ownerEligible: facts.ownerEligible,
     senderHuman: facts.senderHuman, senderLive: facts.senderLive,
   })
   if (phase === 'DRequested') Object.assign(key, {
-    target, assigneeSession: facts.assigneeSession, reviewerSession: facts.reviewerSession,
+    work, assigneeSession: facts.assigneeSession, reviewerSession: facts.reviewerSession,
   })
   if (phase === 'DDropped') key.settled = settled
   return JSON.stringify(key)
 }
 const oracleOwesKey = (facts: Facts): string => owesFactKey(
-  facts, facts.phase, facts.membership, facts.target, facts.reviewWaiting,
+  facts, facts.phase, facts.membership, facts.work, facts.reviewWaiting,
   facts.found || (facts.observed !== 'NoCarry' && facts.own !== 'NoAttempt' &&
     Number(facts.observed.value) === Number(facts.own.value)),
 )
@@ -373,7 +373,7 @@ const targetOwesKey = (
   const { phase } = task
   return owesFactKey(
     facts, phaseKey(phase._tag), membership,
-    phase._tag === 'Requested' ? (phase.target._tag === 'Review' ? 'ReviewTarget' : 'WorkTarget') : facts.target,
+    phase._tag === 'Requested' ? (phase.work._tag === 'Review' ? 'WorkReview' : 'WorkAttempt') : facts.work,
     phase._tag === 'Reviewing' && phase.assignment._tag === 'Waiting', targetSettled(task),
   )
 }

@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  ActTarget, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, newApprovedTargets, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership,
+  ActTarget, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, newApprovedTargets, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership, workSession,
   type Of, type Project, type Proposal, type ProposalKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
 } from '../schema/project.ts'
 import { addedBudget, runOpenedAt, runSpentTokens, type History } from './history.ts'
@@ -261,12 +261,10 @@ const followingMovesFor = (
       const { key, phase } = task
       if (phase._tag === 'Working' && phase.attempt.actor.key === event.key)
         moves.push({ line: 'Task', key, from: 'Working', move: 'restart', input })
-      if (phase._tag === 'Requested' &&
-          (phase.target._tag === 'Review'
-            ? phase.target.assignment.actor.key === event.key : phase.target.session === event.key)) {
+      if (phase._tag === 'Requested' && workSession(phase) === event.key) {
         // A Budget stop raises for the owner once its session has ended; every other stop
         // is closed as a drop.
-        if (phase.target._tag === 'Budget')
+        if (phase.reason._tag === 'Budget')
           moves.push({ line: 'Task', key, from: 'Requested', move: 'raise',
             input: { _tag: 'Budget', why: phase.why } })
         else {

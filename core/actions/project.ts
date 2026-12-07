@@ -1,6 +1,6 @@
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, Name, ReadPosition, Rationale, hostSession, partyFor, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot,
+  EventNumber, Name, ReadPosition, Rationale, hostSession, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot,
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
@@ -297,6 +297,7 @@ const maySubmit = (actor: AuthenticatedActor, party: Party | undefined) => {
     case 'Reviewer': return actor._tag === 'Review' || actor._tag === 'Human'
     case 'Pipeline':
     case 'Assignee': return actor._tag === 'Staff'
+    case 'Staff': return actor._tag === 'Staff' || actor._tag === 'Review'
     case 'Anyone':
     case 'Recipient':
     case 'Proposer': return actor._tag === 'Human' || actor._tag === 'Staff' || actor._tag === 'Host'
@@ -398,17 +399,24 @@ const moveFor = (
     if (request.move === 'stopped') {
       if (!task) return Result.fail(retired())
       const phase = task.phase
-      if (request.input._tag === 'Work' && authenticated._tag === 'Staff' &&
-          phase?._tag === 'Requested' && (phase.target._tag === 'Work' || phase.target._tag === 'Budget') &&
-          phase.target.attempt === request.input.attempt && phase.target.session === authenticated.session.key)
-        return moved({ ...request, from: 'Requested', input: request.input })
-      if (request.input._tag === 'Review' && authenticated._tag === 'Review' &&
-          authenticated.line === line && authenticated.queuedIn === request.input.queuedIn &&
-          phase?._tag === 'Requested' && phase.target._tag === 'Review' &&
-          phase.target.assignment.actor.key === authenticated.session.key &&
-          phase.target.assignment.queuedIn === authenticated.queuedIn)
-        return moved({ ...request, from: 'Requested', input: request.input })
-      return Result.fail(retired())
+      if (phase._tag !== 'Requested') return Result.fail(retired())
+      if (authenticated._tag !== 'Staff' && authenticated._tag !== 'Review') return Result.fail(retired())
+      if (phase.work._tag === 'Attempt') {
+        if (authenticated._tag !== 'Staff' || authenticated.session.key !== phase.work.session)
+          return Result.fail(retired())
+        if (request.input._tag !== 'Work' || request.input.attempt !== phase.work.attempt)
+          return Result.fail(retired())
+      } else {
+        const { assignment } = phase.work
+        // The named session's review credential, already bound to the group's head, is the
+        // only authority for a Review stop.
+        if (authenticated._tag !== 'Review' || authenticated.line !== line ||
+            authenticated.queuedIn !== assignment.queuedIn ||
+            authenticated.session.key !== assignment.actor.key ||
+            request.input._tag !== 'Review' || request.input.queuedIn !== assignment.queuedIn)
+          return Result.fail(retired())
+      }
+      return moved({ ...request, from: 'Requested', input: request.input })
     }
     if (request.move === 'review') {
       const group = request.input.members
@@ -531,12 +539,7 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
     const authority = yield* (yield* Authority).actor
     const duty = request.line === 'Task' && request.move === 'open' && request.input._tag === 'Partition'
       ? 'Owner' : submissionParty(request)
-    // A move whose checked input names its target carries that target's party (the Requested
-    // stop is the assignee's for Work and the reviewer's for Review).
-    const inputTag = request.line === 'Task' && request.move === 'stopped'
-      ? request.input._tag === 'Work' || request.input._tag === 'Review' ? request.input._tag : undefined
-      : undefined
-    const party = duty === undefined ? undefined : partyFor(duty, inputTag)
+    const party = typeof duty === 'string' ? duty : undefined
     // The bound host's pane also serves the work roles assigned to its staff.
     const authenticated: AuthenticatedActor = authority._tag === 'Host' && party !== 'Host'
       ? { _tag: 'Staff', session: authority.session } : authority

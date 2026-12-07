@@ -4,7 +4,7 @@ import { open, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { resultInput, taskKey, toWorking } from '../../src/store/task.probe.ts'
 import {
   ActEvent, ProjectEvent, ProposalEvent, QuestionEvent, ReadPosition, SessionEvent, StoredEvent, TaskEvent,
-  actLine, edge, line, partyFor, projectLine, proposalLine, questionLine, sessionLine, taskLine, type Task,
+  actLine, edge, line, projectLine, proposalLine, questionLine, sessionLine, taskLine, type Task,
 } from '../schema/project.ts'
 import { lineChange } from './line-change.ts'
 import { applyEvent, fold } from './project.ts'
@@ -113,13 +113,14 @@ test('a non-terminal zero-move state is refused as a dead end', () => {
   // A dropped task's one move is the sender's settle; a settled drop simply never takes it.
   expect(Object.entries(taskLine.Dropped.moves).map(([move, edge]) => [move, edge.owes])).toEqual([['drop', 'Sender']])
   // A Working stop's static duty follows its input tag (Drop -> Sender, Budget -> Engine).
-  expect(partyFor(taskLine.Working.moves.stop.owes!, 'Drop')).toBe('Sender')
-  expect(partyFor(taskLine.Working.moves.stop.owes!, 'Budget')).toBe('Engine')
-  // A Requested stop's static duty and destinations follow the target the checked input names.
-  expect(partyFor(taskLine.Requested.moves.stopped.owes!, 'Work')).toBe('Assignee')
-  expect(partyFor(taskLine.Requested.moves.stopped.owes!, 'Review')).toBe('Reviewer')
-  expect(edge(taskLine, 'Requested', 'stopped', 'Raised', 'Work')).toBe('Allowed')
-  expect(edge(taskLine, 'Requested', 'stopped', 'Raised', 'Review')).toBe('Blocked')
+  const stopOwes = taskLine.Working.moves.stop.owes
+  if (!(stopOwes instanceof Map)) throw new Error('Working.stop owes a keyed party')
+  expect(stopOwes.get('Drop')).toBe('Sender')
+  expect(stopOwes.get('Budget')).toBe('Engine')
+  // A Requested stop is the staff's; its reason decides the destination.
+  expect(taskLine.Requested.moves.stopped.owes).toBe('Staff')
+  expect(edge(taskLine, 'Requested', 'stopped', 'Dropped')).toBe('Allowed')
+  expect(edge(taskLine, 'Requested', 'stopped', 'Raised')).toBe('Allowed')
   // A keyed duty/destination outside the move's own input tags fails to type-check.
   const illegalTable = () => line({
     Working: {

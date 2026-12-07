@@ -54,13 +54,14 @@ input. A stored event is written by the engine itself when it applies a move or 
 companions. A refusal names the first check that failed and changes nothing.
 
 Line tables also name the party owed the next move: `Owner`, `Host`, `Pipeline`, `Sender`,
-`Assignee`, `Reviewer`, `Recipient`, `Proposer`, `Engine`, or `None`. `work wait` and the page
+`Assignee`, `Reviewer`, `Staff`, `Recipient`, `Proposer`, `Engine`, or `None`. `work wait` and the page
 derive the next step from that duty, not from a marker an agent writes.
 
 ## Who owes the next move
 
 - A newly sent task owes its assignee a start.
-- A working task owes its assignee a report, raise, or stop confirmation.
+- A working task owes its assignee a report or raise.
+- A requested stop owes the staff whose session runs the stopped work a stop confirmation.
 - A ready result owes the engine the command observations; then it owes a fresh reviewer.
 - A raised task owes the pipeline an assessment, and then its fix path.
 - A split parent owes its sender a join, redistribute, or collection; its parts follow their

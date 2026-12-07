@@ -158,16 +158,16 @@ export const drive = (
           why: phase.why, found: finding,
         })) }
       if (phase._tag === 'Requested') {
-        if (phase.target._tag !== 'Review')
+        if (phase.work._tag !== 'Review')
           return { step, result: apply(taskEvent(project, task,
-            liveSession(project, phase.target.session) ? { _tag: 'Session', key: phase.target.session } : { _tag: 'Human' },
-            'Requested', 'stopped', { _tag: 'Work', attempt: phase.target.attempt, found: finding })) }
+            liveSession(project, phase.work.session) ? { _tag: 'Session', key: phase.work.session } : { _tag: 'Human' },
+            'Requested', 'stopped', { _tag: 'Work', attempt: phase.work.attempt, found: finding })) }
         return { step, result: apply(taskEvent(project, task,
-          liveSession(project, phase.target.assignment.actor.key)
-            ? { _tag: 'Session', key: phase.target.assignment.actor.key } : { _tag: 'Human' },
-          'Requested', 'stopped', { _tag: 'Review', queuedIn: phase.target.assignment.queuedIn, found: finding })) }
+          liveSession(project, phase.work.assignment.actor.key)
+            ? { _tag: 'Session', key: phase.work.assignment.actor.key } : { _tag: 'Human' },
+          'Requested', 'stopped', { _tag: 'Review', queuedIn: phase.work.assignment.queuedIn, found: finding })) }
       }
-      return { step, result: Result.fail(refuse('WrongMove', Rationale.make('No stop target.'))) }
+      return { step, result: Result.fail(refuse('WrongMove', Rationale.make('No stop.'))) }
     case 'Split':
       return { step, result: apply(taskEvent(project, task, actorFor(project, task), 'Raised', 'split', {
         why: 'Cut the brief into parts.', reviewFit: 'One pass reviews the parts.',

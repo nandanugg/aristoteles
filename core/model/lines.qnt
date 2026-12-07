@@ -193,7 +193,7 @@ module lines {
 // so this table is separate rather than imported from `taskLine`.
 module waitLine {
   type WaitPhase = Sent | Working | ReadyToReview | Reviewing | Done | Split | Raised | Requested | Dropped | Blocked
-  type WaitDuty = Assignee | Reviewer | Sender | Engine | Pipeline | Owner | NoDuty
+  type WaitDuty = Assignee | Reviewer | Sender | Engine | Pipeline | Owner | Staff | NoDuty
   type WaitMove = { to: WaitPhase, by: WaitDuty }
   type WaitRow = { owes: WaitDuty, moves: Set[WaitMove] }
   pure val waitLine: WaitPhase -> WaitRow = Map(
@@ -232,9 +232,9 @@ module waitLine {
       { to: Sent, by: Owner }, { to: Split, by: Owner },
       { to: Dropped, by: Sender }) },
     Requested -> { owes: NoDuty, moves: Set(
-      { to: Dropped, by: Assignee }, { to: Dropped, by: Reviewer },
+      { to: Dropped, by: Staff }, { to: Raised, by: Staff },
       { to: Dropped, by: Engine },
-      { to: Raised, by: Assignee }, { to: Raised, by: Engine }) },
+      { to: Raised, by: Engine }) },
     Dropped -> { owes: NoDuty, moves: Set({ to: Dropped, by: Sender }) },
     Blocked -> { owes: NoDuty, moves: Set() }
   )
@@ -252,7 +252,7 @@ module waitLine {
 // which attempt is unsettled (and which one a report or a drop must account for), who owes
 // the next move (and whether a move is possible for each authority), whether a Sent part may
 // start, and why it waits. The checks import this module; none restates a rule. The flags
-// are mechanism parameters (a finding settles, a requested stop follows its target, a Serial
+// are mechanism parameters (a finding settles, a requested stop names its staff, a Serial
 // Result needs Done, the host queue blocks); a check passes the true rules and its mutant
 // flips exactly one. `wait = WReady` means no staff-session block, not that nobody owes a
 // move: Raised, Split and Done keep line parties but no staff wait.
@@ -271,7 +271,7 @@ module derivation {
   type DAttempt = NoAttempt | Attempted(int)
   type DCarried = NoCarry | Carried(int)
   type DCause = CBrief | CWork
-  type DTarget = WorkTarget | ReviewTarget
+  type DStopWork = WorkAttempt | WorkReview
   type DMembership = CurrentMember | ReplacedMember
   type DParentKind = NoParent | SplitParent | StaleParent | OtherParent | PreviousParent
   type DOrder = Independent | SerialFinished | SerialResult | Parallel
@@ -281,7 +281,7 @@ module derivation {
   type DSession = SessionLive | SessionPaused | SessionStarting | SessionEnded | SessionMissing
   type DReason =
     | RTries | RMisses | RNoRule | RTooBig | RWrongTask | RInterference | RContractWrong | RRejected
-  type DParty = PartyAssignee | PartyReviewer | PartySender | PartyEngine | PartyPipeline | PartyOwner | PartyNone
+  type DParty = PartyAssignee | PartyReviewer | PartySender | PartyEngine | PartyPipeline | PartyOwner | PartyStaff | PartyNone
   type DAdmission = AReady | APredecessor | AContract | AReplaced
   type TaskRef = Subject | Blocker | Parent
   type DWait =
@@ -293,11 +293,11 @@ module derivation {
   // the depth witness; `previous`/`observed`/`retained` are the carried results the journal
   // keeps by value.
   type Facts = {
-    phase: DPhase, work: DWork, membership: DMembership, parent: DParentKind,
+    phase: DPhase, taskWork: DWork, membership: DMembership, parent: DParentKind,
     attempt: int, own: DAttempt, previous: DCarried, observed: DCarried, retained: DCarried,
     found: bool, cause: DCause, feedbackCarried: bool, inherited: DAttempt, outer: int,
     order: DOrder, prior: DPrior, contract: bool,
-    target: DTarget, reason: DReason, fixPending: bool, fixDue: bool,
+    work: DStopWork, reason: DReason, fixPending: bool, fixDue: bool,
     fixGuidance: bool, contractFixDue: bool, ownerEligible: bool,
     reviewWaiting: bool, collected: bool, nested: bool,
     assigneeSession: DSession, reviewerSession: DSession,
@@ -472,12 +472,14 @@ module derivation {
   pure def assigneePossible(facts: Facts): bool =
     (facts.phase == DSent and admission(facts) == AReady and observationWait(facts).size() == 0 and
       facts.assigneeSession == SessionLive) or
-    (facts.phase == DWorking and facts.assigneeSession == SessionLive) or
-    (facts.phase == DRequested and facts.target == WorkTarget and facts.assigneeSession == SessionLive)
+    (facts.phase == DWorking and facts.assigneeSession == SessionLive)
   pure def reviewerPossible(facts: Facts): bool =
-    (facts.phase == DReviewing and facts.reviewWaiting and facts.reviewerSession == SessionLive and
-      facts.capacity and (not(queueBlocks) or not(facts.queue))) or
-    (facts.phase == DRequested and facts.target == ReviewTarget and facts.reviewerSession == SessionLive)
+    facts.phase == DReviewing and facts.reviewWaiting and facts.reviewerSession == SessionLive and
+      facts.capacity and (not(queueBlocks) or not(facts.queue))
+  pure def staffPossible(facts: Facts): bool =
+    facts.phase == DRequested and
+      ((facts.work == WorkAttempt and facts.assigneeSession == SessionLive) or
+        (facts.work == WorkReview and facts.reviewerSession == SessionLive))
   pure def senderPossible(facts: Facts): bool =
     (facts.phase == DSent and admission(facts) == AContract and facts.senderLive) or
     (facts.phase == DRaised and
@@ -485,7 +487,7 @@ module derivation {
       facts.senderLive) or
     // A leaf raised for a broken promise names the parent role that drafts the replacement
     // contract; the fix is not the pipeline's DraftFix, so it has its own fact.
-    (facts.phase == DRaised and facts.work == DLeaf and facts.reason == RContractWrong and
+    (facts.phase == DRaised and facts.taskWork == DLeaf and facts.reason == RContractWrong and
       facts.contractFixDue and facts.senderLive) or
     (facts.phase == DDropped and ownUnsettled(facts) != NoAttempt and facts.senderLive)
   pure def ownerPossible(facts: Facts): bool =
@@ -504,33 +506,32 @@ module derivation {
     else if (party == PartyOwner) ownerPossible(facts)
     else if (party == PartyAssignee) assigneePossible(facts)
     else if (party == PartyReviewer) reviewerPossible(facts)
+    else if (party == PartyStaff) staffPossible(facts)
     else if (party == PartySender) senderPossible(facts)
     else if (party == PartyPipeline) facts.fixDue
     else false
-  pure val authorities = Set(PartyOwner, PartyAssignee, PartyReviewer, PartySender, PartyPipeline, PartyEngine)
+  pure val authorities = Set(PartyOwner, PartyAssignee, PartyReviewer, PartySender, PartyPipeline, PartyEngine, PartyStaff)
   pure def possibleParties(facts: Facts): Set[DParty] =
     authorities.filter(party => possible(facts, party))
 
-  // The by-duty set of the wait line, narrowed by the target of a requested stop and by a
-  // Dropped task's own finding; a Replaced task owes nobody.
+  // The by-duty set of the wait line, narrowed by a Dropped task's own finding; a
+  // Replaced task owes nobody.
   pure def parties(facts: Facts): Set[DParty] =
     if (facts.membership == ReplacedMember) Set()
     else if (facts.phase == DDropped)
       (if (ownUnsettled(facts) != NoAttempt) Set(PartySender) else Set())
-    else if (facts.phase == DRequested)
-      (if (facts.target == WorkTarget) Set(PartyAssignee, PartyEngine) else Set(PartyReviewer, PartyEngine))
     else waitLine.get(waitPhase(facts.phase)).moves.map(move => party(move.by))
 
   pure def party(duty: WaitDuty): DParty = match duty {
     | Assignee => PartyAssignee | Reviewer => PartyReviewer | Sender => PartySender
-    | Engine => PartyEngine | Pipeline => PartyPipeline | Owner => PartyOwner | NoDuty => PartyNone
+    | Engine => PartyEngine | Pipeline => PartyPipeline | Owner => PartyOwner
+    | Staff => PartyStaff | NoDuty => PartyNone
   }
-  pure def requestedDuty(facts: Facts): DParty =
-    if (facts.target == WorkTarget) PartyAssignee else PartyReviewer
+  pure def requestedDuty: DParty = PartyStaff
   pure def defaultOwed(facts: Facts): DParty =
     if (facts.membership == ReplacedMember) PartyNone
     else if (facts.phase == DRequested)
-      (if (requestedOwesNone) PartyNone else requestedDuty(facts))
+      (if (requestedOwesNone) PartyNone else requestedDuty)
     else if (facts.phase == DDropped)
       (if (ownUnsettled(facts) != NoAttempt) PartySender else PartyNone)
     else party(waitLine.get(waitPhase(facts.phase)).owes)
@@ -549,11 +550,11 @@ module derivation {
   pure def waitAnswers(facts: Facts): WaitAnswers = { reason: wait(facts) }
 
   pure val baseFacts: Facts = {
-    phase: DSent, work: DLeaf, membership: CurrentMember, parent: NoParent,
+    phase: DSent, taskWork: DLeaf, membership: CurrentMember, parent: NoParent,
     attempt: 0, own: NoAttempt, previous: NoCarry, observed: NoCarry, retained: NoCarry,
     found: false, cause: CWork, feedbackCarried: false, inherited: NoAttempt, outer: 0,
     order: Independent, prior: NoPrior, contract: false,
-    target: WorkTarget, reason: RNoRule, fixPending: false, fixDue: false,
+    work: WorkAttempt, reason: RNoRule, fixPending: false, fixDue: false,
     fixGuidance: false, contractFixDue: false, ownerEligible: false,
     reviewWaiting: false, collected: false, nested: false,
     assigneeSession: SessionLive, reviewerSession: SessionLive,
@@ -568,6 +569,6 @@ module derivation {
   // A Brief raise's own finding settles the raised attempt; a Work raise's found is the
   // earlier attempt's observation and never settles the attempt it reports.
   pure val raisedBrief: Facts = { ...raised, cause: CBrief, reason: RTooBig }
-  pure val splitParent: Facts = { ...baseFacts, phase: DSplit, work: DParent, own: Attempted(1) }
+  pure val splitParent: Facts = { ...baseFacts, phase: DSplit, taskWork: DParent, own: Attempted(1) }
 
 }

@@ -10,9 +10,11 @@ import { open, ownerInput, session, staffInput, withJournal } from '../../../../
 import { artifactQuote, resultInput, send, taskKey, taskLine, toWorking } from '../../../../src/store/task.probe.ts'
 import { Authority } from '../../../actions/project.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
-import { Projection, ReadPosition, StoredEvents, TaskKey, QuestionKey, taskDropRequest, type Project } from '../../../schema/project.ts'
+import { Projection, ReadPosition, StoredEvents, TaskKey, QuestionKey, EventNumber, taskDropRequest, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
+import { applyTaskMove } from '../../../state/task.ts'
+import { noHistory } from '../../../state/history.ts'
 import { readTrace } from './driver.ts'
 import { expectConsistent } from './derivation.probe.ts'
 
@@ -40,13 +42,13 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('picked-up drop
     const requested = (yield* drop(journal, working)).state
     expectConsistent(requested)
     expect(requested.tasks.get(taskKey)?.phase._tag).toBe('Requested')
-    // The target names the attempt; the phase does not store the same number twice.
+    // The work names the attempt; the phase does not store the same number twice.
     const requestedPhase = requested.tasks.get(taskKey)!.phase
-    expect(requestedPhase).toMatchObject({ _tag: 'Requested', target: { _tag: 'Work', attempt: 1 } })
+    expect(requestedPhase).toMatchObject({ _tag: 'Requested', work: { _tag: 'Attempt', attempt: 1 } })
     expect(requestedPhase._tag === 'Requested' && 'lastAttempt' in requestedPhase).toBe(false)
     // The request stores no observation: the stopped attempt has not reported one.
     expect(requestedPhase._tag === 'Requested' && 'observed' in requestedPhase).toBe(false)
-    expect(taskDuty(requested.tasks.get(taskKey)!)).toBe('Assignee')
+    expect(taskDuty(requested.tasks.get(taskKey)!)).toBe('Staff')
     const step = yield* waitOnProject(journal, Effect.succeed(session.key), working.read)
     expect(step.step).toMatchObject({ _tag: 'Available', for: 'Stop' })
     expect(projectTaskWords(step.project, step.project.tasks.get(taskKey)!)).toContain('Stop this assignment')
@@ -140,6 +142,35 @@ test('a pending drop closed by the session end drops the task’s open question 
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(ended.state)
   })))),
 )
+
+// The reason decides the destination, so a Review work (which can only end as a drop) refuses
+// the Budget reason instead of raising a review.
+test('a requested stop whose work is a review refuses the Budget reason', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = (yield* toWorking(journal)).state
+    const requested = (yield* drop(journal, working)).state
+    const task = requested.tasks.get(taskKey)!
+    const phase = task.phase
+    if (phase._tag !== 'Requested' || phase.work._tag !== 'Attempt')
+      throw new Error('Expected a requested stop on an attempt')
+    const assignment = {
+      _tag: 'Assigned' as const, actor: { _tag: 'Session' as const, key: session.key },
+      queuedIn: EventNumber.make(1),
+    }
+    const illegal = { ...task, phase: { ...phase,
+      reason: { _tag: 'Budget' as const, previous: { _tag: 'None' as const }, feedback: { _tag: 'None' as const } },
+      work: { _tag: 'Review' as const, assignment } } }
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const event = {
+      number: EventNumber.make(Number(requested.read) + 1),
+      actor: { _tag: 'Session' as const, key: session.key },
+      read: requested.read, at: events.at(-1)!.at,
+      line: 'Task' as const, key: taskKey, from: 'Requested' as const, move: 'stopped' as const,
+      input: { _tag: 'Review' as const, queuedIn: assignment.queuedIn, found: { _tag: 'None' as const } },
+    }
+    expect(Result.isFailure(applyTaskMove(requested, illegal, event, noHistory))).toBe(true)
+  })))))
 
 test('confirmed session end closes a pending drop and restarts other work in the same append', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {

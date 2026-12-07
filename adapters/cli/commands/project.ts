@@ -185,8 +185,8 @@ export const waitOnTaskReview = (
     const task = project.tasks.get(actor.key)
     const assigned = task?.phase._tag === 'Reviewing' && task.phase.assignment._tag === 'Assigned'
       ? task.phase.assignment
-      : task?.phase._tag === 'Requested' && task.phase.target._tag === 'Review'
-        ? task.phase.target.assignment : undefined
+      : task?.phase._tag === 'Requested' && task.phase.work._tag === 'Review'
+        ? task.phase.work.assignment : undefined
     if (assigned && assigned.actor.key === session.key && actor.session.staff === session.staff &&
         assigned.queuedIn === actor.queuedIn) {
       return { project, task: task!, history, events }

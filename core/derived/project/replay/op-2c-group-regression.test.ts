@@ -274,3 +274,37 @@ test('stopping the group head through the installed CLI returns the peer to the 
     const assigned = (yield* assignTaskReview(journal, started, b, current)).state
     expect(assigned.tasks.get(b)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
   })))))
+
+// The authority is the session named in `work`, through its review credential: a Staff/Host
+// session alone cannot confirm a Review stop.
+test('a staff session cannot confirm a review stop; the review credential must', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, live, a, token, read } = yield* stopHead(path)
+    const response = yield* projectSubmission(journal, new Request('http://localhost/project/submissions', {
+      method: 'POST', body: JSON.stringify({ ...line(a), read, move: 'stopped',
+        input: { _tag: 'Review', queuedIn: token, found: { _tag: 'None' } } }),
+    })).pipe(Effect.provideService(Authority, {
+      actor: Effect.succeed({ _tag: 'Staff' as const, session: live }),
+    }))
+    expect(response.status).not.toBe(200)
+    expect(yield* journal.eventsAfter(read)).toEqual([])
+  })))))
+
+// The group head's own review credential confirms the stop: the head drops and the peer is
+// released back to the queue in the same append.
+test('the head reviewer’s stop drops the head and releases the peer', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, live, a, b, token, read } = yield* stopHead(path)
+    const response = yield* projectSubmission(journal, new Request('http://localhost/project/submissions', {
+      method: 'POST', body: JSON.stringify({ ...line(a), read, move: 'stopped',
+        input: { _tag: 'Review', queuedIn: token, found: { _tag: 'None' } } }),
+    })).pipe(Effect.provideService(Authority, {
+      actor: Effect.succeed({ _tag: 'Review' as const, session: live, ...line(a), queuedIn: token }),
+    }))
+    expect(response.status).toBe(200)
+    const after = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))!
+    expect(after.tasks.get(a)?.phase._tag).toBe('Dropped')
+    expect(after.tasks.get(b)?.phase).toMatchObject({
+      _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: token },
+    })
+  })))))
