@@ -6,7 +6,7 @@ import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '
 import { acknowledgeSession, readOpenProject, reserveSession } from '../../core/actions/staff-session.ts'
 import {
   Address, EventNumber, FilePath, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
-  pendingContract, pendingFix, refuse, runnerId, staffOfSession, staffedIn, subscriptionOfSession, type Of, Runner as EngineRunner, type Project, type Refusal, type Staff, type StoredEvent,
+  pendingContract, pendingFix, refuse, staffOfSession, staffedIn, subscriptionOfSession, type Of, Runner as EngineRunner, type Project, type Refusal, type Staff, type StoredEvent,
 } from '../../core/schema/project.ts'
 import {
   currentRunner, dbPath, digest, HostCredential, LaunchNonce, LaunchVerifier, projectLock, ProjectCredential,
@@ -528,8 +528,7 @@ export const projectRuns = (
         } catch { return null }
       })()
       const markedRun = hostMarker?.key === 'session:' + key && Schema.is(EngineRunner)(hostMarker.address) &&
-        Result.isSuccess(address) && hostMarker.address._tag === address.success._tag &&
-        runnerId(hostMarker.address) === runnerId(address.success)
+        Result.isSuccess(address) && Schema.toEquivalence(EngineRunner)(hostMarker.address, address.success)
       const markedHost = hostMarker?.key === run.session.key
       if (!timingSafeEqual(Buffer.from(digest(token), 'hex'), Buffer.from(run.verifier, 'hex')) ||
           (!markedRun && (observeBootstrap(dir, key) !== 'live' ||

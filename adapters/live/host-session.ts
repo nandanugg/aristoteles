@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { Effect, Schema } from 'effect'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import {
-  activeWork, boundHostSession, liveSession, Rationale, refuse, runnerId,
+  activeWork, boundHostSession, liveSession, Rationale, refuse, Runner,
   type Of, type StaffSessionKey,
 } from '../../core/schema/project.ts'
 import {
@@ -45,8 +45,7 @@ export const hostSessionCredentials = (
     const session = liveSession(project, key)
     if (!session || (yield* provider.observe(key)) !== 'Running') return yield* Effect.fail(retired())
     const address = yield* currentRunner(env)
-    if (address._tag !== session.address._tag || runnerId(address) !== runnerId(session.address))
-      return yield* Effect.fail(retired())
+    if (!Schema.toEquivalence(Runner)(address, session.address)) return yield* Effect.fail(retired())
     return { project, session }
   })
   return {

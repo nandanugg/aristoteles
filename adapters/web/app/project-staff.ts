@@ -5,7 +5,7 @@ import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../cor
 import { addressWords, capacityWords, rowRoleWords, sessionStatusClass, t3ThreadHref } from './model.ts'
 import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState } from '../../words/project.ts'
 import {
-  aiStaffOf, hostRole, runnerId, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Task,
+  aiStaffOf, hostRole, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { staffWaitChip, waitReasonChip } from './project-reasons.ts'
@@ -33,7 +33,7 @@ function SessionControl({ session, openTerminal }: {
         case 'Pane': return html`<button class="btn small" data-terminal-for=${session.key}
           onClick=${() => openTerminal(session.key)}>Open the terminal</button>`
         case 'Thread': return html`<a class="btn small" data-thread-for=${session.key}
-          data-thread-id=${runnerId(session.address)} href=${t3ThreadHref(session.address)}
+          data-thread-id=${session.address.environment + '/' + session.address.thread} href=${t3ThreadHref(session.address)}
           >Open in T3 Code</a>`
         default: return session.address
       }
@@ -97,7 +97,7 @@ function SessionAddressRow({ session }: {
         case 'Pane': return html`<div class="kv"><span class="k">Pane</span>
           <span class="v" title=${session.address.id}>${session.address.id}</span></div>`
         case 'Thread': return html`<div class="kv"><span class="k">Thread</span>
-          <span class="v" title=${runnerId(session.address)}><a href=${t3ThreadHref(session.address)}>Open in T3 Code</a></span></div>`
+          <span class="v" title=${session.address.environment + '/' + session.address.thread}><a href=${t3ThreadHref(session.address)}>Open in T3 Code</a></span></div>`
         default: return session.address
       }
     default: return session

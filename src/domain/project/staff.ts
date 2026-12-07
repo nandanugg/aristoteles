@@ -71,13 +71,19 @@ export const Runner = Schema.Union([Pane, Thread])
 export type Runner = Of<typeof Runner>
 
 // The one resolver: a new runner tag fails to compile until its switch arm names its variant.
-export const runnerId = (runner: Runner): string => {
+const runnerId = (runner: Runner): string => {
   switch (runner._tag) {
     case 'Pane': return Pane.resolve(runner.id)
     case 'Thread': return Thread.resolve({ thread: runner.thread, environment: runner.environment })
     default: return runner
   }
 }
+
+// Existing-type helpers keep the resolver private: a thread's link and a pane's target.
+export const threadHref = (thread: Extract<Runner, { _tag: 'Thread' }>): URL =>
+  new URL('https://app.t3.codes/threads/' + runnerId(thread))
+export const tmuxTarget = (pane: Extract<Runner, { _tag: 'Pane' }>): Of<typeof Address.Pane> =>
+  Address.Pane.make(runnerId(pane))
 // The usage an observation reports for its session: the provider's measured total, or
 // NotReported when the observation carries no report. The model is the session's staff and
 // the instant is the observation event, so neither is copied here.
