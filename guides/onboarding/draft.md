@@ -146,8 +146,8 @@ introduction: Read the brief and the accepted direction.
 duties: [Build the assigned deliverable against its artifacts.]
 ```
 
-A Role proposal is reviewed like every proposal, with the built-in rules R1–R3 from
-`work onboard rules` (a wide verb and object, no method, and the output it owns). The proposal
+A Role proposal carries the built-in rules R1–R3 from `work onboard rules` (a wide verb and
+object, no method, and the output it owns); the owner checks them on the page. The proposal
 key names the new role key: `proposal:builder` adds `role:builder`. Accepting it adds one entry to
 the roles map; it never changes or removes an existing role. A role is edited only by a
 Responsibility proposal and is never deleted.
@@ -200,7 +200,7 @@ Keep authored drafts in a local folder such as `.work/drafts/`. Submit each thro
 line, proposal key, move, and input. Open with `move: open` and
 `input: { value: ..., previous: { _tag: None } }`. For a new version of an accepted direction,
 give `previous: { _tag: Version, version: ... }` with the complete accepted version. Then use
-`move: submit` with the exact reviewed candidate in `input.value`.
+`move: submit` with the exact candidate in `input.value`.
 
 ```yaml
 # schema: ProposalSubmission
@@ -256,7 +256,7 @@ input:
             knownBreaks: []
 ```
 
-After the draft exists, submit the exact reviewed candidate with `move: submit` and
+After the draft exists, submit the exact candidate with `move: submit` and
 `input: { value: <the same value> }` under the same `line`, `key`, and `move` file shape.
 
 A responsibility value uses `_tag: Responsibility`, the role key, and the responsibility's
@@ -279,7 +279,7 @@ When you need the owner's input, ask a Question about the proposal and its curre
 `work question owner` with `owner: { _tag: Proposal, key: ... }` in the input. The draft owns
 the Question. Wait for its answer before submitting.
 
-A submitted proposal goes to a fresh child of the host's staff. The child runs `work wait`
-with its credential, reads the exact draft, and submits review facts
-(work guide review). The owner accepts or sends back the reviewed version on the
-page. A changed version goes through review again.
+An onboarding proposal goes straight to the owner; there is no fresh child. Draft the
+direction first, with its roles and staffing alongside it. The owner reviews the direction,
+then the roles, then the staffing in that order, accepting or sending back each draft on the
+page. A changed version returns to the owner the same way.

@@ -62,8 +62,9 @@ proposal's Reviewing `next` as `review`.
 ### The flows to reuse
 
 - **Approval.** A proposal (Direction, Staffing, Role, Settings, Contract or Fix) is drafted and
-  submitted. A fresh reviewer reports facts. The owner accepts it, sends it back, or removes it.
-  Acceptance appends `Project.apply` in the same transaction.
+  submitted. During onboarding the owner reviews it directly on the page; after activation a
+  fresh reviewer reports facts. The owner accepts it, sends it back, or removes it. Acceptance
+  appends `Project.apply` in the same transaction.
 - **A version change.** A new direction version is judged by its difference from the version
   before, which includes added and removed artifacts (`src/domain/project/guidance.ts`). Accepted
   artifacts are added, never replaced. Work that depends on a changed rule or a removed artifact is

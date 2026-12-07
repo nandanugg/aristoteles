@@ -50,9 +50,12 @@ standards carry what differs.
    roles, the initial staff, and the subscription. It opens the project, then drafts the
    Direction, Staffing, Responsibility, Role, Settings, and (when needed) Contract proposals.
    The owner can answer questions and edit drafts on the page.
-3. **Fresh review and acceptance.** Each submitted proposal gets a fresh review. The review
-   records one outcome per built-in criterion and any finding. The owner accepts the exact
-   reviewed version or sends it back with a reason.
+3. **Owner review and acceptance.** During onboarding the owner reviews each submitted
+   proposal directly on the page: the direction first, then the roles, then the staffing, in
+   that order. The owner checks the built-in criteria and accepts or sends back each draft; a
+   changed version returns to the owner. After activation, a submitted proposal gets a fresh
+   review that records one outcome per built-in criterion and any finding, and the owner
+   accepts or sends back that reviewed version.
 4. **Activate.** The pasted AI runs `work session start` in its own runner (a tmux pane or a T3 Code thread); that address becomes the host session.
    The owner approves the instruction-file inventory and the artifact set on the page, and the engine
    binds that same session. The owner never runs a setup or session command. When the bound host

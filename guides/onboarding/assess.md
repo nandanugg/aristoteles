@@ -19,8 +19,8 @@ project, so a workflow role served by a person is served by the owner.
 
 Finish with the topics covered and omitted, the evidence for the work the project needs, the
 proposed direction scopes and evidence, and the app-harness changes the owner must make. Use
-`work onboard status` for the current project and read basis. The page shows the drafts after
-fresh review and the exact versions after owner acceptance.
+`work onboard status` for the current project and read basis. The page shows the drafts waiting
+for the owner and the exact versions after owner acceptance.
 
 Name the topics the assessment covered and omitted, so the owner sees the gaps.
 

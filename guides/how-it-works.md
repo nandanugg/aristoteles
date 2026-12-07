@@ -41,7 +41,8 @@ The engine is a set of line tables. Each line has phases and moves from one phas
 A move states the checked input it accepts and the party that owes it. The lines are:
 
 - **Project** — opening, onboarding, activation, active work, ending.
-- **Proposal** — draft, submit, fresh review, owner acceptance or send-back, removal.
+- **Proposal** — draft, submit, owner review (a fresh review outside onboarding), owner
+  acceptance or send-back, removal.
 - **Question** — open, answer, drop.
 - **Task** — sent, working, ready to review, reviewing, done, split, raised, requested, dropped.
   A working attempt records one operation status change per `track` event.
@@ -66,7 +67,8 @@ derive the next step from that duty, not from a marker an agent writes.
 - A raised task owes the pipeline an assessment, and then its fix path.
 - A split parent owes its sender a join, redistribute, or collection; its parts follow their
   order.
-- A proposal owes its fresh reviewer, then the owner.
+- A proposal owes its fresh reviewer, then the owner; an onboarding proposal owes the owner
+  directly.
 - A question owes its recipient.
 - An asked act owes the owner; a direct act applies at once.
 
@@ -89,15 +91,21 @@ Onboarding is made of proposals. Each draft has a subject and a value:
 - **Fix** — a direction, staffing, responsibility, settings, or contract change tied to a
   raised task.
 
-Draft with `work onboard submit` and `move: open` or `move: submit`. A submitted proposal gets a
-fresh child review. The child runs `work wait`, reads the exact draft, and submits facts under
-`work review` (or `work onboard submit` for a proposal response). Every built-in criterion gets
-one outcome, and any finding names its evidence. The owner accepts the exact reviewed version or
-sends it back with a reason. A changed version goes through review again.
+Draft with `work onboard submit` and `move: open` or `move: submit`. Outside onboarding, a
+submitted proposal gets a fresh child review. The child runs `work wait`, reads the exact
+draft, and submits facts under `work review` (or `work onboard submit` for a proposal
+response). Every built-in criterion gets one outcome, and any finding names its evidence. The
+owner accepts the exact reviewed version or sends it back with a reason. A changed version goes
+through review again.
 
-A proposal review is a **fresh** review: the reviewer did not write the draft. The review
-records Holds/Breaks for the built-in rules and any finding; it never edits the draft. The owner
-sees the reviewed version and accepts or sends it back on the page.
+An onboarding proposal has no fresh child: the owner reviews the draft on the page. The host
+drafts the direction first, with its roles and staffing alongside it; the owner reviews the
+direction, then the roles, then the staffing in that order, accepting or sending back each
+draft. Activation checks the accepted set as a whole.
+
+Outside onboarding, a proposal review is a **fresh** review: the reviewer did not write the
+draft. The review records Holds/Breaks for the built-in rules and any finding; it never edits
+the draft. The owner sees the reviewed version and accepts or sends it back on the page.
 
 ## The review queue and groups
 

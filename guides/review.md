@@ -2,9 +2,10 @@
 
 ## A fresh review
 
-A submitted proposal or a reported result goes to a fresh child of the staff that serves the
-reviewer's role. Run the command printed by `work wait` for your fresh child. A review judges
-one deliverable against the artifact it names; the direction declares both.
+A reported result, or a proposal submitted outside onboarding, goes to a fresh child of the
+staff that serves the reviewer's role. An onboarding proposal has no fresh child: the owner
+reviews it on the page. Run the command printed by `work wait` for your fresh child. A review
+judges one deliverable against the artifact it names; the direction declares both.
 
 When the reviewer is `Owner`, there is no fresh child: the stage waits for the owner as
 **Waits for you**, and the owner reports the same task review facts from the page or with
