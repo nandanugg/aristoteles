@@ -51,7 +51,7 @@ export const targetMove = (project: Project, target: Of<typeof ActTarget>): Move
     case 'Drop': {
       const phase = project.tasks.get(target.task)?.phase
       if (phase?._tag === 'Working')
-        return { line: 'Task', key: target.task, from: 'Working', move: 'drop', input: { _tag: 'Drop', why: target.why } }
+        return { line: 'Task', key: target.task, from: 'Working', move: 'stop', input: { _tag: 'Drop', why: target.why } }
       return { line: 'Task', key: target.task, from: dropFrom(phase?._tag), move: 'drop',
         input: { why: target.why, found: target.found } } as MoveInput
     }
@@ -463,7 +463,7 @@ export const budgetRaise = (root: Task): MoveInput | undefined => {
   switch (root.phase._tag) {
     case 'Sent': return { line: 'Task', key: root.key, from: 'Sent', move: 'raise',
       input: { _tag: 'Budget', why: budgetWhy() } }
-    case 'Working': return { line: 'Task', key: root.key, from: 'Working', move: 'drop',
+    case 'Working': return { line: 'Task', key: root.key, from: 'Working', move: 'stop',
       input: { _tag: 'Budget', why: budgetWhy() } }
     case 'Split': return { line: 'Task', key: root.key, from: 'Split', move: 'raise',
       input: { _tag: 'Budget', why: budgetWhy() } }
@@ -511,7 +511,7 @@ export const requiredFollowing = (
 export const companionKind = (event: StoredEvent): 'Required' | 'Independent' => {
   const required = event.line === 'Task'
     ? (event.from === null && event.input._tag === 'Part') || event.move === 'close' ||
-      (event.from === 'Working' && event.move === 'drop' && '_tag' in event.input && event.input._tag === 'Budget') ||
+      (event.from === 'Working' && event.move === 'stop' && event.input._tag === 'Budget') ||
       (event.from === 'Requested' && event.move === 'raise') ||
       (event.from === 'Split' && event.move === 'next') ||
       (event.from === 'Done' && event.move === 'back') ||

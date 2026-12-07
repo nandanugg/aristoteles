@@ -222,10 +222,10 @@ export const applyTaskMove = (
       ? enterParent(before as Extract<TaskPhase, { _tag: 'Split' }>)
       : enterLeaf(before as Extract<TaskPhase, { _tag: 'Sent' | 'Working' }>)
   }
-  if (event.move === 'drop' && event.from !== 'Raised') {
-    if (event.from === 'Working' && '_tag' in event.input && event.input._tag === 'Budget') {
-      // The executor rule: the engine's Budget stop reuses Working.drop -> Requested. Work
-      // never moves off a live or paused session in the same move.
+  if (event.move === 'stop') {
+    if (event.input._tag === 'Budget') {
+      // The executor rule: a spent Working task is asked to stop first; work never moves off a
+      // live or paused session in the same move.
       if (actor._tag !== 'Human' || before._tag !== 'Working' || !budgetSpentNow(project, task, history, event.at)) return wrongMove()
       const { attempt } = before
       return enterLeaf({
@@ -238,15 +238,18 @@ export const applyTaskMove = (
     }
     const sender = checkSender(project, task, actor, read, relayedTarget(project, event.number, 'Drop') !== undefined)
     if (Result.isFailure(sender)) return Result.fail(sender.failure)
-    if (before._tag === 'Working') {
-      // The staff is still working: the sender asks it to stop. The finding arrives with
-      // the staff's own `stopped`; a crash before it leaves the drop unsettled.
-      return enterLeaf({
-        _tag: 'Requested', why: event.input.why,
-        target: { _tag: 'Work', attempt: before.attempt.number, session: before.attempt.actor.key,
-          operations: before.attempt.operations },
-      })
-    }
+    if (before._tag !== 'Working') return wrongMove()
+    // The staff is still working: the sender asks it to stop. The finding arrives with
+    // the staff's own `stopped`; a crash before it leaves the drop unsettled.
+    return enterLeaf({
+      _tag: 'Requested', why: event.input.why,
+      target: { _tag: 'Work', attempt: before.attempt.number, session: before.attempt.actor.key,
+        operations: before.attempt.operations },
+    })
+  }
+  if (event.move === 'drop' && event.from !== 'Raised') {
+    const sender = checkSender(project, task, actor, read, relayedTarget(project, event.number, 'Drop') !== undefined)
+    if (Result.isFailure(sender)) return Result.fail(sender.failure)
     if (before._tag === 'Reviewing' && task.work._tag === 'Parent' && before.assignment._tag === 'Assigned') {
       // The parent's review child still holds the assignment: ask it to stop first, but
       // only while the collection is still current (the same guard a direct drop reads).

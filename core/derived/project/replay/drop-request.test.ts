@@ -21,7 +21,7 @@ const nameOf = (line: string, from: string | null, move: string): string | undef
   if (line !== 'Task') return undefined
   if (from === 'Sent' && move === 'next') return 'Pickup'
   if (from === 'Sent' && move === 'drop') return 'Close'
-  if (from === 'Working' && move === 'drop') return 'Request'
+  if (from === 'Working' && move === 'stop') return 'Request'
   if (from === 'Working' && move === 'next') return 'Report'
   if (move === 'close') return 'Close'
   return undefined

@@ -15,7 +15,7 @@ import { expectConsistent } from './derivation.probe.ts'
 const check = 'dropPause'
 const taskKeyOf = (project: Project) => [...project.tasks.keys()][0]!
 const nameOf = (event: { line: string, from: string | null, move: string, input: unknown }): string | undefined => {
-  if (event.line === 'Task' && event.move === 'drop' && event.from === 'Working') return 'Request'
+  if (event.line === 'Task' && event.move === 'stop' && event.from === 'Working') return 'Request'
   if (event.line === 'Task' && event.move === 'next' && event.from === 'Working') return 'Report'
   if (event.line === 'Task' && event.move === 'stopped') return 'Stop'
   if (event.line === 'Task' && event.move === 'close') return 'Close'

@@ -30,7 +30,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Move | `accept`, `addBudget`, `answer`, `apply`, `applyFix`, `assess`, `assign`, `back`, `cancel`, `drop`, `end` |
 | Move | `joinParts`, `next`, `open`, `raise`, `recheck`, `redistribute`, `release`, `remove`, `report`, `restart`, `review` |
 | Move | `sendBack`, `split`, `start`, `submit`, `takeAsIs`, `tooBig`, `track`, `tryAgain` |
-| Move | `close`, `stopped`, `relay`, `withdraw`, `decline` |
+| Move | `close`, `stop`, `stopped`, `relay`, `withdraw`, `decline` |
 | Tag | `Accepted`, `Activating`, `Active`, `Answered`, `Anyone`, `Assessed`, `Assigned`, `Assignee`, `Attempt` |
 | Tag | `Act`, `Answer`, `Applied`, `Asked`, `Back`, `Declined`, `Direct`, `Drop`, `End`, `Risky`, `SendBack`, `Start`, `TakeAsIs`, `TryAgain`, `Accept` |
 | Tag | `Attempted`, `Available`, `Break`, `Breaks`, `Brief`, `BrokenPromise`, `Budget`, `CollectedResults`, `Command`, `CommandOutput`, `Company`, `Contract`, `ContractWrong`, `Deleted` |

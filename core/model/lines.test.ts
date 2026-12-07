@@ -35,23 +35,21 @@ const waitRows = (): ReadonlyMap<string, Row> => {
   return rows
 }
 
-const moveParties = (
-  owes: string | Readonly<Record<string, string>> | undefined, fallback: string,
-): readonly string[] => owes === undefined ? [fallback] : typeof owes === 'string' ? [owes] : Object.values(owes)
-
 const engineRows = (): ReadonlyMap<string, Row> => {
   const rows = new Map<string, Row>()
   for (const [phase, row] of Object.entries(taskLine)) {
     if (phase === 'null') continue
-    const moves = Object.entries(row.moves).flatMap(([name, move]) => {
-      const parties = phase === 'Working' && name === 'drop'
-        ? [...moveParties(move.owes, row.owes), 'Engine']
-        : moveParties(move.owes, row.owes)
-      return parties.flatMap((by) =>
-        (move.to as readonly string[])
-          // Requested.stopped only raises Budget for a Work target (Assignee), never Review (Reviewer).
-          .filter((to) => !(phase === 'Requested' && name === 'stopped' && to === 'Raised' && by === 'Reviewer'))
-          .map((to) => ({ to, by })))
+    const moves = Object.entries(row.moves).flatMap(([, move]) => {
+      const owes: string | ReadonlyMap<string, string> = move.owes ?? row.owes
+      const to = move.to as readonly string[] | ReadonlyMap<string, readonly string[]>
+      if (typeof owes === 'string') {
+        const targets: readonly string[] = to instanceof Map ? [...to.values()].flat() : (to as readonly string[])
+        return targets.map((target) => ({ to: target, by: owes }))
+      }
+      return [...owes.entries()].flatMap(([tag, by]) => {
+        const targets: readonly string[] = to instanceof Map ? (to.get(tag) ?? []) : (to as readonly string[])
+        return targets.map((target) => ({ to: target, by }))
+      })
     })
     const unique = moves.filter((move, index) =>
       moves.findIndex((other) => other.to === move.to && other.by === move.by) === index)

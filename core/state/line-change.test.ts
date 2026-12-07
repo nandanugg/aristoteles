@@ -20,12 +20,16 @@ test('each stored event belongs to one edge and every declared move has a codec'
   for (const [line, table, schema] of lines) {
     const declared: string[] = []
     for (const [from, state] of Object.entries(table)) {
-      for (const [move, edge] of Object.entries<{ readonly to: readonly string[] }>(state.moves)) {
+      for (const [move, edge] of Object.entries<{ readonly to: readonly string[] | ReadonlyMap<string, readonly string[]> }>(state.moves)) {
         declared.push(from + '.' + move)
-        expect(edge.to.length).toBeGreaterThan(0)
-        expect(new Set(edge.to).size).toBe(edge.to.length)
-        for (const to of edge.to) expect(Object.hasOwn(table, to)).toBe(true)
-        if (move === 'next') expect(edge.to).not.toContain(from)
+        const groups = edge.to instanceof Map ? [...edge.to.values()] : [edge.to]
+        expect(groups.length).toBeGreaterThan(0)
+        for (const targets of groups) {
+          expect(targets.length).toBeGreaterThan(0)
+          expect(new Set(targets).size).toBe(targets.length)
+          for (const to of targets) expect(Object.hasOwn(table, to)).toBe(true)
+          if (move === 'next') expect(targets).not.toContain(from)
+        }
       }
     }
     const coded = schema.members.map(({ fields }) => {
@@ -47,8 +51,8 @@ test('each stored event belongs to one edge and every declared move has a codec'
 type LineTable = Readonly<Record<string, {
   readonly owes: string
   readonly moves: Readonly<Record<string, {
-    readonly to: readonly string[]
-    readonly owes?: string | Readonly<Record<string, string>>
+    readonly to: readonly string[] | ReadonlyMap<string, readonly string[]>
+    readonly owes?: string | ReadonlyMap<string, string>
   }>>
 }>>
 // The states that may legitimately have no move out. `Done` is not here: it keeps its back
@@ -76,10 +80,13 @@ const lineProblems = (line: string, table: LineTable): string[] =>
       const owes = edge.owes ?? state.owes
       const noParty = typeof owes === 'string'
         ? owes === 'None'
-        : Object.keys(owes).length === 0 || Object.values(owes).some((party) => party === 'None')
+        : owes.size === 0 || [...owes.values()].some((party) => party === 'None')
       if (noParty) problems.push(`${line}.${phase}.${move} names no party`)
-      if (edge.to.length === 0) problems.push(`${line}.${phase}.${move} has no destination`)
-      if (new Set(edge.to).size !== edge.to.length) problems.push(`${line}.${phase}.${move} repeats a destination`)
+      const groups = edge.to instanceof Map ? [...edge.to.values()] : [edge.to]
+      if (groups.length === 0 || groups.some((targets) => targets.length === 0))
+        problems.push(`${line}.${phase}.${move} has no destination`)
+      if (groups.some((targets) => new Set(targets).size !== targets.length))
+        problems.push(`${line}.${phase}.${move} repeats a destination`)
     }
     return problems
   })
@@ -105,6 +112,9 @@ test('a non-terminal zero-move state is refused as a dead end', () => {
   expect(lineProblems('Task', stuck)).toEqual(['Task.Stuck has no move and is not terminal'])
   // A dropped task's one move is the sender's settle; a settled drop simply never takes it.
   expect(Object.entries(taskLine.Dropped.moves).map(([move, edge]) => [move, edge.owes])).toEqual([['drop', 'Sender']])
+  // A Working stop's static duty follows its input tag (Drop -> Sender, Budget -> Engine).
+  expect(partyFor(taskLine.Working.moves.stop.owes!, 'Drop')).toBe('Sender')
+  expect(partyFor(taskLine.Working.moves.stop.owes!, 'Budget')).toBe('Engine')
   // A Requested stop's static duty follows the target the checked input names.
   expect(partyFor(taskLine.Requested.moves.stopped.owes!, 'Work')).toBe('Assignee')
   expect(partyFor(taskLine.Requested.moves.stopped.owes!, 'Review')).toBe('Reviewer')

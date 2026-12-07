@@ -489,7 +489,7 @@ exec sleep 90
     const dropCard = browser.page.getByRole('article', { name: dropName, exact: true })
     await dropCard.getByRole('textbox', { name: 'Why drop this task?' }).fill('The work is no longer needed.')
     await dropCard.getByRole('button', { name: 'Request drop' }).click()
-    await dropCard.getByText('Drop requested · The work is no longer needed.').waitFor()
+    await dropCard.getByText('Stop requested · dropped by sender · The work is no longer needed.').waitFor()
     const stopTask = await ok(['wait'], live)
     expect(stopTask).toContain('Stop this assignment')
     expect(stopTask).toContain('work stopped')

@@ -48,12 +48,13 @@ wrapper type, or a new word for an existing idea.
 Each line is a table of `state -> moves -> to-states`. Each move has a checked input and an owed
 `Party`. The tables live in `src/domain/project/events.ts`, built with `line` and `protocol` from
 `src/domain/project/lines.ts`. Some moves are submitted under another name: the task's Sent `raise`
-is submitted as `tooBig`, and the task's and proposal's Reviewing `next` as `review`.
+is submitted as `tooBig`, its Working `stop` (for a sender drop) as `drop`, and the task's and
+proposal's Reviewing `next` as `review`.
 
 | Line | States | Moves |
 | --- | --- | --- |
 | Project | Onboarding, Activating, RollingBack, Active, Started, Ended | `open`, `next`, `apply`, `back`, `start`, `end` |
-| Task | Sent, Working, ReadyToReview, Reviewing, Done, Split, Raised, Requested, Dropped | `open`, `next`, `split`, `drop`, `raise`, `track`, `restart`, `recheck`, `assign`, `release`, `back`, `joinParts`, `redistribute`, `assess`, `tryAgain`, `applyFix`, `addBudget`, `takeAsIs`, `stopped`, `close` |
+| Task | Sent, Working, ReadyToReview, Reviewing, Done, Split, Raised, Requested, Dropped | `open`, `next`, `split`, `drop`, `stop`, `raise`, `track`, `restart`, `recheck`, `assign`, `release`, `back`, `joinParts`, `redistribute`, `assess`, `tryAgain`, `applyFix`, `addBudget`, `takeAsIs`, `stopped`, `close` |
 | Session | Starting, Live, Paused, Ended | `open`, `next`, `cancel`, `report` |
 | Question | Open, Answered, Dropped | `open`, `answer`, `drop` |
 | Proposal | Drafting, Reviewing, WaitingForOwner, Accepted, Removed | `open`, `submit`, `assign`, `release`, `next`, `sendBack`, `accept`, `remove` |

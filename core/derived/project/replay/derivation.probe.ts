@@ -36,8 +36,8 @@ const engineParties = (project: Project, task: Task): readonly string[] => {
     return phase.target._tag === 'Review' ? ['Reviewer', 'Engine'] : ['Assignee', 'Engine']
   const row = taskLine[phase._tag]
   const duties = Object.values(row.moves).flatMap((move) => {
-    const owes = move.owes ?? row.owes
-    return typeof owes === 'string' ? [owes] : Object.values(owes as Readonly<Record<string, string>>)
+    const owes: string | ReadonlyMap<string, string> = move.owes ?? row.owes
+    return typeof owes === 'string' ? [owes] : [...owes.values()]
   })
   return [...new Set(duties.map((duty) => duty === 'None' ? 'NoDuty' : duty))].sort()
 }

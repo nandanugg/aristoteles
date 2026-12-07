@@ -693,7 +693,9 @@ function TaskPanel({ task, project, history, events, submit }: {
         <button type="submit">Add budget</button>
       </form>
     ` : null}
-    ${pending ? html`<p role="status">Drop requested · ${pending.why}</p>` : null}
+    ${pending ? html`<p role="status">${pending.target._tag === 'Budget'
+      ? `Stop requested · run budget spent · ${pending.why}`
+      : `Stop requested · dropped by sender · ${pending.why}`}</p>` : null}
     ${submit && drop !== 'Unavailable' && ownerMayAct ? html`
       ${dropInput({ requiresFound: dropRequiresFinding(project, task),
         requireWhy: phase._tag !== 'Dropped',

@@ -352,9 +352,9 @@ const moveFor = (
     if (request.move === 'back') return moved({ ...request, from: 'Raised' })
     if (request.move === 'drop') {
       const from = project.tasks.get(request.key)?.phase._tag
-      // A dropped task's drop is the settle move; the same checked input fits every drop.
+      // A working task's sender drop is stored as Working.stop{Drop}; CLI and page keep `drop`.
       if (from === 'Working')
-        return moved({ ...request, from, input: { _tag: 'Drop', why: request.input.why } })
+        return moved({ line: 'Task', key: request.key, from, move: 'stop', input: { _tag: 'Drop', why: request.input.why } })
       if (from === 'Sent' || from === 'Split' || from === 'Reviewing' ||
           from === 'ReadyToReview' || from === 'Raised' || from === 'Dropped')
         return moved({ ...request, from })

@@ -442,16 +442,19 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
       case 'Task': {
         if (event.move === 'drop' && event.from === 'Dropped')
           return `Task ${event.key} drop settled · found ${event.input.found._tag}`
+        if (event.move === 'stop') {
+          const reason = event.input._tag === 'Budget' ? 'run budget spent' : 'dropped by sender'
+          return `Task ${event.key} stop requested · ${reason} · ${event.input.why}`
+        }
         if (event.move === 'drop' && event.from !== 'Raised') {
           const task = project.tasks.get(event.key)
-          // A working drop always asks the staff to stop. A parent review drop asks its
-          // assigned reviewer to stop, so it is a request while the task waits in Requested;
-          // when the reviewer's stop or the session's close already landed, the task's later
-          // change number is the batch's record that the drop passed through Requested. A
-          // leaf Reviewing drop records the drop itself, so its change number is the event's.
-          const requested = event.from === 'Working' || (task !== undefined &&
+          // A parent review drop asks its assigned reviewer to stop, so it is a request while the
+          // task waits in Requested; when the reviewer's stop or the session's close already landed,
+          // the task's later change number is the batch's record that the drop passed through
+          // Requested. A leaf Reviewing drop records the drop itself, so its change number is the event's.
+          const requested = task !== undefined &&
             (task.phase._tag === 'Requested' || (task.work._tag === 'Parent' &&
-              task.phase._tag === 'Dropped' && Number(task.changedIn) > Number(event.number))))
+              task.phase._tag === 'Dropped' && Number(task.changedIn) > Number(event.number)))
           return `Task ${event.key} ${requested ? 'drop requested' : 'drop recorded'} · ${event.input.why}`
         }
         if (event.move === 'stopped') return `Task ${event.key} stop confirmed.`

@@ -88,7 +88,7 @@ export const sessionUpdates = (
           return assignee || sentBy || (boundHost && event.input._tag === 'Partition')
         if (event.move === 'split' || event.move === 'joinParts' || event.move === 'redistribute')
           return assignee || sentBy || boundHost
-        if (event.move === 'drop' || event.move === 'stopped' || event.move === 'close')
+        if (event.move === 'drop' || event.move === 'stop' || event.move === 'stopped' || event.move === 'close')
           return assignee || sentBy || boundHost || taskReviewStaff(project, task)?.key === staff.key
         if (event.from === 'Done' && event.move === 'back') return assignee || sentBy || boundHost
         if (event.from === 'ReadyToReview' && event.move === 'recheck')
