@@ -1,6 +1,6 @@
 // An acceptance while a recheck of the same task is open supersedes that recheck.
 //
-// A Done artifact proved R1 and S1 under V1. Accepting V2 opens one recheck that asks for R2
+// A Done result proved R1 and S1 under V1. Accepting V2 opens one recheck that asks for R2
 // and keeps S1. Before that review finishes, V3 is accepted. The acceptance validates the
 // exact move, read and companions first, stops the open review's provider child (the app
 // confirms its process stopped, under the executor rule) and releases it in the same flow:

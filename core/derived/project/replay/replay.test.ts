@@ -301,7 +301,7 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
           feedback._tag === 'Review' ? feedback.breaks.length : 0
         if (phase?._tag === 'Sent') return {
           phase: 'Sent', attempt: task.phase._tag === 'Sent' && task.phase.lastAttempt._tag === 'Attempted' ? task.phase.lastAttempt.number : 0,
-          lifetime: 0, retries: task.retryCount, artifact: null, pointedOut: count(phase.feedback),
+          lifetime: 0, retries: task.retryCount, result: null, pointedOut: count(phase.feedback),
         }
         if (phase?._tag !== 'Working' && phase?._tag !== 'ReadyToReview') throw new Error('Unexpected production work phase')
         const attempt = phase._tag === 'Working' ? phase.attempt
@@ -310,7 +310,7 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
         const image = phase._tag === 'ReadyToReview' && phase.result._tag === 'Attempt' ? phase.result.files[0]?.image : null
         return {
           phase: phase._tag, attempt: attempt.number, lifetime: attempt.actor.key === replacement ? 2 : 1,
-          retries: task.retryCount, pointedOut: count(attempt.feedback), artifact: image?._tag === 'Present' ? Number(image.contents) : null,
+          retries: task.retryCount, pointedOut: count(attempt.feedback), result: image?._tag === 'Present' ? Number(image.contents) : null,
         }
       },
       companions: async () => {
@@ -324,7 +324,7 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
             question?._tag !== 'Answered' || !('text' in question.answer)) throw new Error('A companion record was lost')
         const image = task.result.files[0]?.image
         return {
-          review: task.assignment._tag, artifact: image?._tag === 'Present' ? Number(image.contents) : -1,
+          review: task.assignment._tag, result: image?._tag === 'Present' ? Number(image.contents) : -1,
           commandHolds: task.outcomes.length === 1 && task.outcomes[0]?._tag === 'Holds',
           proposal: pending.assignment._tag, answer: Number(question.answer.text),
         }

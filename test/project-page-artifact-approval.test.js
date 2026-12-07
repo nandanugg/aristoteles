@@ -104,7 +104,7 @@ test('a direction acceptance on the page adds artifacts without replacing them a
       const card = browser.page.locator(`[id=${JSON.stringify(key)}]`)
       yield* Effect.promise(() => card.dispatchEvent('click'))
       const dialog = browser.page.getByRole('dialog', { name: 'Direction', exact: true })
-      const changes = dialog.locator('[aria-label="Target changes"]')
+      const changes = dialog.locator('[aria-label="Artifact changes"]')
       yield* Effect.promise(() => changes.waitFor())
       const words = yield* Effect.promise(() => changes.innerText())
       expect(words).toContain('+ Ledger')

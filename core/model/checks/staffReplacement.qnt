@@ -14,7 +14,7 @@ module staffReplacementCase {
   const retainOnPause: bool
   const stopBeforeEnd: bool
   pure val attempt: Attempt = { number: 1, session: 1, retries: 1, pointedOut: Set(1) }
-  pure val waiting = Reviewing({ result: { artifact: 7, attempt: attempt },
+  pure val waiting = Reviewing({ result: { result: 7, attempt: attempt },
     commands: [{ rule: 1, breaks: false, evidence: true }], review: Waiting })
   pure val pending = ProposalReview({ draft: 1, review: Waiting })
   var state: {

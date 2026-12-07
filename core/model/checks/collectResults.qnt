@@ -4,7 +4,7 @@ module collectResultsCase {
   type Position = FirstReport | FirstDone | SecondDone | RepairedDone
   type Reference = { task: Part, doneIn: Position }
   type Outcome = Holds | Breaks
-  type Material = { artifact: Report, outcome: Outcome }
+  type Material = { result: Report, outcome: Outcome }
   type Entry = Reported(Part) | Completed({ task: Part, material: Material })
   type PartPhase = Working | Done(Reference)
   type Parent = Split | Reviewing(List[Reference])
@@ -17,10 +17,10 @@ module collectResultsCase {
   pure val first = { task: First, doneIn: FirstDone }
   pure val second = { task: Second, doneIn: SecondDone }
   pure val repaired = { task: First, doneIn: RepairedDone }
-  pure val oldMaterial = { artifact: Before, outcome: Breaks }
-  pure val repairedMaterial = { artifact: After, outcome: Holds }
+  pure val oldMaterial = { result: Before, outcome: Breaks }
+  pure val repairedMaterial = { result: After, outcome: Holds }
   pure val initial = Map(FirstReport -> Reported(First), FirstDone -> Completed({ task: First, material: oldMaterial }),
-    SecondDone -> Completed({ task: Second, material: { artifact: Other, outcome: Holds } }))
+    SecondDone -> Completed({ task: Second, material: { result: Other, outcome: Holds } }))
   action init = state' = { parts: Map(First -> Done(first), Second -> Done(second)),
     journal: initial, parent: Split, earlier: [], refused: Set() }
 

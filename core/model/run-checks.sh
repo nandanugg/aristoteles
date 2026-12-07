@@ -19,7 +19,7 @@ awk -F '\t' '
   /^#/ { next }
   {
     if (NF != 4 || $1 !~ /^[a-z][a-zA-Z0-9]*$/ || seen[$1]++ ||
-        $3 !~ /^[0-9]+$/ || $3 < 1 || $4 !~ /^[0-9]+$/ || $4 < 1) {
+        $3 !~ /^[0-9]+$/ || $3 < 1 || $4 !~ /^[0-9]+$/ || $4 < 1 || $3 + 0 > $4 + 0) {
       print "Invalid model registry row " NR > "/dev/stderr"; exit 1
     }
     n = split($2, classes, ",")

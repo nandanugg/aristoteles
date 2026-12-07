@@ -22,7 +22,7 @@ const END = projectLine.Started.moves.end.submission
 
 export const activationStep = (phase: ProjectPhase): string => {
   switch (phase._tag) {
-    case 'Onboarding': return 'Accept the onboarding proposals, then review the activation files and targets.'
+    case 'Onboarding': return 'Accept the onboarding proposals, then review the activation files and artifacts.'
     case 'Activating': return 'The host marks the approved files and acknowledges activation.'
     case 'RollingBack': return 'The server restores the approved files and returns the project to onboarding.'
     case 'Active': return 'Setup is active; work has not started.'
@@ -36,7 +36,7 @@ const phaseWords = (phase: ProjectPhase): string =>
 
 const stepWords = (project: Project): string =>
   project.phase._tag === 'Onboarding' && approvedProposals(project)
-    ? 'Review the activation files and targets, then approve them.'
+    ? 'Review the activation files and artifacts, then approve them.'
     : activationStep(project.phase)
 
 const valueTitle = (project: Project, value: ProposalValue): string =>
@@ -126,13 +126,13 @@ function ActivationPanel({ project, submit, markerFiles }: {
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
 }): ReturnType<typeof html> {
   const [reviewed, setReviewed] = useState<Of<typeof ApprovedFiles> | null>(null)
-  const [reviewTargets, setReviewTargets] = useState<Of<typeof ApprovedArtifacts> | null>(null)
+  const [reviewArtifacts, setReviewArtifacts] = useState<Of<typeof ApprovedArtifacts> | null>(null)
   const [failure, setFailure] = useState<Refusal['why'] | null>(null)
   const [busy, setBusy] = useState(false)
   const { phase: activation, read } = project
   useEffect(() => {
     setReviewed(null)
-    setReviewTargets(null)
+    setReviewArtifacts(null)
     setFailure(null)
   }, [activation._tag])
   const send = async (submission: Extract<Submission, { line: 'Project' }>) => {
@@ -149,8 +149,8 @@ function ActivationPanel({ project, submit, markerFiles }: {
       // The shared ApprovedFiles schema decodes the inventory; the owner sees exactly the paths,
       // hashes and prior marks that the Project next submission will carry.
       setReviewed(await markerFiles())
-      // The owner may approve a subset of the target names the accepted directions declare.
-      setReviewTargets(onboardingTargets.map(({ name }) => Name.make(name)))
+      // The owner may approve a subset of the artifact names the accepted directions declare.
+      setReviewArtifacts(onboardingArtifacts.map(({ name }) => Name.make(name)))
       setFailure(null)
     } catch {
       // The expected refusal of the activation-files read (a bad decode or a failed fetch):
@@ -160,8 +160,8 @@ function ActivationPanel({ project, submit, markerFiles }: {
   }
   const files = filesOf(activation, reviewed)
   const versions = approvedVersions(project, activation)
-  const onboardingTargets = versions.flatMap(({ value }) => value._tag === 'Direction' ? value.artifacts : [])
-  const chosen = reviewTargets ?? onboardingTargets.map(({ name }) => Name.make(name))
+  const onboardingArtifacts = versions.flatMap(({ value }) => value._tag === 'Direction' ? value.artifacts : [])
+  const chosen = reviewArtifacts ?? onboardingArtifacts.map(({ name }) => Name.make(name))
   const gate = activation._tag === 'Onboarding' ? gateWords(project) : []
   const canReview = activation._tag === 'Onboarding' && approvedProposals(project) !== null
   return html`<section aria-label="Activation" class="activation">
@@ -192,16 +192,16 @@ function ActivationPanel({ project, submit, markerFiles }: {
       </li>`)}</ul>
     </div>` : null}
     ${activation._tag === 'Onboarding' && canReview ? html`<div class="activation-actions">
-      ${reviewed ? html`<div class="activation-targets" aria-label="Approved targets">
-          <h3 class="section-title">Targets</h3>
-          <p class="muted">Approve the targets a task may write.</p>
-          <ul>${onboardingTargets.map((target) => html`<li key=${target.name}>
-            <label><input type="checkbox" checked=${chosen.includes(target.name)}
-              onChange=${() => setReviewTargets(chosen.includes(target.name)
-                ? chosen.filter((name) => name !== target.name)
-                : [...chosen, target.name])} /> ${target.name}
-              <span class="chip">${target.access}</span><span class="chip">${target.count}</span></label>
-            <span class="muted">${target.summary}</span></li>`)}</ul>
+      ${reviewed ? html`<div class="activation-artifacts" aria-label="Approved artifacts">
+          <h3 class="section-title">Artifacts</h3>
+          <p class="muted">Approve the artifacts a task may write.</p>
+          <ul>${onboardingArtifacts.map((artifact) => html`<li key=${artifact.name}>
+            <label><input type="checkbox" checked=${chosen.includes(artifact.name)}
+              onChange=${() => setReviewArtifacts(chosen.includes(artifact.name)
+                ? chosen.filter((name) => name !== artifact.name)
+                : [...chosen, artifact.name])} /> ${artifact.name}
+              <span class="chip">${artifact.access}</span><span class="chip">${artifact.count}</span></label>
+            <span class="muted">${artifact.summary}</span></li>`)}</ul>
         </div>
         <button class="btn" disabled=${busy} onClick=${reviewFiles}>Review again</button>
         <button class="btn primary" disabled=${busy} onClick=${() =>

@@ -96,7 +96,7 @@ type WorkObservation = {
   readonly attempt: number
   readonly lifetime: number
   readonly retries: number
-  readonly artifact: number | null
+  readonly result: number | null
   readonly pointedOut: number
 }
 export interface StaffReplacementPort {
@@ -111,7 +111,7 @@ export interface StaffReplacementPort {
   readonly work: () => Promise<WorkObservation>
   readonly companions: () => Promise<{
     readonly review: 'Waiting' | 'Assigned'
-    readonly artifact: number
+    readonly result: number
     readonly commandHolds: boolean
     readonly proposal: 'Waiting' | 'Assigned'
     readonly answer: number
@@ -122,13 +122,13 @@ const replacementWork = (value: Plain): WorkObservation => {
   const { tag, value: raw } = record(value)
   const data = record(raw!)
   if (tag === 'Sent') return {
-    phase: tag, attempt: integer(data.last), retries: integer(data.retries), lifetime: 0, artifact: null, pointedOut: array(data.pointedOut).length,
+    phase: tag, attempt: integer(data.last), retries: integer(data.retries), lifetime: 0, result: null, pointedOut: array(data.pointedOut).length,
   }
   if (tag !== 'Working' && tag !== 'ReadyToReview') throw new Error('Unexpected work phase')
   const attempt = tag === 'ReadyToReview' ? record(data.attempt!) : data
   return {
     phase: tag, attempt: integer(attempt.number), lifetime: integer(attempt.session),
-    retries: integer(attempt.retries), pointedOut: array(attempt.pointedOut).length, artifact: tag === 'ReadyToReview' ? integer(data.artifact) : null,
+    retries: integer(attempt.retries), pointedOut: array(attempt.pointedOut).length, result: tag === 'ReadyToReview' ? integer(data.result) : null,
   }
 }
 
@@ -138,7 +138,7 @@ export const replayStaffReplacementObservations = async (
   const compareWork = async (expected: WorkObservation) => {
     const actual = await port.work()
     if (actual.phase !== expected.phase || actual.attempt !== expected.attempt || actual.lifetime !== expected.lifetime ||
-        actual.retries !== expected.retries || actual.artifact !== expected.artifact || actual.pointedOut !== expected.pointedOut)
+        actual.retries !== expected.retries || actual.result !== expected.result || actual.pointedOut !== expected.pointedOut)
       throw new Error('Replacement work differs: ' + JSON.stringify({ expected, actual }))
   }
   const compareCompanions = async (state: Trace['states'][number]['state']) => {
@@ -147,7 +147,7 @@ export const replayStaffReplacementObservations = async (
     const answer = record(record(state.question!).value!)
     const expected = {
       review: review.review === 'Waiting' ? 'Waiting' : 'Assigned',
-      artifact: integer(record(review.result!).artifact),
+      result: integer(record(review.result!).result),
       commandHolds: array(review.commands).every((outcome) => record(outcome).breaks === false),
       proposal: proposal.review === 'Waiting' ? 'Waiting' : 'Assigned',
       answer: integer(answer.text),

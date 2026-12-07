@@ -11,7 +11,7 @@ module lines {
   type Review = Waiting | By(int)
   type Attempt = { number: int, session: int, retries: int, pointedOut: Set[int] }
   type Outcome = { rule: int, breaks: bool, evidence: bool }
-  type Result = { artifact: int, attempt: Attempt }
+  type Result = { result: int, attempt: Attempt }
   type ReviewInput = { result: Result, commands: List[Outcome], review: Review }
   type TaskPhase[sent, work, ready, review, done, raised] =
     Sent(sent) | Working(work) | ReadyToReview(ready) | Reviewing(review) | Done(done) | Raised(raised)
@@ -51,9 +51,9 @@ module lines {
       }))
     | _ => task
   }
-  pure def reportResult(task: Task, attempt: int, session: int, artifact: int): Task = match task {
+  pure def reportResult(task: Task, attempt: int, session: int, result: int): Task = match task {
     | Working(work) => if (work.number == attempt and work.session == session)
-        taskMove(task, Next, ReadyToReview({ artifact: artifact, attempt: work }))
+        taskMove(task, Next, ReadyToReview({ result: result, attempt: work }))
       else task
     | _ => task
   }

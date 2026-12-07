@@ -27,12 +27,12 @@ test('a command citation shows the part that captured it', () => {
   expect(shown).toContain('Done at 3')
 })
 
-test('a citation names the target it observed', () => {
+test('a citation names the artifact it observed', () => {
   const evidence = Schema.decodeUnknownSync(Evidence)({
     _tag: 'Quote', source: { _tag: 'Artifact', name: 'Report' },
     file: 'report.md', lines: { first: 1, last: 1 }, text: 'published',
   })
-  expect(words(reviewEvidence({ evidence }))).toContain('target Report')
+  expect(words(reviewEvidence({ evidence }))).toContain('artifact Report')
 })
 
 test('a command citation from this review shows no part', () => {

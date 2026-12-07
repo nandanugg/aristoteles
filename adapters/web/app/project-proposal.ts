@@ -56,16 +56,16 @@ const chipWords = (phase: ProjectProposal['phase']): string =>
           : phase.feedback._tag === 'Owner' ? 'Sent back by you' : 'Draft'
         : ''
 
-// A direction proposal shows its B18 target difference: what it adds and what it removes.
-export const targetChanges = (diff: ReturnType<typeof proposalArtifactDiff>) =>
+// A direction proposal shows its B18 artifact difference: what it adds and what it removes.
+export const artifactChanges = (diff: ReturnType<typeof proposalArtifactDiff>) =>
   diff.added.length > 0 || diff.removed.length > 0
-    ? html`<div class="target-changes" aria-label="Target changes">
-        <h4>Target changes</h4>
+    ? html`<div class="artifact-changes" aria-label="Artifact changes">
+        <h4>Artifact changes</h4>
         <ul>
-          ${diff.added.map((target) => html`<li key=${'added:' + target.name}>
-            + ${target.name} (${target.access}, ${target.count}) — ${target.summary}</li>`)}
-          ${diff.removed.map((target) => html`<li key=${'removed:' + target.name}>
-            - ${target.name} (${target.access}, ${target.count}) — ${target.summary}</li>`)}
+          ${diff.added.map((artifact) => html`<li key=${'added:' + artifact.name}>
+            + ${artifact.name} (${artifact.access}, ${artifact.count}) — ${artifact.summary}</li>`)}
+          ${diff.removed.map((artifact) => html`<li key=${'removed:' + artifact.name}>
+            - ${artifact.name} (${artifact.access}, ${artifact.count}) — ${artifact.summary}</li>`)}
         </ul>
       </div>`
     : null
@@ -125,7 +125,7 @@ function ProposalCard({ proposal, project, read, submit, openDirection, stateWor
           <li>Retry limit · ${value.retryLimit}</li>
           <li>Host wait · ${value.hostWait} minutes</li></ul>`
           : value._tag === 'Direction' ? html`<p>${value.summary}</p>
-            ${targetChanges(proposalArtifactDiff(proposal))}
+            ${artifactChanges(proposalArtifactDiff(proposal))}
             <button class="btn" type="button"
               onClick=${() => openDirection(proposal.key)}>Read direction</button>`
             : html`<p>${value.summary}</p><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}

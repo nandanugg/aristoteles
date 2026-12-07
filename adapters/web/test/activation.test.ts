@@ -24,7 +24,7 @@ const text = (node: VNode | string | number | undefined): string =>
 describe('activation step words', () => {
   it('names what the owner or the server does at each phase', () => {
     expect(activationStep(phase({ _tag: 'Onboarding' })))
-      .toBe('Accept the onboarding proposals, then review the activation files and targets.')
+      .toBe('Accept the onboarding proposals, then review the activation files and artifacts.')
     expect(activationStep(phase({ _tag: 'Activating' })))
       .toBe('The host marks the approved files and acknowledges activation.')
     expect(activationStep(phase({ _tag: 'RollingBack' })))

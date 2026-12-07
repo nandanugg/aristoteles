@@ -21,7 +21,7 @@ import { reviewInput } from './review-input.ts'
 import { questionCard } from './project-question.ts'
 import { proposalBasisWords } from '../../words/project.ts'
 import { actCard } from './project-act.ts'
-import { targetChanges } from './project-proposal.ts'
+import { artifactChanges } from './project-proposal.ts'
 // A direction proposal is either waiting for the owner or accepted. Its subject carries the
 // value it was accepted with, so a direction reads the same before and after acceptance.
 export const directionOf = (proposal: Proposal): Direction | undefined =>
@@ -168,18 +168,18 @@ function DirectionBody({ direction, project }: {
     </header>
     <p class="direction-summary">${direction.summary}</p>
     ${markdown({ text: direction.text })}
-    <section aria-label="Facts and targets">
-      <h3 class="section-title">Facts and targets</h3>
+    <section aria-label="Facts and artifacts">
+      <h3 class="section-title">Facts and artifacts</h3>
       ${direction.facts.length
         ? html`<ul class="direction-facts" aria-label="Declared facts">${direction.facts.map((fact) =>
           html`<li key=${fact}>${fact}</li>`)}</ul>`
         : html`<p class="muted">No fact is declared; a task may name none.</p>`}
       ${direction.artifacts.length
-        ? html`<ul class="direction-targets" aria-label="Declared targets">${direction.artifacts.map((target) =>
-          html`<li key=${target.name}><strong>${target.name}</strong>
-            <span class="target-summary">${target.summary}</span>
-            <span class="chip">${target.access}</span><span class="chip">${target.count}</span></li>`)}</ul>`
-        : html`<p class="muted">No target is declared.</p>`}
+        ? html`<ul class="direction-artifacts" aria-label="Declared artifacts">${direction.artifacts.map((artifact) =>
+          html`<li key=${artifact.name}><strong>${artifact.name}</strong>
+            <span class="artifact-summary">${artifact.summary}</span>
+            <span class="chip">${artifact.access}</span><span class="chip">${artifact.count}</span></li>`)}</ul>`
+        : html`<p class="muted">No artifact is declared.</p>`}
     </section>
     <section aria-label="Stages">
       <h3 class="section-title">Stages</h3>
@@ -282,7 +282,7 @@ function DirectionModal({ project, proposalKey, submit, onClose }: {
   const body = html`${directionBody({ direction, project })}
     ${proposal.phase._tag === 'Accepted'
       ? html`<p class="muted">Version ${proposal.phase.number} · ${proposalBasisWords(proposal.basis)}</p>` : null}
-    ${targetChanges(proposalArtifactDiff(proposal))}
+    ${artifactChanges(proposalArtifactDiff(proposal))}
     ${questions.length ? html`<section class="review-questions" aria-label="Questions">
       ${questions.map((question) => questionCard({
         key: question.changedIn, question, owner: { _tag: 'Proposal', key: proposal.key },

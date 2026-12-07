@@ -62,7 +62,7 @@ const questionCards = (project: Project, proposal: Proposal, submit: (submission
         return Result.isFailure(result) ? result.failure : null
       } }))
 
-// A relayed act belongs on the card of the record it changes: its target's line and key name
+// A relayed act belongs on the card of the record it changes: its move's line and key name
 // that record. A proposal modal shows the asks that accept or send back this proposal; the
 // activation step shows the project's own start and end asks.
 const proposalActs = (project: Project, proposal: Proposal) =>

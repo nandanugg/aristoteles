@@ -65,10 +65,10 @@ function StaffingView({ plan, project, onSend }: {
     const next = new Map(draft.staff)
     next.set(source.key, { ...source, roles: Schema.decodeUnknownSync(Schema.NonEmptyArray(RoleKey))(
       source.roles.filter((role) => role !== roleKey)) })
-    const target = next.get(staffKey)
-    if (target) {
-      next.set(staffKey, { ...target, roles: Schema.decodeUnknownSync(Schema.NonEmptyArray(RoleKey))(
-        [...target.roles, roleKey]) })
+    const member = next.get(staffKey)
+    if (member) {
+      next.set(staffKey, { ...member, roles: Schema.decodeUnknownSync(Schema.NonEmptyArray(RoleKey))(
+        [...member.roles, roleKey]) })
     } else {
       const drafted = extra.find((member) => member.key === staffKey)
       if (!drafted) return

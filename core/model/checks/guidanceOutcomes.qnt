@@ -12,14 +12,14 @@ module guidanceOutcomesCase {
   type Phase = Done | ReadyToReview | Reviewing
   var state: { phase: Phase, accepted: Version, basis: Basis, outcomes: List[Criterion] }
 
-  pure val artifact: List[Criterion] = [R1, S1]
+  pure val result: List[Criterion] = [R1, S1]
   pure def current(version: Version): List[Criterion] = match version {
-    | V1 => artifact
+    | V1 => result
     | V2 => [R2, S1]
   }
 
   action init = {
-    state' = { phase: Done, accepted: V1, basis: Old, outcomes: artifact }
+    state' = { phase: Done, accepted: V1, basis: Old, outcomes: result }
   }
   action accept = all {
     state.phase == Done, state.accepted == V1,

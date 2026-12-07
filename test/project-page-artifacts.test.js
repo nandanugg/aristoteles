@@ -36,7 +36,7 @@ test('the owner approves a subset of declared artifacts on the activation panel'
       }))
       const panel = browser.page.getByRole('region', { name: 'Activation' })
       yield* Effect.promise(() => panel.getByRole('button', { name: 'Review activation files', exact: true }).click())
-      const artifacts = panel.locator('[aria-label="Approved targets"]')
+      const artifacts = panel.locator('[aria-label="Approved artifacts"]')
       yield* Effect.promise(() => artifacts.locator('input[type=checkbox]').first().waitFor())
       const labels = yield* Effect.promise(() => artifacts.locator('label').allInnerTexts())
       expect(labels.join('\n')).toContain('Report')

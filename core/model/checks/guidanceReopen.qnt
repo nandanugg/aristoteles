@@ -1,9 +1,9 @@
 // Only related accepted guidance reopens Done work.
 //
-// An accepted edit at another tier changes no criterion of the artifact, so the task
+// An accepted edit at another tier changes no criterion of the result, so the task
 // stays Done with its recorded outcomes. `related` is the guard that ignores an
 // unrelated acceptance; dropping it reopens the task against guidance that does not
-// apply to its artifact.
+// apply to its result.
 module guidanceReopenCase {
   const related: bool
   type Version = V1 | V2 | Unrelated
@@ -12,15 +12,15 @@ module guidanceReopenCase {
   type Phase = Done | ReadyToReview | Reviewing
   var state: { phase: Phase, accepted: Version, basis: Basis, outcomes: List[Criterion], ignored: bool }
 
-  pure val artifact: List[Criterion] = [R1, S1]
+  pure val result: List[Criterion] = [R1, S1]
   pure def current(version: Version): List[Criterion] = match version {
-    | V1 => artifact
+    | V1 => result
     | V2 => [R2, S1]
-    | Unrelated => artifact
+    | Unrelated => result
   }
 
   action init = {
-    state' = { phase: Done, accepted: V1, basis: Old, outcomes: artifact, ignored: false }
+    state' = { phase: Done, accepted: V1, basis: Old, outcomes: result, ignored: false }
   }
   action accept = {
     nondet version = Set(V2, Unrelated).oneOf()
@@ -29,7 +29,7 @@ module guidanceReopenCase {
           { ...state, accepted: V2, phase: ReadyToReview, basis: Recheck(V2), outcomes: [S1] }
         else if (related) { ...state, accepted: Unrelated, ignored: true }
         else { ...state, accepted: Unrelated, phase: ReadyToReview, basis: Recheck(Unrelated),
-          outcomes: artifact } }
+          outcomes: result } }
   }
   action startReview = all {
     state.phase == ReadyToReview, state.basis == Recheck(state.accepted),
@@ -47,9 +47,9 @@ module guidanceReopenCase {
   }
   // The applicable acceptance opens a recheck on the changed criteria.
   val Success = state.phase == Done and state.accepted == V2 and state.outcomes == [R2, S1]
-  // The unrelated acceptance leaves the old artifact exactly as it was.
+  // The unrelated acceptance leaves the old result exactly as it was.
   val Fault = state.accepted == Unrelated and state.ignored and state.phase == Done and
-    state.outcomes == artifact
+    state.outcomes == result
 }
 module guidanceReopen { import guidanceReopenCase(related = true).* from "./guidanceReopen" }
 module guidanceReopenMutant { import guidanceReopenCase(related = false).* from "./guidanceReopen" }

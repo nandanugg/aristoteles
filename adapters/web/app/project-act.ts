@@ -44,28 +44,28 @@ export const splitEffectLines = (
 // not only the reason the sender typed.
 export const dropEffectLines = (
   taskName: string,
-  target: Extract<ActMove, { _tag: 'Drop' }>,
+  move: Extract<ActMove, { _tag: 'Drop' }>,
 ): readonly Of<typeof Markdown>[] => [
-  Markdown.make(`Drop ${taskName}: ${target.why}`),
-  ...(target.found._tag === 'None'
+  Markdown.make(`Drop ${taskName}: ${move.why}`),
+  ...(move.found._tag === 'None'
     ? [Markdown.make('Found: no finding reported.')]
-    : [Markdown.make(`Found: ${target.found._tag} · ${target.found.evidence.map(evidenceWords).join('; ')}`)]),
+    : [Markdown.make(`Found: ${move.found._tag} · ${move.found.evidence.map(evidenceWords).join('; ')}`)]),
 ]
 
 export const backEffectLines = (
   taskName: string,
-  target: Extract<ActMove, { _tag: 'Back' }>,
+  move: Extract<ActMove, { _tag: 'Back' }>,
 ): readonly Of<typeof Markdown>[] => [
   Markdown.make(`Back ${taskName} to a corrected brief.`),
-  Markdown.make(`New goal: ${target.goal}`),
-  Markdown.make(`Why: ${target.why}`),
+  Markdown.make(`New goal: ${move.goal}`),
+  Markdown.make(`Why: ${move.why}`),
 ]
 
-const questionFor = (project: Project, target: Extract<ActMove, { _tag: 'Answer' }>) => {
-  switch (target.owner._tag) {
-    case 'Project': return project.questions.get(target.key)
-    case 'Task': return project.tasks.get(target.owner.key)?.questions.get(target.key)
-    case 'Proposal': return project.proposals.get(target.owner.key)?.questions.get(target.key)
+const questionFor = (project: Project, move: Extract<ActMove, { _tag: 'Answer' }>) => {
+  switch (move.owner._tag) {
+    case 'Project': return project.questions.get(move.key)
+    case 'Task': return project.tasks.get(move.owner.key)?.questions.get(move.key)
+    case 'Proposal': return project.proposals.get(move.owner.key)?.questions.get(move.key)
   }
 }
 
@@ -73,12 +73,12 @@ const questionFor = (project: Project, target: Extract<ActMove, { _tag: 'Answer'
 // question's own option labels.
 export const answerEffectLines = (
   project: Project,
-  target: Extract<ActMove, { _tag: 'Answer' }>,
+  move: Extract<ActMove, { _tag: 'Answer' }>,
 ): readonly Of<typeof Markdown>[] => {
-  const expects = questionFor(project, target)?.expects
+  const expects = questionFor(project, move)?.expects
   const choice = (index: number) => expects?._tag === 'OneChoice' || expects?._tag === 'ManyChoices'
     ? expects.options[index] ?? String(index) : String(index)
-  const answer = target.answer
+  const answer = move.answer
   switch (answer._tag) {
     case 'ShortAnswer':
     case 'Markdown': return [Markdown.make(`Answer: ${answer.text}`)]
@@ -109,10 +109,10 @@ export const roleEffectLines = (
 // role) falls back to its exact encoded value in actEffectValue.
 export const acceptEffectLines = (
   project: Project,
-  target: Extract<ActMove, { _tag: 'Accept' }>,
+  move: Extract<ActMove, { _tag: 'Accept' }>,
 ): readonly Of<typeof Markdown>[] => {
-  const proposal = project.proposals.get(target.proposal)
-  if (!proposal) return [Markdown.make(`Accept proposal ${target.proposal}: the proposal is not in the journal.`)]
+  const proposal = project.proposals.get(move.proposal)
+  if (!proposal) return [Markdown.make(`Accept proposal ${move.proposal}: the proposal is not in the journal.`)]
   const value = proposal.subject.value
   const tag: string = value._tag
   switch (value._tag) {
@@ -155,32 +155,32 @@ export const endEffectLines = (project: Project): readonly Of<typeof Markdown>[]
   Markdown.make('Every session must end before the project closes.'),
 ]
 
-export const actEffectLines = (project: Project, target: Of<typeof ActMove>): readonly Of<typeof Markdown>[] => {
-  switch (target._tag) {
-    case 'Answer': return answerEffectLines(project, target)
-    case 'SendBack': return [Markdown.make(`Send the proposal ${target.proposal} back: ${target.why}`)]
-    case 'Back': return backEffectLines(taskLabel(project, target.task), target)
-    case 'TakeAsIs': return [Markdown.make(`Take ${taskLabel(project, target.task)} as is: ${target.why}`)]
-    case 'TryAgain': return [Markdown.make(`Try ${taskLabel(project, target.task)} again.`)]
+export const actEffectLines = (project: Project, move: Of<typeof ActMove>): readonly Of<typeof Markdown>[] => {
+  switch (move._tag) {
+    case 'Answer': return answerEffectLines(project, move)
+    case 'SendBack': return [Markdown.make(`Send the proposal ${move.proposal} back: ${move.why}`)]
+    case 'Back': return backEffectLines(taskLabel(project, move.task), move)
+    case 'TakeAsIs': return [Markdown.make(`Take ${taskLabel(project, move.task)} as is: ${move.why}`)]
+    case 'TryAgain': return [Markdown.make(`Try ${taskLabel(project, move.task)} again.`)]
     case 'Start': return [Markdown.make('Start the project work.')]
     case 'End': return endEffectLines(project)
-    case 'Drop': return dropEffectLines(taskLabel(project, target.task), target)
-    case 'Accept': return acceptEffectLines(project, target)
+    case 'Drop': return dropEffectLines(taskLabel(project, move.task), move)
+    case 'Accept': return acceptEffectLines(project, move)
     case 'Split':
-      return splitEffectLines(target.partition,
+      return splitEffectLines(move.partition,
         (key) => roleLabel(project, key), (key) => taskLabel(project, key))
   }
 }
 
 // The exact encoded value behind an accept, for the value kinds the card cannot spell out.
-export const actEffectValue = (project: Project, target: Of<typeof ActMove>): string | undefined => {
-  if (target._tag !== 'Accept') return undefined
-  const proposal = project.proposals.get(target.proposal)
+export const actEffectValue = (project: Project, move: Of<typeof ActMove>): string | undefined => {
+  if (move._tag !== 'Accept') return undefined
+  const proposal = project.proposals.get(move.proposal)
   return proposal ? proposalText(proposal.subject.value) : undefined
 }
 
 // The card's shared lines are the words renderer's own lines, so the CLI and the page cannot
-// disagree about the relayer, the target or the risk. The effect lines are the card's own.
+// disagree about the relayer, the move or the risk. The effect lines are the card's own.
 export const actCardWords = (project: Project, act: RelayedAct): readonly Of<typeof Markdown>[] => [
   ...relayedActWords(project, act).split('\n')
     // The actor line below replaces the phase's generic decline reason.

@@ -662,7 +662,7 @@ function TaskPanel({ task, project, history, events, submit }: {
       ${raised.fix._tag === 'Unassessed'
         ? html`<p class="muted">The fix is not assessed yet.</p>`
         : html`<p><strong>Missed</strong> · ${raised.fix.assessment.missed} · ${raised.fix.assessment.why}</p>
-          ${raised.fix.assessment.missed === 'MovingArtifact' ? html`<p>Follow the app’s directions for a moving target.</p>` : null}`}
+          ${raised.fix.assessment.missed === 'MovingArtifact' ? html`<p>Work from the artifact’s current state.</p>` : null}`}
       ${retained
         ? html`<p><strong>Retained result</strong> · ${retained.result._tag === 'Attempt'
           ? `attempt ${retained.result.attempt.number}`

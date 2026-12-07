@@ -56,11 +56,11 @@ const quote = TaskQuote.make({
 
 describe('a drop ask', () => {
   test('names the finding and the evidence the drop rests on', () => {
-    const target = {
+    const move = {
       _tag: 'Drop', task: TaskKey.make('task:draft'), why: why('The work moved to another task.'),
       found: Found.make({ _tag: 'Partly', evidence: [quote] }),
     } satisfies Extract<Of<typeof ActMove>, { readonly _tag: 'Drop' }>
-    const text = dropEffectLines('Draft the plan', target).join('\n')
+    const text = dropEffectLines('Draft the plan', move).join('\n')
 
     expect(text).toContain('Drop Draft the plan: The work moved to another task.')
     expect(text).toContain('Found: Partly')
@@ -68,12 +68,12 @@ describe('a drop ask', () => {
   })
 
   test('says so when the drop reports no finding', () => {
-    const target = {
+    const move = {
       _tag: 'Drop', task: TaskKey.make('task:draft'), why: why('The task is no longer needed.'),
       found: { _tag: 'None' } as const,
     } satisfies Extract<Of<typeof ActMove>, { readonly _tag: 'Drop' }>
 
-    expect(dropEffectLines('Draft the plan', target).join('\n')).toContain('Found: no finding reported.')
+    expect(dropEffectLines('Draft the plan', move).join('\n')).toContain('Found: no finding reported.')
   })
 })
 

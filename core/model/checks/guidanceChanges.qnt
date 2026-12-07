@@ -1,6 +1,6 @@
 // A delayed report on an older checked basis is refused.
 //
-// A Done artifact was proved against `V1` ([R1, S1]). Accepting `V2` changes R1 to R2
+// A Done result was proved against `V1` ([R1, S1]). Accepting `V2` changes R1 to R2
 // and keeps S1, so the engine computes the recheck once: checked = [R2], dropped = [R1],
 // unchanged = [S1]. A newer acceptance (`V3`) supersedes that basis while the old review
 // child is still running. `exactBasis` is the guard that a report belongs to the exact
@@ -33,7 +33,7 @@ module guidanceChangesCase {
     refused: bool,
   }
 
-  // The criteria the Done artifact proved before the first acceptance.
+  // The criteria the Done result proved before the first acceptance.
   pure val proved = [R1, S1]
   pure def inList(criterion: Criterion, list: List[Criterion]): bool =
     list.foldl(false, (found, entry) => found or entry == criterion)

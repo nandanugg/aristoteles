@@ -6,7 +6,7 @@ import { breakingLineIndex, exampleLines, outputCount } from './app/project-dire
 const rule = () => Schema.decodeUnknownSync(Rule)({
   _tag: 'Rule', name: 'Readable result', text: 'Use clear wording.',
   verification: { _tag: 'Prompt', question: 'Is the result clear?',
-    source: { _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7' } },
+    source: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7' } },
   knownBreaks: [], examples: {
     holds: [{ _tag: 'MadeUp', text: 'Use a clear result.' }],
     breaks: [{ _tag: 'MadeUp', text: 'Done, details omitted.' }],
