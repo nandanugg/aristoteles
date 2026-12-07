@@ -26,7 +26,7 @@ const reviewDirection = Schema.decodeUnknownSync(Direction)({
   ...direction, standards: [{ ...standard, rules: [...standard.rules, {
     _tag: 'Rule', name: 'Readable result', text: 'Review the result for clarity.',
     verification: { _tag: 'Prompt', question: 'Is the result clear?',
-      source: { _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7' } },
+      source: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7' } },
     knownBreaks: [], examples: { holds: [{ _tag: 'MadeUp', text: 'Use a clear result.' }], breaks: [{ _tag: 'MadeUp', text: 'Done, details omitted.' }] },
   }] }],
 })
@@ -35,7 +35,7 @@ for (const kind of kinds) test('review evidence uses the pinned result and comma
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const trace = readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     let state = (yield* toWorking(journal, reviewDirection)).state
     const initial = yield* projectSnapshot(journal)

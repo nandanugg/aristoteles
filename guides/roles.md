@@ -1,11 +1,11 @@
 # Roles
 
 Use one real unit of work and its review to test the responsibility. Inspect the pinned task
-brief, the deliverable and target it names, and the checks in its direction.
+brief, the deliverable and artifact it names, and the checks in its direction.
 
 - Identify the concrete work and output the role owns. Put the method and independent checks
   in the direction.
-- Check that the brief, its target references, and the evidence are sufficient to do and review
+- Check that the brief, its artifact references, and the evidence are sufficient to do and review
   the work.
 - Compare the judgment required with the staff model and available sessions and subagents
   (work guide staffing). If the task is overscoped, identify how its work should be
@@ -55,7 +55,7 @@ input:
     role: role:builder
     summary: Build the deliverable
     introduction: Read the brief and the accepted direction.
-    duties: [Build the assigned deliverable against its targets.]
+    duties: [Build the assigned deliverable against its artifacts.]
 ```
 
 ## A complete role proposal
@@ -76,5 +76,5 @@ input:
     name: Builder
     summary: Build the deliverable
     introduction: Read the brief and the accepted direction.
-    duties: [Build the assigned deliverable against its targets.]
+    duties: [Build the assigned deliverable against its artifacts.]
 ```

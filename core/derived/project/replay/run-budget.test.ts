@@ -138,7 +138,7 @@ const finishWorking = (journal: Journal, project: Project, key: Of<typeof TaskKe
       ...line(key), read: project.read, move: 'next',
       input: {
         attempt: Number(phase.attempt.number), summary: 'Finished ' + item,
-        files: [{ path: 'artifact-' + item, image: { _tag: 'Present', contents: item }, changed: [{ first: 1, last: 1 }] }],
+        files: [{ path: 'output-' + item, image: { _tag: 'Present', contents: item }, changed: [{ first: 1, last: 1 }] }],
       },
     })).state
     const ready = (yield* recordTaskCommands(journal, key, reported.read, [])).state
@@ -187,7 +187,7 @@ const takeAsIs = (journal: Journal, project: Project, key: Of<typeof TaskKey> = 
 const raisedKey = (project: Project) => project.tasks.get(runKey)?.phase._tag === 'Raised' ? runKey : secondKey
 
 const evidence = {
-  _tag: 'Quote' as const, file: 'artifact-A', lines: { first: 1, last: 1 }, text: 'A',
+  _tag: 'Quote' as const, file: 'output-A', lines: { first: 1, last: 1 }, text: 'A',
   source: { _tag: 'None' as const },
 }
 

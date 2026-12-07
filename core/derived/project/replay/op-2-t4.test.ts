@@ -188,7 +188,7 @@ test('B12: a prompt outcome accepts captured command output', () =>
     const working = (yield* toWorking(journal, withBoth)).state
     const workingPhase = working.tasks.get(taskKey)?.phase
     if (workingPhase?._tag !== 'Working') throw new Error('Expected the leaf to be working')
-    const written = yield* report(journal, working, taskKey, file('7', 1, 'artifact'), workingPhase.attempt.number)
+    const written = yield* report(journal, working, taskKey, file('7', 1, 'output'), workingPhase.attempt.number)
     // The task’s Rule set includes a command, so the captured outcome is available to the review.
     const outcome = Schema.decodeUnknownSync(CommandOutcome)({
       _tag: 'Holds', criterion: commandRule,
@@ -200,7 +200,7 @@ test('B12: a prompt outcome accepts captured command output', () =>
     const facts = {
       outcomes: [
         { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionValue.name, text: directionValue.text },
-          evidence: { ...quote(1, '7', 'artifact') } },
+          evidence: { ...quote(1, '7', 'output') } },
         { _tag: 'Holds', criterion: promptRule, evidence: outcome.evidence },
       ],
       findings: [],

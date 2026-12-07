@@ -170,8 +170,8 @@ function DirectionBody({ direction, project }: {
         ? html`<ul class="direction-facts" aria-label="Declared facts">${direction.facts.map((fact) =>
           html`<li key=${fact}>${fact}</li>`)}</ul>`
         : html`<p class="muted">No fact is declared; a task may name none.</p>`}
-      ${direction.targets.length
-        ? html`<ul class="direction-targets" aria-label="Declared targets">${direction.targets.map((target) =>
+      ${direction.artifacts.length
+        ? html`<ul class="direction-targets" aria-label="Declared targets">${direction.artifacts.map((target) =>
           html`<li key=${target.name}><strong>${target.name}</strong>
             <span class="target-summary">${target.summary}</span>
             <span class="chip">${target.access}</span><span class="chip">${target.count}</span></li>`)}</ul>`

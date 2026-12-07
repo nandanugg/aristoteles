@@ -39,7 +39,7 @@ handle: site-publish-17
 status:
   _tag: Failed
   evidence:
-    - { _tag: Quote, file: publish.log, lines: { first: 4, last: 4 }, text: 503 from the origin., source: { _tag: Target, name: Site } }
+    - { _tag: Quote, file: publish.log, lines: { first: 4, last: 4 }, text: 503 from the origin., source: { _tag: Artifact, name: Site } }
 previous: { _tag: None }
 ```
 
@@ -117,10 +117,10 @@ input:
   value:
     _tag: Direction
     name: Publish a region
-    summary: Show the target and the evidence
-    text: A direction with a scoped rule and a target.
+    summary: Show the artifact and the evidence
+    text: A direction with a scoped rule and an artifact.
     source: { _tag: Local }
-    targets:
+    artifacts:
       - name: Site
         summary: The published region
         access: Write

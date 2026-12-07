@@ -10,7 +10,7 @@ import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
 import { hostRole,
-  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, namedTargets, activeWork, validateRunFacts, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, aiStaffByKey, aiStaffOf, staffOf,
+  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, namedArtifacts, activeWork, validateRunFacts, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, aiStaffByKey, aiStaffOf, staffOf,
   type LiveSession, type Of, type PartitionDraft, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
@@ -83,8 +83,8 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
         'A task fact is not declared by its direction. Add it to the direction or use a declared fact.')))
     const runProblem = validateRunFacts(draft.facts)
     if (runProblem) return Result.fail(refuse('InvalidInput', runProblem))
-    if (namedTargets(draft.direction.value, draft.facts).length > 1)
-      return Result.fail(refuse('InvalidInput', Rationale.make('A task may name only one target.')))
+    if (namedArtifacts(draft.direction.value, draft.facts).length > 1)
+      return Result.fail(refuse('InvalidInput', Rationale.make('A task may name only one artifact.')))
     const role = roleOf(project, draft.role)
     if (!role) return wrongActor()
     const responsibility = responsibilityOf(project, role.key)

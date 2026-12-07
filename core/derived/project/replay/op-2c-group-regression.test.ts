@@ -239,7 +239,7 @@ test('stopping the group head through the installed CLI returns the peer to the 
     const { journal, live, state, a, b, token, read } = yield* stopHead(path)
     writeFileSync(join(dirname(path), 'stopped.yaml'), Bun.YAML.stringify({
       _tag: 'NotStarted',
-      evidence: [{ _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }],
+      evidence: [{ _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }],
     }))
     realCli(path, journal, live, a, token, (cli) => {
       const wait = cli(['wait'])

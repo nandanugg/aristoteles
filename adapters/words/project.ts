@@ -24,8 +24,8 @@ const observationWords = (attempt: Of<typeof AttemptNumber>, subject = ''): read
   '  Partly done: report what stands first, then finish it.',
 ]
 
-const targetWords = (evidence: Of<typeof Quote> | Of<typeof Evidence>) =>
-  'source' in evidence && evidence.source._tag === 'Target' ? ` · target ${evidence.source.name}` : ''
+const artifactWords = (evidence: Of<typeof Quote> | Of<typeof Evidence>) =>
+  'source' in evidence && evidence.source._tag === 'Artifact' ? ` · artifact ${evidence.source.name}` : ''
 
 // One operation line names its kind and handle, its status, and the evidence a failure
 // rests on. The list is the attempt's own record; a Running operation is never hidden.
@@ -41,8 +41,8 @@ const failureWords = (events: readonly StoredEvent[]): readonly string[] => {
     failures.map(({ kind, failures: count }) => `${kind} ×${count}`).join(', ')]
 }
 const taskEvidenceWords = (evidence: Of<typeof Quote> | Of<typeof Evidence>) => evidence._tag === 'Quote'
-  ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${targetWords(evidence)}${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
-  : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}${targetWords(evidence)}` +
+  ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${artifactWords(evidence)}${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
+  : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}${artifactWords(evidence)}` +
     `${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
 // An item records how its Done result was observed: a fixed ref or a moving snapshot.
 const itemStateWords = (state: Of<typeof ItemState>): string =>

@@ -58,7 +58,7 @@ const fresh = (journal: Journal, project: Project, cycle: number) => Effect.gen(
   const sent = yield* send(journal, project.read, raised)
   const began = yield* staffInput(journal, { read: sent.state.read, line: 'Task', key: raised, move: 'next', input: {} })
   const reported = yield* staffInput(journal, { read: began.state.read, line: 'Task', key: raised, move: 'next', input: {
-    attempt: 1, summary: 'Result', files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+    attempt: 1, summary: 'Result', files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
   } })
   const queued = yield* recordTaskCommands(journal, raised, reported.state.read, [])
   const assigned = yield* startChild(journal, queued.state, raised, session, 'Review')

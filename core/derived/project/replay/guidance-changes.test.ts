@@ -298,7 +298,7 @@ const mixedDirection = (commandText: string): Direction => Schema.decodeUnknownS
 const quoteForText = (file: string, text: string) => ({ _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text, source: { _tag: 'None' } })
 // One prompt rule beside the live command observation a recheck must renew.
 const observedRule = {
-  _tag: 'Rule' as const, name: 'Observed marker', text: 'Observe the live target.',
+  _tag: 'Rule' as const, name: 'Observed marker', text: 'Observe the live artifact.',
   verification: { _tag: 'Command' as const, text: 'cat marker' },
   knownBreaks: [],
   examples: { holds: [{ _tag: 'MadeUp' as const, text: 'Observed.' }], breaks: [{ _tag: 'MadeUp' as const, text: 'Not observed.' }] },
@@ -318,7 +318,7 @@ const recordedOutcome = (project: Project, key: Of<typeof TaskKey>) => {
 test('a recheck re-observes every command rule and drops removed outcomes', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const initial = commandDirection("printf 'A\\n' >> call-count", "printf 'B\\n' >> call-count")
     const working = yield* toWorking(journal, initial)
@@ -347,7 +347,7 @@ test('a recheck re-observes every command rule and drops removed outcomes', () =
 test('a prompt rule before a command does not shift the command’s receipt identity', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const initial = mixedDirection("printf 'C\\n' >> mixed-count")
     const working = yield* toWorking(journal, initial)
@@ -372,7 +372,7 @@ test('a prompt rule before a command does not shift the command’s receipt iden
 test('an unchanged prompt whose evidence must be re-observed is listed and required on the recheck', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     writeFileSync(join(directory, 'marker'), '3')
     const journal = yield* open(path)
     const initial = observedDirection('Use clear wording.')
@@ -406,7 +406,7 @@ test('an unchanged prompt whose evidence must be re-observed is listed and requi
     const criteria = wait.slice(wait.indexOf('Criteria this review checks:'), wait.indexOf('work review'))
     expect(criteria).toContain('Use clearer wording.')
     expect(criteria).toContain(task.direction.value.text)
-    expect(criteria).not.toContain('Observe the live target.')
+    expect(criteria).not.toContain('Observe the live artifact.')
     const promised = reviewFacts(promptCriteriaIn(taskPromptCriteria(fresh, freshTask), freshPhase.basis.changed),
       'Holds', recordedOutcome(reviewing, taskKey).evidence)
     const ruleOnly = { ...promised, outcomes: promised.outcomes.filter((outcome) => outcome.criterion._tag === 'Rule') }
@@ -418,7 +418,7 @@ test('an unchanged prompt whose evidence must be re-observed is listed and requi
 test('a changed command after a prompt rule runs in a fresh slot instead of refusing', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const initial = mixedDirection("printf 'C\\n' >> changed-count")
     const working = yield* toWorking(journal, initial)
@@ -682,7 +682,7 @@ test('a parent whose collection changed after a child rework gets a full review'
     expect(parentAgain.tasks.get(chain.root)?.phase._tag).toBe('Done')
   })))), 30_000)
 
-test('a restored rule keeps its original artifact outcome when the basis is superseded', () => withJournal((path) =>
+test('a restored rule keeps its original result outcome when the basis is superseded', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const done = yield* firstDone(journal)
@@ -849,7 +849,7 @@ for (const kind of kinds) test('guidance reopen witness — ' + kind, () => with
       expect(doneOutcomes(state).filter((outcome) => outcome._tag === 'Holds')).toHaveLength(2)
     }
     if (kind === 'fault') {
-      // An unrelated acceptance leaves the Done artifact exactly as it was.
+      // An unrelated acceptance leaves the Done result exactly as it was.
       expect(finished).toBe(false)
       expect(doneOutcomes(state)).toEqual(doneOutcomes(done.state))
       expect(state.tasks.get(taskKey)?.phase._tag).toBe('Done')

@@ -61,7 +61,7 @@ const resultAt = (read: Project['read'], key: Of<typeof TaskKey>) => ({
   read, ...line(key), move: 'next' as const,
   input: {
     attempt: 1, summary: 'Result',
-    files: [{ path: 'artifact', image: { _tag: 'Present' as const, contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+    files: [{ path: 'output', image: { _tag: 'Present' as const, contents: '7' }, changed: [{ first: 1, last: 1 }] }],
   },
 })
 

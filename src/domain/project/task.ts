@@ -170,7 +170,7 @@ export const CompletedResult = Schema.Struct({
 })
 export type CompletedResult = Of<typeof CompletedResult>
 
-// A recheck keeps the immutable Done artifact and pins the changed guidance it
+// A recheck keeps the immutable Done result and pins the changed guidance it
 // must verify now. Unaffected outcomes stay available to the next review.
 export const ReviewBasis = Schema.Union([
   Schema.TaggedStruct('None', {}),

@@ -1,7 +1,7 @@
 # Make a task
 
 A task is one deliverable for one role under one accepted direction version, with the facts
-that place it, the target it touches, and a review that decides it. Everything here is about
+that place it, the artifact it touches, and a review that decides it. Everything here is about
 making a task that one attempt can finish and one review can judge.
 
 ## One deliverable
@@ -16,13 +16,13 @@ goal needs "and" to join two outcomes, it is two tasks.
 partition (work guide split). The file carries `key`, `name`, `goal`, `role` (the
 worker's role key), `reviewer` (a role key or the owner), the complete accepted
 `direction: { number, value, acceptedIn }`, and the attached `facts` that place the deliverable
-and name its target. Sending pins the reviewer's responsibility version when staff serves it.
+and name its artifact. Sending pins the reviewer's responsibility version when staff serves it.
 
 ## A complete task file (Shape A: a region deliverable)
 
 Send a leaf task with `work send`; add `partition` when the task has parts (work guide split).
 Replace the keys, goal, role, reviewer, facts, and direction with the accepted values. This
-region deliverable reads a `Read` target, writes one approved `Write` target, and has an owner-
+region deliverable reads a `Read` artifact, writes one approved `Write` artifact, and has an owner-
 reviewed confirmation stage. After confirmation the attempt publishes and reports the publish
 as an `Operation`.
 
@@ -40,10 +40,10 @@ direction:
     _tag: Direction
     name: Publish a region
     summary: One region of the site, read then written
-    text: A direction with a scoped rule and a target.
+    text: A direction with a scoped rule and an artifact.
     source: { _tag: Local }
     facts: [Region, Audience, Source, Site]
-    targets:
+    artifacts:
       - name: Source
         summary: The region to read
         access: Read
@@ -99,23 +99,23 @@ which part of the direction this task delivers, and leave the other stages to th
 tasks. A stage with no work is a Direction fix or ordinary work with its usual evidence; the
 engine has no stage omission move.
 
-## Facts and targets
+## Facts and artifacts
 
-The accepted direction declares its fact names and its targets. A task may name only those
+The accepted direction declares its fact names and its artifacts. A task may name only those
 declared facts; `work send` refuses an undeclared name, and a Standard may scope only by a
 declared name. Within that set, facts pin the context that changes what a check would accept.
 Use one value per name. Add a fact only when it changes the work or the check; a fact that
 changes nothing only narrows the task for no reason.
 
-A target is declared the same way: `name`, `summary`, `access` (`Read` or `Write`) and `count`
-(`One` or `Many`). A task names its target through a fact with the target's name; the value is
-the target instance. Never invent a target in the task file. The owner approves the target set
-at activation, so a task can cite only a target the project already holds.
+An artifact is declared the same way: `name`, `summary`, `access` (`Read` or `Write`) and `count`
+(`One` or `Many`). A task names its artifact through a fact with the artifact’s name; the value is
+the artifact instance. Never invent an artifact in the task file. The owner approves the artifact set
+at activation, so a task can cite only an artifact the project already holds.
 
-A write result must name an approved `Write` target; a result that writes a `Read` target, an
-unapproved target, or no target while the direction declares one is refused. Evidence names the
-target it observed with `target`, and a citation from another target is refused. A task may name
-only one target; a ticket over several repositories gives each part its own target.
+A write result must name an approved `Write` artifact; a result that writes a `Read` artifact, an
+unapproved artifact, or no artifact while the direction declares one is refused. Evidence names the
+artifact it observed with `source: { _tag: Artifact, name }`, and a citation from another artifact is refused. A task may name
+only one artifact; a ticket over several repositories gives each part its own artifact.
 
 ## Runs and a basis
 
@@ -235,7 +235,7 @@ the part of the stages its goal names.
 
 A Standard's scope is `Everywhere` or `Where`; `Where` adds a role, or `None` for every role, and the context facts it applies to.
 A Standard's scope names the role and the context facts it applies to.
-It may name only the facts and targets the accepted direction declares.
+It may name only the facts and artifacts the accepted direction declares.
 
 ## Rules
 
@@ -277,7 +277,7 @@ An accepted Direction version can change guidance that a Done task was reviewed 
 engine reopens only Done tasks whose own tier gained, lost, or rewrote a review criterion. An
 identical acceptance or an edit at another tier leaves Done work alone.
 
-A reopened task keeps its immutable Done artifact and the outcomes whose criteria did not
+A reopened task keeps its immutable Done result and the outcomes whose criteria did not
 change. Every Command rule runs again: an observation is a receipt of its moment, so the engine
 never reuses an earlier command receipt. Read the brief for the recheck basis, the criteria to
 check, the removed criteria and the kept outcomes. The list of criteria to check is every

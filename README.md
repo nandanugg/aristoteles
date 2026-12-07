@@ -1,9 +1,9 @@
 # Aristoteles
 
 Aristoteles coordinates project work between an owner, a host, and assigned staff. The work is a
-deliverable produced against declared targets: a document region, a data set, a deployment, a
+deliverable produced against declared artifacts: a document region, a data set, a deployment, a
 ticket over several repositories. The `work` CLI and the local Project page read the same SQLite
-journal. The owner accepts reviewed directions and staffing, approves activation and the target
+journal. The owner accepts reviewed directions and staffing, approves activation and the artifact
 set, and opens work. A bound host sends a leaf task, and its assigned staff and reviewer work
 from the same accepted versions.
 
@@ -67,7 +67,7 @@ Plain `work` prints the next step for this folder. Before a project exists it
 starts the page and tells the host to onboard there; during onboarding it prints
 the current step; on an active project it points to `work wait`. `work start`
 starts the page directly, and `work stop` stops it. The host runs every setup
-command itself; the owner's choices (proposals, staffing, activation, targets) are made on
+command itself; the owner's choices (proposals, staffing, activation, artifacts) are made on
 the page, with no owner terminal and no copy-paste blocks.
 
 `work onboard check --file=project.yaml` is optional: it reads an opening file
@@ -121,7 +121,7 @@ roles:
       value:
         summary: Build the deliverable
         introduction: Read the brief and the accepted direction.
-        duties: [Build the assigned deliverable against its targets.]
+        duties: [Build the assigned deliverable against its artifacts.]
 staff:
   _tag: Staff
   key: staff:host
@@ -184,16 +184,16 @@ fresh `ARISTOTELES_DB` does not isolate them.
    `work session ack` and `work session collect`; the owner runs no setup or
    session command. The host submits direction, staffing, and responsibility
    proposals at the current read position. A direction declares its facts and
-   targets, its stages, and its standards. `work status` and
+   artifacts, its stages, and its standards. `work status` and
    `work onboard status` show the read basis. A fresh review records facts
    before the owner can accept a proposal.
-2. Approve the instruction-file inventory and the target set on the page. The pasted AI runs `work` in
+2. Approve the instruction-file inventory and the artifact set on the page. The pasted AI runs `work` in
    its own pane; that pane is the bound host session and activation binds it. There
    is no second host pane. The owner never runs a setup or session command. The
    owner chooses **Start work** once the host session is Live.
 3. Send a leaf task with one role, one reviewer, and a pinned accepted direction.
    Staff use `work wait` and `work brief` to read the current task, then report
-   their result against the task's targets. The engine records command outcomes.
+   their result against the task's artifacts. The engine records command outcomes.
    A fresh reviewer supplies the assigned prompt outcomes and evidence. The task
    reaches Done, returns with feedback, or reaches Raised with a checked reason
    and evidence.

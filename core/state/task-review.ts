@@ -5,7 +5,7 @@ import {
   routeBack, reviewFiles,
 } from './parent-review.ts'
 import {
-  Rationale, acceptedContract, brokenPromise, namedTargets, promptOutcomes, refuse, targetAdmissionProblem,
+  Rationale, acceptedContract, brokenPromise, namedArtifacts, promptOutcomes, refuse, artifactAdmissionProblem,
   reviewRetryLimit, sameObservation, taskPromptCriteria,
   type BreakingOutcome, type Evidence, type Of, type TaskQuote, type WholeFile, type Refusal, type RaiseReason, type Project, type Task, type TaskPhase, type TaskReviewFacts, type ReviewFeedback,
 } from '../schema/project.ts'
@@ -97,29 +97,29 @@ export const reviewTask = (
     return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite a passage in the result or its captured command output.')))
   }
   const approved = project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended'
-    ? [] : project.phase.targets
-  // A recheck of a write result is held to the same target validity as the write: its target
-  // must still be declared Write and approved under the newer direction, without forcing
-  // command-only rechecks to re-cite Target evidence in prompt outcomes.
-  const target = targetAdmissionProblem(task.direction.value, task.facts, [
+    ? [] : project.phase.artifacts
+  // A recheck of a write result is held to the same artifact validity as the write: its
+  // artifact must still be declared Write and approved under the newer direction, without
+  // forcing command-only rechecks to re-cite Artifact evidence in prompt outcomes.
+  const problem = artifactAdmissionProblem(task.direction.value, task.facts, [
     ...facts.outcomes.map(({ evidence }) => evidence), ...facts.findings.map(({ evidence }) => evidence),
   ], approved, false)
-  if (target !== undefined) return Result.fail(refuse('InvalidInput', target))
-  // A recheck opened because a newer direction removed the task's target lets the reviewer
+  if (problem !== undefined) return Result.fail(refuse('InvalidInput', problem))
+  // A recheck opened because a newer direction removed the task's artifact lets the reviewer
   // judge the existing work under the newer direction (Holds or Breaks) instead of stranding
-  // the review on the already-removed target.
-  const targetRemoved = recheck !== undefined && recheck.result.outcomes.some(({ evidence: { source } }) =>
-    source._tag === 'Target' &&
-    !task.direction.value.targets.some((declared) => declared.name === source.name))
-  if (recheck !== undefined && !targetRemoved && result._tag === 'Attempt' && result.files.length > 0 &&
-      task.direction.value.targets.length > 0) {
-    const [named] = namedTargets(task.direction.value, task.facts)
+  // the review on the already-removed artifact.
+  const artifactRemoved = recheck !== undefined && recheck.result.outcomes.some(({ evidence: { source } }) =>
+    source._tag === 'Artifact' &&
+    !task.direction.value.artifacts.some((declared) => declared.name === source.name))
+  if (recheck !== undefined && !artifactRemoved && result._tag === 'Attempt' && result.files.length > 0 &&
+      task.direction.value.artifacts.length > 0) {
+    const [named] = namedArtifacts(task.direction.value, task.facts)
     if (named === undefined)
-      return Result.fail(refuse('InvalidInput', Rationale.make('A write result must name the target it changes.')))
+      return Result.fail(refuse('InvalidInput', Rationale.make('A write result must name the artifact it changes.')))
     if (named.access !== 'Write')
-      return Result.fail(refuse('InvalidInput', Rationale.make(`This task writes target ${named.name}, but that target is declared Read.`)))
+      return Result.fail(refuse('InvalidInput', Rationale.make(`This task writes artifact ${named.name}, but that artifact is declared Read.`)))
     if (!approved.includes(named.name))
-      return Result.fail(refuse('InvalidInput', Rationale.make(`The owner has not approved target ${named.name}.`)))
+      return Result.fail(refuse('InvalidInput', Rationale.make(`The owner has not approved artifact ${named.name}.`)))
   }
 
   const outcomes = [...phase.outcomes, ...carried, ...facts.outcomes]

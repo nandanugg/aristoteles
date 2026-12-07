@@ -33,7 +33,7 @@ const second = TaskKey.make('task:l2-second')
 const line = (key: Key) => ({ line: 'Task', key } as const)
 
 const observedRule = {
-  _tag: 'Rule' as const, name: 'Observed marker', text: 'Observe the live target.',
+  _tag: 'Rule' as const, name: 'Observed marker', text: 'Observe the live artifact.',
   verification: { _tag: 'Command' as const, text: 'cat marker' },
   knownBreaks: [],
   examples: { holds: [{ _tag: 'MadeUp' as const, text: 'Observed.' }], breaks: [{ _tag: 'MadeUp' as const, text: 'Not observed.' }] },
@@ -65,7 +65,7 @@ const begin = (journal: Journal, project: Project, key: Key, live: LiveSession =
   staffInput(journal, { ...line(key), read: project.read, move: 'next', input: {} }, live)
 const report = (journal: Journal, project: Project, key: Key, file: ReturnType<typeof image>, attempt: number, live = session) =>
   staffInput(journal, { ...line(key), read: project.read, move: 'next', input: {
-    attempt, summary: 'Observed the target', files: [file],
+    attempt, summary: 'Observed the artifact', files: [file],
   } }, live)
 
 // Work the row, then observe its command rule at the given live marker value.
@@ -416,11 +416,11 @@ test('the shipped review route takes only the parent review’s own capture', ()
 
 // B15: observation evidence is a receipt of its moment. The verdict stays available with the
 // exact output it read; a later read cannot fabricate a fresh observation (drift of a live
-// target after the observation is the app's, B12).
+// artifact after the observation is the app's, B12).
 test('a command outcome is the receipt of its moment, never a fresh claim', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     writeFileSync(join(directory, 'marker'), '3')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, markerDirection())
@@ -449,15 +449,15 @@ test('a command outcome is the receipt of its moment, never a fresh claim', () =
 test('a recheck keeps file outcomes and re-observes command outcomes', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     writeFileSync(join(directory, 'marker'), '3')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, markerDirection())
     yield* staffInput(journal, resultInput(working.state.read))
     const ready = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
-    const quoteOfArtifact = quote(1, '7', 'artifact')
+    const quoteOfOutput = quote(1, '7', 'output')
     const done = yield* reviewed(journal, yield* assigned(journal, ready, taskKey), taskKey,
-      factsFor(ready, taskKey, quoteOfArtifact))
+      factsFor(ready, taskKey, quoteOfOutput))
     expect(done.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
 
     const accepted = yield* acceptDirection(journal, done.state, markerDirection('Use clearer wording.'),
@@ -468,7 +468,7 @@ test('a recheck keeps file outcomes and re-observes command outcomes', () => wit
       criterion._tag === 'Rule' && criterion.text === 'Use clearer wording.')).toBe(true)
     expect(phase.basis.unaffected.some((outcome) => outcome.evidence._tag === 'CommandOutput')).toBe(false)
     expect(phase.basis.unaffected.some((outcome) => outcome.evidence._tag === 'Quote')).toBe(true)
-    expect(phase.basis.unaffected.map(outcomeText)).not.toContain('Observe the live target.')
+    expect(phase.basis.unaffected.map(outcomeText)).not.toContain('Observe the live artifact.')
   })))), 30_000)
 
 // B15/finding 12: reuse requires the exact consumed basis. A later result whose image does not
@@ -554,7 +554,7 @@ test('a reused capture is refused when the workspace image changed', () => withJ
     const working = yield* toWorking(journal, markerDirection())
     const commands = liveTaskCommands(directory)
     const reported = (yield* staffInput(journal, { ...line(taskKey), read: working.state.read, move: 'next',
-      input: { attempt: 1, summary: 'Checked the target', files: [image('7\n8', 1, 'plan.txt')] } })).state
+      input: { attempt: 1, summary: 'Checked the artifact', files: [image('7\n8', 1, 'plan.txt')] } })).state
     const db = new Database(path)
     try {
       db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
@@ -576,7 +576,7 @@ const finishFileless = (journal: Journal, project: Project, key: Key, marker = '
   const directory = fileURLToPath(journal.directory)
   writeFileSync(join(directory, 'marker'), marker)
   yield* staffInput(journal, { ...line(key), read: written.read, move: 'next',
-    input: { attempt: Number(phase.attempt.number), summary: 'Observed the target' } })
+    input: { attempt: Number(phase.attempt.number), summary: 'Observed the artifact' } })
   const ready = (yield* runTaskCommands(journal, key, liveTaskCommands(directory))).state
   const seen = recorded(ready, key).evidence
   return yield* reviewed(journal, yield* assigned(journal, ready, key), key, factsFor(ready, key, seen))

@@ -15,24 +15,24 @@ The page and `work status` show the current projection and its read basis. The j
 source of truth; `.work/assess` and `.work/drafts` are local working folders, not journal data.
 A fresh `ARISTOTELES_DB` does not isolate those folders.
 
-## Deliverables and targets
+## Deliverables and artifacts
 
-Work is one **deliverable** against a **target set**. A target is a named thing the project may
+Work is one **deliverable** against an **artifact set**. An artifact is a named thing the project may
 read or write: a repository, a region of a document, a service, a ticket. The Direction declares
-each target with `access: Read | Write` and `count: One | Many`; a task names the targets it
-uses through facts. The owner approves the target set at activation, so a task never reaches
-outside it. A deliverable is the result one task owes; the target is where it lands.
+each artifact with `access: Read | Write` and `count: One | Many`; a task names the artifacts it
+uses through facts. The owner approves the artifact set at activation, so a task never reaches
+outside it. A deliverable is the result one task owes; the artifact is where it lands.
 
 Three shapes cover most work:
 
-- **A document region** (Shape A) is a region deliverable with `Read`/`Write` targets, an owner-
+- **A document region** (Shape A) is a region deliverable with `Read`/`Write` artifacts, an owner-
   reviewed confirmation stage, and a publish `Operation`.
 - **A recurring fan-out refresh** (Shape B) is a root run with `basis`, a change-set stage that
   computes changed versus unchanged items, generated parts carrying item `facts`, carried
   unchanged items from the basis run's `Done` collection, and a run `budget` (`tokens`,
   `minutes`) plus `concurrency`.
-- **A live-runtime ticket** (Shape C) is a ticket over a multi-repo target set (`Read`/`Write`
-  targets), `Operation` tracking (`work track` with `NotStarted` → `Running` →
+- **A live-runtime ticket** (Shape C) is a ticket over a multi-repo artifact set (`Read`/`Write`
+  artifacts), `Operation` tracking (`work track` with `NotStarted` → `Running` →
   `Succeeded | Failed`, and a retry naming `previous`), and owner review stages.
 
 ## Lines and moves
@@ -80,7 +80,7 @@ not acted yet.
 Onboarding is made of proposals. Each draft has a subject and a value:
 
 - **Direction** — the result's purpose, ordered stages, standards, rules, examples, known
-  breaks, and the fact names and targets a task may use.
+  breaks, and the fact names and artifacts a task may use.
 - **Staffing** — subscriptions and every staff assignment.
 - **Responsibility** — a role's summary, introduction, and duties.
 - **Role** — a new work role.
@@ -108,13 +108,13 @@ credential and one queue position; every member gets its own outcome set.
 
 The host queue is the ordered set of reviews waiting for the host to open a child. The page
 shows the queue and the host's next step. A review command only observes: it never changes the
-reviewed target. A command that would write to the target is not a review command; report what
+reviewed artifact. A command that would write to the artifact is not a review command; report what
 it would change as a finding.
 
 ## Tasks and attempts
 
 A task is one goal for one role under one accepted direction version, with the facts that place
-it and a review that decides it. Its facts name the deliverable and the targets it works on. A
+it and a review that decides it. Its facts name the deliverable and the artifacts it works on. A
 task has a key, name, goal, role, reviewer (a role or the owner), direction version, facts, and questions. A leaf task
 is one attempt. A parent task owns a partition of parts.
 

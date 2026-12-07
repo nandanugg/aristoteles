@@ -78,7 +78,7 @@ derivationOwes	human intervention,out of order	120	600
 derivationAdmission	dependency failure,config changes	120	600
 derivationWait	timing,crash	120	600
 declaredScope	config changes,corruption	120	600
-targetAdmission	human intervention,config changes,corruption	120	600
+artifactAdmission	human intervention,config changes,corruption	120	600
 humanStage	human intervention,duplicate,out of order	120	600
 singleOwner	human intervention,duplicate	120	600
 runBasis	data loss,duplicate,out of order,partial execution	120	600

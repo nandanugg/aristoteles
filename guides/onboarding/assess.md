@@ -10,9 +10,9 @@ Prepare drafts against the built-in proposal review direction printed by `work o
 Use work guide roles and work guide staffing to gather the staffing evidence.
 The owner edits and accepts responsibility proposals.
 
-Name the deliverable and each target the project reads or writes: a document region, a data set,
-a repository path, a live runtime. A target is declared once in the Direction with its access
-(`Read` or `Write`) and whether it names one target or many. Only the owner can access the
+Name the deliverable and each artifact the project reads or writes: a document region, a data set,
+a repository path, a live runtime. An artifact is declared once in the Direction with its access
+(`Read` or `Write`) and whether it names one artifact or many. Only the owner can access the
 project, so a workflow role served by a person is served by the owner.
 
 ## What the assessment reports
@@ -28,7 +28,7 @@ Where two sources disagree, show both and ask the owner.
 
 The three shapes need different evidence. For a document region, name the region, the brief it
 reads, and who confirms it. For a recurring refresh, name the basis run, the items that change,
-and the budget the run needs. For a live-runtime ticket, name each repository target, the
+and the budget the run needs. For a live-runtime ticket, name each repository artifact, the
 operations the runtime tracks, and the review stages the owner serves.
 
 ## Where the rest lives

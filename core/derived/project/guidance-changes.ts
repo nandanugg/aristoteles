@@ -1,7 +1,7 @@
 // The derived view of a guidance change: which Done work reopens, the basis it
 // carries, and whether an open recheck has been superseded.
 export {
-  affectedDone, artifactOf, latestApplicable, recheckPhaseOf, recheckPlan, staleCollection, supersedePlan, supersededRecheck,
+  affectedDone, completedResultOf, latestApplicable, recheckPhaseOf, recheckPlan, staleCollection, supersedePlan, supersededRecheck,
   type Collection, type RecheckPlan,
 } from '../../state/guidance-changes.ts'
 export {

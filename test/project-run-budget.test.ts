@@ -97,7 +97,7 @@ const finishWorking = (journal: Parameters<typeof create>[0], project: Project, 
       ...line(key), read: project.read, move: 'next',
       input: {
         attempt: Number(phase.attempt.number), summary: 'Finished ' + item,
-        files: [{ path: 'artifact-' + item, image: { _tag: 'Present', contents: item }, changed: [{ first: 1, last: 1 }] }],
+        files: [{ path: 'output-' + item, image: { _tag: 'Present', contents: item }, changed: [{ first: 1, last: 1 }] }],
       },
     })).state
     const ready = (yield* recordTaskCommands(journal, key, reported.read, [])).state

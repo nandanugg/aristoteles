@@ -48,7 +48,7 @@ const waitForPhase = async (server: Awaited<ReturnType<typeof startProjectServer
 }
 const reportFile = (dir: string) =>
   writeFileSync(join(dir, 'report.yaml'),
-    "attempt: 1\nsummary: Result\nfiles:\n  - path: artifact\n    image:\n      _tag: Present\n      contents: '7'\n    changed:\n      - first: 1\n        last: 1\n")
+    "attempt: 1\nsummary: Result\nfiles:\n  - path: output\n    image:\n      _tag: Present\n      contents: '7'\n    changed:\n      - first: 1\n        last: 1\n")
 
 // Finding 2/C9: the observation shell has a lifetime of its own. Kill the installed CLI runner
 // with SIGKILL while its shell waits on a file gate, keep the gate and start the shipped page.
@@ -58,7 +58,7 @@ test('a killed runner never leaves a second live observation beside the page\'s 
   const dir = dirname(path)
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
-  writeFileSync(join(dir, 'artifact'), '7')
+  writeFileSync(join(dir, 'output'), '7')
   writeFileSync(join(dir, 'hold'), '')
   const { read, directory } = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)

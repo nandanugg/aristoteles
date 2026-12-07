@@ -9,7 +9,7 @@ opening file without writing the journal, and it fails while any `REPLACE` value
 naming the fields.
 
 The host runs setup from its own shell; no TTY is required. The host runs `work session start` in its own pane once. The owner's choices — proposals,
-staffing, activation, and the target set — are made on the page, with no owner terminal and no copy-paste
+staffing, activation, and the artifact set — are made on the page, with no owner terminal and no copy-paste
 blocks. The owner never runs a setup or session command. The journal defaults to `<project>/.work/journal.db`; `ARISTOTELES_DB` is optional.
 
 ```sh
@@ -62,7 +62,7 @@ roles:
       value:
         summary: Build the deliverable
         introduction: Read the brief and the accepted direction.
-        duties: [Build the assigned deliverable against its targets.]
+        duties: [Build the assigned deliverable against its artifacts.]
   # A Work role for confirmation work. It is declared here and left uncovered until a
   # staffing proposal assigns it to AI staff.
   - _tag: Work
@@ -135,7 +135,7 @@ _tag: Role
 name: Builder
 summary: Build the deliverable
 introduction: Read the brief and the accepted direction.
-duties: [Build the assigned deliverable against its targets.]
+duties: [Build the assigned deliverable against its artifacts.]
 ```
 
 A Role proposal is reviewed like every proposal, with the built-in rules R1–R3 from
@@ -157,9 +157,9 @@ not a terminal. Share the printed local page address with the owner.
 
 `work session start` in the pasted AI's own pane reserves that pane as the host session and
 prints its token; there is no second host pane. The host uses that token for setup. The owner reviews the
-instruction-file inventory and the target set the accepted directions declare, then approves
+instruction-file inventory and the artifact set the accepted directions declare, then approves
 activation from the page; the engine binds the host session already running in that pane. A task
-may write only an approved `Write` target. The owner never runs a setup or session command. Staff
+may write only an approved `Write` artifact. The owner never runs a setup or session command. Staff
 sessions are launched by the host; each launched agent runs its own `work session ack` and
 collects its own credential in its pane.
 
@@ -168,9 +168,9 @@ resume`, `relaunch`, or `rollback` is a recovery path for the host when activati
 
 ## Drafting proposals
 
-A direction declares its fact names and its targets (`name`, `summary`, `access: Read | Write`,
+A direction declares its fact names and its artifacts (`name`, `summary`, `access: Read | Write`,
 `count: One | Many`) beside its stages and standards. Only a declared fact may appear on a task
-or scope a Standard, and every target reference must name a declared target. Draft and submit the
+or scope a Standard, and every artifact reference must name a declared artifact. Draft and submit the
 directions, staffing, responsibility changes, and role proposals through the journal.
 Use `work status` or `work onboard status` to find the read basis and
 `work onboard show <proposal-key>` to inspect a draft. A staffing consultation is a Question
@@ -204,11 +204,11 @@ input:
   value:
     _tag: Direction
     name: Deliver the result
-    summary: Produce the deliverable in its declared target
-    text: One direction for the deliverable, its targets, and its confirmation.
+    summary: Produce the deliverable in its declared artifact
+    text: One direction for the deliverable, its artifacts, and its confirmation.
     source: { _tag: Local }
     facts: [item, region, basis]
-    targets:
+    artifacts:
       - name: deliverable
         summary: The result the owner reads and approves
         access: Write
@@ -231,19 +231,19 @@ input:
     standards:
       - _tag: Standard
         name: Evidence
-        text: Report what the check shows, with the target it came from.
+        text: Report what the check shows, with the artifact it came from.
         scope: { _tag: Everywhere }
         rules:
           - _tag: Rule
-            name: Cite the target
-            text: Cite the target each observation came from.
+            name: Cite the artifact
+            text: Cite the artifact each observation came from.
             verification:
               _tag: Prompt
-              question: Does each observation cite its target?
-              source: { _tag: Quote, file: notes/brief.md, lines: { first: 8, last: 8 }, text: Cite the target. }
+              question: Does each observation cite its artifact?
+              source: { _tag: Quote, file: notes/brief.md, lines: { first: 8, last: 8 }, text: Cite the artifact. }
             examples:
-              holds: [{ _tag: MadeUp, text: The result cites the source target. }]
-              breaks: [{ _tag: MadeUp, text: The result names no target. }]
+              holds: [{ _tag: MadeUp, text: The result cites the source artifact. }]
+              breaks: [{ _tag: MadeUp, text: The result names no artifact. }]
             knownBreaks: []
 ```
 
@@ -259,7 +259,7 @@ _tag: Responsibility
 role: role:builder
 summary: Build the deliverable
 introduction: Read the brief and the accepted direction.
-duties: [Build the assigned deliverable against its targets.]
+duties: [Build the assigned deliverable against its artifacts.]
 ```
 
 A staffing value uses `_tag: Staffing`, the single subscriptions list, and all staff

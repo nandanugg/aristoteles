@@ -13,7 +13,7 @@ contract. Do not read Aristoteles' source or another project's files; if a guide
 a question, tell the owner what is missing. The owner never runs a setup or session command;
 launched staff run their own ack and collect. `--noguide` silences the per-command guides.
 
-Work is a deliverable produced against declared targets, not one app's documents. A direction
-declares the facts and targets, the stages, and the standards; a task names the target it works
-on, and evidence cites that target. Only the one owner can access the project, so a workflow role
+Work is a deliverable produced against declared artifacts, not one app's documents. A direction
+declares the facts and artifacts, the stages, and the standards; a task names the artifact it works
+on, and evidence cites that artifact. Only the one owner can access the project, so a workflow role
 served by a person is served by the owner.

@@ -88,7 +88,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>,
     ...line(key), read: started.read, move: 'next',
     input: {
       attempt: Number(running.attempt.number), summary: 'Finished ' + item, state,
-      files: [{ path: 'artifact-' + item, image: { _tag: 'Present', contents: item }, changed: [{ first: 1, last: 1 }] }],
+      files: [{ path: 'output-' + item, image: { _tag: 'Present', contents: item }, changed: [{ first: 1, last: 1 }] }],
     },
   })).state
   const ready = (yield* recordTaskCommands(journal, key, reported.read, [])).state
@@ -126,8 +126,8 @@ const bases = (journal: Journal, project: Project) => Effect.gen(function* () {
   p = (yield* staffInput(journal, { ...line(doneC), read: p.read, move: 'drop',
     input: { why: 'This item is out of the basis.', found: { _tag: 'None' } } })).state
   p = yield* finishPart(journal, p, doneA, 'basis-A', revision('basis-A'))
-  p = yield* finishPart(journal, p, doneB, 'basis-B', snapshot('artifact-basis-B', 'basis-B'))
-  p = yield* reviewParent(journal, p, done, 'artifact-basis-B', 'basis-B')
+  p = yield* finishPart(journal, p, doneB, 'basis-B', snapshot('output-basis-B', 'basis-B'))
+  p = yield* reviewParent(journal, p, done, 'output-basis-B', 'basis-B')
   p = (yield* openRun(journal, p, open, undefined, part(openA, 'A'), part(openB, 'B'))).state
   p = yield* finishPart(journal, p, openA, 'open-A')
   p = yield* finishPart(journal, p, openB, 'open-B')
@@ -212,7 +212,7 @@ const drive = (journal: Journal, project: Project, action: string, env: Env, key
       case 'collect': {
         let state = Result.getOrThrow(yield* opened([part(a, 'A'), part(env.b, 'B')])).state
         state = yield* finishPart(journal, state, a, 'A2', revision('A2'))
-        state = yield* reviewParent(journal, state, key, 'artifact-A2', 'A2')
+        state = yield* reviewParent(journal, state, key, 'output-A2', 'A2')
         const run = state.tasks.get(key)
         if (run?.phase._tag !== 'Done' || run.phase.result._tag !== 'CollectedResults')
           throw new Error('Expected the run to collect')
@@ -308,13 +308,13 @@ test('a snapshot state is validated like a finding and a changed part keeps its 
       ...line(item), read: started.read, move: 'next',
       input: {
         attempt: Number(running.attempt.number), summary: 'Observed the item', state,
-        files: [{ path: 'artifact-state', image: { _tag: 'Present', contents: 'state' }, changed: [{ first: 1, last: 1 }] }],
+        files: [{ path: 'output-state', image: { _tag: 'Present', contents: 'state' }, changed: [{ first: 1, last: 1 }] }],
       },
     })
-    const invalid = yield* Effect.result(report(snapshot('artifact-state', 'missing text')))
+    const invalid = yield* Effect.result(report(snapshot('output-state', 'missing text')))
     expect(invalid._tag).toBe('Failure')
     if (invalid._tag === 'Failure') expect(invalid.failure.code).toBe('InvalidEvidence')
-    const reported = (yield* report(snapshot('artifact-state', 'state'))).state
+    const reported = (yield* report(snapshot('output-state', 'state'))).state
     const ready = reported.tasks.get(item)?.phase
     expect(ready?._tag === 'ReadyToReview' && ready.result._tag === 'Attempt' ? ready.result.state._tag : undefined)
       .toBe('Snapshot')
@@ -356,7 +356,7 @@ test('an empty change set carries every item and collects at once', () =>
       throw new Error('Expected the empty run to collect at once')
     expect(empty.phase.result.results.map(({ task }) => task)).toEqual([setupA(), setupB()])
     expect(project.tasks.size).toBe(before + 1)
-    project = yield* reviewParent(journal, project, emptyRun, 'artifact-basis-B', 'basis-B')
+    project = yield* reviewParent(journal, project, emptyRun, 'output-basis-B', 'basis-B')
     const done = project.tasks.get(emptyRun)
     expect(done?.phase._tag).toBe('Done')
     // A later run uses the all-carried Done run as its basis: its items live in the results.

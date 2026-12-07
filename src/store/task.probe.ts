@@ -40,7 +40,7 @@ export const acceptDirection = (journal: Journal, project: Project, value: Direc
 
 const files = Schema.decodeUnknownSync(ApprovedFiles)([{ path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' }])
 export const activateTasks = (
-  journal: Journal, project: Project, value?: Direction, targets: readonly Of<typeof Name>[] = [],
+  journal: Journal, project: Project, value?: Direction, artifacts: readonly Of<typeof Name>[] = [],
 ) => Effect.gen(function* () {
   const staffed = staffingVersion(project) ? project : yield* acceptStaffing(journal, project,
     { staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) })
@@ -51,7 +51,7 @@ export const activateTasks = (
   })
   const ready = yield* acceptDirection(journal, staffed, selected)
   const line = { line: 'Project' } as const
-  const authorized = yield* ownerInput(journal, { read: ready.read, ...line, move: 'next', input: { files, targets } })
+  const authorized = yield* ownerInput(journal, { read: ready.read, ...line, move: 'next', input: { files, artifacts } })
   const assigned = staffOf(authorized.state, hostRole(authorized.state).key)!
   return (yield* startSession(journal, authorized.state, {
     key: boundHost, staff: assigned.key, pane: session.pane, staffedIn: staffedIn(authorized.state),
@@ -86,7 +86,7 @@ export const resultInput = (
   Schema.decodeUnknownSync(Submission, { onExcessProperty: 'error' })({ read, ...taskLine, move: 'next', input: {
     attempt, summary: 'Result',
     ...(found === undefined ? {} : { found: { _tag: found, evidence: [artifactQuote] } }),
-    files: [{ path: 'artifact', image: { _tag: 'Present', contents: String(artifact) }, changed: [{ first: 1, last: 1 }] }],
+    files: [{ path: 'output', image: { _tag: 'Present', contents: String(artifact) }, changed: [{ first: 1, last: 1 }] }],
   } })
 export const commandOutcomes = (journal: Journal, read: Of<typeof ReadPosition>) => recordTaskCommands(journal, taskLine.key, read, [])
 
@@ -107,11 +107,11 @@ export const promptDirection = Schema.decodeUnknownSync(Direction)({
   ...direction, standards: direction.standards.map((standard) => ({ ...standard, rules: [{
     _tag: 'Rule', name: 'Readable result', text: 'Use clear wording.',
     verification: { _tag: 'Prompt', question: 'Is the result clear?',
-      source: { _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7' } },
+      source: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7' } },
     knownBreaks: [], examples: { holds: [{ _tag: 'MadeUp', text: 'Use a clear result.' }], breaks: [{ _tag: 'MadeUp', text: 'Done, details omitted.' }] },
   }] })),
 })
-export const artifactQuote = { _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
+export const artifactQuote = { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
 
 export const directionOutcome = (value: Direction) => ({
   _tag: 'Holds', criterion: { _tag: 'Direction', name: value.name, text: value.text }, evidence: artifactQuote,

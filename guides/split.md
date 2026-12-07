@@ -13,7 +13,7 @@ file's top-level record.
 A partition has `why`, `reviewFit`, and one or more `parts`. Split the work by meaning and
 deliverable, and say what fits in one cross-part review. Each part provides `task`, `name`,
 `goal`, `role`, `order`, `why` it fits, and `facts` — the item values the part works on,
-including the target it names. The direction declares every fact name a part uses. No part
+including the artifact it names. The direction declares every fact name a part uses. No part
 stores a stage range. `order` is
 `{ _tag: Independent }`, `{ _tag: Serial, after: [earlier part keys], needs: Finished | Result }`,
 or `{ _tag: Parallel }`.
@@ -89,10 +89,10 @@ direction:
     _tag: Direction
     name: Refresh the catalog
     summary: Regenerate changed items from a basis
-    text: A direction with a run, a change-set stage, and a target.
+    text: A direction with a run, a change-set stage, and an artifact.
     source: { _tag: Local }
     facts: [Item, basis, mode, budget, concurrency, Catalog]
-    targets:
+    artifacts:
       - name: Catalog
         summary: The generated catalog
         access: Write

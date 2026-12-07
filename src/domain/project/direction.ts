@@ -34,15 +34,15 @@ export const factValueWords = (value: Fact['value']): Of<typeof ContextValue> =>
   const minutes = value.minutes._tag === 'Limited' ? `${value.minutes.max}m` : 'unlimited minutes'
   return ContextValue.make(`${tokens}, ${minutes}`)
 }
-// A target is declared by the Direction like a fact: what it is, whether this project may
-// read or write it, and whether it names one target or many. The owner approves the set at
-// activation; a task names its target through a fact.
-export const Target = Schema.Struct({
+// An artifact is declared by the Direction like a fact: what it is, whether this project may
+// read or write it, and whether it names one artifact or many. The owner approves the set at
+// activation; a task names its artifact through a fact.
+export const Artifact = Schema.Struct({
   name: Name, summary: Summary,
   access: Schema.Literals(['Read', 'Write']),
   count: Schema.Literals(['One', 'Many']),
 })
-export type Target = Of<typeof Target>
+export type Artifact = Of<typeof Artifact>
 export const ScopeRole = Schema.Union([
   Schema.TaggedStruct('Anyone', {}),
   Schema.TaggedStruct('Role', { key: RoleKey }),
@@ -69,9 +69,9 @@ export const Standard = Schema.TaggedStruct('Standard', {
 })
 const declaredNameSet = (direction: {
   readonly facts: readonly Of<typeof Name>[]
-  readonly targets: readonly { readonly name: Of<typeof Name> }[]
+  readonly artifacts: readonly { readonly name: Of<typeof Name> }[]
 }): ReadonlySet<Of<typeof Name>> =>
-  new Set([...direction.facts, ...direction.targets.map(({ name }) => name)])
+  new Set([...direction.facts, ...direction.artifacts.map(({ name }) => name)])
 
 export const Direction = Schema.TaggedStruct('Direction', {
   source: Schema.Union([
@@ -80,37 +80,37 @@ export const Direction = Schema.TaggedStruct('Direction', {
   ]),
   name: Name, summary: Summary, text: GuidanceText,
   facts: Schema.Array(Name).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
-  targets: Schema.Array(Target).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  artifacts: Schema.Array(Artifact).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   stages: Schema.NonEmptyArray(Stage), standards: Schema.Array(Standard),
 }).check(Schema.makeFilter((direction) =>
   new Set(direction.facts).size === direction.facts.length &&
-  new Set(direction.targets.map(({ name }) => name)).size === direction.targets.length &&
+  new Set(direction.artifacts.map(({ name }) => name)).size === direction.artifacts.length &&
   direction.standards.every((standard) => standard.scope._tag !== 'Where' ||
     standard.scope.facts.every((fact) => declaredNameSet(direction).has(fact.name)))))
 export type Direction = Of<typeof Direction>
-// The names a task may use and a Standard may scope by: declared facts and declared targets.
+// The names a task may use and a Standard may scope by: declared facts and declared artifacts.
 export const declaredNames = (direction: Direction): ReadonlySet<Of<typeof Name>> => declaredNameSet(direction)
 export const DirectionVersion = versionOf(Direction)
 
-// Every target the accepted directions declare, one entry per name. The first declaration
+// Every artifact the accepted directions declare, one entry per name. The first declaration
 // keeps its metadata, so the same list reads the same on the page and in the fold.
-export const declaredTargets = (directions: readonly Direction[]): readonly Target[] => {
-  const byName = new Map<Of<typeof Name>, Target>()
-  for (const target of directions.flatMap((direction) => direction.targets))
-    if (!byName.has(target.name)) byName.set(target.name, target)
+export const declaredArtifacts = (directions: readonly Direction[]): readonly Artifact[] => {
+  const byName = new Map<Of<typeof Name>, Artifact>()
+  for (const artifact of directions.flatMap((direction) => direction.artifacts))
+    if (!byName.has(artifact.name)) byName.set(artifact.name, artifact)
   return [...byName.values()]
 }
 
-// The owner approves target names, and a name must be declared by an accepted direction.
-// The declared target carries the access and count, so the approved set never states its
+// The owner approves artifact names, and a name must be declared by an accepted direction.
+// The declared artifact carries the access and count, so the approved set never states its
 // own. The activation approval and every later approval read this one check.
-export const targetApprovalProblem = (
-  declared: readonly Target[], approved: readonly Of<typeof Name>[],
+export const artifactApprovalProblem = (
+  declared: readonly Artifact[], approved: readonly Of<typeof Name>[],
 ): Of<typeof Rationale> | undefined => {
   for (const name of approved) {
-    const target = declared.find((candidate) => candidate.name === name)
-    if (!target) return Rationale.make(
-      'The owner can approve only a target an accepted direction declares: ' + name + '.')
+    const artifact = declared.find((candidate) => candidate.name === name)
+    if (!artifact) return Rationale.make(
+      'The owner can approve only an artifact an accepted direction declares: ' + name + '.')
   }
   return undefined
 }

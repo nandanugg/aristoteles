@@ -7,7 +7,7 @@ import { Result } from 'effect'
 import {
   ApprovedFiles, Markdown, Name, Rationale, Refusal, Submission, approvedProposals, boundHostSession, hostRole, hostSession,
   aiStaffOf, projectLine, roleOf, staffingVersion,
-  type ApprovedFile, type ApprovedTargets, type Of, type Project, type ProjectPhase, type Proposal,
+  type ApprovedFile, type ApprovedArtifacts, type Of, type Project, type ProjectPhase, type Proposal,
   type ProposalValue, type Version,
 } from '../../../core/schema/project.ts'
 import { icons, icon } from './icons.ts'
@@ -126,7 +126,7 @@ function ActivationPanel({ project, submit, markerFiles }: {
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
 }): ReturnType<typeof html> {
   const [reviewed, setReviewed] = useState<Of<typeof ApprovedFiles> | null>(null)
-  const [reviewTargets, setReviewTargets] = useState<Of<typeof ApprovedTargets> | null>(null)
+  const [reviewTargets, setReviewTargets] = useState<Of<typeof ApprovedArtifacts> | null>(null)
   const [failure, setFailure] = useState<Refusal['why'] | null>(null)
   const [busy, setBusy] = useState(false)
   const { phase: activation, read } = project
@@ -160,7 +160,7 @@ function ActivationPanel({ project, submit, markerFiles }: {
   }
   const files = filesOf(activation, reviewed)
   const versions = approvedVersions(project, activation)
-  const onboardingTargets = versions.flatMap(({ value }) => value._tag === 'Direction' ? value.targets : [])
+  const onboardingTargets = versions.flatMap(({ value }) => value._tag === 'Direction' ? value.artifacts : [])
   const chosen = reviewTargets ?? onboardingTargets.map(({ name }) => Name.make(name))
   const gate = activation._tag === 'Onboarding' ? gateWords(project) : []
   const canReview = activation._tag === 'Onboarding' && approvedProposals(project) !== null
@@ -205,7 +205,7 @@ function ActivationPanel({ project, submit, markerFiles }: {
         </div>
         <button class="btn" disabled=${busy} onClick=${reviewFiles}>Review again</button>
         <button class="btn primary" disabled=${busy} onClick=${() =>
-          void send({ read, line: 'Project', move: NEXT.move, input: { files: reviewed!, targets: chosen } })}>Approve and activate</button>`
+          void send({ read, line: 'Project', move: NEXT.move, input: { files: reviewed!, artifacts: chosen } })}>Approve and activate</button>`
         : html`<button class="btn primary" disabled=${busy} onClick=${reviewFiles}>Review activation files</button>`}
     </div>` : null}
     ${activation._tag === 'Activating' ? html`<p>Setup files are approved. Waiting for the host to acknowledge

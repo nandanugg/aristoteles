@@ -18,7 +18,7 @@ import { settingsValue } from '../../../../src/store/proposal.probe.ts'
 const replacementKey = StaffSessionKey.make('session:' + '2'.repeat(32))
 const replacementToken = 'run.' + '2'.repeat(32) + '.' + '5'.repeat(64)
 const tokenFor = (key: typeof replacementKey) => 'run.' + key.slice('session:'.length) + '.' + '5'.repeat(64)
-const artifactQuote = { _tag: 'Quote' as const, file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' as const },
+const artifactQuote = { _tag: 'Quote' as const, file: 'output', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' as const },
 }
 // The run record the live adapter reads: the staff session's own credential.
 const runRecord = (dir: string, path: string, directory: string, key: typeof replacementKey = replacementKey) => {
@@ -68,7 +68,7 @@ const crashedThenPickedUp = (journal: Parameters<typeof readOpenProject>[0]) => 
 // observation it rests on is accepted.
 test('the shipped CLI refuses a finding with no observation evidence', () => withJournal(async (path) => {
   const dir = dirname(path)
-  writeFileSync(join(dir, 'artifact'), '7')
+  writeFileSync(join(dir, 'output'), '7')
   const { read, directory } = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     return yield* crashedThenPickedUp(journal)
@@ -93,7 +93,7 @@ test('the shipped CLI refuses a finding with no observation evidence', () => wit
     expect(refused.printed).toContain('InvalidInput')
     expect(refused.status).toBe(1)
     const accepted = await report([
-      '  _tag: Finished', '  evidence:', '    - _tag: Quote', '      file: artifact',
+      '  _tag: Finished', '  evidence:', '    - _tag: Quote', '      file: output',
       '      lines: { first: 1, last: 1 }', "      text: '7'", "      source: { _tag: None }", '',
     ].join('\n'))
     expect(accepted.printed).toContain('Committed event')
@@ -113,13 +113,13 @@ test('the shipped CLI drop carries the finding and its observation', () => withJ
     const journal = yield* open(path)
     const working = yield* toWorking(journal)
     const reported = yield* staffInput(journal, { line: 'Task', key: taskKey, read: working.state.read,
-      move: 'next', input: { attempt: 1, summary: 'The target already stands.' } })
+      move: 'next', input: { attempt: 1, summary: 'The artifact already stands.' } })
     return reported.state.read
   })))
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
   writeFileSync(join(dir, 'found.yaml'), [
-    '_tag: Finished', 'evidence:', '  - _tag: Quote', '    file: artifact',
+    '_tag: Finished', 'evidence:', '  - _tag: Quote', '    file: output',
     '    lines: { first: 1, last: 1 }', "    text: '7'", "    source: { _tag: None }", '',
   ].join('\n'))
   const drop = (extra: string[]) => {
@@ -152,7 +152,7 @@ test('the served page refuses a started ReadyToReview drop with no finding', () 
     const journal = yield* open(path)
     const working = yield* toWorking(journal)
     yield* staffInput(journal, { line: 'Task', key: taskKey, read: working.state.read, move: 'next',
-      input: { attempt: 1, summary: 'The target already stands.' } })
+      input: { attempt: 1, summary: 'The artifact already stands.' } })
   })))
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
@@ -182,7 +182,7 @@ test('the served page refuses a started ReadyToReview drop with no finding', () 
 // finding and the observation it rests on; a bare finding is refused before the engine.
 test('the shipped CLI refuses a raise finding with no observation evidence', () => withJournal(async (path) => {
   const dir = dirname(path)
-  writeFileSync(join(dir, 'artifact'), '7')
+  writeFileSync(join(dir, 'output'), '7')
   const { read, directory } = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     return yield* crashedThenPickedUp(journal)
@@ -191,7 +191,7 @@ test('the shipped CLI refuses a raise finding with no observation evidence', () 
   const raise = (found: readonly string[]) => {
     writeFileSync(join(dir, 'report.yaml'), [
       'attempt: 2', 'reason: TooBig', 'evidence:',
-      '  - _tag: Quote', '    file: artifact', '    lines: { first: 1, last: 1 }', "    text: '7'", "    source: { _tag: None }",
+      '  - _tag: Quote', '    file: output', '    lines: { first: 1, last: 1 }', "    text: '7'", "    source: { _tag: None }",
       'found:', ...found, '',
     ].join('\n'))
     return cli(dir, path, replacementToken,
@@ -202,7 +202,7 @@ test('the shipped CLI refuses a raise finding with no observation evidence', () 
     expect(refused.printed).toContain('InvalidInput')
     expect(refused.status).toBe(1)
     const accepted = await raise([
-      '  _tag: Partly', '  evidence:', '    - _tag: Quote', '      file: artifact',
+      '  _tag: Partly', '  evidence:', '    - _tag: Quote', '      file: output',
       '      lines: { first: 1, last: 1 }', "      text: '7'", "      source: { _tag: None }",
     ])
     expect(accepted.printed).toContain('Committed event')
@@ -219,7 +219,7 @@ test('the shipped CLI refuses a raise finding with no observation evidence', () 
 // same raise with its finding and observation commits.
 test('the shipped CLI refuses a Sent raise after an unsettled attempt without found', () => withJournal(async (path) => {
   const dir = dirname(path)
-  writeFileSync(join(dir, 'artifact'), '7')
+  writeFileSync(join(dir, 'output'), '7')
   const { read, directory } = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const working = yield* toWorking(journal)
@@ -245,7 +245,7 @@ test('the shipped CLI refuses a Sent raise after an unsettled attempt without fo
     expect(refused.printed).toContain('InvalidEvidence')
     expect(refused.status).toBe(1)
     const accepted = await raise([
-      'found:', '  _tag: NotStarted', '  evidence:', '    - _tag: Quote', '      file: artifact',
+      'found:', '  _tag: NotStarted', '  evidence:', '    - _tag: Quote', '      file: output',
       '      lines: { first: 1, last: 1 }', "      text: '7'", "      source: { _tag: None }",
     ])
     expect(accepted.printed).toContain('Committed event')
@@ -347,7 +347,7 @@ test('the served page refuses a Raised drop whose attempt has no finding', () =>
 // no finding and accepts one with the observation it rests on.
 test('the shipped CLI keeps the observation duty through two splits', () => withJournal(async (path) => {
   const dir = dirname(path)
-  writeFileSync(join(dir, 'artifact'), '7')
+  writeFileSync(join(dir, 'output'), '7')
   const part = (key: string) => ({
     task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.',
     role: host.key, order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
@@ -386,7 +386,7 @@ test('the shipped CLI keeps the observation duty through two splits', () => with
     expect(refused.printed).toContain('InvalidEvidence')
     expect(refused.status).toBe(1)
     const accepted = await report([
-      'found:', '  _tag: Finished', '  evidence:', '    - _tag: Quote', '      file: artifact',
+      'found:', '  _tag: Finished', '  evidence:', '    - _tag: Quote', '      file: output',
       '      lines: { first: 1, last: 1 }', "      text: '7'", "      source: { _tag: None }",
     ])
     expect(accepted.printed).toContain('Committed event')

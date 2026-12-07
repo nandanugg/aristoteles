@@ -29,7 +29,7 @@ test('a command citation shows the part that captured it', () => {
 
 test('a citation names the target it observed', () => {
   const evidence = Schema.decodeUnknownSync(Evidence)({
-    _tag: 'Quote', source: { _tag: 'Target', name: 'Report' },
+    _tag: 'Quote', source: { _tag: 'Artifact', name: 'Report' },
     file: 'report.md', lines: { first: 1, last: 1 }, text: 'published',
   })
   expect(words(reviewEvidence({ evidence }))).toContain('target Report')

@@ -1,7 +1,7 @@
 # Staffing
 
 Staff weight is a judgment about whether a model can do the work the role owns against the
-targets it reads and writes. Use one real unit of work and its review as the evidence
+artifacts it reads and writes. Use one real unit of work and its review as the evidence
 (work guide roles).
 
 Compare the judgment the work needs with the staff's model, sessions, and subagents.

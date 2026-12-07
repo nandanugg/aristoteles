@@ -4,7 +4,7 @@ import { reviewEvidence } from './project-evidence.ts'
 import { reviewInput } from './review-input.ts'
 import { Result } from 'effect'
 import {
-  Rationale, proposalTargetDiff, roleOf, type Of, type Project, type Proposal as ProjectProposal,
+  Rationale, proposalArtifactDiff, roleOf, type Of, type Project, type Proposal as ProjectProposal,
   type ProposalKey, type ProposalValue, type ReadPosition, type Refusal as ProjectRefusal,
   type ReviewFacts, type Submission,
 } from '../../../core/schema/project.ts'
@@ -57,7 +57,7 @@ const chipWords = (phase: ProjectProposal['phase']): string =>
         : ''
 
 // A direction proposal shows its B18 target difference: what it adds and what it removes.
-const targetChanges = (diff: ReturnType<typeof proposalTargetDiff>) =>
+const targetChanges = (diff: ReturnType<typeof proposalArtifactDiff>) =>
   diff.added.length > 0 || diff.removed.length > 0
     ? html`<div class="target-changes" aria-label="Target changes">
         <h4>Target changes</h4>
@@ -124,7 +124,7 @@ function ProposalCard({ proposal, project, read, submit, openDirection }: {
           <li>Retry limit · ${value.retryLimit}</li>
           <li>Host wait · ${value.hostWait} minutes</li></ul>`
           : value._tag === 'Direction' ? html`<p>${value.summary}</p>
-            ${targetChanges(proposalTargetDiff(proposal))}
+            ${targetChanges(proposalArtifactDiff(proposal))}
             <button class="btn" type="button"
               onClick=${() => openDirection(proposal.key)}>Read direction</button>`
             : html`<p>${value.summary}</p><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}

@@ -1,7 +1,7 @@
 # Introduction
 
 Aristoteles coordinates project work between an owner, a host, and assigned staff. The work is a
-deliverable produced against declared targets: a document region, a data set, a deployment, a
+deliverable produced against declared artifacts: a document region, a data set, a deployment, a
 ticket over several repositories. The `work` CLI and the local Project page read one SQLite
 journal. The page is the project dashboard; the CLI is how the host and staff act.
 
@@ -11,7 +11,7 @@ else; a stage whose reviewer is the owner is the owner's to review.
 ## The roles
 
 - **Owner** — the person whose project this is. The owner accepts or sends back proposals,
-  arranges staffing, approves activation and the target set, and decides owner-only acts on the
+  arranges staffing, approves activation and the artifact set, and decides owner-only acts on the
   page.
 - **Host** — the AI session bound to the project. The host assesses the project, drafts and
   opens it, launches staff sessions, sends tasks, relays the owner's acts, and opens fresh
@@ -22,11 +22,11 @@ else; a stage whose reviewer is the owner is the owner's to review.
   tracks operations, reports results and raises, asks and answers questions, and reviews when
   assigned.
 - **Fresh review** — a child session, opened by the host, that reads the exact draft or task
-  and records checked outcomes and findings. It never changes the target.
+  and records checked outcomes and findings. It never changes the artifact.
 
 ## Three shapes of work
 
-The same records describe every deliverable; the Direction's facts, targets, stages, and
+The same records describe every deliverable; the Direction's facts, artifacts, stages, and
 standards carry what differs.
 
 - **Shape A, a document region.** A Direction declares a region it writes and a brief it reads.
@@ -36,7 +36,7 @@ standards carry what differs.
   compares changed and unchanged items, generated parts carry item `facts`, and unchanged items
   are carried from the basis run's Done collection. The run declares a `budget` in `tokens` and
   `minutes`, and `concurrency` decides how many parts run at once.
-- **Shape C, a live-runtime ticket.** A ticket names a multi-repo target set it reads and
+- **Shape C, a live-runtime ticket.** A ticket names a multi-repo artifact set it reads and
   writes. `work track` records each operation from `NotStarted` to `Running` to `Succeeded` or
   `Failed`, and a retry names the `previous` operation it replaces. Owner review stages confirm
   the outcome.
@@ -44,7 +44,7 @@ standards carry what differs.
 ## A project end to end
 
 1. **Assess.** The host reads the project's instructions, examples, outputs, and relevant
-   history. It names the deliverable the project needs, the targets it reads and writes, the
+   history. It names the deliverable the project needs, the artifacts it reads and writes, the
    evidence for the work, and the app-harness changes the owner must make.
 2. **Open and draft.** The host writes the opening file with the owner, the Host and Pipeline
    roles, the initial staff, and the subscription. It opens the project, then drafts the
@@ -54,14 +54,14 @@ standards carry what differs.
    records one outcome per built-in criterion and any finding. The owner accepts the exact
    reviewed version or sends it back with a reason.
 4. **Activate.** The pasted AI runs `work session start` in its own pane; that pane becomes the host session.
-   The owner approves the instruction-file inventory and the target set on the page, and the engine
+   The owner approves the instruction-file inventory and the artifact set on the page, and the engine
    binds that same session. The owner never runs a setup or session command. When the bound host
    is Live, the owner starts work.
 5. **Send work.** The host or sender sends a task brief: one goal, one role, one reviewer, one
-   accepted direction version, the facts that place it, and the target references it needs. A
+   accepted direction version, the facts that place it, and the artifact references it needs. A
    larger result is split by meaning and deliverable into parts.
 6. **Attempt and review.** The assignee begins, does the work, and reports the result with the
-   files and findings it observed against each target. ReadyToReview runs the pinned Command
+   files and findings it observed against each artifact. ReadyToReview runs the pinned Command
    rules. A fresh reviewer records the prompt outcomes and any findings. The task reaches Done,
    returns with feedback, or is raised with a checked cause and evidence.
 7. **Keep the line moving.** A return goes back to its role for another attempt. A raise goes

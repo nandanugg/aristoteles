@@ -90,7 +90,7 @@ for (const kind of kinds) test('command capture witness — ' + kind, () => with
     const check = 'commandCapture'
     const trace = traceOf(check, kind)
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const commands = liveTaskCommands(directory)
     const working = yield* toWorking(journal, twoCommands())
@@ -229,7 +229,7 @@ for (const kind of kinds) test('command ordering witness — ' + kind, () => wit
     const check = 'commandOrdering'
     const trace = traceOf(check, kind)
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const commands = liveTaskCommands(directory)
     const working = yield* toWorking(journal, twoCommands())

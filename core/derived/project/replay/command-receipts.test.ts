@@ -94,7 +94,7 @@ const commandRuleOf = (project: Project, task: Task) => {
 test('a second recheck re-observes unchanged command rules by identity', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const commands = liveTaskCommands(directory)
     const a = "printf 'A\\n' >> counter"
@@ -133,7 +133,7 @@ test('a second recheck re-observes unchanged command rules by identity', () => w
 test('the engine resumes a captured command after the receipt area is lost', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, mixedDirection("printf 'resumed\\n' >> engine-count"))
     const ready = yield* staffInput(journal, resultInput(working.state.read))
@@ -161,7 +161,7 @@ test('the engine resumes a captured command after the receipt area is lost', () 
 test('a review command whose reply was lost is simply run again', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, mixedDirection("printf 'issued\\n' >> rerun-count"))
     const ready = yield* staffInput(journal, resultInput(working.state.read))
@@ -194,7 +194,7 @@ test('a review command whose reply was lost is simply run again', () => withJour
 test('a command reserved before a basis replacement is not started', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const commands = liveTaskCommands(directory)
     const working = yield* toWorking(journal, mixedDirection("printf 'old\\n' >> live-target"))
@@ -229,9 +229,9 @@ test('a command reserved before a basis replacement is not started', () => withJ
 test('work wait resumes a captured command whose reporter died', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
-    const working = yield* toWorking(journal, mixedDirection('cat artifact'))
+    const working = yield* toWorking(journal, mixedDirection('cat output'))
     const reported = (yield* staffInput(journal, resultInput(working.state.read))).state
     const commands = liveTaskCommands(directory)
     const db = new Database(path)
@@ -250,6 +250,6 @@ test('work wait resumes a captured command whose reporter died', () => withJourn
       const after = yield* readOpenProject(journal)
       expect(after.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Waiting' } })
       // The capture is appended; the external command never runs twice.
-      expect(readFileSync(join(directory, 'artifact'), 'utf8')).toBe('7')
+      expect(readFileSync(join(directory, 'output'), 'utf8')).toBe('7')
     } finally { db.close() }
   })))), 30_000)

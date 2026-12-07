@@ -1,13 +1,13 @@
 import { Result } from 'effect'
 import {
-  ActTarget, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, newApprovedTargets, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership, workSession,
+  ActTarget, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, newApprovedArtifacts, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership, workSession,
   type Of, type Project, type Proposal, type ProposalKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
 } from '../schema/project.ts'
 import { addedBudget, runOpenedAt, runSpentTokens, type History } from './history.ts'
 import { reviewCohort, reviewCohortOf } from './host-review.ts'
 import { collectParts, reuseReturn } from './parent-review.ts'
 import { applyTaskMove, reopenedParent } from './task.ts'
-import { affectedDone, artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan, supersededRecheck } from './guidance-changes.ts'
+import { affectedDone, completedResultOf, latestApplicable, recheckPlan, staleCollection, supersedePlan, supersededRecheck } from './guidance-changes.ts'
 
 type Moves = {
   [Event in StoredEvent as `${Event['line']}:${Event['from']}:${Event['move']}`]:
@@ -232,12 +232,12 @@ const recheckFollowing = (
   return moves
 }
 
-// A direction's added targets join the approved set in the same transaction, before any
+// A direction's added artifacts join the approved set in the same transaction, before any
 // new work under that version. One source for both requiredFollowing and actions/project.
 export const directionApplyMove = (project: Project, proposal: Proposal): MoveInput | undefined => {
   const { phase } = project
   if (phase._tag !== 'Active' && phase._tag !== 'Started') return undefined
-  return newApprovedTargets(project, proposal).length > 0
+  return newApprovedArtifacts(project, proposal).length > 0
     ? { line: 'Project', move: 'apply', input: { proposal: proposal.key }, from: phase._tag }
     : undefined
 }
@@ -336,8 +336,8 @@ const followingMovesFor = (
     const done = [...project.tasks.values()].flatMap((part) => {
       if (part.phase._tag !== 'Done' || part.phase.result._tag !== 'Attempt') return []
       if (parentOf(project, part.key)?.key !== parentKey) return []
-      const artifact = artifactOf(part)
-      if (!artifact || !recheckPlan(project, part, artifact)) return []
+      const completed = completedResultOf(part)
+      if (!completed || !recheckPlan(project, part, completed)) return []
       return [{ line: 'Task' as const, key: part.key, from: 'Done' as const, move: 'back' as const,
         input: { _tag: 'Recheck' as const } }]
     })

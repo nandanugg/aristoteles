@@ -65,8 +65,8 @@ proposal's Reviewing `next` as `review`.
   submitted. A fresh reviewer reports facts. The owner accepts it, sends it back, or removes it.
   Acceptance appends `Project.apply` in the same transaction.
 - **A version change.** A new direction version is judged by its difference from the version
-  before, which includes added and removed targets (`src/domain/project/guidance.ts`). Accepted
-  targets are added, never replaced. Work that depends on a changed rule or a removed target is
+  before, which includes added and removed artifacts (`src/domain/project/guidance.ts`). Accepted
+  artifacts are added, never replaced. Work that depends on a changed rule or a removed artifact is
   rechecked (`core/state/guidance-changes.ts`).
 - **A person confirming.** This is a review owed by `Owner`; a workflow stage's reviewer is a Role
   or the Owner. There is one person, the owner, and no other identity.
@@ -87,7 +87,7 @@ proposal's Reviewing `next` as `review`.
 ## Where things live
 
 - `src/domain/project/`: the checked Effect schemas, the line tables (`events.ts`, `lines.ts`) and
-  the shared pure functions (`budget.ts`, `guidance.ts`, `targets.ts`, `task-tree.ts`, `version.ts`,
+  the shared pure functions (`budget.ts`, `guidance.ts`, `artifacts.ts`, `task-tree.ts`, `version.ts`,
   `proposal.ts`).
 - `core/schema/project.ts`: the one schema entry point that the engine and the page import.
 - `core/actions/`: submissions, which check authority and read position, then commit.

@@ -112,7 +112,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
       writeFileSync(join(dir, 'AGENTS.md'), 'Review the local output.\n')
       const approved = yield* projectActivationFiles(dir)
       const activating = yield* ownerInput(journal, {
-        read: staffed.read, line: 'Project', move: 'next', input: { files: approved, targets: [] },
+        read: staffed.read, line: 'Project', move: 'next', input: { files: approved, artifacts: [] },
       })
       const provider = {
         observe: () => Effect.succeed('Ended'), pane: () => Effect.succeed(null),
@@ -122,7 +122,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
       const resumed = yield* Effect.result(resumeProjectActivation(journal, ops, 'resume'))
       expect((yield* readOpenProject(journal)).phase._tag).toBe('Active')
 
-      // Start work, then rehearse a run/target example with the host token already bound
+      // Start work, then rehearse a run/artifact example with the host token already bound
       // to its pane. The guide says to replace the keys, goal, role, reviewer, facts, and
       // direction with the project's accepted values.
       const activated = yield* readOpenProject(journal)

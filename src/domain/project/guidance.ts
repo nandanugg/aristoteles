@@ -1,4 +1,4 @@
-import { DirectionVersion as DirectionVersionSchema, type Target } from './direction.ts'
+import { DirectionVersion as DirectionVersionSchema, type Artifact } from './direction.ts'
 import { acceptedVersion, type Proposal, type ProposalValue } from './proposal.ts'
 import type { Project } from './records.ts'
 import type { ReviewCriterion } from './review.ts'
@@ -81,48 +81,48 @@ export const criterionMultiset = (before: readonly ReviewCriterion[], after: rea
   return { changed, removed: remaining, unaffected }
 }
 
-// A direction's targets are compared by full value as a multiset: a target whose access,
+// A direction's artifacts are compared by full value as a multiset: an artifact whose access,
 // count or summary changed is a removal of the old and an addition of the new, and equal
 // duplicates match one-to-one.
-export type TargetDiff = Readonly<{
-  added: readonly Target[]
-  removed: readonly Target[]
-  unchanged: readonly Target[]
+export type ArtifactDiff = Readonly<{
+  added: readonly Artifact[]
+  removed: readonly Artifact[]
+  unchanged: readonly Artifact[]
 }>
 
-export const directionTargetDiff = (before: readonly Target[], after: readonly Target[]): TargetDiff => {
+export const directionArtifactDiff = (before: readonly Artifact[], after: readonly Artifact[]): ArtifactDiff => {
   const remaining = [...before]
-  const unchanged: Target[] = []
-  const added: Target[] = []
-  for (const target of after) {
-    const index = remaining.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(target))
-    if (index < 0) added.push(target)
+  const unchanged: Artifact[] = []
+  const added: Artifact[] = []
+  for (const artifact of after) {
+    const index = remaining.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(artifact))
+    if (index < 0) added.push(artifact)
     else {
       remaining.splice(index, 1)
-      unchanged.push(target)
+      unchanged.push(artifact)
     }
   }
   return { added, removed: remaining, unchanged }
 }
 
-// What a direction proposal changes about its target set: the basis version's targets
-// against the value it proposes. Any other proposal changes no targets.
-export const proposalTargetDiff = (proposal: Proposal): TargetDiff => {
+// What a direction proposal changes about its artifact set: the basis version's artifacts
+// against the value it proposes. Any other proposal changes no artifacts.
+export const proposalArtifactDiff = (proposal: Proposal): ArtifactDiff => {
   if (proposal.subject.value._tag !== 'Direction') return { added: [], removed: [], unchanged: [] }
   const before = proposal.basis._tag === 'Version' && proposal.basis.version.value._tag === 'Direction'
-    ? proposal.basis.version.value.targets : []
-  return directionTargetDiff(before, proposal.subject.value.targets)
+    ? proposal.basis.version.value.artifacts : []
+  return directionArtifactDiff(before, proposal.subject.value.artifacts)
 }
 
-// Target names a direction proposal adds beyond what the active/started project already approves.
+// Artifact names a direction proposal adds beyond what the active/started project already approves.
 // One source for both requiredFollowing's Project.apply companion and project-activation's apply.
-export const newApprovedTargets = (project: Project, proposal: Proposal): readonly Target['name'][] => {
+export const newApprovedArtifacts = (project: Project, proposal: Proposal): readonly Artifact['name'][] => {
   if (proposal.subject.value._tag !== 'Direction') return []
   const { phase } = project
   if (phase._tag !== 'Active' && phase._tag !== 'Started') return []
-  return proposalTargetDiff(proposal).added
+  return proposalArtifactDiff(proposal).added
     .map(({ name }) => name)
-    .filter((name) => !phase.targets.includes(name))
+    .filter((name) => !phase.artifacts.includes(name))
 }
 
 const withDirection = (task: Task, direction: DirectionVersion): Task => ({ ...task, direction })

@@ -35,7 +35,7 @@ export const SHORT_GUIDES = {
   'hint/WrongMove': 'Read the task brief or proposal again; the phase decides the legal move.',
   'hint/WrongActor': 'Use the session or owner terminal that owes this move.',
   'hint/InvalidInput': 'Copy the complete example from the topic named by the command guide.',
-  'hint/InvalidEvidence': 'Report the observation with a quote or command output, naming the target when one applies.',
+  'hint/InvalidEvidence': 'Report the observation with a quote or command output, naming the artifact when one applies.',
   'hint/RetiredSession': 'Wait for the current assignment; do not retry the old session.',
   'hint/NoCapacity': 'Wait for a free subagent slot or ask the owner to change staffing.',
   'hint/StaffingMinimum': 'Read `work guide staffing`.',
@@ -63,7 +63,7 @@ export const guideText = (id: ShortGuideId, vars: Readonly<Record<string, string
 // The built-in proposal review questions. Each rule's id names this entry; the rest of the
 // rule (the source citation and examples) stays in the domain's rule builder.
 export const REVIEW_QUESTIONS = {
-  D1: 'Does every standard and rule quote a project source for the deliverable or target it checks?',
+  D1: 'Does every standard and rule quote a project source for the deliverable or artifact it checks?',
   D2: 'Can this rule fail for only one reason?',
   D3: 'Do the examples really hold and break when the question is applied to them?',
   D4: 'Is every condition a program can decide written as a Command, and only real judgment as a Prompt?',

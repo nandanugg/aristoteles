@@ -9,13 +9,13 @@ export const Command = Schema.TaggedStruct('Command', { text: CommandText })
 export const CommandOutput = Schema.TaggedStruct('CommandOutput', {
   command: Command, exit: CommandExit, stdout: CommandTextOutput, stderr: CommandTextOutput,
 })
-// Evidence names the part whose result captured it, the target it cites, or None when it
+// Evidence names the part whose result captured it, the artifact it cites, or None when it
 // belongs to the task's own review moment. One shape carries that source; a plain quote or
 // output is never evidence.
 const Source = Schema.Union([
   Schema.TaggedStruct('None', {}),
   Schema.TaggedStruct('Part', PartResult.fields),
-  Schema.TaggedStruct('Target', { name: Name }),
+  Schema.TaggedStruct('Artifact', { name: Name }),
 ])
 export const TaskQuote = Schema.TaggedStruct('Quote', { ...Quote.fields, source: Source })
 const TaskCommand = Schema.TaggedStruct('CommandOutput', { ...CommandOutput.fields, source: Source })

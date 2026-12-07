@@ -40,7 +40,7 @@ const line = (key: Key) => ({ line: 'Task', key } as const)
 // The same rule runs at each part's review and at the parent's own review; the marker
 // decides whether the parent's observation of the collected whole passes.
 const observedRule = {
-  _tag: 'Rule' as const, name: 'Observed marker', text: 'Observe the live target.',
+  _tag: 'Rule' as const, name: 'Observed marker', text: 'Observe the live artifact.',
   verification: { _tag: 'Command' as const, text: 'printf "x\\n" >> runs; cat marker; test "$(cat marker)" != bad' },
   knownBreaks: [],
   examples: { holds: [{ _tag: 'MadeUp' as const, text: 'Observed.' }], breaks: [{ _tag: 'MadeUp' as const, text: 'Not observed.' }] },
@@ -65,7 +65,7 @@ const begin = (journal: Journal, project: Project, key: Key, live: LiveSession =
   staffInput(journal, { ...line(key), read: project.read, move: 'next', input: {} }, live)
 const report = (journal: Journal, project: Project, key: Key, file: ReturnType<typeof image>, attempt: number) =>
   staffInput(journal, { ...line(key), read: project.read, move: 'next', input: {
-    attempt, summary: 'Observed the target', files: [file],
+    attempt, summary: 'Observed the artifact', files: [file],
   } })
 const workPart = (journal: Journal, project: Project, key: Key) => Effect.gen(function* () {
   const started = project.tasks.get(key)?.phase?._tag === 'Working' ? project : (yield* begin(journal, project, key)).state

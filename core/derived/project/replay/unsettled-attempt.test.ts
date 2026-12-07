@@ -227,7 +227,7 @@ test('a raise after an unsettled attempt accepts its finding', () =>
     live(pickedUp, next.key))).state
     expect(raised.tasks.get(taskKey)?.phase)
       .toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'TooBig' }, found: { _tag: 'Partly', evidence: [artifactQuote] } })
-    expect(projectTaskWords(raised, raised.tasks.get(taskKey)!)).toContain('Found: Partly · artifact:1–1 7')
+    expect(projectTaskWords(raised, raised.tasks.get(taskKey)!)).toContain('Found: Partly · output:1–1 7')
   })))),
 )
 
@@ -530,7 +530,7 @@ test('a started drop from ReadyToReview carries its finding and settles', () =>
     ))
     project = (yield* pickup(journal, project, first, live(project))).state
     project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'next',
-      input: { attempt: 1, summary: 'The part observed the target.' } }, live(project))).state
+      input: { attempt: 1, summary: 'The part observed the artifact.' } }, live(project))).state
     expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'ReadyToReview' })
     expect(attemptToDrop(project, project.tasks.get(first)!)).toBe(AttemptNumber.make(1))
     expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'drop',

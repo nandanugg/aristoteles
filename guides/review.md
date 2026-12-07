@@ -4,7 +4,7 @@
 
 A submitted proposal or a reported result goes to a fresh child of the staff that serves the
 reviewer's role. Run the command printed by `work wait` for your fresh child. A review judges
-one deliverable against the target it names; the direction declares both.
+one deliverable against the artifact it names; the direction declares both.
 
 When the reviewer is `Owner`, there is no fresh child: the stage waits for the owner as
 **Waits for you**, and the owner reports the same task review facts from the page or with
@@ -18,8 +18,8 @@ field: a Rule or a Standard, Direction or Contract criterion. The journal alread
 command outcomes. An outcome's evidence is a Quote or a CommandOutput; a Quote names the file
 and lines, and a CommandOutput must be the exact recorded command evidence. Task evidence also
 names its `source`: `{ _tag: 'None' }` for this review's own observation, or
-`{ _tag: 'Part', task, doneIn }` when it cites a part's captured result. When the task names a
-target, the evidence also names it with `target`; a citation from another target is refused.
+`{ _tag: 'Part', task, doneIn }` when it cites a part's captured result. When the task names an
+artifact, the evidence also names it with `source: { _tag: Artifact, name }`; a citation from another artifact is refused.
 
 A result needs no files. A prompt criterion is judged from a quoted file image when the result
 reports one, and from the review's recorded command output when the criterion's command proves
@@ -28,10 +28,10 @@ not need.
 
 A finding carries `{ text, evidence }` and names a problem the criteria do not cover.
 
-## A ticket over several targets (Shape C)
+## A ticket over several artifacts (Shape C)
 
-A live-runtime ticket reviews one deliverable over a multi-repo target set. Each part reads or
-writes its own target, the outcomes cite the target they observed, and the operations the parts
+A live-runtime ticket reviews one deliverable over a multi-repo artifact set. Each part reads or
+writes its own artifact, the outcomes cite the artifact they observed, and the operations the parts
 started are part of the evidence. An owner review stage waits for the owner: the owner reports
 the same review facts from the page or with `work review`, and AI staff cannot submit them.
 
@@ -63,7 +63,7 @@ outcomes:
         holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
         breaks: [{ _tag: MadeUp, text: The queue changed. }]
       knownBreaks: []
-    evidence: { _tag: Quote, file: result.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order., source: { _tag: Target, name: Site } }
+    evidence: { _tag: Quote, file: result.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order., source: { _tag: Artifact, name: Site } }
 findings: []
 ```
 
@@ -94,7 +94,7 @@ the guide to reread, and the feedback on a break repeats that guide.
 
 ## Observation only
 
-A review command only observes; it never changes the target. Read-only credentials are the
+A review command only observes; it never changes the artifact. Read-only credentials are the
 app's guarantee, and the runner does not try to detect a change
 (work guide live-work). Every Command criterion is re-observed for each review and
 recheck; an observation is a receipt of its moment and is never reused.
@@ -114,7 +114,7 @@ remaining members return to the queue together at the group's place for a fresh 
 A Done outcome is reused on a recheck, a serial reuse, or a parent review only when the file
 image it quotes is unchanged (the same hash). A command observation is never reused: every
 Command criterion runs again for the new review and its new output is the evidence. A reused
-quote that no longer resolves to the same image is re-observed, not passed on empty artifacts.
+quote that no longer resolves to the same image is re-observed, not passed on empty results.
 
 A parent never runs commands. When its break cites a part's `CommandOutput`, it names that
 part's exact Done result with `source: { _tag: Part, task, doneIn }` and repeats the bytes that

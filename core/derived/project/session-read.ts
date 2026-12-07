@@ -35,7 +35,7 @@ export const sessionUpdates = (
           return value._tag === 'Responsibility' ? staff.roles.includes(value.role)
             : value._tag === 'Role' ? pipeline || boundHost
             : value._tag === 'Settings' ? pipeline || boundHost
-            // A direction's target change is the whole project's admission basis.
+            // A direction's artifact change is the whole project's admission basis.
             : value._tag === 'Direction' ? true
             : value._tag === 'Staffing' && (value.staff.has(staff.key) || addressed(actorFor(project, proposal.proposer)))
         }

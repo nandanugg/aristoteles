@@ -159,7 +159,7 @@ export const resolveResult = (
     ? past.result : undefined
 }
 
-// The latest Done a task reported before a position. A recheck compares the artifact it
+// The latest Done a task reported before a position. A recheck compares the completed result it
 // collects again with the task's own previous completion.
 export const completionBefore = (
   history: History, task: Of<typeof PartResult>['task'], before: Of<typeof EventNumber>,

@@ -1,5 +1,5 @@
 import { Result, Schema } from 'effect'
-import { hostRole, declaredTargets, targetApprovalProblem, newApprovedTargets,
+import { hostRole, declaredArtifacts, artifactApprovalProblem, newApprovedArtifacts,
   ProposalValue, Rationale, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleKeyFor, aiStaffOf, versionOf,
   type ProjectPhase, type ProjectEvent, type Project, type Refusal,
 } from '../schema/project.ts'
@@ -30,14 +30,14 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
     // proposal; only a new role adds a record beside the journal.
     if (value._tag === 'Staffing' || value._tag === 'Settings' || value._tag === 'Responsibility')
       return Result.succeed({ ...project, changedIn: number })
-    // A direction's added targets join the approved set, never replacing it. Before
+    // A direction's added artifacts join the approved set, never replacing it. Before
     // activation the set is approved afresh at the next step, so the apply only records.
     if (value._tag === 'Direction') {
       if (phase._tag !== 'Active' && phase._tag !== 'Started')
         return Result.succeed({ ...project, changedIn: number })
-      const added = newApprovedTargets(project, proposal)
+      const added = newApprovedArtifacts(project, proposal)
       return Result.succeed({ ...project, changedIn: number, phase: { ...phase,
-        targets: [...phase.targets, ...added] } })
+        artifacts: [...phase.artifacts, ...added] } })
     }
     if (value._tag !== 'Role') return wrong()
     const key = roleKeyFor(event.input.proposal)
@@ -53,12 +53,12 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
     const staff = aiStaffOf(project, hostRole(project).key)
     if (!proposals || !staff) return wrong()
     if (project.changedIn > read || proposals.some(({ acceptedIn }) => acceptedIn > read)) return stale()
-    // The same target check the later approval reads: a name must be declared by an accepted direction.
-    const problem = targetApprovalProblem(declaredTargets(proposals.flatMap(({ value }) =>
-      value._tag === 'Direction' ? [value] : [])), event.input.targets)
+    // The same artifact check the later approval reads: a name must be declared by an accepted direction.
+    const problem = artifactApprovalProblem(declaredArtifacts(proposals.flatMap(({ value }) =>
+      value._tag === 'Direction' ? [value] : [])), event.input.artifacts)
     if (problem) return Result.fail(refuse('InvalidInput', problem))
     return commit({ _tag: 'Activating', approvedIn: number, files: event.input.files,
-      targets: event.input.targets })
+      artifacts: event.input.artifacts })
   }
   if (phase._tag === 'Activating' && from === 'Activating') {
     if (move === 'back') return commit({ ...phase, _tag: 'RollingBack', why: event.input.why })

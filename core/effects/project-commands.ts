@@ -86,7 +86,7 @@ export const runTaskCommands = (
   if (Result.isFailure(material)) return yield* Effect.fail(material.failure)
   const files = material.success
   const expected = { changedIn: task.changedIn, reportedIn: result.reportedIn, basis: JSON.stringify(basis) }
-  // A recheck is a new observation moment: its receipts start after the artifact's review.
+  // A recheck is a new observation moment: its receipts start after the completed result's review.
   const observedIn = basis._tag === 'Recheck' ? task.changedIn : result.reportedIn
   const outcomes: CommandOutcome[] = []
   const rules = taskCommandRules(project, task)
@@ -100,7 +100,7 @@ export const runTaskCommands = (
     if (capture._tag === 'Captured') {
       outcome = capture.outcome
     } else {
-      // A review command only observes the target (B14). A receipt left issued without a
+      // A review command only observes the artifact (B14). A receipt left issued without a
       // capture is a lost reply: the command is simply run again, but only while no live
       // runner holds its execution guard.
       yield* stillCurrent(journal, key, expected)

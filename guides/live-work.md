@@ -22,11 +22,11 @@ the recorded per-model usage and its estimate and is read-only. A manual total i
 corrects that session's own observation and never ends or stops the session. `work doctor`
 names a missing host tool.
 
-## A ticket over a target set
+## A ticket over an artifact set
 
 A live ticket is the common runtime shape (Shape C): one deliverable worked across a multi-repo
-target set. The Direction declares each target with `access: Read | Write` and `count: One |
-Many`, and the task's facts name the targets it uses. The owner approves that set at activation,
+artifact set. The Direction declares each artifact with `access: Read | Write` and `count: One |
+Many`, and the task’s facts name the artifacts it uses. The owner approves that set at activation,
 and no task reaches outside it.
 
 The attempt tracks each long-running effect as an `Operation`. `work track` records one status
@@ -42,7 +42,7 @@ status: { _tag: Running }
 previous: { _tag: None }
 ```
 
-A failed operation kept on the record, with the evidence that failed and the target it observed:
+A failed operation kept on the record, with the evidence that failed and the artifact it observed:
 
 ```yaml
 # schema: Operation
@@ -51,7 +51,7 @@ handle: deploy-4822
 status:
   _tag: Failed
   evidence:
-    - { _tag: CommandOutput, command: { _tag: Command, text: "bun run deploy" }, exit: 1, stdout: "", stderr: "the deploy was refused", source: { _tag: Target, name: billing-service } }
+    - { _tag: CommandOutput, command: { _tag: Command, text: "bun run deploy" }, exit: 1, stdout: "", stderr: "the deploy was refused", source: { _tag: Artifact, name: billing-service } }
 previous: { _tag: Present, handle: deploy-4821 }
 ```
 
@@ -104,7 +104,7 @@ promise and its evidence, and pickup checks capacity as for any start.
 A task whose direction marks the reviewer `Owner` is a workflow stage. It waits for the owner
 as an **owner review** row: the page's **Waits for you** list names it, and the task card says
 the stage waits for the owner. No AI session takes it. When the deliverable is a document
-region, this is Shape A: `Read`/`Write` targets, the owner's confirmation stage, and a publish
+region, this is Shape A: `Read`/`Write` artifacts, the owner's confirmation stage, and a publish
 `Operation` tracked with `work track`.
 
 The owner reports ordinary task review facts, exactly as any reviewer does
@@ -117,9 +117,9 @@ workflow review, and the task card hides them while the owner's review is owed.
 
 ## Observation-only review commands
 
-A review command observes; it never changes the target. The app guarantees the boundary (for
+A review command observes; it never changes the artifact. The app guarantees the boundary (for
 example read-only credentials for reviewers); the runner does not try to detect a change. If a
-command would write to the reviewed target, it is not a review command: leave it out, and
+command would write to the reviewed artifact, it is not a review command: leave it out, and
 report what it would change as a finding. Every Command criterion is re-observed for each
 review and recheck; an observation is a receipt of its moment and is never reused
 (work guide review).

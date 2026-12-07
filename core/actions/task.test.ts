@@ -145,7 +145,7 @@ test('a task fact must be declared by its pinned direction', () => withJournal((
     const declared = Schema.decodeUnknownSync(Direction)({
       ...direction,
       facts: ['Audience'],
-      targets: [{ name: 'Report', summary: 'The published report', access: 'Write', count: 'One' }],
+      artifacts: [{ name: 'Report', summary: 'The published report', access: 'Write', count: 'One' }],
     })
     const opened = yield* create(journal)
     const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, declared))
@@ -160,11 +160,11 @@ test('a task fact must be declared by its pinned direction', () => withJournal((
     ] })
     expect(sent.state.tasks.get(accepted.key)?.facts.map(({ name, value }) => [String(name), String(value)]))
       .toEqual([['Audience', 'Public']])
-    const target = draftFor(sent.state, TaskKey.make('task:target'))
-    const targeted = yield* sendDraft(journal, sent.state, { ...target, facts: [
+    const artifact = draftFor(sent.state, TaskKey.make('task:artifact'))
+    const named = yield* sendDraft(journal, sent.state, { ...artifact, facts: [
       Schema.decodeUnknownSync(Fact)({ name: 'Report', value: 'published.md' }),
     ] })
-    expect(targeted.state.tasks.get(target.key)?.facts.map(({ name }) => String(name)))
+    expect(named.state.tasks.get(artifact.key)?.facts.map(({ name }) => String(name)))
       .toEqual(['Report'])
   }))),
 ))
@@ -175,7 +175,7 @@ test('HTTP refuses an undeclared task fact at the fold, not only at the CLI', ()
     const declared = Schema.decodeUnknownSync(Direction)({
       ...direction,
       facts: ['Audience'],
-      targets: [{ name: 'Report', summary: 'The published report', access: 'Write', count: 'One' }],
+      artifacts: [{ name: 'Report', summary: 'The published report', access: 'Write', count: 'One' }],
     })
     const opened = yield* create(journal)
     const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, declared))
@@ -193,13 +193,13 @@ test('HTTP refuses an undeclared task fact at the fold, not only at the CLI', ()
   }))),
 ))
 
-test('a write result names an approved Write target and cites it', () => withJournal((path) =>
+test('a write result names an approved Write artifact and cites it', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const declared = Schema.decodeUnknownSync(Direction)({
       ...direction,
       facts: ['Audience'],
-      targets: [
+      artifacts: [
         { name: 'Report', summary: 'The published report', access: 'Write', count: 'One' },
         { name: 'Source', summary: 'The source read', access: 'Read', count: 'Many' },
         { name: 'Draft', summary: 'An unapproved draft', access: 'Write', count: 'One' },
@@ -209,7 +209,7 @@ test('a write result names an approved Write target and cites it', () => withJou
     const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, declared,
       [Name.make('Report'), Name.make('Source')]))
     yield* startFixtureSession(journal, started)
-    const fact = (name: string, value = 'the target') =>
+    const fact = (name: string, value = 'the artifact') =>
       Schema.decodeUnknownSync(Fact)({ name, value })
     const send = (key: typeof TaskKey.Type, names: readonly string[]) => Effect.gen(function* () {
       const project = yield* readOpenProject(journal)
@@ -221,9 +221,9 @@ test('a write result names an approved Write target and cites it', () => withJou
       projectReportCommand(journal, key, read, Bun.YAML.stringify(input)).pipe(auth(staffAuthorityOf()))
     const files = [{ path: 'report.md', image: { _tag: 'Present' as const, contents: 'published\n' },
       changed: [{ first: 1, last: 1 }] }]
-    const evidence = (target: string) => ({ _tag: 'Finished' as const, evidence: [{
+    const evidence = (artifact: string) => ({ _tag: 'Finished' as const, evidence: [{
       _tag: 'Quote' as const, file: 'report.md', lines: { first: 1, last: 1 }, text: 'published',
-      source: { _tag: 'Target', name: target },
+      source: { _tag: 'Artifact', name: artifact },
     }] })
 
     const write = TaskKey.make('task:approved-write')
@@ -234,27 +234,27 @@ test('a write result names an approved Write target and cites it', () => withJou
     })
     expect(reported.state.tasks.get(write)?.phase._tag).toBe('ReadyToReview')
 
-    const readOnly = TaskKey.make('task:read-target')
+    const readOnly = TaskKey.make('task:read-artifact')
     const readSent = yield* send(readOnly, ['Source'])
     const readBegun = yield* begin(readOnly, readSent.state.read)
     const readFailure = yield* Effect.result(report(readOnly, readBegun.state.read, {
-      attempt: 1, summary: 'Wrote a read target', files,
+      attempt: 1, summary: 'Wrote a read artifact', files,
     }))
     expect(readFailure).toMatchObject(refused('InvalidInput'))
     expect(readFailure._tag === 'Failure' ? readFailure.failure.why : '').toContain('Source')
 
-    const unapproved = TaskKey.make('task:unapproved-target')
+    const unapproved = TaskKey.make('task:unapproved-artifact')
     const unapprovedSent = yield* send(unapproved, ['Draft'])
     const unapprovedBegun = yield* begin(unapproved, unapprovedSent.state.read)
     expect(yield* Effect.result(report(unapproved, unapprovedBegun.state.read, {
-      attempt: 1, summary: 'Wrote an unapproved target', files,
+      attempt: 1, summary: 'Wrote an unapproved artifact', files,
     }))).toMatchObject(refused('InvalidInput'))
 
-    const unnamed = TaskKey.make('task:no-target')
+    const unnamed = TaskKey.make('task:no-artifact')
     const unnamedSent = yield* send(unnamed, [])
     const unnamedBegun = yield* begin(unnamed, unnamedSent.state.read)
     expect(yield* Effect.result(report(unnamed, unnamedBegun.state.read, {
-      attempt: 1, summary: 'Wrote no target', files,
+      attempt: 1, summary: 'Wrote no artifact', files,
     }))).toMatchObject(refused('InvalidInput'))
 
     const uncited = TaskKey.make('task:uncited-write')
@@ -265,17 +265,17 @@ test('a write result names an approved Write target and cites it', () => withJou
     }))
     expect(uncitedFailure).toMatchObject(refused('InvalidInput'))
     expect(uncitedFailure._tag === 'Failure' ? uncitedFailure.failure.why : '')
-      .toContain('Cite target Report')
+      .toContain('Cite artifact Report')
 
     const wrong = TaskKey.make('task:wrong-evidence')
     const wrongSent = yield* send(wrong, ['Report'])
     const wrongBegun = yield* begin(wrong, wrongSent.state.read)
     const wrongFailure = yield* Effect.result(report(wrong, wrongBegun.state.read, {
-      attempt: 1, summary: 'Cited another target', files, found: evidence('Source'),
+      attempt: 1, summary: 'Cited another artifact', files, found: evidence('Source'),
     }))
     expect(wrongFailure).toMatchObject(refused('InvalidInput'))
     expect(wrongFailure._tag === 'Failure' ? wrongFailure.failure.why : '')
-      .toContain('Evidence cites target Source, but this task names Report.')
+      .toContain('Evidence cites artifact Source, but this task names Report.')
   }))),
 ))
 
@@ -309,7 +309,7 @@ test('competing starts admit one attempt and a whole-file report uses the checke
 test('a lost command append reuses the exact captured output from disk', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, withCommand("printf 'invoked\\n' >> call-count; printf 'quote: \"yes\"'; printf 'broken' >&2; exit 4"))
     const ready = yield* staffInput(journal, resultInput(working.state.read))
@@ -335,7 +335,7 @@ test('a lost command append reuses the exact captured output from disk', () => w
 test('a review command whose reply was lost is simply run again', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, withCommand("printf 'observed\\n' >> rerun-count"))
     const ready = yield* staffInput(journal, resultInput(working.state.read))
@@ -359,9 +359,9 @@ test('a review command whose reply was lost is simply run again', () => withJour
 test('HTTP records a result before running its pinned command and journals a success', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const directory = dirname(path)
-    writeFileSync(join(directory, 'artifact'), '7')
+    writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
-    const working = yield* toWorking(journal, withCommand('cat artifact'))
+    const working = yield* toWorking(journal, withCommand('cat output'))
     const appended = yield* Deferred.make<void>()
     const run = () => runTaskCommands(journal, taskLine.key, liveTaskCommands(directory)).pipe(
       Effect.tap(() => Deferred.succeed(appended, undefined)),

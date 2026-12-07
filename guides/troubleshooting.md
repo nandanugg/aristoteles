@@ -20,8 +20,8 @@ project's files to guess an input shape.
   that every file path names an existing file.
 - **`InvalidEvidence`** — a finding or result is missing the observation it rests on. A started
   attempt needs `found: Finished | NotStarted | Partly` with evidence; a review needs one
-  outcome per criterion and evidence for every finding. Evidence names the target it observed
-  with `target`.
+  outcome per criterion and evidence for every finding. Evidence names the artifact it observed
+  with `source: { _tag: Artifact, name }`.
 - **`RetiredSession`** — the session or review has ended or been replaced. Run `work wait` with
   the current credential; a new assignment needs a new launch, not a retry.
 - **`NoCapacity`** — the staff has no free subagent slot for this launch or review. Wait for a
@@ -37,7 +37,7 @@ project's files to guess an input shape.
 
 ## Operations, budgets, and settings
 
-- **A `work track` operation is `Failed`** — read its evidence and the target it names. Retry as
+- **A `work track` operation is `Failed`** — read its evidence and the artifact it names. Retry as
   a new operation whose `previous` names the failed handle; never reuse the failed handle.
 - **An operation is still `Running`** and the attempt died — the next attempt's `found` must
   state what happened to it: `Finished`, `NotStarted`, or `Partly` with the observation.
@@ -76,7 +76,7 @@ project's files to guess an input shape.
 
 ## Reviews and returns
 
-- A review command only observes. If it would write to the reviewed target, leave it out and
+- A review command only observes. If it would write to the reviewed artifact, leave it out and
   report the change as a finding.
 - A group review needs one `{ task, facts }` member per task and one outcome per criterion.
 - A return keeps the same attempt when its executor is live or paused; an ended executor gets a

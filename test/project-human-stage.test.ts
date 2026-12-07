@@ -50,7 +50,7 @@ const line = (key: ReturnType<typeof TaskKey.make>) => ({ line: 'Task' as const,
 const resultAt = (read: Project['read'], key: ReturnType<typeof TaskKey.make>) => ({
   read, ...line(key), move: 'next' as const,
   input: { attempt: 1, summary: 'Result',
-    files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }] },
+    files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }] },
 })
 // Open an owner-reviewed stage and move it to its waiting review.
 const stage = (journal: Parameters<typeof submit>[0], project: Project, key: ReturnType<typeof TaskKey.make>) =>

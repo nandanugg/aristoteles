@@ -85,7 +85,7 @@ test('activation next belongs to the owner', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const f = yield* readyProject(path)
     const moveInput = { read: f.project.read, line: 'Project' as const, move: 'next' as const,
-      input: { files: f.files, targets: [] } }
+      input: { files: f.files, artifacts: [] } }
     for (const actor of [other(), staffAuthorityOf(session), { _tag: 'Host' as const, session }])
       expect(code(yield* Effect.result(submit(f.journal, moveInput).pipe(as(actor))))).toBe('WrongActor')
     const approved = yield* ownerInput(f.journal, moveInput)
@@ -145,7 +145,7 @@ test('a task coordination move belongs to the owner', () => withJournal((path) =
       .pipe(as(staffAuthorityOf(session)))).state
     project = (yield* submit(journal, { read: project.read, line: 'Task', key, move: 'next', input: {
       attempt: 1, summary: 'Result',
-      files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+      files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
     } }).pipe(as(staffAuthorityOf(session)))).state
     project = (yield* recordTaskCommands(journal, key, project.read, [])).state
     project = (yield* startChild(journal, project, key, session, 'Review')).state
@@ -227,7 +227,7 @@ test('the page shows the owner review and hides coordination during it', () => w
       .pipe(as(staffAuthorityOf(session)))).state
     state = (yield* submit(journal, { read: state.read, line: 'Task', key, move: 'next', input: {
       attempt: 1, summary: 'Result',
-      files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+      files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
     } }).pipe(as(staffAuthorityOf(session)))).state
     state = (yield* recordTaskCommands(journal, key, state.read, [])).state
     const taskState = state.tasks.get(key)!

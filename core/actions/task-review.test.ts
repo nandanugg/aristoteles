@@ -69,8 +69,8 @@ test('a recorded command failure still returns work when every prompt holds', ()
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const commandRule = Schema.decodeUnknownSync(CommandOutcome)({
-      _tag: 'Breaks', criterion: { ...rule, verification: { _tag: 'Command', text: 'test -f artifact' } },
-      evidence: { _tag: 'CommandOutput', source: { _tag: 'None' }, command: { _tag: 'Command', text: 'test -f artifact' }, exit: 1, stdout: '', stderr: 'missing' },
+      _tag: 'Breaks', criterion: { ...rule, verification: { _tag: 'Command', text: 'test -f output' } },
+      evidence: { _tag: 'CommandOutput', source: { _tag: 'None' }, command: { _tag: 'Command', text: 'test -f output' }, exit: 1, stdout: '', stderr: 'missing' },
     })
     const direction = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
@@ -88,15 +88,15 @@ test('a recorded command failure still returns work when every prompt holds', ()
 
 test('evidence without a source is refused', () => {
   expect(Schema.decodeUnknownResult(Evidence)({
-    _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7',
+    _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7',
   })._tag).toBe('Failure')
 })
 
 test('a command outcome is this review’s own capture, never a part’s', () => {
-  const command = { ...rule, verification: { _tag: 'Command' as const, text: 'test -f artifact' } }
+  const command = { ...rule, verification: { _tag: 'Command' as const, text: 'test -f output' } }
   const part = { _tag: 'CommandOutput' as const,
     source: { _tag: 'Part' as const, task: taskKey, doneIn: 1 },
-    command: { _tag: 'Command' as const, text: 'test -f artifact' }, exit: 0, stdout: '', stderr: '',
+    command: { _tag: 'Command' as const, text: 'test -f output' }, exit: 0, stdout: '', stderr: '',
   }
   expect(Schema.decodeUnknownResult(CommandOutcome)({ _tag: 'Holds', criterion: command, evidence: part })._tag)
     .toBe('Failure')
@@ -106,7 +106,7 @@ for (const sample of ['known', 'changed', 'new'] as const) test('breaks in the r
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const pinned = {
-      ...rule, knownBreaks: sample === 'new' ? [] : [{ _tag: 'Quote' as const, file: 'artifact', lines: { first: 1, last: 1 }, text: '7' }],
+      ...rule, knownBreaks: sample === 'new' ? [] : [{ _tag: 'Quote' as const, file: 'output', lines: { first: 1, last: 1 }, text: '7' }],
     }
     const direction = Schema.decodeUnknownSync(Direction)({
       ...promptDirection, standards: promptDirection.standards.map((standard) => ({ ...standard, rules: [pinned] })),
@@ -114,7 +114,7 @@ for (const sample of ['known', 'changed', 'new'] as const) test('breaks in the r
     const working = yield* toWorking(journal, direction)
     const result = yield* staffInput(journal, { read: working.state.read, ...taskLine, move: 'next', input: {
       attempt: 1, summary: 'Result', files: [{
-        path: 'artifact', image: { _tag: 'Present', contents: '7\n8' },
+        path: 'output', image: { _tag: 'Present', contents: '7\n8' },
         changed: [{ first: sample === 'changed' ? 1 : 2, last: sample === 'changed' ? 1 : 2 }],
       }],
     } })
@@ -173,7 +173,7 @@ for (const reason of ['WrongTask', 'TooBig'] as const) test('work raises ' + rea
     expect(project?.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason, evidence } })
     const words = yield* projectBriefCommand(journal, taskKey).pipe(auth(ownerAuthority))
     expect(words).toContain('Reason: ' + reason)
-    expect(words).toContain('artifact:1–1 7')
+    expect(words).toContain('output:1–1 7')
     expect(words).toContain('brief.md:1–1 Missing prerequisite')
     expect(yield* Effect.result(send({ attempt: 1, reason, evidence: [artifactQuote] }))).toMatchObject(refused('Stale'))
   })))))

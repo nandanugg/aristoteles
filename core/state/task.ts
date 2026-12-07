@@ -4,10 +4,10 @@ import { applyRaisedMove } from './raised.ts'
 import { addedBudget, completionBefore, runOpenedAt, runSpentTokens, type History } from './history.ts'
 import { hostGroupRunning, hostTaskGroups, nextHostReview } from './host-review.ts'
 import { collectParts, quoteAt, resolveResult, reusable } from './parent-review.ts'
-import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
+import { completedResultOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, budgetAddProblem, carriedResults, carriedKeys, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot, workSession,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, artifactAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, budgetAddProblem, carriedResults, carriedKeys, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot, workSession,
   type LeafTask, type Of, type ParentTask, type PreviousResult, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskPhase, type TaskState, type Timestamp,
 } from '../schema/project.ts'
 
@@ -321,13 +321,13 @@ export const applyTaskMove = (
       })
       if (again) return Result.fail(refuse('Stale', Rationale.make('Review the later serial parts again after the earlier repair.')))
       const previous = completionBefore(history, task.key, number)
-      const artifact = previous && {
+      const completed = previous && {
         result: previous.result, outcomes: previous.outcomes,
         accepted: previous.accepted, doneIn: previous.doneIn,
       }
       const sameCollection = previous?.result._tag === 'CollectedResults' &&
         JSON.stringify(previous.result.results) === JSON.stringify(collection.results)
-      const plan = sameCollection && artifact ? recheckPlan(project, task, artifact) : undefined
+      const plan = sameCollection && completed ? recheckPlan(project, task, completed) : undefined
       const latest = latestApplicable(project, task)
       const phase = {
         _tag: 'ReadyToReview' as const, result: { _tag: 'CollectedResults' as const, ...collection, reportedIn: number },
@@ -410,16 +410,16 @@ export const applyTaskMove = (
         // A Done parent whose direct part left Done can only wait and collect again.
         if (task.work._tag === 'Parent' && staleCollection(project, task) === 'Stale')
           return enterParent({ _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' } })
-        const artifact = artifactOf(task)
-        const plan = artifact && recheckPlan(project, task, artifact)
-        if (!artifact || !plan) return wrongMove()
+        const completed = completedResultOf(task)
+        const plan = completed && recheckPlan(project, task, completed)
+        if (!completed || !plan) return wrongMove()
         const fields = { direction: plan.direction, retryCount: RetryCount.make(0) }
         if (task.work._tag === 'Parent') {
-          if (artifact.result._tag !== 'CollectedResults') return wrongMove()
-          return enterParent({ _tag: 'ReadyToReview', result: artifact.result, basis: plan.basis }, fields)
+          if (completed.result._tag !== 'CollectedResults') return wrongMove()
+          return enterParent({ _tag: 'ReadyToReview', result: completed.result, basis: plan.basis }, fields)
         }
-        if (artifact.result._tag !== 'Attempt') return wrongMove()
-        return enterLeaf({ _tag: 'ReadyToReview', result: artifact.result, basis: plan.basis }, fields)
+        if (completed.result._tag !== 'Attempt') return wrongMove()
+        return enterLeaf({ _tag: 'ReadyToReview', result: completed.result, basis: plan.basis }, fields)
       }
       const parent = parentOf(project, task.key)
       // A returned task joins the work queue as Sent for its role; it never resumes the
@@ -576,13 +576,13 @@ export const applyTaskMove = (
         const toObserve = attemptToObserve(project, task)
         if (toObserve !== undefined && event.input.found._tag === 'None') return missingFound(toObserve)
         const approved = project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended'
-          ? [] : project.phase.targets
+          ? [] : project.phase.artifacts
         const cited = [
           ...(event.input.found._tag === 'None' ? [] : event.input.found.evidence),
           ...event.input.evidence,
         ]
-        const target = targetAdmissionProblem(task.direction.value, task.facts, cited, approved, false)
-        if (target !== undefined) return Result.fail(refuse('InvalidInput', target))
+        const problem = artifactAdmissionProblem(task.direction.value, task.facts, cited, approved, false)
+        if (problem !== undefined) return Result.fail(refuse('InvalidInput', problem))
         return enterLeaf({
           _tag: 'Raised', attempt: { _tag: 'Attempted', number: attempt.number, operations: attempt.operations },
           cause: { _tag: 'Work', reason: event.input.reason,
@@ -618,17 +618,17 @@ export const applyTaskMove = (
       const latest = latestApplicable(project, task)
       const direction = (latest ?? task.direction).value
       const approved = project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended'
-        ? [] : project.phase.targets
+        ? [] : project.phase.artifacts
       const cited = event.input.found._tag === 'None' ? [] : event.input.found.evidence
-      const target = targetAdmissionProblem(direction, task.facts, cited, approved,
+      const problem = artifactAdmissionProblem(direction, task.facts, cited, approved,
         event.input.files.length > 0)
-      if (target !== undefined) return Result.fail(refuse('InvalidInput', target))
+      if (problem !== undefined) return Result.fail(refuse('InvalidInput', problem))
       if (runningOperation(attempt) !== undefined) return settleRunning()
-      // A recorded Snapshot is evidence: it cites the same files and target a finding must,
-      // so an unplaceable quote or an unapproved target is refused before it is stored.
+      // A recorded Snapshot is evidence: it cites the same files and artifact a finding must,
+      // so an unplaceable quote or an unapproved artifact is refused before it is stored.
       if (event.input.state._tag === 'Snapshot') {
         const { evidence } = event.input.state
-        const targetProblem = targetAdmissionProblem(
+        const artifactProblem = artifactAdmissionProblem(
           direction, task.facts, [evidence], approved, false)
         const quoteProblem = evidence._tag !== 'Quote' ? undefined
           : evidence.source._tag === 'Part'
@@ -636,8 +636,8 @@ export const applyTaskMove = (
             : !event.input.files.some((file) => quoteAt(file, evidence) === 'Found')
               ? Rationale.make('Cite a passage in the reported files.')
               : undefined
-        if (targetProblem !== undefined || quoteProblem !== undefined)
-          return Result.fail(refuse('InvalidEvidence', targetProblem ?? quoteProblem!))
+        if (artifactProblem !== undefined || quoteProblem !== undefined)
+          return Result.fail(refuse('InvalidEvidence', artifactProblem ?? quoteProblem!))
       }
       if (event.input.files.length > 0 && !event.input.files.some((file) =>
         (file.image._tag === 'Present' ? file.image.contents : file.image.previousContents).trim().length > 0))

@@ -304,9 +304,9 @@ test('a leaf cannot rewrite the direction text or a standard instead of one rule
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const working = (yield* toWorking(journal, promptDirection)).state
-    const reported = (yield* report(journal, working, taskKey, [{ path: 'artifact' }])).state
+    const reported = (yield* report(journal, working, taskKey, [{ path: 'output' }])).state
     const queued = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
-    const raised = yield* guidanceRaised(journal, queued, taskKey, 'artifact')
+    const raised = yield* guidanceRaised(journal, queued, taskKey, 'output')
     const before = raised.tasks.get(taskKey)!.direction.value
     const rewritten = { ...before, text: 'A different direction text.' }
     const refused = yield* Effect.result(submitFix(journal, raised, taskKey, rewritten))

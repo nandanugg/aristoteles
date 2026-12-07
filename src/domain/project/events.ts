@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import { ApprovedFiles, ApprovedTargets } from './activation.ts'
+import { ApprovedArtifacts, ApprovedFiles } from './activation.ts'
 import { PartDraft, PartitionDraft } from './task-tree.ts'
 import { Assessment } from './fix.ts'
 import { ContractSubject } from './contract.ts'
@@ -66,7 +66,7 @@ const why = Schema.Struct({ why: Rationale })
 // Dropping a started task reports what its attempt left with the observation evidence
 // that proves it; that finding settles it.
 const taskDrop = Schema.Struct({ why: Rationale, found: FoundField })
-export const activationFiles = Schema.Struct({ files: ApprovedFiles, targets: ApprovedTargets })
+export const activationFiles = Schema.Struct({ files: ApprovedFiles, artifacts: ApprovedArtifacts })
 // A project proposal names the project or the task it fixes; a contract proposal names
 // its parent. The decoded input must pair each subject with a value of its allowed kind.
 const proposalOpening = Schema.Struct({

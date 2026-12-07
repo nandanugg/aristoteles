@@ -108,7 +108,7 @@ The `# schema:` comment is for the guide test; it is harmless YAML and may stay.
 | `fix.yaml` | `work onboard submit` | `work guide raised` (Fix proposal) |
 | `settings.yaml` | `work onboard submit` | `work guide how-it-works` (Settings proposal) |
 
-A complete task file, so the shape is visible here too. It is a ticket over a two-item target
+A complete task file, so the shape is visible here too. It is a ticket over a two-item artifact
 set, with a partition and a run budget:
 
 ```yaml
@@ -209,7 +209,7 @@ outcomes:
         holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
         breaks: [{ _tag: MadeUp, text: The queue changed. }]
       knownBreaks: []
-    evidence: { _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: export const order = 1, source: { _tag: Target, name: billing-service } }
+    evidence: { _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: export const order = 1, source: { _tag: Artifact, name: billing-service } }
 findings: []
 ```
 
@@ -236,7 +236,7 @@ why: The brief did not state the required evidence.
 # schema: Found
 _tag: Partly
 evidence:
-  - { _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: The first section is written., source: { _tag: Target, name: billing-service } }
+  - { _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: The first section is written., source: { _tag: Artifact, name: billing-service } }
 ```
 
 ```yaml

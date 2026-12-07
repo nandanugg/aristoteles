@@ -8,10 +8,10 @@ Each promise states what one part provides another, never how.
 Write each promise so the parent's review can check it.
 Cover every dependency between the parallel parts.
 
-A promise names the deliverable one part hands to another and the target it lands in. "The
+A promise names the deliverable one part hands to another and the artifact it lands in. "The
 catalog part supplies the checked schema to the report part" is checkable; "the catalog part
 runs first" is not. In a multi-repo ticket (Shape C), each promise says which part provides
-which target's result, and a part that writes a target writes only an approved `Write` target.
+which artifact's result, and a part that writes an artifact writes only an approved `Write` artifact.
 
 ```yaml
 # schema: ProposalSubmission

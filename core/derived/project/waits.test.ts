@@ -417,7 +417,7 @@ test('a dropped returned part is already settled for its successor', () => withJ
     state = (yield* startChild(journal, state, first, live, 'Work')).state
     state = (yield* staffInput(journal, { read: state.read, ...line(first), move: 'next', input: {
       attempt: 1, summary: 'Result',
-      files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+      files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
     } }, live)).state
     state = (yield* recordTaskCommands(journal, first, state.read, [])).state
     // A reviewer whose session will end before the report: the review returns the part to Sent

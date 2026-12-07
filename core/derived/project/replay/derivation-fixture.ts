@@ -97,7 +97,7 @@ export const OUTER = 'task:outer'
 export const BLOCKER = 'task:blocker'
 export const AHEAD = 'task:ahead'
 const LIVE = 'session:11111111111111111111111111111111'
-const artifactQuote = { _tag: 'Quote', file: 'artifact', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' },
+const artifactQuote = { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' },
 } as const
 
 const reasonOf = (reason: string): string => {

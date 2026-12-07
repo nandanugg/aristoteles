@@ -1,20 +1,20 @@
-// A write result cites an approved Write target. The owner approves the target set at
-// activation; a later direction version adds or removes targets through its B18
-// difference. An added target joins the approved set without replacing it, and work
-// using a removed target is rechecked: a Holds verdict settles it to Done (judged to
+// A write result cites an approved Write artifact. The owner approves the artifact set at
+// activation; a later direction version adds or removes artifacts through its B18
+// difference. An added artifact joins the approved set without replacing it, and work
+// using a removed artifact is rechecked: a Holds verdict settles it to Done (judged to
 // still hold under the new direction), and a Breaks verdict returns it for rework.
 // Three single-guard mutants check each guarantee independently: `addKeeps` (replaces
 // approved set), `recheckRemoved` (skips recheck), and `recheckSettles` (judges the
-// recheck against the new direction that no longer declares the target, refusing it).
-// A write to a Read target is refused.
-module targetAdmissionCase {
+// recheck against the new direction that no longer declares the artifact, refusing it).
+// A write to a Read artifact is refused.
+module artifactAdmissionCase {
   const addKeeps: bool
   const recheckRemoved: bool
   const recheckSettles: bool
   type Access = Read | Write
-  type Target = { name: int, access: Access }
+  type Artifact = { name: int, access: Access }
   var state: {
-    declared: List[Target], approved: Set[int], retired: Set[int], reopened: Set[int],
+    declared: List[Artifact], approved: Set[int], retired: Set[int], reopened: Set[int],
     heldAfterRemove: Set[int], returnedAfterRemove: Set[int],
     added: bool, named: Set[int], cited: Set[int], writes: Set[int], refused: Set[int],
   }
@@ -26,11 +26,11 @@ module targetAdmissionCase {
     named: Set(), cited: Set(), writes: Set(), refused: Set(),
   }
   def declaredNames: Set[int] =
-    state.declared.foldl(Set(), (names, target) => names.union(Set(target.name)))
+    state.declared.foldl(Set(), (names, artifact) => names.union(Set(artifact.name)))
   def accessOf(name: int): Access =
-    state.declared.foldl(Read, (found, target) =>
-      if (target.name == name) target.access else found)
-  // The owner approves two declared targets at activation.
+    state.declared.foldl(Read, (found, artifact) =>
+      if (artifact.name == name) artifact.access else found)
+  // The owner approves two declared artifacts at activation.
   action approve = all {
     not(state.approved.contains(11)),
     state' = { ...state, approved: state.approved.union(Set(11, 12)) },
@@ -74,7 +74,7 @@ module targetAdmissionCase {
     else
       state' = { ...state, retired: state.retired.union(Set(12)) },
   }
-  // F2 + E4: a Holds verdict on a removed-target recheck settles to Done (kept in writes
+  // F2 + E4: a Holds verdict on a removed-artifact recheck settles to Done (kept in writes
   // with heldAfterRemove). When recheckSettles is false (the original D1 bug), the review
   // is judged against the new direction (which retired 12) and refused while still reopened.
   action settleHolds = all {
@@ -87,7 +87,7 @@ module targetAdmissionCase {
     else
       state' = { ...state, refused: state.refused.union(Set(12)) },
   }
-  // E4: a Breaks verdict on a removed-target recheck returns the task for rework.
+  // E4: a Breaks verdict on a removed-artifact recheck returns the task for rework.
   action settleBreaks = all {
     state.reopened.contains(12),
     if (recheckSettles)
@@ -97,7 +97,7 @@ module targetAdmissionCase {
     else
       state' = { ...state, refused: state.refused.union(Set(12)) },
   }
-  // A task cites the approved Read target and tries to write it: the write is refused.
+  // A task cites the approved Read artifact and tries to write it: the write is refused.
   action tryRead = all {
     not(state.cited.contains(10)),
     state' = { ...state, approved: state.approved.union(Set(10)),
@@ -106,8 +106,8 @@ module targetAdmissionCase {
   }
   action step = any { approve, use11, use12, use14, acceptAdd, acceptRemove, settleHolds, settleBreaks, tryRead,
     state' = state }
-  // Every write is declared, named, cited and approved; a write on a retired target
-  // stays done only after a Holds recheck; no reopened recheck is refused on its removed target.
+  // Every write is declared, named, cited and approved; a write on a retired artifact
+  // stays done only after a Holds recheck; no reopened recheck is refused on its removed artifact.
   val Safety = all {
     state.named.subseteq(declaredNames),
     state.cited.subseteq(state.named),
@@ -120,22 +120,22 @@ module targetAdmissionCase {
     state.writes.intersect(state.reopened) == Set(),
     state.refused.intersect(state.reopened) == Set(),
   }
-  // The added target kept the approved target's work and was written itself.
+  // The added artifact kept the approved artifact's work and was written itself.
   val Success = state.approved.contains(11) and state.approved.contains(14) and
     state.writes.contains(11)
-  // The Read target's write was refused, and the removed target's recheck settled.
+  // The Read artifact's write was refused, and the removed artifact's recheck settled.
   val Fault = state.refused.contains(10) and
     (state.heldAfterRemove.contains(12) or state.returnedAfterRemove.contains(12))
 }
-module targetAdmission {
-  import targetAdmissionCase(addKeeps = true, recheckRemoved = true, recheckSettles = true).* from "./targetAdmission"
+module artifactAdmission {
+  import artifactAdmissionCase(addKeeps = true, recheckRemoved = true, recheckSettles = true).* from "./artifactAdmission"
 }
-module targetAdmissionMutant {
-  import targetAdmissionCase(addKeeps = false, recheckRemoved = true, recheckSettles = true).* from "./targetAdmission"
+module artifactAdmissionMutant {
+  import artifactAdmissionCase(addKeeps = false, recheckRemoved = true, recheckSettles = true).* from "./artifactAdmission"
 }
-module targetAdmissionRecheckMutant {
-  import targetAdmissionCase(addKeeps = true, recheckRemoved = false, recheckSettles = true).* from "./targetAdmission"
+module artifactAdmissionRecheckMutant {
+  import artifactAdmissionCase(addKeeps = true, recheckRemoved = false, recheckSettles = true).* from "./artifactAdmission"
 }
-module targetAdmissionSettleMutant {
-  import targetAdmissionCase(addKeeps = true, recheckRemoved = true, recheckSettles = false).* from "./targetAdmission"
+module artifactAdmissionSettleMutant {
+  import artifactAdmissionCase(addKeeps = true, recheckRemoved = true, recheckSettles = false).* from "./artifactAdmission"
 }

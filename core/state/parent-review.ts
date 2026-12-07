@@ -405,7 +405,7 @@ const consumedBase = (history: History, key: Task['key'], before: Of<typeof Part
 
 // The later result is exactly the consumed result's image outside the later part's own
 // changed lines. Only that image proves the basis it read was the one the repair replaced;
-// empty artifacts and unproven images prove nothing and are reviewed again.
+// empty results and unproven images prove nothing and are reviewed again.
 const consumedExactly = (own: readonly FileSource[], base: readonly FileSource[]): boolean => {
   const ownImages = byPath(own)
   const baseImages = byPath(base)

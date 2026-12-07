@@ -35,11 +35,11 @@ test('activation requires accepted proposals and pins a checked inventory of fil
   }))),
 ))
 
-test('activation approves only the targets an accepted direction declares', () => withJournal((path) =>
+test('activation approves only the artifacts an accepted direction declares', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const declared = Schema.decodeUnknownSync(Direction)({
       ...direction,
-      targets: [
+      artifacts: [
         { name: 'Report', summary: 'The published report', access: 'Write', count: 'One' },
         { name: 'Source', summary: 'The source read', access: 'Read', count: 'Many' },
       ],
@@ -48,7 +48,7 @@ test('activation approves only the targets an accepted direction declares', () =
     expect(yield* Effect.result(agree(f.journal, f.project, f.files, [Name.make('Missing')])))
       .toMatchObject(refused('InvalidInput'))
     const approved = yield* agree(f.journal, f.project, f.files, [Name.make('Report'), Name.make('Source')])
-    expect(approved.state.phase).toMatchObject({ _tag: 'Activating', targets: ['Report', 'Source'] })
+    expect(approved.state.phase).toMatchObject({ _tag: 'Activating', artifacts: ['Report', 'Source'] })
   }))),
 ))
 

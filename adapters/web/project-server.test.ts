@@ -16,7 +16,7 @@ import { startProjectServer } from './project-server.ts'
 
 const work = resolve(import.meta.dir, '../../bin/work.js')
 
-// The prompt rule judges the result, the command rule observes the target. A recheck reruns
+// The prompt rule judges the result, the command rule observes the artifact. A recheck reruns
 // the command; the prose rule is the reviewer's.
 const withCommand = (text: string): Direction => Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
@@ -112,10 +112,10 @@ test('the shipped page accepts a staff report with its own credential', () => wi
 // command observation proves it without any reported file.
 test('the shipped CLI reports a fileless result and the page carries its command evidence', () => withJournal(async (path) => {
   const dir = dirname(path)
-  writeFileSync(join(dir, 'artifact'), '3')
+  writeFileSync(join(dir, 'output'), '3')
   const { read, directory } = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const working = yield* toWorking(journal, withCommand('cat artifact'))
+    const working = yield* toWorking(journal, withCommand('cat output'))
     return { read: working.state.read, directory: journal.directory.href }
   })))
   const token = 'run.' + session.key.slice('session:'.length) + '.' + '4'.repeat(64)
@@ -152,10 +152,10 @@ test('the served page poll resumes the capture its reporter left behind', () => 
   // The page authenticates the owner through the directory's Git configuration.
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
-  writeFileSync(join(dir, 'artifact'), '3')
+  writeFileSync(join(dir, 'output'), '3')
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const working = yield* toWorking(journal, withCommand('cat artifact'))
+    const working = yield* toWorking(journal, withCommand('cat output'))
     const ready = yield* staffInput(journal, { line: 'Task', key: taskKey, read: working.state.read, move: 'next',
       input: { attempt: 1, summary: 'Waiting after an interrupted append.' } })
     const db = new Database(path)
@@ -168,7 +168,7 @@ test('the served page poll resumes the capture its reporter left behind', () => 
     } finally { db.close() }
   })))
   // A fresh observation would read 5; the durable capture keeps the observed 3.
-  writeFileSync(join(dir, 'artifact'), '5')
+  writeFileSync(join(dir, 'output'), '5')
   const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
   try {
     let row: { phase: { _tag: string; outcomes?: readonly { evidence: { stdout?: string } }[] } } | undefined
@@ -209,12 +209,12 @@ const fixturesUnderGit = (dir: string) => {
 }
 const reportFile = (dir: string) =>
   writeFileSync(join(dir, 'report.yaml'),
-    "attempt: 1\nsummary: Result\nfiles:\n  - path: artifact\n    image:\n      _tag: Present\n      contents: '7'\n    changed:\n      - first: 1\n        last: 1\n")
+    "attempt: 1\nsummary: Result\nfiles:\n  - path: output\n    image:\n      _tag: Present\n      contents: '7'\n    changed:\n      - first: 1\n        last: 1\n")
 
 test('the served page and the installed work wait never run one command twice', () => withJournal(async (path) => {
   const dir = dirname(path)
   fixturesUnderGit(dir)
-  writeFileSync(join(dir, 'artifact'), '7')
+  writeFileSync(join(dir, 'output'), '7')
   const { read, directory } = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const working = yield* toWorking(journal, withCommand(
@@ -267,7 +267,7 @@ test('the served page and the installed work wait never run one command twice', 
 test('a killed CLI runner releases its command guard and the page runs the capture once', () => withJournal(async (path) => {
   const dir = dirname(path)
   fixturesUnderGit(dir)
-  writeFileSync(join(dir, 'artifact'), '7')
+  writeFileSync(join(dir, 'output'), '7')
   const { read, directory } = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const working = yield* toWorking(journal, withCommand(

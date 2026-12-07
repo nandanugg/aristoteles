@@ -14,13 +14,13 @@ export type ApprovedFile = Of<typeof ApprovedFile>
 export const ApprovedFiles = Schema.NonEmptyArray(ApprovedFile).check(
   Schema.makeFilter((files) => new Set(files.map(({ path }) => path)).size === files.length),
 )
-// The owner approves the files the host marks and the target set a task may write. The
+// The owner approves the files the host marks and the artifact set a task may write. The
 // approved proposal versions are derived from the proposals accepted before that instant.
-export const ApprovedTargets = Schema.Array(Name).check(
-  Schema.makeFilter((targets) => new Set(targets).size === targets.length),
+export const ApprovedArtifacts = Schema.Array(Name).check(
+  Schema.makeFilter((artifacts) => new Set(artifacts).size === artifacts.length),
 )
-export type ApprovedTargets = Of<typeof ApprovedTargets>
-const approved = { approvedIn: EventNumber, files: ApprovedFiles, targets: ApprovedTargets }
+export type ApprovedArtifacts = Of<typeof ApprovedArtifacts>
+const approved = { approvedIn: EventNumber, files: ApprovedFiles, artifacts: ApprovedArtifacts }
 export const ProjectPhase = Schema.Union([
   Schema.TaggedStruct('Onboarding', {}),
   Schema.TaggedStruct('Activating', approved),
