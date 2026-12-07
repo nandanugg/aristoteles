@@ -1,12 +1,15 @@
 import { expect, test } from 'bun:test'
-import { Effect, Schema } from 'effect'
+import { writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { Effect, Result, Schema } from 'effect'
+import { projectActivationFiles } from '../../adapters/live/activation.ts'
 import { assignProposalReview } from './proposal.ts'
+import { agree, startWork } from '../../src/store/project-activation.probe.ts'
 import { activateTasks, send } from '../../src/store/task.probe.ts'
-import { startWork } from '../../src/store/project-activation.probe.ts'
-import { acceptStaffing, cliProposal, evidence, proposeStaffing } from '../../src/store/proposal.probe.ts'
-import { create, open, session, staff, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
+import { acceptStaffing, cliProposal, direction, evidence, proposeStaffing } from '../../src/store/proposal.probe.ts'
+import { create, open, pipeline, session, staff, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
 import {
-  ProposalKey, ProposalValue, responsibilityOf, RoleKey, StaffingPlan, TaskKey,
+  Direction, ProposalKey, ProposalValue, responsibilityOf, RoleKey, StaffingPlan, TaskKey,
   type Of, type Project,
   AiStaff } from '../schema/project.ts'
 
@@ -32,6 +35,123 @@ const proposeRole = (journal: Parameters<typeof cliProposal>[0], project: Projec
     { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
   return yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
 })
+
+const roleFor = (name: 'Writer' | 'Publisher') => Schema.decodeUnknownSync(ProposalValue)({
+  _tag: 'Role', name, summary: 'Write or publish results', introduction: 'Read the brief and the direction.',
+  duties: ['Carry the assigned stage.'],
+})
+const publisherKey = RoleKey.make('role:publisher')
+const rolePlan = (keys: readonly Of<typeof RoleKey>[]) => {
+  const assigned = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: keys })
+  return { staff: new Map([[staff.key, assigned]]), subscriptions: new Map([[subscription.key, subscription]]) }
+}
+const opened = (journal: Parameters<typeof cliProposal>[0], project: Project, key: Of<typeof ProposalKey>, value: unknown) =>
+  Effect.gen(function* () {
+    const line = { line: 'Proposal', key } as const
+    const draft = yield* cliProposal(journal, project, { ...line, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
+    } })
+    return yield* cliProposal(journal, draft.state, { ...line, move: 'submit', input: { value } })
+  })
+const accepts = (journal: Parameters<typeof cliProposal>[0], project: Project, key: Of<typeof ProposalKey>) =>
+  cliProposal(journal, project, { line: 'Proposal', key, move: 'accept', input: {} })
+
+// An onboarding draft may name a role whose Role proposal is still live; the whole set is
+// admitted at activation.
+test('onboarding drafts may name live role proposals and activation admits them', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const created = yield* create(journal)
+    const writer = RoleKey.make('role:writer')
+    const value = roleFor('Writer')
+    const publisher = roleFor('Publisher')
+    const directionValue = Schema.decodeUnknownSync(Direction)({
+      ...direction,
+      stages: [
+        { ...direction.stages[0], name: 'Write', role: writer, reviewer: { _tag: 'Role', key: pipeline.key } },
+        { ...direction.stages[0], name: 'Publish', role: publisherKey, reviewer: { _tag: 'Owner' } },
+      ],
+    })
+    const directionKey = ProposalKey.make('proposal:onboarding-direction')
+    const writerKey = ProposalKey.make('proposal:writer')
+    const publisherProposal = ProposalKey.make('proposal:publisher')
+    const staffingKey = ProposalKey.make('proposal:onboarding-staffing')
+    const plan = rolePlan([RoleKey.make('role:host'), RoleKey.make('role:pipeline'), writer, publisherKey])
+    const drafted = yield* Effect.gen(function* () {
+      const a = yield* opened(journal, created.state, writerKey, value)
+      const b = yield* opened(journal, a.state, publisherProposal, publisher)
+      const c = yield* opened(journal, b.state, directionKey, directionValue)
+      return yield* opened(journal, c.state, staffingKey, { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' })
+    })
+    for (const key of [writerKey, publisherProposal, directionKey, staffingKey])
+      expect(drafted.state.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
+    // The owner accepts the whole set, then activation admits it.
+    const directed = yield* accepts(journal, drafted.state, directionKey)
+    const wrote = yield* accepts(journal, directed.state, writerKey)
+    const published = yield* accepts(journal, wrote.state, publisherProposal)
+    const staffed = yield* accepts(journal, published.state, staffingKey)
+    writeFileSync(join(dirname(path), 'AGENTS.md'), '# Project\n')
+    const files = yield* projectActivationFiles(dirname(path))
+    const activating = yield* agree(journal, staffed.state, files)
+    expect(activating.state.phase._tag).toBe('Activating')
+    expect([...activating.state.roles.keys()]).toEqual(expect.arrayContaining(['role:writer', 'role:publisher']))
+  }))),
+), 30_000)
+
+test('activation refuses a direction role whose Role proposal was removed', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const created = yield* create(journal)
+    const writer = RoleKey.make('role:writer')
+    const publisher = roleFor('Publisher')
+    const directionValue = Schema.decodeUnknownSync(Direction)({
+      ...direction,
+      stages: [
+        { ...direction.stages[0], name: 'Write', role: writer, reviewer: { _tag: 'Owner' } },
+        { ...direction.stages[0], name: 'Publish', role: publisherKey, reviewer: { _tag: 'Owner' } },
+      ],
+    })
+    const directionKey = ProposalKey.make('proposal:onboarding-direction')
+    const writerKey = ProposalKey.make('proposal:writer')
+    const publisherProposal = ProposalKey.make('proposal:publisher')
+    const staffingKey = ProposalKey.make('proposal:onboarding-staffing')
+    const plan = rolePlan([RoleKey.make('role:host'), RoleKey.make('role:pipeline'), writer, publisherKey])
+    const drafted = yield* Effect.gen(function* () {
+      const a = yield* opened(journal, created.state, writerKey, roleFor('Writer'))
+      const b = yield* opened(journal, a.state, publisherProposal, publisher)
+      const c = yield* opened(journal, b.state, directionKey, directionValue)
+      return yield* opened(journal, c.state, staffingKey, { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' })
+    })
+    const directed = yield* accepts(journal, drafted.state, directionKey)
+    const wrote = yield* accepts(journal, directed.state, writerKey)
+    const staffed = yield* accepts(journal, wrote.state, staffingKey)
+    const removed = yield* cliProposal(journal, staffed.state, {
+      line: 'Proposal', key: publisherProposal, move: 'remove', input: {},
+    })
+    writeFileSync(join(dirname(path), 'AGENTS.md'), '# Project\n')
+    const files = yield* projectActivationFiles(dirname(path))
+    const refused = yield* Effect.result(agree(journal, removed.state, files))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('role:publisher')
+  }))),
+), 30_000)
+
+test('a direction naming an unknown role is InvalidInput, not WrongActor', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const created = yield* create(journal)
+    const ghost = Schema.decodeUnknownSync(Direction)({
+      ...direction,
+      stages: [{ ...direction.stages[0], role: RoleKey.make('role:ghost') }],
+    })
+    const refused = yield* Effect.result(cliProposal(journal, created.state, {
+      line: 'Proposal', key: ProposalKey.make('proposal:ghost-direction'), move: 'open',
+      input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: ghost },
+    }))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('role:ghost')
+  }))),
+), 30_000)
 
 test('a work role is added by an accepted proposal and needs staffing before a task uses it', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {

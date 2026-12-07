@@ -1,5 +1,5 @@
 import { Result, Schema } from 'effect'
-import { roleOf } from './roles.ts'
+import { admittedRoles, roleOf, type AdmittedRole } from './roles.ts'
 import { versionOf, type Version } from './version.ts'
 import type { Proposal, ProposalValue } from './proposal.ts'
 import type { Project } from './records.ts'
@@ -243,9 +243,10 @@ export const capacity = (project: Project, staff: Staff) => {
 }
 
 // The plan's role coverage and minimum staff: the same checks the opening and every staffing
-// proposal use, so the page never re-implements them.
+// proposal use, so the page never re-implements them. The lookup is the set a draft may name:
+// accepted roles at opening and outside onboarding, plus live Role proposals during onboarding.
 const validatePlanRoles = (
-  roles: ReadonlyMap<Of<typeof RoleKey>, Role>, plan: StaffingPlan,
+  roles: ReadonlyMap<Of<typeof RoleKey>, AdmittedRole>, plan: StaffingPlan,
 ): Result.Result<StaffingPlan, Refusal> => {
   const assigned = new Set<Of<typeof RoleKey>>()
   const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))
@@ -254,7 +255,8 @@ const validatePlanRoles = (
       return invalid(Rationale.make('Use the listed subscriptions.'))
     for (const key of member.roles) {
       const role = roles.get(key)
-      if (!role || assigned.has(key)) return invalid(Rationale.make('Assign each project role exactly once.'))
+      if (!role) return invalid(Rationale.make(`Name a role the project admits: ${key}.`))
+      if (assigned.has(key)) return invalid(Rationale.make('Assign each project role exactly once.'))
       if (role._tag !== 'Work' && member.subagents === 0)
         return Result.fail(refuse('StaffingMinimum', Rationale.make('Host and pipeline each need access to a subagent.')))
       assigned.add(key)
@@ -272,7 +274,7 @@ export const validateOpening = (
 export const validateStaffing = (
   project: Project, plan: StaffingPlan, move: 'open' | 'submit' | 'accept',
 ): Result.Result<StaffingPlan, Refusal> => {
-  const checked = validatePlanRoles(project.roles, plan)
+  const checked = validatePlanRoles(admittedRoles(project), plan)
   if (Result.isFailure(checked)) return checked
   const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))
   for (const member of plan.staff.values()) {

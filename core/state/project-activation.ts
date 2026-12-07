@@ -1,7 +1,7 @@
 import { Result, Schema } from 'effect'
 import { hostRole, declaredArtifacts, artifactApprovalProblem, newApprovedArtifacts,
-  ProposalValue, Rationale, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleKeyFor, aiStaffOf, versionOf,
-  type ProjectPhase, type ProjectEvent, type Project, type Refusal,
+  ProposalValue, Rationale, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleKeyFor, roleOf, aiStaffOf, versionOf,
+  type Of, type RoleKey, type ProjectPhase, type ProjectEvent, type Project, type Refusal,
 } from '../schema/project.ts'
 
 const sameApprovedProposals = Schema.toEquivalence(Schema.NonEmptyArray(versionOf(ProposalValue)))
@@ -53,6 +53,21 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
     const staff = aiStaffOf(project, hostRole(project).key)
     if (!proposals || !staff) return wrong()
     if (project.changedIn > read || proposals.some(({ acceptedIn }) => acceptedIn > read)) return stale()
+    // The whole draft set is checked here: every role the accepted direction and staffing name
+    // is an accepted role, so a proposal removed after its draft named it cannot slip through.
+    const named = new Set<Of<typeof RoleKey>>()
+    for (const { value } of proposals) {
+      if (value._tag === 'Direction') for (const stage of value.stages) {
+        named.add(stage.role)
+        if (stage.reviewer._tag === 'Role') named.add(stage.reviewer.key)
+      }
+      if (value._tag === 'Staffing') for (const member of value.staff.values())
+        for (const role of member.roles) named.add(role)
+    }
+    const missing = [...named].filter((key) => roleOf(project, key) === undefined).sort()
+    if (missing.length)
+      return Result.fail(refuse('InvalidInput', Rationale.make(
+        'Accept the roles the direction and staffing name: ' + missing.join(', ') + '.')))
     // The same artifact check the later approval reads: a name must be declared by an accepted direction.
     const problem = artifactApprovalProblem(declaredArtifacts(proposals.flatMap(({ value }) =>
       value._tag === 'Direction' ? [value] : [])), event.input.artifacts)

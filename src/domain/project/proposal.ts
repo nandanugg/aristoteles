@@ -61,9 +61,6 @@ export const proposalText = (value: ProposalValue): Of<typeof FileContents> =>
   FileContents.make(JSON.stringify(encodeProposalValue(value), null, 2))
 
 // A Role proposal names its role: proposal:writer adds role:writer.
-export const roleKeyFor = (proposal: Of<typeof ProposalKey>): Of<typeof RoleKey> =>
-  RoleKey.make('role:' + proposal.slice('proposal:'.length))
-
 // The accepted version a proposal is based on, or None for the first proposal of its kind.
 export const ProposalBasis = Schema.Union([
   Schema.TaggedStruct('None', {}),

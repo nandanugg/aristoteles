@@ -55,6 +55,7 @@ commandCapture	crash,partial execution	120	600
 commandOrdering	crash,partial execution	120	600
 relayedAct	human intervention,duplicate,out of order	120	600
 roleAddition	config changes,human intervention	120	600
+activationRoles	config changes,human intervention	60	300
 roleUncoveredSend	config changes,human intervention	120	600
 roleNeverDeleted	config changes,human intervention	120	600
 stopIntentLive	crash,duplicate	120	600
