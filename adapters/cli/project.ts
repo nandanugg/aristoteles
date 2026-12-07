@@ -28,7 +28,7 @@ import {
   projectSendCommand, projectTrackCommand, projectActCommand, projectUsageWords, waitOnProject, waitOnTaskReview,
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
-import { contractBasisWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords, TaskBriefText, taskCriterionWords } from '../words/project.ts'
+import { contractBasisWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords, TaskBriefText, taskCriterionWords, threadNotStoppedRefusal, threadStartedUnrecordedRefusal } from '../words/project.ts'
 
 // Raw argv stays at the CLI boundary. Each command checks its flags before decoding input.
 const parseArgs = (argv: readonly string[]) => {
@@ -372,7 +372,9 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   const startRequest = command === 'session' && act === 'start' && !subject && known([])
   // A fresh host start creates the journal at the current format; any other command opens it.
   const journal = yield* openProjectJournal(directory, startRequest ? 'Create' : 'Write')
-  const runs = projectRuns(io.cwd, env.ARISTOTELES_DB, journal, env)
+  const runs = projectRuns(io.cwd, env.ARISTOTELES_DB, journal, env, {
+    notStopped: threadNotStoppedRefusal, unrecorded: threadStartedUnrecordedRefusal,
+  })
   const actor: Effect.Effect<AuthenticatedActor, Refusal> = token ? Effect.flatMap(decode(ProjectCredential, token), runs.authenticate)
     : ownerShell() ? Effect.flatMap(ownerName(), (name) => activationOwner(journal, name)) : Effect.fail(ownerProblem())
   const asActor = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(

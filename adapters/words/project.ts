@@ -4,9 +4,10 @@ import { addedBudget, noHistory, runSpentTokens, type History } from '../../core
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
+import { heldTasks } from '../../core/derived/project/session-read.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, type ActMove, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, type ActMove, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
@@ -385,6 +386,10 @@ const reviewFactsWords = (facts: ReviewFacts | TaskReviewFacts) => [
   ...facts.findings.map(({ text, evidence }) => `${text} · ${taskEvidenceWords(evidence)}`),
 ]
 
+// The one T3 Code thread link.
+export const threadHref = (id: Of<typeof Address.Runner>): string =>
+  'https://app.t3.codes/threads/' + id
+
 // One address word for every runner tag; a new tag fails the switch.
 export const addressWords = (address: Of<typeof Runner>): string => {
   switch (address._tag) {
@@ -398,16 +403,16 @@ export const addressWords = (address: Of<typeof Runner>): string => {
 export const threadNotStoppedWords = (staff: Staff): Of<typeof Markdown> =>
   Markdown.make(`${staff.name} hasn't stopped — stop it in T3 Code`)
 
+export const threadNotStoppedRefusal = (address: Extract<Runner, { _tag: 'Thread' }>): Of<typeof Rationale> =>
+  Rationale.make(`The T3 Code thread has not stopped. Stop it in T3 Code: ${threadHref(runnerId(address))}`)
+
+export const threadStartedUnrecordedRefusal = (address: Extract<Runner, { _tag: 'Thread' }>): Of<typeof Rationale> =>
+  Rationale.make(`The staff session started but could not be recorded. Stop it in T3 Code: ${threadHref(runnerId(address))}`)
+
 // The work a live session holds now: a Working attempt, a Requested stop, or an assigned review.
 export const sessionWorkWords = (project: Project, session: StaffSession): Of<typeof Markdown> | null => {
   if (session._tag !== 'Live' && session._tag !== 'Paused') return null
-  const task = [...project.tasks.values()].find((candidate) => {
-    const phase = candidate.phase
-    return phase._tag === 'Working' && phase.attempt.actor.key === session.key ||
-      phase._tag === 'Requested' && workSession(phase) === session.key ||
-      phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
-        phase.assignment.actor.key === session.key
-  })
+  const [task] = heldTasks(project, session.key)
   return task === undefined ? null : Markdown.make(`Current work · ${task.name}`)
 }
 

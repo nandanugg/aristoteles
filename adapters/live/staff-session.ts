@@ -5,7 +5,7 @@ import {
 } from '../../core/actions/staff-session.ts'
 import { hostRole,
   Rationale, refuse, sessionMayStart, latestSession, aiStaffByKey, aiStaffOf, staffOfSession, staffedIn, taskRole, subagentCapacity, activeWork, TokenCount,
-  ReadPosition, runnerId, type EventNumber, type LiveSession, type StaffSession, type Of, type Project, type Refusal, type Runner,
+  ReadPosition, type EventNumber, type LiveSession, type StaffSession, type Of, type Project, type Refusal, type Runner,
   type StaffSessionKey, type Staff, type StaffKey, type TaskKey, type Usage,
 } from '../../core/schema/project.ts'
 import { projectLock, removeProjectSession } from '../../core/services/project.ts'
@@ -17,7 +17,7 @@ export interface Sessions {
   readonly reconcile: (project: Project) => Effect.Effect<void, Refusal>
   readonly launch: (staff: Staff, key: Of<typeof StaffSessionKey>) => Effect.Effect<Of<typeof Runner> | null, Refusal>
   readonly stop: (session: Exclude<StaffSession, { _tag: 'Ended' }>) => Effect.Effect<void, Refusal>
-  readonly observe: (session: Exclude<StaffSession, { _tag: 'Ended' }>) => Effect.Effect<'Running' | 'Unknown' | 'Paused' | 'Ended', Refusal>
+  readonly observe: (session: Exclude<StaffSession, { _tag: 'Ended' }>, ended?: 'Ended') => Effect.Effect<'Running' | 'Unknown' | 'Paused' | 'Ended', Refusal>
   readonly child: (session: LiveSession, staff: Staff, taskKey: Of<typeof TaskKey>,
     work: { readonly _tag: 'Work' } | { readonly _tag: 'Review'; readonly queuedIn: Of<typeof EventNumber> }) => Effect.Effect<void, Refusal>
 }
@@ -39,6 +39,10 @@ export const staffSessionOperations = (
   usage?: (
     session: Exclude<StaffSession, { _tag: 'Ended' }>, project: Project, startedAt: number | undefined,
   ) => Usage,
+  refusals?: Readonly<{
+    notStopped: (address: Extract<Runner, { _tag: 'Thread' }>) => Of<typeof Rationale>
+    unrecorded: (address: Extract<Runner, { _tag: 'Thread' }>) => Of<typeof Rationale>
+  }>,
 ): StaffSessionOperations => {
   const locked = <A>(run: (project: Project) => Effect.Effect<A, Refusal>) =>
     Effect.scoped(Effect.gen(function* () {
@@ -78,11 +82,11 @@ export const staffSessionOperations = (
     project: Project, session: Exclude<StaffSession, { _tag: 'Ended' }>, explicit?: Usage,
   ) => Effect.gen(function* () {
     yield* provider.stop(session)
-    if ((yield* provider.observe(session)) !== 'Ended') {
+    if ((yield* provider.observe(session, 'Ended')) !== 'Ended') {
       const why = session._tag !== 'Starting' && session.address._tag === 'Thread'
-        ? `The T3 Code thread has not stopped. Stop it in T3 Code: https://app.t3.codes/threads/${runnerId(session.address)}`
-        : 'Could not confirm the session process stopped.'
-      return yield* Effect.fail(refuse('Unavailable', Rationale.make(why)))
+        ? refusals?.notStopped(session.address) ?? Rationale.make('The T3 Code thread has not stopped.')
+        : Rationale.make('Could not confirm the session process stopped.')
+      return yield* Effect.fail(refuse('Unavailable', why))
     }
     if (session._tag === 'Starting') {
       const ended = yield* cancelSession(journal, project, session.key)
@@ -120,10 +124,10 @@ export const staffSessionOperations = (
       if (started.success === null) return reserved
       const acked = yield* Effect.result(acknowledgeSession(journal, reserved.state, key, started.success))
       if (Result.isFailure(acked)) {
-        const link = started.success._tag === 'Thread'
-          ? ` Stop it in T3 Code: https://app.t3.codes/threads/${runnerId(started.success)}` : ''
-        return yield* Effect.fail(refuse('Unavailable', Rationale.make(
-          `The staff session started but could not be recorded.${link}`)))
+        const why = started.success._tag === 'Thread'
+          ? refusals?.unrecorded(started.success) ?? Rationale.make('The staff session started but could not be recorded.')
+          : Rationale.make('The staff session started but could not be recorded.')
+        return yield* Effect.fail(refuse('Unavailable', why))
       }
       return acked.success
     })).pipe(Effect.tap(() => review ? Effect.asVoid(Effect.result(review)) : Effect.void)),

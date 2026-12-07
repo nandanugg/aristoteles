@@ -107,3 +107,6 @@ export const sessionUpdates = (
     }
   })
 }
+
+// The session-task lookup is the one history uses; words and the runner read the same set.
+export { heldTasks } from '../../state/history.ts'

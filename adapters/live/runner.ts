@@ -4,9 +4,10 @@
 import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Address, LaunchText, Name, ReadPosition, StaffSessionKey, type Of, type Runner, type Staff } from '../../core/schema/project.ts'
+import { Address, LaunchText, Name, StaffSessionKey, type Of, type Project, type Runner, type Staff, type StaffSession, type StoredEvent } from '../../core/schema/project.ts'
 import { LaunchNonce, ProjectCredential } from '../../core/services/project.ts'
 import { bootstrapPane, observeBootstrap, spawnProjectRun, stopBootstrap } from './bootstrap.ts'
+import { heldTasks } from '../../core/derived/project/session-read.ts'
 import { resolveT3, t3Ended, t3Settled, t3ThreadShow, t3ThreadStart, t3UsageLimited, t3ThreadId } from './t3-contract.ts'
 
 const suffix = (key: string) => key.startsWith('session:') ? key.slice('session:'.length) : key
@@ -91,7 +92,10 @@ export const runners: {
     observe: (
       key: Of<typeof Name>,
       address: Extract<Runner, { _tag: K }> | null,
-      facts: Readonly<{ starting: Of<typeof ReadPosition>; released: Of<typeof ReadPosition>; requested: Of<typeof ReadPosition> }>,
+      session?: StaffSession,
+      project?: Project,
+      events?: readonly StoredEvent[],
+      ended?: 'Ended',
     ) => 'Running' | 'Unknown' | 'Paused' | 'Ended'
     stop: (key: Of<typeof Name>, address: Extract<Runner, { _tag: K }> | null) => void
     cleanup: (key: Of<typeof Name>) => void
@@ -127,10 +131,10 @@ export const runners: {
     return {
       address: stored,
       spawn: (input) => t3Launch(r, context.area, context.dir, context.db, input.key, input),
-      observe: (_key, address, facts) => {
+      observe: (_key, address, session, project, events, ended) => {
         // A Starting T3 session has no recorded address and cannot accept a command; a
         // thread that never answered is Ended, so the Starting session is cancelled.
-        if (Number(facts.starting) === 1) return 'Ended'
+        if (session?._tag === 'Starting') return 'Ended'
         if (address === null) return 'Unknown'
         const binary = resolveT3()
         if (binary === undefined) return 'Unknown'
@@ -138,7 +142,14 @@ export const runners: {
         if (shown === null) return 'Unknown'
         if (t3UsageLimited(shown.error, shown.thread.status, shown.thread.activeRunId)) return 'Paused'
         if (!t3Settled(shown.thread)) return 'Running'
-        return Number(facts.requested) === 1 || Number(facts.released) === 1 || t3Ended(shown.thread)
+        const holds = session === undefined || project === undefined ? false
+          : heldTasks(project, session.key).length > 0
+        const last = session === undefined || events === undefined ? undefined
+          : events.findLast((event) => event.line === 'Task' &&
+            event.actor._tag === 'Session' && event.actor.key === session.key)
+        // The in-process end names its decision; a settled thread also ends when the journal
+        // released its last stopped task and it holds no Working, Requested or Reviewing work.
+        return ended === 'Ended' || (!holds && last?.move === 'stopped') || t3Ended(shown.thread)
           ? 'Ended' : 'Running'
       },
       // There is no non-interactive interrupt. The existing cooperative stop is the ask;

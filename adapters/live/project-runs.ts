@@ -7,7 +7,7 @@ import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '
 import { acknowledgeSession, readOpenProject, reserveSession } from '../../core/actions/staff-session.ts'
 import {
   Address, EventNumber, FilePath, LaunchText, Name, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
-  pendingContract, pendingFix, refuse, aiStaffOf, runnerId, staffOfSession, staffedIn, subscriptionOfSession, workSession, type Of, Runner as EngineRunner, type Project, type Refusal, type Staff, type StoredEvent,
+  pendingContract, pendingFix, refuse, aiStaffOf, runnerId, staffOfSession, staffedIn, subscriptionOfSession, type Of, Runner as EngineRunner, type Project, type Refusal, type Staff, type StaffSession, type StoredEvent,
 } from '../../core/schema/project.ts'
 import {
   currentRunner, dbPath, digest, HostCredential, LaunchNonce, LaunchVerifier, projectLock, ProjectCredential,
@@ -164,6 +164,10 @@ export const readProjectRun = (
 export const projectRuns = (
   dir: string, db: string | undefined, journal: Journal,
   env: Readonly<Record<string, string | undefined>> = process.env,
+  refusals?: Readonly<{
+    notStopped: (address: Extract<Of<typeof EngineRunner>, { _tag: 'Thread' }>) => Of<typeof Rationale>
+    unrecorded: (address: Extract<Of<typeof EngineRunner>, { _tag: 'Thread' }>) => Of<typeof Rationale>
+  }>,
 ) => {
   const { database, relative } = runArea(dir, db, journal)
   const area = join(dir, relative)
@@ -172,7 +176,6 @@ export const projectRuns = (
     dir: pathToFileURL(dir), db: db === undefined ? undefined : pathToFileURL(db), area: pathToFileURL(area),
   } as const
   const named = (key: string) => Name.make(key)
-  const ending = new Set<string>()
   // The project's runner is the latest host session that recorded an address. Before
   // activation there is none, so the command's own runner is the same B70 pick; with neither,
   // a start is refused rather than guessed.
@@ -199,11 +202,14 @@ export const projectRuns = (
   }
   const observeOf = (
     runner: Of<typeof EngineRunner>, key: Of<typeof Name>, address: Of<typeof EngineRunner> | null,
-    facts: Readonly<{ starting: Of<typeof ReadPosition>; released: Of<typeof ReadPosition>; requested: Of<typeof ReadPosition> }>,
+    session: StaffSession | undefined, project: Project | undefined,
+    events: readonly StoredEvent[] | undefined, ended: 'Ended' | undefined,
   ): 'Running' | 'Unknown' | 'Paused' | 'Ended' => {
     if (runner._tag === 'Pane')
-      return runners.Pane(runner, context).observe(key, address?._tag === 'Pane' ? address : null, facts)
-    return runners.Thread(runner, context).observe(key, address?._tag === 'Thread' ? address : null, facts)
+      return runners.Pane(runner, context).observe(key, address?._tag === 'Pane' ? address : null,
+        session, project, events, ended)
+    return runners.Thread(runner, context).observe(key, address?._tag === 'Thread' ? address : null,
+      session, project, events, ended)
   }
   const stopOf = (
     runner: Of<typeof EngineRunner>, key: Of<typeof Name>, address: Of<typeof EngineRunner> | null,
@@ -227,7 +233,7 @@ export const projectRuns = (
   const runObservation = (project: Project, key: string, run: Of<typeof Run>) => {
     const address = runAddress(project, key, run)
     const runner = runRunner(project, run, address)
-    return observeOf(runner, named(key), address, { starting: ReadPosition.make(0), released: ReadPosition.make(0), requested: ReadPosition.make(0) })
+    return observeOf(runner, named(key), address, project.sessions.get(run.session.key), project, [], undefined)
   }
   // Retiring a record never touches a thread: T3 Code keeps its history, and only a pane has
   // a process to stop. A record can outlive its process, so a stale one never aborts a poll.
@@ -319,7 +325,7 @@ export const projectRuns = (
         // A thread's materials stay until the session's own observation records Ended. A pane
         // is retired as soon as it ends.
         if (held && (runner._tag === 'Thread' ||
-            observeOf(runner, named(key), address, { starting: ReadPosition.make(0), released: ReadPosition.make(0), requested: ReadPosition.make(0) }) !== 'Ended')) return
+            observeOf(runner, named(key), address, project.sessions.get(run.session.key), project, [], undefined) !== 'Ended')) return
         retire(runner, key)
       }), () => Effect.void)
     }
@@ -492,34 +498,18 @@ export const projectRuns = (
       const key = suffix(session.key)
       const runner = session._tag === 'Live' || session._tag === 'Paused' ? session.address
         : yield* perform(() => hostRunner(project))
-      ending.add(session.key)
       const address = session._tag === 'Live' || session._tag === 'Paused' ? session.address : null
       yield* perform(() => stopOf(runner, named(key), address))
       for (const child of keys())
         if (child !== key && read(child).session.key === session.key) yield* perform(() => retire(runner, child))
     }),
-    observe: (session) => Effect.gen(function* () {
+    observe: (session, ended) => Effect.gen(function* () {
       const project = yield* readOpenProject(journal)
       const key = suffix(session.key)
       const address = session._tag === 'Live' || session._tag === 'Paused' ? session.address : null
       const runner = address ?? (yield* perform(() => hostRunner(project)))
       const events = yield* journal.eventsAfter(ReadPosition.make(0))
-      const holds = [...project.tasks.values()].some((task) => {
-        const phase = task.phase
-        return phase._tag === 'Working' && phase.attempt.actor.key === session.key ||
-          phase._tag === 'Requested' && workSession(phase) === session.key ||
-          phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
-            phase.assignment.actor.key === session.key
-      })
-      const last = events.findLast((event) => event.line === 'Task' &&
-        event.actor._tag === 'Session' && event.actor.key === session.key)
-      const confirmed = last?.move === 'stopped'
-      const facts = {
-        starting: ReadPosition.make(session._tag === 'Starting' ? 1 : 0),
-        released: ReadPosition.make(!holds && confirmed ? 1 : 0),
-        requested: ReadPosition.make(ending.has(session.key) ? 1 : 0),
-      }
-      return yield* perform(() => observeOf(runner, named(key), address, facts))
+      return yield* perform(() => observeOf(runner, named(key), address, session, project, events, ended))
     }),
     child: (session, staff, key, assignment) => assignment._tag === 'Review'
       ? child(session, staff, { _tag: 'Task', key }, assignment.queuedIn)
@@ -552,7 +542,7 @@ export const projectRuns = (
         return staff ? readSessionUsage(session, staff, dir, {
           since: startedAt, until: Date.now(), provider: subscriptionOfSession(project, session)?.provider, env,
         }) : { _tag: 'NotReported' }
-      }),
+      }, refusals),
     review: launchNextReview(dir, journal, reviews),
     commitSubmission: ((_request, _actor, commit, preview) => Effect.scoped(Effect.gen(function* () {
       // Every submission validates its exact moves under the lock before any side effect. The

@@ -9,6 +9,7 @@ import { open, staff, withJournal } from '../../src/store/project.probe.ts'
 import { activateTasks, boundHost, send } from '../../src/store/task.probe.ts'
 import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
 import { staffSessionOperations, type Sessions } from './staff-session.ts'
+import { threadNotStoppedRefusal, threadStartedUnrecordedRefusal } from '../words/project.ts'
 
 const pane = { _tag: 'Pane', id: Address.Pane.make('%7') } as const
 const missing = refuse('Unavailable', Rationale.make('Provider has not confirmed the stop.'))
@@ -250,7 +251,9 @@ test('a thread acknowledged after its Starting session changed reports the link'
       observe: () => Effect.succeed('Ended'),
       child: () => Effect.void,
     }
-    const operations = staffSessionOperations(dirname(path), journal, provider)
+    const operations = staffSessionOperations(dirname(path), journal, provider, undefined, undefined, {
+      notStopped: threadNotStoppedRefusal, unrecorded: threadStartedUnrecordedRefusal,
+    })
     const failed = yield* Effect.result(operations.launch(staff.key, key, staffedIn(project)))
     expect(failed).toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
     if (failed._tag === 'Failure') expect(failed.failure.why)

@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { Effect, Schema } from 'effect'
 import { ProjectCredential } from '../../core/services/project.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
-import { Address, LaunchText, Name, ReadPosition, Rationale, StaffSessionKey, staffedIn, runnerId, type Staff } from '../../core/schema/project.ts'
+import { Address, LaunchText, Name, Rationale, StaffSessionKey, staffedIn, runnerId, type Staff } from '../../core/schema/project.ts'
 import { open, staff as probeStaff, ownerInput, staffInput, startSession } from '../../src/store/project.probe.ts'
 import { agree, hostKey, readyActivation, startWork } from '../../src/store/project-activation.probe.ts'
 import { draftFor } from '../../src/store/task.probe.ts'
@@ -147,15 +147,15 @@ test('a T3 runner spawns with a private launch file, observes Running, Paused an
   expect(readFileSync(process.env.T3_STUB_LOG, 'utf8')).toContain(material)
 
   writeFileSync(process.env.T3_STUB_SHOW, show('thread-1'))
-  expect(operations.observe(Name.make('a'.repeat(32)), launched, { starting: ReadPosition.make(0), released: ReadPosition.make(0), requested: ReadPosition.make(0) })).toBe('Running')
+  expect(operations.observe(Name.make('a'.repeat(32)), launched)).toBe('Running')
   writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', { status: 'completed', activeRunId: null, settled: true }))
-  expect(operations.observe(Name.make('a'.repeat(32)), launched, { starting: ReadPosition.make(0), released: ReadPosition.make(0), requested: ReadPosition.make(0) })).toBe('Running')
+  expect(operations.observe(Name.make('a'.repeat(32)), launched)).toBe('Running')
   writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', { status: 'failed', settled: true, activeRunId: null, error: 'usage limit reached' }))
-  expect(operations.observe(Name.make('a'.repeat(32)), launched, { starting: ReadPosition.make(0), released: ReadPosition.make(0), requested: ReadPosition.make(0) })).toBe('Paused')
+  expect(operations.observe(Name.make('a'.repeat(32)), launched)).toBe('Paused')
   operations.stop(Name.make('a'.repeat(32)), launched)
-  expect(operations.observe(Name.make('a'.repeat(32)), launched, { starting: ReadPosition.make(0), released: ReadPosition.make(0), requested: ReadPosition.make(0) })).toBe('Paused')
+  expect(operations.observe(Name.make('a'.repeat(32)), launched)).toBe('Paused')
   writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', { status: 'completed', activeRunId: null, settled: true }))
-  expect(operations.observe(Name.make('a'.repeat(32)), launched, { starting: ReadPosition.make(0), released: ReadPosition.make(0), requested: ReadPosition.make(1) })).toBe('Ended')
+  expect(operations.observe(Name.make('a'.repeat(32)), launched, undefined, undefined, undefined, 'Ended')).toBe('Ended')
   operations.cleanup(Name.make('a'.repeat(32)))
   expect(() => readFileSync(material)).toThrow()
   expect(binary).toContain('0.1.14')
@@ -182,7 +182,7 @@ test('session start in a T3 thread binds the host as that Thread', async () => {
   expect(host?.address).toMatchObject({ _tag: 'Thread', thread: 'host-thread', environment: 'environment-1' })
 })
 
-test('a staff thread spawns, a stop request waits for settled, then Ends and refuses the thread', async () => {
+test('a staff thread spawns, a stop request waits, and an idle thread is not ended by the page', async () => {
   const home = root()
   stub(home)
   environmentId(home)
@@ -227,17 +227,8 @@ test('a staff thread spawns, a stop request waits for settled, then Ends and ref
   expect(steps.before.sessions.get(key)?._tag).toBe('Live')
   expect(readFileSync(join(home, 'log'), 'utf8')).toContain('thread start')
 
-  // The stub settles: the page's own observation records Ended with no second end command.
-  expect(steps.ended?.state.sessions.get(key)?._tag).toBe('Ended')
-
-  const out: string[] = []
-  const err: string[] = []
-  const status = await runProjectCli(['status', '--noguide'], {
-    cwd: project, env: { T3CODE_HOME: home, T3CODE_THREAD_ID: 'staff-thread', ARISTOTELES_DB: db },
-    isTTY: false, out: (line) => out.push(line), err: (line) => err.push(line), gitUser: () => 'Owner',
-  })
-  expect(status).toBe(1)
-  expect(err.join('\n')).toContain('RetiredSession')
+  // The stub settles with no released journal work: the page leaves this idle thread alone.
+  expect(steps.ended).toBeNull()
 
   expect(String(threadNotStoppedWords({ ...initialStaffing().staff.get(other)! }))).toContain("hasn't stopped — stop it in T3 Code")
 })
@@ -292,6 +283,14 @@ test('the real cooperative stop ends a thread and closes its Requested work', as
   })))
   expect(outcome.ended?.state.sessions.get(StaffSessionKey.make('session:' + 'f'.repeat(32)))?._tag).toBe('Ended')
   expect(outcome.stopped.state.tasks.get(outcome.task)?.phase._tag).toBe('Dropped')
+  const out: string[] = []
+  const err: string[] = []
+  const status = await runProjectCli(['status', '--noguide'], {
+    cwd: project, env: { T3CODE_HOME: home, T3CODE_THREAD_ID: 'worker-thread', ARISTOTELES_DB: db },
+    isTTY: false, out: (line) => out.push(line), err: (line) => err.push(line), gitUser: () => 'Owner',
+  })
+  expect(status).toBe(1)
+  expect(err.join('\n')).toContain('RetiredSession')
 })
 
 test('a thread start that never starts cancels its Starting session and keeps the original error', async () => {
