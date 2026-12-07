@@ -82,6 +82,8 @@ exec sleep 900
       if (marker?.address?._tag === 'Pane') childEnv.TMUX_PANE = marker.address.id
       if (marker?.address?._tag === 'Thread') childEnv.T3CODE_THREAD_ID = marker.address.id
     } catch {}
+    // Before activation the runner is the starting process's own address.
+    if (!childEnv.TMUX_PANE && !childEnv.T3CODE_THREAD_ID) childEnv.TMUX_PANE = '%1'
     const child = Bun.spawn([process.execPath, bin, ...args], {
       cwd: dir, env: childEnv,
       stdout: 'pipe', stderr: 'pipe',

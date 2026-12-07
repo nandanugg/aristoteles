@@ -7,11 +7,10 @@ import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '
 import { acknowledgeSession, readOpenProject, reserveSession } from '../../core/actions/staff-session.ts'
 import {
   Address, EventNumber, FilePath, LaunchText, Name, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
-  hostSession, latestSession, pendingContract, pendingFix, refuse, aiStaffOf, runnerId, staffOfSession, staffedIn, subscriptionOfSession, type Of, Runner as EngineRunner, type Project, type Refusal, type Staff, type StoredEvent,
+  pendingContract, pendingFix, refuse, aiStaffOf, runnerId, staffOfSession, staffedIn, subscriptionOfSession, workSession, type Of, Runner as EngineRunner, type Project, type Refusal, type Staff, type StoredEvent,
 } from '../../core/schema/project.ts'
 import {
   currentRunner, dbPath, digest, HostCredential, LaunchNonce, LaunchVerifier, projectLock, ProjectCredential,
-  removeProjectSession,
 } from '../../core/services/project.ts'
 import type { Journal } from '../../core/services/project.ts'
 import { reviewCohort } from '../../core/state/host-review.ts'
@@ -19,7 +18,7 @@ import { liveProjectBootstrap } from './activation.ts'
 import { hostSessionCredentials } from './host-session.ts'
 import { bootstrapPane, observeBootstrap } from './bootstrap.ts'
 import { launchNextReview, type Reviews } from './proposal.ts'
-import { runnerFor } from './runner.ts'
+import { runnerFor, runners } from './runner.ts'
 import { staffSessionOperations, type Sessions } from './staff-session.ts'
 import { readSessionUsage } from './usage-store.ts'
 import { guideText } from '../../guides/registry.ts'
@@ -173,46 +172,68 @@ export const projectRuns = (
     dir: pathToFileURL(dir), db: db === undefined ? undefined : pathToFileURL(db), area: pathToFileURL(area),
   } as const
   const named = (key: string) => Name.make(key)
-  // The runner is the host session's address tag. A project that has no live host yet
-  // (activation's separate launch) falls back to the address this command's process runs in.
-  const hostRunner = (project: Project): Of<typeof EngineRunner> | null => {
-    const host = hostSession(project) ??
-      (() => {
-        const staff = aiStaffOf(project, hostRole(project).key)
-        return staff ? latestSession(project, staff) : undefined
-      })()
-    if (host?._tag === 'Live' || host?._tag === 'Paused') return host.address
-    // A Starting host is the separate tmux bootstrap; its pane may not be listed yet, but
-    // the runner is still tmux (a T3 host is acknowledged in the same start as it is bound).
-    // A project without a host yet is also the tmux activation path.
-    const pane = host?._tag === 'Starting' ? bootstrapPane(dir, suffix(host.key)) : null
-    return { _tag: 'Pane', id: Address.Pane.make(pane?.pane ?? '%0') }
-  }
-  const runnerOf = (project: Project): Of<typeof EngineRunner> => {
-    const runner = hostRunner(project)
-    if (!runner) throw new Error('The project has no host address to pick its runner.')
-    return runner
+  const ending = new Set<string>()
+  // The project's runner is the latest host session that recorded an address. Before
+  // activation there is none, so the command's own runner is the same B70 pick; with neither,
+  // a start is refused rather than guessed.
+  const picked = Effect.runSync(Effect.result(currentRunner(env)))
+  const fallbackRunner: Of<typeof EngineRunner> | null = Result.isSuccess(picked) ? picked.success : null
+  const hostRunner = (project: Project): Of<typeof EngineRunner> => {
+    const staff = aiStaffOf(project, hostRole(project).key)
+    const recorded = [...project.sessions.values()]
+      .flatMap((session) => session.staff === staff?.key &&
+        (session._tag === 'Live' || session._tag === 'Paused') ? [session] : [])
+      .sort((left, right) => Number(right.startedIn) - Number(left.startedIn))[0]
+    if (recorded !== undefined) return recorded.address
+    if (fallbackRunner !== null) return fallbackRunner
+    throw new Error('The project has no host session address. Start the host session first.')
   }
   const sameRunner = (left: Of<typeof EngineRunner>, right: Of<typeof EngineRunner>) =>
     left._tag === right._tag && runnerId(left) === runnerId(right)
-  // The address a run occupies. A review child carries its own thread/pane; a staff run is
-  // its session's live address, or the address its launch material names.
+  const addressOf = (
+    runner: Of<typeof EngineRunner>, key: Of<typeof Name>, recorded: Of<typeof EngineRunner> | null,
+  ): Of<typeof EngineRunner> | null => {
+    if (runner._tag === 'Pane')
+      return runners.Pane(runner, context).address(key, recorded?._tag === 'Pane' ? recorded : null)
+    return runners.Thread(runner, context).address(key, recorded?._tag === 'Thread' ? recorded : null)
+  }
+  const observeOf = (
+    runner: Of<typeof EngineRunner>, key: Of<typeof Name>, address: Of<typeof EngineRunner> | null,
+    facts: Readonly<{ starting: Of<typeof ReadPosition>; released: Of<typeof ReadPosition>; requested: Of<typeof ReadPosition> }>,
+  ): 'Running' | 'Unknown' | 'Paused' | 'Ended' => {
+    if (runner._tag === 'Pane')
+      return runners.Pane(runner, context).observe(key, address?._tag === 'Pane' ? address : null, facts)
+    return runners.Thread(runner, context).observe(key, address?._tag === 'Thread' ? address : null, facts)
+  }
+  const stopOf = (
+    runner: Of<typeof EngineRunner>, key: Of<typeof Name>, address: Of<typeof EngineRunner> | null,
+  ): void => {
+    if (runner._tag === 'Pane')
+      runners.Pane(runner, context).stop(key, address?._tag === 'Pane' ? address : null)
+    else runners.Thread(runner, context).stop(key, address?._tag === 'Thread' ? address : null)
+  }
+  // The address a run occupies. A review child carries its own thread/pane under the
+  // parent session's recorded environment; a staff run is its session's live address.
   const runAddress = (project: Project, key: string, run: Of<typeof Run>): Of<typeof EngineRunner> | null => {
     const session = project.sessions.get(run.session.key)
-    if (run._tag !== 'Review' && (session?._tag === 'Live' || session?._tag === 'Paused')) return session.address
-    return runnerFor(runnerOf(project), context).address(named(key))
+    const recorded = session?._tag === 'Live' || session?._tag === 'Paused' ? session.address : null
+    if (run._tag !== 'Review' && recorded !== null) return recorded
+    return addressOf(hostRunner(project), named(key), recorded)
+  }
+  const runRunner = (project: Project, run: Of<typeof Run>, address: Of<typeof EngineRunner> | null) => {
+    const session = project.sessions.get(run.session.key)
+    return address ?? (session?._tag === 'Live' || session?._tag === 'Paused' ? session.address : hostRunner(project))
   }
   const runObservation = (project: Project, key: string, run: Of<typeof Run>) => {
     const address = runAddress(project, key, run)
-    const runner = address ?? runnerOf(project)
-    return runnerFor(runner, context).observe(named(key), address)
+    const runner = runRunner(project, run, address)
+    return observeOf(runner, named(key), address, { starting: ReadPosition.make(0), released: ReadPosition.make(0), requested: ReadPosition.make(0) })
   }
   // Retiring a record never touches a thread: T3 Code keeps its history, and only a pane has
   // a process to stop. A record can outlive its process, so a stale one never aborts a poll.
   const retire = (runner: Of<typeof EngineRunner>, key: string) => {
-    const operations = runnerFor(runner, context)
-    if (runner._tag === 'Pane') operations.stop(named(key), runner)
-    operations.cleanup(named(key))
+    if (runner._tag === 'Pane') stopOf(runner, named(key), runner)
+    runnerFor(runner, context).cleanup(named(key))
     if (existsSync(file(key))) unlinkSync(file(key))
   }
   // Stop intents live beside the run records, not inside them: an interrupted acceptance
@@ -294,10 +315,11 @@ export const projectRuns = (
         const session = project.sessions.get(run.session.key)
         const held = session && session._tag !== 'Ended' && (run._tag === 'Staff' || assigned(project, run))
         const address = runAddress(project, key, run)
-        const runner = address ?? runnerOf(project)
-        // A thread's materials stay until the session's own observation records Ended: that
-        // observation needs the stop request and address. A pane is retired as soon as it ends.
-        if (held && (runner._tag === 'Thread' || runnerFor(runner, context).observe(named(key), address) !== 'Ended')) return
+        const runner = runRunner(project, run, address)
+        // A thread's materials stay until the session's own observation records Ended. A pane
+        // is retired as soon as it ends.
+        if (held && (runner._tag === 'Thread' ||
+            observeOf(runner, named(key), address, { starting: ReadPosition.make(0), released: ReadPosition.make(0), requested: ReadPosition.make(0) }) !== 'Ended')) return
         retire(runner, key)
       }), () => Effect.void)
     }
@@ -369,7 +391,7 @@ export const projectRuns = (
     for (const key of stopRuns(reviewStop)) {
       const run = read(key)
       const address = runAddress(project, key, run)
-      retire(address ?? runnerOf(project), key)
+      retire(runRunner(project, run, address), key)
     }
   }
   // A child the probe reads as live already serves the stopped assignment, so its intent can
@@ -454,31 +476,50 @@ export const projectRuns = (
     reconcile,
     launch: (staff, key) => Effect.gen(function* () {
       const project = yield* readOpenProject(journal)
-      const runner = runnerOf(project)
+      const runner = yield* perform(() => hostRunner(project))
       const nonce = LaunchNonce.make(randomBytes(32).toString('hex'))
       const address = yield* perform(() => launch(runner, suffix(key),
         { _tag: 'Staff', session: { _tag: 'Session', key }, proof: digest(nonce) }, staff,
         runner._tag === 'Pane' ? guideText('pointer/SessionAck', { session: key })
           : guideText('pointer/ActiveWait'),
         nonce))
-      return address
+      // A pane's own process must prove the launch with its nonce (`work session ack`); only
+      // a thread's id comes back synchronously and can be acknowledged here.
+      return address._tag === 'Thread' ? address : null
     }),
     stop: (session) => Effect.gen(function* () {
       const project = yield* readOpenProject(journal)
       const key = suffix(session.key)
-      const runner = session._tag === 'Live' || session._tag === 'Paused' ? session.address : runnerOf(project)
-      const operations = runnerFor(runner, context)
-      yield* perform(() => operations.stop(named(key), runner))
+      const runner = session._tag === 'Live' || session._tag === 'Paused' ? session.address
+        : yield* perform(() => hostRunner(project))
+      ending.add(session.key)
+      const address = session._tag === 'Live' || session._tag === 'Paused' ? session.address : null
+      yield* perform(() => stopOf(runner, named(key), address))
       for (const child of keys())
         if (child !== key && read(child).session.key === session.key) yield* perform(() => retire(runner, child))
-      yield* perform(() => removeProjectSession(dir, journal.directory, session.key))
     }),
     observe: (session) => Effect.gen(function* () {
       const project = yield* readOpenProject(journal)
       const key = suffix(session.key)
       const address = session._tag === 'Live' || session._tag === 'Paused' ? session.address : null
-      const runner = address ?? runnerOf(project)
-      return yield* perform(() => runnerFor(runner, context).observe(named(key), address))
+      const runner = address ?? (yield* perform(() => hostRunner(project)))
+      const events = yield* journal.eventsAfter(ReadPosition.make(0))
+      const holds = [...project.tasks.values()].some((task) => {
+        const phase = task.phase
+        return phase._tag === 'Working' && phase.attempt.actor.key === session.key ||
+          phase._tag === 'Requested' && workSession(phase) === session.key ||
+          phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
+            phase.assignment.actor.key === session.key
+      })
+      const last = events.findLast((event) => event.line === 'Task' &&
+        event.actor._tag === 'Session' && event.actor.key === session.key)
+      const confirmed = last?.move === 'stopped'
+      const facts = {
+        starting: ReadPosition.make(session._tag === 'Starting' ? 1 : 0),
+        released: ReadPosition.make(!holds && confirmed ? 1 : 0),
+        requested: ReadPosition.make(ending.has(session.key) ? 1 : 0),
+      }
+      return yield* perform(() => observeOf(runner, named(key), address, facts))
     }),
     child: (session, staff, key, assignment) => assignment._tag === 'Review'
       ? child(session, staff, { _tag: 'Task', key }, assignment.queuedIn)
@@ -596,18 +637,17 @@ export const projectRuns = (
       const markedRun = hostMarker?.key === 'session:' + key && Schema.is(EngineRunner)(hostMarker.address) &&
         Result.isSuccess(address) && sameRunner(hostMarker.address, address.success)
       const markedHost = hostMarker?.key === run.session.key
-      const runner = hostRunner(project)
-      const operations = runner === null ? null : runnerFor(runner, context)
+      const runner = yield* perform(() => hostRunner(project))
       const session = project.sessions.get(run.session.key)
-      const runAddress = operations === null ? null
-        : run._tag === 'Review' ? operations.address(named(key))
-          : session?._tag === 'Live' || session?._tag === 'Paused' ? session.address : operations.address(named(key))
+      const recorded = session?._tag === 'Live' || session?._tag === 'Paused' ? session.address : null
+      const runAddress = run._tag === 'Review' ? addressOf(runner, named(key), recorded)
+        : recorded ?? addressOf(runner, named(key), null)
       const own = Result.isSuccess(address) ? address.success : null
       // A pane run is proved by its live pane, as before. A thread run also matches the
       // thread id of the process that presents the token; a page server relaying a token has
       // no thread of its own, so the token and the live session are the proof.
       const identity = runAddress === null ? false
-        : runAddress._tag === 'Pane' ? operations?.address(named(key)) !== null
+        : runAddress._tag === 'Pane' ? observeBootstrap(dir, suffix(run.session.key)) === 'live'
           : own === null || own._tag === 'Thread' && sameRunner(runAddress, own)
       // A pane session is live only while its process is; a thread's session is its journal
       // record, so the thread does not need a second liveness probe here.

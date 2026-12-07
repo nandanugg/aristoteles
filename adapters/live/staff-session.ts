@@ -5,10 +5,10 @@ import {
 } from '../../core/actions/staff-session.ts'
 import { hostRole,
   Rationale, refuse, sessionMayStart, latestSession, aiStaffByKey, aiStaffOf, staffOfSession, staffedIn, taskRole, subagentCapacity, activeWork, TokenCount,
-  ReadPosition, type EventNumber, type LiveSession, type StaffSession, type Of, type Project, type Refusal, type Runner,
+  ReadPosition, runnerId, type EventNumber, type LiveSession, type StaffSession, type Of, type Project, type Refusal, type Runner,
   type StaffSessionKey, type Staff, type StaffKey, type TaskKey, type Usage,
 } from '../../core/schema/project.ts'
-import { projectLock } from '../../core/services/project.ts'
+import { projectLock, removeProjectSession } from '../../core/services/project.ts'
 import type { Committed, Journal } from '../../core/services/project.ts'
 
 export interface Sessions {
@@ -62,6 +62,9 @@ export const staffSessionOperations = (
       events.find((event) => event.line === 'Session' && event.key === session.key)?.at.epochMilliseconds)
   // An explicit report (the owner's `--tokens` override) wins; otherwise ask the injected
   // reader. A reader that throws is NotReported, exactly like an unreadable store.
+  const forget = (key: Of<typeof StaffSessionKey>) => {
+    try { removeProjectSession(directory, journal.directory, key) } catch {}
+  }
   const measured = (project: Project, session: Exclude<StaffSession, { _tag: 'Ended' }>): Effect.Effect<Usage, Refusal> =>
     Effect.gen(function* () {
       if (!usage) return { _tag: 'NotReported' } as const
@@ -75,11 +78,21 @@ export const staffSessionOperations = (
     project: Project, session: Exclude<StaffSession, { _tag: 'Ended' }>, explicit?: Usage,
   ) => Effect.gen(function* () {
     yield* provider.stop(session)
-    if ((yield* provider.observe(session)) !== 'Ended')
-      return yield* Effect.fail(refuse('Unavailable', Rationale.make('Could not confirm the session process stopped.')))
-    if (session._tag === 'Starting') return yield* cancelSession(journal, project, session.key)
+    if ((yield* provider.observe(session)) !== 'Ended') {
+      const why = session._tag !== 'Starting' && session.address._tag === 'Thread'
+        ? `The T3 Code thread has not stopped. Stop it in T3 Code: https://app.t3.codes/threads/${runnerId(session.address)}`
+        : 'Could not confirm the session process stopped.'
+      return yield* Effect.fail(refuse('Unavailable', Rationale.make(why)))
+    }
+    if (session._tag === 'Starting') {
+      const ended = yield* cancelSession(journal, project, session.key)
+      forget(session.key)
+      return ended
+    }
     const report = explicit ?? (yield* measured(project, session))
-    return yield* observeSession(journal, project, session.key, 'Ended', report)
+    const ended = yield* observeSession(journal, project, session.key, 'Ended', report)
+    forget(session.key)
+    return ended
   })
   return {
     launch: (staff, key, basis) => locked((project) => Effect.gen(function* () {
@@ -101,10 +114,18 @@ export const staffSessionOperations = (
       const started = yield* Effect.result(provider.launch(eligible.success, key))
       if (Result.isFailure(started)) {
         const pending = reserved.state.sessions.get(key)
-        if (pending?._tag === 'Starting') yield* end(reserved.state, pending)
+        if (pending?._tag === 'Starting') yield* Effect.catch(end(reserved.state, pending), () => Effect.void)
         return yield* Effect.fail(started.failure)
       }
-      return started.success ? yield* acknowledgeSession(journal, reserved.state, key, started.success) : reserved
+      if (started.success === null) return reserved
+      const acked = yield* Effect.result(acknowledgeSession(journal, reserved.state, key, started.success))
+      if (Result.isFailure(acked)) {
+        const link = started.success._tag === 'Thread'
+          ? ` Stop it in T3 Code: https://app.t3.codes/threads/${runnerId(started.success)}` : ''
+        return yield* Effect.fail(refuse('Unavailable', Rationale.make(
+          `The staff session started but could not be recorded.${link}`)))
+      }
+      return acked.success
     })).pipe(Effect.tap(() => review ? Effect.asVoid(Effect.result(review)) : Effect.void)),
     end: (key) => locked((project) => {
       const session = project.sessions.get(key)

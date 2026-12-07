@@ -94,6 +94,9 @@ exec sleep 90
   for (const key of ['TMUX', 'TMUX_PANE', 'ARISTOTELES_SESSION', 'ARISTOTELES_TOKEN']) delete env[key]
   const call = async (args, options = {}) => {
     const childEnv = { ...env, ...(options.token ? { ARISTOTELES_TOKEN: options.token } : {}) }
+    // Before activation the runner is the starting process's own address. This rehearsal
+    // starts from a tmux pane, so give the child the pane the owner shell would have.
+    if (options.pane && !childEnv.TMUX_PANE && !childEnv.T3CODE_THREAD_ID) childEnv.TMUX_PANE = '%1'
     // A host token authenticates the address of the host's own runner. The tests run outside
     // that process, so they read the pane the fake launch recorded.
     try { childEnv.TMUX_PANE = readFileSync(join(captures, 'host.pane'), 'utf8').trim() } catch {}
@@ -144,7 +147,7 @@ exec sleep 90
     await browser.read(1)
     const measures = []
     const launchStaff = async (assigned = local) => {
-      const launched = await ok(['session', 'launch', assigned.key])
+      const launched = await ok(['session', 'launch', assigned.key], { pane: true })
       const key = /Staff session (session:[a-f0-9]+)/u.exec(launched)?.[1]
       const file = join(captures, key.slice(8) + '.token')
       const token = await until(() => existsSync(file) && readFileSync(file, 'utf8'), 'staff start')

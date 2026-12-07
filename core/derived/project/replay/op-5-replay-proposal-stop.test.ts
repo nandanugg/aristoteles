@@ -138,6 +138,9 @@ for arg in "$@"; do
   esac
 done
 case " $* " in
+  *" new-session "*) printf '%s\\n' '%3'; exit 0;;
+esac
+case " $* " in
   *" list-panes "*)
     if [ "$key" = '${unreadableRun}' ]; then
       case "$(cat '${mode}')" in

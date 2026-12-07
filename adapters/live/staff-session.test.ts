@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect } from 'effect'
 import { acceptStaffing, cliProposal } from '../../src/store/proposal.probe.ts'
-import { readOpenProject } from '../../core/actions/staff-session.ts'
+import { cancelSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { hostRole, staffingVersion, staffedIn, Address, ProposalKey, Rationale, StaffSessionKey, TaskKey, TokenCount, refuse, type Of, type Project } from '../../core/schema/project.ts'
 import { open, staff, withJournal } from '../../src/store/project.probe.ts'
 import { activateTasks, boundHost, send } from '../../src/store/task.probe.ts'
@@ -229,5 +229,31 @@ test('a child launched against a replaced plan is reconciled and can try again o
     yield* operations.child(key, task.key, 'Work', staffedIn(current))
     expect((yield* readOpenProject(journal)).tasks.get(task.key)?.phase._tag).toBe('Working')
     expect(stopped).toBe(1)
+  }))),
+))
+
+
+test('a thread acknowledged after its Starting session changed reports the link', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = yield* sharedStaffing(journal)
+    const key = StaffSessionKey.make('session:' + 'a'.repeat(32))
+    const provider: Sessions = {
+      reconcile: () => Effect.void,
+      launch: (_staff, launchKey) => Effect.gen(function* () {
+        const current = yield* readOpenProject(journal)
+        yield* cancelSession(journal, current, launchKey)
+        return { _tag: 'Thread', thread: Address.Thread.make('thread-1'),
+          environment: Address.Environment.make('environment-1') } as const
+      }),
+      stop: () => Effect.void,
+      observe: () => Effect.succeed('Ended'),
+      child: () => Effect.void,
+    }
+    const operations = staffSessionOperations(dirname(path), journal, provider)
+    const failed = yield* Effect.result(operations.launch(staff.key, key, staffedIn(project)))
+    expect(failed).toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
+    if (failed._tag === 'Failure') expect(failed.failure.why)
+      .toContain('https://app.t3.codes/threads/environment-1/thread-1')
   }))),
 ))

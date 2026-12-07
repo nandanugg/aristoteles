@@ -128,7 +128,7 @@ exec sleep 60
       actor: { _tag: 'Human' }, input: { why: 'The direction needs a narrower rule.' },
     })
 
-    const launched = run(['session', 'launch', worker.key], { dir, db })
+    const launched = run(['session', 'launch', worker.key], { dir, db, env: { TMUX_PANE: '%1' } })
     expect(launched.code).toBe(0)
     const sessionKey = /Staff session (session:[a-f0-9]{32})/u.exec(launched.out)?.[1]
     expect(sessionKey).toBeDefined()

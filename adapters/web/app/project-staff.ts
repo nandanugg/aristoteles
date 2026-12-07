@@ -41,8 +41,9 @@ function SessionControl({ session, openTerminal }: {
   }
 }
 
-function SessionList({ project, openTerminal }: {
+function SessionList({ project, events, openTerminal }: {
   readonly project: Project
+  readonly events: readonly StoredEvent[]
   readonly openTerminal: ScreenProps['openTerminal']
 }) {
   const sessions = [...project.sessions.values()].sort((left, right) => Number(right.startedIn) - Number(left.startedIn))
@@ -53,13 +54,14 @@ function SessionList({ project, openTerminal }: {
     const work = thread && (session._tag === 'Live' || session._tag === 'Paused')
       ? sessionWorkWords(project, session) : null
     const stopping = thread && (session._tag === 'Live' || session._tag === 'Paused')
-      ? threadNotStopped(project, session) : null
+      ? threadNotStopped(project, session, events, Date.now()) : null
     return html`<li key=${session.key}>
       <div><strong>${staff?.name ?? session.staff}</strong><span class="muted"> · ${(staff?.roles ?? []).map((key) => project.roles.get(key)?.name ?? key).join(', ')}</span></div>
       ${sessionStatus({ session })}
       ${work === null ? null : html`<div class="session-work">${work}</div>`}
       ${SessionControl({ session, openTerminal })}
-      ${stopping === null ? null : html`<div class="thread-not-stopped">${stopping}</div>`}
+      ${stopping === null ? null : html`<div class="thread-not-stopped">${stopping}
+        <a href=${t3ThreadHref(runnerId((session as Extract<StaffSession, { _tag: 'Live' | 'Paused' }>).address))}>Open in T3 Code</a></div>`}
     </li>`
   })}</ul>`
 }
@@ -252,7 +254,7 @@ function StaffView({ project, events, openTerminal }: Pick<ScreenProps, 'project
       <section aria-label="Sessions">
         <h2 class="col-title">Sessions</h2>
         <article class="card"><div class="card-body">
-          ${sessionList({ project, openTerminal })}
+          ${sessionList({ project, events, openTerminal })}
         </div></article>
       </section>
       <section aria-label="Review queue">

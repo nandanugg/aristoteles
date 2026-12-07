@@ -1,7 +1,6 @@
 // A bootstrap host has its own managed tmux session, located by the reserved launch key.
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Schema } from 'effect'
 import { digest, providerSessionLaunchUuid } from '../../core/services/project.ts'
 import { launchOpening } from './markers.ts'
 import { withStopHook } from './stop-hook.ts'
@@ -30,11 +29,6 @@ export const currentPane = (): { readonly pane: Of<typeof Address.Pane>; readonl
   const match = /^(%\d+) (.+)$/m.exec(result.stdout.toString())
   return match ? { pane: Address.Pane.make(match[1]!), socket: Name.make(match[2]!) } : null
 }
-
-// The tmux target is the pane runner's id, from the engine's one resolver.
-// The tmux target is a checked runner id decoded as the pane address it must already be.
-export const tmuxTarget = (runner: Of<typeof Address.Runner>): Of<typeof Address.Pane> =>
-  Schema.decodeUnknownSync(Address.Pane)(runner)
 
 export const bootstrapPane = (dir: string, launch: string) => {
   const result = tmux(dir, [
@@ -116,11 +110,11 @@ export const spawnProjectBootstrap = (
 // Staff sessions and fresh reviews use the same private tmux socket as the host.
 export const spawnProjectRun = (
   dir: string, launch: string, db: string | undefined, staff: ProjectStaff, token: string, prompt: string, nonce?: string,
-): void => {
+): Of<typeof Address.Pane> => {
   const command = commandFor(staff, launch, prompt)
   preflight(dir, staff, command)
   const args = [
-    'new-session', '-d', '-s', bootstrapSession(launch), '-c', dir,
+    'new-session', '-d', '-P', '-F', '#{pane_id}', '-s', bootstrapSession(launch), '-c', dir,
     '-e', `ARISTOTELES_TOKEN=${token}`, '-e', `ARISTOTELES_SESSION=session:${launch}`, '-e', `WORK_DIR=${dir}`,
     ...(nonce ? ['-e', `${NONCE_ENV}=${nonce}`] : []),
     ...(db === undefined ? [] : ['-e', `ARISTOTELES_DB=${db}`]),
@@ -128,4 +122,7 @@ export const spawnProjectRun = (
   ]
   const result = tmux(dir, args)
   if (result.exitCode !== 0) throw launchFailure('The project session', command, result.stderr.toString())
+  const pane = /^(%\d+)$/m.exec(result.stdout.toString())?.[1]
+  if (pane === undefined) throw launchFailure('The project session', command, 'tmux did not name its pane')
+  return Address.Pane.make(pane)
 }

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { Effect, Schema } from 'effect'
+import { DateTime, Effect, Schema } from 'effect'
 import { toChildArray, type VNode } from 'preact'
 import { observeSession, startChild } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../../core/actions/task.ts'
@@ -23,7 +23,7 @@ import {
 } from '../../src/store/task.probe.ts'
 import type { Journal } from '../../core/services/project.ts'
 import {
-  Address, Direction, ProposalKey, Rationale, Staff, StaffingPlan, StaffSessionKey, TaskKey, staffedIn,
+  Address, Direction, ProposalKey, Rationale, ReadPosition, Staff, StaffingPlan, StaffSessionKey, TaskKey, staffedIn,
   type LiveSession, type Of, type Project,
   AiStaff } from '../../core/schema/project.ts'
 
@@ -161,10 +161,16 @@ test('a thread session shows its thread id and no terminal control', () =>
     expect(renderedText(working)).toContain('Current work · ')
     state = (yield* ownerInput(journal, { read: state.read, line: 'Task', key: task, move: 'drop',
       input: { why: Rationale.make('The owner ends the session.') } })).state
-    const view = staffView({ project: state, events: [], openTerminal: () => {} })
+    const immediate = staffView({ project: state, events: [], openTerminal: () => {} })
+    expect(renderedText(immediate)).not.toContain("hasn't stopped")
+    const history = yield* journal.eventsAfter(ReadPosition.make(0))
+    const aged = history.map((event) => event.line === 'Task' && event.key === task && event.move === 'stop'
+      ? { ...event, at: DateTime.makeUnsafe(event.at.epochMilliseconds - 11 * 60_000) } : event)
+    const view = staffView({ project: state, events: aged, openTerminal: () => {} })
     expect(terminalControls(view).has(key)).toBe(false)
     expect(threadCards(view).get(key)).toBe(environment + '/' + thread)
     expect(renderedText(view)).toContain("hasn't stopped — stop it in T3 Code")
+    expect(renderedText(view)).toContain('Open in T3 Code')
   })))))
 
 // Send a root task, start it, report it and record the owner's command outcomes, leaving it

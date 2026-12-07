@@ -44,6 +44,8 @@ exec sleep 90
   const env = { ...process.env, PATH: path + ':' + process.env.PATH,
     WORK_DIR: dir, ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
   for (const key of ['TMUX', 'TMUX_PANE', 'ARISTOTELES_SESSION', 'ARISTOTELES_TOKEN']) delete env[key]
+  // Before activation the runner is the starting process's own address.
+  env.TMUX_PANE = '%1'
   const call = async (args, token) => {
     const child = Bun.spawn([process.execPath, bin, ...args], {
       cwd: dir, env: { ...env, ...(token ? { ARISTOTELES_TOKEN: token } : {}) },

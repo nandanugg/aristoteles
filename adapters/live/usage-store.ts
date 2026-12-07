@@ -325,7 +325,7 @@ const threadNative = (
   const stores = new Set(named.map((row) => row.store))
   if (stores.size !== 1) return undefined
   const store = [...stores][0]
-  return store === undefined || store === null ? undefined : { nativeId: [...ids][0]!, store }
+  return store === 'claude' || store === 'codex' ? { nativeId: [...ids][0]!, store } : undefined
 }
 
 const threadUsage = (
@@ -374,8 +374,10 @@ export const readSessionUsage = (
     if (session._tag !== 'Starting' && session.address._tag === 'Thread')
       return threadUsage(home, directory, session.address.thread, env, options.since, options.until)
     const store = storeOf(staff.launch)
-    if (store === 'claude')
-      return claudeUsage(env.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), directory, uuid)
+    // A pane's CLI inherits HOME, so its transcript lives under ~/.claude, as before. Only a
+    // T3 Code thread may need the server's CLAUDE_CONFIG_DIR: T3 starts its Claude provider
+    // there, and its native transcript follows that config directory.
+    if (store === 'claude') return claudeUsage(join(home, '.claude'), directory, uuid)
     if (store === 'codex') {
       return codexUsage(env.CODEX_HOME ?? join(home, '.codex'), directory, uuid, options.since, options.until)
     }
