@@ -137,6 +137,11 @@ proposal's Reviewing `next` as `review`.
 - `bun run typecheck`: the engine and page typechecks.
 - `bun run test`: the full suite, including the name gates, principle probes and this guide's
   test.
+- `bin/suite`: one full suite run at a time machine-wide, cached by the worktree's tree and the Bun
+  version. A cached pass is reused, a cached fail is rerun, and `--fresh` forces a run.
+- `bin/suite --changed [<base>]`: the tests that transitively import the files changed since the
+  merge-base with `main` (or `<base>`), plus the gate tests when a gate input changed. It takes no
+  lock, so workers run it instead of the full suite.
 - `bun run spec:check`, `bun run spec:tlc` and `sh core/model/run-checks.sh`: the models, their
   checks and mutants.
 - `bun run spec:conformance`: the model witnesses replayed against the journal.

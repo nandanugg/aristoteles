@@ -1,0 +1,297 @@
+#!/usr/bin/env bun
+// One shared full-suite run for every worktree, and a targeted `--changed` mode.
+//
+// `bin/suite` runs `bun run test` (or `SUITE_COMMAND`) at most once per exact worktree tree: the
+// key hashes the tree of the worktree, including uncommitted and untracked-not-ignored files, plus
+// the Bun version. The cache lives in the git common dir, so every worktree shares it. A cached
+// pass is reused; a cached fail is rerun (it may be flaky); `--fresh` forces a run. One `flock`
+// holds the machine-wide lock while a run happens. A caller for the same key that arrives during
+// that run waits, then finds the cached pass. A caller for another key queues.
+//
+// `bin/suite --changed [<base>]` selects the test files that transitively import the files changed
+// since the merge-base with `main` (or `<base>`), and runs only those. A change under a gate input
+// adds the gate tests. It takes no lock.
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import {
+  closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync,
+  rmSync, statSync, writeFileSync, writeSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, relative, resolve, sep } from 'node:path'
+
+const SCRIPT = import.meta.path
+const ROOTS = ['test', 'core', 'adapters', 'src']
+const SOURCE = /\.(?:[cm]?[jt]sx?)$/
+const TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/
+
+// The tests that guard the guide, the names, the layering and the guide registry. A change to a
+// gate input reruns all of them, whether or not their imports changed.
+const GATE_TESTS = [
+  'src/domain/principles.test.ts',
+  'core/architecture.test.ts',
+  'src/domain/architecture.test.ts',
+  'test/agent-guide.test.ts',
+  'test/guide-registry.test.js',
+  'test/guide.test.js',
+  'test/guide-examples.test.js',
+  'test/guide-rehearsal.test.js',
+]
+
+const argv = process.argv.slice(2)
+const fresh = argv.includes('--fresh')
+const changedIndex = argv.findIndex((arg) => arg === '--changed' || arg.startsWith('--changed='))
+const explicitBase = changedIndex === -1
+  ? undefined
+  : argv[changedIndex].startsWith('--changed=')
+    ? argv[changedIndex].slice('--changed='.length)
+    : argv[changedIndex + 1]?.startsWith('-') ? undefined : argv[changedIndex + 1]
+const known = new Set(['--fresh', '--changed', explicitBase])
+for (const arg of argv) {
+  if (!known.has(arg) && !arg.startsWith('--changed=')) {
+    console.error(`suite: unknown argument ${arg}`)
+    process.exit(2)
+  }
+}
+
+const git = (root, args, env = process.env) =>
+  execFileSync('git', args, { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+
+const root = git(process.cwd(), ['rev-parse', '--show-toplevel'])
+const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+const seconds = (ms) => `${(ms / 1000).toFixed(1)}s`
+const rel = (path) => relative(root, path).split(sep).join('/')
+const isFile = (path) => existsSync(path) && statSync(path).isFile()
+
+// A temporary index holds the whole worktree tree: tracked, modified and untracked-not-ignored.
+const treeOf = (dir) => {
+  const temp = mkdtempSync(resolve(tmpdir(), 'suite-index-'))
+  try {
+    const env = { ...process.env, GIT_INDEX_FILE: resolve(temp, 'index') }
+    execFileSync('git', ['add', '-A'], { cwd: dir, env, stdio: ['ignore', 'ignore', 'pipe'] })
+    return execFileSync('git', ['write-tree'], { cwd: dir, env, encoding: 'utf8' }).trim()
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+}
+
+const keyOf = (dir) => createHash('sha256').update(`${Bun.version}\n${treeOf(dir)}\n`).digest('hex')
+
+const cacheDir = (key) => resolve(common, 'suite-cache', key)
+const cachedPass = (dir) => {
+  const code = resolve(dir, 'exit')
+  const summary = resolve(dir, 'summary')
+  if (!isFile(code) || !isFile(summary)) return undefined
+  if (readFileSync(code, 'utf8').trim() !== '0') return undefined
+  return { summary: readFileSync(summary, 'utf8').trim(), log: resolve(dir, 'log') }
+}
+
+const show = (pass, waited, ran, cached) => {
+  console.log(pass.summary)
+  console.log(`log: ${pass.log}`)
+  console.log(`waited ${seconds(waited)}, ran ${seconds(ran)}${cached ? ' (cached pass)' : ''}`)
+}
+
+const summaryOf = (output, code) => {
+  const ran = output.match(/Ran (\d+) tests? across (\d+) files?/)
+  const failed = output.match(/^\s*(\d+) fail\b/m)?.[1]
+  const passed = output.match(/^\s*(\d+) pass\b/m)?.[1]
+  const total = passed ?? ran?.[1]
+  if (code === 0) return `PASS${total ? ` ${total} tests` : ''}${ran ? ` / ${ran[2]} files` : ''}`
+  return `FAIL${failed ? ` ${failed} failed` : ''}${passed ? ` / ${passed} passed` : ''}${
+    ran ? ` / ${ran[2]} files` : ''
+  }`
+}
+
+const run = async (command, dir, logPath) => {
+  writeFileSync(logPath, '')
+  const fd = openSync(logPath, 'a')
+  const child = Bun.spawn(['sh', '-c', command], { cwd: dir, env: process.env, stdout: 'pipe', stderr: 'pipe' })
+  const pump = async (stream) => {
+    for await (const chunk of stream) {
+      const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+      writeSync(fd, bytes)
+      process.stdout.write(bytes)
+    }
+  }
+  try {
+    await Promise.all([pump(child.stdout), pump(child.stderr)])
+    return await child.exited
+  } finally {
+    closeSync(fd)
+  }
+}
+
+const full = async () => {
+  const started = Date.now()
+  if (!fresh && !process.env.SUITE_LOCKED) {
+    const pass = cachedPass(cacheDir(keyOf(root)))
+    if (pass) {
+      show(pass, 0, 0, true)
+      process.exit(0)
+    }
+  }
+  if (!process.env.SUITE_LOCKED) {
+    // flock runs this script again once no other run holds the lock. The second process re-checks
+    // the cache, so a same-key caller that waited reuses the finished run instead of repeating it.
+    const child = Bun.spawnSync(
+      ['flock', '--exclusive', resolve(common, 'suite.lock'), process.execPath, SCRIPT, ...argv],
+      {
+        cwd: root,
+        env: { ...process.env, SUITE_LOCKED: '1', SUITE_CALL_STARTED_AT: String(started) },
+        stdout: 'inherit',
+        stderr: 'inherit',
+      },
+    )
+    process.exit(child.exitCode ?? 1)
+  }
+
+  const waited = Date.now() - Number(process.env.SUITE_CALL_STARTED_AT ?? started)
+  const dir = cacheDir(keyOf(root))
+  if (!fresh) {
+    const pass = cachedPass(dir)
+    if (pass) {
+      show(pass, waited, 0, true)
+      process.exit(0)
+    }
+  }
+
+  mkdirSync(dir, { recursive: true })
+  const log = resolve(dir, 'log')
+  const command = process.env.SUITE_COMMAND ?? 'bun run test'
+  const began = Date.now()
+  const code = await run(command, root, log)
+  const ran = Date.now() - began
+  const summary = summaryOf(readFileSync(log, 'utf8'), code)
+  writeFileSync(resolve(dir, 'summary.tmp'), `${summary}\n`)
+  renameSync(resolve(dir, 'summary.tmp'), resolve(dir, 'summary'))
+  writeFileSync(resolve(dir, 'exit.tmp'), `${code}\n`)
+  renameSync(resolve(dir, 'exit.tmp'), resolve(dir, 'exit'))
+  console.log(summary)
+  console.log(`log: ${log}`)
+  console.log(`waited ${seconds(waited)}, ran ${seconds(ran)}`)
+  process.exit(code)
+}
+
+const walk = (dir, found) => {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = resolve(dir, entry.name)
+    if (entry.isDirectory()) walk(path, found)
+    else if (entry.isFile() && SOURCE.test(entry.name)) found.push(path)
+  }
+}
+
+const specifiersOf = (text) => {
+  const found = new Set()
+  for (const pattern of [
+    /\bfrom\s*['"]([^'"]+)['"]/g,
+    /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+    /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+    /^\s*import\s+['"]([^'"]+)['"]/gm,
+  ]) {
+    for (const match of text.matchAll(pattern)) found.add(match[1])
+  }
+  return found
+}
+
+// A relative specifier to a path, with or without its extension. A specifier of a deleted module
+// still names the path it had, so the tests that imported it are selected.
+const resolveSpecifier = (from, spec) => {
+  if (!spec.startsWith('.')) return undefined
+  const base = resolve(root, dirname(from), spec)
+  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.jsx`,
+    resolve(base, 'index.ts'), resolve(base, 'index.tsx'), resolve(base, 'index.js')]) {
+    if (isFile(candidate)) return rel(candidate)
+  }
+  return rel(/\.[cm]?[jt]sx?$/.test(spec) ? base : `${base}.ts`)
+}
+
+const changedFiles = (base) => {
+  let resolvedBase
+  if (base) {
+    resolvedBase = base
+  } else {
+    for (const ref of ['main', 'origin/main']) {
+      try {
+        resolvedBase = git(root, ['merge-base', 'HEAD', ref])
+        break
+      } catch {}
+    }
+    if (!resolvedBase) throw new Error('suite: no merge-base with main; pass a base')
+  }
+  const committed = git(root, ['diff', '--name-only', resolvedBase, '--']).split('\n')
+  const untracked = git(root, ['ls-files', '--others', '--exclude-standard']).split('\n')
+  return {
+    base: resolvedBase,
+    files: [...new Set([...committed, ...untracked].filter((path) => path !== ''))].sort(),
+  }
+}
+
+const gateInput = (path) =>
+  path === 'docs/names.md' || path === 'CLAUDE.md' || path === 'AGENTS.md' ||
+  path.startsWith('guides/') ||
+  /(?:^|\/)(?:events|lines|schema)\.ts$/.test(path) ||
+  path.startsWith('core/schema/') ||
+  /^src\/domain\/project\/(?:records|values)\.ts$/.test(path)
+
+const changed = async () => {
+  const { base, files } = changedFiles(explicitBase)
+  const scanned = []
+  for (const dir of ROOTS) if (existsSync(resolve(root, dir))) walk(resolve(root, dir), scanned)
+
+  const importers = new Map()
+  for (const path of scanned) {
+    const from = rel(path)
+    for (const spec of specifiersOf(readFileSync(path, 'utf8'))) {
+      const target = resolveSpecifier(from, spec)
+      if (target === undefined || target === from || target.startsWith('..')) continue
+      if (!importers.has(target)) importers.set(target, new Set())
+      importers.get(target).add(from)
+    }
+  }
+
+  const selected = new Set()
+  for (const file of files) {
+    if (isFile(resolve(root, file)) && TEST.test(file)) selected.add(file)
+    const queue = [file]
+    const seen = new Set(queue)
+    while (queue.length > 0) {
+      const current = queue.shift()
+      for (const importer of importers.get(current) ?? []) {
+        if (seen.has(importer)) continue
+        seen.add(importer)
+        if (TEST.test(importer)) selected.add(importer)
+        else queue.push(importer)
+      }
+    }
+  }
+  if (files.some(gateInput)) {
+    for (const test of GATE_TESTS) if (isFile(resolve(root, test))) selected.add(test)
+  }
+
+  console.log(`changed ${files.length} file(s) since ${base}:`)
+  for (const file of files) console.log(`  ${file}`)
+  if (selected.size === 0) {
+    console.log('no test imports the changed files; nothing to run')
+    process.exit(0)
+  }
+  const tests = [...selected].sort()
+  console.log(`tests ${tests.length}:`)
+  for (const test of tests) console.log(`  ${test}`)
+
+  const child = Bun.spawn([process.execPath, 'test', '--timeout', '30000', ...tests], {
+    cwd: root,
+    env: process.env,
+    stdout: 'inherit',
+    stderr: 'inherit',
+  })
+  process.exit(await child.exited)
+}
+
+try {
+  if (changedIndex !== -1) await changed()
+  else await full()
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error))
+  process.exit(2)
+}
