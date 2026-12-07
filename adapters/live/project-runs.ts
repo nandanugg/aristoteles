@@ -1,12 +1,13 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
 import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '../../core/actions/project.ts'
 import { acknowledgeSession, readOpenProject, reserveSession } from '../../core/actions/staff-session.ts'
 import {
-  Address, EventNumber, FilePath, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
-  pendingContract, pendingFix, refuse, staffOfSession, staffedIn, subscriptionOfSession, type Of, Runner as EngineRunner, type Project, type Refusal, type Staff, type StoredEvent,
+  Address, EventNumber, FilePath, LaunchText, Name, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
+  hostSession, latestSession, pendingContract, pendingFix, refuse, aiStaffOf, runnerId, staffOfSession, staffedIn, subscriptionOfSession, type Of, Runner as EngineRunner, type Project, type Refusal, type Staff, type StoredEvent,
 } from '../../core/schema/project.ts'
 import {
   currentRunner, dbPath, digest, HostCredential, LaunchNonce, LaunchVerifier, projectLock, ProjectCredential,
@@ -16,8 +17,9 @@ import type { Journal } from '../../core/services/project.ts'
 import { reviewCohort } from '../../core/state/host-review.ts'
 import { liveProjectBootstrap } from './activation.ts'
 import { hostSessionCredentials } from './host-session.ts'
-import { bootstrapPane, observeBootstrap, spawnProjectRun, stopBootstrap } from './bootstrap.ts'
+import { bootstrapPane, observeBootstrap } from './bootstrap.ts'
 import { launchNextReview, type Reviews } from './proposal.ts'
+import { runnerFor } from './runner.ts'
 import { staffSessionOperations, type Sessions } from './staff-session.ts'
 import { readSessionUsage } from './usage-store.ts'
 import { guideText } from '../../guides/registry.ts'
@@ -73,12 +75,12 @@ const assigned = (project: Project, run: Extract<Of<typeof Run>, { _tag: 'Review
     phase.assignment.actor.key === run.session.key && phase.assignment.queuedIn === queuedIn
 }
 
-const current = (project: Project, run: Of<typeof Run>, currentPane = false): AuthenticatedActor | null => {
+const current = (project: Project, run: Of<typeof Run>, markedHost = false): AuthenticatedActor | null => {
   const session = project.sessions.get(run.session.key)
   if (session?._tag !== 'Live') return null
   if (run._tag === 'Staff') {
     const assigned = staffOfSession(project, session)
-    return currentPane && assigned?.roles.includes(hostRole(project).key)
+    return markedHost && assigned?.roles.includes(hostRole(project).key)
       ? { _tag: 'Host', session } : { _tag: 'Staff', session }
   }
   if (!assigned(project, run)) return null
@@ -167,6 +169,52 @@ export const projectRuns = (
   const { database, relative } = runArea(dir, db, journal)
   const area = join(dir, relative)
   const file = (key: string) => join(area, key + '.json')
+  const context = {
+    dir: pathToFileURL(dir), db: db === undefined ? undefined : pathToFileURL(db), area: pathToFileURL(area),
+  } as const
+  const named = (key: string) => Name.make(key)
+  // The runner is the host session's address tag. A project that has no live host yet
+  // (activation's separate launch) falls back to the address this command's process runs in.
+  const hostRunner = (project: Project): Of<typeof EngineRunner> | null => {
+    const host = hostSession(project) ??
+      (() => {
+        const staff = aiStaffOf(project, hostRole(project).key)
+        return staff ? latestSession(project, staff) : undefined
+      })()
+    if (host?._tag === 'Live' || host?._tag === 'Paused') return host.address
+    // A Starting host is the separate tmux bootstrap; its pane may not be listed yet, but
+    // the runner is still tmux (a T3 host is acknowledged in the same start as it is bound).
+    // A project without a host yet is also the tmux activation path.
+    const pane = host?._tag === 'Starting' ? bootstrapPane(dir, suffix(host.key)) : null
+    return { _tag: 'Pane', id: Address.Pane.make(pane?.pane ?? '%0') }
+  }
+  const runnerOf = (project: Project): Of<typeof EngineRunner> => {
+    const runner = hostRunner(project)
+    if (!runner) throw new Error('The project has no host address to pick its runner.')
+    return runner
+  }
+  const sameRunner = (left: Of<typeof EngineRunner>, right: Of<typeof EngineRunner>) =>
+    left._tag === right._tag && runnerId(left) === runnerId(right)
+  // The address a run occupies. A review child carries its own thread/pane; a staff run is
+  // its session's live address, or the address its launch material names.
+  const runAddress = (project: Project, key: string, run: Of<typeof Run>): Of<typeof EngineRunner> | null => {
+    const session = project.sessions.get(run.session.key)
+    if (run._tag !== 'Review' && (session?._tag === 'Live' || session?._tag === 'Paused')) return session.address
+    return runnerFor(runnerOf(project), context).address(named(key))
+  }
+  const runObservation = (project: Project, key: string, run: Of<typeof Run>) => {
+    const address = runAddress(project, key, run)
+    const runner = address ?? runnerOf(project)
+    return runnerFor(runner, context).observe(named(key), address)
+  }
+  // Retiring a record never touches a thread: T3 Code keeps its history, and only a pane has
+  // a process to stop. A record can outlive its process, so a stale one never aborts a poll.
+  const retire = (runner: Of<typeof EngineRunner>, key: string) => {
+    const operations = runnerFor(runner, context)
+    if (runner._tag === 'Pane') operations.stop(named(key), runner)
+    operations.cleanup(named(key))
+    if (existsSync(file(key))) unlinkSync(file(key))
+  }
   // Stop intents live beside the run records, not inside them: an interrupted acceptance
   // writes one before it stops anything, and a restart reads it even when the run area is
   // unwritable.
@@ -193,50 +241,49 @@ export const projectRuns = (
       if (existsSync(stopFile(key))) unlinkSync(stopFile(key))
     } catch {}
   }
-  const launch = (key: string, record: Omit<Extract<Of<typeof Run>, { _tag: 'Staff' }>, 'verifier'> |
-    Omit<Extract<Of<typeof Run>, { _tag: 'Review' }>, 'verifier'>, staff: Staff, prompt: string, nonce?: Of<typeof LaunchNonce>) => {
+  const launch = (
+    runner: Of<typeof EngineRunner>, key: string,
+    record: Omit<Extract<Of<typeof Run>, { _tag: 'Staff' }>, 'verifier'> |
+      Omit<Extract<Of<typeof Run>, { _tag: 'Review' }>, 'verifier'>,
+    staff: Staff, prompt: string, nonce?: Of<typeof LaunchNonce>,
+  ) => {
     const token = 'run.' + key + '.' + randomBytes(32).toString('hex')
     const verifier = LaunchVerifier.make(digest(token))
     mkdirSync(area, { mode: 0o700, recursive: true })
     // Leave the intent for reconciliation if the process starts without a committed assignment.
     writeFileSync(file(key), JSON.stringify(encode({ ...record, verifier })), { flag: 'wx', mode: 0o600 })
-    spawnProjectRun(dir, key, db, staff, token, prompt, nonce)
+    return runnerFor(runner, context).spawn({
+      key: Name.make(key), staff, prompt: LaunchText.make(prompt),
+      token: Schema.decodeUnknownSync(ProjectCredential)(token),
+      session: StaffSessionKey.make('session:' + key), nonce, project: journal.directory,
+    })
   }
   const keys = () => existsSync(area)
     ? readdirSync(area).flatMap((name) => /^([a-f0-9]{32})\.json$/u.exec(name)?.[1] ?? [])
     : []
-  // A record can outlive its pane: a crash after the pane ended leaves it for the next poll.
-  // Re-stopping an ended pane is a no-op, so a stale record never aborts reconciliation.
-  const stop = (key: string) => {
-    if (observeBootstrap(dir, key) !== 'ended') {
-      stopBootstrap(dir, key)
-      if (observeBootstrap(dir, key) !== 'ended') throw new Error('Could not confirm session retirement')
-    }
-    if (existsSync(file(key))) unlinkSync(file(key))
-  }
   // A child the probe cannot classify may still serve the assignment. It is running for the
   // purpose of not starting a duplicate, but only a live observation may clear an intent.
-  const reviewIsRunning = (proposal: Of<typeof ProposalKey>, queuedIn: Of<typeof EventNumber>) => keys().some((key) => {
+  const reviewIsRunning = (project: Project, proposal: Of<typeof ProposalKey>, queuedIn: Of<typeof EventNumber>) => keys().some((key) => {
     const run = read(key)
     return run._tag === 'Review' && run.line._tag === 'Proposal' && run.line.key === proposal &&
-      run.queuedIn === queuedIn && observeBootstrap(dir, key) !== 'ended'
+      run.queuedIn === queuedIn && runObservation(project, key, run) !== 'Ended'
   })
-  const taskReviewIsRunning = (queuedIn: Of<typeof EventNumber>, session: Of<typeof StaffSessionKey>) =>
+  const taskReviewIsRunning = (project: Project, queuedIn: Of<typeof EventNumber>, session: Of<typeof StaffSessionKey>) =>
     keys().some((key) => {
       const run = read(key)
       return run._tag === 'Review' && run.line._tag === 'Task' && run.queuedIn === queuedIn &&
-        run.session.key === session && observeBootstrap(dir, key) !== 'ended'
+        run.session.key === session && runObservation(project, key, run) !== 'Ended'
     })
-  const reviewIsLive = (proposal: Of<typeof ProposalKey>, queuedIn: Of<typeof EventNumber>) => keys().some((key) => {
+  const reviewIsLive = (project: Project, proposal: Of<typeof ProposalKey>, queuedIn: Of<typeof EventNumber>) => keys().some((key) => {
     const run = read(key)
     return run._tag === 'Review' && run.line._tag === 'Proposal' && run.line.key === proposal &&
-      run.queuedIn === queuedIn && observeBootstrap(dir, key) === 'live'
+      run.queuedIn === queuedIn && runObservation(project, key, run) === 'Running'
   })
-  const taskReviewIsLive = (queuedIn: Of<typeof EventNumber>, session: Of<typeof StaffSessionKey>) =>
+  const taskReviewIsLive = (project: Project, queuedIn: Of<typeof EventNumber>, session: Of<typeof StaffSessionKey>) =>
     keys().some((key) => {
       const run = read(key)
       return run._tag === 'Review' && run.line._tag === 'Task' && run.queuedIn === queuedIn &&
-        run.session.key === session && observeBootstrap(dir, key) === 'live'
+        run.session.key === session && runObservation(project, key, run) === 'Running'
     })
   const reconcile = (project: Project) => Effect.gen(function* () {
     // Stopping an orphan is best effort: one ended record that cannot be removed must not
@@ -246,8 +293,12 @@ export const projectRuns = (
         const run = read(key)
         const session = project.sessions.get(run.session.key)
         const held = session && session._tag !== 'Ended' && (run._tag === 'Staff' || assigned(project, run))
-        if (held && observeBootstrap(dir, key) !== 'ended') return
-        stop(key)
+        const address = runAddress(project, key, run)
+        const runner = address ?? runnerOf(project)
+        // A thread's materials stay until the session's own observation records Ended: that
+        // observation needs the stop request and address. A pane is retired as soon as it ends.
+        if (held && (runner._tag === 'Thread' || runnerFor(runner, context).observe(named(key), address) !== 'Ended')) return
+        retire(runner, key)
       }), () => Effect.void)
     }
     // A stop intent outlives the process that wrote it. Where the stop landed but its append
@@ -272,10 +323,10 @@ export const projectRuns = (
       // A live child already serves this intent: clear it instead of starting a second one.
       // An unreadable child may still serve it, so keep the intent for the next poll rather
       // than starting a duplicate or clearing the only record that can restore it.
-      if (yield* perform(() => taskReviewIsRunning(intent.queuedIn, intent.session.key) ||
-          (proposalHeld && proposal !== undefined && reviewIsRunning(proposal.key, intent.queuedIn)))) {
-        if (yield* perform(() => taskReviewIsLive(intent.queuedIn, intent.session.key) ||
-            (proposalHeld && proposal !== undefined && reviewIsLive(proposal.key, intent.queuedIn))))
+      if (yield* perform(() => taskReviewIsRunning(latest, intent.queuedIn, intent.session.key) ||
+          (proposalHeld && proposal !== undefined && reviewIsRunning(latest, proposal.key, intent.queuedIn)))) {
+        if (yield* perform(() => taskReviewIsLive(latest, intent.queuedIn, intent.session.key) ||
+            (proposalHeld && proposal !== undefined && reviewIsLive(latest, proposal.key, intent.queuedIn))))
           yield* perform(() => clearStop(key))
         continue
       }
@@ -300,7 +351,7 @@ export const projectRuns = (
   })
   const child = (session: Extract<AuthenticatedActor, { _tag: 'Staff' }>['session'], staff: Staff,
     line: Extract<Of<typeof Run>, { _tag: 'Review' }>['line'], queuedIn: Of<typeof EventNumber>) => perform(() => {
-    launch(newKey(), { _tag: 'Review', session: { _tag: 'Session', key: session.key }, line, queuedIn }, staff,
+    launch(session.address, newKey(), { _tag: 'Review', session: { _tag: 'Session', key: session.key }, line, queuedIn }, staff,
       guideText('pointer/ReviewWait'))
   })
   // The exact child one planned stop may take: a task review's one group child, or the one
@@ -314,14 +365,18 @@ export const projectRuns = (
         ? run.line._tag === 'Proposal' && run.line.key === reviewStop.child.key
         : run.line._tag === 'Task')
   })
-  const stopReview = (reviewStop: ReviewStop) => {
-    for (const key of stopRuns(reviewStop)) if (observeBootstrap(dir, key) !== 'ended') stop(key)
+  const stopReview = (project: Project, reviewStop: ReviewStop) => {
+    for (const key of stopRuns(reviewStop)) {
+      const run = read(key)
+      const address = runAddress(project, key, run)
+      retire(address ?? runnerOf(project), key)
+    }
   }
   // A child the probe reads as live already serves the stopped assignment, so its intent can
   // be cleared. An unreadable child keeps the intent for reconciliation: the probe cannot
   // prove a serving child, and clearing it would drop the only path to a replacement.
-  const stopIsRunning = (reviewStop: ReviewStop) =>
-    stopRuns(reviewStop).some((key) => observeBootstrap(dir, key) === 'live')
+  const stopIsRunning = (project: Project, reviewStop: ReviewStop) =>
+    stopRuns(reviewStop).some((key) => runObservation(project, key, read(key)) === 'Running')
   // A confirmed stop whose append failed leaves the review assigned with no child to report
   // it. Give the same assignment a fresh child: no member stays Assigned under a dead credential.
   const relaunch = (project: Project, stopped: StoppedReview) =>
@@ -354,7 +409,7 @@ export const projectRuns = (
           read = removed.state.read
           continue
         }
-        if (yield* perform(() => reviewIsRunning(proposal.key, queuedIn))) continue
+        if (yield* perform(() => reviewIsRunning(project, proposal.key, queuedIn))) continue
         const released = yield* recordObserved(journal, { _tag: 'Human' }, read, {
           line: 'Proposal', from: 'Reviewing', key: proposal.key, move: 'release', input: { _tag: 'ReviewStopped', queuedIn },
         })
@@ -375,7 +430,7 @@ export const projectRuns = (
         cohorts.add(id)
         const cohort = reviewCohort(project, task.key)
         if (!cohort.length) continue
-        if (yield* perform(() => taskReviewIsRunning(queuedIn, actor.key))) continue
+        if (yield* perform(() => taskReviewIsRunning(project, queuedIn, actor.key))) continue
         const session = project.sessions.get(actor.key)
         const assigned = session && staffOfSession(project, session)
         if (session?._tag === 'Live' && assigned) {
@@ -397,22 +452,33 @@ export const projectRuns = (
   }
   const sessions: Sessions = {
     reconcile,
-    launch: (staff, key) => perform(() => {
+    launch: (staff, key) => Effect.gen(function* () {
+      const project = yield* readOpenProject(journal)
+      const runner = runnerOf(project)
       const nonce = LaunchNonce.make(randomBytes(32).toString('hex'))
-      launch(suffix(key), { _tag: 'Staff', session: { _tag: 'Session', key }, proof: digest(nonce) }, staff,
-        guideText('pointer/SessionAck', { session: key }), nonce)
-      return null
+      const address = yield* perform(() => launch(runner, suffix(key),
+        { _tag: 'Staff', session: { _tag: 'Session', key }, proof: digest(nonce) }, staff,
+        runner._tag === 'Pane' ? guideText('pointer/SessionAck', { session: key })
+          : guideText('pointer/ActiveWait'),
+        nonce))
+      return address
     }),
-    stop: (session) => perform(() => {
+    stop: (session) => Effect.gen(function* () {
+      const project = yield* readOpenProject(journal)
       const key = suffix(session.key)
+      const runner = session._tag === 'Live' || session._tag === 'Paused' ? session.address : runnerOf(project)
+      const operations = runnerFor(runner, context)
+      yield* perform(() => operations.stop(named(key), runner))
       for (const child of keys())
-        if (child !== key && read(child).session.key === session.key) stop(child)
-      stop(key)
-      removeProjectSession(dir, journal.directory, session.key)
+        if (child !== key && read(child).session.key === session.key) yield* perform(() => retire(runner, child))
+      yield* perform(() => removeProjectSession(dir, journal.directory, session.key))
     }),
-    observe: (session) => perform(() => {
-      const observation = observeBootstrap(dir, suffix(session.key))
-      return observation === 'live' ? 'Running' : observation === 'ended' ? 'Ended' : 'Unknown'
+    observe: (session) => Effect.gen(function* () {
+      const project = yield* readOpenProject(journal)
+      const key = suffix(session.key)
+      const address = session._tag === 'Live' || session._tag === 'Paused' ? session.address : null
+      const runner = address ?? runnerOf(project)
+      return yield* perform(() => runnerFor(runner, context).observe(named(key), address))
     }),
     child: (session, staff, key, assignment) => assignment._tag === 'Review'
       ? child(session, staff, { _tag: 'Task', key }, assignment.queuedIn)
@@ -468,7 +534,7 @@ export const projectRuns = (
       const stopped: ReviewStop[] = []
       const stopping = yield* Effect.result(Effect.gen(function* () {
         for (const stop of stops) {
-          yield* perform(() => stopReview(stop))
+          yield* perform(() => stopReview(project, stop))
           stopped.push(stop)
         }
       }))
@@ -482,7 +548,7 @@ export const projectRuns = (
           yield* Effect.catch(relaunch(after, stop.intent), () => Effect.void)
         }
         for (const { stop, key } of intents)
-          if (yield* perform(() => stopIsRunning(stop))) yield* perform(() => clearStop(key))
+          if (yield* perform(() => stopIsRunning(project, stop))) yield* perform(() => clearStop(key))
       })
       if (Result.isFailure(stopping)) {
         yield* Effect.catch(restore, () => Effect.void)
@@ -528,11 +594,27 @@ export const projectRuns = (
         } catch { return null }
       })()
       const markedRun = hostMarker?.key === 'session:' + key && Schema.is(EngineRunner)(hostMarker.address) &&
-        Result.isSuccess(address) && Schema.toEquivalence(EngineRunner)(hostMarker.address, address.success)
+        Result.isSuccess(address) && sameRunner(hostMarker.address, address.success)
       const markedHost = hostMarker?.key === run.session.key
+      const runner = hostRunner(project)
+      const operations = runner === null ? null : runnerFor(runner, context)
+      const session = project.sessions.get(run.session.key)
+      const runAddress = operations === null ? null
+        : run._tag === 'Review' ? operations.address(named(key))
+          : session?._tag === 'Live' || session?._tag === 'Paused' ? session.address : operations.address(named(key))
+      const own = Result.isSuccess(address) ? address.success : null
+      // A pane run is proved by its live pane, as before. A thread run also matches the
+      // thread id of the process that presents the token; a page server relaying a token has
+      // no thread of its own, so the token and the live session are the proof.
+      const identity = runAddress === null ? false
+        : runAddress._tag === 'Pane' ? operations?.address(named(key)) !== null
+          : own === null || own._tag === 'Thread' && sameRunner(runAddress, own)
+      // A pane session is live only while its process is; a thread's session is its journal
+      // record, so the thread does not need a second liveness probe here.
+      const parentLive = markedHost || runAddress?._tag === 'Thread' ||
+        observeBootstrap(dir, suffix(run.session.key)) === 'live'
       if (!timingSafeEqual(Buffer.from(digest(token), 'hex'), Buffer.from(run.verifier, 'hex')) ||
-          (!markedRun && (observeBootstrap(dir, key) !== 'live' ||
-            (!markedHost && observeBootstrap(dir, suffix(run.session.key)) !== 'live'))))
+          (!markedRun && (!identity || !parentLive)))
         return yield* Effect.fail(retired())
       const actor = current(project, run, markedRun)
       return actor ?? (yield* Effect.fail(retired()))

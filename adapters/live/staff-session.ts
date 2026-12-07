@@ -5,7 +5,7 @@ import {
 } from '../../core/actions/staff-session.ts'
 import { hostRole,
   Rationale, refuse, sessionMayStart, latestSession, aiStaffByKey, aiStaffOf, staffOfSession, staffedIn, taskRole, subagentCapacity, activeWork, TokenCount,
-  ReadPosition, type EventNumber, type LiveSession, type StaffSession, type Of, type Pane, type Project, type Refusal,
+  ReadPosition, type EventNumber, type LiveSession, type StaffSession, type Of, type Project, type Refusal, type Runner,
   type StaffSessionKey, type Staff, type StaffKey, type TaskKey, type Usage,
 } from '../../core/schema/project.ts'
 import { projectLock } from '../../core/services/project.ts'
@@ -15,7 +15,7 @@ export interface Sessions {
   // The provider keeps its launch intent, credentials by lifetime in private storage.
   // Reconciliation adopts the committed launches and confirms that every losing launch is stopped.
   readonly reconcile: (project: Project) => Effect.Effect<void, Refusal>
-  readonly launch: (staff: Staff, key: Of<typeof StaffSessionKey>) => Effect.Effect<Of<typeof Pane> | null, Refusal>
+  readonly launch: (staff: Staff, key: Of<typeof StaffSessionKey>) => Effect.Effect<Of<typeof Runner> | null, Refusal>
   readonly stop: (session: Exclude<StaffSession, { _tag: 'Ended' }>) => Effect.Effect<void, Refusal>
   readonly observe: (session: Exclude<StaffSession, { _tag: 'Ended' }>) => Effect.Effect<'Running' | 'Unknown' | 'Paused' | 'Ended', Refusal>
   readonly child: (session: LiveSession, staff: Staff, taskKey: Of<typeof TaskKey>,

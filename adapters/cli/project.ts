@@ -7,7 +7,7 @@ import { onboardingProposals, onboardingSteps } from '../../core/derived/project
 import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, hostRole, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
+  Assessment, Address, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { currentRunner, dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -385,6 +385,17 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     loaded = yield* Effect.result(readProject(journal))
   }
   const project = loaded._tag === 'Success' ? loaded.success : yield* Effect.fail(loaded.failure)
+  // A thread whose session has ended is history: no command from that thread may act again,
+  // even as the owner shell that started it. An Ended record drops its address, so the
+  // session's own acknowledgement event names the thread it bound.
+  if (env.T3CODE_THREAD_ID !== undefined) {
+    const ended = new Set([...project.sessions.values()].filter((session) => session._tag === 'Ended').map((session) => session.key))
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const endedThread = ended.size > 0 && events.some((event) => event.line === 'Session' && ended.has(event.key) &&
+      'address' in event.input && event.input.address._tag === 'Thread' &&
+      event.input.address.thread === env.T3CODE_THREAD_ID)
+    if (endedThread) return yield* Effect.fail(refuse('RetiredSession', Rationale.make('This T3 Code thread’s session has ended.')))
+  }
   if (startRequest) {
     const address = yield* currentRunner(env)
     const host = aiStaffOf(project, hostRole(project).key)
@@ -442,7 +453,13 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   if (command === 'session' && known([])) {
     yield* requireOwner
     if (act === 'launch') {
-      yield* requireTools(['tmux'])
+      const host = hostSession(project) ?? (() => {
+        const assigned = aiStaffOf(project, hostRole(project).key)
+        return assigned ? latestSession(project, assigned) : undefined
+      })()
+      const runner = host?._tag === 'Live' || host?._tag === 'Paused' ? host.address
+        : { _tag: 'Pane' as const, id: Address.Pane.make('%0') }
+      if (runner._tag === 'Pane') yield* requireTools(['tmux'])
       const staff = yield* decode(StaffKey, subject)
       const key = newStaffSession()
       const result = yield* runs.sessions.launch(staff, key, staffedIn(project))
@@ -453,14 +470,15 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
         const view = yield* readProject(journal)
         phase = view.sessions.get(key)?._tag
         if (phase === 'Live' || Date.now() >= deadline) break
-        if (observeBootstrap(io.cwd, key.slice(8)) === 'ended') {
+        if (runner._tag === 'Pane' && observeBootstrap(io.cwd, key.slice(8)) === 'ended') {
           return ['Staff session ' + key, words(result.event),
             `The session was created, but its pane exited. Check the staff launch template ${aiStaffByKey(project, staff)?.launch ?? '(unknown)'}.`]
         }
         yield* Effect.promise(() => Bun.sleep(100))
       }
       return ['Staff session ' + key, words(result.event),
-        phase === 'Live' ? 'The session is live.' : 'The session is starting in its pane.']
+        phase === 'Live' ? 'The session is live.' : runner._tag === 'Pane'
+          ? 'The session is starting in its pane.' : 'The session is starting in its thread.']
     }
     if (act === 'end') {
       const key = yield* decode(StaffSessionKey, subject)

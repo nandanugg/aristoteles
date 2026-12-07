@@ -1,0 +1,230 @@
+import { afterEach, expect, test } from 'bun:test'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { Effect, Schema } from 'effect'
+import { ProjectCredential } from '../../core/services/project.ts'
+import { readProject } from '../../core/actions/staff-session.ts'
+import { Address, LaunchText, Name, Rationale, StaffSessionKey, staffedIn, runnerId, type Staff } from '../../core/schema/project.ts'
+import { open } from '../../src/store/project.probe.ts'
+import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
+import { startSession } from '../../src/store/project.probe.ts'
+import { runProjectCli } from '../cli/project.ts'
+import { runnerFor } from './runner.ts'
+import { projectRuns } from './project-runs.ts'
+import { resolveT3, t3Ended, t3Settled, t3ThreadShow, t3ThreadStart, t3UsageLimited } from './t3-contract.ts'
+import { threadNotStoppedWords, openInT3CodeWords } from '../words/project.ts'
+
+const roots: string[] = []
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+  delete process.env.T3CODE_HOME
+  delete process.env.T3_STUB_SHOW
+  delete process.env.T3_STUB_LOG
+  delete process.env.T3_STUB_THREAD
+})
+
+const root = () => {
+  const made = mkdtempSync(join(tmpdir(), 't3-runner-'))
+  roots.push(made)
+  return made
+}
+const address = (thread: string, environment: string) => ({
+  _tag: 'Thread' as const,
+  thread: Address.Thread.make(thread),
+  environment: Address.Environment.make(environment),
+})
+
+const stub = (home: string): string => {
+  const versions = join(home, 'runtime', 'versions', '0.1.14')
+  mkdirSync(versions, { recursive: true })
+  const file = join(versions, 't3')
+  writeFileSync(file, [
+    '#!/bin/sh',
+    'printf "%s\\n" "$*" >> "$T3_STUB_LOG"',
+    'case "$1 $2" in',
+    '  "thread start") printf \'{"threadId":"%s","projectId":"project","runId":"run:1"}\\n\' "$T3_STUB_THREAD" ;;',
+    '  "thread show") cat "$T3_STUB_SHOW" ;;',
+    '  "thread list") printf "[]\\n" ;;',
+    'esac',
+    '',
+  ].join('\n'))
+  chmodSync(file, 0o755)
+  return file
+}
+const show = (threadId: string, values: {
+  readonly status?: string
+  readonly activeRunId?: string | null
+  readonly pendingRequestCount?: number
+  readonly settled?: boolean
+  readonly error?: string | null
+} = {}) => JSON.stringify({
+  thread: {
+    threadId,
+    status: values.status ?? 'running',
+    activeRunId: values.activeRunId === undefined ? 'run:1' : values.activeRunId,
+    pendingRequestCount: values.pendingRequestCount ?? 0,
+    settledAt: values.settled === true ? '2026-12-07T00:00:00.000Z' : null,
+    link: 'https://app.t3.codes/threads/example/' + threadId,
+  },
+  messages: [],
+  error: values.error ?? null,
+})
+const environmentId = (home: string, value = 'environment-1') => {
+  mkdirSync(join(home, 'userdata'), { recursive: true })
+  writeFileSync(join(home, 'userdata', 'environment-id'), value)
+}
+
+test('the pinned T3 contract resolves a version and reads the pinned JSON shape', () => {
+  const home = root()
+  const binary = stub(home)
+  writeFileSync(join(home, 'runtime', 'service-state.json'), JSON.stringify({ protocol: 3, activeVersion: '0.1.14' }))
+  expect(resolveT3({ T3CODE_HOME: home, HOME: home, PATH: '' })).toBe(binary)
+
+  const project = join(home, 'project')
+  mkdirSync(project)
+  process.env.T3CODE_HOME = home
+  process.env.T3_STUB_LOG = join(home, 'log')
+  process.env.T3_STUB_THREAD = 'thread-1'
+  process.env.T3_STUB_SHOW = join(home, 'show.json')
+  writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', { status: 'completed', activeRunId: null, settled: true }))
+
+  expect(t3ThreadStart(binary, project, 'a prompt')).toEqual({
+    threadId: Address.Thread.make('thread-1'), projectId: Name.make('project'), runId: Name.make('run:1'),
+  })
+  const shown = t3ThreadShow(binary, project, 'thread-1')
+  expect(shown?.thread).toMatchObject({ status: 'completed', settledAt: expect.any(Date) })
+  expect(String(shown?.thread.threadId)).toBe('thread-1')
+  expect(t3Settled(shown!.thread)).toBe(true)
+  expect(t3Ended(shown!.thread)).toBe(false)
+  expect(t3Ended({ ...shown!.thread, status: 'failed' })).toBe(true)
+  expect(t3UsageLimited(Rationale.make('Claude AI usage limit reached'))).toBe(true)
+  expect(t3UsageLimited(Rationale.make('a compile error'))).toBe(false)
+  expect(readFileSync(process.env.T3_STUB_LOG, 'utf8')).toContain('thread start')
+})
+
+test('a T3 runner spawns with a private launch file, observes Running, Paused and Ended', () => {
+  const home = root()
+  const binary = stub(home)
+  const dir = join(home, 'project')
+  const area = join(home, 'runs')
+  mkdirSync(dir)
+  mkdirSync(area)
+  process.env.T3CODE_HOME = home
+  process.env.T3_STUB_LOG = join(home, 'log')
+  process.env.T3_STUB_THREAD = 'thread-1'
+  process.env.T3_STUB_SHOW = join(home, 'show.json')
+  const runner = address('host-thread', 'environment-1')
+  const operations = runnerFor(runner, { dir: pathToFileURL(dir), db: undefined, area: pathToFileURL(area) })
+  expect(runnerId(runner)).toBe('environment-1/host-thread')
+
+  const launched = operations.spawn({
+    key: Name.make('a'.repeat(32)), staff: { key: 'staff:worker' } as Staff, prompt: LaunchText.make('first prompt'),
+    token: Schema.decodeUnknownSync(ProjectCredential)('run.' + 'a'.repeat(32) + '.' + 'b'.repeat(64)),
+    session: StaffSessionKey.make('session:' + 'a'.repeat(32)), nonce: undefined, project: new URL('file://' + dir),
+  })
+  expect(launched).toMatchObject({ _tag: 'Thread', thread: 'thread-1', environment: 'environment-1' })
+  const material = join(area, 'a'.repeat(32) + '.launch.json')
+  expect(statSync(material).mode & 0o777).toBe(0o600)
+  expect(JSON.parse(readFileSync(material, 'utf8'))).toMatchObject({
+    ARISTOTELES_TOKEN: 'run.' + 'a'.repeat(32) + '.' + 'b'.repeat(64), threadId: 'thread-1',
+  })
+  expect(readFileSync(process.env.T3_STUB_LOG, 'utf8')).toContain(material)
+
+  writeFileSync(process.env.T3_STUB_SHOW, show('thread-1'))
+  expect(operations.observe(Name.make('a'.repeat(32)), launched)).toBe('Running')
+  writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', { status: 'completed', activeRunId: null, settled: true }))
+  expect(operations.observe(Name.make('a'.repeat(32)), launched)).toBe('Running')
+  writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', { status: 'failed', settled: true, activeRunId: null, error: 'usage limit reached' }))
+  expect(operations.observe(Name.make('a'.repeat(32)), launched)).toBe('Paused')
+  operations.stop(Name.make('a'.repeat(32)), launched)
+  expect(operations.observe(Name.make('a'.repeat(32)), launched)).toBe('Paused')
+  writeFileSync(process.env.T3_STUB_SHOW, show('thread-1', { status: 'completed', activeRunId: null, settled: true }))
+  expect(operations.observe(Name.make('a'.repeat(32)), launched)).toBe('Ended')
+  operations.cleanup(Name.make('a'.repeat(32)))
+  expect(() => readFileSync(material)).toThrow()
+  expect(binary).toContain('0.1.14')
+})
+
+test('session start in a T3 thread binds the host as that Thread', async () => {
+  const home = root()
+  const project = join(home, 'project')
+  const db = join(project, 'project.db')
+  mkdirSync(project)
+  environmentId(home)
+  const env = { T3CODE_HOME: home, T3CODE_THREAD_ID: 'host-thread', ARISTOTELES_DB: db }
+  const out: string[] = []
+  const err: string[] = []
+  const status = await runProjectCli(['session', 'start', '--noguide'], {
+    cwd: project, env, isTTY: false, out: (line) => out.push(line), err: (line) => err.push(line),
+    gitUser: () => 'Owner',
+  })
+  expect(err).toEqual([])
+  expect(status).toBe(0)
+  expect(out[0]).toStartWith('Host session ')
+  const view = await Effect.runPromise(Effect.scoped(open(db, 'Read').pipe(Effect.flatMap(readProject))))
+  const host = [...view.sessions.values()].find((session) => session._tag === 'Live')
+  expect(host?.address).toMatchObject({ _tag: 'Thread', thread: 'host-thread', environment: 'environment-1' })
+})
+
+test('a staff thread spawns, a stop request waits for settled, then Ends and refuses the thread', async () => {
+  const home = root()
+  stub(home)
+  environmentId(home)
+  const project = join(home, 'project')
+  const db = join(project, 'project.db')
+  mkdirSync(project)
+  process.env.T3CODE_HOME = home
+  process.env.T3_STUB_LOG = join(home, 'log')
+  process.env.T3_STUB_THREAD = 'staff-thread'
+  process.env.T3_STUB_SHOW = join(home, 'show.json')
+  writeFileSync(process.env.T3_STUB_SHOW, show('staff-thread'))
+
+  const hostAddress = address('host-thread', 'environment-1')
+  const hostKey = StaffSessionKey.make('session:' + 'd'.repeat(32))
+  const key = StaffSessionKey.make('session:' + 'e'.repeat(32))
+  const other = [...initialStaffing().staff.keys()][1]!
+  const steps = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(db)
+    const staffed = yield* sharedStaffing(journal)
+    yield* startSession(journal, staffed, {
+      key: hostKey, staff: [...initialStaffing().staff.keys()][0]!, address: hostAddress, staffedIn: staffedIn(staffed),
+    })
+    const host = yield* readProject(journal)
+    const runs = projectRuns(project, undefined, journal, { T3CODE_HOME: home })
+    const live = yield* runs.sessions.launch(other, key, staffedIn(host))
+    const waiting = yield* Effect.result(runs.sessions.end(key))
+    const before = yield* readProject(journal)
+    yield* Effect.sync(() => writeFileSync(process.env.T3_STUB_SHOW!, show('staff-thread', {
+      status: 'completed', activeRunId: null, pendingRequestCount: 0, settled: true,
+    })))
+    const ended = yield* runs.sessions.observe(key)
+    return { live, waiting, before, ended }
+  })))
+  const launched = steps.live?.state.sessions.get(key)
+  expect(launched?._tag).toBe('Live')
+  if (launched?._tag === 'Live') expect(launched.address).toMatchObject({
+    _tag: 'Thread', thread: 'staff-thread', environment: 'environment-1',
+  })
+
+  // No answer: the end fails, keeps the session Live, and writes the stop request.
+  expect(steps.waiting).toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
+  expect(steps.before.sessions.get(key)?._tag).toBe('Live')
+  expect(readFileSync(join(home, 'log'), 'utf8')).toContain('thread start')
+
+  // The stub settles: the page's own observation records Ended with no second end command.
+  expect(steps.ended?.state.sessions.get(key)?._tag).toBe('Ended')
+
+  const out: string[] = []
+  const err: string[] = []
+  const status = await runProjectCli(['status', '--noguide'], {
+    cwd: project, env: { T3CODE_HOME: home, T3CODE_THREAD_ID: 'staff-thread', ARISTOTELES_DB: db },
+    isTTY: false, out: (line) => out.push(line), err: (line) => err.push(line), gitUser: () => 'Owner',
+  })
+  expect(status).toBe(1)
+  expect(err.join('\n')).toContain('RetiredSession')
+
+  expect(String(threadNotStoppedWords({ ...initialStaffing().staff.get(other)! }))).toContain("hasn't stopped — stop it in T3 Code")
+  expect(String(openInT3CodeWords('https://app.t3.codes/threads/example/staff-thread'))).toContain('https://app.t3.codes/threads/example/staff-thread')
+})
