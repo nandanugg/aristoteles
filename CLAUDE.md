@@ -1,16 +1,149 @@
-# Aristoteles
+# Aristoteles: builders' guide
 
-## Review principles
+This guide is for agents that maintain and develop Aristoteles. `AGENTS.md` is a symlink to this
+file. Agents that *use* Aristoteles to do project work read `work guide` (`guides/`) and the skill
+(`skills/aristoteles/SKILL.md`) instead. Do not copy those topics here.
 
-- Read `plan/rebuild/principles.md` before starting a round. Check the changes against
-  it before marking the round done.
-- The full suite checks the ruled vocabulary in `docs/names.md`, record and key rules,
-  and the journal’s line tables.
+Aristoteles coordinates project work between one owner, a bound host session and AI staff, across
+providers. Every act is a checked move on a line, appended to one SQLite journal. The `work` CLI and
+the local Project page read the same journal through the same types.
 
-## Only the current model and implementation are tested
+## Principles
 
-- Keep the models in `core/model/` and run the simulator and TLC on its registered checks.
-- Delete replaced modules together with their checks, mutants, fixtures, and replays.
-- Keep the runtime and its tests on the current Project journal format.
-- Run the registered witnesses against the current implementation. The journal opens
-  only its supported format.
+Read [docs/principles.md](docs/principles.md) before every change, and check the change against it
+before calling it done. Its first section is the rule most often broken:
+
+1. **Search** what exists: `docs/names.md`, the line tables, the generic shapes, the derived
+   questions, and the existing flows.
+2. **Reuse** it if it fits.
+3. Otherwise **extend** a union, or parameterize a generic shape.
+4. Only then **propose** something new, and **stop** for the maintainer's ruling.
+
+Never add a parallel type, a second copy of a fact, a `next` self-loop for a different act, a
+wrapper type, or a new word for an existing idea.
+
+## The flow
+
+```
+ submission (CLI `work`, HTTP, page)        read position + line + key + move + checked input
+        │
+        ▼
+ core/actions ── authority (owed Party) ── stale read check ──► refusal (tagged)
+        │
+        ▼  one transaction
+ journal (src/store) ◄── consequences on other lines: explicit moves (core/state/required-following.ts)
+        │
+        ▼
+ fold (core/state) ──► Project projection
+        │
+        ▼
+ derived questions (core/derived/project): unsettled? who owes? may it start? why does it wait?
+        │
+        ▼
+ views: `work` next step / `work wait`, Project page (adapters/web/app)
+```
+
+### Lines
+
+Each line is a table of `state -> moves -> to-states`. Each move has a checked input and an owed
+`Party`. The tables live in `src/domain/project/events.ts`, built with `line` and `protocol` from
+`src/domain/project/lines.ts`. Some moves are submitted under another name: the task's Sent `raise`
+is submitted as `tooBig`, and the task's and proposal's Reviewing `next` as `review`.
+
+| Line | States | Moves |
+| --- | --- | --- |
+| Project | Onboarding, Activating, RollingBack, Active, Started, Ended | `open`, `next`, `apply`, `back`, `start`, `end` |
+| Task | Sent, Working, ReadyToReview, Reviewing, Done, Split, Raised, Requested, Dropped | `open`, `next`, `split`, `drop`, `raise`, `track`, `restart`, `recheck`, `assign`, `release`, `back`, `joinParts`, `redistribute`, `assess`, `tryAgain`, `applyFix`, `addBudget`, `takeAsIs`, `stopped`, `close` |
+| Session | Starting, Live, Paused, Ended | `open`, `next`, `cancel`, `report` |
+| Question | Open, Answered, Dropped | `open`, `answer`, `drop` |
+| Proposal | Drafting, Reviewing, WaitingForOwner, Accepted, Removed | `open`, `submit`, `assign`, `release`, `next`, `sendBack`, `accept`, `remove` |
+
+### The flows to reuse
+
+- **Approval.** A proposal (Direction, Staffing, Role, Settings, Contract or Fix) is drafted and
+  submitted. A fresh reviewer reports facts. The owner accepts it, sends it back, or removes it.
+  Acceptance appends `Project.apply` in the same transaction.
+- **A version change.** A new direction version is judged by its difference from the version
+  before, which includes added and removed targets (`src/domain/project/guidance.ts`). Accepted
+  targets are added, never replaced. Work that depends on a changed rule or a removed target is
+  rechecked (`core/state/guidance-changes.ts`).
+- **A person confirming.** This is a review owed by `Owner`; a workflow stage's reviewer is a Role
+  or the Owner. There is one person, the owner, and no other identity.
+- **Waiting.** A part's wait is a `WaitReason` (`src/domain/project/task-tree.ts`). The owner's own
+  waits are listed in `core/derived/project/owner-waits.ts`.
+- **A failure.** The staff member `raise`s with a reason. The pipeline assesses the raise. The
+  sender or owner then fixes it: `back`, `split`, `applyFix`, `tryAgain`, `addBudget`, `takeAsIs`
+  or `drop`.
+- **Work.** The host opens a task, which is either Sent or Split. Staff take it (Working), report a
+  result (ReadyToReview), and the engine records command outcomes. A fresh reviewer judges it
+  (Done, or `back` with feedback). Split parents collect their parts' results.
+- **Runs and budget.** A root task with run facts carries a budget (tokens and minutes, each a
+  `limitOf`), a concurrency limit and a basis (`src/domain/project/budget.ts`). A spent run raises
+  `Budget`. Raising the limit is the owner's `addBudget`. A Working task is first asked to stop.
+- **Sessions.** A session goes Starting, then Live, then Paused or Ended. A Paused session holds its
+  work. Work moves only after the session has Ended and its process has stopped.
+
+## Where things live
+
+- `src/domain/project/`: the checked Effect schemas, the line tables (`events.ts`, `lines.ts`) and
+  the shared pure functions (`budget.ts`, `guidance.ts`, `targets.ts`, `task-tree.ts`, `version.ts`,
+  `proposal.ts`).
+- `core/schema/project.ts`: the one schema entry point that the engine and the page import.
+- `core/actions/`: submissions, which check authority and read position, then commit.
+- `core/state/`: the fold (`project.ts`, `task.ts`), history (`history.ts`) and the required
+  following moves (`required-following.ts`).
+- `core/derived/project/`: the derived questions: `next-step.ts`, `waits.ts`, `owner-waits.ts`,
+  `usage.ts` and `review.ts`. Model conformance replays are in `core/derived/project/replay/`.
+- `core/model/`: the Quint models (`lines.qnt`, `people.qnt`, `activation.qnt`), the checks
+  (`core/model/checks/` and `core/model/checks/registry.tsv`) and the runners (`spec.sh`, `tlc.sh`,
+  `run-checks.sh`). See `core/model/README.md`.
+- `src/store/`: the SQLite journal, locks and the store format (`schema.ts`).
+- `adapters/cli/`: the `work` commands. `adapters/web/`: the HTTP server and the Project page
+  (`adapters/web/app/`). `adapters/live/`: tmux sessions, launches, markers and usage reading.
+  `adapters/words/`: the shown wording.
+- `guides/`: the end-user topics and their registry (`registry.ts`). `skills/aristoteles/`: the
+  end-user skill.
+- `docs/names.md`: the ruled vocabulary. `docs/principles.md`: the rules above.
+  `DESIGN.md`: an implementation overview.
+- `test/`: integration, page, CLI and guide tests. Unit tests sit beside their code.
+- `plan/`: private planning material. It is gitignored, and nothing under it may be tracked.
+
+## Before you change anything
+
+- **New or renamed state, move, tag or field.** Follow the four steps. A name needs a ruling in
+  `docs/names.md` first; the name gates compare that table with the code.
+- **A line edge.** Change the table in `events.ts`, the `derivation` module and `waitLine` in
+  `core/model/lines.qnt`, and the derivation replay traces together. Update the Lines table in
+  this file.
+- **A new claim.** Add a small Quint check with one claim, one guard and one mutant that removes
+  that guard. Register it in `registry.tsv`, and make sure `run-checks.sh` runs that mutant. Keep a
+  check under about 80 lines and the shared model under about 500. Drive conformance through real
+  moves, not hand-built states.
+- **A record or event shape.** Bump `PROJECT_FORMAT` in `src/store/schema.ts`. The old format is
+  refused and there is no migration.
+- **The page and the engine** share the types in `core/schema/project.ts`. A page form must
+  exist for every step the owner owes. A move without a control is a dead end.
+- **Deleting code.** First list its features as replaced or not yet ported, and never drop an
+  unported one. Delete replaced code together with its checks, mutants, fixtures and replays.
+- **Guides.** If you change what an end user does, update the topic in `guides/` and keep the
+  registry checks passing.
+- **Privacy.** Never write the names of private projects that use Aristoteles in a tracked file.
+  The maintainer runs a private-name check before every push.
+- **Pushing.** Agents never push. Commit one concern per commit; the maintainer pushes.
+
+## Commands
+
+- `bun run typecheck`: the engine and page typechecks.
+- `bun run test`: the full suite, including the name gates, principle probes and this guide's
+  test.
+- `bun run spec:check`, `bun run spec:tlc` and `sh core/model/run-checks.sh`: the models, their
+  checks and mutants.
+- `bun run spec:conformance`: the model witnesses replayed against the journal.
+
+## Keep this guide current
+
+Any change to a flow, a line move or state, a path named here, or a principle updates this file,
+or `docs/principles.md`, in the same commit. `test/agent-guide.test.ts` checks that:
+- `AGENTS.md` links here;
+- every backticked repo path in this file exists;
+- every line state and move appears in the Lines table.
