@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { digest, providerSessionLaunchUuid } from '../../core/services/project.ts'
 import { launchOpening } from './markers.ts'
 import { withStopHook } from './stop-hook.ts'
-import { Address, Name, type Of, type Staff as ProjectStaff } from '../../core/schema/project.ts'
+import { Address, Name, runnerId, type Of, type Runner, type Staff as ProjectStaff } from '../../core/schema/project.ts'
 import { guideText } from '../../guides/registry.ts'
 
 export const NONCE_ENV = 'ARISTOTELES_LAUNCH_NONCE'
@@ -29,6 +29,10 @@ export const currentPane = (): { readonly pane: Of<typeof Address.Pane>; readonl
   const match = /^(%\d+) (.+)$/m.exec(result.stdout.toString())
   return match ? { pane: Address.Pane.make(match[1]!), socket: Name.make(match[2]!) } : null
 }
+
+// The tmux target is the pane runner's id, from the engine's one resolver.
+export const tmuxTarget = (pane: Extract<Runner, { _tag: 'Pane' }>): Of<typeof Address.Pane> =>
+  Address.Pane.make(runnerId(pane))
 
 export const bootstrapPane = (dir: string, launch: string) => {
   const result = tmux(dir, [

@@ -46,22 +46,15 @@ export const Staff = Schema.TaggedStruct('Staff', {
 export type Staff = Of<typeof Staff>
 export const AiStaff = Staff
 export type Subscription = Of<typeof Subscription>
-type RunnerFields<Id> = Id extends string
-  ? { readonly id: Schema.Codec<Id, Id, never, never> }
-  : { readonly [K in keyof Id]: Schema.Codec<Id[K], Id[K], never, never> }
-
-// One runner variant: a tagged schema plus the resolver that turns its id fields into the one
-// string the runner is addressed by. The resolver is code beside the journal data, never serialized.
-const runner = <const Tag extends string, Id>(
+// One runner variant: a tagged schema plus the resolver that turns its own fields into the
+// address string. The resolver is code beside the journal data, never serialized.
+const runner = <const Tag extends string, Fields extends Schema.Struct.Fields>(
   tag: Tag,
-  id: Schema.Schema<Id>,
-  resolve: (id: Id) => string,
-) => {
-  const fields = ('fields' in id ? id.fields : { id }) as RunnerFields<Id>
-  return Object.assign(Schema.TaggedStruct(tag, fields), { resolve })
-}
+  fields: Schema.Struct<Fields>,
+  resolve: (fields: Schema.Struct<Fields>['Type']) => string,
+) => Object.assign(Schema.TaggedStruct(tag, fields.fields), { resolve })
 
-export const Pane = runner('Pane', Address.Pane, (id) => id)
+export const Pane = runner('Pane', Schema.Struct({ id: Address.Pane }), ({ id }) => id)
 export const Thread = runner(
   'Thread',
   Schema.Struct({ thread: Address.Thread, environment: Address.Environment }),
@@ -70,20 +63,12 @@ export const Thread = runner(
 export const Runner = Schema.Union([Pane, Thread])
 export type Runner = Of<typeof Runner>
 
-// The one resolver: a new runner tag fails to compile until its switch arm names its variant.
-const runnerId = (runner: Runner): string => {
-  switch (runner._tag) {
-    case 'Pane': return Pane.resolve(runner.id)
-    case 'Thread': return Thread.resolve({ thread: runner.thread, environment: runner.environment })
-    default: return runner
-  }
+// Keyed by the union, so a missing runner tag fails this satisfies check.
+const runners = { Pane, Thread } as const satisfies {
+  readonly [K in Runner['_tag']]: { readonly resolve: (fields: Extract<Runner, { _tag: K }>) => string }
 }
 
-// Existing-type helpers keep the resolver private: a thread's link and a pane's target.
-export const threadHref = (thread: Extract<Runner, { _tag: 'Thread' }>): URL =>
-  new URL('https://app.t3.codes/threads/' + runnerId(thread))
-export const tmuxTarget = (pane: Extract<Runner, { _tag: 'Pane' }>): Of<typeof Address.Pane> =>
-  Address.Pane.make(runnerId(pane))
+export const runnerId = (runner: Runner): string => runners[runner._tag].resolve(runner as never)
 // The usage an observation reports for its session: the provider's measured total, or
 // NotReported when the observation carries no report. The model is the session's staff and
 // the instant is the observation event, so neither is copied here.
