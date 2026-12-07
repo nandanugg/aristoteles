@@ -49,7 +49,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Ready`, `Replaced`, `Predecessor`, `ReviewQueue`, `Capacity`, `NoSession`, `Unsettled` |
 | Tag | `Running`, `Failed` |
 | Tag | `Awaiting`, `Introduction`, `Report`, `Choose`, `Assign`, `Assess`, `DraftFix`, `Stop` |
-| Tag | `Pane`, `Thread`, `Environment` |
+| Tag | `Pane`, `Thread`, `Environment`, `Runner` |
 | Tag | `Ask`, `Judged`, `Unstaffed`, `Staffed`, `Inside`, `Outside` |
 | Tag | `Relay`, `Activation` |
 | Field | `_tag`, `accepted`, `acceptedIn`, `access`, `account`, `actor`, `acts`, `address`, `after`, `answer`, `approvedIn`, `artifacts`, `askedIn`, `assessment`, `assignment`, `cause` |

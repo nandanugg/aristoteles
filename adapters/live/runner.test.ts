@@ -117,7 +117,7 @@ test('a T3 runner spawns with a private launch file, observes Running, Paused an
   process.env.T3_STUB_SHOW = join(home, 'show.json')
   const runner = address('host-thread', 'environment-1')
   const operations = runnerFor(runner, { dir: pathToFileURL(dir), db: undefined, area: pathToFileURL(area) })
-  expect(runnerId(runner)).toBe('environment-1/host-thread')
+  expect(String(runnerId(runner))).toBe('environment-1/host-thread')
 
   const launched = operations.spawn({
     key: Name.make('a'.repeat(32)), staff: { key: 'staff:worker' } as Staff, prompt: LaunchText.make('first prompt'),

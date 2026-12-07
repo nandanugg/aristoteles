@@ -1,10 +1,11 @@
 // A bootstrap host has its own managed tmux session, located by the reserved launch key.
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { Schema } from 'effect'
 import { digest, providerSessionLaunchUuid } from '../../core/services/project.ts'
 import { launchOpening } from './markers.ts'
 import { withStopHook } from './stop-hook.ts'
-import { Address, Name, runnerId, type Of, type Runner, type Staff as ProjectStaff } from '../../core/schema/project.ts'
+import { Address, Name, type Of, type Staff as ProjectStaff } from '../../core/schema/project.ts'
 import { guideText } from '../../guides/registry.ts'
 
 export const NONCE_ENV = 'ARISTOTELES_LAUNCH_NONCE'
@@ -31,8 +32,9 @@ export const currentPane = (): { readonly pane: Of<typeof Address.Pane>; readonl
 }
 
 // The tmux target is the pane runner's id, from the engine's one resolver.
-export const tmuxTarget = (pane: Extract<Runner, { _tag: 'Pane' }>): Of<typeof Address.Pane> =>
-  Address.Pane.make(runnerId(pane))
+// The tmux target is a checked runner id decoded as the pane address it must already be.
+export const tmuxTarget = (runner: Of<typeof Address.Runner>): Of<typeof Address.Pane> =>
+  Schema.decodeUnknownSync(Address.Pane)(runner)
 
 export const bootstrapPane = (dir: string, launch: string) => {
   const result = tmux(dir, [

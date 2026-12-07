@@ -33,7 +33,7 @@ function SessionControl({ session, openTerminal }: {
         case 'Pane': return html`<button class="btn small" data-terminal-for=${session.key}
           onClick=${() => openTerminal(session.key)}>Open the terminal</button>`
         case 'Thread': return html`<a class="btn small" data-thread-for=${session.key}
-          data-thread-id=${runnerId(session.address)} href=${t3ThreadHref(session.address)}
+          data-thread-id=${runnerId(session.address)} href=${t3ThreadHref(runnerId(session.address))}
           >Open in T3 Code</a>`
         default: return session.address
       }
@@ -97,7 +97,7 @@ function SessionAddressRow({ session }: {
         case 'Pane': return html`<div class="kv"><span class="k">Pane</span>
           <span class="v" title=${session.address.id}>${session.address.id}</span></div>`
         case 'Thread': return html`<div class="kv"><span class="k">Thread</span>
-          <span class="v" title=${runnerId(session.address)}><a href=${t3ThreadHref(session.address)}>Open in T3 Code</a></span></div>`
+          <span class="v" title=${runnerId(session.address)}><a href=${t3ThreadHref(runnerId(session.address))}>Open in T3 Code</a></span></div>`
         default: return session.address
       }
     default: return session

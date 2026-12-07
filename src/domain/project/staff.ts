@@ -47,28 +47,31 @@ export type Staff = Of<typeof Staff>
 export const AiStaff = Staff
 export type Subscription = Of<typeof Subscription>
 // One runner variant: a tagged schema plus the resolver that turns its own fields into the
-// address string. The resolver is code beside the journal data, never serialized.
+// checked Address.Runner. The resolver is code beside the journal data, never serialized.
 const runner = <const Tag extends string, Fields extends Schema.Struct.Fields>(
   tag: Tag,
   fields: Schema.Struct<Fields>,
-  resolve: (fields: Schema.Struct<Fields>['Type']) => string,
+  resolve: (fields: Schema.Struct<Fields>['Type']) => Of<typeof Address.Runner>,
 ) => Object.assign(Schema.TaggedStruct(tag, fields.fields), { resolve })
 
-export const Pane = runner('Pane', Schema.Struct({ id: Address.Pane }), ({ id }) => id)
+export const Pane = runner('Pane', Schema.Struct({ id: Address.Pane }), ({ id }) => Address.Runner.make(id))
 export const Thread = runner(
   'Thread',
   Schema.Struct({ thread: Address.Thread, environment: Address.Environment }),
-  ({ environment, thread }) => `${environment}/${thread}`,
+  ({ environment, thread }) => Address.Runner.make(`${environment}/${thread}`),
 )
 export const Runner = Schema.Union([Pane, Thread])
 export type Runner = Of<typeof Runner>
 
 // Keyed by the union, so a missing runner tag fails this satisfies check.
 const runners = { Pane, Thread } as const satisfies {
-  readonly [K in Runner['_tag']]: { readonly resolve: (fields: Extract<Runner, { _tag: K }>) => string }
+  readonly [K in Runner['_tag']]: {
+    readonly resolve: (fields: Extract<Runner, { _tag: K }>) => Of<typeof Address.Runner>
+  }
 }
 
-export const runnerId = (runner: Runner): string => runners[runner._tag].resolve(runner as never)
+export const runnerId = (runner: Runner): Of<typeof Address.Runner> =>
+  runners[runner._tag].resolve(runner as never)
 // The usage an observation reports for its session: the provider's measured total, or
 // NotReported when the observation carries no report. The model is the session's staff and
 // the instant is the observation event, so neither is copied here.

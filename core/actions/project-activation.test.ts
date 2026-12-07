@@ -244,20 +244,27 @@ test('first work pins the old bound launch when it beats the replacement commit'
     yield* f.operations.reserve(old)
     yield* f.operations.spawn
     yield* f.operations.acknowledge(old, f.nonces.get(old)!)
-    const credential = yield* f.credentials.collect(old, f.nonces.get(old)!)
-    f.running.delete(old)
-    yield* f.operations.reserve(replacement)
-    yield* f.operations.spawn
-    const ready = yield* readOpenProject(f.journal)
-    const { state } = yield* startWork(f.journal, ready)
-    expect(yield* Effect.result(f.operations.acknowledge(replacement, f.nonces.get(replacement)!))).toMatchObject(refused('RetiredSession'))
-    expect(yield* Effect.result(f.credentials.collect(replacement, f.nonces.get(replacement)!)))
-      .toMatchObject(refused('RetiredSession'))
-    expect(yield* Effect.result(f.credentials.authenticate(old, credential))).toMatchObject(refused('RetiredSession'))
-    expect(yield* f.journal.eventsAfter(state.read)).toEqual([])
-    const cleaned = yield* f.operations.reconcile
-    expect(cleaned?.state.phase).toMatchObject({ _tag: 'Started' })
-    expect(cleaned?.state.sessions.get(replacement)?._tag).toBe('Ended')
-    expect(f.running.has(replacement)).toBe(false)
+    const savedPane = process.env.TMUX_PANE
+    process.env.TMUX_PANE = '%' + Number.parseInt(old.slice(8), 16)
+    try {
+      const credential = yield* f.credentials.collect(old, f.nonces.get(old)!)
+      f.running.delete(old)
+      yield* f.operations.reserve(replacement)
+      yield* f.operations.spawn
+      const ready = yield* readOpenProject(f.journal)
+      const { state } = yield* startWork(f.journal, ready)
+      expect(yield* Effect.result(f.operations.acknowledge(replacement, f.nonces.get(replacement)!))).toMatchObject(refused('RetiredSession'))
+      expect(yield* Effect.result(f.credentials.collect(replacement, f.nonces.get(replacement)!)))
+        .toMatchObject(refused('RetiredSession'))
+      expect(yield* Effect.result(f.credentials.authenticate(old, credential))).toMatchObject(refused('RetiredSession'))
+      expect(yield* f.journal.eventsAfter(state.read)).toEqual([])
+      const cleaned = yield* f.operations.reconcile
+      expect(cleaned?.state.phase).toMatchObject({ _tag: 'Started' })
+      expect(cleaned?.state.sessions.get(replacement)?._tag).toBe('Ended')
+      expect(f.running.has(replacement)).toBe(false)
+    } finally {
+      if (savedPane === undefined) delete process.env.TMUX_PANE
+      else process.env.TMUX_PANE = savedPane
+    }
   }))),
 ))
