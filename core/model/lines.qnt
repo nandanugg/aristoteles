@@ -130,7 +130,7 @@ module lines {
   type ProposalKey = ProposalPhase[PhaseKey, PhaseKey]
   type ProposalMove = ProposalNext | Submit | SendBack | Accept | Remove | ReleaseProposalReview
   pure val proposalLine: Line[ProposalKey, ProposalMove] = Map(
-    Drafting(NoPayload) -> { owes: Proposer, moves: Set((Submit, ProposalReview(NoPayload))) },
+    Drafting(NoPayload) -> { owes: Proposer, moves: Set((Submit, ProposalReview(NoPayload)), (Submit, WaitingForOwner(NoPayload))) },
     ProposalReview(NoPayload) -> { owes: Reviewer, moves: Set((ProposalNext, ProposalReview(NoPayload)), (ReleaseProposalReview, ProposalReview(NoPayload)),
       (ProposalNext, WaitingForOwner(NoPayload)), (SendBack, Drafting(NoPayload))) },
     WaitingForOwner(NoPayload) -> { owes: Owner, moves: Set((SendBack, Drafting(NoPayload)),
@@ -150,6 +150,11 @@ module lines {
 
   pure def submit(proposal: Proposal): Proposal = match proposal {
     | Drafting(draft) => proposalMove(proposal, Submit, ProposalReview({ draft: draft, review: Waiting }))
+    | _ => proposal
+  }
+  // An onboarding draft goes straight to the owner: no fresh review serves it.
+  pure def submitToOwner(proposal: Proposal): Proposal = match proposal {
+    | Drafting(draft) => proposalMove(proposal, Submit, WaitingForOwner(draft))
     | _ => proposal
   }
   pure def reviewProposal(proposal: Proposal, by: int): Proposal = match proposal {

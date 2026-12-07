@@ -5,10 +5,9 @@ import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { basename, dirname } from 'node:path'
 import { startProjectServer } from '../adapters/web/project-server.ts'
-import { assignProposalReview } from '../core/actions/proposal.ts'
 import { ProposalKey, ProposalValue } from '../core/schema/project.ts'
-import { create, open, owner, session, startFixtureSession, withJournal } from '../src/store/project.probe.ts'
-import { cliProposal, direction, evidence } from '../src/store/proposal.probe.ts'
+import { create, open, owner, startFixtureSession, withJournal } from '../src/store/project.probe.ts'
+import { cliProposal, direction } from '../src/store/proposal.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
 const role = Schema.decodeUnknownSync(ProposalValue)({
@@ -20,13 +19,10 @@ const waiting = (journal, project, key, value) => Effect.gen(function* () {
   const line = { line: 'Proposal', key: ProposalKey.make(key) }
   const opened = yield* cliProposal(journal, project, { ...line, move: 'open',
     input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
+  // An onboarding draft waits for the owner directly; no fresh reviewer serves it.
   const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value } })
-  const proposal = submitted.state.proposals.get(line.key)
-  if (!proposal) throw new Error('Missing proposal ' + key)
-  const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
-  return (yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-    input: { facts: evidence('Holds', value._tag) } },
-  { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })).state
+  if (!submitted.state.proposals.has(line.key)) throw new Error('Missing proposal ' + key)
+  return submitted.state
 })
 
 test('the owner walks Directions to Staffing through the locked steps', () =>
@@ -81,7 +77,7 @@ test('the owner walks Directions to Staffing through the locked steps', () =>
       // The role cards keep the role record, its subagent allowance and the new role in progress.
       yield* Effect.promise(() => section('Roles').getByText('Allowed subagents · 2', { exact: true }).first().waitFor())
       yield* Effect.promise(() => section('Roles').getByText('Pipeline role', { exact: true }).waitFor())
-      yield* Effect.promise(() => page.locator('[id="proposal:checker"]').getByText('Assessing new role…', { exact: true }).waitFor())
+      yield* Effect.promise(() => page.locator('[id="proposal:checker"]').getByText('Checker', { exact: true }).waitFor())
       // The onboarding modal card uses the old mapped chip too.
       yield* Effect.promise(() => page.locator('[id="proposal:checker"]').dispatchEvent('click'))
       const proposalModal = page.locator('.modal')

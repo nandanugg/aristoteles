@@ -493,6 +493,12 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
         }
         if (event.move === 'sendBack')
           return `Proposal ${event.key} returned\n${event.from === 'Reviewing' ? reviewFactsWords(event.input.facts).join('\n') : event.input.why}`
+        if (event.from === 'Drafting' && event.move === 'submit') {
+          const proposal = project.proposals.get(event.key)
+          return proposal?.subject._tag === 'Onboarding'
+            ? `Proposal ${event.key} submitted to the owner.`
+            : `Proposal ${event.key} submitted for review.`
+        }
         if (event.from === null && event.move === 'submit')
           return event.input.subject._tag === 'Contract'
             ? `Contract proposal ${event.key} submitted for parent ${event.input.subject.parent}.`

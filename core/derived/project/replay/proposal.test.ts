@@ -6,6 +6,8 @@ import { openPageProject, receiveProjectPayload } from '../../../../adapters/web
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
 import { startSession, create, open, session, staff, startFixtureSession, withJournal } from '../../../../src/store/project.probe.ts'
 import { cliProposal, direction, evidence } from '../../../../src/store/proposal.probe.ts'
+import { startWork } from '../../../../src/store/project-activation.probe.ts'
+import { activateTasks } from '../../../../src/store/task.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../../../src/store/question.probe.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
 import { ownerProposals } from '../review.ts'
@@ -33,7 +35,8 @@ for (const kind of kinds) test('onboarding review — ' + kind, () => withJourna
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const live = yield* startFixtureSession(journal, opened.state)
+    const active = yield* startWork(journal, yield* activateTasks(journal, opened.state))
+    const live = yield* startFixtureSession(journal, active.state)
     yield* cliProposal(journal, live.state, { line: 'Proposal', key, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction } }, staffAuthorityOf())
     const snapshot = yield* projectSnapshot(journal)
     const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => snapshot.json()), () => {}))

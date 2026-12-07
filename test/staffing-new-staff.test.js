@@ -53,7 +53,7 @@ test('a new staff takes a role and the staffing checker accepts the sent plan', 
       yield* Effect.promise(() => staffing.getByRole('button', { name: 'Send the staffing for review', exact: true }).click())
       let project = yield* readOpenProject(journal)
       const sent = (current) => [...current.proposals.values()].find(({ subject, phase }) =>
-        phase._tag === 'Reviewing' && subject.value._tag === 'Staffing' &&
+        phase._tag === 'WaitingForOwner' && subject.value._tag === 'Staffing' &&
         [...subject.value.staff.values()].some(({ key }) => key === 'staff:new-1'))
       let proposal = sent(project)
       for (let index = 0; index < 400 && proposal === undefined; index++) {
@@ -62,7 +62,7 @@ test('a new staff takes a role and the staffing checker accepts the sent plan', 
         proposal = sent(project)
       }
       expect(proposal).toBeDefined()
-      expect(proposal.phase._tag).toBe('Reviewing')
+      expect(proposal.phase._tag).toBe('WaitingForOwner')
       if (proposal.subject.value._tag !== 'Staffing') throw new Error('Not a staffing proposal')
       expect(Result.isSuccess(validateStaffing(project, proposal.subject.value, 'submit'))).toBe(true)
     } finally {

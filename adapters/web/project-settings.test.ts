@@ -8,9 +8,9 @@ import {
   ProposalKey, Refusal, settingsOf, settingsVersion, type Of, type Project, type Submission,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
-import { create, open, session, staff, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
-import { acceptStaffing, cliProposal, evidence, settingsValue } from '../../src/store/proposal.probe.ts'
-import { acceptDirection, promptDirection } from '../../src/store/task.probe.ts'
+import { create, open, session, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
+import { cliProposal, evidence, settingsValue } from '../../src/store/proposal.probe.ts'
+import { activateTasks } from '../../src/store/task.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { projectSubmission } from './project.ts'
 import { settingsDraft, settingsProposal, settingsRemove, settingsSubmit } from './app/project-gear.ts'
@@ -60,7 +60,7 @@ test('the page opens and submits a settings proposal; nothing changes before the
     const submitted = yield* post({ read: draft.success.read, line: 'Proposal', key, move: 'submit', input: { value } })
     expect(Result.isSuccess(submitted)).toBe(true)
     const reviewed = yield* readOpenProject(journal)
-    expect(reviewed.proposals.get(key)?.phase._tag).toBe('Reviewing')
+    expect(reviewed.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
     expect(reviewed.proposals.get(key)?.subject.value).toMatchObject({ _tag: 'Settings', retryLimit: 2, hostWait: 5 })
     // A submitted proposal still changes nothing until the owner accepts it.
     expect(settingsVersion(reviewed)).toBeUndefined()
@@ -77,11 +77,8 @@ test('the gear re-bases an equal-value settings draft and acceptance stores the 
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const staffed = yield* acceptStaffing(journal, opened.state, {
-      staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]),
-    })
-    const directed = yield* acceptDirection(journal, staffed, promptDirection)
-    const live = yield* startFixtureSession(journal, directed)
+    // A post-activation settings change keeps the fresh review path.
+    const live = yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
     const initialKey = ProposalKey.make('proposal:settings-initial')
     const draftKey = ProposalKey.make('proposal:settings-draft')
     const laterKey = ProposalKey.make('proposal:settings-later')
@@ -168,11 +165,8 @@ test('the gear edits a settings draft the host sent back and activation is no lo
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const staffed = yield* acceptStaffing(journal, opened.state, {
-      staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]),
-    })
-    const directed = yield* acceptDirection(journal, staffed, promptDirection)
-    const live = yield* startFixtureSession(journal, directed)
+    // A post-activation settings change keeps the fresh review path.
+    const live = yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
     const key = ProposalKey.make('proposal:settings-draft')
     const line = { line: 'Proposal', key } as const
     const value = settingsValue(2, 5)
@@ -229,11 +223,8 @@ test('the owner removes a staff-proposed settings draft and the gear form is usa
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const staffed = yield* acceptStaffing(journal, opened.state, {
-      staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]),
-    })
-    const directed = yield* acceptDirection(journal, staffed, promptDirection)
-    const live = yield* startFixtureSession(journal, directed)
+    // A post-activation settings change keeps the fresh review path.
+    const live = yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
     const key = ProposalKey.make('proposal:settings-staff-draft')
     const line = { line: 'Proposal', key } as const
     const staffAuth = staffAuthorityOf(session)

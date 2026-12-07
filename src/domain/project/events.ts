@@ -260,11 +260,11 @@ export const questionLine = line({
 export const proposalLine = line({
   null: { from: Schema.Null, owes: 'Anyone', moves: {
     open: { to: ['Drafting'], input: proposalOpening, submission: { move: 'open', input: proposalOpening } },
-    submit: { to: ['Reviewing'], input: firstProposal, owes: 'Pipeline',
+    submit: { to: ['Reviewing', 'WaitingForOwner'], input: firstProposal, owes: 'Pipeline',
       submission: { move: 'submit', input: firstProposal } },
   } },
   Drafting: { from: Schema.Literal('Drafting'), owes: 'Proposer', moves: {
-    submit: { to: ['Reviewing'], input: proposalDraft, submission: { move: 'submit', input: proposalDraft } },
+    submit: { to: ['Reviewing', 'WaitingForOwner'], input: proposalDraft, submission: { move: 'submit', input: proposalDraft } },
     remove: { to: ['Removed'], input: empty, owes: 'Engine' },
   } },
   Reviewing: { from: Schema.Literal('Reviewing'), owes: 'Reviewer', moves: {

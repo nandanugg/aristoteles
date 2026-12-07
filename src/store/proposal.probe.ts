@@ -58,6 +58,9 @@ export const proposeSettings = (
   const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value } })
   const proposal = submitted.state.proposals.get(key)
   if (!proposal) throw new Error('Missing settings proposal')
+  // An onboarding settings change goes straight to the owner; after activation a fresh child
+  // still serves it.
+  if (proposal.phase._tag === 'WaitingForOwner') return { state: submitted.state, key }
   const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
   const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
     input: { facts: evidence('Holds', 'Settings') } },
@@ -74,21 +77,26 @@ export const acceptSettings = (
   return yield* readOpenProject(journal)
 })
 
-// Earlier capacity fixtures now install staffing through the same reviewed proposal flow.
+// Earlier capacity fixtures now install staffing through the same proposal flow: onboarding
+// submits it straight to the owner; a later staffing change still goes through its review.
 export const acceptStaffing = (journal: Journal, project: Project, plan: StaffingPlan) => Effect.gen(function* () {
   const key = ProposalKey.make('proposal:staffing-' + project.read)
   const proposed = yield* proposeStaffing(journal, project, plan, key)
-  const existing = [...proposed.state.sessions.values()].find((item) => item._tag === 'Live' && item.staff === staff.key)
-  const started = existing?._tag === 'Live' ? proposed.state : (yield* startSession(journal, proposed.state, {
+  const line = { line: 'Proposal', key } as const
+  const staged = yield* cliProposal(journal, proposed.state, { ...line, move: 'submit', input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } } })
+  const proposal = staged.state.proposals.get(key)
+  if (!proposal) throw new Error('Missing staffing proposal')
+  if (proposal.phase._tag === 'WaitingForOwner') {
+    yield* cliProposal(journal, staged.state, { ...line, move: 'accept', input: {} })
+    return yield* readOpenProject(journal)
+  }
+  const existing = [...staged.state.sessions.values()].find((item) => item._tag === 'Live' && item.staff === staff.key)
+  const started = existing?._tag === 'Live' ? staged.state : (yield* startSession(journal, staged.state, {
     key: StaffSessionKey.make('session:bootstrap-' + project.read), staff: staff.key, address: session.address, staffedIn: staffedIn(project),
   })).state
   const live = existing?._tag === 'Live' ? existing : [...started.sessions.values()].find((item) => item._tag === 'Live')
   if (live?._tag !== 'Live') throw new Error('Missing onboarding session')
-  const line = { line: 'Proposal', key } as const
-  const staged = yield* cliProposal(journal, started, { ...line, move: 'submit', input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } } })
-  const proposal = staged.state.proposals.get(key)
-  if (!proposal) throw new Error('Missing staffing proposal')
-  const assigned = yield* assignProposalReview(journal, proposal, live, staged.state.read)
+  const assigned = yield* assignProposalReview(journal, proposal, live, started.read)
   const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review', input: { facts: evidence('Holds', 'Staffing') } }, {
     _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn,
   })

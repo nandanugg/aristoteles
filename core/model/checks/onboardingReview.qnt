@@ -1,10 +1,13 @@
-// The host serves its role before the owner accepts; a departed host cannot report.
+// A work proposal is served before the owner accepts; a departed host cannot report.
 //
-// A proposal waits in a host review. A report may move it to the owner only when it belongs
-// to this review's child (`servedGuard`) and comes from the live host session (`liveGuard`).
-// After the host's session ends and a new lifetime starts, the old child's report is refused
-// and the new host must serve the review before acceptance. The owner accepts only a
-// proposal a live report served; the acceptance is refused otherwise and sets no early flag.
+// This claim is narrowed to non-onboarding proposals: an onboarding draft submits straight
+// to the owner (`lines.submitToOwner`) and has no fresh review to serve. After activation a
+// Fix, Contract or new Direction still waits in a host review. A report may move it to the
+// owner only when it belongs to this review's child (`servedGuard`) and comes from the live
+// host session (`liveGuard`). After the host's session ends and a new lifetime starts, the
+// old child's report is refused and the new host must serve the review before acceptance.
+// The owner accepts only a proposal a live report served; the acceptance is refused otherwise
+// and sets no early flag.
 //
 // `liveGuard` is the departed-host guard certified by this check's mutant: without it a
 // report from the ended session applies, the proposal reaches the owner unserved, and the

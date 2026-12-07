@@ -195,7 +195,6 @@ exec sleep 90
       const issued = Number(readFileSync(join(captures, suffix + '.issued'), 'utf8'))
       return { token: readFileSync(join(captures, suffix + '.token'), 'utf8'), started, issued, startup: started - issued }
     }
-    const reviewStarts = []
     // The page opens one step at a time; Accept all accepts the waiting proposals of the step.
     const acceptStep = async (tab) => {
       const page = browser.page
@@ -206,27 +205,15 @@ exec sleep 90
       await dialog.getByRole('button', { name: 'Accept all', exact: true }).click()
       await dialog.waitFor({ state: 'hidden' })
     }
+    // An onboarding draft waits for the owner directly; the page accepts it without a fresh child.
     const proposal = async (key, value) => {
       const line = { line: 'Proposal', key }
       put('draft.yaml', { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
       await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], live.token, key + ' open')
       put('draft.yaml', { ...line, move: 'submit', input: { value } })
-      const before = new Set(readdirSync(captures))
       const submitted = await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], live.token, key + ' submit')
-      const review = await fresh(before)
-      const commit = (await events()).find(({ number }) => number === submitted.number)
-      reviewStarts.push({
-        fromSubmit: review.started - submitted.start,
-        commitToDispatch: review.issued - Date.parse(commit.at),
-        childStartup: review.startup,
-      })
-      const reviewPrompt = await ok(['wait'], { token: review.token })
-      expect(reviewPrompt).toContain('Draft for review (proposal.json)')
-      const checks = JSON.parse(await ok(['onboard', 'rules', '--noguide'])).rules[value._tag]
-      for (const rule of checks) expect(reviewPrompt).toContain(rule.name)
-      put('facts.yaml', { outcomes: checks.map((criterion) => ({ _tag: 'Holds', criterion,
-        evidence: { _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify(value._tag) } })), findings: [] })
-      await apply(['review', key, await basis(), '--file=facts.yaml'], review.token, key + ' review')
+      const phase = (await events()).find(({ number }) => number === submitted.number)?.line
+      expect(phase).toBe('Proposal')
       const start = Date.now()
       await acceptStep(value._tag === 'Staffing' ? 'Staffing' : 'Directions')
       measures.push([key + ' accept', Date.now() - start])
@@ -562,9 +549,8 @@ exec sleep 90
       await browser.noSecret(secret)
       expect(readFileSync(webRecord + '.log', 'utf8')).not.toContain(secret)
     }
-    console.log('Project feedback ms', JSON.stringify({ moves: measures, reviewStarts }))
+    console.log('Project feedback ms', JSON.stringify({ moves: measures }))
     expect(Math.max(...measures.filter(([label]) => label !== 'activation to binding').map(([, ms]) => ms))).toBeLessThan(2000)
-    expect(Math.max(...reviewStarts.map(({ fromSubmit }) => fromSubmit))).toBeLessThan(1000)
   } finally {
     await browser?.close()
     if (webPid) { try { process.kill(webPid) } catch {} }

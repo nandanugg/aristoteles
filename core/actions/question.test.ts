@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
-import { cliProposal, evidence, proposeStaffing } from '../../src/store/proposal.probe.ts'
-import { assignProposalReview } from './proposal.ts'
+import { cliProposal, proposeStaffing } from '../../src/store/proposal.probe.ts'
+
 import { projectQuestionWords, questionAddressText } from '../../adapters/words/project.ts'
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
 import { answerFromForm, questionAnswerSubmission } from '../../adapters/web/app/project-question.ts'
@@ -139,9 +139,10 @@ test('the host consults the owner on a particular staffing draft basis', () => w
     const sent = yield* cliProposal(journal, firstAnswer.state, send)
     const proposal = sent.state.proposals.get(line.key)
     if (!proposal) throw new Error('No staffing proposal')
-    yield* assignProposalReview(journal, proposal, session, sent.state.read)
-    const returned = yield* cliProposal(journal, yield* readOpenProject(journal), { ...line, move: 'review', input: { facts: evidence('Breaks', 'Staffing') } },
-      { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
+    // An onboarding draft waits for the owner directly; the owner sends it back as the review.
+    expect(proposal.phase._tag).toBe('WaitingForOwner')
+    const returned = yield* cliProposal(journal, sent.state,
+      { ...line, move: 'sendBack', input: { why: 'Use one slot.' } })
     const laterKey = QuestionKey.make('question:revised')
     const latest = yield* consult(laterKey, returned.state)
     expect(questionsFor(latest.state, owner).map(({ question, owner }) => ({ line: 'Question', owner, key: question.key }))).toEqual([address(laterKey)])

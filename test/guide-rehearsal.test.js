@@ -7,12 +7,11 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Effect, Schema } from 'effect'
-import { assignProposalReview } from '../core/actions/proposal.ts'
 import { readOpenProject } from '../core/actions/staff-session.ts'
 import { projectActivationFiles, projectActivationOperations, resumeProjectActivation } from '../adapters/live/activation.ts'
-import { ApprovedFiles, ProposalKey, hostRole, staffOf, staffedIn } from '../core/schema/project.ts'
+import { ApprovedFiles, ProposalKey } from '../core/schema/project.ts'
 import { open, ownerInput } from '../src/store/project.probe.ts'
-import { cliProposal, evidence } from '../src/store/proposal.probe.ts'
+import { cliProposal } from '../src/store/proposal.probe.ts'
 import { ownerAuthority } from '../src/store/question.probe.ts'
 
 const bin = resolve(import.meta.dir, '../bin/work.js')
@@ -32,19 +31,17 @@ const block = (text, schema) => {
 
 const proposal = (value, key) => ({ ...value, key })
 
-const submitAndAccept = (journal, project, input, live, kind) => Effect.gen(function* () {
+// An onboarding draft waits for the owner directly; the guide's submit is the whole review.
+const submitAndAccept = (journal, project, input, live) => Effect.gen(function* () {
   const staff = { _tag: 'Staff', session: live }
   const line = { line: 'Proposal', key: input.key }
   const opened = yield* cliProposal(journal, project, input, staff)
   const submitted = yield* cliProposal(journal, opened.state,
     { ...line, move: 'submit', input: { value: input.input.value } }, staff)
   const proposal = submitted.state.proposals.get(ProposalKey.make(input.key))
-  if (!proposal) throw new Error('The guide proposal did not open: ' + input.key)
-  const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
-  const reviewed = yield* cliProposal(journal, assigned.state,
-    { ...line, move: 'review', input: { facts: evidence('Holds', kind) } },
-    { _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn })
-  return (yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} }, ownerAuthority)).state
+  if (proposal?.phase._tag !== 'WaitingForOwner')
+    throw new Error('The guide proposal did not reach the owner: ' + input.key)
+  return (yield* cliProposal(journal, submitted.state, { ...line, move: 'accept', input: {} }, ownerAuthority)).state
 })
 
 test('a fake host onboards using only work guide topics and their examples', () =>
@@ -103,8 +100,8 @@ test('a fake host onboards using only work guide topics and their examples', () 
 
       const direction = proposal(block(onboarding, 'ProposalSubmission'), 'proposal:direction')
       const plan = proposal(block(staffing, 'ProposalSubmission'), 'proposal:staffing')
-      const directed = yield* submitAndAccept(journal, started.state, direction, live, 'Direction')
-      const staffed = yield* submitAndAccept(journal, directed, plan, live, 'Staffing')
+      const directed = yield* submitAndAccept(journal, started.state, direction, live)
+      const staffed = yield* submitAndAccept(journal, directed, plan, live)
 
       const accepted = [...staffed.proposals.values()].filter(({ phase }) => phase._tag === 'Accepted')
       expect(accepted.map(({ subject }) => subject.value._tag).sort()).toEqual(['Direction', 'Staffing'])

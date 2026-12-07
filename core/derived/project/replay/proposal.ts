@@ -69,7 +69,8 @@ export const replayOnboardingReview = async (trace: Trace, kind: Kind, port: Onb
         }
         if ((applied === 'Committed') !== fresh) throw new Error('Review authority differs from the model')
         returned ||= fresh && !holds
-        stale ||= before.lifetime === 2 && lifetime === 1 && child === 2
+        // The model records every report that did not belong to this review's child.
+        stale ||= !fresh
         break
       }
       default: throw new Error('Unknown onboarding action: ' + step.action)

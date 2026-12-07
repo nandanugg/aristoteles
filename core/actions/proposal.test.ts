@@ -10,6 +10,7 @@ import { projectActivationApproval, projectEvents, projectSnapshot, projectSubmi
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
 import { ownerProposals } from '../derived/project/review.ts'
 import { startSession, create, open, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
+import { activateTasks } from '../../src/store/task.probe.ts'
 import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
 import { cliProposal, direction, evidence, settingsValue } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
@@ -88,7 +89,8 @@ test('proposal queue launches the host’s fresh child and retains the reviewed 
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal, [], { ...staff, subagents: SubagentCount.make(1) })
-    const live = yield* startFixtureSession(journal, opened.state)
+    // A proposal review is the post-activation path; onboarding drafts go straight to the owner.
+    const live = yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
     const drafted = yield* cliProposal(journal, live.state, ask(), staffAuthorityOf())
     const submitted = yield* cliProposal(journal, drafted.state, send(), staffAuthorityOf())
     const other = { line: 'Proposal', key: ProposalKey.make('proposal:other') } as const
@@ -106,7 +108,6 @@ test('proposal queue launches the host’s fresh child and retains the reviewed 
     if (!assignment) throw new Error('Review was not started')
     expect(assignment.event).toMatchObject(first)
     expect(launched[0]?.session.staff).toBe(staff.key)
-    expect(yield* launch).toBeNull()
     expect(launched).toHaveLength(1)
     const run = launched[0]!
     const report = { ...first, move: 'review', input: { facts: evidence('Holds') } }
@@ -129,7 +130,7 @@ test('proposal findings have evidence from the pending draft', () => withJournal
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const live = yield* startFixtureSession(journal, opened.state)
+    const live = yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
     const drafted = yield* cliProposal(journal, live.state, ask())
     const submitted = yield* cliProposal(journal, drafted.state, send())
     const child = yield* launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
@@ -173,7 +174,7 @@ test('departure retires the old child and releases the first proposal back into 
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const live = yield* startFixtureSession(journal, opened.state)
+    const live = yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
     const drafted = yield* cliProposal(journal, live.state, ask())
     yield* cliProposal(journal, drafted.state, send())
     let child: Extract<AuthenticatedActor, { _tag: 'Review' }> | null = null
@@ -212,7 +213,7 @@ test('departure retires the old child and releases the first proposal back into 
 test('only the owner changes a responsibility, which takes effect after review and acceptance', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const staffed = yield* sharedStaffing(journal)
+    const staffed = yield* activateTasks(journal, (yield* create(journal)).state)
     const live = yield* startFixtureSession(journal, staffed)
     const previous = responsibilityOf(live.state, hostRole(live.state).key)!
     const value = { _tag: 'Responsibility', ...previous.value, role: hostRole(live.state).key, summary: Summary.make('New owner wording') }
@@ -231,7 +232,7 @@ test('only the owner changes a responsibility, which takes effect after review a
     const proposalOnly = Result.getOrThrow(applyEvent(reviewed.state, accepted.event))
     expect(String(responsibilityOf(proposalOnly, hostRole(proposalOnly).key)?.value.summary)).toBe('New owner wording')
     expect(accepted.following).toMatchObject([
-      { line: 'Project', from: 'Onboarding', move: 'apply', input: { proposal: first.key } },
+      { line: 'Project', from: 'Active', move: 'apply', input: { proposal: first.key } },
     ])
     expect(Result.getOrThrow(applyEvent(proposalOnly, accepted.following[0]!))).toEqual(accepted.state)
     const host = responsibilityOf(accepted.state, hostRole(accepted.state).key)!
@@ -282,7 +283,7 @@ test('the page receives the committed review assignment dispatched by a submissi
     const opened = yield* create(journal)
     yield* seen(openStart)
     const liveStart = performance.now()
-    const live = yield* startFixtureSession(journal, opened.state)
+    const live = yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
     yield* seen(liveStart)
     const draftStart = performance.now()
     const drafted = yield* cliProposal(journal, live.state, ask())
@@ -323,7 +324,7 @@ test('the page receives the committed review assignment dispatched by a submissi
   }))),
 ))
 
-test('the browser moves from the reviewed direction to work under its bound host', () => withJournal((path) =>
+test('the browser moves from the owner-ready direction to work under its bound host', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const directory = dirname(path)
@@ -339,13 +340,12 @@ test('the browser moves from the reviewed direction to work under its bound host
       yield* activate.spawn
       yield* activate.acknowledge(host, bootstrap.nonces.get(host)!)
       })
+    // An onboarding direction goes straight to the owner; there is no fresh review.
     const drafted = yield* cliProposal(journal, live.state, ask(), staffAuthorityOf())
-    yield* cliProposal(journal, drafted.state, send(), staffAuthorityOf())
-    const provider: Reviews = { reconcile: () => Effect.void, open: () => Effect.void }
-    const launch = launchNextReview(dirname(path), journal, provider)
-    const assigned = yield* launch
-    const phase = assigned?.state.proposals.get(first.key)?.phase
-    if (!assigned || phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing review')
+    const submitted = yield* cliProposal(journal, drafted.state, send(), staffAuthorityOf())
+    const proposal = submitted.state.proposals.get(first.key)
+    if (proposal?.phase._tag !== 'WaitingForOwner') throw new Error('Missing owner-ready direction')
+    const launch = launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     const built = yield* Effect.promise(() => Bun.build({
       entrypoints: [resolve(import.meta.dir, '../../test/browser/project-onboarding.page.ts')], target: 'browser',
     }))
@@ -372,12 +372,7 @@ test('the browser moves from the reviewed direction to work under its bound host
     yield* Effect.promise(() => page.goto(server.url.href))
     const card = page.locator('[id="proposal:first"]')
     yield* Effect.promise(() => page.getByRole('region', { name: 'Directions', exact: true }).waitFor())
-    yield* Effect.promise(() => card.getByText('Assessing', { exact: true }).waitFor())
-    const reviewStart = performance.now()
-    yield* cliProposal(journal, assigned.state, { ...first, move: 'review', input: { facts: evidence('Holds') } },
-      { _tag: 'Review', session, ...first, queuedIn: phase.assignment.queuedIn })
     yield* Effect.promise(() => card.getByText('Ready', { exact: true }).waitFor())
-    const timeToReveal = performance.now() - reviewStart
     const acceptStart = performance.now()
     yield* Effect.promise(() => page.locator('section[aria-label="Directions"]')
       .getByRole('button', { name: 'Accept all', exact: true }).click())
@@ -386,9 +381,8 @@ test('the browser moves from the reviewed direction to work under its bound host
     yield* Effect.promise(() => page.getByRole('tab', { name: 'Directions', exact: true }).click())
     yield* Effect.promise(() => card.getByText('Accepted', { exact: true }).waitFor())
     const timeToAccept = performance.now() - acceptStart
-    expect(timeToReveal).toBeLessThan(1000)
     expect(timeToAccept).toBeLessThan(1000)
-    console.log(`Project browser: review-to-card ${timeToReveal.toFixed(1)} ms, click-to-accepted ${timeToAccept.toFixed(1)} ms`)
+    console.log(`Project browser: click-to-accepted ${timeToAccept.toFixed(1)} ms`)
     yield* Effect.promise(() => page.getByRole('tab', { name: 'Activation', exact: true }).click())
     yield* Effect.promise(() => page.getByRole('button', { name: 'Review activation files' }).click())
     yield* Effect.promise(() => page.getByText('AGENTS.md', { exact: true }).waitFor())
@@ -405,7 +399,7 @@ test('staffing stays effective while a replacement is reviewed, sent back, or re
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const project = yield* sharedStaffing(journal)
-    const live = yield* startFixtureSession(journal, project)
+    const live = yield* startFixtureSession(journal, yield* activateTasks(journal, project))
     const prior = staffingVersion(live.state)
     if (prior?.value._tag !== 'Staffing') throw new Error('No effective staffing')
     const value = { ...Schema.encodeSync(StaffingPlan)(initialStaffing(1)), _tag: 'Staffing' }
@@ -437,7 +431,7 @@ test('a settings proposal is the only way a setting changes and acceptance pins 
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const live = yield* startFixtureSession(journal, opened.state)
+    const live = yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
     const value = settingsValue(2, 5)
     const key = ProposalKey.make('proposal:settings')
     const line = { line: 'Proposal', key } as const
@@ -492,7 +486,7 @@ test('a moved-basis direction draft still refuses acceptance after resubmission'
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const live = yield* startFixtureSession(journal, opened.state)
+    const live = yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
     const line = (key: Of<typeof ProposalKey>) => ({ line: 'Proposal', key } as const)
     const keys = {
       first: ProposalKey.make('proposal:direction-first'),

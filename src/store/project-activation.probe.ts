@@ -43,10 +43,15 @@ export const readyProject = (
   const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })
   const proposal = submitted.state.proposals.get(proposalKey)
   if (!proposal) throw new Error('Missing activation direction')
-  const reviewing = yield* assignProposalReview(journal, proposal, onboarding, submitted.state.read)
-  const reviewed = yield* cliProposal(journal, reviewing.state, { ...line, move: 'review', input: { facts: evidence('Holds') } },
-    { _tag: 'Review', session: onboarding, ...line, queuedIn: proposal.changedIn })
-  const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
+  // Onboarding drafts wait for the owner directly; no fresh child reviews them.
+  let current = submitted.state
+  if (proposal.phase._tag === 'Reviewing') {
+    const reviewing = yield* assignProposalReview(journal, proposal, onboarding, submitted.state.read)
+    const reviewed = yield* cliProposal(journal, reviewing.state, { ...line, move: 'review', input: { facts: evidence('Holds') } },
+      { _tag: 'Review', session: onboarding, ...line, queuedIn: proposal.changedIn })
+    current = reviewed.state
+  }
+  const accepted = yield* cliProposal(journal, current, { ...line, move: 'accept', input: {} })
   const ready = yield* observeSession(journal, accepted.state, onboarding.key, 'Ended')
   const files = yield* projectActivationFiles(directory)
   return { journal, project: ready.state, files, file, directory }

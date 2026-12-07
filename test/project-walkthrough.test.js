@@ -247,30 +247,17 @@ exec sleep 900
       put('task.yaml', draft)
       return apply(['send', await basis(), '--file=task.yaml'], hostToken, label)
     }
-    const proposalRules = JSON.parse(await ok(['onboard', 'rules', '--noguide'])).rules
-    const facts = (tag, verdict = 'Holds') => ({
-      outcomes: proposalRules[tag].map((criterion) => ({ _tag: verdict, criterion,
-        evidence: { _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify(tag) } })),
-      findings: [],
-    })
+    // An onboarding draft waits for the owner directly: submit is the whole review.
     const submitProposal = async (key, value, token = hostToken) => {
       put('draft.yaml', { line: 'Proposal', key, move: 'submit', input: { value } })
-      const before = new Set(readdirSync(captures))
       const submitted = await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], token, key + ' submit')
-      const child = await fresh(before)
-      expect(await ok(['wait'], child.token)).toContain('Draft for review (proposal.json)')
-      return { submitted, child }
-    }
-    const reviewProposal = async (key, tag, child, verdict = 'Holds') => {
-      put('facts.yaml', facts(tag, verdict))
-      return apply(['review', key, await basis(), '--file=facts.yaml'], child.token, key + ' review')
+      return { submitted }
     }
     const propose = async (key, value, token = hostToken) => {
       put('draft.yaml', { line: 'Proposal', key, move: 'open',
         input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
       await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], token, key + ' open')
-      const { child } = await submitProposal(key, value, token)
-      await reviewProposal(key, value._tag, child)
+      await submitProposal(key, value, token)
     }
     let hostToken
     let openingStaff
@@ -394,7 +381,6 @@ exec sleep 900
       await dialog.getByRole('button', { name: 'Accept', exact: true }).waitFor()
       await dialog.getByRole('button', { name: 'Remove', exact: true }).waitFor()
       await dialog.getByRole('button', { name: 'Send back', exact: true }).waitFor()
-      await dialog.getByText('The review holds for this direction.', { exact: true }).waitFor()
       await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'hidden' })
     }, { timeout: 15000 })
@@ -412,8 +398,7 @@ exec sleep 900
       expect(returned).toContain('Proposal proposal:direction returned')
       expect(returned).toContain('Mention the local file.')
       const revised = { ...direction(), summary: 'Keep the local result short, checked and named.' }
-      const { child } = await submitProposal('proposal:direction', revised)
-      await reviewProposal('proposal:direction', 'Direction', child)
+      await submitProposal('proposal:direction', revised)
       await browser.read((await state()).read)
       await card.getByText('Ready', { exact: true }).waitFor()
       await card.getByText('Keep the local result short, checked and named.', { exact: true }).waitFor()
@@ -448,8 +433,7 @@ exec sleep 900
       await browser.read((await state()).read)
       await page.getByRole('tab', { name: 'Roles', exact: true }).click()
       const card = page.locator('[id="proposal:checker"]')
-      await card.getByText('Assessing new role…', { exact: true }).waitFor()
-      await card.getByText(/Checker/u).waitFor()
+      await card.getByText('Checker', { exact: true }).waitFor()
       const { version } = await acceptOnPage('proposal:checker')
       const project = await state()
       checker = project.roles.find((candidate) => candidate.name === 'Checker')
@@ -495,27 +479,17 @@ exec sleep 900
       await form.getByLabel('Summary').fill('Turns project guidance into checked work and reviews.')
       await form.getByLabel('Introduction').fill('Read the direction, prepare work, and check every result.')
       await form.getByLabel('Duties').fill('Prepare proposals\nCheck every result')
-      const before = new Set(readdirSync(captures))
       await form.getByRole('button', { name: 'Revise', exact: true }).click()
-      await roleDetails.getByText('The host is revising this role.', { exact: true }).waitFor()
-      const child = await fresh(before)
-      expect(await ok(['wait'], child.token)).toContain('Draft for review (proposal.json)')
-      await browser.go('staff', screen.staff)
-      await browser.visit('Staff', screen.staff)
-      const reviewQueue = await page.evaluate(() =>
-        document.querySelector('.staff-side section[aria-label="Review queue"]')?.innerText ?? '')
-      expect(reviewQueue).toContain('Responsibility proposal')
-      expect(reviewQueue).toContain('Running')
-      await browser.go('onboarding', screen.onboarding)
-      const proposal = (await state()).proposals.find((candidate) => candidate.subject.value._tag === 'Responsibility')
-      expect(proposal).toBeDefined()
-      await reviewProposal(proposal.key, 'Responsibility', child)
-      await browser.read((await state()).read)
-      await page.getByRole('tab', { name: 'Roles', exact: true }).click()
-      await page.locator('section[aria-label="Roles"] button.review-card')
-        .filter({ hasText: pipelineRole.name }).first().click()
-      await page.locator('.modal').getByText('What should change?', { exact: true }).waitFor()
+      let proposal
+      const proposalDeadline = Date.now() + 5000
+      do {
+        proposal = (await state()).proposals.find((candidate) => candidate.subject.value._tag === 'Responsibility')
+        if (proposal?.phase._tag === 'WaitingForOwner') break
+        await Bun.sleep(50)
+      } while (Date.now() < proposalDeadline)
+      expect(proposal.phase._tag).toBe('WaitingForOwner')
       await page.keyboard.press('Escape')
+      await browser.read((await state()).read)
       const { version } = await acceptOnPage(proposal.key)
       expect(version).toBeGreaterThan(1)
       await page.getByRole('tab', { name: 'Roles', exact: true }).click()
@@ -571,8 +545,7 @@ exec sleep 900
     await browser.step('W23a staffing-submit', async () => {
       await page.getByRole('tab', { name: 'Staffing', exact: true }).click()
       const { plan } = await staffingPlan()
-      const { child } = await submitProposal('proposal:staffing', plan)
-      await reviewProposal('proposal:staffing', 'Staffing', child)
+      await submitProposal('proposal:staffing', plan)
       await browser.read((await state()).read)
       await screen.onboarding.getByText('Host’s proposed arrangement', { exact: true }).waitFor()
       const staffingSection = screen.onboarding.getByRole('region', { name: 'Staffing', exact: true })

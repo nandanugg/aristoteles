@@ -31,10 +31,15 @@ export const acceptDirection = (journal: Journal, project: Project, value: Direc
   const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })
   const proposal = submitted.state.proposals.get(proposalKey)
   if (!proposal) throw new Error('Missing direction to approve')
-  const reviewing = yield* assignProposalReview(journal, proposal, active, submitted.state.read)
-  const reviewed = yield* cliProposal(journal, reviewing.state, { ...line, move: 'review', input: { facts: evidence('Holds') } },
-    { _tag: 'Review', session: active, ...line, queuedIn: proposal.changedIn })
-  const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
+  // Onboarding directions wait for the owner directly; a later version still has its review.
+  let available = submitted.state
+  if (proposal.phase._tag === 'Reviewing') {
+    const reviewing = yield* assignProposalReview(journal, proposal, active, submitted.state.read)
+    const reviewed = yield* cliProposal(journal, reviewing.state, { ...line, move: 'review', input: { facts: evidence('Holds') } },
+      { _tag: 'Review', session: active, ...line, queuedIn: proposal.changedIn })
+    available = reviewed.state
+  }
+  const accepted = yield* cliProposal(journal, available, { ...line, move: 'accept', input: {} })
   return existing ? accepted.state : (yield* observeSession(journal, accepted.state, key, 'Ended')).state
 })
 

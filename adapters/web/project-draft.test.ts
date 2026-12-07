@@ -5,23 +5,20 @@ import { readOpenProject } from '../../core/actions/staff-session.ts'
 
 import { proposalActions } from '../../core/derived/project/review.ts'
 import {
-  ProposalKey, ReviewFacts, StaffingPlan, hostRole, staffOf, staffingPlanOf, staffedIn, type Project,
+  ProposalKey, ReviewFacts, StaffingPlan, staffingPlanOf, type Project,
 } from '../../core/schema/project.ts'
-import { create, open, session, startSession, withJournal } from '../../src/store/project.probe.ts'
+import { create, open, session, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, evidence } from '../../src/store/proposal.probe.ts'
+import { activateTasks } from '../../src/store/task.probe.ts'
 import { onboardingProposals } from '../../core/derived/project/onboarding-step.ts'
 
-// The owner sends a staffing change; the host's review breaks on one finding. The engine sends
-// the proposal back to Drafting, and the owner's onboarding screen must still show the draft with
-// the finding and the move that sends it to the host again.
+// The owner sends a staffing change after activation; the host's review breaks on one finding.
+// The engine sends the proposal back to Drafting, and the owner's onboarding screen must still
+// show the draft with the finding and the move that sends it to the host again.
 const seed = (path: string) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
   const journal = yield* open(path)
   const opened = yield* create(journal)
-  const host = staffOf(opened.state, hostRole(opened.state).key)
-  if (!host) return yield* Effect.die('no host staff')
-  yield* startSession(journal, opened.state, {
-    key: session.key, staff: host.key, address: session.address, staffedIn: staffedIn(opened.state),
-  })
+  yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
   const project = yield* readOpenProject(journal)
   const value = { ...Schema.encodeSync(StaffingPlan)(staffingPlanOf(project)), _tag: 'Staffing' as const }
   const key = ProposalKey.make('proposal:draft-staffing')
@@ -48,7 +45,8 @@ const seed = (path: string) => Effect.runPromise(Effect.scoped(Effect.gen(functi
 test('a broken staffing review leaves the owner draft on the onboarding screen', () => withJournal(async (path) => {
   const project: Project = await seed(path)
   const shown = onboardingProposals(project, 'Staffing')
-  expect(shown.map(({ key }) => String(key))).toEqual(['proposal:draft-staffing'])
+    .filter(({ key }) => String(key) === 'proposal:draft-staffing')
+  expect(shown).toHaveLength(1)
   const draft = shown[0]!
   expect(draft.phase._tag).toBe('Drafting')
   if (draft.phase._tag !== 'Drafting' || draft.phase.feedback._tag !== 'Review')

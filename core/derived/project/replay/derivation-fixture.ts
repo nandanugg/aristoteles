@@ -364,8 +364,12 @@ export const fixtureFor = (project: ProjectType) => {
           attempt: { ...workingAttempt, number: 1, where: 'Subagent' } } }))
     }
     value.tasks = tasks
+    // The fixture's own change instants (10–30) are read by default; only the stale and
+    // unread witnesses sit behind a lower read. The real base journal may now be shorter than
+    // those instants because onboarding has no review events, so the default read is explicit.
     if (facts.parent === 'StaleParent' || facts.prior === 'PriorUnread') value.read = 50
     else if (facts.contract) value.read = 100
+    else value.read = 200
     const built = Schema.decodeUnknownSync(Project)(value)
     expect(Schema.is(Project)(built)).toBe(true)
     return { project: built, task: built.tasks.get(TaskKey.make(SUBJECT))!, blocker: BLOCKER }

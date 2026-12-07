@@ -3,7 +3,7 @@ import { fixKind, staffForFix } from './raised.ts'
 import { nextHostEntry } from './host-review.ts'
 import { hostRole,
   ContractSubject, ContractValue, Direction, ProjectProposal, Proposal, ProposalKey, ProposalValue, Rationale, Standard, acceptedContract, acceptedVersion, raisedReason, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, aiStaffOf, staffOf, subagentCapacity, taskDepth, taskStandards,
-  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, responsibilityOf, roleOf, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, settingsVersion, staffingVersion, staffOfSession, taskRules, proposalSubjectWithValue, type Of, type Task, type Project, type ProposalEvent, type Refusal, type Version, proposalText, versionOf,
+  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, responsibilityOf, roleOf, admittedRole, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, settingsVersion, staffingVersion, staffOfSession, taskRules, proposalSubjectWithValue, type Of, type Task, type Project, type ProposalEvent, type Refusal, type Version, proposalText, versionOf,
 } from '../schema/project.ts'
 
 const wrongMove = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not apply to the proposal’s phase.')))
@@ -58,9 +58,11 @@ function validateValue(
   }
   if (value._tag === 'Contract') return Result.succeed(value)
   if (value._tag === 'Role') return Result.succeed(value)
-  if (value.stages.some(({ role, reviewer }) =>
-    !roleOf(project, role) || (reviewer._tag === 'Role' && !roleOf(project, reviewer.key)))) return wrongActor()
-  return Result.succeed(value)
+  const unknown = value.stages.flatMap(({ role, reviewer }) =>
+    [role, ...(reviewer._tag === 'Role' ? [reviewer.key] : [])])
+    .find((key) => admittedRole(project, key) === undefined)
+  return unknown === undefined ? Result.succeed(value)
+    : Result.fail(refuse('InvalidInput', Rationale.make(`Name a role the project admits: ${unknown}.`)))
 }
 
 // The current accepted contract version a writer pins as its basis.
@@ -396,8 +398,13 @@ export const applyProposalMove = (
     // accepted settings, so an edited draft still applies after another version was accepted; an
     // equal value is still refused below. Other drafts keep the basis they were opened with.
     const settingsBasis = value._tag === 'Settings' ? effectiveVersion(project, value) : undefined
+    // Onboarding drafts go straight to the owner: the host and the owner settle the whole set
+    // at activation, so no fresh reviewer serves them. Any other draft keeps its review.
+    const submitted = project.phase._tag === 'Onboarding'
+      ? { _tag: 'WaitingForOwner' as const, queuedIn: number, facts: { outcomes: [], findings: [] } }
+      : { _tag: 'Reviewing' as const, assignment: { _tag: 'Waiting' as const, queuedIn: number } }
     return Result.flatMap(validateValue(project, value, event.move), (checked) =>
-      move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } },
+      move(submitted,
         value._tag === 'Settings'
           ? { subject: { ...subject, value: checked },
               basis: settingsBasis ? { _tag: 'Version', version: settingsBasis } : { _tag: 'None' } }
