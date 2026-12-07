@@ -291,7 +291,7 @@ function DirectionModal({ project, proposalKey, submit, onClose }: {
     </section>` : null}
     ${acts.map((act) => actCard({ act, project, read: project.read, submit }, act.key))}
     ${waiting ? html`<div class="direction-actions">
-      ${proposal.phase._tag === 'WaitingForOwner' && proposal.phase.facts.outcomes.length
+      ${proposal.subject._tag !== 'Onboarding' && proposal.phase._tag === 'WaitingForOwner' && proposal.phase.facts.outcomes.length
         ? html`<p class="muted direction-review-note">${proposal.phase.facts.outcomes.every((outcome) => outcome._tag === 'Holds')
           ? 'The review holds for this direction.' : 'The review found a break in this direction.'}</p>` : null}
       ${may('accept') ? html`<button class="btn primary" disabled=${busy}

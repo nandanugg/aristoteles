@@ -177,12 +177,12 @@ function RoleStep({ project, onRole, onNewRole, onAccept, onNext, settled }: {
         const value = proposal.subject.value
         if (value._tag !== 'Role') return null
         const state = proposalStateWords(proposal)
+        const loading = proposal.phase._tag === 'Drafting'
         return html`<button class="review-card" key=${proposal.key} id=${proposal.key} data-state=${proposal.phase._tag}
           onClick=${() => onNewRole(proposal)}>
           <span class="review-card-top"><span class="chip review-state" data-state=${state}>${state}</span></span>
-          <strong>Assessing new role…</strong><span class="review-description">${value.name} · ${value.summary}</span>
-          ${proposal.phase._tag !== 'WaitingForOwner'
-            ? html`<div class="review-progress" role="progressbar" aria-label="Assessing role"></div>` : null}
+          <strong>${loading ? 'Assessing new role…' : value.name}</strong><span class="review-description">${value.summary}</span>
+          ${loading ? html`<div class="review-progress" role="progressbar" aria-label="Assessing role"></div>` : null}
         </button>`
       })}
     </div>
