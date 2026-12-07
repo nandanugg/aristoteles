@@ -13,10 +13,11 @@ else, so a Human-served workflow role is served by the owner.
 ## Start from your AI CLI
 
 Open the AI CLI you use (Claude Code, Codex, or another) in the project directory and
-paste this prompt into it. That session is the host: it installs Aristoteles, runs every
-setup command itself, starts the page, and keeps the project moving. The page is the
-project dashboard. The owner accepts or sends back proposals, arranges staffing, and
-approves activation there; the host needs no owner terminal and no copy-paste blocks.
+paste this prompt into it. That session is the host: it installs Aristoteles, opens the
+project with its own staff card and the default Host and Pipeline roles, starts the page,
+and keeps the project moving. The owner's first page is Set up -> Directions. She accepts
+or sends back proposals, arranges staffing, and approves activation there; the host needs
+no owner terminal and no copy-paste blocks.
 
 ```text
 Use aristoteles in this folder.
@@ -31,8 +32,9 @@ project's files to guess an input shape; if a guide does not answer a question, 
 what is missing.
 
 With no command, `work` prints the next step for this folder: it links the /aristoteles
-skill when it is missing, starts the page before a project exists, shows the onboarding
-step, or says `work wait` on an active project. Every command prints a short guide and points
+skill when it is missing, opens a fresh project and starts the page when no project exists,
+shows the onboarding step, or says `work wait` on an active project. Every command prints a
+short guide and points
 to its topic; `--noguide` silences it. The topics ship with the CLI under `guides/`; start with
 `work guide`.
 
@@ -64,23 +66,27 @@ work
 ```
 
 Plain `work` prints the next step for this folder. Before a project exists it
-starts the page and tells the host to onboard there; during onboarding it prints
-the current step; on an active project it points to `work wait`. `work start`
-starts the page directly, and `work stop` stops it. The host runs every setup
-command itself; the owner's choices (proposals, staffing, activation, artifacts) are made on
-the page, with no owner terminal and no copy-paste blocks.
+opens the project with the host's own staff card and the default Host and
+Pipeline roles, starts the page, and points the owner to Set up -> Directions;
+during onboarding it prints the current step; on an active project it points to
+`work wait`. `work start` starts the page directly, and `work stop` stops it. The
+host runs every setup command itself; the owner's choices (proposals, staffing,
+activation, artifacts) are made on the page, with no owner terminal and no
+copy-paste blocks.
 
 `work onboard check --file=project.yaml` is optional: it reads an opening file
-and reports the first failing field without writing the journal. `work start`
-also works from an empty project and opens the page on onboarding. `work
---version` prints the package version, code root, journal format, and Bun
-version. `work doctor` checks Bun 1.4.3 or later, Git, tmux, the code root, and
-the journal format.
+and reports the first failing field without writing the journal. A host that
+wants other roles or staff values may still open the project with `work onboard
+open --file=project.yaml`; otherwise plain `work` or `work session start` opens
+it with the defaults. `work start` also works from an empty project and opens
+the page on the setup steps. `work --version` prints the package version, code
+root, journal format, and Bun version. `work doctor` checks Bun 1.4.3 or later,
+Git, tmux, the code root, and the journal format.
 
-`work guide onboarding` shows the required opening file and the proposal shapes;
-`work onboard open` prints its short guide with its output. The
-host may open the project from its own shell; the owner accepts on the page. The
-`owner.name` in the file must match the project’s Git user name
+`work guide onboarding` shows the opening file and the proposal shapes;
+`work onboard open` prints its short guide with its output. The host opens the
+project from its own shell; the owner accepts on the page. The `owner.name` in
+an explicit opening file must match the project’s Git user name
 (`git config user.name`). A mismatch says which name the file has and which name
 the directory uses.
 

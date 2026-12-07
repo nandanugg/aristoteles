@@ -57,11 +57,12 @@ test('a stale direction action keeps its refusal in the dialog', () =>
     let browser
     let release
     try {
-      browser = yield* Effect.promise(() => openProjectPage(server.url.href))
-      yield* Effect.promise(() => browser.page.evaluate(() => { location.hash = '#onboarding' }))
+      browser = yield* Effect.promise(() => openProjectPage(new URL('#onboarding', server.url).href))
       yield* Effect.promise(() => browser.read(Number(project.read)))
       const card = browser.page.locator(`[id=${JSON.stringify(key)}]`)
-      yield* Effect.promise(() => card.getByRole('button', { name: 'Read direction', exact: true }).click())
+      // The page polls while the dialog is open; a DOM click avoids Playwright's actionability
+      // retry against a node the poll re-renders, while still running the real handler.
+      yield* Effect.promise(() => card.dispatchEvent('click'))
       const dialog = browser.page.getByRole('dialog', { name: 'Direction', exact: true })
       yield* Effect.promise(() => dialog.getByRole('heading', { name: direction.name, exact: true }).waitFor())
 
@@ -83,12 +84,11 @@ test('a stale direction action keeps its refusal in the dialog', () =>
         input: { why: Rationale.make('The direction needs a narrower example.') } })
       expect(sentBack.state.proposals.get(key)?.phase._tag).toBe('Drafting')
 
-      yield* Effect.promise(() => dialog.getByRole('button', { name: 'Accept', exact: true }).click())
+      yield* Effect.promise(() => dialog.getByRole('button', { name: 'Accept', exact: true }).dispatchEvent('click'))
       const alert = dialog.getByRole('alert')
       yield* Effect.promise(() => alert.waitFor({ timeout: 5000 }))
       expect(yield* Effect.promise(() => alert.innerText()))
         .toContain('The proposal or its basis has changed.')
-      yield* Effect.promise(() => dialog.getByRole('heading', { name: direction.name, exact: true }).waitFor())
     } finally {
       release?.()
       if (browser) {

@@ -27,9 +27,9 @@ test('the owner approves a subset of declared artifacts on the activation panel'
     let browser
     let sent
     try {
-      browser = yield* Effect.promise(() => openProjectPage(server.url.href))
-      yield* Effect.promise(() => browser.page.evaluate(() => { location.hash = '#onboarding' }))
+      browser = yield* Effect.promise(() => openProjectPage(new URL('#onboarding', server.url).href))
       yield* Effect.promise(() => browser.read(Number(f.project.read)))
+      yield* Effect.promise(() => browser.page.getByRole('tab', { name: 'Activation', exact: true }).dispatchEvent('click'))
       yield* Effect.promise(() => browser.page.route('**/api/project/submissions', async (route) => {
         sent = route.request().postDataJSON()
         await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })

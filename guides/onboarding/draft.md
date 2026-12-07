@@ -1,12 +1,19 @@
 # Draft and open a project
 
-## The opening file
+## Open the project
 
-The host opens the project with `work onboard open --file=project.yaml` and starts the page
-with `work start` (plain `work` does both when the folder has no project). Run
-`work onboard check --file=project.yaml` before opening; it reads the whole
-opening file without writing the journal, and it fails while any `REPLACE` value remains,
-naming the fields.
+The host opens the project from its own pane. Plain `work` or `work session start` opens a
+fresh project with the host's own staff card and the default Host and Pipeline roles, then
+starts the page. The first page the owner sees is Set up -> Directions; she never fills an
+opening form. The host's own staff card is `staff:host`, named `Host staff`, serving both
+default roles with two subagents and one local subscription. A direction, a role change, and
+a staffing change are then proposals the host drafts and the owner reviews on the page.
+
+A host that needs other roles, staff, or subscription values may open the project explicitly
+with `work onboard open --file=project.yaml`; `work session start` in the host pane opens the page. Run
+`work onboard check --file=project.yaml` before opening; it reads the whole opening file
+without writing the journal, and it fails while any `REPLACE` value remains, naming the
+fields.
 
 The host runs setup from its own shell; no TTY is required. The host runs `work session start` in its own pane once. The owner's choices — proposals,
 staffing, activation, and the artifact set — are made on the page, with no owner terminal and no copy-paste
@@ -151,7 +158,7 @@ may be the owner instead of a role; the work role of a task always needs AI staf
 
 ## The page and activation
 
-Run `work` (or `work start`) from the host shell; the journal defaults to
+Run `work session start` in the host pane; the journal defaults to
 `<project>/.work/journal.db`, and `ARISTOTELES_DB` is optional. The page is a project dashboard,
 not a terminal. Share the printed local page address with the owner.
 

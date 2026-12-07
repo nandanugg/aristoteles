@@ -3,11 +3,11 @@ import { resolve } from 'node:path'
 import { DateTime, Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
-import { nextStep, type Selection } from '../../core/derived/project/next-step.ts'
+import { onboardingProposals, onboardingSteps } from '../../core/derived/project/onboarding-step.ts'
 import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, approvedProposals, hostRole, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
+  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, hostRole, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -206,6 +206,68 @@ const commandWords = (parsed: ReturnType<typeof parseArgs>): readonly string[] =
   return act === undefined ? [command] : [command, act]
 }
 
+// The host opens a fresh project from its own pane (B66): its own staff card, the default
+// Host and Pipeline roles, and one local subscription. The owner never sees an opening form;
+// the first page is Set up -> Directions. An explicit `work onboard open --file` remains for a
+// host that wants other values.
+const hostOpening = (name: string) => ({
+  owner: { _tag: 'Human', name },
+  roles: [
+    { _tag: 'Host', key: 'role:host', name: 'Host',
+      responsibility: { number: 1, acceptedIn: 1, value: {
+        summary: 'Send scoped work', introduction: 'Read the project and establish the scope.',
+        duties: ['Send a task with one role drawn from an accepted direction.'] } } },
+    { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline',
+      responsibility: { number: 1, acceptedIn: 1, value: {
+        summary: 'Review raised work', introduction: 'Read the raised result and its evidence.',
+        duties: ['Record the cause of a raised finding.'] } } },
+  ],
+  staff: {
+    _tag: 'Staff', key: 'staff:host', name: 'Host staff', roles: ['role:host', 'role:pipeline'],
+    subagents: 2, model: 'host', launch: 'host',
+    why: 'The host runs the project and its reviews.',
+    subscription: { key: 'subscription:host' },
+  },
+  subscription: {
+    key: 'subscription:host', provider: 'local', account: 'default', plan: 'standard',
+    usageWindow: 300, sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' },
+  },
+})
+
+// Open the host's own project when the page or the host session is the first thing to run.
+const openHostProject = (
+  io: Parameters<typeof runProjectCli>[1], existing?: Journal,
+) => Effect.gen(function* () {
+  const user = io.gitUser()
+  if (!Schema.is(Name)(user))
+    return yield* Effect.fail(refuse('WrongActor', Rationale.make(
+      'Set the directory’s Git user name before opening the project.')))
+  const journal = existing ?? (yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Create'))
+  const input = hostOpening(user)
+  const actor = { _tag: 'Human', actor: { _tag: 'Human' }, name: user } as const
+  return yield* submit(journal, { read: 0, line: 'Project', move: 'open', input }).pipe(
+    Effect.provideService(Authority, { actor: Effect.succeed(actor) }),
+  )
+})
+
+// The current onboarding step, from the same function the page uses. The owner and the
+// host read the same words: Next: Roles — accept the waiting roles.
+const onboardingStepWords = (project: Project): string => {
+  const steps = onboardingSteps(project)
+  const step = steps.open.find((candidate) => !steps.settled.includes(candidate)) ?? steps.open[0] ?? 'Direction'
+  const waiting = step === 'Direction' ? onboardingProposals(project, 'Direction')
+    : step === 'Role' ? onboardingProposals(project, 'Role')
+      : step === 'Staffing' ? onboardingProposals(project, 'Staffing') : []
+  const waitReady = waiting.some(({ phase }) => phase._tag === 'WaitingForOwner')
+  if (step === 'Activation') return 'Next: Activation — review the activation files'
+  if (step === 'Role') return waitReady
+    ? 'Next: Roles — accept the waiting roles' : 'Next: Roles — review the roles'
+  if (step === 'Staffing') return waitReady
+    ? 'Next: Staffing — accept the proposed staffing' : 'Next: Staffing — review the staffing'
+  return waitReady
+    ? 'Next: Directions — accept the waiting directions' : 'Next: Directions — the host is drafting the directions'
+}
+
 const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typeof runProjectCli>[1]) => Effect.gen(function* () {
   const env = io.env
   const explicit = parsed.positional.filter((word) => word.startsWith('run.') || word.startsWith('host.'))
@@ -307,7 +369,9 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
 
   const allowed = ['onboard', 'status', 'project', 'activation', 'session', 'usage', 'wait', 'send', 'brief', 'report', 'track', 'review', 'stopped', 'question', 'answer', 'assess', 'try-again', 'add-budget', 'take-as-is', 'drop', 'split', 'join-parts', 'redistribute', 'send-back', 'act']
   if (!allowed.includes(command)) return yield* Effect.fail(invalid())
-  const journal = yield* openProjectJournal(directory, 'Write')
+  const startRequest = command === 'session' && act === 'start' && !subject && known([])
+  // A fresh host start creates the journal at the current format; any other command opens it.
+  const journal = yield* openProjectJournal(directory, startRequest ? 'Create' : 'Write')
   const runs = projectRuns(io.cwd, env.ARISTOTELES_DB, journal)
   const actor: Effect.Effect<AuthenticatedActor, Refusal> = token ? Effect.flatMap(decode(ProjectCredential, token), runs.authenticate)
     : ownerShell() ? Effect.flatMap(ownerName(), (name) => activationOwner(journal, name)) : Effect.fail(ownerProblem())
@@ -315,8 +379,13 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     Effect.provideService(Authority, { actor }), Effect.provideService(CommitSubmission, runs.commitSubmission),
   )
   const requireOwner = Effect.flatMap(actor, (by) => by._tag === 'Human' ? Effect.void : Effect.fail(denied()))
-  const project = yield* readProject(journal)
-  if (command === 'session' && act === 'start' && !subject && known([])) {
+  let loaded = yield* Effect.result(readProject(journal))
+  if (loaded._tag === 'Failure' && startRequest) {
+    yield* openHostProject(io, journal)
+    loaded = yield* Effect.result(readProject(journal))
+  }
+  const project = loaded._tag === 'Success' ? loaded.success : yield* Effect.fail(loaded.failure)
+  if (startRequest) {
     const pane = currentPane()
     if (!pane) return yield* Effect.fail(refuse('Unavailable', Rationale.make(
       'The host must run this in a tmux pane; no current pane was found.')))
@@ -436,7 +505,9 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
           wait.subject.task.phase._tag === 'Sent' || wait.subject.task.phase._tag === 'Working' ||
           wait.subject.task.phase._tag === 'Split')
           ? [`work add-budget ${wait.subject.task.key} --on=${view.read}`] : [])
-      return [...person, ...budget, 'Open the Project page to see what needs your attention.']
+      return [...person, ...budget,
+        ...(view.phase._tag === 'Onboarding' ? [onboardingStepWords(view)] : []),
+        'Open the Project page to see what needs your attention.']
     }
     const ahead = () => refuse('Stale', Rationale.make(guideText('pointer/ReadAhead')))
     const continuation = (position: Of<typeof ReadPosition>) => guideText('pointer/ContinueWait', { read: position })
@@ -492,7 +563,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       // journal-derived held task is never silent; the page shows the same reasons per row.
       const assigned = staffOfSession(view, by.session)
       const waiting = assigned ? staffWaitingWords(view, assigned, events) : []
-      return [...updates, by._tag === 'Host'
+      return [...updates, ...(view.phase._tag === 'Onboarding' ? [onboardingStepWords(view)] : []), by._tag === 'Host'
         ? 'The bound host can send a task. Read ' + view.read + '.' : 'Nothing is due.', ...waiting, follow]
     }
     const { subject, read: basis } = step
@@ -717,19 +788,10 @@ export const runProjectCli = async (argv: readonly string[], io: {
 
 // The one onboarding step the owner sees, derived from the owner's next step and the
 // project's phase. The page is where the owner accepts, sends back, and activates.
-const onboardingStep = (project: Project, step: Selection): string => {
-  if (step._tag === 'Available') {
-    const { subject } = step
-    if (subject._tag === 'Proposal') return `proposal ${subject.proposal.key} is ready for the owner on the page`
-    if (subject._tag === 'Act') return `act ${subject.act.key} is asked; the owner decides it on the page`
-    if (subject._tag === 'Question') return 'a question is waiting for the owner on the page'
-    return `task ${subject.task.key} needs the owner’s choice on the page`
-  }
+const onboardingStep = (project: Project): string => {
   if (project.phase._tag === 'Activating') return 'waiting for the host to acknowledge activation'
   if (project.phase._tag === 'RollingBack') return 'restoring the approved files'
-  return approvedProposals(project)
-    ? 'review the activation files and approve activation on the page'
-    : 'the host drafts the opening and its proposals; the owner accepts them on the page'
+  return onboardingStepWords(project)
 }
 
 // Plain `work`: link the skill, then print the next step for this folder's state with the
@@ -762,15 +824,21 @@ export const plainWorkCommand = async (
       io.err(`${code} · ${why}`)
       return 1
     }
-    io.out('This folder has no project yet. The page opens on onboarding.')
+    // The host opens the project here, with its own staff card and the default Host and
+    // Pipeline roles; the owner's first page is Set up -> Directions.
+    const opened = await Effect.runPromise(Effect.scoped(Effect.result(openHostProject(io)).pipe(withProjectEnv(io.env))))
+    if (opened._tag === 'Failure') {
+      io.err(`${opened.failure.code} · ${opened.failure.why}`)
+      return 1
+    }
     const started = await startPage(io.cwd, io.env)
     if (started === 0) {
-      io.out('Onboard on the page: the owner from `git config user.name`, Host and Pipeline, the initial staff, and the subscription.')
-      guide(['onboard', 'open'])
+      io.out('The host opened the project. The page shows Set up -> Directions; the owner accepts, sends back, and activates there.')
+      guide(['onboard', 'status'])
     }
     return started
   }
-  const { project, events } = loaded.success
+  const { project } = loaded.success
   if (project.phase._tag === 'Ended') {
     io.out('This project has ended.')
     guide(['status'])
@@ -781,7 +849,7 @@ export const plainWorkCommand = async (
     guide(['wait'])
     return 0
   }
-  io.out(`Onboarding: ${onboardingStep(project, nextStep(project, project.owner, events))}.`)
+  io.out(`Onboarding: ${onboardingStep(project)}.`)
   io.out('The owner accepts, sends back, and activates on the page; the host runs the setup commands.')
   guide(['onboard', 'status'])
   return 0

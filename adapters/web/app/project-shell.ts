@@ -1,5 +1,5 @@
 import { html } from 'htm/preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { History as ProjectHistory } from '../../../core/state/history.ts'
 import type { ApprovedFiles, Of, Project, ProposalKey, StaffSessionKey, StoredEvent, Submission } from '../../../core/schema/project.ts'
 import { ownerWaits } from '../../../core/derived/project/owner-waits.ts'
@@ -36,9 +36,14 @@ const SCREENS: ReadonlyArray<{ readonly id: Screen; readonly label: string; read
   { id: 'terminal', label: 'Terminals', mark: icon(icons.play, 15) },
 ]
 
-const screenOf = (): Screen => {
+// The page opens by phase (B65): the setup steps before activation, the board once the
+// project is active or started. An unknown hash goes to that phase's screen; a known screen
+// stays reachable from the sidebar.
+const phaseScreen = (project: Project): Screen =>
+  project.phase._tag === 'Onboarding' ? 'onboarding' : 'board'
+const screenOf = (project: Project): Screen => {
   const hash = location.hash.replace(/^#/u, '')
-  return SCREENS.find(({ id }) => id === hash)?.id ?? 'onboarding'
+  return SCREENS.find(({ id }) => id === hash)?.id ?? phaseScreen(project)
 }
 
 const Count = ({ n }: { readonly n: number }) =>
@@ -46,27 +51,44 @@ const Count = ({ n }: { readonly n: number }) =>
 export const count = (props: Parameters<typeof Count>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${Count} ...${props} key=${key} />`
 
-function AppShell({ project, history, events, submit, markerFiles }: {
+function AppShell({ project, name, history, events, submit, markerFiles }: {
   readonly project: Project
+  readonly name: string
   readonly history: ProjectHistory
   readonly events: readonly StoredEvent[]
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
 }) {
-  const [screen, setScreen] = useState<Screen>(screenOf())
+  const [screen, setScreen] = useState<Screen>(screenOf(project))
   const [terminal, setTerminal] = useState<Of<typeof StaffSessionKey> | null>(null)
   const [direction, setDirection] = useState<{ readonly key: Of<typeof ProposalKey> } | null>(null)
   const [gear, setGear] = useState(false)
-  const [sidebar, setSidebar] = useState(location.hash === '#staff')
+  // The sidebar starts open and remembers its fold in this browser.
+  const [sidebar, setSidebar] = useState(() => {
+    try { return localStorage.getItem('aristoteles.sidebar') !== 'folded' } catch { return true }
+  })
+  const fold = (open: boolean) => {
+    setSidebar(open)
+    try { localStorage.setItem('aristoteles.sidebar', open ? 'open' : 'folded') } catch { /* storage can be refused */ }
+  }
   const [theme, flipTheme] = useTheme()
   const [sound, flipSound] = useSound()
   const waits = ownerWaits(project, project.owner)
   useChime(waits, sound)
   useEffect(() => {
-    const onHash = () => setScreen(screenOf())
+    const onHash = () => setScreen(screenOf(project))
     addEventListener('hashchange', onHash)
     return () => removeEventListener('hashchange', onHash)
-  }, [])
+  }, [project])
+  // The board follows the phase live: once work starts, Set up gives way without a reload.
+  // A page opened directly at #onboarding on an already started project keeps its hash.
+  const previousPhase = useRef(project.phase._tag)
+  useEffect(() => {
+    const changed = previousPhase.current !== project.phase._tag
+    previousPhase.current = project.phase._tag
+    if (changed && (project.phase._tag === 'Active' || project.phase._tag === 'Started'))
+      setScreen((current) => current === 'onboarding' ? 'board' : current)
+  }, [project.phase._tag])
   const go = (next: Screen) => {
     if (location.hash !== '#' + next) window.history.pushState(null, '', '#' + next)
     setScreen(next)
@@ -83,16 +105,15 @@ function AppShell({ project, history, events, submit, markerFiles }: {
         : screen === 'waits' ? waitsView(props)
           : screen === 'terminal' ? terminalView(props)
             : onboardingView(props)
-  const title = screen === 'waits' ? 'Waits for you' : screen === 'onboarding' ? 'Set up the project'
-    : screen === 'board' ? `${project.owner.name} / board` : screen === 'staff' ? 'Staff'
-      : screen === 'directions' ? 'Directions' : 'Terminals'
+  const label = SCREENS.find(({ id }) => id === screen)?.label ?? 'Board'
+  const title = screen === 'onboarding' ? `Set up ${name}` : `${name} / ${label.toLowerCase()}`
   return html`<div class="layout">
     <nav class=${sidebar ? 'sidebar' : 'sidebar folded'} aria-label="Project">
       <div class="sidebar-head">
         <button class="icon-button fold" aria-expanded=${sidebar}
           aria-label=${sidebar ? 'Hide the sidebar' : 'Show the sidebar'}
-          onClick=${() => setSidebar(!sidebar)}>${icon(icons.panel, 18)}</button>
-        <div class="crumb">${icon(icons.folder)}<strong>${project.owner.name}</strong></div>
+          onClick=${() => fold(!sidebar)}>${icon(icons.panel, 18)}</button>
+        <div class="crumb">${icon(icons.folder)}<strong>${name} / ${label}</strong></div>
       </div>
       <div class="sidebar-list">
         <ul class="picker" aria-label="Screens">

@@ -4,7 +4,6 @@ import { ApprovedFiles, type Projection, type Refusal, type StoredEvent, type Su
 import type { History } from '../../../core/state/history.ts'
 import { readPosition } from '../../../core/state/project.ts'
 import { openProjectSnapshot, postProjectSubmission } from './project-api.ts'
-import { openingView } from './project-onboarding.ts'
 import { appShell } from './project-shell.ts'
 import { receiveProjectPayload, replaceProjectSnapshot, type PageProject } from './project-state.ts'
 
@@ -31,6 +30,17 @@ const showRefusal = (failure: Refusal) => {
 refusalDismiss?.addEventListener('click', dismissRefusal)
 const snapshot = url('snapshot')
 let page: PageProject
+let projectName = 'the project'
+// The server names the directory; the page title and crumb use that name, not the owner's.
+const loadName = async () => {
+  try {
+    const health = await (await fetch(new URL('/health', location.origin))).json() as { readonly name?: unknown }
+    if (typeof health.name === 'string' && health.name.trim()) projectName = health.name.trim()
+  } catch {
+    // A health read that fails leaves the neutral name; the page still draws.
+  }
+}
+await loadName()
 const submit = async (input: Submission) => {
   // A new act replaces the last refusal; a dismissal or a successful act leaves none.
   dismissRefusal()
@@ -47,9 +57,9 @@ const markerFiles = async () => Schema.decodeUnknownSync(ApprovedFiles, { onExce
 let drawn: ReturnType<typeof readPosition> | null = null
 const draw = (project: Projection, history: History, events: readonly StoredEvent[]) => {
   try {
-    render(project
-      ? appShell({ project, history, events, submit, markerFiles })
-      : openingView({ submit }), root)
+    // The host opens the project before the page is shown (B66); an unopened page draws
+    // nothing and leaves the status line to report why it has no project.
+    render(project ? appShell({ project, name: projectName, history, events, submit, markerFiles }) : null, root)
   } catch (error) {
     // A draw fault is never swallowed: the owner sees the thrown message and the console keeps
     // the stack, so the next fault is diagnosable instead of a frozen page.

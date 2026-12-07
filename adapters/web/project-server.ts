@@ -11,6 +11,7 @@ import { ProjectCredential } from '../../core/services/project.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
 import { projectLock, withProjectEnv } from '../../core/services/project.ts'
 import { openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
+import { basename } from 'node:path'
 import { activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation } from '../live/activation.ts'
 import { projectRuns } from '../live/project-runs.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
@@ -207,7 +208,7 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
       if (url.pathname === '/api/project/terminal' &&
           (request.method !== 'POST' || !ownOrigin(request, requestPort))) return foreignPage()
       switch (url.pathname) {
-        case '/health': return Response.json({ dir, format: PROJECT_FORMAT })
+        case '/health': return Response.json({ dir, name: basename(dir), format: PROJECT_FORMAT })
         case '/': return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', ...frameless } })
         case '/app.js': return new Response(script, { headers: { 'content-type': 'text/javascript; charset=utf-8', ...frameless } })
         default: {

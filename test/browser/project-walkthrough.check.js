@@ -118,10 +118,11 @@ export const openWalkthrough = async (url) => {
       const info = {
         hash: await timed(() => page.evaluate(() => location.hash), '?'),
         read: await timed(() => page.evaluate(() => document.querySelector('[data-read]')?.dataset.read ?? 'none'), '?'),
+        status: await timed(() => page.evaluate(() => document.querySelector('.page-status')?.textContent ?? ''), '?'),
       }
       const why = error instanceof Error && error.message === 'timeout' ? 'froze' : 'failed'
       const shown = [...before, ...errors]
-      throw new Error(`step ${name} ${why}; url=${info.hash}; screen=${lastScreen}; read=${info.read}; errors=${
+      throw new Error(`step ${name} ${why}; url=${info.hash}; screen=${lastScreen}; read=${info.read}; status=${info.status}; errors=${
         shown.length ? shown.map(format).join(' | ') : 'none'}; ${
         error instanceof Error ? error.message : String(error)}`)
     } finally {

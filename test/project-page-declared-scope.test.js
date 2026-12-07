@@ -54,11 +54,10 @@ test('the direction dialog shows the declared facts and artifact set', () =>
     const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
     let browser
     try {
-      browser = yield* Effect.promise(() => openProjectPage(server.url.href))
-      yield* Effect.promise(() => browser.page.evaluate(() => { location.hash = '#onboarding' }))
+      browser = yield* Effect.promise(() => openProjectPage(new URL('#onboarding', server.url).href))
       yield* Effect.promise(() => browser.read(Number(project.read)))
       const card = browser.page.locator(`[id=${JSON.stringify(key)}]`)
-      yield* Effect.promise(() => card.getByRole('button', { name: 'Read direction', exact: true }).click())
+      yield* Effect.promise(() => card.dispatchEvent('click'))
       const dialog = browser.page.getByRole('dialog', { name: 'Direction', exact: true })
       const facts = dialog.getByRole('region', { name: 'Facts and targets' })
       yield* Effect.promise(() => facts.getByText('Audience', { exact: true }).waitFor())

@@ -9,7 +9,7 @@ import {
 } from '../../core/schema/project.ts'
 import { create, open, session, startSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, evidence } from '../../src/store/proposal.probe.ts'
-import { onboardingProposals } from './app/project-onboarding.ts'
+import { onboardingProposals } from '../../core/derived/project/onboarding-step.ts'
 
 // The owner sends a staffing change; the host's review breaks on one finding. The engine sends
 // the proposal back to Drafting, and the owner's onboarding screen must still show the draft with
@@ -47,7 +47,7 @@ const seed = (path: string) => Effect.runPromise(Effect.scoped(Effect.gen(functi
 
 test('a broken staffing review leaves the owner draft on the onboarding screen', () => withJournal(async (path) => {
   const project: Project = await seed(path)
-  const shown = onboardingProposals(project)
+  const shown = onboardingProposals(project, 'Staffing')
   expect(shown.map(({ key }) => String(key))).toEqual(['proposal:draft-staffing'])
   const draft = shown[0]!
   expect(draft.phase._tag).toBe('Drafting')

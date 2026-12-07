@@ -49,6 +49,25 @@ const itemStateWords = (state: Of<typeof ItemState>): string =>
   state._tag === 'Revision' ? `Revision ${state.ref}` : state._tag
 
 
+// The old card words, mapped from the proposal line's own phase. An open question wins, as
+// the old cards showed Question above the review state. A proposal sent back is Revising; a
+// first draft or a first review is Assessing.
+export const proposalStateWords = (proposal: Proposal): string => {
+  if ([...proposal.questions.values()].some((question) => question.state._tag === 'Open')) return 'Question'
+  switch (proposal.phase._tag) {
+    case 'WaitingForOwner': return 'Ready'
+    case 'Accepted': return 'Accepted'
+    case 'Removed': return 'Removed'
+    case 'Reviewing': return proposal.retryCount > 0 ? 'Revising' : 'Assessing'
+    case 'Drafting': return proposal.phase.feedback._tag === 'None' ? 'Assessing' : 'Revising'
+  }
+}
+
+
+// The accepted version a proposal was based on, or the first version of its kind.
+export const proposalBasisWords = (basis: Proposal['basis']): string =>
+  basis._tag === 'None' ? 'first version' : `based on version ${basis.version.number}`
+
 // A contract promise carries its own text; the number and ordinal are display words read from
 // the contract that applies, never stored on the criterion.
 export const criterionWords = (criterion: ReviewCriterion): string =>

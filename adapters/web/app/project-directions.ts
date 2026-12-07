@@ -9,7 +9,7 @@ import { useState } from 'preact/hooks'
 import { Result } from 'effect'
 import { FileContents } from '../../../core/schema/project.ts'
 import {
-  Rationale, Name, factValueWords, roleOf,
+  Rationale, Name, factValueWords, proposalArtifactDiff, roleOf,
   type Direction, type Of, type Project, type Proposal, type ProposalKey, type RoleKey,
 } from '../../../core/schema/project.ts'
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
@@ -18,6 +18,10 @@ import type { ScreenProps } from './project-shell.ts'
 import { modal } from './modal.ts'
 import { markdown } from './markdown.ts'
 import { reviewInput } from './review-input.ts'
+import { questionCard } from './project-question.ts'
+import { proposalBasisWords } from '../../words/project.ts'
+import { actCard } from './project-act.ts'
+import { targetChanges } from './project-proposal.ts'
 // A direction proposal is either waiting for the owner or accepted. Its subject carries the
 // value it was accepted with, so a direction reads the same before and after acceptance.
 export const directionOf = (proposal: Proposal): Direction | undefined =>
@@ -265,7 +269,27 @@ function DirectionModal({ project, proposalKey, submit, onClose }: {
       setBusy(false)
     }
   }
+  // The questions on the proposal sit in its own modal, as the old direction card's did; the
+  // card's chip already names that a question waits.
+  const questions = [...proposal.questions.values()].filter((question) => question.state._tag === 'Open')
+  const acts = [...project.acts.values()].filter((act) =>
+    (act.move._tag === 'Accept' || act.move._tag === 'SendBack') && act.move.proposal === proposal.key ||
+    act.move._tag === 'Answer' && act.move.owner._tag === 'Proposal' && act.move.owner.key === proposal.key)
+  const answer = async (submission: Parameters<ScreenProps['submit']>[0]) => {
+    const result = await submit(submission)
+    return Result.isFailure(result) ? result.failure : null
+  }
   const body = html`${directionBody({ direction, project })}
+    ${proposal.phase._tag === 'Accepted'
+      ? html`<p class="muted">Version ${proposal.phase.number} · ${proposalBasisWords(proposal.basis)}</p>` : null}
+    ${targetChanges(proposalArtifactDiff(proposal))}
+    ${questions.length ? html`<section class="review-questions" aria-label="Questions">
+      ${questions.map((question) => questionCard({
+        key: question.changedIn, question, owner: { _tag: 'Proposal', key: proposal.key },
+        project, read: project.read, submit: answer,
+      }))}
+    </section>` : null}
+    ${acts.map((act) => actCard({ act, project, read: project.read, submit }, act.key))}
     ${waiting ? html`<div class="direction-actions">
       ${proposal.phase._tag === 'WaitingForOwner' && proposal.phase.facts.outcomes.length
         ? html`<p class="muted direction-review-note">${proposal.phase.facts.outcomes.every((outcome) => outcome._tag === 'Holds')

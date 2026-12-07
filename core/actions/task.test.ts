@@ -391,7 +391,7 @@ test('the task panel marks changed lines and shows only committed command outcom
     yield* projectReportCommand(journal, taskKey, working.state.read, Bun.YAML.stringify(result)).pipe(auth(staffAuthorityOf()))
     const commands = liveTaskCommands(directory)
     const built = yield* Effect.promise(() => Bun.build({
-      entrypoints: [resolve(import.meta.dir, '../../test/browser/project-onboarding.page.ts')], target: 'browser',
+      entrypoints: [resolve(import.meta.dir, '../../test/browser/project-board.page.ts')], target: 'browser',
     }))
     const script = built.outputs[0]
     if (!built.success || !script) throw new Error('Could not bundle the shared task panel')

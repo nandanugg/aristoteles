@@ -4,7 +4,7 @@ import { html } from 'htm/preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { OwnerWait } from '../../../core/derived/project/owner-waits.ts'
 import { icon } from './icons.ts'
-import { waitKind } from './project-waits.ts'
+import { waitKind } from '../../../core/derived/project/wait-kind.ts'
 
 export type Theme = 'light' | 'dark'
 export type Sound = 'on' | 'off'

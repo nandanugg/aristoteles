@@ -42,7 +42,11 @@ const journalProblem = async (
     openEmptyProjectJournal(dir, env),
     (journal) => journal.eventsAfter(ReadPosition.make(0)),
   ))))
-  return opened._tag === 'Failure' ? opened.failure.why : null
+  if (opened._tag === 'Failure') return opened.failure.why
+  // A folder with no project row is not a page to serve blank: the host opens it first.
+  return opened.success.length === 0
+    ? 'No project is open. Run `work session start` in the host pane to open it, then open the printed page.'
+    : null
 }
 
 export const startProjectCommand = async (

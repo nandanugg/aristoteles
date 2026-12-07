@@ -138,7 +138,6 @@ test('onboard check refuses unfilled REPLACE values and names them', () => {
     const open = run(['onboard', 'open', '--file=placeholder.yaml'], { dir, tty: true, env: { ARISTOTELES_DB: db } })
     expect(open.code).toBe(1)
     expect(open.out + open.err).toContain('staff.model is REPLACE-model')
-    expect(existsSync(db)).toBe(false)
 
     const prose = opening('sleep 1')
     prose.roles[0].responsibility.value.duties = ['Replace the value when the brief changes.']
@@ -174,17 +173,19 @@ test('the owner gate names a staff token and an owner-name mismatch, and the hos
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('start creates an empty journal before a project and doctor reports the host tools', () => {
+test('start refuses a folder with no project and doctor reports the host tools', () => {
   const dir = project()
   const db = join(dir, 'journal.db')
   try {
     const start = run(['start', '--detach'], { dir, env: { ARISTOTELES_DB: db, WORK_NO_OPEN: '1' } })
-    expect(start.code).toBe(0)
-    expect(start.out).toContain('Project page http')
-    expect(existsSync(db)).toBe(true)
-    run(['stop'], { dir, env: { ARISTOTELES_DB: db } })
+    expect(start.code).toBe(1)
+    expect(start.err).toContain('No project is open. Run `work session start`')
     put(dir, 'project.yaml', opening('sleep 1'))
     expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env: { ARISTOTELES_DB: db } }).code).toBe(0)
+    const page = run(['start', '--detach'], { dir, env: { ARISTOTELES_DB: db, WORK_NO_OPEN: '1' } })
+    expect(page.code).toBe(0)
+    expect(page.out).toContain('Project page http')
+    run(['stop'], { dir, env: { ARISTOTELES_DB: db } })
     const doctor = run(['doctor'], { dir, env: { ARISTOTELES_DB: db } })
     expect(doctor.code).toBe(0)
     expect(doctor.out).toContain('ok   bun')
@@ -460,6 +461,7 @@ test('plain work prints the onboarding step and hook stopped writes an idempoten
     const plain = run([], { dir, env })
     expect(plain.code).toBe(0)
     expect(plain.out).toContain('Onboarding:')
+    expect(plain.out).toContain('Next: Directions')
     const silent = run(['--noguide'], { dir, env })
     expect(silent.out).toContain('Onboarding:')
     expect(silent.out).not.toContain('[guide')

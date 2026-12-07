@@ -57,7 +57,7 @@ const chipWords = (phase: ProjectProposal['phase']): string =>
         : ''
 
 // A direction proposal shows its B18 target difference: what it adds and what it removes.
-const targetChanges = (diff: ReturnType<typeof proposalArtifactDiff>) =>
+export const targetChanges = (diff: ReturnType<typeof proposalArtifactDiff>) =>
   diff.added.length > 0 || diff.removed.length > 0
     ? html`<div class="target-changes" aria-label="Target changes">
         <h4>Target changes</h4>
@@ -75,12 +75,13 @@ const targetChanges = (diff: ReturnType<typeof proposalArtifactDiff>) =>
 // shared full-width modal, and the review facts are shown with the evidence that proves them.
 // A draft is shown too: the host's review facts stay readable and its proposer can send it again,
 // so a review that breaks loses neither its findings nor the owner's way back to the host.
-function ProposalCard({ proposal, project, read, submit, openDirection }: {
+function ProposalCard({ proposal, project, read, submit, openDirection, stateWords }: {
   readonly proposal: ProjectProposal
   readonly project: Project
   readonly read: Of<typeof ReadPosition>
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly openDirection: (key: Of<typeof ProposalKey>) => void
+  readonly stateWords?: (proposal: ProjectProposal) => string
 }): ReturnType<typeof html> | null {
   const { phase } = proposal
   const [busy, setBusy] = useState(false)
@@ -112,7 +113,7 @@ function ProposalCard({ proposal, project, read, submit, openDirection }: {
   }
   return html`<article class="review-stage" id=${proposal.key}>
     <div class="review-card-top"><h3>${title}</h3>
-      <span class="chip">${chipWords(phase)}</span></div>
+      <span class="chip">${stateWords ? stateWords(proposal) : chipWords(phase)}</span></div>
     ${value._tag === 'Contract'
       ? html`<p>${proposal.subject._tag === 'Contract' ? 'Promises for ' + proposal.subject.parent : 'Promises between dependent parts'}</p>
         <ul aria-label="Contract promises">${value.promises.map((promise) => html`<li>${promise}</li>`)}</ul>

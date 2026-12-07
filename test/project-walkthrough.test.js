@@ -95,6 +95,28 @@ exec sleep 900
     writeFileSync(join(dir, 'AGENTS.md'), 'Review the local output.\n')
     writeFileSync(join(dir, 'aristoteles.yaml'), 'models:\n  local:\n    skills: .claude/skills\n')
     await ok(['skill', 'install'])
+    const responsibility = (summary, introduction, duties) => ({
+      number: 1, acceptedIn: 1, value: { summary, introduction, duties },
+    })
+    const hostRole = { _tag: 'Host', key: 'role:host', name: 'Host',
+      responsibility: responsibility('Send scoped work', 'Read the project and establish the scope.',
+        ['Send a task with one role drawn from an accepted direction.']) }
+    const pipelineRole = { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline',
+      responsibility: responsibility('Review raised work', 'Read the raised result and its evidence.',
+        ['Record the cause of a raised finding.']) }
+    const writerRole = { _tag: 'Work', key: 'role:writer', name: 'Writer',
+      responsibility: responsibility('Write the result', 'Read the brief and the direction.', ['Write the result.']) }
+    put('project.yaml', {
+      owner,
+      roles: [hostRole, pipelineRole, writerRole],
+      staff: { _tag: 'Staff', key: 'staff:mira', name: 'Mira', model: 'local',
+        launch: launch + ' {session}', subagents: 2,
+        roles: ['role:host', 'role:pipeline', 'role:writer'],
+        subscription: { key: 'subscription:local' }, why: 'Runs the local walkthrough.' },
+      subscription: { key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed',
+        usageWindow: 300, sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } },
+    })
+    await ok(['onboard', 'open', '--file=project.yaml'])
     const web = await ok(['start', '--detach'])
     const url = new URL(/Project page (http:[^\s]+)/u.exec(web)?.[1])
     const record = readdirSync(join(scratch, 'project-ui')).find((name) => name.endsWith('.json'))
@@ -182,14 +204,28 @@ exec sleep 900
         .find((candidate) => candidate.getAttribute('aria-label') === wanted)
       return [...(card?.querySelectorAll('button') ?? [])].some((one) => one.textContent?.trim() === button)
     }, { wanted: name, button: text })
+    // The owner accepts the proposals waiting in one step: the footer's Accept all opens the
+    // old confirmation, and the accept move runs one proposal at a time.
     const acceptOnPage = async (key) => {
       await browser.read((await state()).read)
-      await browser.accept(key)
-      const accepted = (await state()).proposals.find((proposal) => proposal.key === key)
-      const version = accepted.phase.number
-      const card = page.locator(`[id=${JSON.stringify(key)}]`)
-      await card.getByText(`Accepted · version ${version}`, { exact: true }).waitFor()
-      return { accepted, version }
+      const proposal = (await state()).proposals.find((candidate) => candidate.key === key)
+      const tag = proposal.subject.value._tag
+      const tab = tag === 'Direction' ? 'Directions' : tag === 'Staffing' ? 'Staffing' : 'Roles'
+      await page.getByRole('tab', { name: tab, exact: true }).click()
+      const section = page.locator(`section[aria-label="${tab}"]`)
+      await section.getByRole('button', { name: 'Accept all', exact: true }).dispatchEvent('click')
+      const dialog = page.getByRole('dialog', { name: `Accept all ${tab.toLowerCase()}`, exact: true })
+      await dialog.getByRole('button', { name: 'Accept all', exact: true }).dispatchEvent('click')
+      await dialog.waitFor({ state: 'hidden' })
+      let accepted
+      const deadline = Date.now() + 5000
+      do {
+        accepted = (await state()).proposals.find((candidate) => candidate.key === key)
+        if (accepted?.phase._tag === 'Accepted') break
+        await Bun.sleep(50)
+      } while (Date.now() < deadline)
+      expect(accepted.phase._tag).toBe('Accepted')
+      return { accepted, version: accepted.phase.number }
     }
     const report = async (task, input, label) => {
       put('report.yaml', input)
@@ -233,53 +269,27 @@ exec sleep 900
     let accepted
     let promptRule
 
-    await browser.step('W01 opening', async () => {
-      await browser.read(0)
-      await browser.visit('Opening', screen.opening)
-      await screen.opening.getByRole('heading', { name: 'Open the project', exact: true }).waitFor()
-      const ownerInput = page.getByLabel('Owner name')
-      expect(await ownerInput.inputValue()).toBe(owner.name)
-      expect(await ownerInput.isEditable()).toBe(false)
-      await screen.opening.getByText('Host', { exact: true }).first().waitFor()
-      await screen.opening.getByText('Pipeline', { exact: true }).first().waitFor()
-      await screen.opening.getByRole('article', { name: 'Staff' }).waitFor()
-      await screen.opening.getByRole('region', { name: 'Subscription' }).waitFor()
-      await screen.opening.getByRole('button', { name: 'Open the project' }).waitFor()
-      expect(await browser.readNow()).toBe(0)
+    await browser.step('W01 setup', async () => {
+      await browser.read(1)
+      await browser.visit('Onboarding', screen.onboarding)
+      await page.getByRole('heading', { name: /^Set up /u }).waitFor()
+      await page.getByRole('tab', { name: 'Directions', exact: true }).waitFor()
+      expect(await page.getByRole('button', { name: 'Open the project' }).count()).toBe(0)
+      expect(await page.getByRole('button', { name: 'Add direction', exact: true }).count()).toBe(0)
     })
 
-    await browser.step('W02 opening-validation', async () => {
-      await page.getByRole('button', { name: 'Add a Work role' }).click()
-      await page.getByLabel('Work role name').fill('Writer')
-      await page.getByRole('button', { name: 'Open the project' }).click()
-      await screen.opening.getByRole('alert').getByText('Give every Work role both a name and its responsibility.', { exact: true }).waitFor()
-      await page.getByLabel('Responsibility').fill('Writes the result')
-      await page.getByRole('button', { name: 'Add a Work role' }).click()
-      const removes = page.getByRole('button', { name: 'Remove', exact: true })
-      expect(await removes.count()).toBe(2)
-      await removes.nth(1).click()
-      expect(await removes.count()).toBe(1)
-      await page.getByLabel('Human name').fill('Mira')
-      await page.getByLabel('Launch template').fill(launch + ' {session}')
-      const open = page.getByRole('button', { name: 'Open the project' })
-      await open.waitFor()
-      await expect(open.isEnabled()).resolves.toBe(true)
-      await open.click()
-      await screen.onboarding.waitFor()
+    await browser.step('W02 steps-locked', async () => {
+      expect(await page.getByRole('tab', { name: 'Directions', exact: true }).getAttribute('aria-selected')).toBe('true')
+      for (const name of ['Roles', 'Staffing', 'Activation'])
+        await expect(page.getByRole('tab', { name, exact: true }).isDisabled()).resolves.toBe(true)
+      await screen.onboarding.getByText('Analyzing your project directory…', { exact: true }).waitFor()
+      expect(await screen.onboarding.locator('section[aria-label="Roles"]').count()).toBe(0)
+      expect(await screen.onboarding.locator('section[aria-label="Staffing"]').count()).toBe(0)
     })
 
     await browser.step('W03 opened', async () => {
       await browser.visit('Onboarding', screen.onboarding)
-      await screen.onboarding.getByRole('heading', { name: 'Review the onboarding', exact: true }).waitFor()
-      await screen.onboarding.getByText('Onboarding', { exact: true }).first().waitFor()
-      await screen.onboarding.locator('article[aria-label="Staff Mira"]').waitFor()
-      await screen.onboarding.locator('section[aria-label="Project roles"] .role-directory-card')
-        .filter({ hasText: 'Writer' }).first().waitFor()
-      await screen.onboarding.locator('section[aria-label="Staffing arrangement"]').waitFor()
-      await screen.onboarding.getByText('No direction waits for you. The host drafts one from the repository.', { exact: true }).waitFor()
-      await screen.onboarding.getByText('Accept the onboarding proposals before activation.', { exact: true }).waitFor()
-      await screen.onboarding.getByText('the staffing arrangement', { exact: true }).waitFor()
-      await screen.onboarding.getByText('a direction', { exact: true }).waitFor()
+      await screen.onboarding.getByRole('heading', { name: 'Review the directions', exact: true }).waitFor()
       expect(await screen.onboarding.getByRole('article', { name: /^Local|^Writer|^Stage/u }).count()).toBe(0)
       const project = await state()
       openingStaff = project.staffing.staff[0]
@@ -351,13 +361,13 @@ exec sleep 900
       await propose('proposal:direction', direction())
       await browser.read((await state()).read)
       const card = page.locator('[id="proposal:direction"]')
-      await card.getByRole('heading', { name: 'Local walkthrough direction', exact: true }).waitFor()
-      await card.getByText('Waiting for you', { exact: true }).waitFor()
+      await card.getByText('Local walkthrough direction', { exact: true }).waitFor()
+      await card.getByText('Ready', { exact: true }).waitFor()
     }, { timeout: 15000 })
 
     await browser.step('W12 direction-modal', async () => {
       const card = page.locator('[id="proposal:direction"]')
-      await card.getByRole('button', { name: 'Read direction', exact: true }).click()
+      await card.click()
       const dialog = page.getByRole('dialog', { name: 'Direction', exact: true })
       await browser.visit('Direction', dialog)
       await dialog.getByRole('heading', { name: 'Local walkthrough direction', exact: true }).waitFor()
@@ -379,10 +389,12 @@ exec sleep 900
 
     await browser.step('W13 direction-send-back', async () => {
       const card = page.locator('[id="proposal:direction"]')
-      await card.getByRole('textbox', { name: 'What should change?', exact: true }).fill('Mention the local file.')
-      await card.getByRole('button', { name: 'Send back', exact: true }).click()
-      await card.waitFor({ state: 'hidden' })
-      await screen.onboarding.getByText('No direction waits for you. The host drafts one from the repository.', { exact: true }).waitFor()
+      await card.click()
+      const dialog = page.getByRole('dialog', { name: 'Direction', exact: true })
+      await dialog.getByRole('textbox', { name: 'What should change?', exact: true }).fill('Mention the local file.')
+      await dialog.getByRole('button', { name: 'Send back', exact: true }).click()
+      await dialog.waitFor({ state: 'hidden' })
+      await card.getByText('Revising', { exact: true }).waitFor()
       const returnedRead = (await state()).read
       const returned = await ok(['wait', '--on=' + (returnedRead - 1), '--noguide'], hostToken)
       expect(returned).toContain('Proposal proposal:direction returned')
@@ -391,7 +403,7 @@ exec sleep 900
       const { child } = await submitProposal('proposal:direction', revised)
       await reviewProposal('proposal:direction', 'Direction', child)
       await browser.read((await state()).read)
-      await card.getByText('Waiting for you', { exact: true }).waitFor()
+      await card.getByText('Ready', { exact: true }).waitFor()
       await card.getByText('Keep the local result short, checked and named.', { exact: true }).waitFor()
     }, { timeout: 15000 })
 
@@ -411,7 +423,7 @@ exec sleep 900
       await screen.directions.getByText('Accepted · v' + accepted.number, { exact: true }).waitFor()
       await screen.directions.getByRole('button', { name: /Local walkthrough direction/u }).click()
       const dialog = page.getByRole('dialog', { name: 'Direction', exact: true })
-      await dialog.getByText('Accepted · version ' + accepted.number, { exact: true }).waitFor()
+      await dialog.getByText(new RegExp('^Version ' + accepted.number + ' ·', 'u')).waitFor()
       await page.keyboard.press('Escape')
       await dialog.waitFor({ state: 'hidden' })
       await browser.go('onboarding', screen.onboarding)
@@ -422,18 +434,19 @@ exec sleep 900
         introduction: 'Read every result before it is accepted.', duties: ['Check the result'] }
       await propose('proposal:checker', role)
       await browser.read((await state()).read)
+      await page.getByRole('tab', { name: 'Roles', exact: true }).click()
       const card = page.locator('[id="proposal:checker"]')
-      await card.getByRole('heading', { name: 'Checker', exact: true }).waitFor()
-      await screen.onboarding.getByRole('heading', { name: 'Other proposals', exact: true }).waitFor()
+      await card.getByText('Assessing new role…', { exact: true }).waitFor()
+      await card.getByText(/Checker/u).waitFor()
       const { version } = await acceptOnPage('proposal:checker')
       const project = await state()
       checker = project.roles.find((candidate) => candidate.name === 'Checker')
       expect(checker).toMatchObject({ _tag: 'Work', key: 'role:checker' })
       expect(version).toBe(project.proposals.find((proposal) => proposal.key === 'proposal:checker').phase.number)
-      const checkerDetails = screen.onboarding.locator('section[aria-label="Project roles"] .role-directory-card')
-        .filter({ hasText: 'Checker' }).first()
-      await checkerDetails.locator('summary').click()
-      await checkerDetails.getByText('Checks the result against the direction.', { exact: true }).waitFor()
+      await page.getByRole('tab', { name: 'Roles', exact: true }).click()
+      await page.locator('section[aria-label="Roles"] button.review-card').filter({ hasText: 'Checker' }).first().click()
+      await page.locator('.modal').getByText('Checks the result against the direction.', { exact: true }).waitFor()
+      await page.keyboard.press('Escape')
     }, { timeout: 15000 })
 
     await browser.step('W50a staff-unstaffed', async () => {
@@ -459,15 +472,20 @@ exec sleep 900
     await browser.step('W21 responsibility-proposal', async () => {
       const project = await state()
       const pipelineRole = project.roles.find((role) => role._tag === 'Pipeline')
-      const roleDetails = screen.onboarding.locator('.role-directory-card').filter({ hasText: pipelineRole.name }).first()
-      await roleDetails.locator('summary').click()
+      await page.getByRole('tab', { name: 'Roles', exact: true }).click()
+      const pipelineCard = page.locator('section[aria-label="Roles"] button.review-card')
+        .filter({ hasText: 'Pipeline role' }).first()
+      await pipelineCard.getByText('Local evidence', { exact: true }).waitFor()
+      await pipelineCard.click()
+      const roleDetails = page.locator('.modal')
+      await roleDetails.getByText('Local evidence', { exact: true }).first().waitFor()
       const form = roleDetails.locator('form')
       await form.getByLabel('Summary').fill('Turns project guidance into checked work and reviews.')
       await form.getByLabel('Introduction').fill('Read the direction, prepare work, and check every result.')
       await form.getByLabel('Duties').fill('Prepare proposals\nCheck every result')
       const before = new Set(readdirSync(captures))
-      await form.getByRole('button', { name: 'Send for review', exact: true }).click()
-      await roleDetails.getByText('A responsibility change is with the host.', { exact: true }).waitFor()
+      await form.getByRole('button', { name: 'Revise', exact: true }).click()
+      await roleDetails.getByText('The host is revising this role.', { exact: true }).waitFor()
       const child = await fresh(before)
       expect(await ok(['wait'], child.token)).toContain('Draft for review (proposal.json)')
       await browser.go('staff', screen.staff)
@@ -481,14 +499,19 @@ exec sleep 900
       expect(proposal).toBeDefined()
       await reviewProposal(proposal.key, 'Responsibility', child)
       await browser.read((await state()).read)
-      if (!(await roleDetails.evaluate((element) => element.open))) await roleDetails.locator('summary').click()
-      await roleDetails.getByText('A responsibility change waits for you.', { exact: true }).waitFor()
-      const card = page.locator(`[id=${JSON.stringify(proposal.key)}]`)
-      await card.getByText('Waiting for you', { exact: true }).waitFor()
+      await page.getByRole('tab', { name: 'Roles', exact: true }).click()
+      await page.locator('section[aria-label="Roles"] button.review-card')
+        .filter({ hasText: pipelineRole.name }).first().click()
+      await page.locator('.modal').getByText('What should change?', { exact: true }).waitFor()
+      await page.keyboard.press('Escape')
       const { version } = await acceptOnPage(proposal.key)
       expect(version).toBeGreaterThan(1)
-      await roleDetails.getByText('Turns project guidance into checked work and reviews.', { exact: true }).waitFor()
-      await roleDetails.getByText('Check every result', { exact: true }).waitFor()
+      await page.getByRole('tab', { name: 'Roles', exact: true }).click()
+      await page.locator('section[aria-label="Roles"] button.review-card')
+        .filter({ hasText: pipelineRole.name }).first().click()
+      await page.locator('.modal').getByText('Turns project guidance into checked work and reviews.', { exact: true }).waitFor()
+      await page.locator('.modal').getByText('Check every result', { exact: true }).waitFor()
+      await page.keyboard.press('Escape')
     }, { timeout: 15000 })
 
     const staffingPlan = async () => {
@@ -521,10 +544,12 @@ exec sleep 900
       await screen.waits.getByText('on Staffing arrangement', { exact: true }).waitFor()
       expect(await waitsText()).toContain('question')
       await browser.go('onboarding', screen.onboarding)
-      const card = screen.onboarding.getByRole('form', { name: question, exact: true })
+      await page.getByRole('tab', { name: 'Staffing', exact: true }).click()
+      const card = page.getByRole('form', { name: question, exact: true })
       await card.getByText('Proposal · Staffing', { exact: true }).waitFor()
       await card.getByLabel('Answer').fill('Use the local model.')
-      await card.getByRole('button', { name: 'Answer', exact: true }).click()
+      await card.getByText('Proposal · Staffing', { exact: true }).waitFor()
+      await card.getByRole('button', { name: 'Answer', exact: true }).click({ force: true })
       await card.waitFor({ state: 'hidden' })
       const reply = await ok(['wait', '--on=' + asked.number, '--noguide'], hostToken)
       expect(reply).toContain('Answer to proposal:staffing/question:staffing')
@@ -532,15 +557,15 @@ exec sleep 900
     }, { timeout: 15000 })
 
     await browser.step('W23a staffing-submit', async () => {
+      await page.getByRole('tab', { name: 'Staffing', exact: true }).click()
       const { plan } = await staffingPlan()
       const { child } = await submitProposal('proposal:staffing', plan)
       await reviewProposal('proposal:staffing', 'Staffing', child)
       await browser.read((await state()).read)
-      await screen.onboarding.getByText('The host sent a staffing change; accept, send back or remove it.', { exact: true }).waitFor()
-      const card = page.locator('[id="proposal:staffing"]')
-      await card.getByText('Staffing', { exact: true }).first().waitFor()
-      await card.getByText('Rani', { exact: true }).first().waitFor()
-      await card.getByText('Checker', { exact: true }).first().waitFor()
+      await screen.onboarding.getByText('Host’s proposed arrangement', { exact: true }).waitFor()
+      const staffingSection = screen.onboarding.getByRole('region', { name: 'Staffing', exact: true })
+      await staffingSection.locator('article[aria-label="Staff Rani"]').waitFor()
+      await staffingSection.locator('.staffing-role-box strong').filter({ hasText: 'Checker' }).first().waitFor()
       await browser.go('waits', screen.waits)
       await browser.visit('Waits for you', screen.waits)
       expect(await waitsText()).toContain('proposal')
@@ -549,27 +574,42 @@ exec sleep 900
     }, { timeout: 15000 })
 
     await browser.step('W23b staffing-accept', async () => {
-      const card = page.locator('[id="proposal:staffing"]')
-      await card.getByRole('button', { name: 'Accept', exact: true }).click()
-      await card.waitFor({ state: 'hidden' })
+      await acceptOnPage('proposal:staffing')
       const project = await state()
       const acceptedStaffing = project.proposals.find((proposal) => proposal.key === 'proposal:staffing')
       const version = acceptedStaffing.phase.number
-      const staffingSection = screen.onboarding.getByRole('region', { name: 'Staffing' })
-      await staffingSection.getByText('Accepted · version ' + version, { exact: true }).waitFor()
-      await staffingSection.getByText('Mira', { exact: true }).first().waitFor()
-      await staffingSection.getByText('Rani', { exact: true }).first().waitFor()
+      await page.getByRole('tab', { name: 'Staffing', exact: true }).click()
+      const staffingSection = screen.onboarding.getByRole('region', { name: 'Staffing', exact: true })
+      await staffingSection.getByText('Staffing confirmed · the staffing plan is accepted', { exact: true }).waitFor()
+      await staffingSection.getByText('Cost per one project', { exact: true }).waitFor()
+      await staffingSection.getByText('Launch command', { exact: true }).first().waitFor()
+      await staffingSection.getByRole('button', { name: 'Add subscription', exact: true }).click()
+      const subscriptionDialog = page.getByRole('dialog', { name: 'Add subscription', exact: true })
+      await subscriptionDialog.getByLabel('Plan').fill('team')
+      await subscriptionDialog.getByRole('button', { name: 'Add subscription', exact: true }).dispatchEvent('click')
+      await subscriptionDialog.waitFor({ state: 'hidden' })
+      await staffingSection.getByText('Claude team · claude-team', { exact: true }).first().waitFor()
+      expect(await staffingSection.getByText('Estimate', { exact: true }).count()).toBe(0)
+      await staffingSection.locator('article[aria-label="Staff Mira"]').waitFor()
+      await staffingSection.locator('article[aria-label="Staff Rani"]').waitFor()
       const arrangement = staffingSection.getByRole('region', { name: 'Staffing arrangement' })
-      for (const role of project.roles) await arrangement.getByText(role.name, { exact: true }).first().waitFor()
+      for (const role of project.roles)
+        await arrangement.locator('.staffing-role-box strong').filter({ hasText: role.name }).first().waitFor()
     })
 
-    await browser.step('W23c staffing-editor', async () => {
-      const staffingSection = screen.onboarding.getByRole('region', { name: 'Staffing' })
-      await staffingSection.getByRole('button', { name: 'Edit the staffing', exact: true }).click()
-      const editor = screen.onboarding.getByRole('form', { name: 'Edit the staffing arrangement' })
-      await editor.locator('article[aria-label="Staff Rani"]').waitFor()
-      await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
-      await editor.waitFor({ state: 'hidden' })
+    await browser.step('W23c staffing-new-and-remove', async () => {
+      await page.getByRole('tab', { name: 'Staffing', exact: true }).click()
+      const staffingSection = screen.onboarding.getByRole('region', { name: 'Staffing', exact: true })
+      await staffingSection.getByRole('button', { name: 'New staff', exact: true }).click()
+      const added = staffingSection.getByRole('article', { name: /^Staff Staff /u }).last()
+      await added.getByRole('button', { name: /^Remove Staff /u }).click()
+      const confirm = page.getByRole('dialog', { name: 'Remove empty staff?', exact: true })
+      await confirm.getByText('has no assigned roles.', { exact: false }).waitFor()
+      await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await added.getByRole('button', { name: /^Remove Staff /u }).click()
+      await page.getByRole('dialog', { name: 'Remove empty staff?', exact: true })
+        .getByRole('button', { name: 'Remove staff', exact: true }).click()
+      await added.waitFor({ state: 'hidden' })
     })
 
     await browser.step('W23d waits-activation', async () => {
@@ -601,6 +641,7 @@ exec sleep 900
       const files = await (await fetch(new URL('api/project/activation-files', url))).json()
       expect(files.length).toBeGreaterThan(0)
       expect(files.some((file) => file.path === 'AGENTS.md')).toBe(true)
+      await page.getByRole('tab', { name: 'Activation', exact: true }).click()
       expect(await screen.onboarding.getByText('Accept the onboarding proposals before activation.', { exact: true }).count()).toBe(0)
       await screen.onboarding.getByRole('button', { name: 'Review activation files', exact: true }).click()
       const approved = screen.onboarding.locator('[aria-label="Approved files"]')
@@ -611,10 +652,16 @@ exec sleep 900
       }
       await screen.onboarding.getByRole('button', { name: 'Approve and activate', exact: true }).click()
       await screen.onboarding.getByText('Waiting for the host to acknowledge activation.', { exact: false }).waitFor()
+      // Active moves the page to the board; Start work stays on Set up.
+      await page.locator('.board-page').waitFor({ timeout: 10000 })
+      await page.getByRole('button', { name: 'Onboarding', exact: true }).click()
+      await screen.onboarding.waitFor()
+      await page.getByRole('tab', { name: 'Activation', exact: true }).click()
       await screen.onboarding.getByRole('button', { name: 'Start work', exact: true }).waitFor({ timeout: 10000 })
       await screen.onboarding.getByRole('button', { name: 'Start work', exact: true }).click()
-      await screen.onboarding.getByText('Step · Work is open.', { exact: true }).waitFor()
-      await screen.onboarding.getByText('Started', { exact: true }).first().waitFor()
+      // The page follows the phase live to the board once work is open.
+      await page.locator('.board-page').waitFor()
+      await screen.board.getByText('No task yet.', { exact: true }).waitFor()
       const hostTokenFile = join(captures, 'host')
       const hostIntroFile = join(captures, 'host.intro')
       const newHostToken = await until(() => existsSync(hostTokenFile) && readFileSync(hostTokenFile, 'utf8').trim(), 'host credential')
@@ -624,32 +671,6 @@ exec sleep 900
       secrets.push(newHostToken)
       hostToken = newHostToken
     }, { timeout: 15000 })
-
-    await browser.step('W25 onboarding-after', async () => {
-      await browser.read((await state()).read)
-      await browser.visit('Onboarding', screen.onboarding)
-      const project = await state()
-      expect(project.phase._tag).toBe('Started')
-      const directionProposal = project.proposals.find((proposal) => proposal.key === 'proposal:direction')
-      const roleProposal = project.proposals.find((proposal) => proposal.key === 'proposal:checker')
-      const responsibility = project.proposals.find((proposal) => proposal.subject.value._tag === 'Responsibility')
-      const staffing = project.proposals.find((proposal) => proposal.key === 'proposal:staffing')
-      for (const proposal of [directionProposal, roleProposal, responsibility]) {
-        const card = page.locator(`[id=${JSON.stringify(proposal.key)}]`)
-        await card.getByText('Accepted · version ' + proposal.phase.number, { exact: true }).waitFor()
-      }
-      await screen.onboarding.getByRole('region', { name: 'Staffing' })
-        .getByText('Accepted · version ' + staffing.phase.number, { exact: true }).waitFor()
-      expect(await screen.onboarding.getByText('Accept the onboarding proposals before activation.', { exact: true }).count()).toBe(0)
-      expect(await page.getByText('Waiting for you', { exact: true }).count()).toBe(0)
-      await screen.onboarding.getByText('Step · Work is open.', { exact: true }).waitFor()
-      await screen.onboarding.getByText('End every staff session before ending the project.', { exact: true }).waitFor()
-      await screen.onboarding.locator('section[aria-label="Project roles"] .role-directory-card')
-        .filter({ hasText: 'Checker' }).first().locator('summary').waitFor()
-      await screen.onboarding.getByRole('region', { name: 'Staffing' }).getByText('Rani', { exact: true }).first().waitFor()
-      await screen.onboarding.getByRole('region', { name: 'Staffing' }).getByText('Mira', { exact: true }).first().waitFor()
-      expect(await screen.onboarding.getByRole('article', { name: /^Local|^Writer|^Stage/u }).count()).toBe(0)
-    })
 
     await browser.step('W30 board-empty', async () => {
       await browser.go('board', screen.board)
@@ -1224,7 +1245,7 @@ exec sleep 900
       const reads = browser.readMarks
       for (let index = 1; index < reads.length; index += 1)
         expect(reads[index]).toBeGreaterThanOrEqual(reads[index - 1])
-      for (const required of ['Opening', 'Onboarding', 'Board', 'Staff', 'Directions', 'Waits for you',
+      for (const required of ['Onboarding', 'Board', 'Staff', 'Directions', 'Waits for you',
         'Terminals', 'Settings', 'Direction', 'Terminal'])
         expect([...browser.visited]).toContain(required)
       console.log('Walkthrough screens', [...browser.visited].join(', '))

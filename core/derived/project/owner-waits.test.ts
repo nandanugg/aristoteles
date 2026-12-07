@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 import { Authority, submit } from '../../actions/project.ts'
 import { ownerWaits, taskProblemWords } from './owner-waits.ts'
 import { availableSteps, nextStep } from './next-step.ts'
-import { waitKind } from '../../../adapters/web/app/project-waits.ts'
+import { waitKind } from './wait-kind.ts'
 import {
   AttemptNumber, boundHostSession, Markdown, Rationale, RelayedActKey, staffedIn, StaffSessionKey,
   QuestionKey, unsettledAttempt, type Project,

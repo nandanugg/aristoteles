@@ -1,0 +1,75 @@
+// The three-line paste prompt in the README still runs end to end: the host opens the project
+// from its own shell with its own staff card and the default Host and Pipeline roles, starts the
+// page, and the owner's first page is Set up -> Directions. No AI agent is launched.
+import { expect, test } from 'bun:test'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { openProjectPage } from './browser/project-first-task.check.js'
+
+const bin = resolve(import.meta.dir, '../bin/work.js')
+const readme = readFileSync(resolve(import.meta.dir, '../README.md'), 'utf8')
+
+test('the 3-line paste prompt opens the project and serves the setup page', async () => {
+  const prompt = /```text\n([\s\S]*?)```/u.exec(readme)?.[1]
+  expect(prompt).toBeString()
+  expect(prompt).toContain('work guide')
+  expect(prompt).toContain('work session start')
+
+  const scratch = mkdtempSync(join(tmpdir(), 'onboarding-paste-'))
+  const dir = join(scratch, 'repo')
+  const db = join(scratch, 'project.db')
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'AGENTS.md'), 'Review the local output.\n')
+  writeFileSync(join(dir, 'aristoteles.yaml'), 'models:\n  local:\n    skills: .claude/skills\n')
+  expect(Bun.spawnSync(['git', 'init', '-q'], { cwd: dir }).exitCode).toBe(0)
+  expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
+  const env = { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
+  for (const key of ['TMUX', 'TMUX_PANE', 'ARISTOTELES_SESSION', 'ARISTOTELES_TOKEN']) delete env[key]
+  const run = (args, extra = {}) => {
+    const child = Bun.spawn([process.execPath, bin, ...args], {
+      cwd: dir, env: { ...env, ...extra }, stdout: 'pipe', stderr: 'pipe',
+    })
+    return Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+      .then(([out, err, code]) => ({ out: out.replaceAll('\r', ''), err, code }))
+  }
+  const socket = 'onboarding-paste-' + Math.random().toString(36).slice(2)
+  let browser
+  try {
+    expect(Bun.spawnSync(['tmux', '-L', socket, 'new-session', '-d', '-s', 'host', 'sleep', '60']).exitCode).toBe(0)
+    const pane = Bun.spawnSync(['tmux', '-L', socket, 'list-panes', '-F', '#{pane_id}', '-t', 'host']).stdout.toString().trim()
+    const socketPath = Bun.spawnSync(['tmux', '-L', socket, 'list-panes', '-F', '#{socket_path}', '-t', 'host'])
+      .stdout.toString().split('\n')[0]
+    const started = await run(['session', 'start', '--noguide'], { TMUX: socketPath, TMUX_PANE: pane })
+    expect({ code: started.code, err: started.err }).toMatchObject({ code: 0, err: '' })
+    expect(started.out).toContain('Host session session:')
+    const url = new URL(/Project page (http:[^\s]+)/u.exec(started.out)?.[1])
+    const health = await (await fetch(new URL('/health', url))).json()
+    expect(health).toMatchObject({ dir, name: 'repo' })
+    const snapshot = await (await fetch(new URL('/api/project/snapshot', url))).json()
+    const project = snapshot.project
+    expect(project.phase).toEqual({ _tag: 'Onboarding' })
+    expect(project.owner).toEqual({ _tag: 'Human', name: 'Owner' })
+    expect(project.roles.map(({ _tag, key }) => ({ _tag, key }))).toEqual([
+      { _tag: 'Host', key: 'role:host' },
+      { _tag: 'Pipeline', key: 'role:pipeline' },
+    ])
+    expect(project.staffing.staff).toHaveLength(1)
+    expect(project.staffing.staff[0]).toMatchObject({
+      _tag: 'Staff', key: 'staff:host', name: 'Host staff',
+      roles: ['role:host', 'role:pipeline'], subagents: 2,
+    })
+    expect(project.sessions).toHaveLength(1)
+    browser = await openProjectPage(url.href)
+    await browser.read(Number(project.read))
+    await browser.page.getByRole('heading', { name: 'Set up repo', exact: true }).waitFor()
+    for (const name of ['Directions', 'Roles', 'Staffing', 'Activation'])
+      await browser.page.getByRole('tab', { name, exact: true }).waitFor()
+    expect(await (await run(['stop', '--noguide'])).code).toBe(0)
+  } finally {
+    if (browser) await browser.close().catch(() => {})
+    await run(['stop', '--noguide']).catch(() => {})
+    Bun.spawnSync(['tmux', '-L', socket, 'kill-server'])
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}, 60_000)

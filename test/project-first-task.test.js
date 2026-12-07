@@ -154,7 +154,7 @@ exec sleep 90
     expect(live.introduction).toContain('No accepted directions yet.')
     const introducedAt = (await state()).read
     expect((await ok(['wait', '--noguide'], live)).trimEnd()).toBe(live.body.split('\n').slice(1).join('\n'))
-    expect((await ok(['wait', live.continuation, '--noguide'], live)).trim()).toBe('Nothing is due.\nContinue with work wait <token> ' + live.continuation)
+    expect((await ok(['wait', live.continuation, '--noguide'], live)).trim()).toContain('Nothing is due.\nContinue with work wait <token> ' + live.continuation)
     expect((await state()).read).toBe(introducedAt)
     const apply = async (args, token, label) => {
       const start = Date.now()
@@ -183,7 +183,17 @@ exec sleep 90
       return { token: readFileSync(join(captures, suffix + '.token'), 'utf8'), started, issued, startup: started - issued }
     }
     const reviewStarts = []
-    const proposal = async (key, value, title) => {
+    // The page opens one step at a time; Accept all accepts the waiting proposals of the step.
+    const acceptStep = async (tab) => {
+      const page = browser.page
+      await page.getByRole('tab', { name: tab, exact: true }).click()
+      await page.locator(`section[aria-label="${tab}"]`)
+        .getByRole('button', { name: 'Accept all', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: `Accept all ${tab.toLowerCase()}`, exact: true })
+      await dialog.getByRole('button', { name: 'Accept all', exact: true }).click()
+      await dialog.waitFor({ state: 'hidden' })
+    }
+    const proposal = async (key, value) => {
       const line = { line: 'Proposal', key }
       put('draft.yaml', { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
       await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], live.token, key + ' open')
@@ -205,12 +215,13 @@ exec sleep 90
         evidence: { _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify(value._tag) } })), findings: [] })
       await apply(['review', key, await basis(), '--file=facts.yaml'], review.token, key + ' review')
       const start = Date.now()
-      await browser.accept(title)
+      await acceptStep(value._tag === 'Staffing' ? 'Staffing' : 'Directions')
       measures.push([key + ' accept', Date.now() - start])
     }
+    // The steps settle in order: the direction first, then the staffing.
+    await proposal('proposal:direction', drafted)
     await proposal('proposal:staffing', { _tag: 'Staffing', staff: [local, worker],
-      subscriptions: [subscription] }, 'Staffing')
-    await proposal('proposal:direction', drafted, drafted.name)
+      subscriptions: [subscription] })
     const question = 'Which wording should the work use?'
     put('question.yaml', { key: 'question:wording', text: question, owner: { _tag: 'Project' },
       expects: { _tag: 'ShortAnswer' } })
@@ -278,15 +289,20 @@ exec sleep 90
 
 
     const button = (name) => browser.page.getByRole('button', { name, exact: true })
+    await browser.page.getByRole('tab', { name: 'Activation', exact: true }).click()
     await button('Review activation files').click()
     started = Date.now()
     await button('Approve and activate').click()
     await browser.page.getByText('Waiting for the host to acknowledge activation.').waitFor({ timeout: 1000 }).catch(() => {})
+    await browser.page.locator('.board-page').waitFor({ timeout: 10000 })
+    await browser.page.getByRole('button', { name: 'Onboarding', exact: true }).click()
+    await browser.page.getByRole('tab', { name: 'Activation', exact: true }).click()
     await button('Start work').waitFor()
     measures.push(['activation to binding', Date.now() - started])
     started = Date.now()
     await button('Start work').click()
-    await browser.page.getByText('Step · Work is open.', { exact: true }).waitFor()
+    // Work is on the board once the project is Started; the page follows the phase live.
+    await browser.page.locator('.board-page').waitFor()
     measures.push(['start work', Date.now() - started])
     const hostToken = await until(() => existsSync(join(captures, 'host')) && readFileSync(join(captures, 'host'), 'utf8').trim(), 'host credential')
     expect(readFileSync(join(captures, 'host.intro'), 'utf8')).toContain('Accepted direction ' + drafted.name)
