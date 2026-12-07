@@ -49,7 +49,7 @@ for (const kind of kinds) test('task review slots — ' + kind, () => withJourna
     const started = yield* startWork(journal, active)
     const live = yield* startFixtureSession(journal, started.state)
     let state = (yield* startSession(journal, live.state, {
-      key: ownKey, staff: ownStaff.key, pane: session.pane, staffedIn: staffedIn(live.state),
+      key: ownKey, staff: ownStaff.key, address: session.address, staffedIn: staffedIn(live.state),
     })).state
     let hostSession: LiveSession = firstHost
     // The second review is a direct part, so it forms its own guidance group apart from the
@@ -66,7 +66,7 @@ for (const kind of kinds) test('task review slots — ' + kind, () => withJourna
     const operations = staffSessionOperations(dirname(path), journal, {
       reconcile: () => Effect.void,
       stop: () => Effect.void,
-      launch: () => Effect.succeed(session.pane),
+      launch: () => Effect.succeed(session.address._tag === 'Pane' ? session.address : null),
       observe: () => Effect.succeed('Running'),
       child: (live, _staff, taskKey, child) => Effect.sync(() => {
         if (child._tag !== 'Review') return
@@ -128,7 +128,7 @@ for (const kind of kinds) test('task review slots — ' + kind, () => withJourna
             const retired = yield* observeSession(journal, assigned.state, hostSession.key, 'Ended')
             hostSession = { ...firstHost, key: StaffSessionKey.make('session:review-replacement') }
             state = (yield* startSession(journal, retired.state, {
-              key: hostSession.key, staff: hostStaff.key, pane: session.pane, staffedIn: staffedIn(retired.state),
+              key: hostSession.key, staff: hostStaff.key, address: session.address, staffedIn: staffedIn(retired.state),
             })).state
             expect(state.tasks.get(oldest.key)!.changedIn).toBeGreaterThan(state.tasks.get(lines[1]!.key)!.changedIn)
             opened.delete(1)

@@ -395,7 +395,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     const existing = latest ? project.sessions.get(latest.key) : undefined
     if (existing?._tag === 'Live') return ['The host session is already live in this pane.']
     const started = yield* projectRuns(io.cwd, io.env.ARISTOTELES_DB, journal)
-      .startCurrent(host, newStaffSession(), { address: pane.pane })
+      .startCurrent(host, newStaffSession(), { _tag: 'Pane', address: pane.pane })
     return ['Host session ' + started.key, 'ARISTOTELES_TOKEN=' + started.token,
       'This pane is the host session. Keep the token private; run work again for the onboarding step.']
   }

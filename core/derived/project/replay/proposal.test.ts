@@ -64,7 +64,7 @@ for (const kind of kinds) test('onboarding review — ' + kind, () => withJourna
       },
       recover: async () => {
         const view = await project()
-        await Effect.runPromise(startSession(journal, view, { key: second.key, staff: staff.key, pane: second.pane, staffedIn: staffedIn(view) }))
+        await Effect.runPromise(startSession(journal, view, { key: second.key, staff: staff.key, address: second.address, staffedIn: staffedIn(view) }))
         lifetime = 2
       },
       report: async (source, child, holds) => {

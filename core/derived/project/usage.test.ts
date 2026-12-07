@@ -35,7 +35,7 @@ const opened = (path: string, plan: SubscriptionValue) => Effect.gen(function* (
 
 const withLiveSession = (journal: Journal, project: Project, staffedIn: Of<typeof EventNumber>) =>
   startSession(journal, project, {
-    key: session.key, staff: staff.key, pane: session.pane, staffedIn,
+    key: session.key, staff: staff.key, address: session.address, staffedIn,
   })
 
 // A session observation with a chosen instant, so the window share has a measured length.
@@ -339,7 +339,7 @@ describe('the staffing view’s usage derivation', () => {
       const other = StaffSessionKey.make('session:' + '2'.repeat(32))
       const secondOpened = yield* startAt(journal, firstEnded.state, other, at(10))
       const secondLive = yield* appendAt(journal, secondOpened.state,
-        { from: 'Starting', input: { pane: session.pane } }, at(10), other)
+        { from: 'Starting', input: { address: session.address } }, at(10), other)
       const secondEnded = yield* endAt(journal, secondLive.state, at(30), 777, other)
       const [row] = usageOf(secondEnded.state, yield* journal.eventsAfter(ReadPosition.make(0)))
       expect(row?.models).toEqual([{ model: staff.model, tokens: TokenCount.make(1677) }])

@@ -49,17 +49,17 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Ready`, `Replaced`, `Predecessor`, `ReviewQueue`, `Capacity`, `NoSession`, `Unsettled` |
 | Tag | `Running`, `Failed` |
 | Tag | `Awaiting`, `Introduction`, `Report`, `Choose`, `Assign`, `Assess`, `DraftFix`, `Stop` |
-| Tag | `Pane` |
+| Tag | `Pane`, `Thread` |
 | Tag | `Ask`, `Judged`, `Unstaffed`, `Staffed`, `Inside`, `Outside` |
 | Tag | `Relay`, `Activation` |
 | Field | `_tag`, `accepted`, `acceptedIn`, `access`, `account`, `actor`, `acts`, `address`, `after`, `answer`, `approvedIn`, `artifacts`, `askedIn`, `assessment`, `assignment`, `cause` |
 | Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `by`, `cells`, `changed` |
 | Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `contract`, `direction`, `duties` |
 | Field | `endedIn`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `facts`, `feedback`, `file`, `files` |
-| Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `goal`, `hash`, `holds`, `hostWait`, `image`, `in`, `input` |
+| Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `goal`, `hash`, `holds`, `hostWait`, `id`, `image`, `in`, `input` |
 | Field | `handle`, `introduction`, `key`, `kind`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `line`, `lines`, `max` |
 | Field | `members`, `minutes`, `missed`, `model`, `move`, `name`, `needs`, `number`, `observed`, `openedIn`, `options`, `order` |
-| Field | `operations`, `outcomes`, `owner`, `pane`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `next`, `promises` |
+| Field | `operations`, `outcomes`, `owner`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `next`, `promises` |
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `read` |
 | Field | `reason`, `relayedBy`, `ref`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
 | Field | `risk`, `role`, `roles`, `rows`, `rules`, `scope`, `session`, `sessions`, `share`, `source` |
@@ -89,6 +89,6 @@ table above only.
 | Limit | `Limit<T>` = `Unlimited | Limited { max }`: one shape for every dimension that is absent or capped |
 | Run budget | `Budget` = `{ tokens, minutes }`; `BudgetMinutes` = a non-negative integer (`countFrom(0)`, at least 1 where it is a limit); `BudgetState` = tagged `Available | Used`; `ConcurrencyLimit` = positive integer (`countFrom(1)`); each budget dimension is `Limit<TokenCount>` or `Limit<BudgetMinutes>` with `max >= 1` on a limit, and at least one dimension is `Limited` |
 | Session usage | `Usage` = `NotReported | Reported { tokens }` |
-| Live session | `LiveSession` = the `Live` session record with its pane |
+| Live session | `LiveSession` = the `Live` session record with its `Pane` or `Thread` address |
 | Wait reason | `WaitReason` = `Ready | Replaced | Predecessor { task } | Contract { parent } | ReviewQueue | Capacity { staff } | Paused { staff } | NoSession { staff } | WaitingForOwner | Budget | Unsettled { task, attempt }`; admission answers are its `Ready`, `Predecessor`, `Contract` and `Replaced` tags |
 | Owner-wait badge | `WaitKind` = `System | Guidance | Owner | Relay | Question | Proposal | Activation | End` |

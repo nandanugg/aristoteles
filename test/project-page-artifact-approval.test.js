@@ -133,7 +133,7 @@ test('a direction acceptance on the page adds artifacts without replacing them a
       const restored = yield* readOpenProject(journal)
       const key = 'session:' + '2'.repeat(32)
       const restarted = yield* startSession(journal, restored, {
-        key, staff: session.staff, pane: session.pane, staffedIn: staffedIn(restored),
+        key, staff: session.staff, address: session.address, staffedIn: staffedIn(restored),
       })
       live = [...restarted.state.sessions.values()].find((held) => held._tag === 'Live' && held.key === key)
     }

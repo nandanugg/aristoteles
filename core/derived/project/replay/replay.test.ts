@@ -139,7 +139,7 @@ for (const kind of kinds) test('staff capacity — ' + kind, () => withJournal((
       startSession: async (staff, version) => {
         const current = await project()
         const result = await Effect.runPromise(Effect.result(startSession(journal, current, {
-          key: StaffSessionKey.make('session:' + pendingLifetime++), staff: ids[staff]!, pane: session.pane,
+          key: StaffSessionKey.make('session:' + pendingLifetime++), staff: ids[staff]!, address: session.address,
           staffedIn: versions.get(version) ?? EventNumber.make(current.read + 1),
         })))
         if (Result.isSuccess(result)) return 'Committed'
@@ -248,7 +248,7 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
     const provider: Sessions = {
       stop: () => Effect.sync(() => { observation = 'Ended' }),
       reconcile: () => Effect.void,
-      launch: () => Effect.sync(() => { observation = 'Running'; return session.pane }),
+      launch: () => Effect.sync(() => { observation = 'Running'; return session.address._tag === 'Pane' ? session.address : null }),
       observe: () => Effect.sync(() => observation),
       child: () => Effect.void,
     }
@@ -363,7 +363,7 @@ for (const surface of ['CLI', 'page'] as const) for (const kind of kinds) {
           await Effect.runPromise(observeSession(journal, current, holder.key, 'Ended'))
           const after = await project()
           await Effect.runPromise(startSession(journal, after, {
-            key: replacement.key, staff: staff.key, pane: replacement.pane, staffedIn: staffedIn(after),
+            key: replacement.key, staff: staff.key, address: replacement.address, staffedIn: staffedIn(after),
           }))
           holder = replacement
         },

@@ -53,7 +53,7 @@ const crashedThenPickedUp = (journal: Parameters<typeof readOpenProject>[0]) => 
   const working = yield* toWorking(journal)
   const ended = yield* observeSession(journal, working.state, session.key, 'Ended')
   const started = yield* startSession(journal, ended.state, {
-    key: replacementKey, staff: session.staff, pane: session.pane, staffedIn: staffedIn(ended.state),
+    key: replacementKey, staff: session.staff, address: session.address, staffedIn: staffedIn(ended.state),
   })
   const replacement = started.state.sessions.get(replacementKey)
   if (replacement?._tag !== 'Live') throw new Error('Expected a live replacement session')
@@ -225,7 +225,7 @@ test('the shipped CLI refuses a Sent raise after an unsettled attempt without fo
     const working = yield* toWorking(journal)
     const ended = yield* observeSession(journal, working.state, session.key, 'Ended')
     const started = yield* startSession(journal, ended.state, {
-      key: replacementKey, staff: session.staff, pane: session.pane, staffedIn: staffedIn(ended.state),
+      key: replacementKey, staff: session.staff, address: session.address, staffedIn: staffedIn(ended.state),
     })
     return { read: started.state.read, directory: journal.directory.href }
   })))

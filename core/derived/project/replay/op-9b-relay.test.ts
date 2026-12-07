@@ -38,7 +38,7 @@ const activeProject = (journal: Journal) => Effect.gen(function* () {
 // The attempt's session ends before the settle; the host relays from a fresh live session.
 const replacementHost = (journal: Journal, project: Project) => Effect.gen(function* () {
   const started = yield* startSession(journal, project, {
-    key: replacementKey, staff: staff.key, pane: session.pane, staffedIn: staffedIn(project),
+    key: replacementKey, staff: staff.key, address: session.address, staffedIn: staffedIn(project),
   })
   const live = started.state.sessions.get(replacementKey)
   if (live?._tag !== 'Live') throw new Error('Expected a live replacement host session')

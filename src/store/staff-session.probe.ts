@@ -21,5 +21,5 @@ export const sharedStaffing = (journal: Journal) => Effect.gen(function* () {
 export const launchStaff = (journal: Journal, project: Project, index: 0 | 1, lifetime: 1 | 2) =>
   startSession(journal, project, {
     key: StaffSessionKey.make('session:' + lifetime), staff: [...initialStaffing().staff.keys()][index]!,
-    staffedIn: staffedIn(project), pane: session.pane,
+    staffedIn: staffedIn(project), address: session.address,
   })

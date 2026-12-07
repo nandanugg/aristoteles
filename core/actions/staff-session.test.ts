@@ -2,11 +2,11 @@ import { expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import { Effect, Result } from 'effect'
 import { waitOnProject } from '../../adapters/cli/commands/project.ts'
-import { startSession, open, session, staff, staffInput, withJournal } from '../../src/store/project.probe.ts'
+import { startSession, create, open, session, staff, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { begin, commandOutcomes, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { initialStaffing, launchStaff, sharedStaffing } from '../../src/store/staff-session.probe.ts'
 import { staffedIn,
-  ReadPosition, SessionCount, StaffSessionKey, SubagentCount, TaskKey, capacity, staffByKey, type Staff, type StaffingPlan,
+  ReadPosition, SessionCount, StaffSessionKey, SubagentCount, TaskKey, capacity, staffByKey, Address, type Staff, type StaffingPlan,
 } from '../schema/project.ts'
 import { applyEvent, readPosition } from '../state/project.ts'
 import { acceptStaffing } from '../../src/store/proposal.probe.ts'
@@ -14,6 +14,19 @@ import { observeSession, readOpenProject, startChild } from './staff-session.ts'
 
 const address = session.key
 const rejected = (code: string) => ({ _tag: 'Failure', failure: { code } })
+
+test('a session acknowledges a thread address and the fold keeps it', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const key = StaffSessionKey.make('session:' + '2'.repeat(32))
+    const thread = { _tag: 'Thread', id: Address.Thread.make('import:instance:session') } as const
+    yield* startSession(journal, opened.state, {
+      key, staff: staff.key, address: thread, staffedIn: staffedIn(opened.state),
+    })
+    expect((yield* readOpenProject(journal)).sessions.get(key)).toMatchObject({ _tag: 'Live', address: thread })
+  }))),
+))
 
 test('shared staff covers both roles and a stale staffing plan or a duplicate lifetime refuses', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -63,7 +76,7 @@ test('pause holds the attempt and its slot, and reset requires a fresh read on t
     expect(paused.tasks.get(second)).toEqual(project.tasks.get(second))
     expect(yield* Effect.result(staffInput(journal, resultInput(paused.read), session))).toMatchObject(rejected('RetiredSession'))
     const { state: resumed } = yield* observeSession(journal, paused, address, 'Live')
-    expect(resumed.sessions.get(session.key)).toMatchObject({ _tag: 'Live', pane: session.pane })
+    expect(resumed.sessions.get(session.key)).toMatchObject({ _tag: 'Live', address: session.address })
     expect(resumed.tasks.get(taskKey)).toEqual(working.state.tasks.get(taskKey))
     expect(yield* Effect.result(staffInput(journal, resultInput(project.read), session))).toMatchObject({
       _tag: 'Failure', failure: { code: 'Stale', why: expect.stringContaining('Run work wait') },
@@ -118,7 +131,7 @@ test('confirmed crash restarts Working, keeps reviewed output and makes assigned
     expect(released).toEqual({ ...previous, assignment: { _tag: 'Waiting', queuedIn: previous.assignment.queuedIn } })
     expect(Number(capacity(after, staff)?.usedSubagents)).toBe(0)
     const continued = { ...session, key: StaffSessionKey.make('session:2') }
-    yield* startSession(journal, after, { key: continued.key, staff: continued.staff, pane: continued.pane, staffedIn: staffedIn(after) })
+    yield* startSession(journal, after, { key: continued.key, staff: continued.staff, address: continued.address, staffedIn: staffedIn(after) })
     const latest = yield* readOpenProject(journal)
     yield* startChild(journal, latest, ongoing, continued, 'Work')
     expect((yield* readOpenProject(journal)).tasks.get(ongoing)).toMatchObject({

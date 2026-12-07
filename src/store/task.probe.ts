@@ -21,7 +21,7 @@ export const acceptDirection = (journal: Journal, project: Project, value: Direc
   const existing = [...project.sessions.values()].find((value) => value._tag === 'Live' && value.staff === assigned.key)
   const key = existing?.key ?? StaffSessionKey.make('session:direction-' + project.read)
   const current = existing ? project : (yield* startSession(journal, project, {
-    key, staff: assigned.key, pane: session.pane, staffedIn: staffedIn(project),
+    key, staff: assigned.key, address: session.address, staffedIn: staffedIn(project),
   })).state
   const active = current.sessions.get(key)
   if (active?._tag !== 'Live') throw new Error('Missing direction review session')
@@ -54,7 +54,7 @@ export const activateTasks = (
   const authorized = yield* ownerInput(journal, { read: ready.read, ...line, move: 'next', input: { files, artifacts } })
   const assigned = staffOf(authorized.state, hostRole(authorized.state).key)!
   return (yield* startSession(journal, authorized.state, {
-    key: boundHost, staff: assigned.key, pane: session.pane, staffedIn: staffedIn(authorized.state),
+    key: boundHost, staff: assigned.key, address: session.address, staffedIn: staffedIn(authorized.state),
   })).state
 })
 

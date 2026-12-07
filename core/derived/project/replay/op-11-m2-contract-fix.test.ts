@@ -57,7 +57,7 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
   const active = yield* activateTasks(journal, staffed, selected)
   const running = (yield* startWork(journal, active)).state
   return (yield* startSession(journal, running, {
-    key: makerSession.key, staff: makerSession.staff, pane: makerSession.pane, staffedIn: staffedIn(running),
+    key: makerSession.key, staff: makerSession.staff, address: makerSession.address, staffedIn: staffedIn(running),
   })).state
 })
 const openParent = (journal: Journal, project: Project, key: Of<typeof TaskKey>, partition: ReturnType<typeof plan>) => Effect.gen(function* () {

@@ -42,7 +42,8 @@ export const hostSessionCredentials = (dir: string, journal: Journal, provider: 
     const session = liveSession(project, key)
     if (!session || (yield* provider.observe(key)) !== 'Running') return yield* Effect.fail(retired())
     const pane = yield* provider.pane(key)
-    if (pane?.address !== session.pane.address) return yield* Effect.fail(retired())
+    if (session.address._tag !== 'Pane' || pane?.address !== session.address.address)
+      return yield* Effect.fail(retired())
     return { project, session }
   })
   return {

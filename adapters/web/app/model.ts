@@ -31,7 +31,7 @@ export const hasPane = (session: StaffSession): session is Extract<StaffSession,
   session._tag === 'Live' || session._tag === 'Paused'
 
 export const paneAddress = (session: StaffSession): string | undefined =>
-  hasPane(session) ? session.pane.address : undefined
+  hasPane(session) && session.address._tag === 'Pane' ? session.address.address : undefined
 
 // A staff row's words: the role names it serves.
 export const rowRoleWords = (project: Project, row: StaffingRow): readonly Of<typeof Markdown>[] =>

@@ -58,14 +58,15 @@ const historyText = (rows: readonly string[]): string => {
 }
 
 // Resolve from the journaled session key through the same private tmux provider used at
-// launch. A client cannot nominate a pane, and a changed/dead pane is refused.
+// launch. A client cannot nominate a pane, and a changed/dead pane is refused. A thread
+// address has no tmux pane yet, so the terminal route never reaches it.
 const trackedPane = (dir: string, project: Project, key: Of<typeof StaffSessionKey>) => {
   const session = live(project, key)
-  if (!session) return undefined
+  if (!session || session.address._tag !== 'Pane') return undefined
   const launch = session.key.slice('session:'.length)
   if (!/^[a-f0-9]{32}$/u.test(launch)) return undefined
   const current = bootstrapPane(dir, launch)
-  return current && current.pane === session.pane.address ? current.pane : undefined
+  return current && current.pane === session.address.address ? current.pane : undefined
 }
 
 const keyNames: Readonly<Record<TerminalKey, string>> = {

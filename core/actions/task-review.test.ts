@@ -190,7 +190,7 @@ test('two schedulers open only one fresh child and the waiting phase survives a 
     const provider: Sessions = {
       stop: () => Effect.void,
       reconcile: () => Effect.sync(() => { if (calls === 1) cleaned = true }),
-      launch: () => Effect.succeed(session.pane),
+      launch: () => Effect.succeed(session.address._tag === 'Pane' ? session.address : null),
       observe: () => Effect.succeed('Running'),
       child: (_live, _staff, _line, work) => Effect.gen(function* () {
         calls++

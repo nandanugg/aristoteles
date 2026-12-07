@@ -54,7 +54,7 @@ const authoritySession = (project: Project, staffKey: string) => {
   // it to undefined, exactly as a paused, ended, starting or missing session does.
   return Schema.decodeUnknownSync(LiveSession)({
     _tag: 'Live', key: 'session:authority', staff: staffKey,
-    staffedIn: 1, startedIn: 1, changedIn: 1, pane: { address: '%2' },
+    staffedIn: 1, startedIn: 1, changedIn: 1, address: { _tag: 'Pane', address: '%2' },
   })
 }
 

@@ -98,7 +98,7 @@ test('wrong shapes and retired or stale staff sessions refuse before writing', (
     const retired = yield* readOpenProject(journal)
     const replacement = { ...session, key: StaffSessionKey.make('session:replacement') }
     yield* startSession(journal, retired, {
-      key: replacement.key, staff: staff.key, pane: replacement.pane, staffedIn: staffedIn(retired),
+      key: replacement.key, staff: staff.key, address: replacement.address, staffedIn: staffedIn(retired),
     })
     const current = yield* readOpenProject(journal)
     expect(yield* Effect.result(cliQuestion(journal, staffAuthorityOf(), 'answer', projectAddress,

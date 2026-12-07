@@ -97,7 +97,7 @@ test('an activation row sorts after a question asked before the last acceptance'
     })
     const key = StaffSessionKey.make('session:' + '1'.repeat(32))
     const started = (yield* startSession(journal, staffed, {
-      key, staff: staff.key, pane: session.pane, staffedIn: staffedIn(staffed),
+      key, staff: staff.key, address: session.address, staffedIn: staffedIn(staffed),
     })).state
     const live = started.sessions.get(key)
     if (live?._tag !== 'Live') throw new Error('Missing live host session')

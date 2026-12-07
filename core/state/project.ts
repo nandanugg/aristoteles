@@ -178,7 +178,7 @@ const applySessionMove = (project: Project, event: SessionEvent): Result.Result<
     const activation = project.phase
     const host = aiStaffOf(project, hostRole(project).key)
     if (activation._tag === 'RollingBack' && host?.key === staff) return wrongMove()
-    const live: LiveSession = { _tag: 'Live', key, staff, staffedIn, startedIn: number, changedIn: number, pane: event.input.pane }
+    const live: LiveSession = { _tag: 'Live', key, staff, staffedIn, startedIn: number, changedIn: number, address: event.input.address }
     sessions.set(key, live)
     if (activation._tag === 'Started' && host?.key === staff &&
         startedIn < activation.work.startedIn) return wrongMove()
@@ -194,11 +194,11 @@ const applySessionMove = (project: Project, event: SessionEvent): Result.Result<
   if (edge(sessionLine, previous._tag, event.move, observation._tag) !== 'Allowed' ||
       (previous._tag !== 'Live' && previous._tag !== 'Paused')) return wrongMove()
   const { staff, staffedIn, startedIn } = previous
-  const pane = previous.pane
+  const address = previous.address
   if (observation._tag === 'Live')
-    sessions.set(key, { _tag: 'Live', key, staff, staffedIn, startedIn, changedIn: number, pane })
+    sessions.set(key, { _tag: 'Live', key, staff, staffedIn, startedIn, changedIn: number, address })
   else if (observation._tag === 'Paused')
-    sessions.set(key, { _tag: 'Paused', key, staff, staffedIn, startedIn, changedIn: number, pane, usage: observation.usage })
+    sessions.set(key, { _tag: 'Paused', key, staff, staffedIn, startedIn, changedIn: number, address, usage: observation.usage })
   else
     sessions.set(key, { _tag: 'Ended', key, staff, staffedIn, startedIn, changedIn: number, usage: observation.usage })
   return Result.succeed({ ...project, sessions })

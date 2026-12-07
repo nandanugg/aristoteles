@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Name, Rationale, staffOfSession, type Of, type StaffSessionKey } from '../../../core/schema/project.ts'
 import { icons, icon } from './icons.ts'
 import { modal } from './modal.ts'
-import { hasPane } from './model.ts'
+import { paneAddress } from './model.ts'
 import type { ScreenProps } from './project-shell.ts'
 import {
   TerminalCells, TerminalFontSize, TerminalInput, TerminalScreen, TerminalTransport,
@@ -496,7 +496,7 @@ function TerminalView({ project, openTerminal }: Pick<ScreenProps, 'project' | '
   return html`<section class="review-stage" aria-label="Terminals">
     ${sessions.length ? html`<div class="review-grid">${sessions.map((session) => {
       const staff = staffOfSession(project, session)
-      const pane = hasPane(session) ? session.pane.address : undefined
+      const pane = paneAddress(session)
       return html`<button class="review-card" key=${session.key} data-state=${session._tag}
         disabled=${pane === undefined} onClick=${() => pane !== undefined && openTerminal(session.key)}>
         <span class="review-card-top"><span class="chip review-state">${session._tag}</span></span>
@@ -516,7 +516,7 @@ function TerminalDialog({ project, sessionKey, onClose }: {
 }) {
   const session = project.sessions.get(sessionKey)
   const staff = session && staffOfSession(project, session)
-  const pane = session === undefined ? undefined : hasPane(session) ? session.pane.address : undefined
+  const pane = session === undefined ? undefined : paneAddress(session)
   const body = html`${session && pane !== undefined
     ? paneTerminal({ label: staff?.name ?? session.staff, pane, session: sessionKey,
       live: session._tag === 'Live' })

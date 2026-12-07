@@ -379,7 +379,7 @@ test('a released review returns at its original queue entry', () =>
     })
     const replacement = { ...session, key: StaffSessionKey.make('session:replacement') }
     state = (yield* startSession(journal, state, {
-      key: replacement.key, staff: hostStaff.key, pane: replacement.pane, staffedIn: staffedIn(state),
+      key: replacement.key, staff: hostStaff.key, address: replacement.address, staffedIn: staffedIn(state),
     })).state
     const current = state.sessions.get(replacement.key)
     if (current?._tag !== 'Live') throw new Error('Missing replacement host session')
@@ -486,7 +486,7 @@ test('a contract submission rechecks the parent role’s current authority', () 
     const drafted = yield* draftContract(journal, opened, contract, parent, live, 'The first part supplies the second.')
     const other = StaffSessionKey.make('session:other-contract')
     const started = (yield* startSession(journal, drafted.state, {
-      key: other, staff: queueStaff.key, pane: session.pane, staffedIn: staffedIn(drafted.state),
+      key: other, staff: queueStaff.key, address: session.address, staffedIn: staffedIn(drafted.state),
     })).state
     const otherLive = started.sessions.get(other)
     if (otherLive?._tag !== 'Live') throw new Error('Missing the other staff session')

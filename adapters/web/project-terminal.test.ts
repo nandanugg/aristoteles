@@ -61,7 +61,7 @@ test('the checked terminal transport reads, types and navigates without journali
     const journal = yield* open(path)
     const opened = yield* create(journal)
     yield* startSession(journal, opened.state, {
-      key: session.key, staff: session.staff, pane: { address: Address.Pane.make(pane) },
+      key: session.key, staff: session.staff, address: { _tag: 'Pane', address: Address.Pane.make(pane) },
       staffedIn: staffedIn(opened.state),
     })
     return yield* readOpenProject(journal)
@@ -185,7 +185,7 @@ test('the served page reads and types into a staff pane without journaling', () 
     const journal = yield* open(path)
     const opened = yield* create(journal)
     yield* startSession(journal, opened.state, {
-      key: session.key, staff: session.staff, pane: { address: Address.Pane.make(pane) },
+      key: session.key, staff: session.staff, address: { _tag: 'Pane', address: Address.Pane.make(pane) },
       staffedIn: staffedIn(opened.state),
     })
   })))

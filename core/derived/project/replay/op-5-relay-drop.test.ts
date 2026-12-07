@@ -67,7 +67,7 @@ const activeProject = (journal: Journal) => Effect.gen(function* () {
 })
 const makerLive = (journal: Journal, project: Project) => Effect.gen(function* () {
   const started = yield* startSession(journal, project, {
-    key: makerSession, staff: maker.key, pane: session.pane, staffedIn: staffedIn(project),
+    key: makerSession, staff: maker.key, address: session.address, staffedIn: staffedIn(project),
   })
   const live = started.state.sessions.get(makerSession)
   if (live?._tag !== 'Live') throw new Error('Expected the maker session to be live')
@@ -113,7 +113,7 @@ const hostAuthority = (path: string, journal: Journal, project: Project) => Effe
   const nonce = yield* openHostSession(dirname(path), journal, binding.key)
   const credentials = hostSessionCredentials(dirname(path), journal, {
     observe: () => Effect.succeed('Running' as const),
-    pane: () => Effect.succeed({ address: binding.pane.address }),
+    pane: () => Effect.succeed(binding.address._tag === 'Pane' ? binding.address : null),
   })
   const secret = yield* credentials.collect(binding.key, nonce)
   return yield* credentials.authenticate(binding.key, secret)

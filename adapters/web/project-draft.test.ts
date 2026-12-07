@@ -20,7 +20,7 @@ const seed = (path: string) => Effect.runPromise(Effect.scoped(Effect.gen(functi
   const host = staffOf(opened.state, hostRole(opened.state).key)
   if (!host) return yield* Effect.die('no host staff')
   yield* startSession(journal, opened.state, {
-    key: session.key, staff: host.key, pane: session.pane, staffedIn: staffedIn(opened.state),
+    key: session.key, staff: host.key, address: session.address, staffedIn: staffedIn(opened.state),
   })
   const project = yield* readOpenProject(journal)
   const value = { ...Schema.encodeSync(StaffingPlan)(staffingPlanOf(project)), _tag: 'Staffing' as const }

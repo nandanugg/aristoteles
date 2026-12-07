@@ -189,7 +189,7 @@ test('departure retires the old child and releases the first proposal back into 
     ])
     expect(ended.state.proposals.get(first.key)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Waiting' } })
     const nextKey = StaffSessionKey.make('session:replacement')
-    yield* startSession(journal, ended.state, { key: nextKey, staff: staff.key, pane: session.pane, staffedIn: staffedIn(ended.state) })
+    yield* startSession(journal, ended.state, { key: nextKey, staff: staff.key, address: session.address, staffedIn: staffedIn(ended.state) })
     const replacement = yield* launch
     const run = child as Extract<AuthenticatedActor, { _tag: 'Review' }> | null
     if (!replacement || !run) throw new Error('Missing replacement review')

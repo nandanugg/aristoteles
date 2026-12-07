@@ -317,7 +317,7 @@ test('a host reviewing another worker’s task sees no <- you', () =>
     // The maker serves the task's role and works it in its own session; the host only reviews it.
     const workerSession = yield* startSession(journal, base, {
       key: StaffSessionKey.make('session:queue-worker'), staff: queueStaff.key,
-      pane: session.pane, staffedIn: staffedIn(base),
+      address: session.address, staffedIn: staffedIn(base),
     })
     let state = workerSession.state
     const worker = state.sessions.get(StaffSessionKey.make('session:queue-worker'))

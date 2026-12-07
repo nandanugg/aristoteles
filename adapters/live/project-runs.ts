@@ -432,7 +432,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
             _tag: 'Staff', session: { _tag: 'Session', key }, verifier, proof: verifier,
           })), { flag: 'wx', mode: 0o600 })
           writeFileSync(join(dir, '.work', 'current-host'), JSON.stringify({
-            key, pane: pane.address,
+            key, address: pane.address,
           }), { mode: 0o600 })
         } catch (error) { throw error }
         return { token: Schema.decodeUnknownSync(ProjectCredential)(token), state: acked.state, key }
@@ -506,7 +506,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
         return bootstrapPane(dir, suffix(key))
       }), retired)
       if (!pane) return yield* Effect.fail(retired())
-      return yield* acknowledgeSession(journal, project, key, { address: Address.Pane.make(pane.pane) })
+      return yield* acknowledgeSession(journal, project, key, { _tag: 'Pane', address: Address.Pane.make(pane.pane) })
     })),
     authenticate: (token: Of<typeof ProjectCredential>): Effect.Effect<AuthenticatedActor, Refusal> => Effect.gen(function* () {
       const project = yield* readOpenProject(journal)
@@ -524,7 +524,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
           return typeof value === 'object' && value !== null ? value : null
         } catch { return null }
       })()
-      const markedRun = hostMarker?.key === 'session:' + key && hostMarker.pane === process.env.TMUX_PANE
+      const markedRun = hostMarker?.key === 'session:' + key && hostMarker.address === process.env.TMUX_PANE
       const markedHost = hostMarker?.key === run.session.key
       if (!timingSafeEqual(Buffer.from(digest(token), 'hex'), Buffer.from(run.verifier, 'hex')) ||
           (!markedRun && (observeBootstrap(dir, key) !== 'live' ||

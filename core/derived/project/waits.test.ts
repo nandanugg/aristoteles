@@ -390,7 +390,7 @@ test('a working attempt waits to account for the attempt it replaced', () => wit
     state = (yield* observeSession(journal, state, session.key, 'Ended')).state
     const replacement = StaffSessionKey.make('session:second-try')
     const reserved = (yield* startSession(journal, state, {
-      key: replacement, staff: session.staff, pane: session.pane, staffedIn: staffedIn(state),
+      key: replacement, staff: session.staff, address: session.address, staffedIn: staffedIn(state),
     })).state
     const live = reserved.sessions.get(replacement)
     if (live?._tag !== 'Live') throw new Error('Missing the replacement session')
@@ -424,7 +424,7 @@ test('a dropped returned part is already settled for its successor', () => withJ
     // with its previous result, so the sender's own session has ended when it drops the part.
     const reviewing = StaffSessionKey.make('session:reviewer-fixture')
     yield* startSession(journal, state, {
-      key: reviewing, staff: pipelineStaff.key, pane: session.pane, staffedIn: staffedIn(state),
+      key: reviewing, staff: pipelineStaff.key, address: session.address, staffedIn: staffedIn(state),
     })
     const opened = (yield* readOpenProject(journal))
     const reviewer = opened.sessions.get(reviewing)
@@ -445,7 +445,7 @@ test('a dropped returned part is already settled for its successor', () => withJ
     // observation, so the attempt is already settled and the successor may start.
     const returning = StaffSessionKey.make('session:sender-fixture')
     yield* startSession(journal, state, {
-      key: returning, staff: hostStaff.key, pane: session.pane, staffedIn: staffedIn(state),
+      key: returning, staff: hostStaff.key, address: session.address, staffedIn: staffedIn(state),
     })
     const sending = (yield* readOpenProject(journal))
     const sender = sending.sessions.get(returning)

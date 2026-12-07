@@ -14,7 +14,7 @@ import { usageEstimate } from '../../../core/derived/project/usage.ts'
 import { randomKey } from './keys.ts'
 import { activationPanel } from './project-activation.ts'
 import {
-  capacityWords, estimateWords, staffingRows, subscriptionsInUse,
+  capacityWords, estimateWords, paneAddress, staffingRows, subscriptionsInUse,
   type StaffSessionRow, type StaffingRow,
 } from './model.ts'
 import { inline, markdown } from './markdown.ts'
@@ -35,10 +35,11 @@ const phaseWords = (phase: Project['phase']): string =>
   phase._tag === 'Active' ? 'Active · work NotStarted' : phase._tag
 
 const sessionWords = (session: StaffSession): string => {
+  const pane = paneAddress(session)
   switch (session._tag) {
     case 'Starting': return 'Starting'
-    case 'Live': return `Live · pane ${session.pane.address}`
-    case 'Paused': return `Paused · pane ${session.pane.address}`
+    case 'Live': return pane === undefined ? 'Live' : `Live · pane ${pane}`
+    case 'Paused': return pane === undefined ? 'Paused' : `Paused · pane ${pane}`
     case 'Ended': return 'Ended'
   }
 }

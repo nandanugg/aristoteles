@@ -172,7 +172,7 @@ test('groupReportRestart releases the whole group when the serving child dies an
     // A replacement session takes the group; the grouped report files each member's facts.
     const replacementKey = StaffSessionKey.make('session:' + '2'.repeat(32))
     const replacement = yield* startSession(journal, released, {
-      key: replacementKey, staff: hostStaff.key, pane: session.pane, staffedIn: staffedIn(released),
+      key: replacementKey, staff: hostStaff.key, address: session.address, staffedIn: staffedIn(released),
     })
     const live2 = replacement.state.sessions.get(replacementKey)
     if (live2?._tag !== 'Live') throw new Error('Missing replacement session')

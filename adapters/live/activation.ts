@@ -55,7 +55,7 @@ export const liveProjectBootstrap = (dir: string, db: string | undefined, projec
   }),
   pane: (key) => protectedIO(() => {
     const current = bootstrapPane(dir, projectLaunch(key))
-    return current ? { address: Address.Pane.make(current.pane) } : null
+    return current ? { _tag: 'Pane', address: Address.Pane.make(current.pane) } as const : null
   }),
   spawn: (key, nonce, staff) => protectedIO(() => spawnProjectBootstrap(dir, projectLaunch(key), nonce, db, staff, project)),
   stop: (key) => protectedIO(() => stopBootstrap(dir, projectLaunch(key))),

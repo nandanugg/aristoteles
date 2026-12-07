@@ -46,7 +46,7 @@ const reviewedOnboarding = (dir, db, worker) => Effect.runPromise(Effect.scoped(
   const opened = yield* create(journal, [], worker)
   const liveKey = StaffSessionKey.make('session:' + '1'.repeat(32))
   const started = yield* startSession(journal, opened.state, {
-    key: liveKey, staff: worker.key, pane: { address: '%2' }, staffedIn: opened.state.read,
+    key: liveKey, staff: worker.key, address: { _tag: 'Pane', address: '%2' }, staffedIn: opened.state.read,
   })
   const live = started.state.sessions.get(liveKey)
   if (live?._tag !== 'Live') throw new Error('The fixture has no live host session.')

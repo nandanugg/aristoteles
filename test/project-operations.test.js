@@ -137,7 +137,7 @@ test('a Running operation survives a dead attempt and the next found settles it'
     expect(projectTaskWords(ended, dead)).toContain('Deploy · deploy-7 · Running')
     // The replacement session starts attempt 2; the observation duty is attempt 1.
     const start = yield* startSession(journal, ended, {
-      key: secondSession.key, staff: staff.key, pane: session.pane, staffedIn: staffedIn(ended),
+      key: secondSession.key, staff: staff.key, address: session.address, staffedIn: staffedIn(ended),
     })
     const picked = (yield* staffInput(journal, { read: start.state.read, line: 'Task', key: taskKey,
       move: 'next', input: {} }, secondSession)).state
@@ -220,7 +220,7 @@ test('FailureCount counts Failed track events from every task history, not only 
     // in the current record, but the journal still holds it.
     state = (yield* observeSession(journal, state, session.key, 'Ended')).state
     const start = yield* startSession(journal, state, {
-      key: secondSession.key, staff: staff.key, pane: session.pane, staffedIn: staffedIn(state),
+      key: secondSession.key, staff: staff.key, address: session.address, staffedIn: staffedIn(state),
     })
     state = (yield* staffInput(journal, { read: start.state.read, line: 'Task', key: taskKey,
       move: 'next', input: {} }, secondSession)).state

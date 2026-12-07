@@ -429,7 +429,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('return executo
       if (session === 'Ended') {
         const freshKey = StaffSessionKey.make('session:3')
         const fresh = yield* startSession(journal, queue, {
-          key: freshKey, staff: opened.worker.staff, pane: opened.worker.pane, staffedIn: staffedIn(queue),
+          key: freshKey, staff: opened.worker.staff, address: opened.worker.address, staffedIn: staffedIn(queue),
         })
         queue = fresh.state
         live = fresh.state.sessions.get(freshKey) as typeof opened.worker

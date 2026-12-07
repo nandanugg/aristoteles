@@ -300,7 +300,7 @@ test('a raised task that already reported its attempt drops without a second fin
     expect(project.tasks.get(task)?.phase).toMatchObject({ _tag: 'Sent', lastAttempt: { _tag: 'Attempted', number: 1 } })
     const replacementKey = StaffSessionKey.make('session:' + '2'.repeat(32))
     project = (yield* startSession(journal, project, {
-      key: replacementKey, staff: staff.key, pane: session.pane, staffedIn: staffedIn(project),
+      key: replacementKey, staff: staff.key, address: session.address, staffedIn: staffedIn(project),
     })).state
     const replacement = project.sessions.get(replacementKey)
     if (replacement?._tag !== 'Live') throw new Error('Expected a live replacement session')

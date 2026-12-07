@@ -267,7 +267,7 @@ test('stopping the group head through the installed CLI returns the peer to the 
     const ended = (yield* observeSession(journal, after, live.key, 'Ended')).state
     const replacement = { ...session, key: StaffSessionKey.make('session:stop-replacement') }
     const started = (yield* startSession(journal, ended, {
-      key: replacement.key, staff: hostStaff.key, pane: replacement.pane, staffedIn: staffedIn(after),
+      key: replacement.key, staff: hostStaff.key, address: replacement.address, staffedIn: staffedIn(after),
     })).state
     const current = started.sessions.get(replacement.key)
     if (current?._tag !== 'Live') throw new Error('Missing replacement host session')

@@ -140,7 +140,7 @@ test('a dropped unsettled task owes its sender the finding, and the successor st
 
     const replacementKey = StaffSessionKey.make('session:settle-' + project.read)
     project = (yield* startSession(journal, project, {
-      key: replacementKey, staff: session.staff, pane: session.pane, staffedIn: staffedIn(project),
+      key: replacementKey, staff: session.staff, address: session.address, staffedIn: staffedIn(project),
     })).state
     const sender = project.sessions.get(replacementKey)
     if (sender?._tag !== 'Live') throw new Error('Missing replacement sender session')

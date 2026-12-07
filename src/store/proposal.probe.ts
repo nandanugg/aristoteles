@@ -80,7 +80,7 @@ export const acceptStaffing = (journal: Journal, project: Project, plan: Staffin
   const proposed = yield* proposeStaffing(journal, project, plan, key)
   const existing = [...proposed.state.sessions.values()].find((item) => item._tag === 'Live' && item.staff === staff.key)
   const started = existing?._tag === 'Live' ? proposed.state : (yield* startSession(journal, proposed.state, {
-    key: StaffSessionKey.make('session:bootstrap-' + project.read), staff: staff.key, pane: session.pane, staffedIn: staffedIn(project),
+    key: StaffSessionKey.make('session:bootstrap-' + project.read), staff: staff.key, address: session.address, staffedIn: staffedIn(project),
   })).state
   const live = existing?._tag === 'Live' ? existing : [...started.sessions.values()].find((item) => item._tag === 'Live')
   if (live?._tag !== 'Live') throw new Error('Missing onboarding session')

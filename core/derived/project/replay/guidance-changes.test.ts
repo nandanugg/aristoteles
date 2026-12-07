@@ -102,7 +102,7 @@ const workerSession = (project: Project) => {
 }
 const startReplacement = (journal: Journal, project: Project) =>
   Effect.map(startSession(journal, project, {
-    key: StaffSessionKey.make('session:2'), staff: session.staff, pane: session.pane,
+    key: StaffSessionKey.make('session:2'), staff: session.staff, address: session.address,
     staffedIn: staffedIn(project),
   }), ({ state }) => state)
 
