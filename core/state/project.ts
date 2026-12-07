@@ -1,4 +1,4 @@
-import { companionKind, questionRetirement, requiredFollowing, targetMove, type MoveInput } from './required-following.ts'
+import { companionKind, questionRetirement, requiredFollowing, ordinaryMove, type MoveInput } from './required-following.ts'
 import { meterEvent, noHistory, type Completed, type History } from './history.ts'
 import { returnedParts } from './parent-review.ts'
 import { acceptedDirection, changedPartition, childDraft, validatePartition } from './task-tree.ts'
@@ -294,22 +294,22 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
   }
 }
 
-// The relay and the owner's yes run the target's own guard against the acting read
-// before they commit. The following target event checks it again as defense in depth.
-const precheckActTarget = (
+// The relay and the owner's yes run the move's own guard against the acting read
+// before they commit. The following move event checks it again as defense in depth.
+const precheckActMove = (
   project: Project, event: StoredEvent, history: History,
 ): Result.Result<Project, Refusal> => {
   if (event.line !== 'Act' || (event.from !== null && event.move !== 'accept')) return Result.succeed(project)
   const act = project.acts.get(event.key)
   if (!act) return Result.succeed(project)
-  // A direct target is applied at once, so its guard runs against the host's read.
-  // An asked target is checked when the owner says yes, not when the host relays it.
+  // A direct move is applied at once, so its guard runs against the host's read.
+  // An asked move is checked when the owner says yes, not when the host relays it.
   if (act.phase._tag !== 'Applied') return Result.succeed(project)
   const number = EventNumber.make(event.number + 1)
   const positioned = { ...project, read: ReadPosition.make(event.number) }
   const applied = applyStoredEvent(
     positioned,
-    { ...targetMove(project, act.target), number, actor: { _tag: 'Human' }, read: event.read, at: event.at },
+    { ...ordinaryMove(project, act.move), number, actor: { _tag: 'Human' }, read: event.read, at: event.at },
     history,
   )
   return Result.isFailure(applied) ? Result.fail(applied.failure) : Result.succeed(project)
@@ -346,7 +346,7 @@ const applyStoredEvent = (
     })
   })()
   return Result.flatMap(updated, (project) => {
-    const prechecked = precheckActTarget(project, event, history)
+    const prechecked = precheckActMove(project, event, history)
     if (Result.isFailure(prechecked)) return prechecked
     if (lineChange(state, project, event) !== 'Allowed')
       return Result.fail(refuse('WrongMove', Rationale.make('An event must change only its line along a declared edge.')))
@@ -550,8 +550,8 @@ const foldJournal = (
       ? state.tasks.get(event.key)?.phase : undefined
     const head = stopped?._tag === 'Reviewing' && stopped.assignment._tag === 'Assigned'
       ? heads.get(groupKey(stopped.assignment.actor.key, stopped.assignment.queuedIn)) : requestedHead
-    // A required companion is checked in order. An act's target carries its own
-    // consequences in the same batch, so the act maps the whole target chain.
+    // A required companion is checked in order. An act's move carries its own
+    // consequences in the same batch, so the act maps the whole move chain.
     const consume = (move: MoveInput): Result.Result<StoredEvent, Refusal> => {
       if (!state) return wrongMove()
       const following = events[++index]
@@ -570,8 +570,8 @@ const foldJournal = (
       const consumed = consume(move)
       if (Result.isFailure(consumed)) return Result.fail(consumed.failure)
       if (event.line !== 'Act') continue
-      for (const targetCompanion of requiredFollowing(consumed.success, state, history) ?? []) {
-        const inner = consume(targetCompanion)
+      for (const moveCompanion of requiredFollowing(consumed.success, state, history) ?? []) {
+        const inner = consume(moveCompanion)
         if (Result.isFailure(inner)) return Result.fail(inner.failure)
       }
     }

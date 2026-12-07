@@ -135,15 +135,15 @@ export const commitProjectMove = (
         }
         const planned = append(moves)
         if (Result.isFailure(planned)) return Result.fail(planned.failure)
-        // A relayed act's target carries its ordinary consequences in the same batch.
-        const targetCompanions = (): Result.Result<readonly MoveInput[], Refusal> => {
-          const [target] = following
-          if (entry.line !== 'Act' || following.length !== 1 || !target) return Result.succeed([])
-          const applied = applyEvent(primary, target, nextHistory)
+        // A relayed act's move carries its ordinary consequences in the same batch.
+        const moveCompanions = (): Result.Result<readonly MoveInput[], Refusal> => {
+          const [move] = following
+          if (entry.line !== 'Act' || following.length !== 1 || !move) return Result.succeed([])
+          const applied = applyEvent(primary, move, nextHistory)
           return Result.isFailure(applied) ? Result.fail(applied.failure)
-            : Result.succeed(requiredFollowing(target, applied.success, nextHistory) ?? [])
+            : Result.succeed(requiredFollowing(move, applied.success, nextHistory) ?? [])
         }
-        const companions = Result.flatMap(targetCompanions(), (extra) => {
+        const companions = Result.flatMap(moveCompanions(), (extra) => {
           const grown = append(extra)
           return Result.isFailure(grown) ? grown : Result.succeed(undefined)
         })
@@ -217,7 +217,7 @@ const planProjectMoves = (
       nextHistory = withCompletion(nextHistory, simulated, entry)
       const returning = returnedParts(simulated, nextHistory, entry)
       if (Result.isFailure(returning)) return Result.fail(returning.failure)
-      // A relayed act's target carries its own ordinary companions in the same batch.
+      // A relayed act's move carries its own ordinary companions in the same batch.
       const following: readonly MoveInput[] = returning.success.length
         ? returning.success.map(({ key, reason }) => ({ line: 'Task', key, from: 'Done', move: 'back', input: reason }))
         : companion

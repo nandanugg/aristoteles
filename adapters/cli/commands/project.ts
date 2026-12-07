@@ -129,7 +129,7 @@ export const projectActCommand = (
   journal: Journal, command: 'relay' | 'accept' | 'decline' | 'withdraw', target: string | undefined,
   read: Of<typeof ReadPosition>, yaml?: string, why?: string,
 ): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> => Effect.gen(function* () {
-  const invalid = () => projectRefuse('InvalidInput', Rationale.make('Use the checked act target and address.'))
+  const invalid = () => projectRefuse('InvalidInput', Rationale.make('Use the checked act and address.'))
   if (command === 'relay') {
     if (!yaml) return yield* Effect.fail(invalid())
     const input = yield* Effect.try({
@@ -137,9 +137,9 @@ export const projectActCommand = (
       catch: () => projectRefuse('InvalidInput', Rationale.make('Load a valid YAML act.')),
     })
     const draft = yield* checkedTaskInput(RelayedActDraft, input)
-    // The split target carries its own risk judgement (B24).
+    // The split move carries its own risk judgement (B24).
     return yield* submit(journal, { read, line: 'Act', key: draft.key, move: 'relay',
-      input: { words: draft.words, target: draft.target } })
+      input: { words: draft.words, move: draft.move } })
   }
   if (!target) return yield* Effect.fail(invalid())
   const key = yield* checkedTaskInput(RelayedActKey, target)

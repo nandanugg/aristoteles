@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 import {
   Markdown, Rationale, RoleKey, StoredEvents, TaskKey, proposalText, roleOf, staffOfSession,
-  type ActTarget, type Of, type PartitionDraft, type Project, type ProposalValue, type ReadPosition,
+  type ActMove, type Of, type PartitionDraft, type Project, type ProposalValue, type ReadPosition,
   type Refusal as ProjectRefusal, type RelayedAct, type StoredActor, type StoredEvent,
   type Submission, type Evidence,
 } from '../../../core/schema/project.ts'
@@ -44,7 +44,7 @@ export const splitEffectLines = (
 // not only the reason the sender typed.
 export const dropEffectLines = (
   taskName: string,
-  target: Extract<ActTarget, { _tag: 'Drop' }>,
+  target: Extract<ActMove, { _tag: 'Drop' }>,
 ): readonly Of<typeof Markdown>[] => [
   Markdown.make(`Drop ${taskName}: ${target.why}`),
   ...(target.found._tag === 'None'
@@ -54,14 +54,14 @@ export const dropEffectLines = (
 
 export const backEffectLines = (
   taskName: string,
-  target: Extract<ActTarget, { _tag: 'Back' }>,
+  target: Extract<ActMove, { _tag: 'Back' }>,
 ): readonly Of<typeof Markdown>[] => [
   Markdown.make(`Back ${taskName} to a corrected brief.`),
   Markdown.make(`New goal: ${target.goal}`),
   Markdown.make(`Why: ${target.why}`),
 ]
 
-const questionFor = (project: Project, target: Extract<ActTarget, { _tag: 'Answer' }>) => {
+const questionFor = (project: Project, target: Extract<ActMove, { _tag: 'Answer' }>) => {
   switch (target.owner._tag) {
     case 'Project': return project.questions.get(target.key)
     case 'Task': return project.tasks.get(target.owner.key)?.questions.get(target.key)
@@ -73,7 +73,7 @@ const questionFor = (project: Project, target: Extract<ActTarget, { _tag: 'Answe
 // question's own option labels.
 export const answerEffectLines = (
   project: Project,
-  target: Extract<ActTarget, { _tag: 'Answer' }>,
+  target: Extract<ActMove, { _tag: 'Answer' }>,
 ): readonly Of<typeof Markdown>[] => {
   const expects = questionFor(project, target)?.expects
   const choice = (index: number) => expects?._tag === 'OneChoice' || expects?._tag === 'ManyChoices'
@@ -109,7 +109,7 @@ export const roleEffectLines = (
 // role) falls back to its exact encoded value in actEffectValue.
 export const acceptEffectLines = (
   project: Project,
-  target: Extract<ActTarget, { _tag: 'Accept' }>,
+  target: Extract<ActMove, { _tag: 'Accept' }>,
 ): readonly Of<typeof Markdown>[] => {
   const proposal = project.proposals.get(target.proposal)
   if (!proposal) return [Markdown.make(`Accept proposal ${target.proposal}: the proposal is not in the journal.`)]
@@ -155,7 +155,7 @@ export const endEffectLines = (project: Project): readonly Of<typeof Markdown>[]
   Markdown.make('Every session must end before the project closes.'),
 ]
 
-export const actEffectLines = (project: Project, target: Of<typeof ActTarget>): readonly Of<typeof Markdown>[] => {
+export const actEffectLines = (project: Project, target: Of<typeof ActMove>): readonly Of<typeof Markdown>[] => {
   switch (target._tag) {
     case 'Answer': return answerEffectLines(project, target)
     case 'SendBack': return [Markdown.make(`Send the proposal ${target.proposal} back: ${target.why}`)]
@@ -173,7 +173,7 @@ export const actEffectLines = (project: Project, target: Of<typeof ActTarget>): 
 }
 
 // The exact encoded value behind an accept, for the value kinds the card cannot spell out.
-export const actEffectValue = (project: Project, target: Of<typeof ActTarget>): string | undefined => {
+export const actEffectValue = (project: Project, target: Of<typeof ActMove>): string | undefined => {
   if (target._tag !== 'Accept') return undefined
   const proposal = project.proposals.get(target.proposal)
   return proposal ? proposalText(proposal.subject.value) : undefined
@@ -186,7 +186,7 @@ export const actCardWords = (project: Project, act: RelayedAct): readonly Of<typ
     // The actor line below replaces the phase's generic decline reason.
     .filter((line) => act.phase._tag !== 'Declined' || !line.startsWith('Declined: '))
     .map((line) => Markdown.make(line)),
-  ...actEffectLines(project, act.target),
+  ...actEffectLines(project, act.move),
 ]
 
 // The act line's own event names who ended an ask: the owner declines and the host withdraws.
@@ -251,7 +251,7 @@ function ActCard({ act, project, read, submit }: {
   const [why, setWhy] = useState('')
   const [failure, setFailure] = useState<ProjectRefusal | null>(null)
   const declinedBy = useDeclinedActor(act)
-  const value = actEffectValue(project, act.target)
+  const value = actEffectValue(project, act.move)
   const choose = async (move: 'accept' | 'decline') => {
     if (busy) return
     setBusy(true)

@@ -193,7 +193,7 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
           if (key === undefined) {
             key = RelayedActKey.make('act:single-owner-' + stepIndex)
             const relayed = yield* submit(journal, { read: project.read, line: 'Act', key, move: 'relay',
-              input: { words: Markdown.make('End the work.'), target: { _tag: 'End' } } }).pipe(as(hostActor(project)))
+              input: { words: Markdown.make('End the work.'), move: { _tag: 'End' } } }).pipe(as(hostActor(project)))
             project = relayed.state
             pendingAct.set(act, key)
           }

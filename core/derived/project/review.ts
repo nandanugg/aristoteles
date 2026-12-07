@@ -55,7 +55,7 @@ export const proposalActions = (proposal: Proposal): readonly ProposalAction[] =
 export const proposalMoves = (project: Project, proposal: Proposal): readonly ProposalAction[] => {
   const actions = proposalActions(proposal)
   const asked = proposal.phase._tag === 'WaitingForOwner' && [...project.acts.values()].some((act) =>
-    act.phase._tag === 'Asked' && act.target._tag === 'Accept' && act.target.proposal === proposal.key)
+    act.phase._tag === 'Asked' && act.move._tag === 'Accept' && act.move.proposal === proposal.key)
   return asked ? actions.filter(({ move }) => move !== 'accept' && move !== 'remove') : actions
 }
 

@@ -64,7 +64,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Field | `reason`, `relayedBy`, `ref`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
 | Field | `risk`, `role`, `roles`, `rows`, `rules`, `scope`, `session`, `sessions`, `share`, `source` |
 | Field | `staff`, `staffedIn`, `staffing`, `stages`, `standards`, `startedIn`, `state`, `status`, `stderr`, `stdout` |
-| Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `target`, `task`, `tasks`, `text`, `to`, `tokens`, `usage`, `usageWindow` |
+| Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `task`, `tasks`, `text`, `to`, `tokens`, `usage`, `usageWindow` |
 | Field | `value`, `verification`, `version`, `where`, `why`, `words`, `work`, `count` |
 | Field | `criterion`, `doneIn`, `results` |
 | Field | `removed`, `unaffected` |

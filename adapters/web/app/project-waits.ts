@@ -37,7 +37,7 @@ const taskKind = (task: Task, duty: OwnerWait['for']): WaitKind => {
 export const waitKind = (wait: OwnerWait): WaitKind => {
   switch (wait.subject._tag) {
     case 'Project': return 'Activation'
-    case 'Act': return wait.subject.act.target._tag === 'End' ? 'End' : 'Relay'
+    case 'Act': return wait.subject.act.move._tag === 'End' ? 'End' : 'Relay'
     case 'Question': return 'Question'
     case 'Proposal': return 'Proposal'
     case 'Task': return taskKind(wait.subject.task, wait.for)

@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  boundHostSession, openAskFor, relayedRisk, targetChangedIn, targetProblem, EventNumber, Rationale, refuse,
+  boundHostSession, openAskFor, relayedRisk, moveChangedIn, moveProblem, EventNumber, Rationale, refuse,
   type Of, type Project, type ActEvent, type Refusal, type RelayedAct,
 } from '../schema/project.ts'
 
@@ -8,7 +8,7 @@ const wrongMove = (why = 'That move does not follow the act’s phase.') =>
   Result.fail(refuse('WrongMove', Rationale.make(why)))
 const wrongActor = (why = 'Only the bound host may relay, and only the owner may accept or decline.') =>
   Result.fail(refuse('WrongActor', Rationale.make(why)))
-const stale = (why = 'The act or its target changed after it was read.') =>
+const stale = (why = 'The act or its move changed after it was read.') =>
   Result.fail(refuse('Stale', Rationale.make(why)))
 const invalid = (why: string) => Result.fail(refuse('InvalidInput', Rationale.make(why)))
 
@@ -19,19 +19,19 @@ const relaying = (
   if (actor._tag !== 'Session' || boundHostSession(project)?.key !== actor.key)
     return wrongActor('The relay must come from the project’s bound host session.')
   if (project.acts.has(key)) return stale('That act key is already recorded.')
-  const { words, target } = input
-  // B24: the bucket decides the destination and its risk. Only the judged split target
-  // carries the host's judgement; every other target derives its own risk.
-  const risk = relayedRisk(target)
-  const problem = targetProblem(project, target)
+  const { words, move } = input
+  // B24: the bucket decides the destination and its risk. Only the judged split move
+  // carries the host's judgement; every other move derives its own risk.
+  const risk = relayedRisk(move)
+  const problem = moveProblem(project, move)
   if (problem) return invalid(problem)
-  const changed = targetChangedIn(project, target)
-  if (changed === undefined) return wrongMove('The target record does not exist.')
-  if (changed > read) return stale('The target changed before the host read it.')
-  const existing = openAskFor(project, target)
-  if (existing) return wrongMove('An ask for that exact target is already open as ' + existing.key + '.')
+  const changed = moveChangedIn(project, move)
+  if (changed === undefined) return wrongMove('The move record does not exist.')
+  if (changed > read) return stale('The move changed before the host read it.')
+  const existing = openAskFor(project, move)
+  if (existing) return wrongMove('An ask for that exact move is already open as ' + existing.key + '.')
   return Result.succeed({
-    key, target, words, risk, relayedBy: actor.key, askedIn: number,
+    key, move, words, risk, relayedBy: actor.key, askedIn: number,
     phase: risk._tag === 'Direct' ? { _tag: 'Applied', in: EventNumber.make(number + 1) } : { _tag: 'Asked' },
     changedIn: number,
   })
@@ -50,9 +50,9 @@ export const applyActMove = (project: Project, event: ActEvent): Result.Result<P
   const { actor, number } = event
   if (event.move === 'accept') {
     if (actor._tag !== 'Human') return wrongActor('Only the owner may accept a relayed act.')
-    const changed = targetChangedIn(project, act.target)
-    if (changed === undefined) return stale('The act’s target no longer exists.')
-    if (changed > act.askedIn) return stale('The target changed after the ask; relay the owner’s fresh words.')
+    const changed = moveChangedIn(project, act.move)
+    if (changed === undefined) return stale('The act’s move no longer exists.')
+    if (changed > act.askedIn) return stale('The move changed after the ask; relay the owner’s fresh words.')
     return Result.succeed(setPhase(project, act, { _tag: 'Applied', in: EventNumber.make(number + 1) }, number))
   }
   if (event.move === 'decline') {

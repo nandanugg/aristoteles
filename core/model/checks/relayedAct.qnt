@@ -1,57 +1,57 @@
 // U15 model: a relayed human act assessed by the host in its own session.
 //
-// One target is live at a time. A reversible target applies at relay time.
-// A wide target is asked to the owner and applies only on the owner's yes.
-// The host's judgment on an unlisted target is modelled by picking either
-// risk class for the judged target.
+// One move is live at a time. A reversible move applies at relay time.
+// A wide move is asked to the owner and applies only on the owner's yes.
+// The host's judgment on an unlisted move is modelled by picking either
+// risk class for the judged move.
 //
 // Faults modelled: duplicate relay (same key), stale captured basis, forged
-// owner acceptance, an infeasible target, and an out-of-order pair (the first
-// act changes the target; the second is refused, then the stale yes is refused).
-// Safety also requires the applied target to equal the asked target.
+// owner acceptance, an infeasible move, and an out-of-order pair (the first
+// act changes the move; the second is refused, then the stale yes is refused).
+// Safety also requires the applied move to equal the asked move.
 //
-// `targetGuard` is this check's one guard: without it the owner's yes applies a
-// target other than the one asked. The ask-only claim (a wide act is never applied
+// `moveGuard` is this check's one guard: without it the owner's yes applies a
+// move other than the one asked. The ask-only claim (a wide act is never applied
 // without an ask) is `relayedAsk`; this check keeps `askGuard` at its faithful
-// value so its one mutant certifies only target equality.
+// value so its one mutant certifies only move equality.
 
 module relayedActCase {
-  type Target = TakeAsIs | EndProject | Judged
+  type Move = TakeAsIs | EndProject | Judged
   type Risk = Reversible | Wide
   type Status =
     | Idle
-    | Asked({ risk: Risk, target: Target, basis: int })
-    | Applied({ risk: Risk, target: Target })
+    | Asked({ risk: Risk, move: Move, basis: int })
+    | Applied({ risk: Risk, move: Move })
     | Declined
 
   // The first mutant flips askGuard to false.
   const askGuard: bool
-  // This check's mutant flips targetGuard to false (apply a different target).
-  const targetGuard: bool
+  // This check's mutant flips moveGuard to false (apply a different move).
+  const moveGuard: bool
 
   var state: {
     status: Status,
-    available: bool,       // the target's own move guard currently allows it
-    targetBasis: int,      // changes when the target changes before the yes
-    wideAskedTarget: Target,       // the target named in the live wide ask
-    lastWideAskedTarget: Target,   // the asked target of the last wide application
-    lastWideAppliedTarget: Target, // the target actually applied last
+    available: bool,       // the move's own guard currently allows it
+    moveBasis: int,        // changes when the move changes before the yes
+    wideAskedMove: Move,   // the move named in the live wide ask
+    lastWideAskedMove: Move,   // the asked move of the last wide application
+    lastWideAppliedMove: Move, // the move actually applied last
     direct: int,           // reversible applications
     confirmed: int,        // wide applications after an owner yes
     asks: int,             // wide asks addressed to the owner
-    outOfOrder: bool,      // a target change intervened before the yes
+    outOfOrder: bool,      // a move change intervened before the yes
     refused: bool,         // an infeasible relay was refused
     duplicate: bool,       // a duplicate relay was refused
     stale: bool,           // a stale yes was refused
     forged: bool,          // a non-owner yes was refused
-    wrong: bool            // a target applied without its required authority
+    wrong: bool            // a move applied without its required authority
   }
 
   action init = {
     nondet available = Set(false, true).oneOf()
     state' = {
-      status: Idle, available: available, targetBasis: 0,
-      wideAskedTarget: TakeAsIs, lastWideAskedTarget: TakeAsIs, lastWideAppliedTarget: TakeAsIs,
+      status: Idle, available: available, moveBasis: 0,
+      wideAskedMove: TakeAsIs, lastWideAskedMove: TakeAsIs, lastWideAppliedMove: TakeAsIs,
       direct: 0, confirmed: 0, asks: 0,
       outOfOrder: false, refused: false, duplicate: false, stale: false, forged: false, wrong: false
     }
@@ -81,23 +81,23 @@ module relayedActCase {
     | _ => Reversible
   }
 
-  pure def targetOf(s: Status): Target = match s {
-    | Asked(a) => a.target
-    | Applied(a) => a.target
+  pure def moveOf(s: Status): Move = match s {
+    | Asked(a) => a.move
+    | Applied(a) => a.move
     | _ => TakeAsIs
   }
 
   pure def acceptAsked(s: Status, actor: int, currentBasis: int): Status = match s {
     | Asked(a) =>
         if (actor == 0 and a.basis == currentBasis)
-          Applied({ risk: a.risk, target: if (targetGuard) a.target else TakeAsIs })
+          Applied({ risk: a.risk, move: if (moveGuard) a.move else TakeAsIs })
         else s
     | _ => s
   }
 
-  // A reversible act: the host applies the target at once.
+  // A reversible act: the host applies the move at once.
   action relayReversible = {
-    val after = if (state.available) Applied({ risk: Reversible, target: TakeAsIs }) else state.status
+    val after = if (state.available) Applied({ risk: Reversible, move: TakeAsIs }) else state.status
     all {
       state.status == Idle,
       state' = { ...state, status: after,
@@ -110,16 +110,16 @@ module relayedActCase {
   // A ruled always-ask act: end the project.
   action relayWide = {
     val after = if (not(state.available)) state.status
-      else if (askGuard) Asked({ risk: Wide, target: EndProject, basis: state.targetBasis })
-      else Applied({ risk: Wide, target: EndProject })
+      else if (askGuard) Asked({ risk: Wide, move: EndProject, basis: state.moveBasis })
+      else Applied({ risk: Wide, move: EndProject })
     all {
       state.status == Idle,
       state' = { ...state, status: after,
         asks: if (isAsked(after)) inc(state.asks, 1) else state.asks,
         confirmed: if (isApplied(after)) inc(state.confirmed, 1) else state.confirmed,
-        wideAskedTarget: if (isAsked(after)) EndProject else state.wideAskedTarget,
-        lastWideAskedTarget: if (isApplied(after)) state.wideAskedTarget else state.lastWideAskedTarget,
-        lastWideAppliedTarget: if (isApplied(after)) EndProject else state.lastWideAppliedTarget,
+        wideAskedMove: if (isAsked(after)) EndProject else state.wideAskedMove,
+        lastWideAskedMove: if (isApplied(after)) state.wideAskedMove else state.lastWideAskedMove,
+        lastWideAppliedMove: if (isApplied(after)) EndProject else state.lastWideAppliedMove,
         wrong: state.wrong or isApplied(after),
         refused: state.refused or (not(state.available))
       }
@@ -130,17 +130,17 @@ module relayedActCase {
   action relayJudged = {
     nondet risky = Set(false, true).oneOf()
     val after = if (not(state.available)) state.status
-      else if (risky and askGuard) Asked({ risk: Wide, target: Judged, basis: state.targetBasis })
-      else Applied({ risk: if (risky) Wide else Reversible, target: Judged })
+      else if (risky and askGuard) Asked({ risk: Wide, move: Judged, basis: state.moveBasis })
+      else Applied({ risk: if (risky) Wide else Reversible, move: Judged })
     all {
       state.status == Idle,
       state' = { ...state, status: after,
         asks: if (isAsked(after)) inc(state.asks, 1) else state.asks,
         direct: if (isApplied(after) and riskOf(after) == Reversible) inc(state.direct, 1) else state.direct,
         confirmed: if (isApplied(after) and riskOf(after) == Wide) inc(state.confirmed, 1) else state.confirmed,
-        wideAskedTarget: if (isAsked(after)) Judged else state.wideAskedTarget,
-        lastWideAskedTarget: if (isApplied(after) and riskOf(after) == Wide) state.wideAskedTarget else state.lastWideAskedTarget,
-        lastWideAppliedTarget: if (isApplied(after) and riskOf(after) == Wide) Judged else state.lastWideAppliedTarget,
+        wideAskedMove: if (isAsked(after)) Judged else state.wideAskedMove,
+        lastWideAskedMove: if (isApplied(after) and riskOf(after) == Wide) state.wideAskedMove else state.lastWideAskedMove,
+        lastWideAppliedMove: if (isApplied(after) and riskOf(after) == Wide) Judged else state.lastWideAppliedMove,
         wrong: state.wrong or (isApplied(after) and riskOf(after) == Wide),
         refused: state.refused or (not(state.available))
       }
@@ -150,15 +150,15 @@ module relayedActCase {
   // The owner says yes on the page or in the CLI.
   action ownerYes = {
     nondet actor = Set(0, 1).oneOf()   // 0 owner, 1 anyone else
-    val after = acceptAsked(state.status, actor, state.targetBasis)
+    val after = acceptAsked(state.status, actor, state.moveBasis)
     all {
       isAsked(state.status),
       state' = { ...state, status: after,
         direct: if (isApplied(after) and riskOf(after) == Reversible) inc(state.direct, 1) else state.direct,
         confirmed: if (isApplied(after) and riskOf(after) == Wide) inc(state.confirmed, 1) else state.confirmed,
-        lastWideAskedTarget: if (isApplied(after) and riskOf(after) == Wide) state.wideAskedTarget else state.lastWideAskedTarget,
-        lastWideAppliedTarget: if (isApplied(after) and riskOf(after) == Wide) targetOf(after) else state.lastWideAppliedTarget,
-        wrong: state.wrong or (isApplied(after) and targetOf(after) != state.wideAskedTarget),
+        lastWideAskedMove: if (isApplied(after) and riskOf(after) == Wide) state.wideAskedMove else state.lastWideAskedMove,
+        lastWideAppliedMove: if (isApplied(after) and riskOf(after) == Wide) moveOf(after) else state.lastWideAppliedMove,
+        wrong: state.wrong or (isApplied(after) and moveOf(after) != state.wideAskedMove),
         forged: state.forged or (actor == 1 and not(isApplied(after))),
         stale: state.stale or (actor == 0 and not(isApplied(after)))
       }
@@ -175,16 +175,16 @@ module relayedActCase {
     }
   }
 
-  // The target changes between the ask and the yes.
-  action targetChanges = all {
-    isAsked(state.status), state.targetBasis < 1,
-    state' = { ...state, targetBasis: state.targetBasis + 1 }
+  // The move changes between the ask and the yes.
+  action moveChanges = all {
+    isAsked(state.status), state.moveBasis < 1,
+    state' = { ...state, moveBasis: state.moveBasis + 1 }
   }
 
   // The second act in the out-of-order pair arrives after the first changed the
-  // target; it is refused while the first ask is still open.
+  // move; it is refused while the first ask is still open.
   action lateRelay = all {
-    isAsked(state.status), state.targetBasis > 0,
+    isAsked(state.status), state.moveBasis > 0,
     state' = { ...state, outOfOrder: true }
   }
 
@@ -202,14 +202,14 @@ module relayedActCase {
 
   action step = any {
     relayReversible, relayWide, relayJudged, ownerYes, ownerNo,
-    targetChanges, lateRelay, duplicateRelay, reset, state' = state
+    moveChanges, lateRelay, duplicateRelay, reset, state' = state
   }
 
   // A wide act is never applied without an ask; an ask is never confirmed twice.
   val Safety =
     not(state.wrong) and
     state.confirmed <= state.asks and
-    (state.confirmed == 0 or state.lastWideAskedTarget == state.lastWideAppliedTarget) and
+    (state.confirmed == 0 or state.lastWideAskedMove == state.lastWideAppliedMove) and
     state.direct >= 0 and
     state.confirmed >= 0
 
@@ -224,9 +224,9 @@ module relayedActCase {
 }
 
 module relayedAct {
-  import relayedActCase(askGuard = true, targetGuard = true).* from "./relayedAct"
+  import relayedActCase(askGuard = true, moveGuard = true).* from "./relayedAct"
 }
 
 module relayedActMutant {
-  import relayedActCase(askGuard = true, targetGuard = false).* from "./relayedAct"
+  import relayedActCase(askGuard = true, moveGuard = false).* from "./relayedAct"
 }

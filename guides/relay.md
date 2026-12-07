@@ -1,8 +1,9 @@
 # Relay the owner's acts
 
 The bound host relays the owner's instruction as an **Act**. The Act records the owner's words
-and one exact target; the target's bucket decides whether it applies at once or waits for the
-owner's yes. A target names the deliverable it changes: a region, a run, or a ticket.
+and one exact move; the move's bucket decides whether it applies at once or waits for the
+owner's yes. A move is one of the ruled line moves with its checked input: an answer, a send
+back, a task correction, a start, an end, a drop, an accept, or a split.
 
 ```sh
 work act relay "$ARISTOTELES_TOKEN" --on=<read> --file=act.yaml
@@ -25,14 +26,14 @@ review. A stale ask stays asked; its yes is refused, and the host may withdraw i
 
 ## The act file
 
-An act file names its key, the owner's words, and the target. The target is one of these
+An act file names its key, the owner's words, and the move. The move is one of these
 checked shapes:
 
 ```yaml
 # schema: RelayedActDraft
 key: act:try-again
 words: The owner asks for one more local attempt.
-target:
+move:
   _tag: TryAgain
   task: task:example
 ```
@@ -43,7 +44,7 @@ target:
 # schema: RelayedActDraft
 key: act:answer-one
 words: The owner chose the local catalog.
-target:
+move:
   _tag: Answer
   owner: { _tag: Project }
   key: question:catalog
@@ -60,7 +61,7 @@ The `owner` is the question's owner line: `{ _tag: Project }`, `{ _tag: Proposal
 # schema: RelayedActDraft
 key: act:send-back
 words: The owner wants the safer method.
-target:
+move:
   _tag: SendBack
   proposal: proposal:direction
   why: The owner wants the safer method.
@@ -72,7 +73,7 @@ target:
 # schema: RelayedActDraft
 key: act:back
 words: The owner corrected the goal.
-target:
+move:
   _tag: Back
   task: task:example
   goal: Preserve billing order under load.
@@ -85,7 +86,7 @@ target:
 # schema: RelayedActDraft
 key: act:take-as-is
 words: The owner accepts the result as it stands.
-target:
+move:
   _tag: TakeAsIs
   task: task:example
   why: The owner accepts the result as it stands.
@@ -97,7 +98,7 @@ target:
 # schema: RelayedActDraft
 key: act:try-again
 words: The owner asks for one more local attempt.
-target:
+move:
   _tag: TryAgain
   task: task:example
 ```
@@ -108,7 +109,7 @@ target:
 # schema: RelayedActDraft
 key: act:start
 words: The owner says start work.
-target:
+move:
   _tag: Start
 ```
 
@@ -118,7 +119,7 @@ target:
 # schema: RelayedActDraft
 key: act:end
 words: The owner says end the project.
-target:
+move:
   _tag: End
 ```
 
@@ -128,7 +129,7 @@ target:
 # schema: RelayedActDraft
 key: act:drop
 words: The owner drops this task.
-target:
+move:
   _tag: Drop
   task: task:example
   why: The owner drops this task.
@@ -145,7 +146,7 @@ observed.
 # schema: RelayedActDraft
 key: act:accept
 words: The owner accepts the staffing proposal.
-target:
+move:
   _tag: Accept
   proposal: proposal:staffing
 ```
@@ -156,7 +157,7 @@ target:
 # schema: RelayedActDraft
 key: act:split
 words: The owner wants the ticket split into the API and its check.
-target:
+move:
   _tag: Split
   task: task:parent
   partition:
@@ -180,7 +181,7 @@ target:
 
 ## After relay
 
-A direct target applies in the same append as the Act. An ask or a risky split prints the act
+A direct move applies in the same append as the Act. An ask or a risky split prints the act
 key; the owner can accept, decline, or ask the host to withdraw. `work wait` shows the act and
 its state. An act that was applied records the event number that applied it; a declined act
 keeps the owner's decline distinct from the host's withdrawal.
@@ -192,8 +193,8 @@ same journal.
 
 - `WrongActor` — only the bound host relays; only the owner accepts or declines; only the
   relaying host withdraws its own ask.
-- `WrongMove` — the target is not a legal move in the current phase.
+- `WrongMove` — the move is not legal in the current phase.
 - `Stale` — the read is behind the journal; wait again.
-- `InvalidInput` — the act file or target shape is not checked; read the shapes above.
-- `InvalidEvidence` — a target that needs evidence did not provide a checked observation.
-- `Unavailable` — the target cannot be applied now, for example a task that is not raised.
+- `InvalidInput` — the act file or move shape is not checked; read the shapes above.
+- `InvalidEvidence` — a move that needs evidence did not provide a checked observation.
+- `Unavailable` — the move cannot be applied now, for example a task that is not raised.

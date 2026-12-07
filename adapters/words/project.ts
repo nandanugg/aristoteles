@@ -6,7 +6,7 @@ import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, targetTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, type ActTarget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, type ActMove, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
@@ -278,18 +278,18 @@ export const projectTaskWords = (
 export const questionAddressText = ({ owner, key }: Pick<QuestionEvent, 'owner' | 'key'>) =>
   `${owner._tag === 'Project' ? 'project' : owner.key}/${key}` as const
 
-export const actTargetWords = (target: Of<typeof ActTarget>): string => {
-  switch (target._tag) {
-    case 'Answer': return `Answer question ${questionAddressText(target)}`
-    case 'SendBack': return `Send back proposal ${target.proposal}`
-    case 'Back': return `Back task ${target.task} with a corrected brief`
-    case 'TakeAsIs': return `Take task ${target.task} as is`
-    case 'TryAgain': return `Try task ${target.task} again`
+export const actMoveWords = (move: Of<typeof ActMove>): string => {
+  switch (move._tag) {
+    case 'Answer': return `Answer question ${questionAddressText(move)}`
+    case 'SendBack': return `Send back proposal ${move.proposal}`
+    case 'Back': return `Back task ${move.task} with a corrected brief`
+    case 'TakeAsIs': return `Take task ${move.task} as is`
+    case 'TryAgain': return `Try task ${move.task} again`
     case 'Start': return 'Start project work'
     case 'End': return 'End the project'
-    case 'Drop': return `Drop task ${target.task}`
-    case 'Accept': return `Accept proposal ${target.proposal}`
-    case 'Split': return `Split task ${target.task} into ${target.partition.parts.length} parts`
+    case 'Drop': return `Drop task ${move.task}`
+    case 'Accept': return `Accept proposal ${move.proposal}`
+    case 'Split': return `Split task ${move.task} into ${move.partition.parts.length} parts`
   }
 }
 
@@ -299,12 +299,12 @@ const sessionOwnerWords = (project: Project, key: RelayedAct['relayedBy']) => {
 }
 
 export const relayedActWords = (project: Project, act: RelayedAct): string => {
-  const risk = relayedRisk(act.target)
+  const risk = relayedRisk(act.move)
   return [
     `Relayed act ${act.key} · ${act.phase._tag}`,
     `Relayed by ${sessionOwnerWords(project, act.relayedBy)}`,
     `Words: ${act.words}`,
-    `Target: ${actTargetWords(act.target)}`,
+    `Move: ${actMoveWords(act.move)}`,
     ...(act.phase._tag === 'Asked' ? [`Risk: ${risk._tag === 'Risky' ? risk.why : 'direct'}`] : []),
     ...(act.phase._tag === 'Applied' ? [`Applied in event ${act.phase.in}`] : []),
     // F6: the same Declined state reads as the owner's refusal or the host's withdrawal.
@@ -315,7 +315,7 @@ export const relayedActWords = (project: Project, act: RelayedAct): string => {
 }
 
 const taskActs = (project: Project, task: Task) =>
-  [...project.acts.values()].filter((act) => targetTask(act.target) === task.key).map((act) => relayedActWords(project, act))
+  [...project.acts.values()].filter((act) => moveTask(act.move) === task.key).map((act) => relayedActWords(project, act))
 
 const questionAnswerWords = (expects: Question['expects']) => {
   const kind = `Answer kind ${expects._tag}`

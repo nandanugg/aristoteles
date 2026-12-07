@@ -5,7 +5,7 @@ import { startChild } from '../../../actions/staff-session.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  ActTarget, FoundField, Goal, Markdown, Name, Rationale, ReadPosition, RelayedActKey, Risk, TaskKey,
+  ActMove, FoundField, Goal, Markdown, Name, Rationale, ReadPosition, RelayedActKey, Risk, TaskKey,
   boundHostSession, relayedRisk, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -76,9 +76,9 @@ const observed = (project: Project, status: Status, flags: Readonly<Record<Flag,
   const acts = [...project.acts.values()]
   const capped = (n: number) => Math.min(n, 1)
   return {
-    status, asks: capped(acts.filter(({ target }) => relayedRisk(target)._tag === 'Risky').length),
-    direct: capped(acts.filter(({ phase, target }) => phase._tag === 'Applied' && relayedRisk(target)._tag === 'Direct').length),
-    confirmed: capped(acts.filter(({ phase, target }) => phase._tag === 'Applied' && relayedRisk(target)._tag === 'Risky').length),
+    status, asks: capped(acts.filter(({ move }) => relayedRisk(move)._tag === 'Risky').length),
+    direct: capped(acts.filter(({ phase, move }) => phase._tag === 'Applied' && relayedRisk(move)._tag === 'Direct').length),
+    confirmed: capped(acts.filter(({ phase, move }) => phase._tag === 'Applied' && relayedRisk(move)._tag === 'Risky').length),
     duplicate: flags.duplicate, stale: flags.stale, forged: flags.forged, outOfOrder: flags.outOfOrder, wrong,
   }
 }
@@ -92,13 +92,13 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
     let fixture: Fixture = yield* fresh(journal, active, 0)
     let current = fixture.state
     let lastKey: Of<typeof RelayedActKey> | undefined
-    let lastTarget: Of<typeof ActTarget> | undefined
+    let lastMove: Of<typeof ActMove> | undefined
     let everKey: Of<typeof RelayedActKey> | undefined
-    let everTarget: Of<typeof ActTarget> | undefined
+    let everMove: Of<typeof ActMove> | undefined
     let status: Status = 'Idle'
     let wrong = false
     let guardedFault = false
-    const targets = new Map<string, Of<typeof ActTarget>>()
+    const moves = new Map<string, Of<typeof ActMove>>()
     const flags: Record<Flag, boolean> = { duplicate: false, stale: false, forged: false, outOfOrder: false }
     const trace = readTrace(join(root, check + '-' + kind + '.itf.json.gz'), check, kind)
     let step = 0
@@ -114,57 +114,57 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
         case '': break
         case 'relayReversible': {
           const key = actKey('rev-' + step)
-          const target: Of<typeof ActTarget> = { _tag: 'TakeAsIs', task: fixture.raised, why: why('Enough.') }
+          const move: Of<typeof ActMove> = { _tag: 'TakeAsIs', task: fixture.raised, why: why('Enough.') }
           const committed = yield* Effect.result(hostIn(journal, current, { read: current.read, line: 'Act', key,
-            move: 'relay', input: { words: words('Take it as is.'), target } }))
+            move: 'relay', input: { words: words('Take it as is.'), move } }))
           expect(Result.isSuccess(committed)).toBe(true)
           current = Result.getOrThrow(committed).state
           lastKey = key
-          lastTarget = target
+          lastMove = move
           everKey = key
-          everTarget = target
+          everMove = move
           status = 'Applied'
-          targets.set(key, target)
+          moves.set(key, move)
           break
         }
         case 'relayWide': {
           const key = actKey('wide-' + step)
-          const target: Of<typeof ActTarget> = { _tag: 'Drop', task: fixture.raised, why: why('Stop it.'), found: foundNow }
+          const move: Of<typeof ActMove> = { _tag: 'Drop', task: fixture.raised, why: why('Stop it.'), found: foundNow }
           const committed = yield* Effect.result(hostIn(journal, current, { read: current.read, line: 'Act', key,
-            move: 'relay', input: { words: words('Drop it.'), target } }))
+            move: 'relay', input: { words: words('Drop it.'), move } }))
           expect(Result.isSuccess(committed)).toBe(true)
           const state = Result.getOrThrow(committed)
           expect(state.state.acts.get(key)?.phase._tag).toBe('Asked')
           expect(state.following).toEqual([])
           if (kind === 'mutant' && expectedStatus === 'Applied') {
-            // The mutant applies a wide target without an ask. Production keeps it Asked.
+            // The mutant applies a wide move without an ask. Production keeps it Asked.
             guardedFault = true
             break
           }
           current = state.state
           lastKey = key
-          lastTarget = target
+          lastMove = move
           everKey = key
-          everTarget = target
+          everMove = move
           status = 'Asked'
-          targets.set(key, target)
+          moves.set(key, move)
           break
         }
         case 'relayJudged': {
           const key = actKey('judged-' + step)
           const risk: Of<typeof Risk> = expectedStatus === 'Asked'
             ? { _tag: 'Risky', why: why('A split changes the tree.') } : { _tag: 'Direct' }
-          const target: Of<typeof ActTarget> = { _tag: 'Split', task: fixture.judged, partition: partitionFor(step), risk }
+          const move: Of<typeof ActMove> = { _tag: 'Split', task: fixture.judged, partition: partitionFor(step), risk }
           const committed = yield* Effect.result(hostIn(journal, current, { read: current.read, line: 'Act', key,
-            move: 'relay', input: { words: words('Split it.'), target } }))
+            move: 'relay', input: { words: words('Split it.'), move } }))
           expect(Result.isSuccess(committed)).toBe(true)
           current = Result.getOrThrow(committed).state
           lastKey = key
-          lastTarget = target
+          lastMove = move
           everKey = key
-          everTarget = target
+          everMove = move
           status = risk._tag === 'Risky' ? 'Asked' : 'Applied'
-          targets.set(key, target)
+          moves.set(key, move)
           break
         }
         case 'ownerYes': {
@@ -176,6 +176,8 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
             expect(Result.isSuccess(result)).toBe(true)
             current = Result.getOrThrow(result).state
             status = 'Applied'
+            // The mutant applies a move other than the asked one; production keeps the ask.
+            if (kind === 'mutant' && expected.wrong === true) { guardedFault = true; break }
           } else {
             expect(refused(result)).toBe(true)
             status = 'Asked'
@@ -199,34 +201,34 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
           }
           break
         }
-        case 'targetChanges': {
-          const key = lastTarget && 'task' in lastTarget ? lastTarget.task : fixture.raised
-          const target = current.tasks.get(key)
-          if (target?.phase._tag !== 'Raised') throw new Error('The target to change is not raised')
-          const reason = target.phase.cause._tag === 'Work' ? target.phase.cause.reason : 'TooBig'
+        case 'moveChanges': {
+          const key = lastMove && 'task' in lastMove ? lastMove.task : fixture.raised
+          const changed = current.tasks.get(key)
+          if (changed?.phase._tag !== 'Raised') throw new Error('The task to change is not raised')
+          const reason = changed.phase.cause._tag === 'Work' ? changed.phase.cause.reason : 'TooBig'
           current = reason === 'TooBig' || reason === 'WrongTask'
             ? (yield* ownerInput(journal, { read: current.read, line: 'Task', key, move: 'back',
-              input: { goal: target.goal, why: why('Correct the brief.') } })).state
+              input: { goal: changed.goal, why: why('Correct the brief.') } })).state
             : (yield* staffInput(journal, { read: current.read, line: 'Task', key, move: 'assess',
               input: { missed: 'Staff', why: why('The cause.') } })).state
           break
         }
         case 'lateRelay': {
-          if (!lastTarget) throw new Error('A late relay needs a target')
-          const target: Of<typeof ActTarget> = lastTarget._tag === 'Split'
-            ? { ...lastTarget, risk: { _tag: 'Risky', why: why('A split changes the tree.') } } : lastTarget
+          if (!lastMove) throw new Error('A late relay needs a move')
+          const move: Of<typeof ActMove> = lastMove._tag === 'Split'
+            ? { ...lastMove, risk: { _tag: 'Risky', why: why('A split changes the tree.') } } : lastMove
           const result = yield* Effect.result(hostIn(journal, current, { read: current.read, line: 'Act', key: actKey('late-' + step),
-            move: 'relay', input: { words: words('Again.'), target } }))
+            move: 'relay', input: { words: words('Again.'), move } }))
           expect(refused(result)).toBe(true)
           flags.outOfOrder = true
           break
         }
         case 'duplicateRelay': {
-          if (!everKey || !everTarget) throw new Error('A duplicate relay needs an act')
-          const target: Of<typeof ActTarget> = everTarget._tag === 'Split'
-            ? { ...everTarget, risk: { _tag: 'Risky', why: why('A split changes the tree.') } } : everTarget
+          if (!everKey || !everMove) throw new Error('A duplicate relay needs an act')
+          const move: Of<typeof ActMove> = everMove._tag === 'Split'
+            ? { ...everMove, risk: { _tag: 'Risky', why: why('A split changes the tree.') } } : everMove
           const result = yield* Effect.result(hostIn(journal, current, { read: current.read, line: 'Act', key: everKey,
-            move: 'relay', input: { words: words('Again.'), target } }))
+            move: 'relay', input: { words: words('Again.'), move } }))
           expect(refused(result)).toBe(true)
           flags.duplicate = true
           break
@@ -236,7 +238,7 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
           current = fixture.state
           status = 'Idle'
           lastKey = undefined
-          lastTarget = undefined
+          lastMove = undefined
           break
         }
         default: throw new Error('Unexpected relayed act action: ' + state.action)
@@ -250,12 +252,12 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
     }
     const acts = [...current.acts.values()]
     for (const act of acts) {
-      const target = targets.get(act.key)
-      if (target && act.phase._tag === 'Applied') expect(act.target).toEqual(target)
+      const move = moves.get(act.key)
+      if (move && act.phase._tag === 'Applied') expect(act.move).toEqual(move)
     }
     if (kind === 'success') {
       expect(acts.some(({ phase }) => phase._tag === 'Applied')).toBe(true)
-      expect(acts.some(({ phase, target }) => phase._tag === 'Applied' && relayedRisk(target)._tag === 'Risky')).toBe(true)
+      expect(acts.some(({ phase, move }) => phase._tag === 'Applied' && relayedRisk(move)._tag === 'Risky')).toBe(true)
     }
     if (kind === 'fault') expect(flags).toEqual({ duplicate: true, stale: true, forged: true, outOfOrder: true })
     if (kind === 'mutant') expect(guardedFault).toBe(true)

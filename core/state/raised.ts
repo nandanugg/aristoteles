@@ -2,7 +2,7 @@ import { checkSender } from './task-tree.ts'
 import { addedBudget, type History } from './history.ts'
 import { Result } from 'effect'
 import {
-  Rationale, RetryCount, acceptedVersion, assessmentEligibility, budgetAddProblem, takeAsIsEligibility, isParentTask, liveSession, pendingFix, pipelineStaff, raisedReason, refuse, relayedTarget, runLimit, runRoot, staffedIn, taskRole,
+  Rationale, RetryCount, acceptedVersion, assessmentEligibility, budgetAddProblem, takeAsIsEligibility, isParentTask, liveSession, pendingFix, pipelineStaff, raisedReason, refuse, relayedMove, runLimit, runRoot, staffedIn, taskRole,
   type Project, type ProposalValue, type Refusal, type Staff, type Task, type TaskEvent, type LeafTask, type ParentTask,
 } from '../schema/project.ts'
 
@@ -22,7 +22,7 @@ export const applyRaisedMove = (
   if (pending && pending.changedIn > read)
     return Result.fail(refuse('Stale', Rationale.make('Read the current fix proposal before acting on the task.')))
   if (move === 'drop') return Result.flatMap(checkSender(project, task, actor, read,
-    relayedTarget(project, event.number, 'Drop') !== undefined), () => {
+    relayedMove(project, event.number, 'Drop') !== undefined), () => {
     const { retained } = raised
     const observed = retained._tag === 'Retained' && retained.result._tag === 'Attempt'
       ? { _tag: 'Present' as const, result: retained.result } : { _tag: 'None' as const }
@@ -112,7 +112,7 @@ export const applyRaisedMove = (
   }
   const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined
   const ownerTryAgain = move === 'tryAgain' && actor._tag === 'Human' &&
-    relayedTarget(project, event.number, 'TryAgain') !== undefined
+    relayedMove(project, event.number, 'TryAgain') !== undefined
   if (!ownerTryAgain && (!session || session.staff !== pipelineStaff(project)?.key)) return wrongActor()
   if (session && read < session.startedIn) return Result.fail(refuse('Stale', Rationale.make('Read this case from the live pipeline session.')))
   if (move === 'tryAgain') {

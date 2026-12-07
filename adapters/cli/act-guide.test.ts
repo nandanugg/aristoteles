@@ -13,7 +13,7 @@ const forms = [
 test('the generated reference lists every act command and the draft’s input shape', () => {
   const help = text(['help'])
   for (const [, usage] of forms) expect(help).toContain(usage)
-  expect(help).toContain('input: RelayedActDraft { key, words, target }')
+  expect(help).toContain('input: RelayedActDraft { key, words, move }')
 })
 
 test('each act command prints its practice guide and the same generated reference', () => {

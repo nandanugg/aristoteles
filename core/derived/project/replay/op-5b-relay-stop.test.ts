@@ -97,7 +97,7 @@ const relayDrop = (journal: Journal, read: number) => Effect.gen(function* () {
   if (!host) throw new Error('Expected the bound host')
   return yield* submit(journal, {
     read, line: 'Act', key: act, move: 'relay',
-    input: { words: 'Drop it.', target: { _tag: 'Drop', task: taskKey, why, found: { _tag: 'Partly', evidence: [artifactQuote] } } },
+    input: { words: 'Drop it.', move: { _tag: 'Drop', task: taskKey, why, found: { _tag: 'Partly', evidence: [artifactQuote] } } },
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host' as const, session: host }) }))
 })
 
@@ -160,7 +160,7 @@ test('the owner HTTP yes on a relayed drop stops the fix review before it append
         yield* Effect.promise(() => Bun.sleep(30))
       expect(existsSync(seen)).toBe(true)
       expect(readFileSync(seen, 'utf8').trim()).toBe('read ' + String(relayed.state.read) + ' intent yes')
-      // Act accept, the target Task drop and the Proposal remove land in that one append.
+      // Act accept, the move Task drop and the Proposal remove land in that one append.
       expect(Number(later.read)).toBe(Number(relayed.state.read) + 3)
       // The stop landed before the append; a successful append clears its intent.
       expect(existsSync(stopArea(directory, journal, path)) ? readdirSync(stopArea(directory, journal, path)) : []).toEqual([])

@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  ActTarget, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, newApprovedArtifacts, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership, workSession,
+  ActMove, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, newApprovedArtifacts, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership, workSession,
   type Of, type Project, type Proposal, type ProposalKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
 } from '../schema/project.ts'
 import { addedBudget, runOpenedAt, runSpentTokens, type History } from './history.ts'
@@ -30,35 +30,35 @@ const splitFrom = (phase: Of<typeof Task>['phase']['_tag'] | undefined) => {
   }
 }
 
-// The exact ordinary move a stored act applies. The target's own guard still decides it.
-export const targetMove = (project: Project, target: Of<typeof ActTarget>): MoveInput => {
-  switch (target._tag) {
+// The exact ordinary move a stored act applies. The move's own guard still decides it.
+export const ordinaryMove = (project: Project, move: Of<typeof ActMove>): MoveInput => {
+  switch (move._tag) {
     case 'Answer':
-      return { line: 'Question', owner: target.owner, key: target.key, from: 'Open', move: 'answer', input: { answer: target.answer } }
+      return { line: 'Question', owner: move.owner, key: move.key, from: 'Open', move: 'answer', input: { answer: move.answer } }
     case 'SendBack':
-      return { line: 'Proposal', key: target.proposal, from: 'WaitingForOwner', move: 'sendBack', input: { why: target.why } }
+      return { line: 'Proposal', key: move.proposal, from: 'WaitingForOwner', move: 'sendBack', input: { why: move.why } }
     case 'Back':
-      return { line: 'Task', key: target.task, from: 'Raised', move: 'back', input: { goal: target.goal, why: target.why } }
+      return { line: 'Task', key: move.task, from: 'Raised', move: 'back', input: { goal: move.goal, why: move.why } }
     case 'TakeAsIs':
-      return { line: 'Task', key: target.task, from: 'Raised', move: 'takeAsIs', input: { why: target.why } }
+      return { line: 'Task', key: move.task, from: 'Raised', move: 'takeAsIs', input: { why: move.why } }
     case 'TryAgain':
-      return { line: 'Task', key: target.task, from: 'Raised', move: 'tryAgain', input: {} }
+      return { line: 'Task', key: move.task, from: 'Raised', move: 'tryAgain', input: {} }
     case 'Start':
       return { line: 'Project', from: 'Active', move: 'start', input: {} }
     case 'End':
       return { line: 'Project', from: project.phase._tag === 'Started' ? 'Started' : 'Active',
         move: 'end', input: {} }
     case 'Drop': {
-      const phase = project.tasks.get(target.task)?.phase
+      const phase = project.tasks.get(move.task)?.phase
       if (phase?._tag === 'Working')
-        return { line: 'Task', key: target.task, from: 'Working', move: 'stop', input: { _tag: 'Drop', why: target.why } }
-      return { line: 'Task', key: target.task, from: dropFrom(phase?._tag), move: 'drop',
-        input: { why: target.why, found: target.found } } as MoveInput
+        return { line: 'Task', key: move.task, from: 'Working', move: 'stop', input: { _tag: 'Drop', why: move.why } }
+      return { line: 'Task', key: move.task, from: dropFrom(phase?._tag), move: 'drop',
+        input: { why: move.why, found: move.found } } as MoveInput
     }
     case 'Accept':
-      return { line: 'Proposal', key: target.proposal, from: 'WaitingForOwner', move: 'accept', input: {} }
+      return { line: 'Proposal', key: move.proposal, from: 'WaitingForOwner', move: 'accept', input: {} }
     case 'Split':
-      return { line: 'Task', key: target.task, from: splitFrom(project.tasks.get(target.task)?.phase._tag), move: 'split', input: target.partition }
+      return { line: 'Task', key: move.task, from: splitFrom(project.tasks.get(move.task)?.phase._tag), move: 'split', input: move.partition }
   }
 }
 
@@ -249,7 +249,7 @@ const followingMovesFor = (
   if (event.line === 'Act') {
     const act = project.acts.get(event.key)
     if (act?.phase._tag !== 'Applied' || (event.from !== null && event.move !== 'accept')) return undefined
-    return [targetMove(project, act.target)]
+    return [ordinaryMove(project, act.move)]
   }
   if (event.line === 'Session') {
     const input = { session: event.key }

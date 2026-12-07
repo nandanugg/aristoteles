@@ -222,8 +222,8 @@ evidence for the change and let them decide.
 
 ## Relays
 
-The bound host relays the owner's instruction as an Act: the owner's words and the exact target.
-The target's bucket decides what happens:
+The bound host relays the owner's instruction as an Act: the owner's words and the exact move.
+The move's bucket decides what happens:
 
 - **Direct** — applies at once as the owner's act: an answer to an owner question, a fix send
   back, a raised brief correction, take as is, try again, or start work.
@@ -234,7 +234,7 @@ The target's bucket decides what happens:
 
 A relayed `Drop` of a started attempt carries the same `found` observation as a direct drop.
 `Reviewing.sendBack`, session end, contracts, onboarding activation, and task review are not
-relay targets. An infeasible ask is refused at relay; a stale ask stays asked, its yes is
+relay moves. An infeasible ask is refused at relay; a stale ask stays asked, its yes is
 refused, and the host may withdraw it with a reason.
 
 ## Usage

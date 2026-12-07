@@ -864,7 +864,7 @@ exec sleep 900
 
     await browser.step('W37b relayed-try-again', async () => {
       put('act.yaml', { key: 'act:try-again', words: 'The owner asks for one more local attempt.',
-        target: { _tag: 'TryAgain', task: 'task:again' } })
+        move: { _tag: 'TryAgain', task: 'task:again' } })
       await apply(['act', 'relay', await basis(), '--file=act.yaml'], hostToken, 'relay try again')
       await browser.read((await state()).read)
       await phase('Retry the import', writer.name, 'Sent')
@@ -903,7 +903,7 @@ exec sleep 900
 
     await browser.step('W38b relay-ask', async () => {
       put('act.yaml', { key: 'act:relay-drop', words: 'The owner stops this task; the sample is enough.',
-        target: { _tag: 'Drop', task: 'task:relay', why: 'The owner prefers the local sample.',
+        move: { _tag: 'Drop', task: 'task:relay', why: 'The owner prefers the local sample.',
           found: { _tag: 'Partly', evidence: [taskEvidence('Local first result')] } } })
       await apply(['act', 'relay', await basis(), '--file=act.yaml'], hostToken, 'relay drop')
       await browser.read((await state()).read)

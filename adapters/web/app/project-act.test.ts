@@ -5,7 +5,7 @@ import {
   DutyText, EventNumber, FilePath, Found, Goal, Owner, Introduction, LaunchText, LineNumber, Lines, Markdown, ModelName,
   AiStaff, Name, PartDraft, PartitionDraft, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey,
   StaffKey, StaffSessionKey, Starting, SubagentCount, Subscription, SubscriptionKey, Summary, TaskKey, TaskQuote,
-  type ActTarget, type Of,
+  type ActMove, type Of,
 } from '../../../core/schema/project.ts'
 import { declinedActWords, dropEffectLines, roleEffectLines, splitEffectLines } from './project-act.ts'
 
@@ -59,7 +59,7 @@ describe('a drop ask', () => {
     const target = {
       _tag: 'Drop', task: TaskKey.make('task:draft'), why: why('The work moved to another task.'),
       found: Found.make({ _tag: 'Partly', evidence: [quote] }),
-    } satisfies Extract<Of<typeof ActTarget>, { readonly _tag: 'Drop' }>
+    } satisfies Extract<Of<typeof ActMove>, { readonly _tag: 'Drop' }>
     const text = dropEffectLines('Draft the plan', target).join('\n')
 
     expect(text).toContain('Drop Draft the plan: The work moved to another task.')
@@ -71,7 +71,7 @@ describe('a drop ask', () => {
     const target = {
       _tag: 'Drop', task: TaskKey.make('task:draft'), why: why('The task is no longer needed.'),
       found: { _tag: 'None' } as const,
-    } satisfies Extract<Of<typeof ActTarget>, { readonly _tag: 'Drop' }>
+    } satisfies Extract<Of<typeof ActMove>, { readonly _tag: 'Drop' }>
 
     expect(dropEffectLines('Draft the plan', target).join('\n')).toContain('Found: no finding reported.')
   })
@@ -116,7 +116,7 @@ const project = Schema.decodeUnknownSync(Project)({
 })
 const declined = RelayedAct.make({
   key: RelayedActKey.make('act:drop'),
-  target: {
+  move: {
     _tag: 'Drop', task: TaskKey.make('task:draft'), why: why('The work moved on.'),
     found: { _tag: 'None' },
   },

@@ -28,7 +28,7 @@ test('owner waits list uses the engine due steps, including an asked relay', () 
     const host = boundHostSession(active)
     expect(host?.key).toBe(session.key)
     const relayed = yield* submit(journal, { read: active.read, line: 'Act', key: RelayedActKey.make('act:waits-test'),
-      move: 'relay', input: { words: Markdown.make('End the work.'), target: { _tag: 'End' } } }).pipe(Effect.provideService(Authority, {
+      move: 'relay', input: { words: Markdown.make('End the work.'), move: { _tag: 'End' } } }).pipe(Effect.provideService(Authority, {
           actor: Effect.succeed({ _tag: 'Host', session: host! } as const),
         }))
     const project = relayed.state as Project

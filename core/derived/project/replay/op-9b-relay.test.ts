@@ -1,5 +1,5 @@
 // Brief 9b M2: a relayed drop settles an unsettled Dropped task. The owner is the sender of
-// a root task; the relay target names the dropped phase and the owner's HTTP yes applies it.
+// a root task; the relay move names the dropped phase and the owner's HTTP yes applies it.
 // A companion case settles a dropped serial predecessor through the shipped CLI and starts
 // its Serial Finished successor. The task fold is the engine's own settle rule, untouched.
 import { Effect, Schema } from 'effect'
@@ -12,10 +12,10 @@ import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
 import { startProjectServer } from '../../../../adapters/web/project-server.ts'
 import { Authority } from '../../../actions/project.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
-import { targetMove } from '../../../state/required-following.ts'
+import { ordinaryMove } from '../../../state/required-following.ts'
 import {
   AttemptNumber, Found, Goal, Name, PartDraft, PartOrder, Rationale, RelayedActKey, StaffSessionKey,
-  TaskKey, observationWaits, relayedTarget, staffedIn, targetProblem, taskAdmission,
+  TaskKey, observationWaits, relayedMove, staffedIn, moveProblem, taskAdmission,
   unsettledAttempt, type LiveSession, type Of, type Project,
 } from '../../../schema/project.ts'
 import {
@@ -50,7 +50,7 @@ const relayDrop = (
   task: Of<typeof TaskKey>, why: Of<typeof Rationale>,
 ) => projectActCommand(journal, 'relay', undefined, project.read, Bun.YAML.stringify({
   key, words: 'The owner stops this task.',
-  target: { _tag: 'Drop', task, why, found: finding },
+  move: { _tag: 'Drop', task, why, found: finding },
 })).pipe(Effect.provideService(Authority, {
   actor: Effect.succeed({ _tag: 'Host', session: live } as const),
 }))
@@ -111,10 +111,10 @@ test('the owner’s relayed drop settles an unsettled root task', () => withJour
     expect(refused.read).toBe(project.read)
 
     const key = RelayedActKey.make('act:root-settle')
-    const target = { _tag: 'Drop' as const, task: root, why, found: finding }
-    // The relay target accepts the settle and names the dropped phase itself.
-    expect(targetProblem(project, target)).toBeUndefined()
-    expect(targetMove(project, target)).toMatchObject({ from: 'Dropped', move: 'drop' })
+    const move = { _tag: 'Drop' as const, task: root, why, found: finding }
+    // The relay move accepts the settle and names the dropped phase itself.
+    expect(moveProblem(project, move)).toBeUndefined()
+    expect(ordinaryMove(project, move)).toMatchObject({ from: 'Dropped', move: 'drop' })
     const relayed = yield* relayDrop(journal, project, replacement.live, key, root, why)
     expect(relayed.state.acts.get(key)?.phase._tag).toBe('Asked')
     yield* ownerAccept(path, relayed.state, key)
@@ -127,7 +127,7 @@ test('the owner’s relayed drop settles an unsettled root task', () => withJour
     const event = events.find((candidate) =>
       candidate.line === 'Task' && candidate.key === root && candidate.from === 'Dropped' && candidate.move === 'drop')
     if (!event) throw new Error('Expected the settle drop event')
-    expect(relayedTarget(after, event.number, 'Drop')?.key).toBe(key)
+    expect(relayedMove(after, event.number, 'Drop')?.key).toBe(key)
   })))),
   30_000,
 )

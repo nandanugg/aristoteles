@@ -224,7 +224,7 @@ page.
 ### Relay an owner act
 
 The bound host may relay the owner’s instruction as an Act. The host records the
-owner’s words and the exact target; the target’s own bucket decides whether the
+owner’s words and the exact move; the move’s own bucket decides whether the
 act applies at once or waits for the owner:
 
 ```sh
@@ -234,7 +234,7 @@ work act decline <act-key> --on=<read> --why=<reason>
 work act withdraw <act-key> --on=<read> --why=<reason>
 ```
 
-`work act relay` applies a direct target at once as the owner’s act: an answer to
+`work act relay` applies a direct move at once as the owner’s act: an answer to
 an owner question, a fix send back, a raised brief correction, take as is, try
 again, or start work. It asks the owner first for `End`, `Drop`, and an `Accept`:
 a task fix, staffing, a project-wide direction, a responsibility edit, or a new
@@ -242,9 +242,9 @@ role. Every ask is recorded as asked; the owner accepts or declines on the page
 or with `work act accept`, `work act decline`, or `work act withdraw`. A relayed
 `Drop` of a started attempt carries the same `found` observation as a direct
 drop: `Finished`, `NotStarted`, or `Partly`, each with its evidence. `Split` is
-the host’s judged target: the host says whether it applies at once or waits for
+the host’s judged move: the host says whether it applies at once or waits for
 the owner’s yes. `Reviewing.sendBack`, `Session.next`, contracts, onboarding
-activation, and task review are not relay targets. An infeasible ask is refused
+activation, and task review are not relay moves. An infeasible ask is refused
 at relay; a stale ask stays asked, its yes is refused, and the host may withdraw
 it.
 

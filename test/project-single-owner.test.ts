@@ -114,7 +114,7 @@ test('a wide relay decision belongs to the owner', () => withJournal((path) =>
     const journal = yield* open(path)
     let project = yield* ownerProject(journal)
     const relay = (key: Of<typeof RelayedActKey>) => submit(journal, { read: project.read, line: 'Act', key,
-      move: 'relay', input: { words: Markdown.make('End the work.'), target: { _tag: 'End' } } }).pipe(as(hostIn(project)))
+      move: 'relay', input: { words: Markdown.make('End the work.'), move: { _tag: 'End' } } }).pipe(as(hostIn(project)))
     let key = RelayedActKey.make('act:decline')
     project = (yield* relay(key)).state
     for (const actor of [other(), staffAuthorityOf(session), hostIn(project)])
