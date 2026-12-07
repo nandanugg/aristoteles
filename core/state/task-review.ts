@@ -5,7 +5,7 @@ import {
   routeBack, reviewFiles,
 } from './parent-review.ts'
 import {
-  Rationale, acceptedContract, brokenPromise, promptOutcomes, refuse, targetAdmissionProblem,
+  Rationale, acceptedContract, brokenPromise, namedTargets, promptOutcomes, refuse, targetAdmissionProblem,
   reviewRetryLimit, sameObservation, taskPromptCriteria,
   type BreakingOutcome, type Evidence, type Of, type TaskQuote, type WholeFile, type Refusal, type RaiseReason, type Project, type Task, type TaskPhase, type TaskReviewFacts, type ReviewFeedback,
 } from '../schema/project.ts'
@@ -98,13 +98,23 @@ export const reviewTask = (
   }
   const approved = project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended'
     ? [] : project.phase.targets
-  // A recheck of a write result is held to the same admission as the write: its target must
-  // still be approved, so a target the newer direction removed cannot silently pass.
-  const writing = recheck !== undefined && result._tag === 'Attempt' && result.files.length > 0
+  // A recheck of a write result is held to the same target validity as the write: its target
+  // must still be declared Write and approved under the newer direction, without forcing
+  // command-only rechecks to re-cite Target evidence in prompt outcomes.
   const target = targetAdmissionProblem(task.direction.value, task.facts, [
     ...facts.outcomes.map(({ evidence }) => evidence), ...facts.findings.map(({ evidence }) => evidence),
-  ], approved, writing)
+  ], approved, false)
   if (target !== undefined) return Result.fail(refuse('InvalidInput', target))
+  if (recheck !== undefined && result._tag === 'Attempt' && result.files.length > 0 &&
+      task.direction.value.targets.length > 0) {
+    const [named] = namedTargets(task.direction.value, task.facts)
+    if (named === undefined)
+      return Result.fail(refuse('InvalidInput', Rationale.make('A write result must name the target it changes.')))
+    if (named.access !== 'Write')
+      return Result.fail(refuse('InvalidInput', Rationale.make(`This task writes target ${named.name}, but that target is declared Read.`)))
+    if (!approved.includes(named.name))
+      return Result.fail(refuse('InvalidInput', Rationale.make(`The owner has not approved target ${named.name}.`)))
+  }
 
   const outcomes = [...phase.outcomes, ...carried, ...facts.outcomes]
   const [first, ...rest] = outcomes.filter((outcome): outcome is BreakingOutcome =>

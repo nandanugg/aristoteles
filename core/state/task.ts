@@ -602,10 +602,12 @@ export const applyTaskMove = (
       // the result rather than on a separate observation move.
       const toObserve = attemptToObserve(project, task)
       if (toObserve !== undefined && event.input.found._tag === 'None') return missingFound(toObserve)
+      const latest = latestApplicable(project, task)
+      const direction = (latest ?? task.direction).value
       const approved = project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended'
         ? [] : project.phase.targets
       const cited = event.input.found._tag === 'None' ? [] : event.input.found.evidence
-      const target = targetAdmissionProblem(task.direction.value, task.facts, cited, approved,
+      const target = targetAdmissionProblem(direction, task.facts, cited, approved,
         event.input.files.length > 0)
       if (target !== undefined) return Result.fail(refuse('InvalidInput', target))
       if (runningOperation(attempt) !== undefined) return settleRunning()
@@ -614,7 +616,7 @@ export const applyTaskMove = (
       if (event.input.state._tag === 'Snapshot') {
         const { evidence } = event.input.state
         const targetProblem = targetAdmissionProblem(
-          task.direction.value, task.facts, [evidence], approved, false)
+          direction, task.facts, [evidence], approved, false)
         const quoteProblem = evidence._tag !== 'Quote' ? undefined
           : evidence.source._tag === 'Part'
             ? Rationale.make('Cite this task’s own observation, not a part result.')
@@ -624,7 +626,6 @@ export const applyTaskMove = (
         if (targetProblem !== undefined || quoteProblem !== undefined)
           return Result.fail(refuse('InvalidEvidence', targetProblem ?? quoteProblem!))
       }
-      const latest = latestApplicable(project, task)
       if (event.input.files.length > 0 && !event.input.files.some((file) =>
         (file.image._tag === 'Present' ? file.image.contents : file.image.previousContents).trim().length > 0))
         return Result.fail(refuse('InvalidEvidence', Rationale.make(

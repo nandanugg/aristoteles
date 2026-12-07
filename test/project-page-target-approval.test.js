@@ -109,17 +109,18 @@ test('a direction acceptance on the page adds targets without replacing them and
       expect(words).toContain('+ Ledger')
       expect(words).toContain('- Report')
       yield* Effect.promise(() => card.getByRole('button', { name: 'Accept', exact: true }).click())
+      let accepted = yield* readOpenProject(journal)
+      const deadline = Date.now() + 5000
+      while ((accepted.phase._tag !== 'Active' && accepted.phase._tag !== 'Started' ||
+          !accepted.phase.targets.includes(Name.make('Ledger'))) && Date.now() < deadline) {
+        yield* Effect.promise(() => Bun.sleep(25))
+        accepted = yield* readOpenProject(journal)
+      }
     } finally {
       if (browser) yield* Effect.promise(() => browser.close())
       server.stop()
     }
-    let accepted = yield* readOpenProject(journal)
-    const deadline = Date.now() + 5000
-    while ((accepted.phase._tag !== 'Active' && accepted.phase._tag !== 'Started' ||
-        !accepted.phase.targets.includes(Name.make('Ledger'))) && Date.now() < deadline) {
-      yield* Effect.promise(() => Bun.sleep(25))
-      accepted = yield* readOpenProject(journal)
-    }
+    const accepted = yield* readOpenProject(journal)
     if (accepted.phase._tag !== 'Active' && accepted.phase._tag !== 'Started') throw new Error('Phase changed')
     // The added target joined the set; the earlier approved target was not replaced.
     expect(accepted.phase.targets).toContain(Name.make('Source'))

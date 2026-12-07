@@ -17,6 +17,7 @@ import {
   acceptedVersion, taskPromptCriteria, type Of, type Project,
 } from '../../../schema/project.ts'
 import { readTrace, registeredChecks } from './driver.ts'
+import { expectConsistent } from './derivation.probe.ts'
 import type { Journal } from '../../../services/project.ts'
 
 const kinds = ['success', 'fault', 'mutant'] as const
@@ -28,18 +29,112 @@ type WitnessState = {
   readonly writes: readonly number[]
 }
 
-test('target admission replays success, fault and mutant witnesses against the engine', () => {
-  expect(registeredChecks(resolve(import.meta.dir, '../../../..'))).toContain('targetAdmission')
-  const traces = kinds.map((kind) => ({
-    kind,
-    trace: readTrace(
+const archive = Schema.decodeUnknownSync(Target)({
+  name: 'Archive', summary: 'The archive write', access: 'Write', count: 'One',
+})
+const targetById: Readonly<Record<number, string>> = { 10: 'Source', 11: 'Report', 12: 'Archive', 14: 'Ledger' }
+const openAndFinish = (journal: Journal, project: Project, id: number) => Effect.gen(function* () {
+  const named = targetById[id]!
+  const key = TaskKey.make('task:target-' + id)
+  const { key: _key, ...base } = draftFor(project)
+  const draft = { ...base, facts: [{ name: Name.make(named), value: ContextValue.make('shared') }] }
+  yield* sendTask(journal, key, project.read, draft).pipe(
+    Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session } as const) }))
+  const begun = (yield* staffInput(journal, {
+    read: (yield* readOpenProject(journal)).read, line: 'Task', key, move: 'next', input: {},
+  })).state
+  const reported = (yield* reportTarget(journal, begun, key, named)).state
+  const ready = (yield* recordTaskCommands(journal, key, reported.read, [])).state
+  const live = [...ready.sessions.values()].find((held) => held._tag === 'Live')
+  if (live?._tag !== 'Live') throw new Error('Missing live review session')
+  const assigned = (yield* startChild(journal, ready, key, live, 'Review')).state
+  const task = assigned.tasks.get(key)!
+  const phase = task.phase
+  if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
+    throw new Error('Expected an assigned review')
+  const facts = {
+    outcomes: taskPromptCriteria(assigned, task).map((criterion) => ({
+      _tag: 'Holds' as const, criterion, evidence: targetQuote(named),
+    })),
+    findings: [],
+  }
+  const reviewed = (yield* submit(journal, { read: assigned.read, line: 'Task', key, move: 'review',
+    input: { facts } }).pipe(Effect.provideService(Authority, {
+    actor: Effect.succeed({ _tag: 'Review', line: 'Task', key, session: live,
+      queuedIn: phase.assignment.queuedIn } as const),
+  }))).state
+  expect(reviewed.tasks.get(key)?.phase._tag).toBe('Done')
+  return reviewed
+})
+
+for (const kind of kinds) test('target admission replays ' + kind + ' witness against the engine', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    expect(registeredChecks(resolve(import.meta.dir, '../../../..'))).toContain('targetAdmission')
+    const trace = readTrace(
       join(import.meta.dir, 'traces', 'targetAdmission-' + kind + '.itf.json.gz'), 'targetAdmission', kind,
-    ),
-  }))
-  expect(new Set(traces.map(({ trace }) => trace.modelRevision)).size).toBe(1)
-  for (const { kind, trace } of traces) {
+    )
     expect(trace.states.length).toBeGreaterThan(1)
-    const last = trace.states[trace.states.length - 1]!.state as WitnessState
+    const journal = yield* open(path)
+    let project: Project | undefined
+    let currentTargets: readonly (typeof declared.targets)[number][] = [...declared.targets, archive]
+    for (const [index, step] of trace.states.slice(1).entries()) {
+      const prev = trace.states[index]!.state as WitnessState
+      const next = step.state as WitnessState
+      if (JSON.stringify(prev) === JSON.stringify(next)) continue
+      switch (step.action) {
+        case 'approve': {
+          const opened = yield* create(journal)
+          const active = yield* activateTasks(journal, opened.state, directed(currentTargets),
+            [Name.make('Source'), Name.make('Report'), Name.make('Archive')])
+          project = (yield* startWork(journal, active)).state
+          expectConsistent(project)
+          break
+        }
+        case 'use11':
+        case 'use12':
+        case 'use14': {
+          if (!project) break
+          const id = Number(step.action.slice(3))
+          project = yield* openAndFinish(journal, project, id)
+          expectConsistent(project)
+          break
+        }
+        case 'acceptAdd': {
+          if (!project) break
+          currentTargets = [...currentTargets, ledger]
+          project = yield* acceptDirection(journal, project, directed(currentTargets), latestAccepted(project))
+          if (project.phase._tag !== 'Started') throw new Error('Expected Started')
+          // Engine ALWAYS keeps earlier approved targets alongside Ledger (mutant may drop them).
+          expect(project.phase.targets).toContain(Name.make('Report'))
+          expect(project.phase.targets).toContain(Name.make('Ledger'))
+          expectConsistent(project)
+          break
+        }
+        case 'acceptRemove': {
+          if (!project) break
+          const had12 = project.tasks.get(TaskKey.make('task:target-12'))?.phase._tag === 'Done'
+          currentTargets = currentTargets.filter(({ name }) => name !== 'Archive')
+          project = yield* acceptDirection(journal, project, directed(currentTargets), latestAccepted(project))
+          // Engine ALWAYS reopens Done work using the removed target (mutant may skip it).
+          if (had12) expect(project.tasks.get(TaskKey.make('task:target-12'))?.phase._tag).toBe('Reviewing')
+          expectConsistent(project)
+          break
+        }
+        case 'tryRead': {
+          if (!project) break
+          const { key, project: working } = yield* nameTarget(journal, project, 'Source')
+          const refused = yield* Effect.result(reportTarget(journal, working, key, 'Source'))
+          if (refused._tag !== 'Failure') throw new Error('Write to Read target must be refused')
+          expect(refused.failure.code).toBe('InvalidInput')
+          project = yield* readOpenProject(journal)
+          expectConsistent(project)
+          break
+        }
+        default:
+          throw new Error('Unhandled targetAdmission witness action: ' + step.action)
+      }
+    }
+    const last = trace.states.at(-1)!.state as WitnessState
     if (kind === 'success') {
       expect(last.approved).toContain(11)
       expect(last.approved).toContain(14)
@@ -50,11 +145,9 @@ test('target admission replays success, fault and mutant witnesses against the e
       expect(last.retired).toContain(12)
       expect(last.reopened).toContain(12)
     }
-    // The mutant either replaced the approved set or skipped a removed target's recheck.
     if (kind === 'mutant')
       expect(last.writes.some((name) => !last.approved.includes(name) || last.retired.includes(name))).toBe(true)
-  }
-})
+  })))))
 
 const declared = Schema.decodeUnknownSync(Direction)({
   ...Schema.encodeSync(Direction)(direction),

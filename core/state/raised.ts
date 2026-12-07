@@ -29,7 +29,7 @@ export const applyRaisedMove = (
     // A Brief raise's finding observes the attempt the raise names, so the drop keeps it. A
     // Work raise's finding observes the attempt the raise replaced, not the raised attempt:
     // the drop's own finding is the one that settles the raised attempt.
-    const found = raised.cause._tag === 'Brief' && raised.found._tag !== 'None'
+    const found = (raised.cause._tag === 'Brief' || raised.cause._tag === 'Budget') && raised.found._tag !== 'None'
       ? raised.found : event.input.found
     const dropped = { _tag: 'Dropped', why: event.input.why, observed, found,
       lastAttempt: raised.attempt } as const
@@ -60,7 +60,7 @@ export const applyRaisedMove = (
     return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' },
       previous: retained._tag === 'Retained' && retained.result._tag === 'Attempt'
         ? { _tag: 'Present', result: retained.result } : { _tag: 'None' },
-      lastAttempt: raised.attempt })
+      lastAttempt: raised.found._tag !== 'None' ? { _tag: 'None' } : raised.attempt })
   }
   const { fix, retained } = raised
   if (move === 'applyFix') {

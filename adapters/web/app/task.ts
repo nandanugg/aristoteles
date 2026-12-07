@@ -441,7 +441,8 @@ function TaskPanel({ task, project, history, events, submit }: {
     : taskDropDisposition(project, task)
   const raised = phase._tag === 'Raised' ? phase : undefined
   // The run's effective limit: the owner may add only to a dimension the run limits.
-  const budgetLimit = runBudgetStatus(project, task, events, undefined, history).limit
+  const budgetLimit = raised && raisedReason(raised) === 'Budget'
+    ? runBudgetStatus(project, task, events ?? [], undefined, history).limit : undefined
   const failures = raised ? operationFailures(events) : []
   const retained = raised?.retained._tag === 'Retained' ? raised.retained : undefined
   const proposal = raised ? pendingFix(project, task.key) : undefined
@@ -660,7 +661,7 @@ function TaskPanel({ task, project, history, events, submit }: {
       ${submit && current && takeAsIsEligibility(raised) === 'Allowed' ? html`
         ${reviewInput({ label: 'Why accept the finished result?', action: 'Take as is', onSubmit: (why: string) => choose('takeAsIs', why) })}
       ` : null}
-      ${submit && current && raisedReason(raised) === 'Budget' ? html`
+      ${submit && current && raisedReason(raised) === 'Budget' && budgetLimit ? html`
         <form class="review-input" onSubmit=${async (event: Event) => { event.preventDefault(); await addBudget() }}>
           ${budgetLimit.tokens._tag === 'Limited' ? html`<label class="field">Tokens to add
             <input aria-label="Tokens to add" value=${budgetTokens}
