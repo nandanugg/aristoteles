@@ -11,6 +11,7 @@ import {
 } from '../../../core/schema/project.ts'
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
 import { usageEstimate } from '../../../core/derived/project/usage.ts'
+import { randomKey } from './keys.ts'
 import { activationPanel } from './project-activation.ts'
 import {
   capacityWords, estimateWords, staffingRows, subscriptionsInUse,
@@ -177,7 +178,7 @@ export const settingsSubmit = async (
       move: 'submit', input: { value } })
     return Result.isFailure(sent) ? sent.failure : null
   }
-  const key = ProposalKey.make('proposal:' + crypto.randomUUID())
+  const key = ProposalKey.make(randomKey('proposal'))
   const opened = await submit({ read: project.read, line: 'Proposal', key,
     move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
   if (Result.isFailure(opened)) return opened.failure

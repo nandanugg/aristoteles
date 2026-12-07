@@ -153,6 +153,8 @@ function ActivationPanel({ project, submit, markerFiles }: {
       setReviewTargets(onboardingTargets.map(({ name }) => Name.make(name)))
       setFailure(null)
     } catch {
+      // The expected refusal of the activation-files read (a bad decode or a failed fetch):
+      // the owner sees it and can refresh.
       setFailure(Rationale.make('Could not read valid activation files. Refresh and try again.'))
     } finally { setBusy(false) }
   }

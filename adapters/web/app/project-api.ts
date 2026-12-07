@@ -24,6 +24,8 @@ export const openProjectSnapshot = async (
     const refusal = Schema.decodeUnknownResult(ProjectRefusal, { onExcessProperty: 'error' })(body)
     return Result.isSuccess(refusal) ? Result.fail(refusal.success) : failed()
   } catch {
+    // The expected network refusal of the opening read: the page shows `failed()`'s
+    // Unavailable refusal instead of a swallowed stop.
     return failed()
   }
 }
@@ -46,6 +48,8 @@ export const postProjectSubmission = async (
     const body: unknown = await response.json()
     if (!response.ok) {
       const refusal = Schema.decodeUnknownResult(ProjectRefusal, { onExcessProperty: 'error' })(body)
+      // The expected unavailability of the refresh: the engine's own refusal is still shown,
+      // and the next poll retries the snapshot.
       try { await refresh() } catch { /* the refusal is still the answer */ }
       return Result.isSuccess(refusal) ? Result.fail(refusal.success) : failed()
     }
@@ -58,6 +62,8 @@ export const postProjectSubmission = async (
     // An unopened page has no project to hand back; a submission cannot succeed without one.
     return replaced.success ? Result.succeed(replaced.success) : failed()
   } catch {
+    // The expected network refusal of a submission: the page shows `failed()`'s Unavailable
+    // refusal, and a committed submission is recovered by the next snapshot read.
     return failed()
   }
 }

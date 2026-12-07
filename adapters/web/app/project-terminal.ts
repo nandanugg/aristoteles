@@ -211,6 +211,7 @@ const decodedReply = async (response: Response): Promise<TerminalMessage | undef
     const body = decodeTransport(await response.json())
     return Result.isSuccess(body) ? body.success : undefined
   } catch {
+    // A malformed or unreadable terminal reply: the caller names it as an Error state.
     return undefined
   }
 }
@@ -326,6 +327,7 @@ function openTerminal(
       draw(screen)
       setState({ _tag: 'Open' })
     } catch {
+      // The expected network refusal of the screen read; the pane shows it.
       if (!closed) setState({ _tag: 'Error', why: Rationale.make('Could not reach the project server.') })
     }
   }
@@ -352,6 +354,7 @@ function openTerminal(
         if (!closed) setState({ _tag: 'Error', why })
       }
     } catch {
+      // The expected network refusal of a key write; the pane shows it and the chain continues.
       if (!closed) setState({ _tag: 'Error', why: Rationale.make('Could not reach the project server.') })
     }
   }
@@ -369,6 +372,7 @@ function openTerminal(
     try {
       tokens = inputTokens(session, data)
     } catch (error) {
+      // The expected refusal of an input the terminal cannot encode; the pane shows the why.
       if (!closed) setState({
         _tag: 'Error', why: Rationale.make(error instanceof Error ? error.message : String(error)),
       })

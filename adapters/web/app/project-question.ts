@@ -80,6 +80,7 @@ function QuestionCard({
     try {
       setFailure(await submit(questionAnswerSubmission({ owner, key: question.key }, read, answer)))
     } catch {
+      // The expected network refusal of an answer submission; the card shows it.
       setFailure(refuse('Unavailable', Rationale.make('The page could not send the answer.')))
     } finally {
       setBusy(false)

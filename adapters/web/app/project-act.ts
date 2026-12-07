@@ -204,7 +204,10 @@ const actEventOf = (act: RelayedAct): Promise<StoredEvent | undefined> => {
       if (!response.ok) return undefined
       const events = Schema.decodeUnknownSync(StoredEvents)(await response.json())
       return events.find((event) => event.number === act.changedIn && event.line === 'Act' && event.key === act.key)
-    } catch {
+    } catch (error) {
+      // The act event is optional card detail: an unavailable read falls back to the phase's
+      // own words, but the fault is named in the console rather than swallowed.
+      console.error('The act event could not be read.', error)
       return undefined
     }
   })()

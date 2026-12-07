@@ -1,5 +1,5 @@
 import { html } from 'htm/preact'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 import type { ComponentChildren } from 'preact'
 import {
@@ -8,6 +8,7 @@ import {
   type Submission, type Subscription,
 } from '../../../core/schema/project.ts'
 import { estimateWords } from '../../../core/derived/project/usage.ts'
+import { randomKey } from './keys.ts'
 import type { ProposalReply } from './project-api.ts'
 
 const decodeValue = Schema.decodeUnknownResult(ProposalValue, { onExcessProperty: 'error' })
@@ -31,7 +32,9 @@ function StaffingView({ plan, project }: {
   }))
   const unassigned = rolesOf(project).filter((role) => !staff.some((member) => member.roles.includes(role.key)))
   const graph = useRef<HTMLDivElement>(null)
-  const [marker] = useState(() => 'staffing-arrow-' + crypto.randomUUID())
+  // The arrow marker is a DOM id, not a map key: useId is stable for this render and unique
+  // on the page, so two staffing sketches never share one marker.
+  const marker = useId()
   const [arrows, setArrows] = useState<ReadonlyArray<{
     readonly role: string
     readonly d: string
@@ -265,7 +268,7 @@ function StaffingEditor({ project, plan, draftKey, submit, onClose }: {
       setFailure(checked.failure.why)
       return
     }
-    const key = draftKey ?? ProposalKey.make('proposal:' + crypto.randomUUID())
+    const key = draftKey ?? ProposalKey.make(randomKey('proposal'))
     setBusy(true)
     try {
       if (draftKey !== undefined) {

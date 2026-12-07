@@ -4,6 +4,7 @@ import { Result, Schema } from 'effect'
 import { ProposalKey, ProposalValue, responsibilityOf, rolesOf, Rationale, refuse, taskMembership, type Project, type Refusal as ProjectRefusal, type Role, type Submission } from '../../../core/schema/project.ts'
 import type { ProposalReply } from './project-api.ts'
 import { staffingRows } from '../../../core/derived/project/staff-rows.ts'
+import { randomKey } from './keys.ts'
 import { sessionStatusClass } from './model.ts'
 
 const ROLE_CSS = `.role-directory { display: grid; gap: 1rem; }
@@ -87,7 +88,7 @@ function RoleCard({ project, submit }: {
             return
           }
           const value = proposal.success
-          const key = ProposalKey.make('proposal:' + crypto.randomUUID())
+          const key = ProposalKey.make(randomKey('proposal'))
           setBusy(true)
           try {
             const opened = await submit({ read: project.read, line: 'Proposal', key,

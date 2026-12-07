@@ -50,8 +50,12 @@ const draw = (project: Projection, history: History, events: readonly StoredEven
     render(project
       ? appShell({ project, history, events, submit, markerFiles })
       : openingView({ submit }), root)
-  } catch {
-    renderProblem = 'The page could not draw the project. It will try again on the next check.'
+  } catch (error) {
+    // A draw fault is never swallowed: the owner sees the thrown message and the console keeps
+    // the stack, so the next fault is diagnosable instead of a frozen page.
+    console.error('The page could not draw the project.', error)
+    const why = error instanceof Error ? error.message : String(error)
+    renderProblem = 'The page could not draw the project: ' + why + ' It will try again on the next check.'
     showStatus()
     return
   }
@@ -83,6 +87,8 @@ if (Result.isFailure(opened)) {
       connectionProblem = ''
       showStatus()
     } catch {
+      // The expected reconnect path: a dropped event poll or snapshot read. The page names it
+      // and retries; no other fault is possible here because the reads return refusals above.
       connectionProblem = 'Project connection unavailable. Reconnecting…'
       showStatus()
     }

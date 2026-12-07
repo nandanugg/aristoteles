@@ -37,11 +37,13 @@ export const chimeFor = (seen: readonly string[] | null, current: readonly strin
   return current.some((identity) => !prior.has(identity))
 }
 
+// Storage can be refused (private mode, a blocked origin): the theme then follows the system
+// preference for this visit instead of failing the page.
 const stored = (key: string): string | null => {
   try { return localStorage.getItem(key) } catch { return null }
 }
 const keep = (key: string, value: string): void => {
-  try { localStorage.setItem(key, value) } catch {}
+  try { localStorage.setItem(key, value) } catch { /* the preference lasts this visit only */ }
 }
 const systemDark = (): boolean =>
   globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches === true
@@ -92,11 +94,13 @@ const ensureAudio = (): AudioContext | null => {
     audio ??= new Audio()
     return audio
   } catch {
+    // The expected refusal when the browser has no audio device.
     return null
   }
 }
 const unlockAudio = (): void => {
   const context = ensureAudio()
+  // A browser that refuses to resume audio stays silent; the waits list still shows.
   if (context) void context.resume().catch(() => {})
 }
 
@@ -123,6 +127,7 @@ const play = (): void => {
     }
   }
   if (context.state === 'running') strike()
+  // The expected refusal before a user gesture unlocks audio; the next click tries again.
   else void context.resume().then(strike).catch(() => {})
 }
 

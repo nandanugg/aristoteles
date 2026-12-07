@@ -9,6 +9,7 @@ import {
   projectLine, staffingPlanOf, staffingVersion, validateOpening, type Of, type Project, type Submission,
   parentOf, taskMembership,
 } from '../../../core/schema/project.ts'
+import { randomKey } from './keys.ts'
 import { activationPanel } from './project-activation.ts'
 import { proposalCard } from './project-proposal.ts'
 import { staffingEditor, staffingView } from './project-staffing.ts'
@@ -117,7 +118,6 @@ export const onboardingView = (props: Parameters<typeof OnboardingView>[0], key?
   html`<${OnboardingView} ...${props} key=${key} />`
 
 const shortName = () => ['Sora', 'Mika', 'Rin', 'Ayu', 'Kai', 'Nara'][Math.floor(Math.random() * 6)]!
-const randomKey = (prefix: string) => `${prefix}:${crypto.randomUUID()}`
 const responsibility = (summary: string, introduction: string, duties: [string, ...string[]]) => ({
   number: VersionNumber.make(1),
   value: {
