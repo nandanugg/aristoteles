@@ -424,12 +424,25 @@ test('the page shows the add-budget form on an idle, spent Sent root using the c
       yield* Effect.promise(() => input.fill('10'))
       // Also backdate the journal's open event so the server's real clock agrees the run is spent when POST arrives.
       backdateRunOpen(path, leafKey, 5)
-      yield* Effect.promise(() => card.getByRole('button', { name: 'Add budget', exact: true }).click())
-      let updated = yield* readOpenProject(journal)
-      const deadline = Date.now() + 5000
-      while (updated.read === project.read && Date.now() < deadline) {
-        yield* Effect.promise(() => Bun.sleep(25))
-        updated = yield* readOpenProject(journal)
+      const addAt = (basis: number) => Effect.gen(function* () {
+        yield* Effect.promise(() => card.getByRole('button', { name: 'Add budget', exact: true }).click())
+        let latest = yield* readOpenProject(journal)
+        const deadline = Date.now() + 5000
+        while (latest.read === basis && Date.now() < deadline) {
+          yield* Effect.promise(() => Bun.sleep(25))
+          latest = yield* readOpenProject(journal)
+        }
+        return latest
+      })
+      let updated = yield* addAt(Number(project.read))
+      // The watcher may raise the idle, spent run between the page's clock and the click,
+      // leaving the page's read behind. The raised run keeps the Add budget form; read the
+      // current position and let the owner's step run once more.
+      if (updated.tasks.get(leafKey)?.phase._tag !== 'Sent') {
+        expect(updated.tasks.get(leafKey)?.phase._tag).toBe('Raised')
+        yield* Effect.promise(() => browser.read(Number(updated.read)))
+        yield* Effect.promise(() => card.getByLabel('Minutes to add').fill('10'))
+        updated = yield* addAt(Number(updated.read))
       }
       expect(updated.read).toBeGreaterThan(project.read)
       expect(updated.tasks.get(leafKey)?.phase._tag).toBe('Sent')
