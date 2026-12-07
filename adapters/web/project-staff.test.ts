@@ -147,13 +147,14 @@ test('a thread session shows its thread id and no terminal control', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project } = yield* ready(path)
     const key = StaffSessionKey.make('session:' + '3'.repeat(32))
-    const id = Address.Thread.make('9f1e4b1c-2a3d-4e5f-8a9b-0c1d2e3f4a5b')
+    const thread = Address.Thread.make('9f1e4b1c-2a3d-4e5f-8a9b-0c1d2e3f4a5b')
+    const environment = Address.Environment.make('environment-1')
     const started = yield* startSession(journal, project, {
-      key, staff: queueStaff.key, address: { _tag: 'Thread', id }, staffedIn: staffedIn(project),
+      key, staff: queueStaff.key, address: { _tag: 'Thread', thread, environment }, staffedIn: staffedIn(project),
     })
     const view = staffView({ project: started.state, events: [], openTerminal: () => {} })
     expect(terminalControls(view).has(key)).toBe(false)
-    expect(threadCards(view).get(key)).toBe(String(id))
+    expect(threadCards(view).get(key)).toBe(environment + '/' + thread)
   })))))
 
 // Send a root task, start it, report it and record the owner's command outcomes, leaving it

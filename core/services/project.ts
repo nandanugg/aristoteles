@@ -9,6 +9,9 @@ export {
 } from '../../src/files/credentials.ts'
 
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { Effect, Option, Schema } from 'effect'
 import { Env } from '../../src/services/io.ts'
 import { activationLock } from '../../src/files/activation.ts'
@@ -23,10 +26,21 @@ export const withProjectEnv = (vars: Readonly<Record<string, string | undefined>
   <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideService(effect, Env, { vars })
 
 const runnerRefusal = () => refuse('Unavailable', Rationale.make('Run this from a T3 Code thread or a tmux pane.'))
+const environmentRefusal = () => refuse('Unavailable', Rationale.make(
+  'The T3 Code environment id is missing at ~/.t3/userdata/environment-id; start from a T3 Code environment.'))
 
-// The address this command's own process runs in. The runner is picked from the environment,
-// never copied into the project: T3 Code wins because its thread may also carry a tmux pane.
-export const currentAddress = (
+const environmentAt = (env: Readonly<Record<string, string | undefined>>): string | undefined => {
+  try {
+    return readFileSync(join(env.T3CODE_HOME ?? join(env.HOME ?? homedir(), '.t3'), 'userdata', 'environment-id'), 'utf8').trim()
+  } catch {
+    return undefined
+  }
+}
+
+// The runner this command's own process runs in. The environment is read here once at start and
+// recorded in a Thread; no runner fact is stored on the project. T3 Code wins because its thread
+// may also carry a tmux pane.
+export const currentRunner = (
   env?: Readonly<Record<string, string | undefined>>,
 ): Effect.Effect<Of<typeof Runner>, Refusal> => Effect.gen(function* () {
   const service = yield* Effect.serviceOption(Env)
@@ -34,7 +48,10 @@ export const currentAddress = (
   const thread = provided.T3CODE_THREAD_ID
   if (thread !== undefined) {
     if (!Schema.is(Address.Thread)(thread)) return yield* Effect.fail(runnerRefusal())
-    return { _tag: 'Thread', id: thread } as const
+    const environment = environmentAt(provided)
+    if (environment === undefined || !Schema.is(Address.Environment)(environment))
+      return yield* Effect.fail(environmentRefusal())
+    return { _tag: 'Thread', thread, environment } as const
   }
   const pane = provided.TMUX_PANE
   if (pane === undefined || !Schema.is(Address.Pane)(pane)) return yield* Effect.fail(runnerRefusal())

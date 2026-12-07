@@ -3,7 +3,7 @@
 // the domain could have; a need the domain does not spell out is a function over the same
 // records, so the CLI and the page read one model.
 import {
-  capacity, Markdown, roleOf, taskRole,
+  capacity, Markdown, roleOf, runnerId, taskRole,
   type Of, type Project, type Runner, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
 import { estimateWords } from '../../../core/derived/project/usage.ts'
@@ -30,10 +30,13 @@ export const sessionStatusClass = (session: StaffSession): string =>
 export const addressWords = (address: Of<typeof Runner>): string => {
   switch (address._tag) {
     case 'Pane': return `pane ${address.id}`
-    case 'Thread': return `thread ${address.id}`
+    case 'Thread': return `thread ${runnerId(address)}`
     default: return address
   }
 }
+
+export const t3ThreadHref = (thread: Extract<Of<typeof Runner>, { _tag: 'Thread' }>): string =>
+  'https://app.t3.codes/threads/' + runnerId(thread)
 
 // A staff row's words: the role names it serves.
 export const rowRoleWords = (project: Project, row: StaffingRow): readonly Of<typeof Markdown>[] =>

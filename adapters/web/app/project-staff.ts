@@ -2,10 +2,10 @@ import { html } from 'htm/preact'
 import { staffingRows, subscriptionsOf, type StaffingRow } from '../../../core/derived/project/staff-rows.ts'
 import { estimateWords, usageEstimate } from '../../../core/derived/project/usage.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
-import { addressWords, capacityWords, rowRoleWords, sessionStatusClass } from './model.ts'
+import { addressWords, capacityWords, rowRoleWords, sessionStatusClass, t3ThreadHref } from './model.ts'
 import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState } from '../../words/project.ts'
 import {
-  aiStaffOf, hostRole, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Task,
+  aiStaffOf, hostRole, runnerId, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { staffWaitChip, waitReasonChip } from './project-reasons.ts'
@@ -32,7 +32,9 @@ function SessionControl({ session, openTerminal }: {
       switch (session.address._tag) {
         case 'Pane': return html`<button class="btn small" data-terminal-for=${session.key}
           onClick=${() => openTerminal(session.key)}>Open the terminal</button>`
-        case 'Thread': return html`<span class="muted" data-thread-for=${session.key} data-thread-id=${session.address.id}>T3 Code thread ${session.address.id}</span>`
+        case 'Thread': return html`<a class="btn small" data-thread-for=${session.key}
+          data-thread-id=${runnerId(session.address)} href=${t3ThreadHref(session.address)}
+          >Open in T3 Code</a>`
         default: return session.address
       }
     default: return session
@@ -95,7 +97,7 @@ function SessionAddressRow({ session }: {
         case 'Pane': return html`<div class="kv"><span class="k">Pane</span>
           <span class="v" title=${session.address.id}>${session.address.id}</span></div>`
         case 'Thread': return html`<div class="kv"><span class="k">Thread</span>
-          <span class="v" title=${session.address.id}>${session.address.id}</span></div>`
+          <span class="v" title=${runnerId(session.address)}><a href=${t3ThreadHref(session.address)}>Open in T3 Code</a></span></div>`
         default: return session.address
       }
     default: return session

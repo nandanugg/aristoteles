@@ -20,7 +20,10 @@ test('a session acknowledges a thread address and the fold keeps it', () => with
     const journal = yield* open(path)
     const opened = yield* create(journal)
     const key = StaffSessionKey.make('session:' + '2'.repeat(32))
-    const thread = { _tag: 'Thread', id: Address.Thread.make('import:instance:session') } as const
+    const thread = {
+      _tag: 'Thread', thread: Address.Thread.make('import:instance:session'),
+      environment: Address.Environment.make('environment-1'),
+    } as const
     yield* startSession(journal, opened.state, {
       key, staff: staff.key, address: thread, staffedIn: staffedIn(opened.state),
     })

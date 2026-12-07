@@ -67,13 +67,18 @@ export const PlanName = Words.pipe(Schema.brand('PlanName'))
 export const LaunchText = Words.pipe(Schema.brand('LaunchText'))
 
 // One address for each transport kind. Each handler keeps its own checked word; a pane
-// address, a thread address and a repository address never pass as each other.
-export type AddressKind = 'Pane' | 'Thread' | 'Repository'
+// address, a thread address, an environment address and a repository address never pass as
+// each other.
+export type AddressKind = 'Pane' | 'Thread' | 'Environment' | 'Repository'
 const paneAddress = Words.pipe(Schema.brand('AddressPane'))
 const threadAddress = Words.check(Schema.makeFilter((value) => value === value.trim()))
   .pipe(Schema.brand('AddressThread'))
+const environmentAddress = Words.check(Schema.makeFilter((value) => value === value.trim()))
+  .pipe(Schema.brand('AddressEnvironment'))
 const repositoryAddress = Words.pipe(Schema.brand('AddressRepository'))
-export const Address = { Pane: paneAddress, Thread: threadAddress, Repository: repositoryAddress } as const
+export const Address = {
+  Pane: paneAddress, Thread: threadAddress, Environment: environmentAddress, Repository: repositoryAddress,
+} as const
 export type Address<Kind extends AddressKind> = Of<(typeof Address)[Kind]>
 
 const countFrom = (minimum: 0 | 1) =>

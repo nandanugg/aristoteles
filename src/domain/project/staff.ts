@@ -46,12 +46,38 @@ export const Staff = Schema.TaggedStruct('Staff', {
 export type Staff = Of<typeof Staff>
 export const AiStaff = Staff
 export type Subscription = Of<typeof Subscription>
-export const Pane = Schema.TaggedStruct('Pane', { id: Address.Pane })
-// A thread is the other address a session's runner binds: the host session may live in a T3
-// Code thread instead of a tmux pane. The address tag picks the runner; no runner fact is stored.
-export const Thread = Schema.TaggedStruct('Thread', { id: Address.Thread })
+type RunnerFields<Id> = Id extends string
+  ? { readonly id: Schema.Codec<Id, Id, never, never> }
+  : { readonly [K in keyof Id]: Schema.Codec<Id[K], Id[K], never, never> }
+
+// One runner variant: a tagged schema plus the resolver that turns its id fields into the one
+// string the runner is addressed by. The resolver is code beside the journal data, never serialized.
+const runner = <const Tag extends string, Id>(
+  tag: Tag,
+  id: Schema.Schema<Id>,
+  resolve: (id: Id) => string,
+) => {
+  const fields = ('fields' in id ? id.fields : { id }) as RunnerFields<Id>
+  return Object.assign(Schema.TaggedStruct(tag, fields), { resolve })
+}
+
+export const Pane = runner('Pane', Address.Pane, (id) => id)
+export const Thread = runner(
+  'Thread',
+  Schema.Struct({ thread: Address.Thread, environment: Address.Environment }),
+  ({ environment, thread }) => `${environment}/${thread}`,
+)
 export const Runner = Schema.Union([Pane, Thread])
 export type Runner = Of<typeof Runner>
+
+// The one resolver: a new runner tag fails to compile until its switch arm names its variant.
+export const runnerId = (runner: Runner): string => {
+  switch (runner._tag) {
+    case 'Pane': return Pane.resolve(runner.id)
+    case 'Thread': return Thread.resolve({ thread: runner.thread, environment: runner.environment })
+    default: return runner
+  }
+}
 // The usage an observation reports for its session: the provider's measured total, or
 // NotReported when the observation carries no report. The model is the session's staff and
 // the instant is the observation event, so neither is copied here.

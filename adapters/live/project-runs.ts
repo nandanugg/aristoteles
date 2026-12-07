@@ -6,10 +6,10 @@ import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '
 import { acknowledgeSession, readOpenProject, reserveSession } from '../../core/actions/staff-session.ts'
 import {
   Address, EventNumber, FilePath, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
-  pendingContract, pendingFix, refuse, staffOfSession, staffedIn, subscriptionOfSession, type Of, Runner as EngineRunner, type Project, type Refusal, type Staff, type StoredEvent,
+  pendingContract, pendingFix, refuse, runnerId, staffOfSession, staffedIn, subscriptionOfSession, type Of, Runner as EngineRunner, type Project, type Refusal, type Staff, type StoredEvent,
 } from '../../core/schema/project.ts'
 import {
-  currentAddress, dbPath, digest, HostCredential, LaunchNonce, LaunchVerifier, projectLock, ProjectCredential,
+  currentRunner, dbPath, digest, HostCredential, LaunchNonce, LaunchVerifier, projectLock, ProjectCredential,
   removeProjectSession,
 } from '../../core/services/project.ts'
 import type { Journal } from '../../core/services/project.ts'
@@ -520,7 +520,7 @@ export const projectRuns = (
       const key = /^run\.([a-f0-9]{32})\.[a-f0-9]{64}$/u.exec(token)?.[1]
       if (!key) return yield* Effect.fail(retired())
       const run = yield* Effect.mapError(perform(() => read(key)), retired)
-      const address = yield* Effect.result(currentAddress(env))
+      const address = yield* Effect.result(currentRunner(env))
       const hostMarker = (() => {
         try {
           const value = JSON.parse(readFileSync(join(dir, '.work', 'current-host'), 'utf8'))
@@ -528,7 +528,8 @@ export const projectRuns = (
         } catch { return null }
       })()
       const markedRun = hostMarker?.key === 'session:' + key && Schema.is(EngineRunner)(hostMarker.address) &&
-        Result.isSuccess(address) && Schema.toEquivalence(EngineRunner)(hostMarker.address, address.success)
+        Result.isSuccess(address) && hostMarker.address._tag === address.success._tag &&
+        runnerId(hostMarker.address) === runnerId(address.success)
       const markedHost = hostMarker?.key === run.session.key
       if (!timingSafeEqual(Buffer.from(digest(token), 'hex'), Buffer.from(run.verifier, 'hex')) ||
           (!markedRun && (observeBootstrap(dir, key) !== 'live' ||

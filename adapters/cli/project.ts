@@ -9,7 +9,7 @@ import { readProject, readProjectWithHistory } from '../../core/actions/staff-se
 import {
   Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, hostRole, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
-import { currentAddress, dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
+import { currentRunner, dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
 import type { History } from '../../core/state/history.ts'
 import {
@@ -386,7 +386,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   }
   const project = loaded._tag === 'Success' ? loaded.success : yield* Effect.fail(loaded.failure)
   if (startRequest) {
-    const address = yield* currentAddress(env)
+    const address = yield* currentRunner(env)
     const host = aiStaffOf(project, hostRole(project).key)
     if (!host) return yield* Effect.fail(invalid())
     const latest = [...project.sessions.values()].findLast((session) => session.staff === host.key)

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Name, Rationale, staffOfSession, type Of, type StaffSession, type StaffSessionKey } from '../../../core/schema/project.ts'
 import { icons, icon } from './icons.ts'
 import { modal } from './modal.ts'
-import { addressWords } from './model.ts'
+import { addressWords, t3ThreadHref } from './model.ts'
 import type { ScreenProps } from './project-shell.ts'
 import {
   TerminalCells, TerminalFontSize, TerminalInput, TerminalScreen, TerminalTransport,
@@ -517,6 +517,7 @@ function TerminalCard({ project, session, openTerminal }: {
           <span class="review-card-top"><span class="chip review-state">${session._tag}</span></span>
           <strong>${staff?.name ?? session.staff}</strong>
           <span class="review-description">${staff?.model ?? ''} · ${addressWords(session.address)}</span>
+          <a class="btn small" href=${t3ThreadHref(session.address)}>Open in T3 Code</a>
         </article>`
         default: return session.address
       }
@@ -549,7 +550,8 @@ function terminalBody({ project, session, sessionKey }: {
       switch (session.address._tag) {
         case 'Pane': return paneTerminal({ label: staff?.name ?? session.staff, pane: session.address.id,
           session: sessionKey, live: session._tag === 'Live' })
-        case 'Thread': return html`<p class="muted">This session runs in T3 Code: ${addressWords(session.address)}.</p>`
+        case 'Thread': return html`<p class="muted">This session runs in T3 Code:
+          <a href=${t3ThreadHref(session.address)}>Open in T3 Code</a>.</p>`
         default: return session.address
       }
     default: return session
