@@ -440,9 +440,16 @@ function TaskPanel({ task, project, history, events, submit }: {
     ? unsettledAttempt(task) === undefined ? 'Unavailable' : 'Immediate'
     : taskDropDisposition(project, task)
   const raised = phase._tag === 'Raised' ? phase : undefined
-  // The run's effective limit: the owner may add only to a dimension the run limits.
+  // The run's effective limit: the owner may add only to a dimension the run limits, either
+  // on a Budget raise or on a spent, unraised root run (Sent, Working, Split).
+  const rootBudget = parentOf(project, task.key) === undefined &&
+    (phase._tag === 'Sent' || phase._tag === 'Working' || phase._tag === 'Split') &&
+    runBudgetFact(task) !== undefined
+    ? runBudgetStatus(project, task, events ?? [], undefined, history) : undefined
+  const spentUnraised = rootBudget?.spent._tag === 'Used'
   const budgetLimit = raised && raisedReason(raised) === 'Budget'
-    ? runBudgetStatus(project, task, events ?? [], undefined, history).limit : undefined
+    ? runBudgetStatus(project, task, events ?? [], undefined, history).limit
+    : spentUnraised ? rootBudget.limit : undefined
   const failures = raised ? operationFailures(events) : []
   const retained = raised?.retained._tag === 'Retained' ? raised.retained : undefined
   const proposal = raised ? pendingFix(project, task.key) : undefined
@@ -661,18 +668,18 @@ function TaskPanel({ task, project, history, events, submit }: {
       ${submit && current && takeAsIsEligibility(raised) === 'Allowed' ? html`
         ${reviewInput({ label: 'Why accept the finished result?', action: 'Take as is', onSubmit: (why: string) => choose('takeAsIs', why) })}
       ` : null}
-      ${submit && current && raisedReason(raised) === 'Budget' && budgetLimit ? html`
-        <form class="review-input" onSubmit=${async (event: Event) => { event.preventDefault(); await addBudget() }}>
-          ${budgetLimit.tokens._tag === 'Limited' ? html`<label class="field">Tokens to add
-            <input aria-label="Tokens to add" value=${budgetTokens}
-              onInput=${(event: Event) => setBudgetTokens((event.currentTarget as HTMLInputElement).value)} /></label>` : null}
-          ${budgetLimit.minutes._tag === 'Limited' ? html`<label class="field">Minutes to add
-            <input aria-label="Minutes to add" value=${budgetMinutes}
-              onInput=${(event: Event) => setBudgetMinutes((event.currentTarget as HTMLInputElement).value)} /></label>` : null}
-          <button type="submit">Add budget</button>
-        </form>
-      ` : null}
     </section>` : null}
+    ${submit && current && budgetLimit && (raised && raisedReason(raised) === 'Budget' || spentUnraised) ? html`
+      <form class="review-input" onSubmit=${async (event: Event) => { event.preventDefault(); await addBudget() }}>
+        ${budgetLimit.tokens._tag === 'Limited' ? html`<label class="field">Tokens to add
+          <input aria-label="Tokens to add" value=${budgetTokens}
+            onInput=${(event: Event) => setBudgetTokens((event.currentTarget as HTMLInputElement).value)} /></label>` : null}
+        ${budgetLimit.minutes._tag === 'Limited' ? html`<label class="field">Minutes to add
+          <input aria-label="Minutes to add" value=${budgetMinutes}
+            onInput=${(event: Event) => setBudgetMinutes((event.currentTarget as HTMLInputElement).value)} /></label>` : null}
+        <button type="submit">Add budget</button>
+      </form>
+    ` : null}
     ${pending ? html`<p role="status">Drop requested · ${pending.why}</p>` : null}
     ${submit && drop !== 'Unavailable' && ownerMayAct ? html`
       ${dropInput({ requiresFound: dropRequiresFinding(project, task),

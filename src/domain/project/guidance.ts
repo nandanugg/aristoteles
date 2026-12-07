@@ -114,6 +114,17 @@ export const proposalTargetDiff = (proposal: Proposal): TargetDiff => {
   return directionTargetDiff(before, proposal.subject.value.targets)
 }
 
+// Target names a direction proposal adds beyond what the active/started project already approves.
+// One source for both requiredFollowing's Project.apply companion and project-activation's apply.
+export const newApprovedTargets = (project: Project, proposal: Proposal): readonly Target['name'][] => {
+  if (proposal.subject.value._tag !== 'Direction') return []
+  const { phase } = project
+  if (phase._tag !== 'Active' && phase._tag !== 'Started') return []
+  return proposalTargetDiff(proposal).added
+    .map(({ name }) => name)
+    .filter((name) => !phase.targets.includes(name))
+}
+
 const withDirection = (task: Task, direction: DirectionVersion): Task => ({ ...task, direction })
 
 // Compare the task's own review tier under its pinned value and a newer accepted value.

@@ -5,7 +5,7 @@ import { reportWork, sendTask, taskBrief } from '../../../core/actions/task.ts'
 import { runTaskCommands, type TaskCommands } from '../../../core/effects/project-commands.ts'
 import { estimateWords, usageOf } from '../../../core/derived/project/usage.ts'
 import { projectTaskWords } from '../../words/project.ts'
-import { Authority as ProjectAuthority, raiseSpentRoot, submit, submitChecked, type AuthenticatedActor } from '../../../core/actions/project.ts'
+import { Authority as ProjectAuthority, submit, submitChecked, type AuthenticatedActor } from '../../../core/actions/project.ts'
 import { reportTaskReview } from '../../../core/actions/task-review.ts'
 import { decodeQuestionInput } from '../../../core/actions/question.ts'
 import {
@@ -84,17 +84,8 @@ export const projectReportCommand = (
 export const projectAddBudgetCommand = (
   journal: Journal, key: Of<typeof TaskKey>, read: Of<typeof ReadPosition>,
   value: Of<typeof Budget>,
-): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> => Effect.gen(function* () {
-  const { project } = yield* readOpenProjectWithHistory(journal)
-  const task = project.tasks.get(key)
-  let basis = read
-  if (task && (task.phase._tag === 'Sent' || task.phase._tag === 'Split') && read === project.read) {
-    yield* raiseSpentRoot(journal, key)
-    const after = (yield* readOpenProjectWithHistory(journal)).project
-    if (after.tasks.get(key)?.phase._tag === 'Raised') basis = after.read
-  }
-  return yield* submit(journal, { read: basis, line: 'Task', key, move: 'addBudget', input: { value } })
-})
+): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> =>
+  submit(journal, { read, line: 'Task', key, move: 'addBudget', input: { value } })
 
 // One track event is one operation status change; the staff session that owns the attempt
 // reports it, and the engine checks the transition.

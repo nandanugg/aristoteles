@@ -103,7 +103,14 @@ while IFS="$tab" read -r name classes target cutoff; do
   started=$(date +%s)
   deadline=$((started + cutoff))
   run "$name" holds || failed=1
-  run "${name}Mutant" breaks || failed=1
+  mutants=$(grep -oE "^module ${name}[A-Za-z0-9]*Mutant\\b" "$file" | awk '{print $2}')
+  if [ -z "$mutants" ]; then
+    run "${name}Mutant" breaks || failed=1
+  else
+    for mutant in $mutants; do
+      run "$mutant" breaks || failed=1
+    done
+  fi
   elapsed=$(($(date +%s) - started))
   if [ "$elapsed" -gt "$target" ]; then echo "$name exceeded ${target}s target (${elapsed}s)"; fi
 done < "$registry"

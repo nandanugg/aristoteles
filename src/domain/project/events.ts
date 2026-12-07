@@ -151,6 +151,8 @@ export const taskLine = line({
       submission: { move: 'next', input: empty } },
     split: { to: ['Split'], input: PartitionDraft, owes: 'Sender', submission: { move: 'split', input: PartitionDraft } },
     drop: { to: ['Dropped'], input: taskDrop, owes: 'Sender' },
+    addBudget: { to: ['Sent'], input: addBudgetInput, owes: 'Owner',
+      submission: { move: 'addBudget', input: addBudgetInput } },
     raise: { to: ['Raised'], input: Schema.Union([Schema.TaggedStruct('Brief', beforeWorkProblem.fields), budgetProblem]),
       submission: { move: 'tooBig', input: beforeWorkProblem } },
   } },
@@ -158,8 +160,9 @@ export const taskLine = line({
     next: { to: ['ReadyToReview'], input: WorkResult, submission: { move: 'next', input: WorkResult } },
     track: { to: ['Working'], input: Operation, submission: { move: 'track', input: Operation } },
     restart: { to: ['Sent'], input: session, owes: 'Engine' },
-    drop: { to: ['Requested'], input: Schema.Struct({ why: Rationale }), owes: 'Sender' },
-    cancel: { to: ['Requested'], input: budgetProblem, owes: 'Engine' },
+    drop: { to: ['Requested'], input: Schema.Union([Schema.TaggedStruct('Drop', { why: Rationale }), budgetProblem]), owes: 'Sender' },
+    addBudget: { to: ['Working'], input: addBudgetInput, owes: 'Owner',
+      submission: { move: 'addBudget', input: addBudgetInput } },
     raise: { to: ['Raised'], input: workProblem, submission: { move: 'raise', input: workProblem } },
   } },
   ReadyToReview: { from: Schema.Literal('ReadyToReview'), owes: 'Engine', moves: {
@@ -188,6 +191,8 @@ export const taskLine = line({
     split: { to: ['Split'], input: PartitionDraft },
     joinParts: { to: ['Split'], input: PartitionDraft, submission: { move: 'joinParts', input: PartitionDraft } },
     redistribute: { to: ['Split'], input: PartitionDraft, submission: { move: 'redistribute', input: PartitionDraft } },
+    addBudget: { to: ['Split'], input: addBudgetInput, owes: 'Owner',
+      submission: { move: 'addBudget', input: addBudgetInput } },
     // A parent run that has spent its budget raises for the owner to raise the limit.
     raise: { to: ['Raised'], input: budgetProblem, owes: 'Engine' },
   } },
@@ -205,10 +210,9 @@ export const taskLine = line({
   // The stop's duty follows its target: the working assignee confirms a Work stop, the
   // reviewer an assigned Review stop. The phase itself owes neither until the target says.
   Requested: { from: Schema.Literal('Requested'), owes: 'None', moves: {
-    stopped: { to: ['Dropped'], input: stopped, owes: { Work: 'Assignee', Review: 'Reviewer' },
+    stopped: { to: ['Dropped', 'Raised'], input: stopped, owes: { Work: 'Assignee', Review: 'Reviewer' },
       submission: { move: 'stopped', input: stopped } },
     close: { to: ['Dropped'], input: session, owes: 'Engine' },
-    cancel: { to: ['Raised'], input: stopped.members[0], owes: 'Assignee' },
     raise: { to: ['Raised'], input: budgetProblem, owes: 'Engine' },
   } },
   // A dropped task whose attempt was never settled still owes its sender the finding. The
@@ -313,9 +317,11 @@ export const TaskEvent = Schema.Union([
   taskProtocol.event('Reviewing', 'drop'),
   taskProtocol.event('Requested', 'stopped'),
   taskProtocol.event('Requested', 'close'),
-  taskProtocol.event('Requested', 'cancel'),
   taskProtocol.event('Requested', 'raise'),
   taskProtocol.event('Dropped', 'drop'),
+  taskProtocol.event('Sent', 'addBudget'),
+  taskProtocol.event('Working', 'addBudget'),
+  taskProtocol.event('Split', 'addBudget'),
   taskProtocol.event('Sent', 'raise'),
   taskProtocol.event('Split', 'raise'),
   taskProtocol.event('Raised', 'split'),
@@ -328,7 +334,6 @@ export const TaskEvent = Schema.Union([
   taskProtocol.event('Working', 'next'),
   taskProtocol.event('Working', 'track'),
   taskProtocol.event('Working', 'restart'),
-  taskProtocol.event('Working', 'cancel'),
   taskProtocol.event('Working', 'raise'),
   taskProtocol.event('ReadyToReview', 'next'),
   taskProtocol.event('Reviewing', 'assign'),

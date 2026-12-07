@@ -510,9 +510,6 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             : event.move === 'raise' ? 'raised · ' + ('reason' in event.input ? event.input.reason : '') : 'accepted'
           return [`Task ${event.key} ${changes}`, ...reviewFactsWords(event.input.facts)].join('\n')
         }
-        if (event.move === 'cancel') return event.from === 'Working'
-          ? [`Task ${event.key} stop requested · Budget`, event.input.why].join('\n')
-          : `Task ${event.key} raised · Budget`
         if (event.move === 'raise') {
           const reason = '_tag' in event.input && event.input._tag === 'Budget' ? 'Budget' : event.input.reason
           const detail = '_tag' in event.input && (event.input._tag === 'Budget' || event.input._tag === 'Brief')

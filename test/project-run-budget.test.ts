@@ -14,7 +14,7 @@ import { activateTasks, draftFor, reportSessionUsage, reviewAs } from '../src/st
 import { direction } from '../src/store/proposal.probe.ts'
 import { Authority, submit } from '../core/actions/project.ts'
 import { readOpenProject, startChild } from '../core/actions/staff-session.ts'
-import { recordTaskCommands } from '../core/actions/task.ts'
+import { recordTaskCommands, sendTask } from '../core/actions/task.ts'
 import { runBudgetStatus } from '../core/derived/project/usage.ts'
 import {
   addBudgetInput, BudgetMinutes, Direction, Name, ReadPosition, TaskKey, TokenCount, parentOf, runBudgetFact, runConcurrency,
@@ -24,6 +24,7 @@ import { PROJECT_APPLICATION, PROJECT_FORMAT } from '../src/store/schema.ts'
 import { openProjectJournal } from '../src/store/project.ts'
 import { Env } from '../src/services/io.ts'
 import { startProjectServer } from '../adapters/web/project-server.ts'
+import { openProjectPage } from './browser/project-first-task.check.js'
 
 const bin = resolve(import.meta.dir, '../bin/work.js')
 const quote = (word: string) => "'" + word.replaceAll("'", "'\\''") + "'"
@@ -379,4 +380,47 @@ test('a spent minutes run raises automatically when another run writes an event'
     const waited = cli(['wait', '--on=' + after.read], dir, path, true)
     expect(waited.code, waited.err).toBe(0)
     expect(waited.out).toContain('work add-budget ' + runKey + ' --on=' + after.read)
+  })))))
+
+// E2: the Project page shows the Add budget form on an idle, spent Sent root and submits
+// addBudget at the read the owner saw, without any auto-raise or pickup.
+test('the page shows the add-budget form on an idle, spent Sent root and extends it in place', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const dir = dirname(path)
+    gitOwner(dir)
+    const leafKey = TaskKey.make('task:idle-sent-root')
+    let project = yield* active(journal)
+    const { key: draftKey, ...draft } = draftFor(project, leafKey)
+    const live = [...project.sessions.values()].find((held) => held._tag === 'Live')
+    if (live?._tag !== 'Live') throw new Error('Missing live session')
+    project = (yield* sendTask(journal, draftKey, project.read, {
+      ...draft, name: 'Idle Sent run', goal: 'Wait with a 1-minute budget.',
+      facts: [{ name: 'budget', value: budget(undefined, 1) }],
+    } as never).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host' as const, session: live }) }))).state
+    backdateRunOpen(path, leafKey, 5)
+    expect(project.tasks.get(leafKey)?.phase._tag).toBe('Sent')
+    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    let browser
+    try {
+      browser = yield* Effect.promise(() => openProjectPage(server.url.href))
+      yield* Effect.promise(() => browser.page.evaluate(() => { location.hash = '#board' }))
+      yield* Effect.promise(() => browser.read(Number(project.read)))
+      const card = browser.page.locator(`[id=${JSON.stringify(leafKey)}]`)
+      const input = card.getByLabel('Minutes to add')
+      yield* Effect.promise(() => input.waitFor())
+      yield* Effect.promise(() => input.fill('10'))
+      yield* Effect.promise(() => card.getByRole('button', { name: 'Add budget', exact: true }).click())
+      let updated = yield* readOpenProject(journal)
+      const deadline = Date.now() + 5000
+      while (updated.read === project.read && Date.now() < deadline) {
+        yield* Effect.promise(() => Bun.sleep(25))
+        updated = yield* readOpenProject(journal)
+      }
+      expect(updated.read).toBeGreaterThan(project.read)
+      expect(updated.tasks.get(leafKey)?.phase._tag).toBe('Sent')
+    } finally {
+      if (browser) yield* Effect.promise(() => browser.close())
+      server.stop()
+    }
   })))))

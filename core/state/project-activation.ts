@@ -1,5 +1,5 @@
 import { Result, Schema } from 'effect'
-import { hostRole, declaredTargets, targetApprovalProblem, proposalTargetDiff,
+import { hostRole, declaredTargets, targetApprovalProblem, newApprovedTargets,
   ProposalValue, Rationale, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleKeyFor, aiStaffOf, versionOf,
   type ProjectPhase, type ProjectEvent, type Project, type Refusal,
 } from '../schema/project.ts'
@@ -35,9 +35,9 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
     if (value._tag === 'Direction') {
       if (phase._tag !== 'Active' && phase._tag !== 'Started')
         return Result.succeed({ ...project, changedIn: number })
-      const added = proposalTargetDiff(proposal).added.map(({ name }) => name)
+      const added = newApprovedTargets(project, proposal)
       return Result.succeed({ ...project, changedIn: number, phase: { ...phase,
-        targets: [...phase.targets, ...added.filter((name) => !phase.targets.includes(name))] } })
+        targets: [...phase.targets, ...added] } })
     }
     if (value._tag !== 'Role') return wrong()
     const key = roleKeyFor(event.input.proposal)

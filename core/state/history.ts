@@ -75,7 +75,7 @@ export const addedAfter = (
 ): Budget => {
   let added = noBudget
   for (const event of events) {
-    if (event.line !== 'Task' || event.from !== 'Raised' || event.move !== 'addBudget') continue
+    if (event.line !== 'Task' || event.move !== 'addBudget') continue
     const task = project.tasks.get(event.key)
     if (task !== undefined && runRoot(project, task).key === root) added = sumBudget(added, event.input.value)
   }
@@ -134,7 +134,7 @@ export const meterEvent = (project: Project, history: History, event: StoredEven
     }
     if (heldNow.length > 0) lastHeld = new Map(lastHeld).set(event.key, heldNow)
   }
-  if (event.line === 'Task' && event.from === 'Raised' && event.move === 'addBudget') {
+  if (event.line === 'Task' && event.move === 'addBudget') {
     const task = project.tasks.get(event.key)
     if (task !== undefined) {
       const root = runRoot(project, task)

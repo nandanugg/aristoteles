@@ -1,7 +1,7 @@
 import { Result } from 'effect'
 import {
-  ActTarget, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, parentOf, pendingContract, pendingFix, proposalTargetDiff, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership,
-  type Of, type Project, type ProposalKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
+  ActTarget, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, newApprovedTargets, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership,
+  type Of, type Project, type Proposal, type ProposalKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
 } from '../schema/project.ts'
 import { addedBudget, runOpenedAt, runSpentTokens, type History } from './history.ts'
 import { reviewCohort, reviewCohortOf } from './host-review.ts'
@@ -51,7 +51,7 @@ export const targetMove = (project: Project, target: Of<typeof ActTarget>): Move
     case 'Drop': {
       const phase = project.tasks.get(target.task)?.phase
       if (phase?._tag === 'Working')
-        return { line: 'Task', key: target.task, from: 'Working', move: 'drop', input: { why: target.why } }
+        return { line: 'Task', key: target.task, from: 'Working', move: 'drop', input: { _tag: 'Drop', why: target.why } }
       return { line: 'Task', key: target.task, from: dropFrom(phase?._tag), move: 'drop',
         input: { why: target.why, found: target.found } } as MoveInput
     }
@@ -234,14 +234,10 @@ const recheckFollowing = (
 
 // A direction's added targets join the approved set in the same transaction, before any
 // new work under that version. One source for both requiredFollowing and actions/project.
-export const directionApplyMove = (project: Project, proposal: Project['proposals'] extends ReadonlyMap<unknown, infer P> ? P : never): MoveInput | undefined => {
-  const value = proposal.subject.value
-  if (value._tag !== 'Direction') return undefined
-  const phase = project.phase
+export const directionApplyMove = (project: Project, proposal: Proposal): MoveInput | undefined => {
+  const { phase } = project
   if (phase._tag !== 'Active' && phase._tag !== 'Started') return undefined
-  const added = proposalTargetDiff(proposal).added.map(({ name }) => name)
-    .filter((name) => !phase.targets.includes(name))
-  return added.length > 0
+  return newApprovedTargets(project, proposal).length > 0
     ? { line: 'Project', move: 'apply', input: { proposal: proposal.key }, from: phase._tag }
     : undefined
 }
@@ -467,7 +463,7 @@ export const budgetRaise = (root: Task): MoveInput | undefined => {
   switch (root.phase._tag) {
     case 'Sent': return { line: 'Task', key: root.key, from: 'Sent', move: 'raise',
       input: { _tag: 'Budget', why: budgetWhy() } }
-    case 'Working': return { line: 'Task', key: root.key, from: 'Working', move: 'cancel',
+    case 'Working': return { line: 'Task', key: root.key, from: 'Working', move: 'drop',
       input: { _tag: 'Budget', why: budgetWhy() } }
     case 'Split': return { line: 'Task', key: root.key, from: 'Split', move: 'raise',
       input: { _tag: 'Budget', why: budgetWhy() } }
@@ -515,8 +511,8 @@ export const requiredFollowing = (
 export const companionKind = (event: StoredEvent): 'Required' | 'Independent' => {
   const required = event.line === 'Task'
     ? (event.from === null && event.input._tag === 'Part') || event.move === 'close' ||
-      (event.from === 'Working' && event.move === 'cancel') ||
-      (event.from === 'Requested' && event.move === 'raise' && event.input._tag === 'Budget') ||
+      (event.from === 'Working' && event.move === 'drop' && '_tag' in event.input && event.input._tag === 'Budget') ||
+      (event.from === 'Requested' && event.move === 'raise') ||
       (event.from === 'Split' && event.move === 'next') ||
       (event.from === 'Done' && event.move === 'back') ||
       (event.from === 'ReadyToReview' && event.move === 'recheck') ||

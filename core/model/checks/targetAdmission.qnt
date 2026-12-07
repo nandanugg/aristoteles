@@ -1,10 +1,11 @@
 // A write result cites an approved Write target. The owner approves the target set at
 // activation; a later direction version adds or removes targets through its B18
 // difference. An added target joins the approved set without replacing it, and work
-// using a removed target is rechecked. `addKeeps` is the guard: the mutant replaces
-// the approved set, losing a target work already used. `recheckRemoved` is the guard:
-// the mutant skips the recheck, leaving work on a removed target done. A write to a
-// Read target is refused on its own path.
+// using a removed target is rechecked: a Holds verdict settles it to Done (judged to
+// still hold under the new direction), and a Breaks verdict returns it for rework.
+// Three single-guard mutants check each guarantee independently: `addKeeps` (replaces
+// approved set), `recheckRemoved` (skips recheck), and `recheckSettles` (leaves the
+// recheck reopened while recording a write). A write to a Read target is refused.
 module targetAdmissionCase {
   const addKeeps: bool
   const recheckRemoved: bool
@@ -13,13 +14,14 @@ module targetAdmissionCase {
   type Target = { name: int, access: Access }
   var state: {
     declared: List[Target], approved: Set[int], retired: Set[int], reopened: Set[int],
-    settled: Set[int], stranded: bool,
+    heldAfterRemove: Set[int], returnedAfterRemove: Set[int],
     added: bool, named: Set[int], cited: Set[int], writes: Set[int], refused: Set[int],
   }
   action init = state' = {
     declared: [{ name: 10, access: Read }, { name: 11, access: Write },
       { name: 12, access: Write }],
-    approved: Set(), retired: Set(), reopened: Set(), settled: Set(), stranded: false, added: false,
+    approved: Set(), retired: Set(), reopened: Set(),
+    heldAfterRemove: Set(), returnedAfterRemove: Set(), added: false,
     named: Set(), cited: Set(), writes: Set(), refused: Set(),
   }
   def declaredNames: Set[int] =
@@ -61,9 +63,10 @@ module targetAdmissionCase {
       cited: state.cited.union(Set(14)), writes: state.writes.union(Set(14)) },
   }
   // B56: a direction version removes 12. Work already done on it is reopened for a
-  // recheck; the mutant leaves it done.
+  // recheck; the mutant leaves it done without rechecking.
   action acceptRemove = all {
     state.approved.contains(12),
+    state.writes.contains(12),
     not(state.retired.contains(12)),
     if (recheckRemoved)
       state' = { ...state, retired: state.retired.union(Set(12)),
@@ -71,15 +74,22 @@ module targetAdmissionCase {
     else
       state' = { ...state, retired: state.retired.union(Set(12)) },
   }
-  // D1: a reopened removed-target recheck settles cleanly (Holds or Breaks) instead of
-  // stranding on stale/missing target errors.
-  action settleRecheck = all {
+  // E4: a Holds verdict on a removed-target recheck settles to Done (kept in writes
+  // with heldAfterRemove). When recheckSettles is false, the recheck fails to clear
+  // reopened while marking it done, violating writes ∩ reopened = ∅.
+  action settleHolds = all {
     state.reopened.contains(12),
-    if (recheckSettles)
-      state' = { ...state, reopened: state.reopened.exclude(Set(12)),
-        settled: state.settled.union(Set(12)) }
-    else
-      state' = { ...state, stranded: true },
+    state' = { ...state,
+      reopened: if (recheckSettles) state.reopened.exclude(Set(12)) else state.reopened,
+      writes: state.writes.union(Set(12)),
+      heldAfterRemove: state.heldAfterRemove.union(Set(12)) },
+  }
+  // E4: a Breaks verdict on a removed-target recheck returns the task for rework.
+  action settleBreaks = all {
+    state.reopened.contains(12),
+    state' = { ...state,
+      reopened: state.reopened.exclude(Set(12)),
+      returnedAfterRemove: state.returnedAfterRemove.union(Set(12)) },
   }
   // A task cites the approved Read target and tries to write it: the write is refused.
   action tryRead = all {
@@ -88,10 +98,10 @@ module targetAdmissionCase {
       named: state.named.union(Set(10)), cited: state.cited.union(Set(10)),
       refused: state.refused.union(Set(10)) },
   }
-  action step = any { approve, use11, use12, use14, acceptAdd, acceptRemove, settleRecheck, tryRead,
+  action step = any { approve, use11, use12, use14, acceptAdd, acceptRemove, settleHolds, settleBreaks, tryRead,
     state' = state }
-  // Every write is declared, named, cited and approved; a removed target's work is
-  // never left done, an added target never drops an approved one, and rechecks settle.
+  // Every write is declared, named, cited and approved; a write on a retired target
+  // stays done only after a Holds recheck; no task is simultaneously done and reopened.
   val Safety = all {
     state.named.subseteq(declaredNames),
     state.cited.subseteq(state.named),
@@ -100,14 +110,15 @@ module targetAdmissionCase {
     state.writes.subseteq(state.named),
     state.writes.subseteq(state.approved),
     state.writes.forall(name => accessOf(name) == Write),
-    state.writes.intersect(state.retired) == Set(),
-    not(state.stranded),
+    state.writes.intersect(state.retired).subseteq(state.heldAfterRemove),
+    state.writes.intersect(state.reopened) == Set(),
   }
   // The added target kept the approved target's work and was written itself.
   val Success = state.approved.contains(11) and state.approved.contains(14) and
     state.writes.contains(11)
   // The Read target's write was refused, and the removed target's recheck settled.
-  val Fault = state.refused.contains(10) and state.settled.contains(12)
+  val Fault = state.refused.contains(10) and
+    (state.heldAfterRemove.contains(12) or state.returnedAfterRemove.contains(12))
 }
 module targetAdmission {
   import targetAdmissionCase(addKeeps = true, recheckRemoved = true, recheckSettles = true).* from "./targetAdmission"

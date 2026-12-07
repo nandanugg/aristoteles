@@ -353,14 +353,21 @@ const moveFor = (
     if (request.move === 'drop') {
       const from = project.tasks.get(request.key)?.phase._tag
       // A dropped task's drop is the settle move; the same checked input fits every drop.
-      if (from === 'Sent' || from === 'Working' || from === 'Split' || from === 'Reviewing' ||
+      if (from === 'Working')
+        return moved({ ...request, from, input: { _tag: 'Drop', why: request.input.why } })
+      if (from === 'Sent' || from === 'Split' || from === 'Reviewing' ||
           from === 'ReadyToReview' || from === 'Raised' || from === 'Dropped')
         return moved({ ...request, from })
       return Result.fail(refuse('WrongMove', Rationale.make('That task cannot be dropped from its current phase.')))
     }
-    if (request.move === 'assess' || request.move === 'tryAgain' || request.move === 'takeAsIs' ||
-        request.move === 'addBudget')
+    if (request.move === 'assess' || request.move === 'tryAgain' || request.move === 'takeAsIs')
       return moved({ ...request, from: 'Raised' })
+    if (request.move === 'addBudget') {
+      const from = project.tasks.get(request.key)?.phase._tag
+      if (from === 'Raised' || from === 'Sent' || from === 'Working' || from === 'Split')
+        return moved({ ...request, from })
+      return Result.fail(refuse('WrongMove', Rationale.make('Add budget to a spent or Budget-raised run root.')))
+    }
     // A stage the owner reviews takes the owner's ordinary review facts. The owner is the
     // only human who can access the project; an AI staff or anyone else is refused.
     if (request.move === 'review' && authenticated._tag === 'Human') {
@@ -394,7 +401,7 @@ const moveFor = (
       if (request.input._tag === 'Work' && authenticated._tag === 'Staff' &&
           phase?._tag === 'Requested' && (phase.target._tag === 'Work' || phase.target._tag === 'Budget') &&
           phase.target.attempt === request.input.attempt && phase.target.session === authenticated.session.key)
-        return moved({ ...request, from: 'Requested', move: phase.target._tag === 'Budget' ? 'cancel' : 'stopped', input: request.input })
+        return moved({ ...request, from: 'Requested', input: request.input })
       if (request.input._tag === 'Review' && authenticated._tag === 'Review' &&
           authenticated.line === line && authenticated.queuedIn === request.input.queuedIn &&
           phase?._tag === 'Requested' && phase.target._tag === 'Review' &&

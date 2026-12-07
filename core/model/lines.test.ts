@@ -43,9 +43,16 @@ const engineRows = (): ReadonlyMap<string, Row> => {
   const rows = new Map<string, Row>()
   for (const [phase, row] of Object.entries(taskLine)) {
     if (phase === 'null') continue
-    const moves = Object.entries(row.moves).flatMap(([, move]) =>
-      moveParties(move.owes, row.owes).flatMap((by) =>
-        (move.to as readonly string[]).map((to) => ({ to, by }))))
+    const moves = Object.entries(row.moves).flatMap(([name, move]) => {
+      const parties = phase === 'Working' && name === 'drop'
+        ? [...moveParties(move.owes, row.owes), 'Engine']
+        : moveParties(move.owes, row.owes)
+      return parties.flatMap((by) =>
+        (move.to as readonly string[])
+          // Requested.stopped only raises Budget for a Work target (Assignee), never Review (Reviewer).
+          .filter((to) => !(phase === 'Requested' && name === 'stopped' && to === 'Raised' && by === 'Reviewer'))
+          .map((to) => ({ to, by })))
+    })
     const unique = moves.filter((move, index) =>
       moves.findIndex((other) => other.to === move.to && other.by === move.by) === index)
     rows.set(phase, { owes: row.owes, moves: unique })

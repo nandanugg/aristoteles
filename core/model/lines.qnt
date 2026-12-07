@@ -199,9 +199,11 @@ module waitLine {
   pure val waitLine: WaitPhase -> WaitRow = Map(
     Sent -> { owes: Assignee, moves: Set(
       { to: Working, by: Assignee }, { to: Split, by: Sender },
-      { to: Dropped, by: Sender }, { to: Raised, by: Assignee }) },
+      { to: Dropped, by: Sender }, { to: Sent, by: Owner },
+      { to: Raised, by: Assignee }) },
     Working -> { owes: Assignee, moves: Set(
-      { to: Working, by: Assignee }, { to: ReadyToReview, by: Assignee },
+      { to: Working, by: Assignee }, { to: Working, by: Owner },
+      { to: ReadyToReview, by: Assignee },
       { to: Sent, by: Engine }, { to: Requested, by: Sender },
       { to: Requested, by: Engine },
       { to: Raised, by: Assignee }) },
@@ -220,7 +222,8 @@ module waitLine {
       { to: ReadyToReview, by: Engine }) },
     Split -> { owes: Sender, moves: Set(
       { to: Dropped, by: Sender }, { to: ReadyToReview, by: Engine },
-      { to: Split, by: Sender }, { to: Raised, by: Engine }) },
+      { to: Split, by: Sender }, { to: Split, by: Owner },
+      { to: Raised, by: Engine }) },
     Raised -> { owes: NoDuty, moves: Set(
       { to: Split, by: Sender }, { to: Sent, by: Sender },
       { to: Raised, by: Pipeline }, { to: Sent, by: Pipeline },

@@ -25,9 +25,10 @@ type WitnessState = {
   readonly approved: readonly number[]
   readonly retired: readonly number[]
   readonly reopened: readonly number[]
-  readonly settled: readonly number[]
-  readonly stranded: boolean
+  readonly heldAfterRemove: readonly number[]
+  readonly returnedAfterRemove: readonly number[]
   readonly refused: readonly number[]
+  readonly cited: readonly number[]
   readonly writes: readonly number[]
 }
 
@@ -122,12 +123,22 @@ for (const kind of kinds) test('target admission replays ' + kind + ' witness ag
           expectConsistent(project)
           break
         }
-        case 'settleRecheck': {
+        case 'settleHolds': {
           if (!project) break
           const key = TaskKey.make('task:target-12')
           if (project.tasks.get(key)?.phase._tag === 'Reviewing') {
             project = yield* settleRecheckVerdict(journal, project, key, 'Holds')
             expect(project.tasks.get(key)?.phase._tag).toBe('Done')
+          }
+          expectConsistent(project)
+          break
+        }
+        case 'settleBreaks': {
+          if (!project) break
+          const key = TaskKey.make('task:target-12')
+          if (project.tasks.get(key)?.phase._tag === 'Reviewing') {
+            project = yield* settleRecheckVerdict(journal, project, key, 'Breaks')
+            expect(project.tasks.get(key)?.phase._tag).toBe('Working')
           }
           expectConsistent(project)
           break
@@ -154,10 +165,12 @@ for (const kind of kinds) test('target admission replays ' + kind + ' witness ag
     }
     if (kind === 'fault') {
       expect(last.refused).toContain(10)
-      expect(last.settled).toContain(12)
+      expect(last.heldAfterRemove.includes(12) || last.returnedAfterRemove.includes(12)).toBe(true)
     }
     if (kind === 'mutant')
-      expect(last.writes.some((name) => !last.approved.includes(name) || last.retired.includes(name))).toBe(true)
+      expect([...last.writes, ...last.cited].some((name) => !last.approved.includes(name) ||
+        (last.retired.includes(name) && !last.heldAfterRemove.includes(name)) ||
+        last.reopened.includes(name))).toBe(true)
   })))))
 
 const declared = Schema.decodeUnknownSync(Direction)({
@@ -331,7 +344,7 @@ test('a direction acceptance removing a target rechecks Done work using it and s
     expect(held.tasks.get(key)?.phase._tag).toBe('Done')
   })))))
 
-test('a removed-target recheck also settles cleanly to Breaks (returned for rework)', () =>
+test('a removed-target recheck settles to Breaks, rework raises WrongTask, and the owner drops it', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const started = (yield* startWork(journal, (yield* activated(journal)))).state
@@ -345,7 +358,32 @@ test('a removed-target recheck also settles cleanly to Breaks (returned for rewo
     const broken = yield* settleRecheckVerdict(journal, accepted, key, 'Breaks')
     const brokenPhase = broken.tasks.get(key)?.phase
     expect(brokenPhase?._tag).toBe('Working')
-    if (brokenPhase?._tag === 'Working') expect(brokenPhase.attempt.feedback._tag).toBe('Review')
+    if (brokenPhase?._tag !== 'Working') throw new Error('Expected Working after Breaks')
+    expect(brokenPhase.attempt.feedback._tag).toBe('Review')
+    // E5: the rework cannot write to the removed target (targets.ts refuses it); the worker
+    // raises WrongTask through the existing raise/fix flow, and the owner settles by dropping.
+    const refusedWrite = yield* Effect.result(staffInput(journal, {
+      read: broken.read, line: 'Task', key, move: 'next',
+      input: {
+        attempt: Number(brokenPhase.attempt.number), summary: 'Cannot write removed target.',
+        files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+      },
+    }))
+    if (refusedWrite._tag !== 'Failure') throw new Error('Write without declared target must be refused')
+    expect(refusedWrite.failure.code).toBe('InvalidInput')
+    const raised = (yield* staffInput(journal, {
+      read: broken.read, line: 'Task', key, move: 'raise',
+      input: {
+        attempt: Number(brokenPhase.attempt.number), reason: 'WrongTask',
+        evidence: [artifactQuote], found: { _tag: 'None' },
+      },
+    })).state
+    expect(raised.tasks.get(key)?.phase._tag).toBe('Raised')
+    const dropped = (yield* ownerInput(journal, {
+      read: raised.read, line: 'Task', key, move: 'drop',
+      input: { why: 'Target Report was removed in v3.', found: { _tag: 'NotStarted', evidence: [artifactQuote] } },
+    })).state
+    expect(dropped.tasks.get(key)?.phase._tag).toBe('Dropped')
   })))))
 
 test('a Read target is refused for a write even when the owner approves it', () =>

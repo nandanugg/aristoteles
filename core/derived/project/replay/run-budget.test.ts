@@ -311,9 +311,11 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
       return
     }
     case 'RaiseMinutes': {
+      // E3: drive the new non-refused-pickup path — another run opening raises the spent
+      // minutes run automatically in the same transaction.
       const view = yield* readOpenProject(journal)
-      const refused = yield* pickup(journal, view, itemT)
-      expect(Result.isFailure(refused)).toBe(true)
+      const other = yield* openLeafRun(journal, view, TaskKey.make('task:trigger-minutes'), [])
+      expect(Result.isSuccess(other)).toBe(true)
       const root = (yield* readOpenProject(journal)).tasks.get(secondKey)
       expect(root?.phase._tag).toBe('Raised')
       if (root?.phase._tag === 'Raised') expect(root.phase.cause._tag).toBe('Budget')

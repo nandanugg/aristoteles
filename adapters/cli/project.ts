@@ -433,7 +433,8 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       const budget = waits.flatMap((wait) =>
         wait.for === 'Choose' && wait.subject._tag === 'Task' && (
           (wait.subject.task.phase._tag === 'Raised' && raisedReason(wait.subject.task.phase) === 'Budget') ||
-          (wait.subject.task.phase._tag === 'Sent' || wait.subject.task.phase._tag === 'Split'))
+          wait.subject.task.phase._tag === 'Sent' || wait.subject.task.phase._tag === 'Working' ||
+          wait.subject.task.phase._tag === 'Split')
           ? [`work add-budget ${wait.subject.task.key} --on=${view.read}`] : [])
       return [...person, ...budget, 'Open the Project page to see what needs your attention.']
     }

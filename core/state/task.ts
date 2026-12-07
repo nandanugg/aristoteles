@@ -7,7 +7,7 @@ import { collectParts, quoteAt, resolveResult, reusable } from './parent-review.
 import { artifactOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, carriedResults, carriedKeys, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, targetAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, budgetAddProblem, carriedResults, carriedKeys, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedTarget, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot,
   type LeafTask, type Of, type ParentTask, type PreviousResult, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskPhase, type TaskState, type Timestamp,
 } from '../schema/project.ts'
 
@@ -163,7 +163,7 @@ export const applyTaskMove = (
   const pending = taskDropRequest(task)
   const stopSession = pending === undefined ? undefined
     : pending.target._tag === 'Review' ? pending.target.assignment.actor.key : pending.target.session
-  if (pending && move !== 'stopped' && move !== 'close' && move !== 'cancel' && move !== 'raise') {
+  if (pending && move !== 'stopped' && move !== 'close' && move !== 'raise') {
     if (session?.key === stopSession) return Result.fail(refuse('WrongMove', taskDropNotice(pending)))
     return wrongMove()
   }
@@ -210,7 +210,32 @@ export const applyTaskMove = (
     const phase = { ...before, found: event.input.found } as const
     return task.work._tag === 'Parent' ? enterParent(phase) : enterLeaf(phase)
   }
+  if (event.move === 'addBudget' && event.from !== 'Raised') {
+    if (actor._tag !== 'Human') return wrongActor()
+    if (parentOf(project, task.key) !== undefined || !budgetSpentNow(project, task, history, event.at)) return wrongMove()
+    const { tokens, minutes } = event.input.value
+    if (tokens._tag === 'Unlimited' && minutes._tag === 'Unlimited')
+      return Result.fail(refuse('InvalidInput', Rationale.make('Add a positive token or minute amount to extend the budget.')))
+    const problem = budgetAddProblem(runLimit(task, addedBudget(history, task.key)), event.input.value)
+    if (problem !== undefined) return Result.fail(refuse('InvalidInput', problem))
+    return task.work._tag === 'Parent'
+      ? enterParent(before as Extract<TaskPhase, { _tag: 'Split' }>)
+      : enterLeaf(before as Extract<TaskPhase, { _tag: 'Sent' | 'Working' }>)
+  }
   if (event.move === 'drop' && event.from !== 'Raised') {
+    if (event.from === 'Working' && '_tag' in event.input && event.input._tag === 'Budget') {
+      // The executor rule: the engine's Budget stop reuses Working.drop -> Requested. Work
+      // never moves off a live or paused session in the same move.
+      if (actor._tag !== 'Human' || before._tag !== 'Working' || !budgetSpentNow(project, task, history, event.at)) return wrongMove()
+      const { attempt } = before
+      return enterLeaf({
+        _tag: 'Requested', why: event.input.why,
+        target: {
+          _tag: 'Budget', attempt: attempt.number, session: attempt.actor.key,
+          operations: attempt.operations, previous: before.previous, feedback: attempt.feedback,
+        },
+      })
+    }
     const sender = checkSender(project, task, actor, read, relayedTarget(project, event.number, 'Drop') !== undefined)
     if (Result.isFailure(sender)) return Result.fail(sender.failure)
     if (before._tag === 'Working') {
@@ -241,12 +266,21 @@ export const applyTaskMove = (
   if (event.move === 'stopped') {
     if (!session || before._tag !== 'Requested') return wrongMove()
     const { target } = before
-    if (target._tag === 'Budget') return wrongMove()
-    if (target._tag === 'Work') {
+    if (target._tag === 'Work' || target._tag === 'Budget') {
       if (event.input._tag !== 'Work' || event.input.attempt !== target.attempt || session.key !== target.session) return stale()
     } else if (event.input._tag !== 'Review' || event.input.queuedIn !== target.assignment.queuedIn ||
         session.key !== target.assignment.actor.key) {
       return stale()
+    }
+    if (target._tag === 'Budget') {
+      if (event.input._tag !== 'Work') return wrongMove()
+      if (event.input.found._tag === 'None') return missingFound(target.attempt)
+      return enterLeaf({
+        _tag: 'Raised', cause: { _tag: 'Budget', why: before.why }, found: event.input.found,
+        attempt: { _tag: 'Attempted', number: target.attempt, operations: target.operations },
+        retained: leafBudgetRetained({ previous: target.previous, feedback: target.feedback }),
+        fix: { _tag: 'Unassessed' },
+      })
     }
     const lastAttempt = target._tag === 'Work'
       ? { _tag: 'Attempted' as const, number: target.attempt, operations: target.operations }
@@ -353,21 +387,11 @@ export const applyTaskMove = (
   }
   switch (event.from) {
     case 'Requested': {
-      if (before._tag !== 'Requested' || before.target._tag !== 'Budget') return wrongMove()
-      const { target } = before
-      if (event.move === 'cancel') {
-        if (!session || event.input.attempt !== target.attempt || session.key !== target.session) return stale()
-        if (event.input.found._tag === 'None') return missingFound(target.attempt)
-        return enterLeaf({
-          _tag: 'Raised', cause: { _tag: 'Budget', why: before.why }, found: event.input.found,
-          attempt: { _tag: 'Attempted', number: target.attempt, operations: target.operations },
-          retained: leafBudgetRetained({ previous: target.previous, feedback: target.feedback }),
-          fix: { _tag: 'Unassessed' },
-        })
-      }
       // The holding session ended before it confirmed the Budget stop: the engine raises the
       // task for the owner, keeping the attempt and the result it carried.
-      if (event.move !== 'raise' || actor._tag !== 'Human' || read !== project.read) return wrongMove()
+      if (event.move !== 'raise' || actor._tag !== 'Human' || before._tag !== 'Requested' ||
+          before.target._tag !== 'Budget' || read !== project.read) return wrongMove()
+      const { target } = before
       const ended = project.sessions.get(target.session)
       if (ended?._tag !== 'Ended' || ended.changedIn > read) return wrongMove()
       return enterLeaf({
@@ -540,18 +564,6 @@ export const applyTaskMove = (
     case 'Working': {
       if (before._tag !== event.from) return wrongMove()
       const { attempt } = before
-      if (event.move === 'cancel') {
-        // The executor rule: the run's budget stop asks the holding session to stop first.
-        // Work never moves off a live or paused session in the same move.
-        if (event.actor._tag !== 'Human' || !budgetSpentNow(project, task, history, event.at)) return wrongMove()
-        return enterLeaf({
-          _tag: 'Requested', why: event.input.why,
-          target: {
-            _tag: 'Budget', attempt: attempt.number, session: attempt.actor.key,
-            operations: attempt.operations, previous: before.previous, feedback: attempt.feedback,
-          },
-        })
-      }
       if (event.move === 'raise') {
         if (actor._tag !== 'Session') return wrongActor()
         if (session?.key !== attempt.actor.key) return retired()
