@@ -1,5 +1,5 @@
 import { Result, Schema } from 'effect'
-import { hostRole, acceptedDirections, declaredTargets, targetApprovalProblem,
+import { hostRole, declaredTargets, targetApprovalProblem, proposalTargetDiff,
   ProposalValue, Rationale, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleKeyFor, aiStaffOf, versionOf,
   type ProjectPhase, type ProjectEvent, type Project, type Refusal,
 } from '../schema/project.ts'
@@ -30,6 +30,15 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
     // proposal; only a new role adds a record beside the journal.
     if (value._tag === 'Staffing' || value._tag === 'Settings' || value._tag === 'Responsibility')
       return Result.succeed({ ...project, changedIn: number })
+    // A direction's added targets join the approved set, never replacing it. Before
+    // activation the set is approved afresh at the next step, so the apply only records.
+    if (value._tag === 'Direction') {
+      if (phase._tag !== 'Active' && phase._tag !== 'Started')
+        return Result.succeed({ ...project, changedIn: number })
+      const added = proposalTargetDiff(proposal).added.map(({ name }) => name)
+      return Result.succeed({ ...project, changedIn: number, phase: { ...phase,
+        targets: [...phase.targets, ...added.filter((name) => !phase.targets.includes(name))] } })
+    }
     if (value._tag !== 'Role') return wrong()
     const key = roleKeyFor(event.input.proposal)
     if (project.roles.has(key))
@@ -64,16 +73,6 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
   if (phase._tag === 'RollingBack' && from === 'RollingBack') return commit({ _tag: 'Onboarding' })
   if ((phase._tag !== 'Active' && phase._tag !== 'Started') || from !== phase._tag) return wrong()
   if (project.changedIn > read) return stale()
-  if (event.move === 'next') {
-    // A Direction acceptance changes what is declared without emitting Project.apply, so
-    // the read must also be at or after every accepted direction.
-    const directions = acceptedDirections(project)
-    if (directions.some(({ acceptedIn }) => acceptedIn > read)) return stale()
-    const problem = targetApprovalProblem(declaredTargets(directions.map(({ value }) => value)),
-      event.input.targets)
-    if (problem) return Result.fail(refuse('InvalidInput', problem))
-    return Result.succeed({ ...project, phase: { ...phase, targets: event.input.targets }, changedIn: number })
-  }
   if (event.move === 'end')
     return [...project.sessions.values()].every((session) => session._tag === 'Ended')
       ? commit({ _tag: 'Ended', endedIn: number }) : wrong()

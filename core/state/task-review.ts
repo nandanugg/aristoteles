@@ -98,9 +98,12 @@ export const reviewTask = (
   }
   const approved = project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended'
     ? [] : project.phase.targets
+  // A recheck of a write result is held to the same admission as the write: its target must
+  // still be approved, so a target the newer direction removed cannot silently pass.
+  const writing = recheck !== undefined && result._tag === 'Attempt' && result.files.length > 0
   const target = targetAdmissionProblem(task.direction.value, task.facts, [
     ...facts.outcomes.map(({ evidence }) => evidence), ...facts.findings.map(({ evidence }) => evidence),
-  ], approved, false)
+  ], approved, writing)
   if (target !== undefined) return Result.fail(refuse('InvalidInput', target))
 
   const outcomes = [...phase.outcomes, ...carried, ...facts.outcomes]

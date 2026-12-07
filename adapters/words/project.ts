@@ -388,6 +388,8 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             }
             if (value._tag === 'Settings')
               return `Applied settings (version ${number})\nretry limit ${value.retryLimit} · host wait ${value.hostWait} minutes`
+            if (value._tag === 'Direction')
+              return `Applied direction ${value.name} (version ${number})\n${value.summary}`
           }
         }
         if (event.from === 'Activating' && event.move === 'next') return 'Project is active.'

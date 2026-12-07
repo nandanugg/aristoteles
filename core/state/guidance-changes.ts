@@ -1,7 +1,9 @@
 import {
-  Direction, DirectionVersion, acceptedContract, criterionMultiset, directionInLineage, guidanceDiff,
-  latestDirection, outcomesFor, ProposalKey, parentOf, taskCriteria, taskDepth, taskMembership,
-  type AcceptedContract, type CompletedResult, type Of, type Project, type RecheckBasis, type ReviewCriterion, type Task, type TaskOutcome,
+  Direction, DirectionVersion, acceptedContract, criterionMultiset, directionInLineage, directionTargetDiff,
+  guidanceDiff, latestDirection, namedTargets, outcomesFor, ProposalKey, parentOf, taskCriteria, taskDepth,
+  taskMembership,
+  type AcceptedContract, type CompletedResult, type Of, type Project, type RecheckBasis, type ReviewCriterion,
+  type Task, type TaskOutcome, type Target, type Version,
 } from '../schema/project.ts'
 
 type DirectionValue = Of<typeof DirectionVersion>
@@ -21,8 +23,24 @@ const reusedOutcomes = (outcomes: readonly TaskOutcome[]): readonly TaskOutcome[
 // reviewer's list.
 const isPromptCriterion = (criterion: ReviewCriterion): boolean =>
   criterion._tag !== 'Rule' || criterion.verification._tag !== 'Command'
-const checkList = (outcomes: readonly TaskOutcome[], current: readonly ReviewCriterion[]) => {
-  const kept = reusedOutcomes(outcomesFor(outcomes, current))
+// A task's work depends on the targets it names. A target a newer direction removed (or
+// rewrote) makes that work as affected as a changed criterion.
+const removedTargetUsed = (
+  task: Task, before: Version<Of<typeof Direction>>, after: Version<Of<typeof Direction>>,
+): boolean => {
+  const removed = directionTargetDiff(before.value.targets, after.value.targets).removed
+  return namedTargets(before.value, task.facts)
+    .some((target) => removed.some((candidate) => JSON.stringify(candidate) === JSON.stringify(target)))
+}
+const checkList = (
+  outcomes: readonly TaskOutcome[], current: readonly ReviewCriterion[],
+  droppedTargets: readonly Target[] = [],
+) => {
+  // Evidence citing a removed target proves nothing under the new direction.
+  const kept = reusedOutcomes(outcomesFor(outcomes, current)).filter(({ evidence }) => {
+    const { source } = evidence
+    return source._tag !== 'Target' || !droppedTargets.some(({ name }) => name === source.name)
+  })
   const actual = criterionMultiset(outcomes.map((outcome) => outcome.criterion), current)
   const required = criterionMultiset(kept.map((outcome) => outcome.criterion), current).changed
   return {
@@ -61,8 +79,10 @@ const applicableCriteria = (
 export const recheckPlan = (project: Project, task: Task, artifact: CompletedResult): RecheckPlan | undefined => {
   const latest = latestDirection(project, task.direction)
   const current = applicableCriteria(project, task, latest)
-  const diff = checkList(artifact.outcomes, current)
-  if (diff.changed.length === 0 && diff.removed.length === 0) return undefined
+  const dropped = directionTargetDiff(task.direction.value.targets, latest.value.targets).removed
+  const diff = checkList(artifact.outcomes, current, dropped)
+  if (diff.changed.length === 0 && diff.removed.length === 0 && !removedTargetUsed(task, task.direction, latest))
+    return undefined
   return {
     direction: latest,
     basis: {
@@ -94,9 +114,11 @@ export const supersedePlan = (
   // The criteria come from the accepted guidance and contract only, so a contract-only
   // acceptance supersedes too, and an acceptance that changes nothing applicable does not.
   const current = applicableCriteria(project, task, latest, accepted?._tag === 'Contract' ? accepted.contract : undefined)
-  const diff = checkList(old.result.outcomes, current)
+  const dropped = directionTargetDiff(old.direction.value.targets, latest.value.targets).removed
+  const diff = checkList(old.result.outcomes, current, dropped)
   // The open basis already names this exact comparison: no newer acceptance changed it.
-  if (sameCriteria(diff.changed, old.changed) && sameCriteria(diff.removed, old.removed)) return undefined
+  if (!removedTargetUsed(task, old.direction, latest) &&
+      sameCriteria(diff.changed, old.changed) && sameCriteria(diff.removed, old.removed)) return undefined
   return {
     direction: latest,
     basis: {
@@ -128,7 +150,8 @@ export const affectedDone = (
     directionInLineage(project, task.direction, basisAcceptedIn, accepted) === 'Inside' &&
     (() => {
       const diff = guidanceDiff(project, task, task.direction, version)
-      return diff.changed.length > 0 || diff.removed.length > 0
+      return diff.changed.length > 0 || diff.removed.length > 0 ||
+        removedTargetUsed(task, task.direction, version)
     })())
   const all = [...direct]
   for (const task of direct) {
@@ -148,7 +171,8 @@ export const latestApplicable = (project: Project, task: Task): DirectionValue |
   const latest = latestDirection(project, task.direction)
   if (latest.acceptedIn === task.direction.acceptedIn) return undefined
   const diff = guidanceDiff(project, task, task.direction, latest)
-  return diff.changed.length === 0 && diff.removed.length === 0 ? undefined : latest
+  return diff.changed.length === 0 && diff.removed.length === 0 &&
+    !removedTargetUsed(task, task.direction, latest) ? undefined : latest
 }
 
 // A direct current part left Done for a recheck, so a parent artifact that collected it can
@@ -171,7 +195,8 @@ export const supersededRecheck = (project: Project, task: Task): RecheckBasis | 
   const latest = latestDirection(project, phase.basis.direction)
   if (sameAccepted(latest, phase.basis.direction)) return undefined
   const diff = guidanceDiff(project, task, phase.basis.direction, latest)
-  return diff.changed.length === 0 && diff.removed.length === 0 ? undefined : phase.basis
+  return diff.changed.length === 0 && diff.removed.length === 0 &&
+    !removedTargetUsed(task, phase.basis.direction, latest) ? undefined : phase.basis
 }
 
 export const recheckPhaseOf = (task: Task): RecheckBasis | undefined =>

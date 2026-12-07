@@ -4,9 +4,9 @@ import { reviewEvidence } from './project-evidence.ts'
 import { reviewInput } from './review-input.ts'
 import { Result } from 'effect'
 import {
-  Rationale, roleOf, type Of, type Project, type Proposal as ProjectProposal, type ProposalKey,
-  type ProposalValue, type ReadPosition, type Refusal as ProjectRefusal, type ReviewFacts,
-  type Submission,
+  Rationale, proposalTargetDiff, roleOf, type Of, type Project, type Proposal as ProjectProposal,
+  type ProposalKey, type ProposalValue, type ReadPosition, type Refusal as ProjectRefusal,
+  type ReviewFacts, type Submission,
 } from '../../../core/schema/project.ts'
 import { proposalMoves } from '../../../core/derived/project/review.ts'
 import { staffingView } from './project-staffing.ts'
@@ -55,6 +55,20 @@ const chipWords = (phase: ProjectProposal['phase']): string =>
         ? phase.feedback._tag === 'Review' ? 'Sent back with review facts'
           : phase.feedback._tag === 'Owner' ? 'Sent back by you' : 'Draft'
         : ''
+
+// A direction proposal shows its B18 target difference: what it adds and what it removes.
+const targetChanges = (diff: ReturnType<typeof proposalTargetDiff>) =>
+  diff.added.length > 0 || diff.removed.length > 0
+    ? html`<div class="target-changes" aria-label="Target changes">
+        <h4>Target changes</h4>
+        <ul>
+          ${diff.added.map((target) => html`<li key=${'added:' + target.name}>
+            + ${target.name} (${target.access}, ${target.count}) — ${target.summary}</li>`)}
+          ${diff.removed.map((target) => html`<li key=${'removed:' + target.name}>
+            - ${target.name} (${target.access}, ${target.count}) — ${target.summary}</li>`)}
+        </ul>
+      </div>`
+    : null
 
 // A proposal card reads the proposal the journal folded. The moves it offers are the proposal
 // line's own submissions for the current phase; a direction keeps its summary and opens the
@@ -110,6 +124,7 @@ function ProposalCard({ proposal, project, read, submit, openDirection }: {
           <li>Retry limit · ${value.retryLimit}</li>
           <li>Host wait · ${value.hostWait} minutes</li></ul>`
           : value._tag === 'Direction' ? html`<p>${value.summary}</p>
+            ${targetChanges(proposalTargetDiff(proposal))}
             <button class="btn" type="button"
               onClick=${() => openDirection(proposal.key)}>Read direction</button>`
             : html`<p>${value.summary}</p><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}

@@ -1,6 +1,6 @@
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, Name, ReadPosition, Rationale, hostSession, partyFor, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, activationFiles, targetApproval,
+  EventNumber, Name, ReadPosition, Rationale, hostSession, partyFor, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, proposalTargetDiff,
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
@@ -70,6 +70,17 @@ const followingMoves = (event: StoredEvent, project: Project, before: Projection
   if (from !== 'Ended' && (value._tag === 'Staffing' || value._tag === 'Responsibility' || value._tag === 'Role' ||
       value._tag === 'Settings'))
     moves.push({ line: 'Project', move: 'apply', input: { proposal: event.key }, from })
+  // A direction's added targets join the approved set in the same transaction; a direction
+  // that only keeps or removes targets has no apply, and its removed targets recheck.
+  if (value._tag === 'Direction') {
+    const phase = project.phase
+    if (phase._tag === 'Active' || phase._tag === 'Started') {
+      const added = proposalTargetDiff(proposal).added.map(({ name }) => name)
+        .filter((name) => !phase.targets.includes(name))
+      if (added.length > 0)
+        moves.push({ line: 'Project', move: 'apply', input: { proposal: event.key }, from: phase._tag })
+    }
+  }
   if (proposal.subject._tag === 'Fix')
     moves.push({ line: 'Task', key: proposal.subject.task, from: 'Raised', move: 'applyFix', input: { proposal: event.key } })
   return moves
@@ -276,16 +287,7 @@ const moveFor = (
   const moved = (input: MoveInput) => Result.succeed(input)
   if (request.line === 'Project') {
     if (request.move === 'open') return moved({ ...request, from: null })
-    if (request.move === 'next') {
-      // The same `next` word carries the activation approval and a later target approval;
-      // the checked input says which act it is.
-      if (Schema.is(activationFiles)(request.input))
-        return moved({ ...request, from: 'Onboarding', input: request.input })
-      return Result.flatMap(
-        Result.mapError(Schema.decodeUnknownResult(targetApproval)(request.input), () =>
-          refuse('InvalidInput', Rationale.make('Use the checked target approval.'))),
-        (input) => moved({ ...request, from: project?.phase._tag === 'Started' ? 'Started' : 'Active', input }))
-    }
+    if (request.move === 'next') return moved({ ...request, from: 'Onboarding' })
     if (request.move === 'start') return moved({ ...request, from: 'Active' })
     if (!project) return Result.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
     return moved({ ...request, from: project.phase._tag === 'Started' ? 'Started' : 'Active' })
