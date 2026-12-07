@@ -6,7 +6,7 @@ import { acceptedDirections } from '../../core/derived/project/next-step.ts'
 import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, type ActMove, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, workSession, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, type ActMove, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
@@ -393,6 +393,28 @@ export const threadNotStoppedWords = (staff: Staff): Of<typeof Markdown> =>
   Markdown.make(`${staff.name} hasn't stopped — stop it in T3 Code`)
 export const openInT3CodeWords = (link: string): Of<typeof Markdown> =>
   Markdown.make(`Open in T3 Code · ${link}`)
+
+// The work a live session holds now: a Working attempt, a Requested stop, or an assigned review.
+export const sessionWorkWords = (project: Project, session: StaffSession): Of<typeof Markdown> | null => {
+  if (session._tag !== 'Live' && session._tag !== 'Paused') return null
+  const task = [...project.tasks.values()].find((candidate) => {
+    const phase = candidate.phase
+    return phase._tag === 'Working' && phase.attempt.actor.key === session.key ||
+      phase._tag === 'Requested' && workSession(phase) === session.key ||
+      phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
+        phase.assignment.actor.key === session.key
+  })
+  return task === undefined ? null : Markdown.make(`Current work · ${task.name}`)
+}
+
+// A Thread that still holds a requested stop has not answered it; the owner settles it in T3 Code.
+export const threadNotStopped = (project: Project, session: StaffSession): Of<typeof Markdown> | null => {
+  if (session._tag !== 'Live' && session._tag !== 'Paused') return null
+  const staff = staffOfSession(project, session)
+  const stopping = [...project.tasks.values()].some((task) =>
+    task.phase._tag === 'Requested' && workSession(task.phase) === session.key)
+  return stopping && staff ? threadNotStoppedWords(staff) : null
+}
 
 export const sessionUpdateWords = (project: Project, session: LiveSession, event: StoredEvent): Of<typeof Markdown> => {
   const prefix = `Event ${event.number}`

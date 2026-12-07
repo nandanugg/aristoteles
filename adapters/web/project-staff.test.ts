@@ -12,7 +12,7 @@ import {
 } from '../words/project.ts'
 import { staffWaitChip } from './app/project-reasons.ts'
 import {
-  create, host, open, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
+  create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../src/store/project.probe.ts'
 import { maker } from '../../src/store/staff-session.probe.ts'
 import { acceptStaffing, cliProposal, proposeStaffing, settingsValue } from '../../src/store/proposal.probe.ts'
@@ -23,7 +23,7 @@ import {
 } from '../../src/store/task.probe.ts'
 import type { Journal } from '../../core/services/project.ts'
 import {
-  Address, Direction, ProposalKey, Staff, StaffingPlan, StaffSessionKey, TaskKey, staffedIn,
+  Address, Direction, ProposalKey, Rationale, Staff, StaffingPlan, StaffSessionKey, TaskKey, staffedIn,
   type LiveSession, type Of, type Project,
   AiStaff } from '../../core/schema/project.ts'
 
@@ -152,9 +152,19 @@ test('a thread session shows its thread id and no terminal control', () =>
     const started = yield* startSession(journal, project, {
       key, staff: queueStaff.key, address: { _tag: 'Thread', thread, environment }, staffedIn: staffedIn(project),
     })
-    const view = staffView({ project: started.state, events: [], openTerminal: () => {} })
+    const threadLive = started.state.sessions.get(key)
+    if (threadLive?._tag !== 'Live') throw new Error('Expected the thread session')
+    const task = TaskKey.make('task:thread-work')
+    let state = (yield* send(journal, started.state.read, task, maker, host)).state
+    state = (yield* staffInput(journal, { read: state.read, ...line(task), move: 'next', input: {} }, threadLive)).state
+    const working = staffView({ project: state, events: [], openTerminal: () => {} })
+    expect(renderedText(working)).toContain('Current work · ')
+    state = (yield* ownerInput(journal, { read: state.read, line: 'Task', key: task, move: 'drop',
+      input: { why: Rationale.make('The owner ends the session.') } })).state
+    const view = staffView({ project: state, events: [], openTerminal: () => {} })
     expect(terminalControls(view).has(key)).toBe(false)
     expect(threadCards(view).get(key)).toBe(environment + '/' + thread)
+    expect(renderedText(view)).toContain("hasn't stopped — stop it in T3 Code")
   })))))
 
 // Send a root task, start it, report it and record the owner's command outcomes, leaving it

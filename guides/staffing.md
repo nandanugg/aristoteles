@@ -57,8 +57,10 @@ the owner accepts, and give a reason in the draft.
 
 A staff's `launch` template runs with `sh -c` in a new tmux pane. `{session}` is a provider
 session UUID; `{model}` and `{prompt}` are shell-quoted. When the template has no `{prompt}`,
-the launch appends it as the last argument. Aristoteles does not guess the CLI. These templates
-are ready to copy into the opening file or a staffing proposal:
+the launch appends it as the last argument. Aristoteles does not guess the CLI. A project whose
+host is a T3 Code thread starts its staff as T3 Code threads instead: T3 Code chooses the
+provider and model, and the template is not run. These templates are ready to copy into the
+opening file or a staffing proposal:
 
 ```yaml
 # schema: LaunchTemplate

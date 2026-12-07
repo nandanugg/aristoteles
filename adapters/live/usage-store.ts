@@ -106,14 +106,15 @@ const claudeAmount = (usage: Readonly<Record<string, unknown>>): number | undefi
 }
 
 // Claude Code stores each session as `<launch-uuid>.jsonl` under
-// `~/.claude/projects/<encoded-cwd>/`. The named file is the session's own file; only its
-// lines whose `sessionId` is this launch are summed, so a foreign line in it is ignored.
-// Other files are only a fallback while no named file exists, and even then only matching
-// `sessionId` lines count. That keeps the file-name and line matches from double counting.
-const claudeUsage = (home: string, directory: string, uuid: string): Usage => {
-  const folder = join(home, '.claude', 'projects', claudeProjectFolder(directory))
+// `$CLAUDE_CONFIG_DIR/projects/<encoded-cwd>/` (default ~/.claude). The named file is the
+// session's own file; only its lines whose `sessionId` is this launch are summed, so a
+// foreign line in it is ignored. Other files are only a fallback while no named file exists,
+// and even then only matching `sessionId` lines count. That keeps the file-name and line
+// matches from double counting.
+const claudeUsage = (configDir: string, directory: string, nativeId: string): Usage => {
+  const folder = join(configDir, 'projects', claudeProjectFolder(directory))
   const names = jsonlFiles(folder)
-  const canonical = names.filter((name) => name === uuid + '.jsonl')
+  const canonical = names.filter((name) => name === nativeId + '.jsonl')
   const candidates = canonical.length ? canonical : names
   // One assistant message is written once per content block, each repeating the same usage
   // under the same message id. Count the id (with its request) once, across the candidates.
@@ -122,11 +123,11 @@ const claudeUsage = (home: string, directory: string, uuid: string): Usage => {
   let found = false
   for (const name of candidates) {
     forEachJsonLine(join(folder, name), (entry) => {
-      if (!record(entry) || entry.sessionId !== uuid) return
+      if (!record(entry) || entry.sessionId !== nativeId) return
       if (!record(entry.message) || !record(entry.message.usage)) return
-      const id = typeof entry.message.id === 'string' ? entry.message.id : undefined
-      const identity = id === undefined ? undefined
-        : (typeof entry.requestId === 'string' ? entry.requestId : '') + '\0' + id
+      const messageId = typeof entry.message.id === 'string' ? entry.message.id : undefined
+      const identity = messageId === undefined ? undefined
+        : (typeof entry.requestId === 'string' ? entry.requestId : '') + '\0' + messageId
       if (identity !== undefined && counted.has(identity)) return
       const amount = claudeAmount(entry.message.usage)
       if (amount === undefined) return
@@ -279,6 +280,66 @@ const opencodeUsage = (file: string, key: string, uuid: string): Usage => {
   return found ? reported(total) : NotReported
 }
 
+// A T3 Code thread names its provider's native session. The state store is a WAL database
+// under ~/.t3/userdata: open it read-only in place at the SQLite `mode=ro` level (never
+// `immutable`), and read only the native id and the provider that owns it. A missing table,
+// unreadable row or more than one distinct native id is NotReported rather than a guess.
+const threadRows = (
+  file: string, threadId: string,
+): ReadonlyArray<{ readonly provider?: unknown; readonly driver?: unknown; readonly nativeId?: unknown }> | undefined => {
+  if (!existsSync(file)) return undefined
+  let database: Database | undefined
+  try {
+    database = new Database(file, { readonly: true })
+    return database.query(
+      "SELECT provider, driver, json_extract(payload_json, '$.nativeThreadRef.nativeId') AS nativeId " +
+      'FROM orchestration_v2_projection_provider_threads WHERE thread_id = ?',
+    ).all(threadId) as ReadonlyArray<{ readonly provider?: unknown; readonly driver?: unknown; readonly nativeId?: unknown }>
+  } catch {
+    return undefined
+  } finally {
+    try {
+      database?.close()
+    } catch {}
+  }
+}
+
+const nativeStore = (provider: unknown, driver: unknown): 'claude' | 'codex' | undefined => {
+  const words = [provider, driver].filter((value): value is string => typeof value === 'string')
+    .join(' ').toLowerCase()
+  const claude = words.includes('claude')
+  const codex = words.includes('codex')
+  return claude === codex ? undefined : claude ? 'claude' : 'codex'
+}
+
+// The native id and store only when every row for this thread names the same one.
+const threadNative = (
+  file: string, threadId: string,
+): { readonly nativeId: string; readonly store: 'claude' | 'codex' } | undefined => {
+  const rows = threadRows(file, threadId)
+  if (rows === undefined) return undefined
+  const named = rows.flatMap((row) => typeof row.nativeId === 'string' && row.nativeId.trim() !== ''
+    ? [{ nativeId: row.nativeId, store: nativeStore(row.provider, row.driver) }] : [])
+  const ids = new Set(named.map((row) => row.nativeId))
+  if (ids.size !== 1) return undefined
+  const stores = new Set(named.map((row) => row.store))
+  if (stores.size !== 1) return undefined
+  const store = [...stores][0]
+  return store === undefined || store === null ? undefined : { nativeId: [...ids][0]!, store }
+}
+
+const threadUsage = (
+  home: string, directory: string, threadId: string, env: Readonly<Record<string, string | undefined>>,
+  since: number | undefined, until: number | undefined,
+): Usage => {
+  const t3 = env.T3CODE_HOME ?? join(home, '.t3')
+  const native = threadNative(join(t3, 'userdata', 'statev2.sqlite'), threadId)
+  if (!native) return NotReported
+  if (native.store === 'claude')
+    return claudeUsage(env.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), directory, native.nativeId)
+  return codexUsage(env.CODEX_HOME ?? join(home, '.codex'), directory, native.nativeId, since, until)
+}
+
 // Which local store belongs to the staff's launch template. The template names the CLI; an
 // unknown CLI is NotReported. The provider wording is carried on every call path for parity
 // but never enables a store: a wrapper launch stays NotReported wherever it is observed.
@@ -310,8 +371,11 @@ export const readSessionUsage = (
     const home = options.home ?? env.HOME ?? homedir()
     const key = session.key
     const uuid = providerSessionLaunchUuid(key)
+    if (session._tag !== 'Starting' && session.address._tag === 'Thread')
+      return threadUsage(home, directory, session.address.thread, env, options.since, options.until)
     const store = storeOf(staff.launch)
-    if (store === 'claude') return claudeUsage(home, directory, uuid)
+    if (store === 'claude')
+      return claudeUsage(env.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), directory, uuid)
     if (store === 'codex') {
       return codexUsage(env.CODEX_HOME ?? join(home, '.codex'), directory, uuid, options.since, options.until)
     }

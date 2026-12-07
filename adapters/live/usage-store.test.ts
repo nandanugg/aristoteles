@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, watch, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { LaunchText, StaffSessionKey, TokenCount, type Of, type Staff } from '../../core/schema/project.ts'
+import { Address, LaunchText, StaffSessionKey, TokenCount, type Of, type Staff } from '../../core/schema/project.ts'
 import { providerSessionLaunchUuid, providerSessionUuid } from '../../core/services/project.ts'
 import { session as live, staff } from '../../src/store/project.probe.ts'
 import { claudeProjectFolder, readSessionUsage } from './usage-store.ts'
@@ -35,6 +35,36 @@ const usageFor = (
   member: Staff, at: Of<typeof StaffSessionKey>, directory: string,
   options: Parameters<typeof readSessionUsage>[3] = {},
 ) => readSessionUsage({ ...live, key: at, staff: member.key }, member, directory, options)
+const threadUsageFor = (
+  member: Staff, at: Of<typeof StaffSessionKey>, threadId: string, directory: string,
+  options: Parameters<typeof readSessionUsage>[3] = {},
+) => readSessionUsage({
+  ...live, key: at, staff: member.key,
+  address: { _tag: 'Thread', thread: Address.Thread.make(threadId), environment: Address.Environment.make('environment-1') },
+}, member, directory, options)
+// A T3 Code state fixture in WAL mode. The writer stays open so the reader must see the WAL.
+const t3State = (home: string, rows: ReadonlyArray<{
+  readonly thread: string
+  readonly native: string
+  readonly provider: string
+  readonly driver?: string
+}>) => {
+  const folder = join(home, '.t3', 'userdata')
+  mkdirSync(folder, { recursive: true })
+  const db = new Database(join(folder, 'statev2.sqlite'))
+  db.exec('PRAGMA journal_mode = WAL')
+  db.exec(`CREATE TABLE orchestration_v2_projection_provider_threads (
+    provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, owner_node_id TEXT, provider TEXT NOT NULL,
+    provider_session_id TEXT, status TEXT NOT NULL, first_run_ordinal INTEGER, last_run_ordinal INTEGER,
+    updated_at TEXT NOT NULL, payload_json TEXT NOT NULL, driver TEXT, provider_instance_id TEXT)`)
+  const insert = db.prepare(`INSERT INTO orchestration_v2_projection_provider_threads
+    (provider_thread_id, thread_id, provider, status, updated_at, payload_json, driver)
+    VALUES (?, ?, ?, 'active', '2026-12-07T00:00:00.000Z', ?, ?)`)
+  for (const [index, row] of rows.entries())
+    insert.run('provider-thread-' + index, row.thread, row.provider,
+      JSON.stringify({ nativeThreadRef: { nativeId: row.native, strength: 'strong' } }), row.driver ?? null)
+  return db
+}
 const hash = (file: string) => existsSync(file)
   ? createHash('sha256').update(readFileSync(file)).digest('hex')
   : 'absent'
@@ -365,4 +395,62 @@ test('an unknown CLI is NotReported even when the subscription names a provider'
   expect(usageFor(withLaunch('agent {prompt}'), key, directory, { home })).toEqual({ _tag: 'NotReported' })
   expect(usageFor(withLaunch('agent {prompt}'), key, directory, { home, provider: 'Claude Code' }))
     .toEqual({ _tag: 'NotReported' })
+}))
+
+test('a Thread reads its native Claude id from the T3 Code state and sums the transcript', () => withRoot(async (root) => {
+  const directory = project(root)
+  const home = join(root, 'home')
+  const native = 'native-claude'
+  const folder = join(home, '.claude', 'projects', claudeProjectFolder(directory))
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, native + '.jsonl'), [
+    line({ type: 'assistant', sessionId: native, message: { usage: { input_tokens: 4, output_tokens: 3 } } }),
+    line({ type: 'assistant', sessionId: native, message: { usage: { input_tokens: 5, output_tokens: 2 } } }),
+  ].join(''))
+  const db = t3State(home, [{ thread: 'thread-1', native, provider: 'claude' }])
+  try {
+    expect(threadUsageFor(claude(), key, 'thread-1', directory, {
+      home, env: { HOME: home, T3CODE_HOME: join(home, '.t3') },
+    })).toEqual({ _tag: 'Reported', tokens: TokenCount.make(14) })
+  } finally { db.close() }
+}))
+
+test('a Thread reads its native Codex id from the T3 Code state and sums the rollout', () => withRoot(async (root) => {
+  const directory = project(root)
+  const home = join(root, 'home')
+  const native = 'native-codex'
+  const session = join(home, '.codex', 'sessions', '2026', '12', '07')
+  mkdirSync(session, { recursive: true })
+  writeFileSync(join(session, 'rollout-2026-12-07T00-00-00-' + native + '.jsonl'), [
+    line({ timestamp: '2026-12-07T00:00:00.000Z', type: 'session_meta',
+      payload: { id: native, cwd: directory, timestamp: '2026-12-07T00:00:00.000Z' } }),
+    line({ type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: 33 } } } }),
+  ].join(''))
+  const db = t3State(home, [{ thread: 'thread-2', native, provider: 'codex' }])
+  try {
+    expect(threadUsageFor(codex, key, 'thread-2', directory, {
+      home, env: { HOME: home, T3CODE_HOME: join(home, '.t3') },
+    })).toEqual({ _tag: 'Reported', tokens: TokenCount.make(33) })
+  } finally { db.close() }
+}))
+
+test('a missing store, missing row, ambiguous native id or unknown provider is NotReported', () => withRoot(async (root) => {
+  const directory = project(root)
+  const home = join(root, 'home')
+  const env = { HOME: home, T3CODE_HOME: join(home, '.t3') }
+  expect(threadUsageFor(claude(), key, 'thread-1', directory, { home, env })).toEqual({ _tag: 'NotReported' })
+  const db = t3State(home, [
+    { thread: 'thread-2', native: 'one', provider: 'claude' },
+    { thread: 'thread-2', native: 'two', provider: 'claude' },
+    { thread: 'thread-3', native: 'native', provider: 'opencode' },
+  ])
+  try {
+    expect(threadUsageFor(claude(), key, 'thread-missing', directory, { home, env })).toEqual({ _tag: 'NotReported' })
+    expect(threadUsageFor(claude(), key, 'thread-2', directory, { home, env })).toEqual({ _tag: 'NotReported' })
+    expect(threadUsageFor(claude(), key, 'thread-3', directory, { home, env })).toEqual({ _tag: 'NotReported' })
+    const folder = join(home, '.claude', 'projects', claudeProjectFolder(directory))
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, 'one.jsonl'), line({ type: 'assistant', sessionId: 'one', message: { usage: { input_tokens: 9 } } }))
+    expect(threadUsageFor(claude(), key, 'thread-2', directory, { home, env })).toEqual({ _tag: 'NotReported' })
+  } finally { db.close() }
 }))

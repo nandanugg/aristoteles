@@ -250,3 +250,23 @@ export const t3Ended = (thread: {
 }): boolean => t3Settled(thread) && !idleStatuses.has(thread.status)
 export const t3UsageLimited = (error: Of<typeof Rationale> | null): boolean =>
   error !== null && /\b(?:usage|rate)[ _-]?limit\b|\bquota\b|\b429\b|resource[ _]?exhausted|rate[_ ]limited/iu.test(error)
+
+// A doctor line for the resolved binary. It reports the version and names every pinned
+// command or flag the installed CLI does not answer; `ok` and `FAIL` are the doctor's prefix.
+export const t3Doctor = (binary: string, cwd: string): string => {
+  const version = call(binary, cwd, ['--version'])
+  const report = /v?(\d+\.\d+\.\d+(?:[-+][^\s]*)?)/u.exec(version.stdout + '\n' + version.stderr)?.[1]
+  if (!version.ok || report === undefined)
+    return `FAIL ${binary} did not print a version (expected 0.1.14)`
+  const listing = call(binary, cwd, ['thread', '--help'])
+  const start = call(binary, cwd, ['thread', 'start', '--help'])
+  const help = listing.stdout + '\n' + listing.stderr
+  const startHelp = start.stdout + '\n' + start.stderr
+  const missing = [
+    ...['list', 'start', 'send', 'show'].filter((name) => !new RegExp(`\\b${name}\\b`, 'u').test(help)),
+    ...(/--json\b/u.test(startHelp) ? [] : ['start --json']),
+  ]
+  return missing.length === 0
+    ? `ok ${binary} v${report} (thread list|start|send|show --json)`
+    : `FAIL ${binary} v${report} (missing ${missing.join(', ')})`
+}

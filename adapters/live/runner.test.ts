@@ -13,7 +13,7 @@ import { startSession } from '../../src/store/project.probe.ts'
 import { runProjectCli } from '../cli/project.ts'
 import { runnerFor } from './runner.ts'
 import { projectRuns } from './project-runs.ts'
-import { resolveT3, t3Ended, t3Settled, t3ThreadShow, t3ThreadStart, t3UsageLimited } from './t3-contract.ts'
+import { resolveT3, t3Doctor, t3Ended, t3Settled, t3ThreadShow, t3ThreadStart, t3UsageLimited } from './t3-contract.ts'
 import { threadNotStoppedWords, openInT3CodeWords } from '../words/project.ts'
 
 const roots: string[] = []
@@ -43,7 +43,12 @@ const stub = (home: string): string => {
   writeFileSync(file, [
     '#!/bin/sh',
     'printf "%s\\n" "$*" >> "$T3_STUB_LOG"',
+    'case "$1" in',
+    '  --version) printf "t3 v0.1.14\\n" ;;',
+    'esac',
+    'if [ "$1 $2 $3" = "thread start --help" ]; then printf "%s\\n" "--json"; exit 0; fi',
     'case "$1 $2" in',
+    '  "thread --help") printf "list start send show\\n" ;;',
     '  "thread start") printf \'{"threadId":"%s","projectId":"project","runId":"run:1"}\\n\' "$T3_STUB_THREAD" ;;',
     '  "thread show") cat "$T3_STUB_SHOW" ;;',
     '  "thread list") printf "[]\\n" ;;',
@@ -102,6 +107,7 @@ test('the pinned T3 contract resolves a version and reads the pinned JSON shape'
   expect(t3UsageLimited(Rationale.make('Claude AI usage limit reached'))).toBe(true)
   expect(t3UsageLimited(Rationale.make('a compile error'))).toBe(false)
   expect(readFileSync(process.env.T3_STUB_LOG, 'utf8')).toContain('thread start')
+  expect(t3Doctor(binary, project)).toStartWith('ok ')
 })
 
 test('a T3 runner spawns with a private launch file, observes Running, Paused and Ended', () => {

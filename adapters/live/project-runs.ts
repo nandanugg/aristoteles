@@ -509,7 +509,7 @@ export const projectRuns = (
       (session, project, startedAt) => {
         const staff = staffOfSession(project, session)
         return staff ? readSessionUsage(session, staff, dir, {
-          since: startedAt, until: Date.now(), provider: subscriptionOfSession(project, session)?.provider,
+          since: startedAt, until: Date.now(), provider: subscriptionOfSession(project, session)?.provider, env,
         }) : { _tag: 'NotReported' }
       }),
     review: launchNextReview(dir, journal, reviews),

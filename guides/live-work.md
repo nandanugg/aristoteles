@@ -6,8 +6,9 @@ Run `work` from the project directory. Keep the CLI, the page, and every local s
 same fresh journal; set `ARISTOTELES_DB` before opening the project when you need an isolated
 run. `.work/assess` and `.work/drafts` are project folders, not journal data.
 
-The owner never runs a setup or session command. The host runs `work` in its own pane to bind
-itself; launched staff agents run their own `session ack` and `collect`. `work wait <token>`
+The owner never runs a setup or session command. The host runs `work` in its own runner — a
+tmux pane or a T3 Code thread — to bind itself; launched staff agents run their runner's
+start (a pane's `session ack` and `collect`, or a thread's private launch file). `work wait <token>`
 shows the journal changes since your read position, then your next step.
 Use your private credential and the latest printed read position. Without `--on`, wait derives
 the starting point from your last act in this session, or repeats the introduction if you have
@@ -20,7 +21,10 @@ whether the session ended, is still live, is starting, or is paused. `work usage
 the recorded per-model usage and its estimate and is read-only. A manual total is
 `work usage <session> --tokens=N` from the owner's terminal, for a paused or ended session; it
 corrects that session's own observation and never ends or stops the session. `work doctor`
-names a missing host tool.
+names a missing host tool and reports the resolved `t3` binary, its version and whether the
+pinned thread commands answer. A session's usage comes from its own provider store: a tmux
+session from the launched CLI's store, a T3 Code thread from `~/.t3/userdata/statev2.sqlite`
+and that thread's native Claude transcript or Codex rollout.
 
 ## A ticket over an artifact set
 

@@ -3,6 +3,7 @@ import { Database } from 'bun:sqlite'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { dbPath, PROJECT_APPLICATION, PROJECT_FORMAT } from '../../core/services/project.ts'
+import { resolveT3, t3Doctor } from '../live/t3-contract.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
 const REQUIRED = ['core', 'adapters', 'src', 'bin', 'skills/aristoteles/SKILL.md', 'guides/introduction.md', 'install.sh', 'package.json', 'tsconfig.json']
@@ -54,6 +55,11 @@ export const doctorCommand = (dir: string, env: Readonly<Record<string, string |
     const found = Bun.which(tool)
     checks.push({ name: tool, ok: found !== null, text: found ?? 'not on PATH' })
   }
+  const t3 = resolveT3(env)
+  const t3Line = t3 === undefined
+    ? 'FAIL not found under ~/.t3/runtime or on PATH; T3 Code thread sessions need it'
+    : t3Doctor(t3, dir)
+  checks.push({ name: 't3', ok: t3Line.startsWith('ok '), text: t3Line.replace(/^(?:ok|FAIL) /u, '') })
   const missing = REQUIRED.filter((path) => !existsSync(join(ROOT, path)))
   checks.push({ name: 'code root', ok: missing.length === 0,
     text: missing.length ? `${ROOT} (missing ${missing.join(', ')})` : ROOT })

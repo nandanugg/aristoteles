@@ -15,7 +15,9 @@ else, so a Human-served workflow role is served by the owner.
 Open the AI CLI you use (Claude Code, Codex, or another) in the project directory and
 paste this prompt into it. That session is the host: it installs Aristoteles, opens the
 project with its own staff card and the default Host and Pipeline roles, starts the page,
-and keeps the project moving. The owner's first page is Set up -> Directions. She accepts
+and keeps the project moving. The host may run in a tmux pane or, on the VPS, in a T3 Code
+thread: `work session start` binds whichever runner it runs in. The owner's first page is
+Set up -> Directions. She accepts
 or sends back proposals, arranges staffing, and approves activation there; the host needs
 no owner terminal and no copy-paste blocks.
 
@@ -23,7 +25,7 @@ no owner terminal and no copy-paste blocks.
 Use aristoteles in this folder.
 If `work` is not installed: git clone https://github.com/nandanugg/aristoteles.git
 ~/.aristoteles/code and run ~/.aristoteles/code/install.sh
-Then run `work guide`, read the topic you need, and run `work session start` in this pane. You are the host; the owner never runs a setup or session command.
+Then run `work guide`, read the topic you need, and run `work session start` in this pane or T3 Code thread. You are the host; the owner never runs a setup or session command.
 ```
 
 Start with `work guide`: the atlas names every topic, and `work guide <topic>` prints it
@@ -186,17 +188,19 @@ fresh `ARISTOTELES_DB` does not isolate them.
 ## Onboard and send work
 
 1. Launch the initial staff with `work session launch <staff-key>` from the
-   host shell. The launched agent acknowledges and collects in its own pane with
-   `work session ack` and `work session collect`; the owner runs no setup or
-   session command. The host submits direction, staffing, and responsibility
-   proposals at the current read position. A direction declares its facts and
+   host shell. A project runs all its sessions on one runner: tmux panes, or T3 Code
+   threads on the VPS. A T3 Code thread gets its credential in a private launch file
+   named by its first prompt; a tmux pane acknowledges and collects with `work session
+   ack` and `work session collect`. The owner runs no setup or session command. The host
+   submits direction, staffing, and responsibility proposals at the current read
+   position. A direction declares its facts and
    artifacts, its stages, and its standards. `work status` and
    `work onboard status` show the read basis. A fresh review records facts
    before the owner can accept a proposal.
 2. Approve the instruction-file inventory and the artifact set on the page. The pasted AI runs `work` in
-   its own pane; that pane is the bound host session and activation binds it. There
-   is no second host pane. The owner never runs a setup or session command. The
-   owner chooses **Start work** once the host session is Live.
+   its own pane or T3 Code thread; that runner is the bound host session and activation
+   binds it. There is no second host launch. The owner never runs a setup or session
+   command. The owner chooses **Start work** once the host session is Live.
 3. Send a leaf task with one role, one reviewer, and a pinned accepted direction.
    Staff use `work wait` and `work brief` to read the current task, then report
    their result against the task's artifacts. The engine records command outcomes.

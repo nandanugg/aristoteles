@@ -53,7 +53,7 @@ standards carry what differs.
 3. **Fresh review and acceptance.** Each submitted proposal gets a fresh review. The review
    records one outcome per built-in criterion and any finding. The owner accepts the exact
    reviewed version or sends it back with a reason.
-4. **Activate.** The pasted AI runs `work session start` in its own pane; that pane becomes the host session.
+4. **Activate.** The pasted AI runs `work session start` in its own runner (a tmux pane or a T3 Code thread); that address becomes the host session.
    The owner approves the instruction-file inventory and the artifact set on the page, and the engine
    binds that same session. The owner never runs a setup or session command. When the bound host
    is Live, the owner starts work.

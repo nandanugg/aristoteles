@@ -84,6 +84,22 @@ proposal's Reviewing `next` as `review`.
 - **Sessions.** A session goes Starting, then Live, then Paused or Ended. A Paused session holds its
   work. Work moves only after the session has Ended and its process has stopped.
 
+## Sessions and the runner
+
+A session's address is a tmux `Pane` or a T3 Code `Thread`. One project runs every session on
+one runner, derived from the host session's address tag; `work session start` picks the runner
+from where it runs (`T3CODE_THREAD_ID`, else `TMUX_PANE`) and refuses with
+"Run this from a T3 Code thread or a tmux pane." The seam is `adapters/live/runner.ts`: one
+mapped record with `Pane` and `Thread` jobs for spawn, observe, stop and cleanup. The T3 Code
+calls are pinned in `adapters/live/t3-contract.ts`; `t3` resolves from
+`~/.t3/runtime/service-state.json`, the newest `~/.t3/runtime/versions/<v>/t3`, then PATH.
+A T3 staff thread gets its token, session and nonce in a private chmod-600 launch file under
+`.work/project-runs`, named by its first prompt. A thread's end is the existing cooperative
+stop: `Working.stop` asks, the staff confirms `stopped`, and aristoteles records Ended after
+`t3 thread show --json` reports `activeRunId` null, `pendingRequestCount` 0 and settled. Usage
+for a thread comes from `~/.t3/userdata/statev2.sqlite` and the native Claude transcript or
+Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the resolved `t3`.
+
 ## Where things live
 
 - `src/domain/project/`: the checked Effect schemas, the line tables (`events.ts`, `lines.ts`) and
@@ -100,7 +116,8 @@ proposal's Reviewing `next` as `review`.
   `run-checks.sh`). See `core/model/README.md`.
 - `src/store/`: the SQLite journal, locks and the store format (`schema.ts`).
 - `adapters/cli/`: the `work` commands. `adapters/web/`: the HTTP server and the Project page
-  (`adapters/web/app/`). `adapters/live/`: tmux sessions, launches, markers and usage reading.
+  (`adapters/web/app/`). `adapters/live/`: the runner seam (`runner.ts`, `t3-contract.ts`), tmux
+  sessions and T3 Code threads, launches, markers and usage reading.
   `adapters/words/`: the shown wording.
 - `guides/`: the end-user topics and their registry (`registry.ts`). `skills/aristoteles/`: the
   end-user skill.

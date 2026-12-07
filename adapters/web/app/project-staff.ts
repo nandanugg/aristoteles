@@ -3,7 +3,7 @@ import { staffingRows, subscriptionsOf, type StaffingRow } from '../../../core/d
 import { estimateWords, usageEstimate } from '../../../core/derived/project/usage.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
 import { addressWords, capacityWords, rowRoleWords, sessionStatusClass, t3ThreadHref } from './model.ts'
-import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState } from '../../words/project.ts'
+import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState, sessionWorkWords, threadNotStopped } from '../../words/project.ts'
 import {
   aiStaffOf, hostRole, runnerId, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Task,
 } from '../../../core/schema/project.ts'
@@ -49,10 +49,17 @@ function SessionList({ project, openTerminal }: {
   if (!sessions.length) return html`<p class="muted">No staff session yet.</p>`
   return html`<ul class="staff-sessions">${sessions.map((session) => {
     const staff = staffOfSession(project, session)
+    const thread = session._tag === 'Live' || session._tag === 'Paused' ? session.address._tag === 'Thread' : false
+    const work = thread && (session._tag === 'Live' || session._tag === 'Paused')
+      ? sessionWorkWords(project, session) : null
+    const stopping = thread && (session._tag === 'Live' || session._tag === 'Paused')
+      ? threadNotStopped(project, session) : null
     return html`<li key=${session.key}>
       <div><strong>${staff?.name ?? session.staff}</strong><span class="muted"> · ${(staff?.roles ?? []).map((key) => project.roles.get(key)?.name ?? key).join(', ')}</span></div>
       ${sessionStatus({ session })}
+      ${work === null ? null : html`<div class="session-work">${work}</div>`}
       ${SessionControl({ session, openTerminal })}
+      ${stopping === null ? null : html`<div class="thread-not-stopped">${stopping}</div>`}
     </li>`
   })}</ul>`
 }
