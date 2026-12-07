@@ -2,11 +2,11 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { Effect, Schema } from 'effect'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import {
-  Rationale, activeWork, boundHostSession, liveSession, refuse,
+  activeWork, boundHostSession, liveSession, Rationale, refuse, Runner,
   type Of, type StaffSessionKey,
 } from '../../core/schema/project.ts'
 import {
-  digest, HostCredential, LaunchNonce, LaunchVerifier, projectLock, readProjectSessionFile,
+  currentAddress, digest, HostCredential, LaunchNonce, LaunchVerifier, projectLock, readProjectSessionFile,
   retireProjectSessionSecret, writeProjectSessionFile, type Journal,
 } from '../../core/services/project.ts'
 import type { ProjectBootstrap } from './activation.ts'
@@ -35,15 +35,17 @@ export const proveHostSession = (dir: string, journal: Journal, key: Of<typeof S
   Effect.flatMap(privateIO(() => matches(readProjectSessionFile(dir, journal.directory, key, 'nonce'), nonce)),
     (valid) => valid ? Effect.void : Effect.fail(retired()))
 
-export const hostSessionCredentials = (dir: string, journal: Journal, provider: Pick<ProjectBootstrap, 'observe' | 'pane'>) => {
+export const hostSessionCredentials = (
+  dir: string, journal: Journal, provider: Pick<ProjectBootstrap, 'observe'>,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+) => {
   const live = (key: Of<typeof StaffSessionKey>) => Effect.gen(function* () {
     yield* projectLock(dir)
     const project = yield* readOpenProject(journal)
     const session = liveSession(project, key)
     if (!session || (yield* provider.observe(key)) !== 'Running') return yield* Effect.fail(retired())
-    const pane = yield* provider.pane(key)
-    if (session.address._tag !== 'Pane' || pane?.address !== session.address.address)
-      return yield* Effect.fail(retired())
+    const address = yield* currentAddress(env)
+    if (!Schema.toEquivalence(Runner)(address, session.address)) return yield* Effect.fail(retired())
     return { project, session }
   })
   return {

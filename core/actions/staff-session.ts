@@ -1,7 +1,7 @@
 import { Effect, Result } from 'effect'
 import {
   aiStaffOf,
-  Rationale, ReadPosition, refuse, liveSession, staffedIn, TokenCount, type LiveSession, type Of, type Pane, type Thread, type Project, type Refusal, type Staff,
+  Rationale, ReadPosition, refuse, liveSession, staffedIn, TokenCount, type LiveSession, type Of, type Runner, type Project, type Refusal, type Staff,
   type StaffSessionKey, type EventNumber, type StoredEvent, type TaskKey, type Usage,
 } from '../schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
@@ -52,7 +52,7 @@ export const reserveSession = (
 })
 
 export const acknowledgeSession = (
-  journal: Journal, project: Project, key: Of<typeof StaffSessionKey>, address: Of<typeof Pane> | Of<typeof Thread>,
+  journal: Journal, project: Project, key: Of<typeof StaffSessionKey>, address: Of<typeof Runner>,
 ): Effect.Effect<Committed, Refusal> => recordObserved(journal, { _tag: 'Human' }, project.read, {
   line: 'Session', key, from: 'Starting', move: 'next', input: { address },
 })

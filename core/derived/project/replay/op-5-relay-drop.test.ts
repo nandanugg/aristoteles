@@ -113,10 +113,17 @@ const hostAuthority = (path: string, journal: Journal, project: Project) => Effe
   const nonce = yield* openHostSession(dirname(path), journal, binding.key)
   const credentials = hostSessionCredentials(dirname(path), journal, {
     observe: () => Effect.succeed('Running' as const),
-    pane: () => Effect.succeed(binding.address._tag === 'Pane' ? binding.address : null),
   })
-  const secret = yield* credentials.collect(binding.key, nonce)
-  return yield* credentials.authenticate(binding.key, secret)
+  if (binding.address._tag !== 'Pane') throw new Error('Expected a pane host session')
+  const before = process.env.TMUX_PANE
+  process.env.TMUX_PANE = binding.address.id
+  try {
+    const secret = yield* credentials.collect(binding.key, nonce)
+    return yield* credentials.authenticate(binding.key, secret)
+  } finally {
+    if (before === undefined) delete process.env.TMUX_PANE
+    else process.env.TMUX_PANE = before
+  }
 })
 const relayDrop = (
   journal: Journal, project: Project, host: Extract<AuthenticatedActor, { _tag: 'Host' }>,

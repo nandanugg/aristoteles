@@ -55,6 +55,7 @@ exec ${quote(realTmux)} "$@"
 umask 077
 if [ -n "$ARISTOTELES_BOOTSTRAP_PROJECT" ]; then
   sleep 1
+  printf '%s' "$TMUX_PANE" > ${quote(captures)}/host.pane
   ${quote(process.execPath)} ${quote(bin)} session ack "$ARISTOTELES_BOOTSTRAP_SESSION" > ${quote(captures)}/host.intro || exit
   ${quote(process.execPath)} ${quote(bin)} session collect "$ARISTOTELES_BOOTSTRAP_SESSION" --noguide > ${quote(captures)}/host || exit
 else
@@ -72,8 +73,17 @@ exec sleep 900
     ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
   for (const key of ['TMUX', 'TMUX_PANE', 'ARISTOTELES_SESSION', 'ARISTOTELES_TOKEN']) delete env[key]
   const call = async (args, token) => {
+    const childEnv = { ...env, ...(token ? { ARISTOTELES_TOKEN: token } : {}) }
+    // A host token authenticates the address of the host's own runner. The rehearsal runs
+    // outside that process, so it reads the pane the fake launch recorded.
+    try { childEnv.TMUX_PANE = readFileSync(join(captures, 'host.pane'), 'utf8').trim() } catch {}
+    try {
+      const marker = JSON.parse(readFileSync(join(dir, '.work', 'current-host'), 'utf8'))
+      if (marker?.address?._tag === 'Pane') childEnv.TMUX_PANE = marker.address.id
+      if (marker?.address?._tag === 'Thread') childEnv.T3CODE_THREAD_ID = marker.address.id
+    } catch {}
     const child = Bun.spawn([process.execPath, bin, ...args], {
-      cwd: dir, env: { ...env, ...(token ? { ARISTOTELES_TOKEN: token } : {}) },
+      cwd: dir, env: childEnv,
       stdout: 'pipe', stderr: 'pipe',
     })
     const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
@@ -1080,7 +1090,7 @@ exec sleep 900
       await dialog.waitFor({ state: 'hidden' })
       const ended = screen.terminals.locator('button.review-card[data-state="Ended"]').first()
       await ended.waitFor()
-      await ended.getByText(/· no pane/u).waitFor()
+      await ended.getByText(/· no address/u).waitFor()
       expect(await ended.isDisabled()).toBe(true)
     })
 

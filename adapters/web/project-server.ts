@@ -173,11 +173,11 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
     const journal = yield* openProjectJournal(key, 'Write')
     yield* resumeProjectActivation(journal, projectActivationOperations(dir, journal, liveProjectBootstrap(dir, db, key)), 'resume')
   }))
-  const reviews = Effect.scoped(Effect.flatMap(openProjectJournal(key, 'Write'), (journal) => projectRuns(dir, db, journal).review))
+  const reviews = Effect.scoped(Effect.flatMap(openProjectJournal(key, 'Write'), (journal) => projectRuns(dir, db, journal, vars).review))
   const watched = Effect.gen(function* () {
     const journal = yield* openProjectJournal(key, 'Write')
     const project = yield* readOpenProject(journal)
-    const operations = projectRuns(dir, db, journal)
+    const operations = projectRuns(dir, db, journal, vars)
     yield* Effect.result(runReadyTaskCommands(journal, commands))
     // One bad marker path must not skip the ordinary observations or the review pass: a failed
     // stop read is logged and the tick goes on without a paused set. `Exit` also isolates a
@@ -228,7 +228,7 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
           : Effect.flatMap(Effect.try({
             try: () => Schema.decodeUnknownSync(ProjectCredential)(token),
             catch: () => refuse('RetiredSession', Rationale.make('Use a current project credential.')),
-          }), (credential) => projectRuns(dir, db, journal).authenticate(credential))
+          }), (credential) => projectRuns(dir, db, journal, vars).authenticate(credential))
         const provide = Effect.provideService(Authority, { actor })
         yield* actor
         switch (url.pathname) {
@@ -252,7 +252,7 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
             // and pageCommit checks the opening's owner name before it. Every later submission
             // goes through the live commit (its review-stop preflight).
             return yield* submission.pipe(
-              Effect.provideService(CommitSubmission, pageCommit(dir, projectRuns(dir, db, journal).commitSubmission)))
+              Effect.provideService(CommitSubmission, pageCommit(dir, projectRuns(dir, db, journal, vars).commitSubmission)))
           }
           default: return new Response(null, { status: 404 })
         }

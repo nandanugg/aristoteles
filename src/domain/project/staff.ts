@@ -46,10 +46,12 @@ export const Staff = Schema.TaggedStruct('Staff', {
 export type Staff = Of<typeof Staff>
 export const AiStaff = Staff
 export type Subscription = Of<typeof Subscription>
-export const Pane = Schema.TaggedStruct('Pane', { address: Address.Pane })
+export const Pane = Schema.TaggedStruct('Pane', { id: Address.Pane })
 // A thread is the other address a session's runner binds: the host session may live in a T3
 // Code thread instead of a tmux pane. The address tag picks the runner; no runner fact is stored.
 export const Thread = Schema.TaggedStruct('Thread', { id: Address.Thread })
+export const Runner = Schema.Union([Pane, Thread])
+export type Runner = Of<typeof Runner>
 // The usage an observation reports for its session: the provider's measured total, or
 // NotReported when the observation carries no report. The model is the session's staff and
 // the instant is the observation event, so neither is copied here.
@@ -61,9 +63,9 @@ export type Usage = Of<typeof Usage>
 // A session names the staff key and the staffing version it was launched under. The staff
 // record itself is resolved from that immutable plan, never copied onto the session.
 const sessionFields = { key: StaffSessionKey, staff: StaffKey, staffedIn: EventNumber, startedIn: EventNumber, changedIn: EventNumber }
-const Paused = Schema.TaggedStruct('Paused', { ...sessionFields, address: Schema.Union([Pane, Thread]), usage: Usage })
+const Paused = Schema.TaggedStruct('Paused', { ...sessionFields, address: Runner, usage: Usage })
 export const Starting = Schema.TaggedStruct('Starting', sessionFields)
-export const LiveSession = Schema.TaggedStruct('Live', { ...sessionFields, address: Schema.Union([Pane, Thread]) })
+export const LiveSession = Schema.TaggedStruct('Live', { ...sessionFields, address: Runner })
 export type LiveSession = Of<typeof LiveSession>
 export const StaffSession = Schema.Union([
   Starting, LiveSession,

@@ -13,7 +13,7 @@ import { PartResult, Evidence } from './evidence.ts'
 import { Budget, DirectionVersion, Fact, Stage } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
 import { actLine } from './act.ts'
-import { AiStaff, Owner, Pane, Roles, Subscription, Thread, Usage } from './staff.ts'
+import { AiStaff, Owner, Roles, Runner, Subscription, Usage } from './staff.ts'
 import {
   AttemptNumber, EventNumber, Goal, Name, ProposalKey, QuestionKey, Markdown, Rationale,
   RelayedActKey, RoleKey, StaffKey, StaffSessionKey, TaskKey, type Of,
@@ -228,7 +228,7 @@ export const sessionLine = line({
     to: ['Starting'], input: Schema.Struct({ staff: StaffKey, staffedIn: EventNumber }),
   } } },
   Starting: { from: Schema.Literal('Starting'), owes: 'Engine', moves: {
-    next: { to: ['Live'], input: Schema.Struct({ address: Schema.Union([Pane, Thread]) }) },
+    next: { to: ['Live'], input: Schema.Struct({ address: Runner }) },
     cancel: { to: ['Ended'], input: empty },
   } },
   Live: { from: Schema.Literal('Live'), owes: 'Engine', moves: {

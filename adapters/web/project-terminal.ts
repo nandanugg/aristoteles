@@ -62,11 +62,16 @@ const historyText = (rows: readonly string[]): string => {
 // address has no tmux pane yet, so the terminal route never reaches it.
 const trackedPane = (dir: string, project: Project, key: Of<typeof StaffSessionKey>) => {
   const session = live(project, key)
-  if (!session || session.address._tag !== 'Pane') return undefined
+  if (!session) return undefined
+  switch (session.address._tag) {
+    case 'Pane': break
+    case 'Thread': return undefined
+    default: return session.address
+  }
   const launch = session.key.slice('session:'.length)
   if (!/^[a-f0-9]{32}$/u.test(launch)) return undefined
   const current = bootstrapPane(dir, launch)
-  return current && current.pane === session.address.address ? current.pane : undefined
+  return current && current.pane === session.address.id ? current.pane : undefined
 }
 
 const keyNames: Readonly<Record<TerminalKey, string>> = {

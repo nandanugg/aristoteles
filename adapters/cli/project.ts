@@ -9,14 +9,14 @@ import { readProject, readProjectWithHistory } from '../../core/actions/staff-se
 import {
   Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, hostRole, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
-import { dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
+import { currentAddress, dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
 import type { History } from '../../core/state/history.ts'
 import {
   activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation,
 } from '../live/activation.ts'
 import { hostSessionCredentials } from '../live/host-session.ts'
-import { bootstrapPane, currentPane, NONCE_ENV, observeBootstrap, PROJECT_ENV } from '../live/bootstrap.ts'
+import { bootstrapPane, NONCE_ENV, observeBootstrap, PROJECT_ENV } from '../live/bootstrap.ts'
 import { installSkill } from '../live/skill-install.ts'
 import { missingTools, missingToolsLine, type HostTool } from '../live/tools.ts'
 import { newStaffSession, projectRuns } from '../live/project-runs.ts'
@@ -349,7 +349,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     if (!pane || pane.pane !== env.TMUX_PANE || pane.socket !== env.TMUX?.split(',')[0]) return yield* Effect.fail(denied())
     const journal = yield* openProjectJournal(directory, 'Write')
     const provider = liveProjectBootstrap(io.cwd, env.ARISTOTELES_DB, journal.directory)
-    if (act === 'collect') return [yield* collectProjectHost(hostSessionCredentials(io.cwd, journal, provider), subject, env[NONCE_ENV])]
+    if (act === 'collect') return [yield* collectProjectHost(hostSessionCredentials(io.cwd, journal, provider, env), subject, env[NONCE_ENV])]
     const operations = projectActivationOperations(io.cwd, journal, provider)
     const result = yield* acknowledgeProjectHost(operations, subject, env[NONCE_ENV])
     return ['Project host acknowledged.', ...(yield* startingWords(journal, result.state, subject))]
@@ -372,7 +372,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   const startRequest = command === 'session' && act === 'start' && !subject && known([])
   // A fresh host start creates the journal at the current format; any other command opens it.
   const journal = yield* openProjectJournal(directory, startRequest ? 'Create' : 'Write')
-  const runs = projectRuns(io.cwd, env.ARISTOTELES_DB, journal)
+  const runs = projectRuns(io.cwd, env.ARISTOTELES_DB, journal, env)
   const actor: Effect.Effect<AuthenticatedActor, Refusal> = token ? Effect.flatMap(decode(ProjectCredential, token), runs.authenticate)
     : ownerShell() ? Effect.flatMap(ownerName(), (name) => activationOwner(journal, name)) : Effect.fail(ownerProblem())
   const asActor = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
@@ -386,18 +386,16 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   }
   const project = loaded._tag === 'Success' ? loaded.success : yield* Effect.fail(loaded.failure)
   if (startRequest) {
-    const pane = currentPane()
-    if (!pane) return yield* Effect.fail(refuse('Unavailable', Rationale.make(
-      'The host must run this in a tmux pane; no current pane was found.')))
+    const address = yield* currentAddress(env)
     const host = aiStaffOf(project, hostRole(project).key)
     if (!host) return yield* Effect.fail(invalid())
     const latest = [...project.sessions.values()].findLast((session) => session.staff === host.key)
     const existing = latest ? project.sessions.get(latest.key) : undefined
-    if (existing?._tag === 'Live') return ['The host session is already live in this pane.']
-    const started = yield* projectRuns(io.cwd, io.env.ARISTOTELES_DB, journal)
-      .startCurrent(host, newStaffSession(), { _tag: 'Pane', address: pane.pane })
+    if (existing?._tag === 'Live') return ['The host session is already live.']
+    const started = yield* projectRuns(io.cwd, env.ARISTOTELES_DB, journal, env)
+      .startCurrent(host, newStaffSession(), address)
     return ['Host session ' + started.key, 'ARISTOTELES_TOKEN=' + started.token,
-      'This pane is the host session. Keep the token private; run work again for the onboarding step.']
+      'This is the host session. Keep the token private; run work again for the onboarding step.']
   }
   const projectCommands = liveTaskCommands(io.cwd)
 

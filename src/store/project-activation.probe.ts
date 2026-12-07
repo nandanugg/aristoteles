@@ -57,7 +57,7 @@ export const fakeBootstrap = () => {
   const nonces = new Map<Of<typeof StaffSessionKey>, Of<typeof LaunchNonce>>()
   const provider: ProjectBootstrap = {
     observe: (key) => Effect.sync(() => running.has(key) ? 'Running' : 'Ended'),
-    pane: (key) => Effect.sync(() => running.has(key) ? { _tag: 'Pane', address: Address.Pane.make('%' + Number.parseInt(key.slice(8), 16)) } as const : null),
+    pane: (key) => Effect.sync(() => running.has(key) ? { _tag: 'Pane', id: Address.Pane.make('%' + Number.parseInt(key.slice(8), 16)) } as const : null),
     spawn: (key, nonce) => Effect.sync(() => { nonces.set(key, nonce); running.add(key) }),
     stop: (key) => Effect.sync(() => { running.delete(key) }),
   }

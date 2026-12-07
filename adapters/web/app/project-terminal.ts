@@ -3,10 +3,10 @@
 import { Result, Schema } from 'effect'
 import { html } from 'htm/preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { Name, Rationale, staffOfSession, type Of, type StaffSessionKey } from '../../../core/schema/project.ts'
+import { Name, Rationale, staffOfSession, type Of, type StaffSession, type StaffSessionKey } from '../../../core/schema/project.ts'
 import { icons, icon } from './icons.ts'
 import { modal } from './modal.ts'
-import { paneAddress } from './model.ts'
+import { addressWords } from './model.ts'
 import type { ScreenProps } from './project-shell.ts'
 import {
   TerminalCells, TerminalFontSize, TerminalInput, TerminalScreen, TerminalTransport,
@@ -491,23 +491,70 @@ function PaneTerminal({ label, pane, session, live }: {
 export const paneTerminal = (props: Parameters<typeof PaneTerminal>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${PaneTerminal} ...${props} key=${key} />`
 
+function TerminalCard({ project, session, openTerminal }: {
+  readonly project: ScreenProps['project']
+  readonly session: StaffSession
+  readonly openTerminal: ScreenProps['openTerminal']
+}): ReturnType<typeof html> {
+  const staff = staffOfSession(project, session)
+  switch (session._tag) {
+    case 'Starting':
+    case 'Ended': return html`<button class="review-card" key=${session.key} data-state=${session._tag} disabled>
+        <span class="review-card-top"><span class="chip review-state">${session._tag}</span></span>
+        <strong>${staff?.name ?? session.staff}</strong>
+        <span class="review-description">${staff?.model ?? ''} · no address</span>
+      </button>`
+    case 'Live':
+    case 'Paused':
+      switch (session.address._tag) {
+        case 'Pane': return html`<button class="review-card" key=${session.key} data-state=${session._tag}
+          onClick=${() => openTerminal(session.key)}>
+          <span class="review-card-top"><span class="chip review-state">${session._tag}</span></span>
+          <strong>${staff?.name ?? session.staff}</strong>
+          <span class="review-description">${staff?.model ?? ''} · ${addressWords(session.address)}</span>
+        </button>`
+        case 'Thread': return html`<article class="review-card" key=${session.key} data-state=${session._tag}>
+          <span class="review-card-top"><span class="chip review-state">${session._tag}</span></span>
+          <strong>${staff?.name ?? session.staff}</strong>
+          <span class="review-description">${staff?.model ?? ''} · ${addressWords(session.address)}</span>
+        </article>`
+        default: return session.address
+      }
+    default: return session
+  }
+}
+
 function TerminalView({ project, openTerminal }: Pick<ScreenProps, 'project' | 'openTerminal'>) {
   const sessions = [...project.sessions.values()]
   return html`<section class="review-stage" aria-label="Terminals">
-    ${sessions.length ? html`<div class="review-grid">${sessions.map((session) => {
-      const staff = staffOfSession(project, session)
-      const pane = paneAddress(session)
-      return html`<button class="review-card" key=${session.key} data-state=${session._tag}
-        disabled=${pane === undefined} onClick=${() => pane !== undefined && openTerminal(session.key)}>
-        <span class="review-card-top"><span class="chip review-state">${session._tag}</span></span>
-        <strong>${staff?.name ?? session.staff}</strong>
-        <span class="review-description">${staff?.model ?? ''}${pane === undefined ? ' · no pane' : ' · pane ' + pane}</span>
-      </button>`
-    })}</div>` : html`<p class="muted">No staff session yet.</p>`}
+    ${sessions.length ? html`<div class="review-grid">${sessions.map((session) =>
+      TerminalCard({ project, session, openTerminal }))}</div>` : html`<p class="muted">No staff session yet.</p>`}
   </section>`
 }
 export const terminalView = (props: Parameters<typeof TerminalView>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${TerminalView} ...${props} key=${key} />`
+
+function terminalBody({ project, session, sessionKey }: {
+  readonly project: ScreenProps['project']
+  readonly session: StaffSession | undefined
+  readonly sessionKey: Of<typeof StaffSessionKey>
+}): ReturnType<typeof html> {
+  if (session === undefined) return html`<p class="muted">This staff session has no terminal.</p>`
+  const staff = staffOfSession(project, session)
+  switch (session._tag) {
+    case 'Starting':
+    case 'Ended': return html`<p class="muted">This staff session has no terminal.</p>`
+    case 'Live':
+    case 'Paused':
+      switch (session.address._tag) {
+        case 'Pane': return paneTerminal({ label: staff?.name ?? session.staff, pane: session.address.id,
+          session: sessionKey, live: session._tag === 'Live' })
+        case 'Thread': return html`<p class="muted">This session runs in T3 Code: ${addressWords(session.address)}.</p>`
+        default: return session.address
+      }
+    default: return session
+  }
+}
 
 function TerminalDialog({ project, sessionKey, onClose }: {
   readonly project: ScreenProps['project']
@@ -516,11 +563,7 @@ function TerminalDialog({ project, sessionKey, onClose }: {
 }) {
   const session = project.sessions.get(sessionKey)
   const staff = session && staffOfSession(project, session)
-  const pane = session === undefined ? undefined : paneAddress(session)
-  const body = html`${session && pane !== undefined
-    ? paneTerminal({ label: staff?.name ?? session.staff, pane, session: sessionKey,
-      live: session._tag === 'Live' })
-    : html`<p class="muted">This staff session has no terminal.</p>`}`
+  const body = terminalBody({ project, session, sessionKey })
   return modal({
     title: Name.make('Terminal · ' + (staff?.name ?? sessionKey)), kind: Name.make('term'),
     headingAside: null, onClose, children: body,

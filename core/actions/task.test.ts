@@ -432,17 +432,24 @@ test('the first authenticated send keeps the read basis from Start work', () => 
     yield* operations.spawn
     const nonce = fixture.nonces.get(boundHost)!
     const committed = yield* operations.acknowledge(boundHost, nonce)
-    const credential = yield* credentials.collect(boundHost, nonce)
-    const { state: started } = yield* startWork(journal, committed.state)
-    const sent = yield* projectSendCommand(journal, started.read, Bun.YAML.stringify(draftFor(started)))
-      .pipe(Effect.provideService(Authority, { actor: credentials.authenticate(boundHost, credential) }))
-    expect(sent.state.phase).toMatchObject({ _tag: 'Started', work: { _tag: 'Started', startedIn: started.read } })
-    expect(sent.state.tasks.get(taskKey)?.phase._tag).toBe('Sent')
-    const working = yield* projectReportCommand(journal, taskKey, sent.state.read, '{}')
-      .pipe(Effect.provideService(Authority, { actor: credentials.authenticate(boundHost, credential) }))
-    expect(working.state.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'Working', attempt: { actor: { key: boundHost } },
-    })
-    expect(yield* Effect.result(credentials.collect(boundHost, nonce))).toMatchObject(refused('RetiredSession'))
+    const savedPane = process.env.TMUX_PANE
+    process.env.TMUX_PANE = '%' + Number.parseInt(boundHost.slice(8), 16)
+    try {
+      const credential = yield* credentials.collect(boundHost, nonce)
+      const { state: started } = yield* startWork(journal, committed.state)
+      const sent = yield* projectSendCommand(journal, started.read, Bun.YAML.stringify(draftFor(started)))
+        .pipe(Effect.provideService(Authority, { actor: credentials.authenticate(boundHost, credential) }))
+      expect(sent.state.phase).toMatchObject({ _tag: 'Started', work: { _tag: 'Started', startedIn: started.read } })
+      expect(sent.state.tasks.get(taskKey)?.phase._tag).toBe('Sent')
+      const working = yield* projectReportCommand(journal, taskKey, sent.state.read, '{}')
+        .pipe(Effect.provideService(Authority, { actor: credentials.authenticate(boundHost, credential) }))
+      expect(working.state.tasks.get(taskKey)?.phase).toMatchObject({
+        _tag: 'Working', attempt: { actor: { key: boundHost } },
+      })
+      expect(yield* Effect.result(credentials.collect(boundHost, nonce))).toMatchObject(refused('RetiredSession'))
+    } finally {
+      if (savedPane === undefined) delete process.env.TMUX_PANE
+      else process.env.TMUX_PANE = savedPane
+    }
   }))),
 ))

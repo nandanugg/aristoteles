@@ -9,11 +9,11 @@ export {
 } from '../../src/files/credentials.ts'
 
 import { createHash } from 'node:crypto'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { Env } from '../../src/services/io.ts'
 import { activationLock } from '../../src/files/activation.ts'
 import { LaunchVerifier } from '../../src/files/credentials.ts'
-import { Rationale, refuse } from '../schema/project.ts'
+import { Address, Rationale, Runner, refuse, type Of, type Refusal } from '../schema/project.ts'
 
 export { PROJECT_APPLICATION, PROJECT_FORMAT } from '../../src/store/schema.ts'
 export { dbPath } from '../../src/store/path.ts'
@@ -21,6 +21,25 @@ export { attachObservation } from '../../src/store/locks.ts'
 
 export const withProjectEnv = (vars: Readonly<Record<string, string | undefined>>) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideService(effect, Env, { vars })
+
+const runnerRefusal = () => refuse('Unavailable', Rationale.make('Run this from a T3 Code thread or a tmux pane.'))
+
+// The address this command's own process runs in. The runner is picked from the environment,
+// never copied into the project: T3 Code wins because its thread may also carry a tmux pane.
+export const currentAddress = (
+  env?: Readonly<Record<string, string | undefined>>,
+): Effect.Effect<Of<typeof Runner>, Refusal> => Effect.gen(function* () {
+  const service = yield* Effect.serviceOption(Env)
+  const provided = env ?? { ...process.env, ...(Option.isSome(service) ? service.value.vars : {}) }
+  const thread = provided.T3CODE_THREAD_ID
+  if (thread !== undefined) {
+    if (!Schema.is(Address.Thread)(thread)) return yield* Effect.fail(runnerRefusal())
+    return { _tag: 'Thread', id: thread } as const
+  }
+  const pane = provided.TMUX_PANE
+  if (pane === undefined || !Schema.is(Address.Pane)(pane)) return yield* Effect.fail(runnerRefusal())
+  return { _tag: 'Pane', id: pane } as const
+})
 
 export const projectLock = (directory: string) => Effect.mapError(activationLock(directory), () =>
   refuse('Unavailable', Rationale.make('The project lock could not be acquired.')))

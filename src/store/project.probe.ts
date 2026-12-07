@@ -7,7 +7,7 @@ import { acknowledgeSession, reserveSession } from '../../core/actions/staff-ses
 import { Authority, submit } from '../../core/actions/project.ts'
 import { boundHostSession, staffedIn,
   LiveSession, Owner, ReadPosition, Role, Subscription, Rationale, refuse,
-  type EventNumber, type Pane, type Thread, type Refusal, type Project, type StaffKey, type StaffSessionKey,
+  type EventNumber, type Runner, type Refusal, type Project, type StaffKey, type StaffSessionKey,
   aiStaffByKey, type Of, type Projection, type StoredActor,
   AiStaff } from '../../core/schema/project.ts'
 import { Env } from '../services/io.ts'
@@ -35,7 +35,7 @@ export const staff = Schema.decodeUnknownSync(AiStaff)({
   model: 'test-model', launch: 'agent', why: 'Read the evidence', subscription: { key: subscription.key },
 })
 export const session = Schema.decodeUnknownSync(LiveSession)({
-  _tag: 'Live', key: 'session:' + '1'.repeat(32), staff: staff.key, staffedIn: 1, startedIn: 1, changedIn: 1, address: { _tag: 'Pane', address: '%2' },
+  _tag: 'Live', key: 'session:' + '1'.repeat(32), staff: staff.key, staffedIn: 1, startedIn: 1, changedIn: 1, address: { _tag: 'Pane', id: '%2' },
 })
 export const ownerInput = (journal: Journal, input: unknown) =>
   submit(journal, input).pipe(Effect.provideService(Authority, {
@@ -72,7 +72,7 @@ export const open = (path: string, mode: 'Read' | 'Create' = 'Create', directory
 export const startSession = (
   journal: Journal, project: Project, session: {
     readonly key: Of<typeof StaffSessionKey>; readonly staff: Of<typeof StaffKey>
-    readonly address: Of<typeof Pane> | Of<typeof Thread>; readonly staffedIn: Of<typeof EventNumber>
+    readonly address: Of<typeof Runner>; readonly staffedIn: Of<typeof EventNumber>
   },
 ): Effect.Effect<Committed, Refusal> => Effect.gen(function* () {
   const staff = aiStaffByKey(project, session.staff)

@@ -116,6 +116,22 @@ for (const check of checks) for (const kind of kinds) test(check + ' — ' + kin
       expect((yield* readOpenProject(journal)).read).toBe(before.read)
     })
 
+    // The host identity is the address this command's own process runs in. The replay's fake
+    // launch uses the session number as its pane id.
+    const at = <A>(key: Of<typeof StaffSessionKey>, operation: Effect.Effect<A, Refusal>) =>
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          const before = process.env.TMUX_PANE
+          process.env.TMUX_PANE = '%' + numberOf(key)
+          return before
+        }),
+        () => operation,
+        (before) => Effect.sync(() => {
+          if (before === undefined) delete process.env.TMUX_PANE
+          else process.env.TMUX_PANE = before
+        }),
+      )
+
     let previous = projection(trace.states[0]!)
     expect<unknown>(yield* observe).toEqual(previous)
     for (const [index, step] of trace.states.slice(1).entries()) {
@@ -162,7 +178,7 @@ for (const check of checks) for (const kind of kinds) test(check + ' — ' + kin
           if (prior.phase === 'Active') yield* refusal(operations.rollback(reason), 'WrongMove')
           else yield* operations.rollback(reason)
           break
-        case 'probeWork': yield* refusal(credentials.authenticate(old, invalidCredential), 'RetiredSession'); break
+        case 'probeWork': yield* refusal(at(old, credentials.authenticate(old, invalidCredential)), 'RetiredSession'); break
         case 'crashAfterCommit':
         case 'crashBeforeNote':
         case 'crashDuringCleanup':
@@ -184,9 +200,9 @@ for (const check of checks) for (const kind of kinds) test(check + ' — ' + kin
           const launch = integer(picked(step.picks.launch))
           const key = hostKey(launch)
           if (prior.binding === launch && !previous.retired.includes(launch)) {
-            delivered.set(launch, yield* credentials.collect(key, nonce(key)))
+            delivered.set(launch, yield* at(key, credentials.collect(key, nonce(key))))
           } else {
-            yield* refusal(credentials.collect(key, nonce(key)), 'RetiredSession')
+            yield* refusal(at(key, credentials.collect(key, nonce(key))), 'RetiredSession')
             guarded = kind === 'mutant' && Array.isArray(expected.delivered) && expected.delivered.includes(launch)
           }
           break
@@ -195,7 +211,7 @@ for (const check of checks) for (const kind of kinds) test(check + ' — ' + kin
           const launch = integer(prior.binding)
           const credential = delivered.get(launch)
           if (!credential) throw new Error('Work must use a delivered credential')
-          yield* credentials.authenticate(hostKey(launch), credential)
+          yield* at(hostKey(launch), credentials.authenticate(hostKey(launch), credential))
           break
         }
         default: throw new Error('Unknown activation action: ' + step.action)

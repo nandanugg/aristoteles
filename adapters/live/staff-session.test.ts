@@ -10,7 +10,7 @@ import { activateTasks, boundHost, send } from '../../src/store/task.probe.ts'
 import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
 import { staffSessionOperations, type Sessions } from './staff-session.ts'
 
-const pane = { _tag: 'Pane', address: Address.Pane.make('%7') } as const
+const pane = { _tag: 'Pane', id: Address.Pane.make('%7') } as const
 const missing = refuse('Unavailable', Rationale.make('Provider has not confirmed the stop.'))
 
 test('concurrent launches use one lifetime, and unknown observations leave it live', () => withJournal((path) =>

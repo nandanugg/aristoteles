@@ -202,11 +202,18 @@ test('activation opens a real marked tmux host and retires credential delivery o
     expect(collected.status).toBe(0)
     const credential = collected.out[0]!
     expect(credential).toMatch(/^host\.[a-f0-9]{64}$/)
-    expect(yield* Effect.result(credentials.authenticate(key, Schema.decodeUnknownSync(HostCredential)(credential)))).toMatchObject(refused('RetiredSession'))
-    const { state: started } = yield* startWork(f.journal, active)
-    const authenticated = yield* credentials.authenticate(key, Schema.decodeUnknownSync(HostCredential)(credential))
-    expect(authenticated).toMatchObject({ _tag: 'Host', session: { key } })
-    expect(yield* readOpenProject(f.journal)).toEqual(started)
+    const savedPane = process.env.TMUX_PANE
+    process.env.TMUX_PANE = pane.pane
+    try {
+      expect(yield* Effect.result(credentials.authenticate(key, Schema.decodeUnknownSync(HostCredential)(credential)))).toMatchObject(refused('RetiredSession'))
+      const { state: started } = yield* startWork(f.journal, active)
+      const authenticated = yield* credentials.authenticate(key, Schema.decodeUnknownSync(HostCredential)(credential))
+      expect(authenticated).toMatchObject({ _tag: 'Host', session: { key } })
+      expect(yield* readOpenProject(f.journal)).toEqual(started)
+    } finally {
+      if (savedPane === undefined) delete process.env.TMUX_PANE
+      else process.env.TMUX_PANE = savedPane
+    }
     expect(readProjectSessionFile(f.directory, f.journal.directory, key, 'secret')).toBeNull()
     const verifier = readProjectSessionFile(f.directory, f.journal.directory, key, 'verifier')
     if (!verifier) throw new Error('Expected private session verifier')

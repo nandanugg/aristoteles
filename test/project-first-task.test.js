@@ -76,6 +76,7 @@ exec ${quote(realTmux)} "$@"
   writeFileSync(launch, `#!/bin/sh
 umask 077
 if [ -n "$ARISTOTELES_BOOTSTRAP_PROJECT" ]; then
+  printf '%s' "$TMUX_PANE" > ${quote(captures)}/host.pane
   ${quote(process.execPath)} ${quote(bin)} session ack "$ARISTOTELES_BOOTSTRAP_SESSION" > ${quote(captures)}/host.intro || exit
   ${quote(process.execPath)} ${quote(bin)} session collect "$ARISTOTELES_BOOTSTRAP_SESSION" --noguide > ${quote(captures)}/host || exit
 else
@@ -92,8 +93,17 @@ exec sleep 90
     ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
   for (const key of ['TMUX', 'TMUX_PANE', 'ARISTOTELES_SESSION', 'ARISTOTELES_TOKEN']) delete env[key]
   const call = async (args, options = {}) => {
+    const childEnv = { ...env, ...(options.token ? { ARISTOTELES_TOKEN: options.token } : {}) }
+    // A host token authenticates the address of the host's own runner. The tests run outside
+    // that process, so they read the pane the fake launch recorded.
+    try { childEnv.TMUX_PANE = readFileSync(join(captures, 'host.pane'), 'utf8').trim() } catch {}
+    try {
+      const marker = JSON.parse(readFileSync(join(dir, '.work', 'current-host'), 'utf8'))
+      if (marker?.address?._tag === 'Pane') childEnv.TMUX_PANE = marker.address.id
+      if (marker?.address?._tag === 'Thread') childEnv.T3CODE_THREAD_ID = marker.address.id
+    } catch {}
     const child = Bun.spawn([process.execPath, bin, ...args], {
-      cwd: dir, env: { ...env, ...(options.token ? { ARISTOTELES_TOKEN: options.token } : {}) },
+      cwd: dir, env: childEnv,
       stdout: 'pipe', stderr: 'pipe',
     })
     const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])

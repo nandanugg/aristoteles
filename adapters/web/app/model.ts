@@ -4,7 +4,7 @@
 // records, so the CLI and the page read one model.
 import {
   capacity, Markdown, roleOf, taskRole,
-  type Of, type Project, type StaffSession, type Task,
+  type Of, type Project, type Runner, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
 import { estimateWords } from '../../../core/derived/project/usage.ts'
 export { estimateWords }
@@ -20,18 +20,20 @@ export const capacityWords = (value: NonNullable<ReturnType<typeof capacity>>): 
   Markdown.make(`${value.usedSubagents}/${value.usedSubagents + value.freeSubagents} subagents in use`),
 ]
 
-// A session's state as the old status colours, and the one predicate that says whether it
-// still holds a pane. The staff screen, the role directory and the terminal view share them.
+// A session's state as the old status colours, and the words for where it runs. The staff
+// screen, the role directory and the terminal view share them.
 export const sessionStatusClass = (session: StaffSession): string =>
   session._tag === 'Live' ? 'run'
     : session._tag === 'Paused' ? 'waits'
       : session._tag === 'Starting' ? 'starting' : 'closed'
 
-export const hasPane = (session: StaffSession): session is Extract<StaffSession, { _tag: 'Live' | 'Paused' }> =>
-  session._tag === 'Live' || session._tag === 'Paused'
-
-export const paneAddress = (session: StaffSession): string | undefined =>
-  hasPane(session) && session.address._tag === 'Pane' ? session.address.address : undefined
+export const addressWords = (address: Of<typeof Runner>): string => {
+  switch (address._tag) {
+    case 'Pane': return `pane ${address.id}`
+    case 'Thread': return `thread ${address.id}`
+    default: return address
+  }
+}
 
 // A staff row's words: the role names it serves.
 export const rowRoleWords = (project: Project, row: StaffingRow): readonly Of<typeof Markdown>[] =>

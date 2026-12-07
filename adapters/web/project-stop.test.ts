@@ -201,11 +201,11 @@ test('a stopped child pauses its own session and leaves another staff session li
     const firstStaff = staffed[0]!
     const secondStaff = staffed[1]!
     const first = yield* startSession(journal, project, {
-      key: session.key, staff: firstStaff, address: { _tag: 'Pane', address: Address.Pane.make('%2') },
+      key: session.key, staff: firstStaff, address: { _tag: 'Pane', id: Address.Pane.make('%2') },
       staffedIn: staffedIn(project),
     })
     yield* startSession(journal, first.state, {
-      key: other, staff: secondStaff, address: { _tag: 'Pane', address: Address.Pane.make('%3') },
+      key: other, staff: secondStaff, address: { _tag: 'Pane', id: Address.Pane.make('%3') },
       staffedIn: staffedIn(first.state),
     })
     return projectRunArea(dir, path, journal)

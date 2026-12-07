@@ -5,7 +5,6 @@ import { observeSession, startChild } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../../core/actions/task.ts'
 import { staffingRows } from '../../core/derived/project/staff-rows.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../core/state/host-review.ts'
-import { paneAddress } from './app/model.ts'
 import { reviewGroupCards, reviewQueue, staffView } from './app/project-staff.ts'
 import {
   queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState, reviewQueueWords,
@@ -24,7 +23,7 @@ import {
 } from '../../src/store/task.probe.ts'
 import type { Journal } from '../../core/services/project.ts'
 import {
-  Direction, ProposalKey, Staff, StaffingPlan, StaffSessionKey, TaskKey, staffedIn,
+  Address, Direction, ProposalKey, Staff, StaffingPlan, StaffSessionKey, TaskKey, staffedIn,
   type LiveSession, type Of, type Project,
   AiStaff } from '../../core/schema/project.ts'
 
@@ -111,16 +110,50 @@ const terminalControls = (view: VNode): ReadonlyMap<string, number> => {
   return counts
 }
 
+// The thread cards a view draws, keyed by the session each one names.
+const threadCards = (view: VNode): ReadonlyMap<string, string> => {
+  const found = new Map<string, string>()
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) { for (const item of node) walk(item); return }
+    if (node === null || typeof node !== 'object') return
+    const vnode = node as VNode<Record<string, unknown>>
+    if (typeof vnode.type === 'function') {
+      walk((vnode.type as unknown as (props: Record<string, unknown>) => unknown)(vnode.props))
+      return
+    }
+    const threadFor = vnode.props?.['data-thread-for']
+    const threadId = vnode.props?.['data-thread-id']
+    if (typeof threadFor === 'string' && typeof threadId === 'string') found.set(threadFor, threadId)
+    walk(toChildArray(vnode.props?.children ?? []))
+  }
+  walk(view)
+  return found
+}
+
 // One live session appears on every role its staff serves and in the Sessions list; only the
 // Sessions list offers the terminal, so the same session never shows the same control twice.
 test('the staff screen offers one terminal control for each session with a pane', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { project } = yield* ready(path)
-    const open = [...project.sessions.values()].filter((item) => paneAddress(item) !== undefined)
+    const open = [...project.sessions.values()].filter((item) =>
+      (item._tag === 'Live' || item._tag === 'Paused') && item.address._tag === 'Pane')
     expect(open.length).toBeGreaterThan(0)
     const controls = terminalControls(staffView({ project, events: [], openTerminal: () => {} }))
     expect([...controls.keys()].sort()).toEqual(open.map((item) => item.key).sort())
     expect(open.map((item) => controls.get(item.key))).toEqual(open.map(() => 1))
+  })))))
+
+test('a thread session shows its thread id and no terminal control', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project } = yield* ready(path)
+    const key = StaffSessionKey.make('session:' + '3'.repeat(32))
+    const id = Address.Thread.make('9f1e4b1c-2a3d-4e5f-8a9b-0c1d2e3f4a5b')
+    const started = yield* startSession(journal, project, {
+      key, staff: queueStaff.key, address: { _tag: 'Thread', id }, staffedIn: staffedIn(project),
+    })
+    const view = staffView({ project: started.state, events: [], openTerminal: () => {} })
+    expect(terminalControls(view).has(key)).toBe(false)
+    expect(threadCards(view).get(key)).toBe(String(id))
   })))))
 
 // Send a root task, start it, report it and record the owner's command outcomes, leaving it

@@ -2,7 +2,7 @@ import { html } from 'htm/preact'
 import { staffingRows, subscriptionsOf, type StaffingRow } from '../../../core/derived/project/staff-rows.ts'
 import { estimateWords, usageEstimate } from '../../../core/derived/project/usage.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
-import { capacityWords, paneAddress, rowRoleWords, sessionStatusClass } from './model.ts'
+import { addressWords, capacityWords, rowRoleWords, sessionStatusClass } from './model.ts'
 import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState } from '../../words/project.ts'
 import {
   aiStaffOf, hostRole, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Task,
@@ -13,12 +13,31 @@ import { staffWaitChip, waitReasonChip } from './project-reasons.ts'
 function SessionStatus({ session }: {
   readonly session: StaffSession
 }) {
-  const pane = paneAddress(session)
+  const where = session._tag === 'Live' || session._tag === 'Paused' ? ' · ' + addressWords(session.address) : ''
   return html`<span class=${`status ${sessionStatusClass(session)}`}>
-    ${session._tag}${pane === undefined ? '' : ` · pane ${pane}`}</span>`
+    ${session._tag}${where}</span>`
 }
 export const sessionStatus = (props: Parameters<typeof SessionStatus>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${SessionStatus} ...${props} key=${key} />`
+
+function SessionControl({ session, openTerminal }: {
+  readonly session: StaffSession
+  readonly openTerminal: ScreenProps['openTerminal']
+}): ReturnType<typeof html> | null {
+  switch (session._tag) {
+    case 'Starting':
+    case 'Ended': return null
+    case 'Live':
+    case 'Paused':
+      switch (session.address._tag) {
+        case 'Pane': return html`<button class="btn small" data-terminal-for=${session.key}
+          onClick=${() => openTerminal(session.key)}>Open the terminal</button>`
+        case 'Thread': return html`<span class="muted" data-thread-for=${session.key} data-thread-id=${session.address.id}>T3 Code thread ${session.address.id}</span>`
+        default: return session.address
+      }
+    default: return session
+  }
+}
 
 function SessionList({ project, openTerminal }: {
   readonly project: Project
@@ -27,13 +46,11 @@ function SessionList({ project, openTerminal }: {
   const sessions = [...project.sessions.values()].sort((left, right) => Number(right.startedIn) - Number(left.startedIn))
   if (!sessions.length) return html`<p class="muted">No staff session yet.</p>`
   return html`<ul class="staff-sessions">${sessions.map((session) => {
-    const pane = paneAddress(session)
     const staff = staffOfSession(project, session)
     return html`<li key=${session.key}>
       <div><strong>${staff?.name ?? session.staff}</strong><span class="muted"> · ${(staff?.roles ?? []).map((key) => project.roles.get(key)?.name ?? key).join(', ')}</span></div>
       ${sessionStatus({ session })}
-      ${pane === undefined ? null : html`<button class="btn small" data-terminal-for=${session.key}
-        onClick=${() => openTerminal(session.key)}>Open the terminal</button>`}
+      ${SessionControl({ session, openTerminal })}
     </li>`
   })}</ul>`
 }
@@ -64,8 +81,29 @@ function RoleTasks({ project, role, events }: {
 export const roleTasks = (props: Parameters<typeof RoleTasks>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${RoleTasks} ...${props} key=${key} />`
 
+// One session address row: a pane keeps its terminal word, a thread names its T3 Code thread.
+// A third address tag fails the build in the default branch.
+function SessionAddressRow({ session }: {
+  readonly session: StaffSession
+}): ReturnType<typeof html> | null {
+  switch (session._tag) {
+    case 'Starting':
+    case 'Ended': return null
+    case 'Live':
+    case 'Paused':
+      switch (session.address._tag) {
+        case 'Pane': return html`<div class="kv"><span class="k">Pane</span>
+          <span class="v" title=${session.address.id}>${session.address.id}</span></div>`
+        case 'Thread': return html`<div class="kv"><span class="k">Thread</span>
+          <span class="v" title=${session.address.id}>${session.address.id}</span></div>`
+        default: return session.address
+      }
+    default: return session
+  }
+}
+
 // One role, once: its staff and that staff's model, launch and assigned roles, the subscription's
-// estimate (or No estimate), its capacity, its current session and pane, and its tasks. W8's staff
+// estimate (or No estimate), its capacity, its current session and address, and its tasks. W8's staff
 // chip names the condition that holds the staff's work (no session, paused, or a full slot); the
 // task rows keep their own reason chips.
 function StaffRoleCard({ project, row, events }: {
@@ -75,7 +113,6 @@ function StaffRoleCard({ project, row, events }: {
 }) {
   const { role } = row
   const session = row._tag === 'Staffed' && row.session._tag === 'Session' ? row.session.session : undefined
-  const pane = session === undefined ? undefined : paneAddress(session)
   return html`<article class="card role-card" aria-label=${`Role ${role.name}`}>
     <div class="card-head">
       <span class="role-mark">${role.name.slice(0, 1)}</span>
@@ -98,8 +135,7 @@ function StaffRoleCard({ project, row, events }: {
         <div class="kv"><span class="k">Session</span><span class="v">
           ${session === undefined ? html`<span class="muted">No session yet</span>`
             : sessionStatus({ session })}</span></div>
-        ${pane === undefined ? null : html`<div class="kv"><span class="k">Pane</span>
-          <span class="v" title=${pane}>${pane}</span></div>`}
+        ${session === undefined ? null : SessionAddressRow({ session })}
         ${staffWaitChip({ project, staff: row.staff })}
       `}
       <div class="staff-label">Tasks</div>

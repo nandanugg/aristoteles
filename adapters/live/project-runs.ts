@@ -6,10 +6,11 @@ import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '
 import { acknowledgeSession, readOpenProject, reserveSession } from '../../core/actions/staff-session.ts'
 import {
   Address, EventNumber, FilePath, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
-  pendingContract, pendingFix, refuse, staffOfSession, staffedIn, subscriptionOfSession, type Of, type Pane, type Project, type Refusal, type Staff, type StoredEvent,
+  pendingContract, pendingFix, refuse, staffOfSession, staffedIn, subscriptionOfSession, type Of, Runner as EngineRunner, type Project, type Refusal, type Staff, type StoredEvent,
 } from '../../core/schema/project.ts'
 import {
-  dbPath, digest, HostCredential, LaunchNonce, LaunchVerifier, projectLock, ProjectCredential, removeProjectSession,
+  currentAddress, dbPath, digest, HostCredential, LaunchNonce, LaunchVerifier, projectLock, ProjectCredential,
+  removeProjectSession,
 } from '../../core/services/project.ts'
 import type { Journal } from '../../core/services/project.ts'
 import { reviewCohort } from '../../core/state/host-review.ts'
@@ -159,7 +160,10 @@ export const readProjectRun = (
   dir: string, db: string | undefined, journal: Journal, run: string,
 ): Of<typeof Run> => decodeRun(join(dir, runArea(dir, db, journal).relative, run + '.json'))
 
-export const projectRuns = (dir: string, db: string | undefined, journal: Journal) => {
+export const projectRuns = (
+  dir: string, db: string | undefined, journal: Journal,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+) => {
   const { database, relative } = runArea(dir, db, journal)
   const area = join(dir, relative)
   const file = (key: string) => join(area, key + '.json')
@@ -415,15 +419,15 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
       : Effect.fail(refuse('Unavailable', Rationale.make('Use the assigned staff session to begin task work.'))),
   }
   return {
-    // The pasted AI reserves itself as the host in the pane it already runs in. There is no
-    // second host pane: the session is journaled, acknowledged with this pane, and its run
+    // The pasted AI reserves itself as the host in the address it already runs in. There is no
+    // second host launch: the session is journaled, acknowledged with this address, and its run
     // token authenticates as Host for a staff that serves the Host role.
-    startCurrent: (staff: Staff, key: Of<typeof StaffSessionKey>, pane: Of<typeof Pane>) =>
+    startCurrent: (staff: Staff, key: Of<typeof StaffSessionKey>, address: Of<typeof EngineRunner>) =>
       Effect.scoped(Effect.gen(function* () {
         yield* projectLock(dir)
         const project = yield* readOpenProject(journal)
         const reserved = yield* reserveSession(journal, project, key, staff, staffedIn(project))
-        const acked = yield* acknowledgeSession(journal, reserved.state, key, pane)
+        const acked = yield* acknowledgeSession(journal, reserved.state, key, address)
         const token = 'run.' + suffix(key) + '.' + randomBytes(32).toString('hex')
         const verifier = LaunchVerifier.make(digest(token))
         try {
@@ -431,9 +435,7 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
           writeFileSync(file(suffix(key)), JSON.stringify(encode({
             _tag: 'Staff', session: { _tag: 'Session', key }, verifier, proof: verifier,
           })), { flag: 'wx', mode: 0o600 })
-          writeFileSync(join(dir, '.work', 'current-host'), JSON.stringify({
-            key, address: pane.address,
-          }), { mode: 0o600 })
+          writeFileSync(join(dir, '.work', 'current-host'), JSON.stringify({ key, address }), { mode: 0o600 })
         } catch (error) { throw error }
         return { token: Schema.decodeUnknownSync(ProjectCredential)(token), state: acked.state, key }
       })),
@@ -506,25 +508,27 @@ export const projectRuns = (dir: string, db: string | undefined, journal: Journa
         return bootstrapPane(dir, suffix(key))
       }), retired)
       if (!pane) return yield* Effect.fail(retired())
-      return yield* acknowledgeSession(journal, project, key, { _tag: 'Pane', address: Address.Pane.make(pane.pane) })
+      return yield* acknowledgeSession(journal, project, key, { _tag: 'Pane', id: Address.Pane.make(pane.pane) })
     })),
     authenticate: (token: Of<typeof ProjectCredential>): Effect.Effect<AuthenticatedActor, Refusal> => Effect.gen(function* () {
       const project = yield* readOpenProject(journal)
       const binding = boundHostSession(project)
       if (Schema.is(HostCredential)(token) && binding) {
-        const credentials = hostSessionCredentials(dir, journal, liveProjectBootstrap(dir, db, journal.directory))
+        const credentials = hostSessionCredentials(dir, journal, liveProjectBootstrap(dir, db, journal.directory), env)
         return yield* credentials.authenticate(binding.key, token)
       }
       const key = /^run\.([a-f0-9]{32})\.[a-f0-9]{64}$/u.exec(token)?.[1]
       if (!key) return yield* Effect.fail(retired())
       const run = yield* Effect.mapError(perform(() => read(key)), retired)
+      const address = yield* Effect.result(currentAddress(env))
       const hostMarker = (() => {
         try {
           const value = JSON.parse(readFileSync(join(dir, '.work', 'current-host'), 'utf8'))
           return typeof value === 'object' && value !== null ? value : null
         } catch { return null }
       })()
-      const markedRun = hostMarker?.key === 'session:' + key && hostMarker.address === process.env.TMUX_PANE
+      const markedRun = hostMarker?.key === 'session:' + key && Schema.is(EngineRunner)(hostMarker.address) &&
+        Result.isSuccess(address) && Schema.toEquivalence(EngineRunner)(hostMarker.address, address.success)
       const markedHost = hostMarker?.key === run.session.key
       if (!timingSafeEqual(Buffer.from(digest(token), 'hex'), Buffer.from(run.verifier, 'hex')) ||
           (!markedRun && (observeBootstrap(dir, key) !== 'live' ||
