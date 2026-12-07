@@ -540,7 +540,7 @@ const foldJournal = (
       }
     }
     // Only the group head's stop ends the group's assignment; a later member stops alone.
-    // The stop drops the head, so its identity is read from the requested target before the
+    // The stop drops the head, so its identity is read from the requested work before the
     // event and from the dispatch heads the journal recorded.
     const beforeStop = phaseBefore
     const requestedHead = beforeStop?._tag === 'Requested' && beforeStop.work._tag === 'Review'

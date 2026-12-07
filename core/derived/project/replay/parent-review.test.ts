@@ -665,9 +665,9 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('nested feedbac
       }
       if (basis.doneIn !== 'SegmentDone') throw new Error('Unexpected segment reference')
       const ref = citation === 'Unpinned' ? undefined : record(record(citation!).value!).doneIn === 'OlderPiece' ? older : source
-      const target = delivery === 'AfterWhole' ? replayFollowing(journal, state, () => [])
+      const replayed = delivery === 'AfterWhole' ? replayFollowing(journal, state, () => [])
         : delivery === 'AfterSegment' ? replayFollowing(journal, state, (entries) => entries.slice(0, 1)) : journal
-      const result = yield* Effect.result(review(target, state, taskKey, withSource(state, taskKey, ref)))
+      const result = yield* Effect.result(review(replayed, state, taskKey, withSource(state, taskKey, ref)))
       if (step.state.batch.length !== 3) {
         const code = ref !== source ? 'InvalidEvidence' : 'WrongMove'
         expect(result).toMatchObject({ _tag: 'Failure', failure: { code } })
@@ -790,11 +790,11 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
           (citation !== 'Current' && citation !== 'Stale' && citation !== 'Ambiguous'))
         throw new Error('Unexpected multi-part return step')
       const submitted = report(citation)
-      const target = delivery === 'Short' ? replayFollowing(journal, before, (entries) => entries.slice(0, 1))
+      const replayed = delivery === 'Short' ? replayFollowing(journal, before, (entries) => entries.slice(0, 1))
         : delivery === 'Reversed' ? replayFollowing(journal, before, (entries) => entries.map((entry, index) =>
           entry.line === 'Task' ? { ...entry, key: index === 0 ? piece : otherPiece } : entry))
         : journal
-      const attempt = yield* Effect.result(review(target, before, handoff, submitted))
+      const attempt = yield* Effect.result(review(replayed, before, handoff, submitted))
       if (citation !== 'Current' || delivery !== 'Complete') {
         expect(attempt).toMatchObject({ _tag: 'Failure', failure: { code: citation === 'Current' ? 'WrongMove' : 'InvalidEvidence' } })
         expect(yield* journal.eventsAfter(before.read)).toEqual([])

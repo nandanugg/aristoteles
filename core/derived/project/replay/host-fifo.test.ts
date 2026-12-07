@@ -602,9 +602,9 @@ test('the host FIFO traces replay the derived queue and its dispatch guard', () 
           if (step.action === 'dispatch') {
             const id = integer(picked(step.picks.id)) as number
             const before = view(cast, previous.review as ReadonlyMap<number, string>)
-            const target = before.tasks.get(cast.keys.get(id)!)
-            if (!target) throw new Error('Missing dispatch target')
-            const allowed = mayAssignTaskReview(before, target, live)
+            const task = before.tasks.get(cast.keys.get(id)!)
+            if (!task) throw new Error('Missing dispatch task')
+            const allowed = mayAssignTaskReview(before, task, live)
             const grew = started.length > previousStarted.length
             if (Result.isSuccess(allowed) !== grew) {
               expect(kind).toBe('mutant')

@@ -19,14 +19,14 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 
 // Opening supplies the owner in YAML. Answers use the full address printed by wait.
 export const projectQuestionCommand = (
-  journal: Journal, command: 'question' | 'answer', target: string, read: Of<typeof ReadPosition>, yaml: string,
+  journal: Journal, command: 'question' | 'answer', address: string, read: Of<typeof ReadPosition>, yaml: string,
 ): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> => Effect.gen(function* () {
   const raw = yield* Effect.try({
     try: (): unknown => Bun.YAML.parse(yaml),
     catch: () => projectRefuse('InvalidInput', Rationale.make('Load a valid YAML question or answer.')),
   })
   if (command === 'answer') {
-    const [subject, key, ...extra] = target.split('/')
+    const [subject, key, ...extra] = address.split('/')
     if (!subject || !key || extra.length)
       return yield* Effect.fail(projectRefuse('InvalidInput', Rationale.make('Use the full question address printed by work wait.')))
     const owner = subject === 'project' ? { _tag: 'Project' }
@@ -34,7 +34,7 @@ export const projectQuestionCommand = (
     const answer = yield* decodeQuestionInput(ProjectAnswer, raw)
     return yield* submit(journal, { read, line: 'Question', owner, key, move: 'answer', input: { answer } })
   }
-  const to = yield* decodeQuestionInput(questionLine.null.moves.open.input.fields.to, target === 'owner' ? { _tag: 'Human' } : { _tag: 'Staff', key: target })
+  const to = yield* decodeQuestionInput(questionLine.null.moves.open.input.fields.to, address === 'owner' ? { _tag: 'Human' } : { _tag: 'Staff', key: address })
   if (!isRecord(raw) || 'to' in raw) {
     return yield* Effect.fail(projectRefuse('InvalidInput', Rationale.make('Address the recipient in the command.')))
   }
@@ -63,19 +63,19 @@ export const projectSendCommand = (
 })
 
 export const projectReportCommand = (
-  journal: Journal, target: string, read: Of<typeof ReadPosition>, yaml: string,
+  journal: Journal, key: string, read: Of<typeof ReadPosition>, yaml: string,
   commands?: TaskCommands,
 ): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> => Effect.gen(function* () {
-  const key = yield* checkedTaskInput(TaskKey, target)
+  const taskKey = yield* checkedTaskInput(TaskKey, key)
   const report = yield* checkedTaskInput(Schema.Union([taskLine.Working.moves.next.submission.input, taskLine.Working.moves.raise.submission.input, taskLine.Sent.moves.raise.submission.input, taskLine.Sent.moves.next.submission.input]),
     yield* loadTaskYaml(yaml))
   if (Schema.is(taskLine.Sent.moves.raise.submission.input)(report))
-    return yield* submitChecked(journal, { read, line: 'Task', key, move: 'tooBig', input: report })
-  const committed = yield* reportWork(journal, key, read, report)
+    return yield* submitChecked(journal, { read, line: 'Task', key: taskKey, move: 'tooBig', input: report })
+  const committed = yield* reportWork(journal, taskKey, read, report)
   // A result opens its pinned commands whether or not it reports any file. A failure to run
   // or append command evidence leaves the accepted report available for recovery.
   if (commands && Schema.is(taskLine.Working.moves.next.submission.input)(report))
-    yield* Effect.result(runTaskCommands(journal, key, commands))
+    yield* Effect.result(runTaskCommands(journal, taskKey, commands))
   return committed
 })
 
@@ -90,24 +90,24 @@ export const projectAddBudgetCommand = (
 // One track event is one operation status change; the staff session that owns the attempt
 // reports it, and the engine checks the transition.
 export const projectTrackCommand = (
-  journal: Journal, target: string, read: Of<typeof ReadPosition>, yaml: string,
+  journal: Journal, key: string, read: Of<typeof ReadPosition>, yaml: string,
 ): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> => Effect.gen(function* () {
-  const key = yield* checkedTaskInput(TaskKey, target)
+  const taskKey = yield* checkedTaskInput(TaskKey, key)
   const operation = yield* checkedTaskInput(Operation, yield* loadTaskYaml(yaml))
-  return yield* submit(journal, { read, line: 'Task', key, move: 'track', input: operation })
+  return yield* submit(journal, { read, line: 'Task', key: taskKey, move: 'track', input: operation })
 })
 
 export const projectReviewCommand = (
-  journal: Journal, target: string, read: Of<typeof ReadPosition>, yaml: string,
+  journal: Journal, head: string, read: Of<typeof ReadPosition>, yaml: string,
 ): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> => Effect.gen(function* () {
-  const key = yield* checkedTaskInput(TaskKey, target)
+  const key = yield* checkedTaskInput(TaskKey, head)
   const facts = yield* checkedTaskInput(TaskReviewFacts, yield* loadTaskYaml(yaml))
   return yield* reportTaskReview(journal, key, read, facts)
 })
 
-export const projectBriefCommand = (journal: Journal, target: string) => Effect.gen(function* () {
-  const key = yield* checkedTaskInput(TaskKey, target)
-  const { project, task, history, events } = yield* taskBrief(journal, key)
+export const projectBriefCommand = (journal: Journal, key: string) => Effect.gen(function* () {
+  const taskKey = yield* checkedTaskInput(TaskKey, key)
+  const { project, task, history, events } = yield* taskBrief(journal, taskKey)
   return projectTaskWords(project, task, null, history, events)
 })
 
@@ -126,7 +126,7 @@ export const projectUsageWords = (
 
 // The host relays the owner's words, and the owner accepts or declines the ask.
 export const projectActCommand = (
-  journal: Journal, command: 'relay' | 'accept' | 'decline' | 'withdraw', target: string | undefined,
+  journal: Journal, command: 'relay' | 'accept' | 'decline' | 'withdraw', move: string | undefined,
   read: Of<typeof ReadPosition>, yaml?: string, why?: string,
 ): Effect.Effect<Committed, ProjectRefusal, ProjectAuthority> => Effect.gen(function* () {
   const invalid = () => projectRefuse('InvalidInput', Rationale.make('Use the checked act and address.'))
@@ -141,8 +141,8 @@ export const projectActCommand = (
     return yield* submit(journal, { read, line: 'Act', key: draft.key, move: 'relay',
       input: { words: draft.words, move: draft.move } })
   }
-  if (!target) return yield* Effect.fail(invalid())
-  const key = yield* checkedTaskInput(RelayedActKey, target)
+  if (!move) return yield* Effect.fail(invalid())
+  const key = yield* checkedTaskInput(RelayedActKey, move)
   if (command === 'accept') return yield* submit(journal, { read, line: 'Act', key, move: 'accept', input: {} })
   if (!why) return yield* Effect.fail(invalid())
   const reason = yield* checkedTaskInput(Rationale, why)

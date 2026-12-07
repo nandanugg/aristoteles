@@ -65,8 +65,8 @@ export const contractFixParent = (project: Project, task: Task): Task | undefine
 // pending while that parent is raised for ContractWrong. A leaf raised for a broken
 // promise names its parent instead; that replacement contract is its pending fix.
 export const pendingFix = (project: Project, task: Of<typeof TaskKey>) => {
-  const target = project.tasks.get(task)
-  const contractParent = target ? contractFixParent(project, target) : undefined
+  const raised = project.tasks.get(task)
+  const contractParent = raised ? contractFixParent(project, raised) : undefined
   return [...project.proposals.values()].find(({ subject, phase }) =>
     phase._tag !== 'Accepted' && phase._tag !== 'Removed' &&
     ((subject._tag === 'Fix' && subject.task === task) ||

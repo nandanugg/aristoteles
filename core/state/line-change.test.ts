@@ -24,11 +24,11 @@ test('each stored event belongs to one edge and every declared move has a codec'
         declared.push(from + '.' + move)
         const groups = edge.to instanceof Map ? [...edge.to.values()] : [edge.to]
         expect(groups.length).toBeGreaterThan(0)
-        for (const targets of groups) {
-          expect(targets.length).toBeGreaterThan(0)
-          expect(new Set(targets).size).toBe(targets.length)
-          for (const to of targets) expect(Object.hasOwn(table, to)).toBe(true)
-          if (move === 'next') expect(targets).not.toContain(from)
+        for (const destinations of groups) {
+          expect(destinations.length).toBeGreaterThan(0)
+          expect(new Set(destinations).size).toBe(destinations.length)
+          for (const to of destinations) expect(Object.hasOwn(table, to)).toBe(true)
+          if (move === 'next') expect(destinations).not.toContain(from)
         }
       }
     }
@@ -83,9 +83,9 @@ const lineProblems = (line: string, table: LineTable): string[] =>
         : owes.size === 0 || [...owes.values()].some((party) => party === 'None')
       if (noParty) problems.push(`${line}.${phase}.${move} names no party`)
       const groups = edge.to instanceof Map ? [...edge.to.values()] : [edge.to]
-      if (groups.length === 0 || groups.some((targets) => targets.length === 0))
+      if (groups.length === 0 || groups.some((destinations) => destinations.length === 0))
         problems.push(`${line}.${phase}.${move} has no destination`)
-      if (groups.some((targets) => new Set(targets).size !== targets.length))
+      if (groups.some((destinations) => new Set(destinations).size !== destinations.length))
         problems.push(`${line}.${phase}.${move} repeats a destination`)
     }
     return problems

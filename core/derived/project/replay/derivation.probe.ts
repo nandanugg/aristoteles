@@ -115,7 +115,7 @@ export const expectConsistent = (project: Project): void => {
     const observe = attemptToObserve(project, task)
     const drop = attemptToDrop(project, task)
     // The effective answers are gated: a replaced task has no observe/drop move, and a
-    // dropped task's settle target is its own unsettled attempt. The raw attempt functions
+    // dropped task's settle work is its own unsettled attempt. The raw attempt functions
     // keep their phase answer for replaced history and are compared only for current states.
     // The record rule: a report and a drop read the same journal record outside a working
     // attempt and a started result. This is the observe-vs-drop check.

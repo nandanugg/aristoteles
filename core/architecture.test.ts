@@ -78,10 +78,10 @@ const specifiersOf = (file: ts.SourceFile): ReadonlyArray<{ spec: string; line: 
 
 const browserImportViolations = (file: ts.SourceFile, rel: string): string[] =>
   specifiersOf(file).flatMap(({ spec, line }) => {
-    const target = posix.normalize(posix.join(posix.dirname(rel), spec)).replace(/\.[jt]sx?$/, '')
+    const imported = posix.normalize(posix.join(posix.dirname(rel), spec)).replace(/\.[jt]sx?$/, '')
     const serverModule =
-      /^core\/(actions|effects|services)\//.test(target) ||
-      /^adapters\/web\/(?!app\/)/.test(target)
+      /^core\/(actions|effects|services)\//.test(imported) ||
+      /^adapters\/web\/(?!app\/)/.test(imported)
     if (spec.startsWith('node:') || spec.startsWith('bun:') || serverModule)
       return [`${rel}:${line}: browser imports runtime ${spec}`]
     return []
@@ -93,14 +93,14 @@ const importViolations = (rel: string, text: string): ReadonlyArray<string> => {
   if (owner === null) return [`${rel}: is in no layer of the new tree`]
   return specifiersOf(parse(rel, text)).flatMap(({ spec, line }) => {
     if (!spec.startsWith('.')) return []
-    const target = posix.normalize(posix.join(posix.dirname(rel), spec)).replace(/\.[jt]sx?$/, '')
+    const imported = posix.normalize(posix.join(posix.dirname(rel), spec)).replace(/\.[jt]sx?$/, '')
     const at = `${rel}:${line}: imports ${spec}`
-    if (target === 'src' || target.startsWith('src/')) {
+    if (imported === 'src' || imported.startsWith('src/')) {
       if (!SRC_DOORS.includes(`${owner.tree}/${owner.name}`))
         return [`${at}, src/ (only core/schema and core/services import it)`]
       return []
     }
-    const to = layerOf(target)
+    const to = layerOf(imported)
     if (to === null) return []
     if (owner.tree === 'core')
       return to.tree === 'adapters'

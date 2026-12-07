@@ -176,10 +176,10 @@ const secondary = (
 ): Secondary | null => {
   if (check === 'derivationUnsettled') {
     const phase = task.phase._tag
-    const requires = (target: Parameters<typeof taskDutyOf>[1]) =>
+    const requires = (candidate: Parameters<typeof taskDutyOf>[1]) =>
       mutation === 'dropStartedPhases' &&
-        (target.phase._tag === 'ReadyToReview' || target.phase._tag === 'Reviewing')
-        ? false : dropRequiresFinding(project, target)
+        (candidate.phase._tag === 'ReadyToReview' || candidate.phase._tag === 'Reviewing')
+        ? false : dropRequiresFinding(project, candidate)
     if (phase === 'Dropped') {
       // The effective drop gates membership: a Replaced Dropped is off the line and its
       // own record is history, so neither the wait nor the page asks a finding.
@@ -325,13 +325,13 @@ for (const check of checks) for (const kind of kinds)
 
 // The post-fold answers. A move does not change membership, the parent partition or the
 // session facts, so admission/observation/mayStart are the pre-state model answers; the
-// Owes answers are looked up in the derivationOwes witness for the target's phase and
+// Owes answers are looked up in the derivationOwes witness for the task's phase and
 // possible-relevant facts. The lookup is a model answer, not a second derivation.
 const phaseKey = (tag: string): string => tag === 'Sent' ? 'DSent' : tag === 'Working' ? 'DWorking'
   : tag === 'ReadyToReview' ? 'DReadyToReview' : tag === 'Reviewing' ? 'DReviewing'
     : tag === 'Done' ? 'DDone' : tag === 'Split' ? 'DSplit' : tag === 'Raised' ? 'DRaised'
       : tag === 'Requested' ? 'DRequested' : 'DDropped'
-const targetSettled = (task: Parameters<typeof taskDutyOf>[1]): boolean => {
+const droppedSettled = (task: Parameters<typeof taskDutyOf>[1]): boolean => {
   const { phase } = task
   if (phase._tag !== 'Dropped') return false
   if (phase.found._tag !== 'None') return true
@@ -367,14 +367,14 @@ const oracleOwesKey = (facts: Facts): string => owesFactKey(
   facts.found || (facts.observed !== 'NoCarry' && facts.own !== 'NoAttempt' &&
     Number(facts.observed.value) === Number(facts.own.value)),
 )
-const targetOwesKey = (
+const foldedOwesKey = (
   facts: Facts, task: Parameters<typeof taskDutyOf>[1], membership: string,
 ): string => {
   const { phase } = task
   return owesFactKey(
     facts, phaseKey(phase._tag), membership,
     phase._tag === 'Requested' ? (phase.work._tag === 'Review' ? 'WorkReview' : 'WorkAttempt') : facts.work,
-    phase._tag === 'Reviewing' && phase.assignment._tag === 'Waiting', targetSettled(task),
+    phase._tag === 'Reviewing' && phase.assignment._tag === 'Waiting', droppedSettled(task),
   )
 }
 const admissionFactKey = (facts: Facts, membership: string): string => JSON.stringify({
@@ -390,7 +390,7 @@ const postFoldMismatch = (
   admissionOracle: ReadonlyArray<{ readonly facts: Facts; readonly answers: Readonly<Record<string, Plain>> }>,
 ): string | null => {
   const membership = taskMembership(folded, task) === 'Current' ? 'CurrentMember' : 'ReplacedMember'
-  const owesKey = targetOwesKey(facts, task, membership)
+  const owesKey = foldedOwesKey(facts, task, membership)
   const owes = owesOracle.find((row) => oracleOwesKey(row.facts) === owesKey)
   if (owes === undefined)
     return `Derivation differs after ${check}/success state ${index} (${step.action}) ${shown.for}: ` +

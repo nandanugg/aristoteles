@@ -275,7 +275,7 @@ A refusal prints `Code · explanation`. The common codes:
 | `RetiredSession` | The session or review is no longer current. | Wait for the new assignment; do not retry. |
 | `NoCapacity` | No free subagent slot. | Wait, end a session, or ask for staffing. |
 | `StaffingMinimum` | A required role or assignment is missing. | Read `work guide staffing`. |
-| `Unavailable` | The target cannot take the move now. | Re-read the target's phase. |
+| `Unavailable` | The subject cannot take the move now. | Re-read the subject's phase. |
 | `ProjectEnded` | The project has ended. | `work status`; no new work. |
 
 `work guide troubleshooting` expands these with the next step.

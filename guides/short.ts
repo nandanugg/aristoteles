@@ -11,7 +11,7 @@ export const SHORT_GUIDES = {
   'pointer/GuideHelp': 'Run `work guide cli` for every command, input and example.',
   'pointer/ContinueWait': 'Continue with work wait <token> --on={read}',
   'pointer/Answer': 'work answer "$ARISTOTELES_TOKEN" {address} --on={read} --file=answer.yaml',
-  'pointer/Review': 'work review "$ARISTOTELES_TOKEN" {target} --on={read} --file=facts.yaml',
+  'pointer/Review': 'work review "$ARISTOTELES_TOKEN" {key} --on={read} --file=facts.yaml',
   'pointer/ReviewStopped': 'After stopping the review, run work stopped "$ARISTOTELES_TOKEN" {task} --on={read} --file=found.yaml.',
   'pointer/Stopped': 'After stopping work, run work stopped "$ARISTOTELES_TOKEN" {task} --on={read} --file=found.yaml.',
   'pointer/DropSettled': 'Report what the stopped attempt found: work drop "$ARISTOTELES_TOKEN" {task} --on={read} --file=found.yaml.',
@@ -39,7 +39,7 @@ export const SHORT_GUIDES = {
   'hint/RetiredSession': 'Wait for the current assignment; do not retry the old session.',
   'hint/NoCapacity': 'Wait for a free subagent slot or ask the owner to change staffing.',
   'hint/StaffingMinimum': 'Read `work guide staffing`.',
-  'hint/Unavailable': 'Re-read the target phase; the move is not available now.',
+  'hint/Unavailable': 'Re-read the subject phase; the move is not available now.',
   'hint/ProjectEnded': 'The project has ended; run work status.',
 } as const
 

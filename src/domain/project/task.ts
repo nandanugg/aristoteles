@@ -47,8 +47,8 @@ export type Found = Of<typeof Found>
 // The finding is always present in the record; a result or drop without one reads None.
 const FoundObservation = Schema.Union([Schema.TaggedStruct('None', {}), Found])
 export const FoundField = FoundObservation.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const })))
-// An item's state is recorded with its Done result. A fixed target is a Revision of
-// one ref (diffable); a moving target is a Snapshot of the evidence observed.
+// An item's state is recorded with its Done result. A fixed revision is a Revision of
+// one ref (diffable); an item without a revision is a Snapshot of the evidence observed.
 export const ItemState = Schema.Union([
   Schema.TaggedStruct('None', {}),
   Schema.TaggedStruct('Revision', { ref: ShortAnswer }),

@@ -365,7 +365,7 @@ test('try again keeps its result and does not reopen a settled attempt', () =>
     const raised = (yield* reportReview(journal, assigned, 'Breaks')).state
     expect(raised.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'Tries' } })
     const assessed = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: raised.read, move: 'assess',
-      input: { missed: 'MovingArtifact', why: 'The target changed after the attempt.' } })).state
+      input: { missed: 'MovingArtifact', why: 'The artifact changed after the attempt.' } })).state
     const retried = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: assessed.read, move: 'tryAgain', input: {} })).state
     const task = retried.tasks.get(taskKey)
     expect(task?.phase).toMatchObject({ _tag: 'Sent', previous: { _tag: 'Present' } })
@@ -389,7 +389,7 @@ test('a dropped Sent task with a retained result is already settled', () =>
     const assigned = (yield* startChild(journal, ready, taskKey, live(ready), 'Review')).state
     const raised = (yield* reportReview(journal, assigned, 'Breaks')).state
     const assessed = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: raised.read, move: 'assess',
-      input: { missed: 'MovingArtifact', why: 'The target changed after the attempt.' } })).state
+      input: { missed: 'MovingArtifact', why: 'The artifact changed after the attempt.' } })).state
     const retried = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: assessed.read, move: 'tryAgain', input: {} })).state
     const sent = retried.tasks.get(taskKey)
     expect(sent?.phase).toMatchObject({ _tag: 'Sent', previous: { _tag: 'Present' } })

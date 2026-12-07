@@ -1,4 +1,4 @@
-// The direction dialog shows the declared fact names and target set the owner accepts. A task
+// The direction dialog shows the declared fact names and artifact set the owner accepts. A task
 // may name only those facts; the shipped send command refuses an undeclared one.
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
@@ -15,7 +15,7 @@ import { openProjectPage } from './browser/project-first-task.check.js'
 const declared = Schema.decodeUnknownSync(Direction)({
   ...direction,
   facts: ['Audience', 'System'],
-  targets: [
+  artifacts: [
     { name: 'Report', summary: 'The published report', access: 'Write', count: 'One' },
     { name: 'Source', summary: 'The repository the report reads', access: 'Read', count: 'Many' },
   ],
@@ -41,7 +41,7 @@ const waitingDirection = (journal, project, key) => Effect.gen(function* () {
   { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })).state
 })
 
-test('the direction dialog shows the declared facts and target set', () =>
+test('the direction dialog shows the declared facts and artifact set', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const dir = dirname(path)
@@ -63,13 +63,13 @@ test('the direction dialog shows the declared facts and target set', () =>
       const facts = dialog.getByRole('region', { name: 'Facts and targets' })
       yield* Effect.promise(() => facts.getByText('Audience', { exact: true }).waitFor())
       yield* Effect.promise(() => facts.getByText('System', { exact: true }).waitFor())
-      const targets = facts.getByRole('list', { name: 'Declared targets' })
-      yield* Effect.promise(() => targets.getByText('Report', { exact: true }).waitFor())
-      yield* Effect.promise(() => targets.getByText('Source', { exact: true }).waitFor())
-      yield* Effect.promise(() => targets.getByText('Write', { exact: true }).waitFor())
-      yield* Effect.promise(() => targets.getByText('Read', { exact: true }).waitFor())
-      yield* Effect.promise(() => targets.getByText('One', { exact: true }).waitFor())
-      yield* Effect.promise(() => targets.getByText('Many', { exact: true }).waitFor())
+      const artifacts = facts.getByRole('list', { name: 'Declared targets' })
+      yield* Effect.promise(() => artifacts.getByText('Report', { exact: true }).waitFor())
+      yield* Effect.promise(() => artifacts.getByText('Source', { exact: true }).waitFor())
+      yield* Effect.promise(() => artifacts.getByText('Write', { exact: true }).waitFor())
+      yield* Effect.promise(() => artifacts.getByText('Read', { exact: true }).waitFor())
+      yield* Effect.promise(() => artifacts.getByText('One', { exact: true }).waitFor())
+      yield* Effect.promise(() => artifacts.getByText('Many', { exact: true }).waitFor())
     } finally {
       if (browser) yield* Effect.promise(() => browser.close())
       server.stop()

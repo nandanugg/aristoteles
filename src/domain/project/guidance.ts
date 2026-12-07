@@ -47,10 +47,10 @@ export const latestDirection = (
 export type Lineage = 'Inside' | 'Outside'
 
 export const directionInLineage = (
-  project: Project, pinned: DirectionVersion, targetAcceptedIn: Of<typeof DirectionVersionSchema>['acceptedIn'],
+  project: Project, pinned: DirectionVersion, acceptedIn: Of<typeof DirectionVersionSchema>['acceptedIn'],
   excluded?: ProposalKey,
 ): Lineage => {
-  if (pinned.acceptedIn === targetAcceptedIn) return 'Inside'
+  if (pinned.acceptedIn === acceptedIn) return 'Inside'
   let current = pinned
   for (let step = 0; step <= project.proposals.size; step++) {
     const [next] = successors(project, current, excluded)
@@ -59,7 +59,7 @@ export const directionInLineage = (
     const direction = version && asDirection(version)
     if (!direction) return 'Outside'
     current = direction
-    if (current.acceptedIn === targetAcceptedIn) return 'Inside'
+    if (current.acceptedIn === acceptedIn) return 'Inside'
   }
   return 'Outside'
 }

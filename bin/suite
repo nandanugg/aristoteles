@@ -243,10 +243,10 @@ const changed = async () => {
   for (const path of scanned) {
     const from = rel(path)
     for (const spec of specifiersOf(readFileSync(path, 'utf8'))) {
-      const target = resolveSpecifier(from, spec)
-      if (target === undefined || target === from || target.startsWith('..')) continue
-      if (!importers.has(target)) importers.set(target, new Set())
-      importers.get(target).add(from)
+      const resolved = resolveSpecifier(from, spec)
+      if (resolved === undefined || resolved === from || resolved.startsWith('..')) continue
+      if (!importers.has(resolved)) importers.set(resolved, new Set())
+      importers.get(resolved).add(from)
     }
   }
 

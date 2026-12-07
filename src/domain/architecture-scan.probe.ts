@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import ts from 'typescript'
-import { canonical as targetOf, exportsOf, production, projectPath } from './architecture-projects.probe.ts'
+import { canonical, exportsOf, production, projectPath } from './architecture-projects.probe.ts'
 
 export interface Finding {
   readonly file: string
@@ -38,11 +38,11 @@ export function scan(program: ts.Program, root: string, included = contracts,
   const checker = program.getTypeChecker()
   const files = program.getSourceFiles().filter((file) => included(projectPath(root, file.fileName)))
   const result = new Map<string, Finding>()
-  const canonical = (symbol: ts.Symbol | undefined) => targetOf(checker, symbol)
+  const canonicalOf = (symbol: ts.Symbol | undefined) => canonical(checker, symbol)
   const effectDeclaration = (declaration: ts.Declaration | undefined, module: string) =>
     declaration !== undefined && new RegExp(`/effect/(?:dist|src)/${module}\\.[^/]+$`).test(declaration.getSourceFile().fileName)
   const native = (symbol: ts.Symbol | undefined, module: string) =>
-    canonical(symbol)?.declarations?.some((d) => effectDeclaration(d, module)) === true
+    canonicalOf(symbol)?.declarations?.some((d) => effectDeclaration(d, module)) === true
   const memberType = (symbol: ts.Symbol, node: ts.Node) => checker.getTypeOfSymbolAtLocation(symbol, node)
   const schemaOutput = (type: ts.Type) => {
     const output = type.getProperty('Type')
@@ -91,7 +91,7 @@ export function scan(program: ts.Program, root: string, included = contracts,
   const usedFunctions = (expression: ts.Expression, chain = new Set<ts.Symbol>()): ReadonlySet<string> => {
     if (ts.isParenthesizedExpression(expression)) return usedFunctions(expression.expression, chain)
     if (ts.isIdentifier(expression)) {
-      const symbol = canonical(checker.getSymbolAtLocation(expression))
+      const symbol = canonicalOf(checker.getSymbolAtLocation(expression))
       if (!symbol || chain.has(symbol)) return new Set()
       const binding = symbol.valueDeclaration
       return binding && ts.isVariableDeclaration(binding) && binding.initializer
@@ -100,7 +100,7 @@ export function scan(program: ts.Program, root: string, included = contracts,
     if (!ts.isCallExpression(expression)) return new Set()
     const callee = expression.expression
     const member = ts.isPropertyAccessExpression(callee) ? callee : undefined
-    const symbol = canonical(checker.getSymbolAtLocation(member?.name ?? callee))
+    const symbol = canonicalOf(checker.getSymbolAtLocation(member?.name ?? callee))
     const detects = new Set<string>()
     if (member?.name.text === 'pipe') {
       for (const part of [member.expression, ...expression.arguments]) {
@@ -181,7 +181,7 @@ export function scan(program: ts.Program, root: string, included = contracts,
   const dependencies = new Map<ts.Declaration, Map<ts.Declaration, string>>()
   for (const file of files) {
     const fileName = projectPath(root, file.fileName)
-    const exports = new Set(exportsOf(checker, file).map(canonical))
+    const exports = new Set(exportsOf(checker, file).map(canonicalOf))
     const visitDeclaration = (node: ts.Node) => {
       if (!ts.isTypeAliasDeclaration(node) && !ts.isInterfaceDeclaration(node) && !ts.isVariableDeclaration(node)
         && !ts.isFunctionDeclaration(node) && !ts.isClassDeclaration(node)) return
@@ -407,14 +407,14 @@ export function scan(program: ts.Program, root: string, included = contracts,
     const starExports = file.statements.filter((node): node is ts.ExportDeclaration =>
       ts.isExportDeclaration(node) && !node.exportClause && node.moduleSpecifier !== undefined)
     for (const exposed of exportsOf(checker, file)) {
-      const target = canonical(exposed)
-      const declarations = target?.declarations ?? []
+      const exposedCanonical = canonicalOf(exposed)
+      const declarations = exposedCanonical?.declarations ?? []
       if (!declarations.some((decl) => uncheckedContracts.has(decl)) ||
           declarations.some((decl) => decl.getSourceFile() === file)) continue
       const site = exposed.declarations?.find((decl) => decl.getSourceFile() === file) ??
         starExports.find((statement) => {
           const module = checker.getSymbolAtLocation(statement.moduleSpecifier!)
-          return module && checker.getExportsOfModule(module).some((member) => canonical(member) === target)
+          return module && checker.getExportsOfModule(module).some((member) => canonicalOf(member) === exposedCanonical)
         })
       if (site) {
         const item = {
@@ -430,20 +430,20 @@ export function scan(program: ts.Program, root: string, included = contracts,
     if (!issuerScope(fileName)) continue
     const assertions = (node: ts.Node, name: string): void => {
       if (ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) {
-        const target = checker.getTypeAtLocation(node.type)
+        const asserted = checker.getTypeAtLocation(node.type)
         const received = checker.getTypeAtLocation(node.expression)
-        const keys = brandKeys(target)
+        const keys = brandKeys(asserted)
         const input = brandKeys(received)
         const report = (path: string, rule: string) => {
           const item = { file: fileName, declaration: name, path, rule, source: sourceKey(node, file) }
           result.set(keyOf(item), item)
         }
         for (const brand of keys.filter((key) => !input.includes(key))) report(brand, 'brand-cast')
-        const declarations = [target.aliasSymbol, target.getSymbol()].flatMap((symbol) => symbol?.declarations ?? [])
+        const declarations = [asserted.aliasSymbol, asserted.getSymbol()].flatMap((symbol) => symbol?.declarations ?? [])
         const projectRecord = keys.length === 0 && declarations.some((decl) =>
           projectPath(root, decl.getSourceFile().fileName).startsWith('src/domain/project/'))
         if (projectRecord && (received.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown) ||
-            !checker.isTypeAssignableTo(received, target))) report('$', 'domain-cast')
+            !checker.isTypeAssignableTo(received, asserted))) report('$', 'domain-cast')
       }
       const identifier = 'name' in node && node.name && ts.isIdentifier(node.name as ts.Node)
         ? (node.name as ts.Identifier).text : name

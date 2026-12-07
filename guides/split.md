@@ -59,8 +59,8 @@ The change set names every item once by its facts:
 - a **changed** item gets a fresh `task` key and its item facts; the engine opens one part
   for it. Its facts still identify the same item, so they may equal the basis item's facts;
   what changed is its **state**, recorded with the Done result as
-  `{ _tag: Revision, ref }` (a fixed target, diffable) or `{ _tag: Snapshot, evidence }`
-  (a moving target, observed with evidence);
+  `{ _tag: Revision, ref }` (a fixed revision, diffable) or `{ _tag: Snapshot, evidence }`
+  (an item without a revision, observed as a Snapshot);
 - an **unchanged** item keeps the basis run's item key and the same facts; the engine records
   that key in the parent's `previous` and carries its Done result from the basis run's Done
   collection with **no task and no tokens**.

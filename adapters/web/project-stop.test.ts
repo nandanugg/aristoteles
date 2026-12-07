@@ -354,13 +354,13 @@ test('directory and symlink markers are not folded to Paused', () => withJournal
     expect(lstatSync(join(area, run)).isDirectory()).toBe(true)
 
     rmSync(join(area, run), { recursive: true, force: true })
-    const target = join(dir, 'outside-target')
-    writeFileSync(target, 'keep')
-    symlinkSync(target, join(area, run))
+    const link = join(dir, 'outside-link')
+    writeFileSync(link, 'keep')
+    symlinkSync(link, join(area, run))
     const linked = await read()
     expect(linked.paused.size).toBe(0)
     expect(linked.project.sessions.get(session.key)?._tag).toBe('Live')
-    expect(readFileSync(target, 'utf8')).toBe('keep')
+    expect(readFileSync(link, 'utf8')).toBe('keep')
     expect(lstatSync(join(area, run)).isSymbolicLink()).toBe(true)
   } finally {
     tmux(dir, 'kill-server')
@@ -414,11 +414,11 @@ test('the automatic stop hook refuses a marker symlink, a directory and a FIFO',
   mkdirSync(area, { recursive: true })
   const marker = join(area, run)
   try {
-    const target = join(outside, 'keep')
-    writeFileSync(target, 'keep')
-    symlinkSync(target, marker)
+    const link = join(outside, 'keep')
+    writeFileSync(link, 'keep')
+    symlinkSync(link, marker)
     expect(runStopHook(dir).exitCode).toBe(0)
-    expect(readFileSync(target, 'utf8')).toBe('keep')
+    expect(readFileSync(link, 'utf8')).toBe('keep')
 
     rmSync(marker, { force: true })
     mkdirSync(marker)

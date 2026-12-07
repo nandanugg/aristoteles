@@ -43,8 +43,8 @@ const engineRows = (): ReadonlyMap<string, Row> => {
       const owes: string | ReadonlyMap<string, string> = move.owes ?? row.owes
       const to = move.to as readonly string[] | ReadonlyMap<string, readonly string[]>
       if (typeof owes === 'string') {
-        const targets: readonly string[] = to instanceof Map ? [...to.values()].flat() : (to as readonly string[])
-        return targets.map((target) => ({ to: target, by: owes }))
+        const destinations: readonly string[] = to instanceof Map ? [...to.values()].flat() : (to as readonly string[])
+        return destinations.map((destination) => ({ to: destination, by: owes }))
       }
       if (to instanceof Map) {
         const missing = [...owes.keys()].filter((tag) => !to.has(tag))
@@ -53,8 +53,8 @@ const engineRows = (): ReadonlyMap<string, Row> => {
           throw new Error(`${phase}.${name} keyed owes/to mismatch: missing=[${missing.join(',')}] extra=[${extra.join(',')}]`)
       }
       return [...owes.entries()].flatMap(([tag, by]) => {
-        const targets: readonly string[] = to instanceof Map ? to.get(tag)! : (to as readonly string[])
-        return targets.map((target) => ({ to: target, by }))
+        const destinations: readonly string[] = to instanceof Map ? to.get(tag)! : (to as readonly string[])
+        return destinations.map((destination) => ({ to: destination, by }))
       })
     })
     const unique = moves.filter((move, index) =>

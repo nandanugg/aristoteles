@@ -5,15 +5,15 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 cd "$root"
 bun install --frozen-lockfile
 mkdir -p "$HOME/.local/bin"
-target="$HOME/.local/bin/work"
-if [ -e "$target" ] || [ -L "$target" ]; then
-  if [ -L "$target" ] && [ "$(readlink "$target")" = "$root/bin/work.js" ]; then
+link="$HOME/.local/bin/work"
+if [ -e "$link" ] || [ -L "$link" ]; then
+  if [ -L "$link" ] && [ "$(readlink "$link")" = "$root/bin/work.js" ]; then
     :
   else
-    printf 'Leaving the existing %s; remove it to install aristoteles there.\n' "$target"
+    printf 'Leaving the existing %s; remove it to install aristoteles there.\n' "$link"
   fi
 else
-  ln -s "$root/bin/work.js" "$target"
+  ln -s "$root/bin/work.js" "$link"
 fi
 case ":$PATH:" in
   *":$HOME/.local/bin:"*) ;;

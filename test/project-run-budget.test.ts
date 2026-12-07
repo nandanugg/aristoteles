@@ -361,7 +361,7 @@ test('a spent minutes run never stalls when idle: work wait shows add-budget wit
   })))))
 
 // D2: when Run 1's minutes expire while Run 2 writes an event, Run 1 is raised in the same
-// transaction without any event targeting Run 1.
+// transaction without any event naming Run 1.
 test('a spent minutes run raises automatically when another run writes an event', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)

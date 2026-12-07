@@ -10,7 +10,7 @@ project's files to guess an input shape.
 
 - **`Stale`** — the journal moved past your `--on` read. Run `work wait` and use the new read
   position. Do not retry with the old number.
-- **`WrongMove`** — the target is not in a phase where that move applies. Read the task brief
+- **`WrongMove`** — the task or proposal is not in a phase where that move applies. Read the brief
   or proposal again; the phase and the owed party change what is legal.
 - **`WrongActor`** — you are not the party that owes the move. The owner's choices need the
   owner's terminal or the page; staff moves need the assigned staff session; sender moves need
@@ -28,7 +28,7 @@ project's files to guess an input shape.
   child to finish, end a session, or ask the owner to change staffing.
 - **`StaffingMinimum`** — the staffing plan is missing a required role or assignment. Check
   `work guide staffing` and the current accepted planning.
-- **`Unavailable`** — the command is valid but the target cannot do it now, for example a
+- **`Unavailable`** — the command is valid but the subject cannot do it now, for example a
   task that is not raised or a question that is already answered.
 - **`ProjectEnded`** — the project has ended. Read `work status`; there is no work to start.
 - **`InvalidInput · The file is not a format 57 project journal`** — the database file belongs

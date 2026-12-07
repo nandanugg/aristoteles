@@ -197,7 +197,7 @@ test('a command reserved before a basis replacement is not started', () => withJ
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const commands = liveTaskCommands(directory)
-    const working = yield* toWorking(journal, mixedDirection("printf 'old\\n' >> live-target"))
+    const working = yield* toWorking(journal, mixedDirection("printf 'old\\n' >> live-output"))
     const ready = yield* staffInput(journal, resultInput(working.state.read))
     const begun = yield* Deferred.make<void>()
     const go = yield* Deferred.make<void>()
@@ -215,11 +215,11 @@ test('a command reserved before a basis replacement is not started', () => withJ
       directory: journal.directory, database: journal.database,
       reportedIn: oldTask.phase.result.reportedIn, slot: OptionIndex.make(0), rule: oldRule,
     }
-    const replaced = yield* accept(journal, ready.state, mixedDirection("printf 'new\\n' >> live-target"))
+    const replaced = yield* accept(journal, ready.state, mixedDirection("printf 'new\\n' >> live-output"))
     expect(replaced.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'ReadyToReview' })
     yield* Deferred.succeed(go, undefined)
     expect(yield* Fiber.join(pending)).toMatchObject({ _tag: 'Failure', failure: { code: 'Stale' } })
-    expect(existsSync(join(directory, 'live-target'))).toBe(false)
+    expect(existsSync(join(directory, 'live-output'))).toBe(false)
     // The reservation belonged to a command that never started, so it is released.
     expect(yield* readCommandCapture(directory, oldReceipt)).toEqual({ _tag: 'NotStarted' })
   })))), 30_000)

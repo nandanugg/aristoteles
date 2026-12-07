@@ -66,10 +66,10 @@ const yaml = (text: string, file: string) => Effect.try({
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 // A review file is one member's facts or a full group's `members`, never a bare head.
-export const reviewMembers = (target: Of<typeof TaskKey>, value: unknown) => Effect.gen(function* () {
+export const reviewMembers = (head: Of<typeof TaskKey>, value: unknown) => Effect.gen(function* () {
   if (isRecord(value) && 'members' in value)
     return (yield* decode(Schema.Struct({ members: ReviewGroup }), value)).members
-  return [{ task: target, facts: yield* decode(TaskReviewFacts, value) }]
+  return [{ task: head, facts: yield* decode(TaskReviewFacts, value) }]
 })
 // One fresh review may serve a whole guidance group. Wait prints every member's own facts
 // and the group's review command; a member with a requested stop gets the stop command
@@ -117,12 +117,12 @@ export const taskReviewWaitText = (
     ]),
     ...(reviewable ? [
       ...live.flatMap(memberWords),
-      guideText('pointer/Review', { target: head, read }),
+      guideText('pointer/Review', { key: head, read }),
       `The facts file carries members: ${live.map(({ key }) => key).join(', ')}.`,
     ] : []),
   ] : [
     ...group.flatMap(memberWords),
-    guideText('pointer/Review', { target: head, read }),
+    guideText('pointer/Review', { key: head, read }),
     ...(group.length > 1 ? [`The facts file carries members: ${group.map(({ key }) => key).join(', ')}.`] : []),
   ]
   return TaskBriefText.make(lines.join('\n'))
@@ -345,31 +345,31 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   }
   if (command === 'usage') {
     if (subject !== undefined || extra.length) return yield* Effect.fail(invalid())
-    const target = act as Of<typeof StaffSessionKey> | undefined
+    const session = act as Of<typeof StaffSessionKey> | undefined
     const flags = parsed.flags
     const proper = flags.every(([key, value]) =>
       (key === 'model' && value === true) || (key === 'tokens' && typeof value === 'string')) &&
       new Set(flags.map(([key]) => key)).size === flags.length
     if (!proper) return yield* Effect.fail(invalid())
     const measured = parsed.one('tokens')
-    // The per-model view is read-only and needs no target. A manual report names its own
+    // The per-model view is read-only and needs no session. A manual report names its own
     // session and only corrects that paused or ended observation.
-    if (target === undefined) {
+    if (session === undefined) {
       if (measured !== undefined || !flags.some(([key]) => key === 'model')) return yield* Effect.fail(invalid())
       yield* actor
       return [...projectUsageWords(project, yield* journal.eventsAfter(ReadPosition.make(0)))]
     }
-    if (measured === undefined || !Schema.is(StaffSessionKey)(target))
+    if (measured === undefined || !Schema.is(StaffSessionKey)(session))
       return yield* Effect.fail(invalid())
     // A manual report is an owner-terminal act, never the host's or a staff token's.
     yield* requireOwnerTerminal()
     if (!/^\d+$/u.test(measured)) return yield* Effect.fail(invalid())
     const tokens = yield* decode(TokenCount, Number(measured))
-    const committed = yield* runs.sessions.recordUsage(target, tokens)
+    const committed = yield* runs.sessions.recordUsage(session, tokens)
     if (!committed) return yield* Effect.fail(refuse('WrongMove', Rationale.make(
       'That session cannot record usage.')))
     const view = yield* readProject(journal)
-    return [`Recorded ${tokens} tokens on ${target}.`, ...commitWords(committed),
+    return [`Recorded ${tokens} tokens on ${session}.`, ...commitWords(committed),
       ...projectUsageWords(view, yield* journal.eventsAfter(ReadPosition.make(0)))]
   }
   if (command === 'session' && known([])) {
@@ -477,7 +477,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       return [...updates, 'Draft for review (proposal.json)', proposalText(proposal.subject.value),
         proposalReviewDirection.name,
         JSON.stringify(proposalReviewRules(proposal.subject.value._tag), null, 2),
-        guideText('pointer/Review', { target: proposal.key, read: view.read }),
+        guideText('pointer/Review', { key: proposal.key, read: view.read }),
         continuation(view.read),
       ]
     }
@@ -495,11 +495,11 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       return [...updates, by._tag === 'Host'
         ? 'The bound host can send a task. Read ' + view.read + '.' : 'Nothing is due.', ...waiting, follow]
     }
-    const { subject: target, read: basis } = step
-    if (target._tag === 'Question') return [...updates, ...projectQuestionWords(target, basis), follow]
-    if (target._tag === 'Act') return [...updates, relayedActWords(view, target.act), follow]
-    if (target._tag === 'Proposal') return [...updates, 'Read ' + basis + '. Proposal ' + target.proposal.key + ' is due.', follow]
-    const task = target.task
+    const { subject, read: basis } = step
+    if (subject._tag === 'Question') return [...updates, ...projectQuestionWords(subject, basis), follow]
+    if (subject._tag === 'Act') return [...updates, relayedActWords(view, subject.act), follow]
+    if (subject._tag === 'Proposal') return [...updates, 'Read ' + basis + '. Proposal ' + subject.proposal.key + ' is due.', follow]
+    const task = subject.task
     if (step.for === 'Assign') {
       const committed = yield* runs.sessions.child(by.session.key, task.key, 'Review', staffedIn(view))
       const changed = sessionUpdates(committed.state, session, yield* journal.eventsAfter(view.read), view.read)
@@ -574,13 +574,13 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     const view = yield* readProject(journal)
     const task = view.tasks.get(key)
     const pending = task && taskDropRequest(task)
-    const target = { read: basis, line: 'Task', key, move: 'stopped' } as const
+    const head = { read: basis, line: 'Task', key, move: 'stopped' } as const
     if (!task || !pending) return yield* Effect.fail(invalid())
     const found = yield* decode(Found, yield* yaml(yield* file(), parsed.one('file') ?? 'the finding'))
     const work = pending.work
     if (work._tag === 'Attempt') {
       if (by._tag !== 'Staff' || by.session.key !== work.session) return yield* Effect.fail(invalid())
-      return commitWords(yield* write({ ...target,
+      return commitWords(yield* write({ ...head,
         input: { _tag: 'Work', attempt: work.attempt, found } }))
     }
     const { assignment } = work
@@ -589,7 +589,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       : undefined
     if (reviewStop && reviewStop.key === assignment.actor.key &&
         reviewStop.queuedIn === assignment.queuedIn) {
-      const committed = yield* write({ ...target,
+      const committed = yield* write({ ...head,
         input: { _tag: 'Review', queuedIn: reviewStop.queuedIn, found } })
       yield* Effect.result(runs.review)
       return commitWords(committed)
@@ -616,17 +616,17 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   }
   if (act && !subject && (command === 'assess' || command === 'try-again' || command === 'take-as-is' || command === 'drop')) {
     const key = yield* decode(TaskKey, act)
-    const target = { read: basis, line: 'Task', key } as const
+    const head = { read: basis, line: 'Task', key } as const
     if (command === 'assess' && known(['on', 'file'])) {
       const input = yield* decode(Assessment, yield* yaml(yield* file(), parsed.one('file') ?? 'the input file'))
-      return commitWords(yield* write({ ...target, move: 'assess', input }))
+      return commitWords(yield* write({ ...head, move: 'assess', input }))
     }
     if (command === 'try-again' && known(['on']))
-      return commitWords(yield* write({ ...target, move: 'tryAgain', input: {} }))
+      return commitWords(yield* write({ ...head, move: 'tryAgain', input: {} }))
     if (command === 'take-as-is' && known(['on', 'why'])) {
       yield* requireOwnerTerminal()
       const why = yield* decode(Rationale, parsed.one('why'))
-      const committed = yield* write({ ...target, move: 'takeAsIs', input: { why } })
+      const committed = yield* write({ ...head, move: 'takeAsIs', input: { why } })
       yield* Effect.result(runs.review)
       return commitWords(committed)
     }
@@ -638,13 +638,13 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       if (settled?._tag === 'Dropped') {
         if (named === undefined) return yield* Effect.fail(invalid())
         const found = yield* decode(Found, yield* yaml(yield* file(), named))
-        return commitWords(yield* write({ ...target, move: 'drop', input: { why: settled.why, found } }))
+        return commitWords(yield* write({ ...head, move: 'drop', input: { why: settled.why, found } }))
       }
       const why = yield* decode(Rationale, parsed.one('why'))
       // A started drop reads the whole finding, evidence included, from its checked file.
       const found = named === undefined ? { _tag: 'None' as const }
         : yield* decode(Found, yield* yaml(yield* file(), named))
-      const committed = yield* write({ ...target, move: 'drop', input: { why, found } })
+      const committed = yield* write({ ...head, move: 'drop', input: { why, found } })
       yield* Effect.result(runs.review)
       return commitWords(committed)
     }

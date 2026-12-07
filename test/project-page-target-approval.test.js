@@ -1,6 +1,6 @@
-// A later direction version's targets are part of its B18 difference: the card shows the
-// added and removed targets, acceptance adds to the approved set without replacing it, and
-// work using a removed target is rechecked. Project.next no longer approves targets after
+// A later direction version's artifacts are part of its B18 difference: the card shows the
+// added and removed artifacts, acceptance adds to the approved set without replacing it, and
+// work using a removed artifact is rechecked. Project.next no longer approves artifacts after
 // activation.
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
@@ -19,13 +19,13 @@ import { openProjectPage } from './browser/project-first-task.check.js'
 
 const declared = Schema.decodeUnknownSync(Direction)({
   ...Schema.encodeSync(Direction)(direction),
-  targets: [
+  artifacts: [
     { name: 'Source', summary: 'The source read', access: 'Read', count: 'Many' },
     { name: 'Report', summary: 'The published report', access: 'Write', count: 'One' },
   ],
 })
-const revised = (targets) => Schema.decodeUnknownSync(Direction)({
-  ...Schema.encodeSync(Direction)(declared), targets,
+const revised = (artifacts) => Schema.decodeUnknownSync(Direction)({
+  ...Schema.encodeSync(Direction)(declared), artifacts,
 })
 const files = Schema.decodeUnknownSync(ApprovedFiles)([
   { path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' },
@@ -38,7 +38,7 @@ const latestDirection = (project) => {
   return { number: accepted.phase.number, acceptedIn: accepted.phase.acceptedIn, value: accepted.subject.value }
 }
 
-// Open a task naming a target and report a write citing it.
+// Open a task naming an artifact and report a write citing it.
 const writeTask = (journal, named, live) => Effect.gen(function* () {
   const project = yield* readOpenProject(journal)
   const key = TaskKey.make('task:' + named.toLowerCase())
@@ -52,7 +52,7 @@ const writeTask = (journal, named, live) => Effect.gen(function* () {
   const reported = yield* staffInput(journal, {
     read: begun.state.read, line: 'Task', key, move: 'next',
     input: { attempt: 1, summary: 'Result', found: { _tag: 'Partly', evidence: [
-      { ...artifactQuote, source: { _tag: 'Target', name: Name.make(named) } }] },
+      { ...artifactQuote, source: { _tag: 'Artifact', name: Name.make(named) } }] },
     files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }] },
   }, live)
   return { key, state: reported.state }
@@ -75,7 +75,7 @@ const waitingDirection = (journal, project, key, value) => Effect.gen(function* 
   return reviewed.state
 })
 
-test('a direction acceptance on the page adds targets without replacing them and rechecks a removed one', () =>
+test('a direction acceptance on the page adds artifacts without replacing them and rechecks a removed one', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
@@ -83,19 +83,19 @@ test('a direction acceptance on the page adds targets without replacing them and
     const started = (yield* startWork(journal, active)).state
     // Open work using Report, which the next direction version removes.
     const reportTask = yield* writeTask(journal, 'Report', session)
-    const v2 = revised([declared.targets[0], { name: 'Ledger', summary: 'The ledger write', access: 'Write', count: 'One' }])
-    const key = ProposalKey.make('proposal:targets-v2')
+    const v2 = revised([declared.artifacts[0], { name: 'Ledger', summary: 'The ledger write', access: 'Write', count: 'One' }])
+    const key = ProposalKey.make('proposal:artifacts-v2')
     const project = yield* waitingDirection(journal, started, key, v2)
     expect(Bun.spawnSync(['git', 'init', '-q', dirname(path)]).exitCode).toBe(0)
     expect(Bun.spawnSync(['git', '-C', dirname(path), 'config', 'user.name', owner.name]).exitCode).toBe(0)
     const server = yield* Effect.promise(() => startProjectServer(dirname(path), { ARISTOTELES_DB: path }, 0))
     let browser
     try {
-      // The post-activation target approval is gone: the HTTP route refuses Project.next.
+      // The post-activation artifact approval is gone: the HTTP route refuses Project.next.
       const refused = yield* Effect.promise(() => fetch(new URL('/api/project/submissions', server.url), {
         method: 'POST', headers: { origin: server.url.origin, 'content-type': 'application/json' },
         body: JSON.stringify({ read: project.read, line: 'Project', move: 'next',
-          input: { files, targets: [Name.make('Source')] } }),
+          input: { files, artifacts: [Name.make('Source')] } }),
       }))
       expect(refused.status).toBe(409)
       expect((yield* Effect.promise(() => refused.json())).code).toBe('WrongMove')
@@ -112,7 +112,7 @@ test('a direction acceptance on the page adds targets without replacing them and
       let accepted = yield* readOpenProject(journal)
       const deadline = Date.now() + 5000
       while ((accepted.phase._tag !== 'Active' && accepted.phase._tag !== 'Started' ||
-          !accepted.phase.targets.includes(Name.make('Ledger'))) && Date.now() < deadline) {
+          !accepted.phase.artifacts.includes(Name.make('Ledger'))) && Date.now() < deadline) {
         yield* Effect.promise(() => Bun.sleep(25))
         accepted = yield* readOpenProject(journal)
       }
@@ -122,10 +122,10 @@ test('a direction acceptance on the page adds targets without replacing them and
     }
     const accepted = yield* readOpenProject(journal)
     if (accepted.phase._tag !== 'Active' && accepted.phase._tag !== 'Started') throw new Error('Phase changed')
-    // The added target joined the set; the earlier approved target was not replaced.
-    expect(accepted.phase.targets).toContain(Name.make('Source'))
-    expect(accepted.phase.targets).toContain(Name.make('Ledger'))
-    // A write naming the added target is admitted. The server ends fixture sessions, so a
+    // The added artifact joined the set; the earlier approved artifact was not replaced.
+    expect(accepted.phase.artifacts).toContain(Name.make('Source'))
+    expect(accepted.phase.artifacts).toContain(Name.make('Ledger'))
+    // A write naming the added artifact is admitted. The server ends fixture sessions, so a
     // fresh host session serves the run when the old one stopped.
     let live = [...accepted.sessions.values()].find((held) => held._tag === 'Live')
     if (!live) {

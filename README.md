@@ -40,7 +40,7 @@ to its topic; `--noguide` silences it. The topics ship with the CLI under `guide
 `.agents/skills`, and lists the links in `.git/info/exclude`. When the project
 already has its own skill file, the install keeps it and reports it. A link that
 still points at another Aristoteles checkout is replaced with this checkout's
-skill; a link to some other skill is reported with its target and how to relink.
+skill; a link to some other skill is reported with where it points and how to relink.
 When you activate the project, Aristoteles adds one marker line to each
 `CLAUDE.md` and `AGENTS.md` that your CLIs load, after you approve the list of
 files: a session whose first prompt is an Aristoteles launch ignores that file,

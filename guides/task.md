@@ -328,7 +328,7 @@ but not both.
 ## Item state
 
 A run item records its state with its Done result: `{ _tag: Revision, ref }` for a fixed
-target the app can diff, or `{ _tag: Snapshot, evidence }` for a moving target observed with
-evidence. The change-set stage matches items by their facts and compares states; the same
+revision the app can diff, or `{ _tag: Snapshot, evidence }` for an item without a revision,
+observed as a Snapshot. The change-set stage matches items by their facts and compares states; the same
 identifying facts may describe a changed item under a fresh key, but one item may never be
 both carried and changed in the same run.

@@ -336,13 +336,13 @@ test('a symlinked .work area or journal is refused before anything is written th
     expect(existsSync(join(outside, 'journal.db'))).toBe(false)
     rmSync(join(dir, '.work'))
 
-    const target = join(outside, 'target.db')
-    writeFileSync(target, 'keep')
-    symlinkSync(target, join(dir, 'link.db'))
+    const link = join(outside, 'linked.db')
+    writeFileSync(link, 'keep')
+    symlinkSync(link, join(dir, 'link.db'))
     expect(await Effect.runPromise(Effect.scoped(
       Effect.result(openEmptyProjectJournal(dir, { ARISTOTELES_DB: 'link.db', HOME: join(dir, 'home') })),
     ))).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
-    expect(readFileSync(target, 'utf8')).toBe('keep')
+    expect(readFileSync(link, 'utf8')).toBe('keep')
     rmSync(join(dir, 'link.db'))
 
     symlinkSync(join(outside, 'missing.db'), join(dir, 'dangling.db'))

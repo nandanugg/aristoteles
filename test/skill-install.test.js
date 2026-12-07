@@ -93,7 +93,7 @@ describe('work skill install', () => {
     expect(readlinkSync(join(dir, '.claude/skills/aristoteles/SKILL.md'))).toBe(SKILL)
   })
 
-  test('a link to a skill outside Aristoteles is kept with its target and a relink warning', () => {
+  test('a link to a skill outside Aristoteles is kept with where it points and a relink warning', () => {
     const dir = inGit()
     const other = join(dir, 'vendor/skills/aristoteles/SKILL.md')
     mkdirSync(dirname(other), { recursive: true })

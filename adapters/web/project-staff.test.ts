@@ -103,8 +103,8 @@ const terminalControls = (view: VNode): ReadonlyMap<string, number> => {
       walk((vnode.type as unknown as (props: Record<string, unknown>) => unknown)(vnode.props))
       return
     }
-    const target = vnode.props?.['data-terminal-for']
-    if (typeof target === 'string') counts.set(target, (counts.get(target) ?? 0) + 1)
+    const terminalFor = vnode.props?.['data-terminal-for']
+    if (typeof terminalFor === 'string') counts.set(terminalFor, (counts.get(terminalFor) ?? 0) + 1)
     walk(toChildArray(vnode.props?.children ?? []))
   }
   walk(view)

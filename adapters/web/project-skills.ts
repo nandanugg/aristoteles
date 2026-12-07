@@ -21,12 +21,12 @@ export const linkProjectSkills = (directory: string): void => {
     const ours = []
     for (const skill of ['aristoteles']) {
       const path = join(at, skill)
-      const target = resolve(import.meta.dir, '..', '..', 'skills', skill)
+      const to = resolve(import.meta.dir, '..', '..', 'skills', skill)
       try { lstatSync(path) } catch (error) {
-        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') symlinkSync(target, path)
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') symlinkSync(to, path)
         else throw error
       }
-      if (lstatSync(path).isSymbolicLink() && readlinkSync(path) === target) ours.push(relative(directory, path))
+      if (lstatSync(path).isSymbolicLink() && readlinkSync(path) === to) ours.push(relative(directory, path))
     }
     excludeFromGit(directory, ours)
   }

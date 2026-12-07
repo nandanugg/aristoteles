@@ -353,8 +353,8 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
     case 'OverBudgetStart': {
       // A start on a spent run: the engine refuses it (the mutant trace proves the guard).
       const view = yield* readOpenProject(journal)
-      const target = view.tasks.get(secondKey)?.phase._tag === 'Raised' ? itemS : runKey
-      const refused = yield* pickup(journal, view, target)
+      const key = view.tasks.get(secondKey)?.phase._tag === 'Raised' ? itemS : runKey
+      const refused = yield* pickup(journal, view, key)
       expect(Result.isFailure(refused)).toBe(true)
       return
     }

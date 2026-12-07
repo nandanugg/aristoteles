@@ -287,7 +287,7 @@ test('competing starts admit one attempt and a whole-file report uses the checke
     const { state: started } = yield* startWork(journal, yield* activateTasks(journal, created.state))
     const live = yield* startFixtureSession(journal, started)
     const sent = yield* send(journal, live.state.read)
-    const begin = (target: typeof journal) => projectReportCommand(target, taskKey, sent.state.read, '{}')
+    const begin = (run: typeof journal) => projectReportCommand(run, taskKey, sent.state.read, '{}')
       .pipe(auth(staffAuthorityOf()))
     const began = yield* Effect.all([Effect.result(begin(journal)), Effect.result(begin(other))], { concurrency: 'unbounded' })
     expect(began.filter(Result.isSuccess)).toHaveLength(1)

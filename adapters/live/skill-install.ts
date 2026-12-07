@@ -32,21 +32,21 @@ const at = (path: string): At => {
     return { _tag: 'None' }
   }
 }
-const absoluteTarget = (link: string, target: string) => resolve(dirname(link), target)
+const absoluteTo = (link: string, to: string) => resolve(dirname(link), to)
 const slash = (path: string) => path.replaceAll('\\', '/')
 // An Aristoteles skill may live in another checkout or in ~/.aristoteles/code. A link there is
 // stale, not the project's own: the install can safely replace it with this checkout's skill.
-const isAristotelesSkill = (target: string, skill: string): boolean => {
-  const path = slash(target)
+const isAristotelesSkill = (to: string, skill: string): boolean => {
+  const path = slash(to)
   return path.endsWith(`/skills/${skill}/SKILL.md`) &&
     (path.includes('aristoteles/skills/') || path.includes('.aristoteles/') ||
-      resolve(target) === join(ROOT, 'skills', skill, 'SKILL.md'))
+      resolve(to) === join(ROOT, 'skills', skill, 'SKILL.md'))
 }
-const isAristotelesFolder = (target: string, skill: string): boolean => {
-  const path = slash(target)
+const isAristotelesFolder = (to: string, skill: string): boolean => {
+  const path = slash(to)
   return path.endsWith(`/skills/${skill}`) &&
     (path.includes('aristoteles/skills/') || path.includes('.aristoteles/') ||
-      resolve(target) === resolve(ROOT, 'skills', skill))
+      resolve(to) === resolve(ROOT, 'skills', skill))
 }
 
 // The earlier installs linked the assessment, work, and role-fitness skills. Their text lives
@@ -57,14 +57,14 @@ export const removeRetiredSkills = (dir: string, folder: string): readonly Of<ty
   for (const skill of RETIRED_SKILLS) {
     const skillPath = join(dir, folder, skill)
     const folderAt = at(skillPath)
-    if (folderAt._tag === 'Link' && isAristotelesFolder(absoluteTarget(skillPath, folderAt.to), skill)) {
+    if (folderAt._tag === 'Link' && isAristotelesFolder(absoluteTo(skillPath, folderAt.to), skill)) {
       unlinkSync(skillPath)
       removed.push(Rationale.make(`${join(folder, skill)} (the CLI guides replaced the /${skill} skill)`))
       continue
     }
     const file = join(folder, skill, 'SKILL.md')
     const fileAt = at(join(dir, file))
-    if (fileAt._tag === 'Link' && isAristotelesSkill(absoluteTarget(join(dir, file), fileAt.to), skill)) {
+    if (fileAt._tag === 'Link' && isAristotelesSkill(absoluteTo(join(dir, file), fileAt.to), skill)) {
       unlinkSync(join(dir, file))
       try { rmdirSync(join(dir, folder, skill)) } catch { /* the project keeps something else here */ }
       removed.push(Rationale.make(`${file} (the CLI guides replaced the /${skill} skill)`))
@@ -84,12 +84,12 @@ export const installSkill = (dir: string): string => {
     for (const skill of SKILLS) {
       const skillPath = join(folder, skill)
       const file = join(skillPath, 'SKILL.md')
-      const target = skillFile(skill)
+      const to = skillFile(skill)
       const folderAt = at(join(dir, skillPath))
       // An old link of the whole folder (work start linked folders before): a write of SKILL.md
       // through it would land in this code's own skill folder, so the link goes first.
-      if (folderAt._tag === 'Link' && (absoluteTarget(join(dir, skillPath), folderAt.to) === skillFolder(skill) ||
-          isAristotelesFolder(absoluteTarget(join(dir, skillPath), folderAt.to), skill))) {
+      if (folderAt._tag === 'Link' && (absoluteTo(join(dir, skillPath), folderAt.to) === skillFolder(skill) ||
+          isAristotelesFolder(absoluteTo(join(dir, skillPath), folderAt.to), skill))) {
         unlinkSync(join(dir, skillPath))
       }
       const current = at(join(dir, skillPath))
@@ -99,15 +99,15 @@ export const installSkill = (dir: string): string => {
       }
       const fileAt = at(join(dir, file))
       if (fileAt._tag === 'Link') {
-        const to = absoluteTarget(join(dir, file), fileAt.to)
-        if (to === target) {
+        const resolved = absoluteTo(join(dir, file), fileAt.to)
+        if (resolved === to) {
           ours.push(file)
           continue
         }
-        if (isAristotelesSkill(to, skill)) {
+        if (isAristotelesSkill(resolved, skill)) {
           unlinkSync(join(dir, file))
-          symlinkSync(target, join(dir, file))
-          updated.push(`${file} -> ${target} (was ${fileAt.to})`)
+          symlinkSync(to, join(dir, file))
+          updated.push(`${file} -> ${to} (was ${fileAt.to})`)
           ours.push(file)
           continue
         }
@@ -119,7 +119,7 @@ export const installSkill = (dir: string): string => {
         continue
       }
       mkdirSync(join(dir, skillPath), { recursive: true })
-      symlinkSync(target, join(dir, file))
+      symlinkSync(to, join(dir, file))
       const entry = linked.find((value) => value.skill === skill)
       if (entry) entry.files.push(file)
       else linked.push({ skill, files: [file] })
