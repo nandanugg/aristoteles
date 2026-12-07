@@ -285,19 +285,22 @@ test('an old format journal is refused', () =>
     }
   })))))
 
-// Wall time is not an input a test can move through the CLI's own process, so the run's open
-// event is backdated in the journal: every later read derives the same elapsed minutes.
+// Wall time is not an input a test can move through the CLI's own process, so the run's
+// opening event and every later event are shifted back together by `minutes`: no later
+// event is left stamped `now`.
 const backdateRunOpen = (path: string, key: Of<typeof TaskKey>, minutes: number) => {
   const db = new Database(path)
   try {
+    let shiftFrom: number | undefined
     for (const row of db.query<{ number: number; event: string }, []>('SELECT number, event FROM project_event ORDER BY number').all()) {
       const event = JSON.parse(row.event) as { line: string; key?: string; from: string | null; at: string }
-      if (event.line !== 'Task' || event.key !== key || event.from !== null) continue
-      event.at = new Date(Date.now() - minutes * 60_000).toISOString()
+      if (shiftFrom === undefined && event.line === 'Task' && event.key === key && event.from === null)
+        shiftFrom = row.number
+      if (shiftFrom === undefined) continue
+      event.at = new Date(Date.parse(event.at) - minutes * 60_000).toISOString()
       db.query('UPDATE project_event SET event = ? WHERE number = ?').run(JSON.stringify(event), row.number)
-      return
     }
-    throw new Error('No run open event')
+    if (shiftFrom === undefined) throw new Error('No run open event')
   } finally { db.close() }
 }
 
@@ -382,9 +385,11 @@ test('a spent minutes run raises automatically when another run writes an event'
     expect(waited.out).toContain('work add-budget ' + runKey + ' --on=' + after.read)
   })))))
 
-// E2: the Project page shows the Add budget form on an idle, spent Sent root and submits
-// addBudget at the read the owner saw, without any auto-raise or pickup.
-test('the page shows the add-budget form on an idle, spent Sent root and extends it in place', () =>
+// F1 + E2: the Project page uses the current clock (not the last event's timestamp) for
+// run budget status and next-step words. With a fake browser clock and ZERO events written
+// after the deadline (no backdating), advancing time past the 1m limit surfaces both the
+// owner's next-step words and the Add budget form on an idle Sent root.
+test('the page shows the add-budget form on an idle, spent Sent root using the current clock', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const dir = dirname(path)
@@ -398,18 +403,27 @@ test('the page shows the add-budget form on an idle, spent Sent root and extends
       ...draft, name: 'Idle Sent run', goal: 'Wait with a 1-minute budget.',
       facts: [{ name: 'budget', value: budget(undefined, 1) }],
     } as never).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host' as const, session: live }) }))).state
-    backdateRunOpen(path, leafKey, 5)
     expect(project.tasks.get(leafKey)?.phase._tag).toBe('Sent')
     const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
     let browser
     try {
       browser = yield* Effect.promise(() => openProjectPage(server.url.href))
+      yield* Effect.promise(() => browser.page.clock.install({ time: Date.now() }))
       yield* Effect.promise(() => browser.page.evaluate(() => { location.hash = '#board' }))
       yield* Effect.promise(() => browser.read(Number(project.read)))
       const card = browser.page.locator(`[id=${JSON.stringify(leafKey)}]`)
+      // Before the 1-minute deadline, the Add budget form is not shown yet.
+      expect(yield* Effect.promise(() => card.getByLabel('Minutes to add').count())).toBe(0)
+      // Advance the browser clock past the 1-minute limit with NO journal event written.
+      yield* Effect.promise(() => browser.page.clock.fastForward(120_000))
       const input = card.getByLabel('Minutes to add')
       yield* Effect.promise(() => input.waitFor())
+      const text = yield* Effect.promise(() => card.innerText())
+      expect(text).toContain('next: you choose the fix')
+      expect(text).toContain('spent')
       yield* Effect.promise(() => input.fill('10'))
+      // Also backdate the journal's open event so the server's real clock agrees the run is spent when POST arrives.
+      backdateRunOpen(path, leafKey, 5)
       yield* Effect.promise(() => card.getByRole('button', { name: 'Add budget', exact: true }).click())
       let updated = yield* readOpenProject(journal)
       const deadline = Date.now() + 5000

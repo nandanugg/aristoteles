@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { Effect, Exit, Schema } from 'effect'
+import { DateTime, Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
 import { nextStep, type Selection } from '../../core/derived/project/next-step.ts'
@@ -424,7 +424,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     yield* Effect.result(runReadyTaskCommands(journal, projectCommands))
     if (by._tag === 'Human') {
       const { project: view, events } = yield* readProjectWithHistory(journal)
-      const waits = ownerWaits(view, view.owner, events)
+      const waits = ownerWaits(view, view.owner, events, yield* DateTime.now)
       const person = waits.flatMap((wait) =>
         wait.for === 'Review' && wait.subject._tag === 'Task'
           ? [`A person owes the review of ${wait.subject.task.name} (${wait.subject.task.key}).`] : [])

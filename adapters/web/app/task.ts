@@ -1,6 +1,6 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { html } from 'htm/preact'
-import { Result, Schema } from 'effect'
+import { DateTime, Result, Schema } from 'effect'
 import { reviewInput } from './review-input.ts'
 import type { ProposalReply } from './project-api.ts'
 import type { History } from '../../../core/state/history.ts'
@@ -12,7 +12,7 @@ import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, TokenCount, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type Task, type TaskKey, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, TokenCount, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
@@ -48,8 +48,10 @@ const OWES_WORDS: Readonly<Record<Party, string>> = {
   None: 'no move owed',
 }
 
-export const taskNextWords = (project: Project, task: Task): string => {
-  const step = availableSteps(project, project.owner).find((candidate) =>
+export const taskNextWords = (
+  project: Project, task: Task, events: readonly StoredEvent[] = [], now?: Of<typeof Timestamp>,
+): string => {
+  const step = availableSteps(project, project.owner, events, now).find((candidate) =>
     candidate.subject._tag === 'Task' && candidate.subject.task.key === task.key)
   // A dropped task's Stop step is the sender's settle, not a live stop to confirm.
   if (step) return task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined
@@ -440,15 +442,26 @@ function TaskPanel({ task, project, history, events, submit }: {
     ? unsettledAttempt(task) === undefined ? 'Unavailable' : 'Immediate'
     : taskDropDisposition(project, task)
   const raised = phase._tag === 'Raised' ? phase : undefined
+  // A quiet run with a minute budget ticks against the current clock, not only the last
+  // journal event, so a spent run surfaces its Add budget form without waiting for a write.
+  const budgetRoot = runRoot(project, task)
+  const hasMinuteBudget = runBudgetFact(budgetRoot)?.minutes._tag === 'Limited'
+  const [now, setNow] = useState<Of<typeof Timestamp>>(() => DateTime.makeUnsafe(Date.now()))
+  useEffect(() => {
+    if (!hasMinuteBudget) return
+    setNow(DateTime.makeUnsafe(Date.now()))
+    const timer = setInterval(() => setNow(DateTime.makeUnsafe(Date.now())), 5_000)
+    return () => clearInterval(timer)
+  }, [hasMinuteBudget])
   // The run's effective limit: the owner may add only to a dimension the run limits, either
   // on a Budget raise or on a spent, unraised root run (Sent, Working, Split).
   const rootBudget = parentOf(project, task.key) === undefined &&
     (phase._tag === 'Sent' || phase._tag === 'Working' || phase._tag === 'Split') &&
     runBudgetFact(task) !== undefined
-    ? runBudgetStatus(project, task, events ?? [], undefined, history) : undefined
+    ? runBudgetStatus(project, task, events ?? [], now, history) : undefined
   const spentUnraised = rootBudget?.spent._tag === 'Used'
   const budgetLimit = raised && raisedReason(raised) === 'Budget'
-    ? runBudgetStatus(project, task, events ?? [], undefined, history).limit
+    ? runBudgetStatus(project, task, events ?? [], now, history).limit
     : spentUnraised ? rootBudget.limit : undefined
   const failures = raised ? operationFailures(events) : []
   const retained = raised?.retained._tag === 'Retained' ? raised.retained : undefined
@@ -508,13 +521,13 @@ function TaskPanel({ task, project, history, events, submit }: {
       </section>`]
     })}
     <p class="desc">${task.goal}</p>
-    <p class="for">for ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · next: ${taskNextWords(project, task)}
+    <p class="for">for ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · next: ${taskNextWords(project, task, events ?? [], now)}
       ${waitReasonChip({ project, task, events })}</p>
     ${(() => {
       const root = runRoot(project, task)
       const run = root.facts.filter(({ name }) => name === 'budget' || name === 'concurrency' || name === 'mode')
       if (run.length === 0) return null
-      const meter = events === undefined || runBudgetFact(root) === undefined ? undefined : runBudgetStatus(project, task, events)
+      const meter = events === undefined || runBudgetFact(root) === undefined ? undefined : runBudgetStatus(project, task, events, now, history)
       const limitWords = meter === undefined ? '' : [
         meter.limit.tokens._tag === 'Limited' ? `${meter.limit.tokens.max} tokens` : 'unlimited tokens',
         meter.limit.minutes._tag === 'Limited' ? `${meter.limit.minutes.max}m` : 'unlimited minutes',

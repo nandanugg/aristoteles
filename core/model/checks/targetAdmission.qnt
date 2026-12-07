@@ -4,8 +4,9 @@
 // using a removed target is rechecked: a Holds verdict settles it to Done (judged to
 // still hold under the new direction), and a Breaks verdict returns it for rework.
 // Three single-guard mutants check each guarantee independently: `addKeeps` (replaces
-// approved set), `recheckRemoved` (skips recheck), and `recheckSettles` (leaves the
-// recheck reopened while recording a write). A write to a Read target is refused.
+// approved set), `recheckRemoved` (skips recheck), and `recheckSettles` (judges the
+// recheck against the new direction that no longer declares the target, refusing it).
+// A write to a Read target is refused.
 module targetAdmissionCase {
   const addKeeps: bool
   const recheckRemoved: bool
@@ -62,34 +63,39 @@ module targetAdmissionCase {
     state' = { ...state, named: state.named.union(Set(14)),
       cited: state.cited.union(Set(14)), writes: state.writes.union(Set(14)) },
   }
-  // B56: a direction version removes 12. Work already done on it is reopened for a
-  // recheck; the mutant leaves it done without rechecking.
+  // B56: a direction version removes 12 (whether or not work already wrote it). If work
+  // was Done on 12, it is reopened for recheck; the mutant leaves it done without rechecking.
   action acceptRemove = all {
     state.approved.contains(12),
-    state.writes.contains(12),
     not(state.retired.contains(12)),
-    if (recheckRemoved)
+    if (recheckRemoved and state.writes.contains(12))
       state' = { ...state, retired: state.retired.union(Set(12)),
         writes: state.writes.exclude(Set(12)), reopened: state.reopened.union(Set(12)) }
     else
       state' = { ...state, retired: state.retired.union(Set(12)) },
   }
-  // E4: a Holds verdict on a removed-target recheck settles to Done (kept in writes
-  // with heldAfterRemove). When recheckSettles is false, the recheck fails to clear
-  // reopened while marking it done, violating writes ∩ reopened = ∅.
+  // F2 + E4: a Holds verdict on a removed-target recheck settles to Done (kept in writes
+  // with heldAfterRemove). When recheckSettles is false (the original D1 bug), the review
+  // is judged against the new direction (which retired 12) and refused while still reopened.
   action settleHolds = all {
     state.reopened.contains(12),
-    state' = { ...state,
-      reopened: if (recheckSettles) state.reopened.exclude(Set(12)) else state.reopened,
-      writes: state.writes.union(Set(12)),
-      heldAfterRemove: state.heldAfterRemove.union(Set(12)) },
+    if (recheckSettles)
+      state' = { ...state,
+        reopened: state.reopened.exclude(Set(12)),
+        writes: state.writes.union(Set(12)),
+        heldAfterRemove: state.heldAfterRemove.union(Set(12)) }
+    else
+      state' = { ...state, refused: state.refused.union(Set(12)) },
   }
   // E4: a Breaks verdict on a removed-target recheck returns the task for rework.
   action settleBreaks = all {
     state.reopened.contains(12),
-    state' = { ...state,
-      reopened: state.reopened.exclude(Set(12)),
-      returnedAfterRemove: state.returnedAfterRemove.union(Set(12)) },
+    if (recheckSettles)
+      state' = { ...state,
+        reopened: state.reopened.exclude(Set(12)),
+        returnedAfterRemove: state.returnedAfterRemove.union(Set(12)) }
+    else
+      state' = { ...state, refused: state.refused.union(Set(12)) },
   }
   // A task cites the approved Read target and tries to write it: the write is refused.
   action tryRead = all {
@@ -101,7 +107,7 @@ module targetAdmissionCase {
   action step = any { approve, use11, use12, use14, acceptAdd, acceptRemove, settleHolds, settleBreaks, tryRead,
     state' = state }
   // Every write is declared, named, cited and approved; a write on a retired target
-  // stays done only after a Holds recheck; no task is simultaneously done and reopened.
+  // stays done only after a Holds recheck; no reopened recheck is refused on its removed target.
   val Safety = all {
     state.named.subseteq(declaredNames),
     state.cited.subseteq(state.named),
@@ -111,7 +117,7 @@ module targetAdmissionCase {
     state.writes.subseteq(state.approved),
     state.writes.forall(name => accessOf(name) == Write),
     state.writes.intersect(state.retired).subseteq(state.heldAfterRemove),
-    state.writes.intersect(state.reopened) == Set(),
+    state.refused.intersect(state.reopened) == Set(),
   }
   // The added target kept the approved target's work and was written itself.
   val Success = state.approved.contains(11) and state.approved.contains(14) and

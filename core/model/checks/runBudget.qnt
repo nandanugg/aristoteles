@@ -16,7 +16,7 @@ module runBudgetCase {
     aLimit: int, aMinutesUnlimited: bool, aSpent: int, aPhase: APhase, aAdded: bool, aStopped: bool,
     held: int, partA: bool, reported: int,
     bHeld: bool, splitReported: int, shareA: int, shareB: int,
-    minutesCrossed: bool, minutesRaised: bool,
+    minutesCrossed: bool, minutesRaised: bool, otherEventsAfterMinutes: int,
     refusals: Set[int], overBudgetStart: bool, last: str,
   }
   var state: RunState
@@ -29,7 +29,7 @@ module runBudgetCase {
     aLimit: 5, aMinutesUnlimited: true, aSpent: 0, aPhase: AWork, aAdded: false, aStopped: false,
     held: 0, partA: false, reported: 0,
     bHeld: false, splitReported: 0, shareA: 0, shareB: 0,
-    minutesCrossed: false, minutesRaised: false,
+    minutesCrossed: false, minutesRaised: false, otherEventsAfterMinutes: 0,
     refusals: Set(), overBudgetStart: false, last: "Init",
   }
 
@@ -117,25 +117,28 @@ module runBudgetCase {
     state.aPhase == ARaised, not(state.partA), not(state.refusals.contains(6)),
     state' = { ...state, refusals: state.refusals.union(Set(6)), last: "RefusedTakeAsIs" },
   }
-  // H2: wall time crossing and raising the root are separate moves with a real guard.
+  // H2 + F3: wall time crossing and raising on the next event are separate moves; the
+  // raise mutant weakens only `raiseGuard` (leaving the spent run unraised when another
+  // run writes an event, never touching startSpent).
   action crossMinutes = all {
     state.held == 0, not(state.minutesCrossed), state.aPhase != ATaken,
     state' = { ...state, minutesCrossed: true, last: "CrossMinutes" },
   }
   action raiseMinutes = all {
-    raiseGuard, state.held == 0, state.minutesCrossed, not(state.minutesRaised),
-    state' = { ...state, minutesRaised: true, aPhase: ARaised, last: "RaiseMinutes" },
+    state.held == 0, state.minutesCrossed, not(state.minutesRaised),
+    if (raiseGuard)
+      state' = { ...state, minutesRaised: true, aPhase: ARaised, last: "RaiseMinutes" }
+    else
+      state' = { ...state, otherEventsAfterMinutes: state.otherEventsAfterMinutes + 1, last: "RaiseMinutes" },
   }
-  // A start on a spent run (tokens or unraised minutes): refused by the guard, allowed by the mutant.
+  // A start on a spent run: refused by budgetGuard, allowed by runBudgetMutant.
   action startSpent = all {
-    spentA(state) or (state.minutesCrossed and not(state.minutesRaised)),
+    spentA(state),
     state.aPhase != ATaken,
     any {
-      all { spentA(state), budgetGuard, not(state.refusals.contains(2)),
+      all { budgetGuard, not(state.refusals.contains(2)),
         state' = { ...state, refusals: state.refusals.union(Set(2)), last: "RefusedStart" } },
-      all { spentA(state), not(budgetGuard), not(state.overBudgetStart),
-        state' = { ...state, overBudgetStart: true, last: "OverBudgetStart" } },
-      all { state.minutesCrossed, not(state.minutesRaised), not(raiseGuard), not(state.overBudgetStart),
+      all { not(budgetGuard), not(state.overBudgetStart),
         state' = { ...state, overBudgetStart: true, last: "OverBudgetStart" } },
     },
   }
@@ -153,6 +156,7 @@ module runBudgetCase {
     spentA(state) implies state.aPhase != AWork,
     state.aPhase == ARaised implies state.held == 0 or state.aStopped,
     state.shareA + state.shareB == state.splitReported,
+    state.otherEventsAfterMinutes == 0,
     state.aMinutesUnlimited,
   }
   // The owner extended the run, the split credited both runs, the working stop was confirmed,
