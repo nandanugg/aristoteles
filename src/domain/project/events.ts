@@ -10,7 +10,7 @@ import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol } from './lines.ts'
 import { Attempt, CommandOutcomes, Feedback, FoundField, Operation, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
 import { PartResult, Evidence } from './evidence.ts'
-import { Budget, DirectionVersion, Fact } from './direction.ts'
+import { Budget, DirectionVersion, Fact, Stage } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
 import { actLine } from './act.ts'
 import { AiStaff, Owner, Pane, Roles, Subscription, Usage } from './staff.ts'
@@ -22,7 +22,7 @@ import {
 const configuration = Schema.Struct({ owner: Owner, roles: Roles, staff: AiStaff, subscription: Subscription })
 export const TaskDraft = Schema.Struct({
   name: Name, goal: Goal, role: RoleKey,
-  reviewer: Schema.Union([Schema.TaggedStruct('Role', { key: RoleKey }), Schema.TaggedStruct('Owner', {})]),
+  reviewer: Stage.fields.reviewer,
   direction: DirectionVersion,
   facts: Schema.Array(Fact).check(Schema.makeFilter((facts) => new Set(facts.map(({ name }) => name)).size === facts.length)),
 })
@@ -93,8 +93,8 @@ const workProblem = Schema.Struct({
   found: FoundField,
 })
 const budgetProblem = Schema.TaggedStruct('Budget', { why: Rationale })
-// Extending a run's budget is the owner's act on a Budget raise: the amount is one Budget,
-// and either field may be zero as long as the pair adds something.
+// Extending a run's budget is the owner's act on a Budget raise: each dimension is
+// Unlimited (unchanged) or Limited with max >= 1, and at least one dimension is Limited.
 export const addBudgetInput = Schema.Struct({ value: Budget })
 const stopped = Schema.Union([
   Schema.TaggedStruct('Work', { attempt: AttemptNumber, found: FoundField }),
@@ -159,8 +159,8 @@ export const taskLine = line({
     track: { to: ['Working'], input: Operation, submission: { move: 'track', input: Operation } },
     restart: { to: ['Sent'], input: session, owes: 'Engine' },
     drop: { to: ['Requested'], input: Schema.Struct({ why: Rationale }), owes: 'Sender' },
-    raise: { to: ['Raised', 'Requested'], input: Schema.Union([Schema.TaggedStruct('Work', workProblem.fields), budgetProblem]),
-      submission: { move: 'raise', input: workProblem } },
+    cancel: { to: ['Requested'], input: budgetProblem, owes: 'Engine' },
+    raise: { to: ['Raised'], input: workProblem, submission: { move: 'raise', input: workProblem } },
   } },
   ReadyToReview: { from: Schema.Literal('ReadyToReview'), owes: 'Engine', moves: {
     next: { to: ['Reviewing'], input: Schema.Struct({ outcomes: CommandOutcomes }) },
@@ -205,9 +205,10 @@ export const taskLine = line({
   // The stop's duty follows its target: the working assignee confirms a Work stop, the
   // reviewer an assigned Review stop. The phase itself owes neither until the target says.
   Requested: { from: Schema.Literal('Requested'), owes: 'None', moves: {
-    stopped: { to: ['Dropped', 'Raised'], input: stopped, owes: { Work: 'Assignee', Review: 'Reviewer' },
+    stopped: { to: ['Dropped'], input: stopped, owes: { Work: 'Assignee', Review: 'Reviewer' },
       submission: { move: 'stopped', input: stopped } },
     close: { to: ['Dropped'], input: session, owes: 'Engine' },
+    cancel: { to: ['Raised'], input: stopped.members[0], owes: 'Assignee' },
     raise: { to: ['Raised'], input: budgetProblem, owes: 'Engine' },
   } },
   // A dropped task whose attempt was never settled still owes its sender the finding. The
@@ -312,6 +313,7 @@ export const TaskEvent = Schema.Union([
   taskProtocol.event('Reviewing', 'drop'),
   taskProtocol.event('Requested', 'stopped'),
   taskProtocol.event('Requested', 'close'),
+  taskProtocol.event('Requested', 'cancel'),
   taskProtocol.event('Requested', 'raise'),
   taskProtocol.event('Dropped', 'drop'),
   taskProtocol.event('Sent', 'raise'),
@@ -326,6 +328,7 @@ export const TaskEvent = Schema.Union([
   taskProtocol.event('Working', 'next'),
   taskProtocol.event('Working', 'track'),
   taskProtocol.event('Working', 'restart'),
+  taskProtocol.event('Working', 'cancel'),
   taskProtocol.event('Working', 'raise'),
   taskProtocol.event('ReadyToReview', 'next'),
   taskProtocol.event('Reviewing', 'assign'),

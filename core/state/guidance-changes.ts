@@ -34,12 +34,15 @@ const removedTargetUsed = (
 }
 const checkList = (
   outcomes: readonly TaskOutcome[], current: readonly ReviewCriterion[],
+  declaredTargets: readonly Target[],
   droppedTargets: readonly Target[] = [],
 ) => {
-  // Evidence citing a removed target proves nothing under the new direction.
+  // Evidence citing a target no longer declared (or modified) proves nothing under the new direction.
   const kept = reusedOutcomes(outcomesFor(outcomes, current)).filter(({ evidence }) => {
     const { source } = evidence
-    return source._tag !== 'Target' || !droppedTargets.some(({ name }) => name === source.name)
+    return source._tag !== 'Target' ||
+      (declaredTargets.some(({ name }) => name === source.name) &&
+        !droppedTargets.some(({ name }) => name === source.name))
   })
   const actual = criterionMultiset(outcomes.map((outcome) => outcome.criterion), current)
   const required = criterionMultiset(kept.map((outcome) => outcome.criterion), current).changed
@@ -80,7 +83,7 @@ export const recheckPlan = (project: Project, task: Task, artifact: CompletedRes
   const latest = latestDirection(project, task.direction)
   const current = applicableCriteria(project, task, latest)
   const dropped = directionTargetDiff(task.direction.value.targets, latest.value.targets).removed
-  const diff = checkList(artifact.outcomes, current, dropped)
+  const diff = checkList(artifact.outcomes, current, latest.value.targets, dropped)
   if (diff.changed.length === 0 && diff.removed.length === 0 && !removedTargetUsed(task, task.direction, latest))
     return undefined
   return {
@@ -115,9 +118,9 @@ export const supersedePlan = (
   // acceptance supersedes too, and an acceptance that changes nothing applicable does not.
   const current = applicableCriteria(project, task, latest, accepted?._tag === 'Contract' ? accepted.contract : undefined)
   const dropped = directionTargetDiff(old.direction.value.targets, latest.value.targets).removed
-  const diff = checkList(old.result.outcomes, current, dropped)
+  const diff = checkList(old.result.outcomes, current, latest.value.targets, dropped)
   // The open basis already names this exact comparison: no newer acceptance changed it.
-  if (!removedTargetUsed(task, old.direction, latest) &&
+  if (!removedTargetUsed(task, task.direction, latest) &&
       sameCriteria(diff.changed, old.changed) && sameCriteria(diff.removed, old.removed)) return undefined
   return {
     direction: latest,

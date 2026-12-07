@@ -1,7 +1,7 @@
 import { hostRole } from './roles.ts'
 import { Effect, Schema } from 'effect'
 import { applicableContract, ContractValue } from './contract.ts'
-import { DirectionVersion, Fact, Rule, Standard } from './direction.ts'
+import { DirectionVersion, Fact, Rule, Stage, Standard } from './direction.ts'
 import { Evidence, Lines, PartResult, outcomeOf } from './evidence.ts'
 import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
 import { versionOf, type Version } from './version.ts'
@@ -237,7 +237,7 @@ const parent = {
 
 const taskFields = {
   key: TaskKey, name: Name, goal: Goal, role: RoleKey,
-  reviewer: Schema.Union([Schema.TaggedStruct('Role', { key: RoleKey }), Schema.TaggedStruct('Owner', {})]),
+  reviewer: Stage.fields.reviewer,
   responsibility: versionOf(Responsibility), direction: DirectionVersion,
   // The review a task owes: none when the owner reviews it, or the reviewer's responsibility
   // version when AI staff serves the reviewer role.

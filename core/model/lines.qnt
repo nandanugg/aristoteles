@@ -203,7 +203,7 @@ module waitLine {
     Working -> { owes: Assignee, moves: Set(
       { to: Working, by: Assignee }, { to: ReadyToReview, by: Assignee },
       { to: Sent, by: Engine }, { to: Requested, by: Sender },
-      { to: Requested, by: Assignee },
+      { to: Requested, by: Engine },
       { to: Raised, by: Assignee }) },
     ReadyToReview -> { owes: Engine, moves: Set(
       { to: Reviewing, by: Engine }, { to: Split, by: Engine },
@@ -231,8 +231,7 @@ module waitLine {
     Requested -> { owes: NoDuty, moves: Set(
       { to: Dropped, by: Assignee }, { to: Dropped, by: Reviewer },
       { to: Dropped, by: Engine },
-      { to: Raised, by: Assignee }, { to: Raised, by: Reviewer },
-      { to: Raised, by: Engine }) },
+      { to: Raised, by: Assignee }, { to: Raised, by: Engine }) },
     Dropped -> { owes: NoDuty, moves: Set({ to: Dropped, by: Sender }) },
     Blocked -> { owes: NoDuty, moves: Set() }
   )

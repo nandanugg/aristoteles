@@ -1,9 +1,9 @@
 import { Result } from 'effect'
 import {
-  ActTarget, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, parentOf, pendingContract, pendingFix, proposalTargetDiff, runLimit, runRoot, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership,
+  ActTarget, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, parentOf, pendingContract, pendingFix, proposalTargetDiff, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership,
   type Of, type Project, type ProposalKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
 } from '../schema/project.ts'
-import { addedBudget, heldTasks, runOpenedAt, runSpentTokens, type History } from './history.ts'
+import { addedBudget, runOpenedAt, runSpentTokens, type History } from './history.ts'
 import { reviewCohort, reviewCohortOf } from './host-review.ts'
 import { collectParts, reuseReturn } from './parent-review.ts'
 import { applyTaskMove, reopenedParent } from './task.ts'
@@ -232,6 +232,20 @@ const recheckFollowing = (
   return moves
 }
 
+// A direction's added targets join the approved set in the same transaction, before any
+// new work under that version. One source for both requiredFollowing and actions/project.
+export const directionApplyMove = (project: Project, proposal: Project['proposals'] extends ReadonlyMap<unknown, infer P> ? P : never): MoveInput | undefined => {
+  const value = proposal.subject.value
+  if (value._tag !== 'Direction') return undefined
+  const phase = project.phase
+  if (phase._tag !== 'Active' && phase._tag !== 'Started') return undefined
+  const added = proposalTargetDiff(proposal).added.map(({ name }) => name)
+    .filter((name) => !phase.targets.includes(name))
+  return added.length > 0
+    ? { line: 'Project', move: 'apply', input: { proposal: proposal.key }, from: phase._tag }
+    : undefined
+}
+
 // Calculate required companions from the state just after the initiating event.
 const followingMovesFor = (
   event: StoredEvent, project: Project, history: History, head?: Of<typeof TaskKey>,
@@ -378,18 +392,8 @@ const followingMovesFor = (
     const from = project.phase._tag
     if (from !== 'Ended' && version.value._tag !== 'Direction')
       moves.push({ line: 'Project', move: 'apply', input: { proposal: event.key }, from })
-    // A direction's added targets join the approved set in the same transaction, before any
-    // new work under that version. A direction that only keeps or removes targets has no
-    // apply: its removed targets recheck below.
-    if (version.value._tag === 'Direction') {
-      const phase = project.phase
-      if (phase._tag === 'Active' || phase._tag === 'Started') {
-        const added = proposalTargetDiff(proposal).added.map(({ name }) => name)
-          .filter((name) => !phase.targets.includes(name))
-        if (added.length > 0)
-          moves.push({ line: 'Project', move: 'apply', input: { proposal: event.key }, from: phase._tag })
-      }
-    }
+    const applyDirection = directionApplyMove(project, proposal)
+    if (applyDirection) moves.push(applyDirection)
     const fixed = proposal.subject._tag === 'Fix' ? project.tasks.get(proposal.subject.task) : undefined
     if (proposal.subject._tag === 'Fix')
       moves.push({ line: 'Task', key: proposal.subject.task, from: 'Raised', move: 'applyFix', input: { proposal: event.key } })
@@ -463,7 +467,7 @@ export const budgetRaise = (root: Task): MoveInput | undefined => {
   switch (root.phase._tag) {
     case 'Sent': return { line: 'Task', key: root.key, from: 'Sent', move: 'raise',
       input: { _tag: 'Budget', why: budgetWhy() } }
-    case 'Working': return { line: 'Task', key: root.key, from: 'Working', move: 'raise',
+    case 'Working': return { line: 'Task', key: root.key, from: 'Working', move: 'cancel',
       input: { _tag: 'Budget', why: budgetWhy() } }
     case 'Split': return { line: 'Task', key: root.key, from: 'Split', move: 'raise',
       input: { _tag: 'Budget', why: budgetWhy() } }
@@ -471,27 +475,18 @@ export const budgetRaise = (root: Task): MoveInput | undefined => {
   }
 }
 
-// A run root whose budget is spent at this instant leaves its phase for the owner in the same
-// transaction: the session report, pause or end that crossed the tokens, or any move that
-// crossed the wall time, raises Budget on the root after its other companions settle it.
+// Every unraised root run whose budget is spent at this instant leaves its phase for the
+// owner in the same transaction — whether the triggering event touched that run or another
+// run (so a spent minutes budget never stalls while another run writes events).
 const budgetRaises = (
   event: StoredEvent, project: Project, history: History, planned: readonly MoveInput[],
 ): readonly MoveInput[] => {
-  const roots = new Set<Of<typeof TaskKey>>()
-  if (event.line === 'Session') {
-    // A part that finished before the pause or end still names its run: the session's last
-    // held tasks are credited beside the ones it holds now.
-    for (const task of heldTasks(project, event.key)) roots.add(runRoot(project, task).key)
-    for (const key of history.lastHeld.get(event.key) ?? []) {
-      const task = project.tasks.get(key)
-      if (task) roots.add(runRoot(project, task).key)
-    }
-  } else if (event.line === 'Task') {
-    const task = project.tasks.get(event.key)
-    if (task) roots.add(runRoot(project, task).key)
-  } else return []
-  if (roots.size === 0) return []
   const simulated = afterPlanned(project, history, planned, event.at, event.number)
+  const roots = [...simulated.tasks.values()]
+    .filter((task) => parentOf(simulated, task.key) === undefined &&
+      (task.phase._tag === 'Sent' || task.phase._tag === 'Working' || task.phase._tag === 'Split'))
+    .map((task) => task.key)
+    .sort()
   const moves: MoveInput[] = []
   for (const key of roots) {
     const root = simulated.tasks.get(key)
@@ -520,7 +515,8 @@ export const requiredFollowing = (
 export const companionKind = (event: StoredEvent): 'Required' | 'Independent' => {
   const required = event.line === 'Task'
     ? (event.from === null && event.input._tag === 'Part') || event.move === 'close' ||
-      (event.from === 'Requested' && event.move === 'raise') ||
+      (event.from === 'Working' && event.move === 'cancel') ||
+      (event.from === 'Requested' && event.move === 'raise' && event.input._tag === 'Budget') ||
       (event.from === 'Split' && event.move === 'next') ||
       (event.from === 'Done' && event.move === 'back') ||
       (event.from === 'ReadyToReview' && event.move === 'recheck') ||

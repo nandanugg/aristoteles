@@ -163,7 +163,7 @@ export const applyTaskMove = (
   const pending = taskDropRequest(task)
   const stopSession = pending === undefined ? undefined
     : pending.target._tag === 'Review' ? pending.target.assignment.actor.key : pending.target.session
-  if (pending && move !== 'stopped' && move !== 'close' && move !== 'raise') {
+  if (pending && move !== 'stopped' && move !== 'close' && move !== 'cancel' && move !== 'raise') {
     if (session?.key === stopSession) return Result.fail(refuse('WrongMove', taskDropNotice(pending)))
     return wrongMove()
   }
@@ -241,25 +241,12 @@ export const applyTaskMove = (
   if (event.move === 'stopped') {
     if (!session || before._tag !== 'Requested') return wrongMove()
     const { target } = before
-    if (target._tag === 'Work' || target._tag === 'Budget') {
+    if (target._tag === 'Budget') return wrongMove()
+    if (target._tag === 'Work') {
       if (event.input._tag !== 'Work' || event.input.attempt !== target.attempt || session.key !== target.session) return stale()
     } else if (event.input._tag !== 'Review' || event.input.queuedIn !== target.assignment.queuedIn ||
         session.key !== target.assignment.actor.key) {
       return stale()
-    }
-    // The staff confirms the stop with what the stopped attempt left. The request's target
-    // is the one place its attempt number is held.
-    if (target._tag === 'Budget') {
-      if (event.input._tag !== 'Work') return wrongMove()
-      if (event.input.found._tag === 'None') return missingFound(target.attempt)
-      // A spent run's stop raises the task for its owner instead of dropping it: the
-      // finding settles the stopped attempt and the carried result stays available.
-      return enterLeaf({
-        _tag: 'Raised', cause: { _tag: 'Budget', why: before.why }, found: event.input.found,
-        attempt: { _tag: 'Attempted', number: target.attempt, operations: target.operations },
-        retained: leafBudgetRetained({ previous: target.previous, feedback: target.feedback }),
-        fix: { _tag: 'Unassessed' },
-      })
     }
     const lastAttempt = target._tag === 'Work'
       ? { _tag: 'Attempted' as const, number: target.attempt, operations: target.operations }
@@ -366,16 +353,27 @@ export const applyTaskMove = (
   }
   switch (event.from) {
     case 'Requested': {
+      if (before._tag !== 'Requested' || before.target._tag !== 'Budget') return wrongMove()
+      const { target } = before
+      if (event.move === 'cancel') {
+        if (!session || event.input.attempt !== target.attempt || session.key !== target.session) return stale()
+        if (event.input.found._tag === 'None') return missingFound(target.attempt)
+        return enterLeaf({
+          _tag: 'Raised', cause: { _tag: 'Budget', why: before.why }, found: event.input.found,
+          attempt: { _tag: 'Attempted', number: target.attempt, operations: target.operations },
+          retained: leafBudgetRetained({ previous: target.previous, feedback: target.feedback }),
+          fix: { _tag: 'Unassessed' },
+        })
+      }
       // The holding session ended before it confirmed the Budget stop: the engine raises the
       // task for the owner, keeping the attempt and the result it carried.
-      if (event.move !== 'raise' || actor._tag !== 'Human' || before._tag !== 'Requested' ||
-          before.target._tag !== 'Budget' || read !== project.read) return wrongMove()
-      const ended = project.sessions.get(before.target.session)
+      if (event.move !== 'raise' || actor._tag !== 'Human' || read !== project.read) return wrongMove()
+      const ended = project.sessions.get(target.session)
       if (ended?._tag !== 'Ended' || ended.changedIn > read) return wrongMove()
       return enterLeaf({
         _tag: 'Raised', cause: { _tag: 'Budget', why: before.why }, found: { _tag: 'None' },
-        attempt: { _tag: 'Attempted', number: before.target.attempt, operations: before.target.operations },
-        retained: leafBudgetRetained({ previous: before.target.previous, feedback: before.target.feedback }),
+        attempt: { _tag: 'Attempted', number: target.attempt, operations: target.operations },
+        retained: leafBudgetRetained({ previous: target.previous, feedback: target.feedback }),
         fix: { _tag: 'Unassessed' },
       })
     }
@@ -542,19 +540,19 @@ export const applyTaskMove = (
     case 'Working': {
       if (before._tag !== event.from) return wrongMove()
       const { attempt } = before
+      if (event.move === 'cancel') {
+        // The executor rule: the run's budget stop asks the holding session to stop first.
+        // Work never moves off a live or paused session in the same move.
+        if (event.actor._tag !== 'Human' || !budgetSpentNow(project, task, history, event.at)) return wrongMove()
+        return enterLeaf({
+          _tag: 'Requested', why: event.input.why,
+          target: {
+            _tag: 'Budget', attempt: attempt.number, session: attempt.actor.key,
+            operations: attempt.operations, previous: before.previous, feedback: attempt.feedback,
+          },
+        })
+      }
       if (event.move === 'raise') {
-        if (event.input._tag === 'Budget') {
-          // The executor rule: the run's raise asks the holding session to stop first. Work
-          // never moves off a live or paused session in the same move.
-          if (event.actor._tag !== 'Human' || !budgetSpentNow(project, task, history, event.at)) return wrongMove()
-          return enterLeaf({
-            _tag: 'Requested', why: event.input.why,
-            target: {
-              _tag: 'Budget', attempt: attempt.number, session: attempt.actor.key,
-              operations: attempt.operations, previous: before.previous, feedback: attempt.feedback,
-            },
-          })
-        }
         if (actor._tag !== 'Session') return wrongActor()
         if (session?.key !== attempt.actor.key) return retired()
         if (event.input.attempt !== attempt.number) return stale()

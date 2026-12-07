@@ -330,3 +330,53 @@ test('a spent run raises Budget when wall time crosses while parts are Sent', ()
     const picked = yield* pickup(journal, resumed, itemA)
     expect(Result.isSuccess(picked)).toBe(true)
   })))))
+
+// D2: a spent run's wall time crosses while parts are Sent and NO direct pickup is attempted
+// (even while idle, with zero subsequent events): owner `work wait` still shows the due
+// `work add-budget` step, and `work add-budget` raises and extends it so work resumes.
+test('a spent minutes run never stalls when idle: work wait shows add-budget without any refused pickup', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const dir = dirname(path)
+    gitOwner(dir)
+    let project = yield* active(journal)
+    project = Result.getOrThrow(yield* openRun(journal, project, [
+      { name: 'budget', value: budget(undefined, 1) }, { name: 'concurrency', value: '1' },
+    ])).state
+    backdateRunOpen(path, runKey, 5)
+    // No pickup attempted at all: owner runs work wait directly.
+    const waited = cli(['wait', '--on=' + project.read], dir, path, true)
+    expect(waited.code, waited.err).toBe(0)
+    expect(waited.out).toContain('work add-budget ' + runKey + ' --on=' + project.read)
+    const added = cli(['add-budget', runKey, '--on=' + project.read, '--minutes=10'], dir, path, true)
+    expect(added.code, added.err + added.out).toBe(0)
+    const resumed = yield* readOpenProject(journal)
+    expect(resumed.tasks.get(runKey)?.phase._tag).toBe('Split')
+    const picked = yield* pickup(journal, resumed, itemA)
+    expect(Result.isSuccess(picked)).toBe(true)
+  })))))
+
+// D2: when Run 1's minutes expire while Run 2 writes an event, Run 1 is raised in the same
+// transaction without any event targeting Run 1.
+test('a spent minutes run raises automatically when another run writes an event', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const dir = dirname(path)
+    gitOwner(dir)
+    const secondRun = TaskKey.make('task:run-other')
+    const otherItem = TaskKey.make('task:other-item')
+    let project = yield* active(journal)
+    project = Result.getOrThrow(yield* openRun(journal, project, [
+      { name: 'budget', value: budget(undefined, 1) },
+    ])).state
+    backdateRunOpen(path, runKey, 5)
+    // Run 2 opens its own run; Run 1 is never touched directly, yet raises Budget in the same transaction!
+    const openedOther = yield* openRun(journal, project, [],
+      [part(otherItem, 'Other')], secondRun)
+    expect(Result.isSuccess(openedOther)).toBe(true)
+    const after = yield* readOpenProject(journal)
+    expect(after.tasks.get(runKey)?.phase._tag).toBe('Raised')
+    const waited = cli(['wait', '--on=' + after.read], dir, path, true)
+    expect(waited.code, waited.err).toBe(0)
+    expect(waited.out).toContain('work add-budget ' + runKey + ' --on=' + after.read)
+  })))))

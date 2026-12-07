@@ -428,11 +428,12 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       const person = waits.flatMap((wait) =>
         wait.for === 'Review' && wait.subject._tag === 'Task'
           ? [`A person owes the review of ${wait.subject.task.name} (${wait.subject.task.key}).`] : [])
-      // A run raised for its spent budget waits for the owner's addition, shown as the
-      // exact command like every other due owner step.
+      // A run spent on its budget waits for the owner's addition — whether already Raised or
+      // crossed while idle — shown as the exact command like every other due owner step.
       const budget = waits.flatMap((wait) =>
-        wait.for === 'Choose' && wait.subject._tag === 'Task' && wait.subject.task.phase._tag === 'Raised' &&
-          raisedReason(wait.subject.task.phase) === 'Budget'
+        wait.for === 'Choose' && wait.subject._tag === 'Task' && (
+          (wait.subject.task.phase._tag === 'Raised' && raisedReason(wait.subject.task.phase) === 'Budget') ||
+          (wait.subject.task.phase._tag === 'Sent' || wait.subject.task.phase._tag === 'Split'))
           ? [`work add-budget ${wait.subject.task.key} --on=${view.read}`] : [])
       return [...person, ...budget, 'Open the Project page to see what needs your attention.']
     }

@@ -7,18 +7,21 @@
 // The mutant drops the guard that refuses a start on a spent run.
 module runBudgetCase {
   const budgetGuard: bool
-  const ownerOnly: bool
+  const splitGuard: bool
+  const stopGuard: bool
+  const raiseGuard: bool
 
   type APhase = AWork | ARequested | ARaised | AExtended | ATaken
   type RunState = {
     aLimit: int, aMinutesUnlimited: bool, aSpent: int, aPhase: APhase, aAdded: bool, aStopped: bool,
     held: int, partA: bool, reported: int,
     bHeld: bool, splitReported: int, shareA: int, shareB: int,
-    minutesCrossed: bool, minutesRaised: bool,
+    minutesCrossed: bool, minutesRaised: bool, minutesStalled: bool,
     refusals: Set[int], overBudgetStart: bool, last: str,
   }
   var state: RunState
   pure val addedTokens = 10
+  pure val reportDelta = 5
 
   pure def spentA(s: RunState): bool = s.aSpent >= s.aLimit
 
@@ -26,13 +29,13 @@ module runBudgetCase {
     aLimit: 5, aMinutesUnlimited: true, aSpent: 0, aPhase: AWork, aAdded: false, aStopped: false,
     held: 0, partA: false, reported: 0,
     bHeld: false, splitReported: 0, shareA: 0, shareB: 0,
-    minutesCrossed: false, minutesRaised: false,
+    minutesCrossed: false, minutesRaised: false, minutesStalled: false,
     refusals: Set(), overBudgetStart: false, last: "Init",
   }
 
   // Part A starts on a run that is not spent.
   action startA = all {
-    state.held == 0, not(state.partA), state.aPhase == AWork, not(spentA(state)),
+    state.held == 0, not(state.partA), state.aPhase == AWork, not(spentA(state)), not(state.minutesCrossed),
     state' = { ...state, held: 1, last: "StartA" },
   }
   // A second run's part is held by the same session while A runs.
@@ -40,26 +43,31 @@ module runBudgetCase {
     state.held == 1, not(state.bHeld), state.aPhase == AWork,
     state' = { ...state, bHeld: true, last: "StartB" },
   }
-  // One held run: the whole growth is charged to A.
+  // One held run: the whole growth is charged to A. P15 asks the session to stop first.
   action reportHeld = all {
     state.held == 1, not(state.bHeld), state.splitReported == 0,
     state.aPhase == AWork, state.reported < 30,
-    state' = { ...state, reported: state.reported + 5, aSpent: state.aSpent + 5,
-      aPhase: if (state.aSpent + 5 >= state.aLimit) ARequested else AWork, last: "ReportHeld" },
+    val nextSpent = state.aSpent + reportDelta
+    val nextPhase = if (nextSpent >= state.aLimit) (if (stopGuard) ARequested else ARaised) else AWork
+    state' = { ...state, reported: state.reported + reportDelta, aSpent: nextSpent,
+      aPhase: nextPhase, last: "ReportHeld" },
   }
-  // Two held runs: the growth is split 3 + 2, exactly once.
+  // Two held runs: growth is split dynamically (delta/2 + delta%2, delta/2), never copied.
   action reportSplit = all {
     state.held == 1, state.bHeld, state.aPhase == AWork, state.reported < 30,
-    state' = { ...state, reported: state.reported + 5,
-      splitReported: state.splitReported + 5,
-      shareA: state.shareA + 3, shareB: state.shareB + 2,
-      aSpent: state.aSpent + 3,
-      aPhase: if (state.aSpent + 3 >= state.aLimit) ARequested else AWork, last: "ReportSplit" },
+    val aGain = if (splitGuard) (reportDelta / 2 + reportDelta % 2) else reportDelta
+    val bGain = if (splitGuard) (reportDelta / 2) else reportDelta
+    val nextSpent = state.aSpent + aGain
+    val nextPhase = if (nextSpent >= state.aLimit) (if (stopGuard) ARequested else ARaised) else AWork
+    state' = { ...state, reported: state.reported + reportDelta,
+      splitReported: state.splitReported + reportDelta,
+      shareA: state.shareA + aGain, shareB: state.shareB + bGain,
+      aSpent: nextSpent, aPhase: nextPhase, last: "ReportSplit" },
   }
   // A report while the session never held a task charges no run (H1).
   action reportNobody = all {
     state.held == 0, not(state.bHeld), state.aSpent == 0, state.splitReported == 0, state.reported == 0,
-    state' = { ...state, reported: state.reported + 5, last: "ReportNobody" },
+    state' = { ...state, reported: state.reported + reportDelta, last: "ReportNobody" },
   }
   // A's attempt finishes and its part is Done; the session is free again.
   action finishA = all {
@@ -109,11 +117,17 @@ module runBudgetCase {
     state.aPhase == ARaised, not(state.partA), not(state.refusals.contains(6)),
     state' = { ...state, refusals: state.refusals.union(Set(6)), last: "RefusedTakeAsIs" },
   }
-  // Wall time crosses the minute limit while every part is Sent: the root raises rather
-  // than stalling on a start it will always refuse (H2).
+  // H2: wall time crossing and raising the root are separate moves with their own guard.
   action crossMinutes = all {
     state.held == 0, not(state.minutesCrossed), state.aPhase != ATaken,
-    state' = { ...state, minutesCrossed: true, minutesRaised: true, aPhase: ARaised, last: "CrossMinutes" },
+    state' = { ...state, minutesCrossed: true, last: "CrossMinutes" },
+  }
+  action raiseMinutes = all {
+    state.held == 0, state.minutesCrossed, not(state.minutesRaised), not(state.minutesStalled),
+    if (raiseGuard)
+      state' = { ...state, minutesRaised: true, aPhase: ARaised, last: "RaiseMinutes" }
+    else
+      state' = { ...state, minutesStalled: true, last: "StalledMinutes" },
   }
   // A start on a spent run: refused by the guard, allowed by the mutant.
   action startSpent = all {
@@ -127,24 +141,23 @@ module runBudgetCase {
   }
   action step = any {
     startA, startB, reportHeld, reportSplit, reportNobody, finishA, finishB, stopWorking, addBudget,
-    addMinutes, addStaff, addZero, openZero, takeAsIs, takeAsIsEmpty, crossMinutes, startSpent,
+    addMinutes, addStaff, addZero, openZero, takeAsIs, takeAsIsEmpty, crossMinutes, raiseMinutes, startSpent,
     state' = state,
   }
 
-  // A run is raised exactly after its requested stop, never straight from Working; an
-  // Unlimited dimension never raises and never turns Limited; split growth is credited
-  // exactly once; crossed wall time always raises; a start on a spent run never happens.
+  // A run is raised only after its requested stop, never straight from Working; an
+  // Unlimited dimension never turns Limited; split growth is credited once (no double count);
+  // crossed wall time never stalls; a start on a spent run never happens.
   val Safety = all {
     not(state.overBudgetStart),
     spentA(state) implies state.aPhase != AWork,
     state.aPhase == ARaised implies state.held == 0 or state.aStopped,
     state.shareA + state.shareB == state.splitReported,
-    state.minutesCrossed implies state.minutesRaised,
-    state.minutesCrossed implies state.aPhase != AWork,
+    not(state.minutesStalled),
     state.aMinutesUnlimited,
   }
-  // The owner extended the run, the split credited both runs, the working stop was
-  // confirmed, wall time crossed and no refusal happened.
+  // The owner extended the run, the split credited both runs, the working stop was confirmed,
+  // and no refusal happened.
   val Success = all {
     state.aAdded, state.aPhase == AExtended, state.refusals.size() == 0,
     state.splitReported > 0,
@@ -153,8 +166,17 @@ module runBudgetCase {
   val Fault = Set(2, 3, 4, 5, 6, 7).subseteq(state.refusals)
 }
 module runBudget {
-  import runBudgetCase(budgetGuard = true, ownerOnly = true).* from "./runBudget"
+  import runBudgetCase(budgetGuard = true, splitGuard = true, stopGuard = true, raiseGuard = true).* from "./runBudget"
 }
 module runBudgetMutant {
-  import runBudgetCase(budgetGuard = false, ownerOnly = true).* from "./runBudget"
+  import runBudgetCase(budgetGuard = false, splitGuard = true, stopGuard = true, raiseGuard = true).* from "./runBudget"
+}
+module runBudgetSplitMutant {
+  import runBudgetCase(budgetGuard = true, splitGuard = false, stopGuard = true, raiseGuard = true).* from "./runBudget"
+}
+module runBudgetStopMutant {
+  import runBudgetCase(budgetGuard = true, splitGuard = true, stopGuard = false, raiseGuard = true).* from "./runBudget"
+}
+module runBudgetMinutesMutant {
+  import runBudgetCase(budgetGuard = true, splitGuard = true, stopGuard = true, raiseGuard = false).* from "./runBudget"
 }

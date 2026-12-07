@@ -130,9 +130,13 @@ export const availableSteps = (
       due.push({ _tag: 'Available', subject, for: 'Interference', read: project.read })
     else if (split) due.push({ _tag: 'Available', subject, for: 'Split', read: project.read })
     else if (fix) due.push({ _tag: 'Available', subject, for: fix, read: project.read })
-    else if (authority._tag === 'Human' && task.phase._tag === 'Raised' && !pendingFix(project, task.key) &&
-        (sender?._tag === 'Human' || takeAsIsEligibility(task.phase) === 'Allowed' ||
-          raisedReason(task.phase) === 'Budget'))
+    else if (authority._tag === 'Human' && (
+        (task.phase._tag === 'Raised' && !pendingFix(project, task.key) &&
+          (sender?._tag === 'Human' || takeAsIsEligibility(task.phase) === 'Allowed' ||
+            raisedReason(task.phase) === 'Budget')) ||
+        (parentOf(project, task.key) === undefined &&
+          (task.phase._tag === 'Sent' || task.phase._tag === 'Split') &&
+          runBudgetStatus(project, task, events, now).spent._tag === 'Used')))
       due.push({ _tag: 'Available', subject, for: 'Choose', read: project.read })
     else if (settling) due.push({ _tag: 'Available', subject, for: 'Stop', read: project.read })
     else if (owes(task)) due.push({ _tag: 'Available', subject, for: 'Report', read: project.read })

@@ -184,13 +184,13 @@ for (const kind of kinds) test('human stage witness — ' + kind, () => withJour
     if (kind === 'success') {
       expect(held).toBe(true)
       expect(project.tasks.get(stage)?.phase._tag).toBe('Done')
-      expect(final).toMatchObject({ phase: 'Done', servedBy: 'Owner', reviews: [{ by: 'Owner', verdict: 'Holds' }] })
+      expect(final).toMatchObject({ phase: 'Done', ownerReviews: true, reviews: [{ byOwner: true, verdict: 'Holds' }] })
     }
     if (kind === 'fault') expect([...refused].sort()).toEqual([...final.refused].sort())
     if (kind === 'mutant') {
       // The mutant trace lands a non-owner review; the engine refuses it and keeps the wait.
       expect(mutantRefused).toBe(true)
-      expect(final).toMatchObject({ phase: 'Done', reviews: [{ by: 'Staff', verdict: 'Holds' }] })
+      expect(final).toMatchObject({ phase: 'Done', reviews: [{ byOwner: false, verdict: 'Holds' }] })
       expect(project.tasks.get(stage)?.phase._tag).toBe('Reviewing')
     }
   })))))

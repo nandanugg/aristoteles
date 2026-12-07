@@ -105,7 +105,13 @@ export const reviewTask = (
     ...facts.outcomes.map(({ evidence }) => evidence), ...facts.findings.map(({ evidence }) => evidence),
   ], approved, false)
   if (target !== undefined) return Result.fail(refuse('InvalidInput', target))
-  if (recheck !== undefined && result._tag === 'Attempt' && result.files.length > 0 &&
+  // A recheck opened because a newer direction removed the task's target lets the reviewer
+  // judge the existing work under the newer direction (Holds or Breaks) instead of stranding
+  // the review on the already-removed target.
+  const targetRemoved = recheck !== undefined && recheck.result.outcomes.some(({ evidence: { source } }) =>
+    source._tag === 'Target' &&
+    !task.direction.value.targets.some((declared) => declared.name === source.name))
+  if (recheck !== undefined && !targetRemoved && result._tag === 'Attempt' && result.files.length > 0 &&
       task.direction.value.targets.length > 0) {
     const [named] = namedTargets(task.direction.value, task.facts)
     if (named === undefined)

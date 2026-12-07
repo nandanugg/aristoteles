@@ -25,6 +25,8 @@ type WitnessState = {
   readonly approved: readonly number[]
   readonly retired: readonly number[]
   readonly reopened: readonly number[]
+  readonly settled: readonly number[]
+  readonly stranded: boolean
   readonly refused: readonly number[]
   readonly writes: readonly number[]
 }
@@ -120,6 +122,16 @@ for (const kind of kinds) test('target admission replays ' + kind + ' witness ag
           expectConsistent(project)
           break
         }
+        case 'settleRecheck': {
+          if (!project) break
+          const key = TaskKey.make('task:target-12')
+          if (project.tasks.get(key)?.phase._tag === 'Reviewing') {
+            project = yield* settleRecheckVerdict(journal, project, key, 'Holds')
+            expect(project.tasks.get(key)?.phase._tag).toBe('Done')
+          }
+          expectConsistent(project)
+          break
+        }
         case 'tryRead': {
           if (!project) break
           const { key, project: working } = yield* nameTarget(journal, project, 'Source')
@@ -142,8 +154,7 @@ for (const kind of kinds) test('target admission replays ' + kind + ' witness ag
     }
     if (kind === 'fault') {
       expect(last.refused).toContain(10)
-      expect(last.retired).toContain(12)
-      expect(last.reopened).toContain(12)
+      expect(last.settled).toContain(12)
     }
     if (kind === 'mutant')
       expect(last.writes.some((name) => !last.approved.includes(name) || last.retired.includes(name))).toBe(true)
@@ -269,8 +280,32 @@ test('Project.next is refused after activation, and a direction acceptance adds 
     expect(reported.state.tasks.get(key)!.phase._tag).toBe('ReadyToReview')
   })))))
 
-test('a direction acceptance removing a target rechecks Done work using it and keeps the others approved', () =>
+const settleRecheckVerdict = (
+  journal: Journal, project: Project, key: Of<typeof TaskKey>, verdict: 'Holds' | 'Breaks',
+) => Effect.gen(function* () {
+  const live = [...project.sessions.values()].find((held) => held._tag === 'Live')
+  if (live?._tag !== 'Live') throw new Error('Missing live review session')
+  const assigned = (yield* startChild(journal, project, key, live, 'Review')).state
+  const task = assigned.tasks.get(key)!
+  const phase = task.phase
+  if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
+    throw new Error('Expected an assigned recheck review')
+  const facts = {
+    outcomes: taskPromptCriteria(assigned, task).map((criterion) => ({
+      _tag: verdict, criterion, evidence: artifactQuote,
+    })),
+    findings: [],
+  }
+  return (yield* submit(journal, { read: assigned.read, line: 'Task', key, move: 'review',
+    input: { facts } }).pipe(Effect.provideService(Authority, {
+    actor: Effect.succeed({ _tag: 'Review', line: 'Task', key, session: live,
+      queuedIn: phase.assignment.queuedIn } as const),
+  }))).state
+})
+
+test('a direction acceptance removing a target rechecks Done work using it and settles to Holds or Breaks', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    // Verdict 1: Holds settles the removed-target recheck to Done under v3.
     const journal = yield* open(path)
     const started = (yield* startWork(journal, (yield* activated(journal)))).state
     const v2 = directed([...declared.targets, ledger])
@@ -291,8 +326,26 @@ test('a direction acceptance removing a target rechecks Done work using it and k
       throw new Error('The Done task must return to recheck')
     expect(rechecked.basis._tag).toBe('Recheck')
     expect(accepted.tasks.get(key)!.direction.value.targets.some(({ name }) => name === 'Report')).toBe(false)
-    // The outcome cited the removed target, so it is not reused: the criterion is to check.
     if (rechecked.basis._tag === 'Recheck') expect(rechecked.basis.changed.length).toBeGreaterThan(0)
+    const held = yield* settleRecheckVerdict(journal, accepted, key, 'Holds')
+    expect(held.tasks.get(key)?.phase._tag).toBe('Done')
+  })))))
+
+test('a removed-target recheck also settles cleanly to Breaks (returned for rework)', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const started = (yield* startWork(journal, (yield* activated(journal)))).state
+    const v2 = directed([...declared.targets, ledger])
+    const afterAdd = yield* acceptDirection(journal, started, v2, latestAccepted(started))
+    const { key, project } = yield* nameTarget(journal, afterAdd, 'Report')
+    const ready = yield* reportTarget(journal, project, key, 'Report')
+    const done = yield* finishTask(journal, ready.state, key)
+    const v3 = directed([...declared.targets, ledger].filter(({ name }) => name !== 'Report'))
+    const accepted = yield* acceptDirection(journal, done, v3, latestAccepted(done))
+    const broken = yield* settleRecheckVerdict(journal, accepted, key, 'Breaks')
+    const brokenPhase = broken.tasks.get(key)?.phase
+    expect(brokenPhase?._tag).toBe('Working')
+    if (brokenPhase?._tag === 'Working') expect(brokenPhase.attempt.feedback._tag).toBe('Review')
   })))))
 
 test('a Read target is refused for a write even when the owner approves it', () =>

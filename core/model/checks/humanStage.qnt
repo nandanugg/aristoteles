@@ -8,39 +8,38 @@ module humanStageCase {
   const reviewByOwner: bool
   const oneReview: bool
   const current: bool
-  type Reviewer = Staff | Owner
   type Verdict = Holds | Breaks
   type Phase = Working | Reviewing | Done | Back
-  type Review = { by: Reviewer, verdict: Verdict }
+  type Review = { byOwner: bool, verdict: Verdict }
   var state: {
-    servedBy: Reviewer, phase: Phase, reviews: Set[Review],
+    ownerReviews: bool, phase: Phase, reviews: Set[Review],
     feedback: Set[int], refused: Set[int],
   }
   action init = state' = {
-    servedBy: Staff, phase: Working, reviews: Set(), feedback: Set(), refused: Set(),
+    ownerReviews: false, phase: Working, reviews: Set(), feedback: Set(), refused: Set(),
   }
   // The direction marks the stage as reviewed by the owner.
   action assignOwner = all {
-    state.servedBy != Owner,
-    state' = { ...state, servedBy: Owner },
+    not(state.ownerReviews),
+    state' = { ...state, ownerReviews: true },
   }
   action aiWorks = all {
     state.phase == Working,
     state' = { ...state, phase: Reviewing },
   }
   action ownerHolds = all {
-    state.servedBy == Owner,
+    state.ownerReviews,
     state.phase == Reviewing,
     state.reviews.size() == 0,
     state' = { ...state, phase: Done,
-      reviews: state.reviews.union(Set({ by: Owner, verdict: Holds })) },
+      reviews: state.reviews.union(Set({ byOwner: true, verdict: Holds })) },
   }
   action ownerBreaks = all {
-    state.servedBy == Owner,
+    state.ownerReviews,
     state.phase == Reviewing,
     state.reviews.size() == 0,
     state' = { ...state, phase: Back,
-      reviews: state.reviews.union(Set({ by: Owner, verdict: Breaks })),
+      reviews: state.reviews.union(Set({ byOwner: true, verdict: Breaks })),
       feedback: state.feedback.union(Set(1)) },
   }
   // AI staff can never take an owner-reviewed stage.
@@ -48,20 +47,20 @@ module humanStageCase {
     state.phase == Reviewing,
     if (reviewByOwner) state' = { ...state, refused: state.refused.union(Set(1)) }
     else state' = { ...state, phase: Done,
-      reviews: state.reviews.union(Set({ by: Staff, verdict: Holds })) },
+      reviews: state.reviews.union(Set({ byOwner: false, verdict: Holds })) },
   }
   // A person who is not the owner is refused too; the model has one owner.
   action tryNonOwnerReview = all {
     state.phase == Reviewing,
     if (reviewByOwner) state' = { ...state, refused: state.refused.union(Set(2)) }
     else state' = { ...state, phase: Done,
-      reviews: state.reviews.union(Set({ by: Staff, verdict: Holds })) },
+      reviews: state.reviews.union(Set({ byOwner: false, verdict: Holds })) },
   }
   action tryDuplicate = all {
     state.phase == Done,
     state.reviews.size() == 1,
     if (oneReview) state' = { ...state, refused: state.refused.union(Set(3)) }
-    else state' = { ...state, reviews: state.reviews.union(Set({ by: Owner, verdict: Holds })) },
+    else state' = { ...state, reviews: state.reviews.union(Set({ byOwner: true, verdict: Holds })) },
   }
   action tryStaleBack = all {
     state.phase == Done,
@@ -73,7 +72,7 @@ module humanStageCase {
   // Only the owner reviewed this stage, once; a Done stage carries a holding review,
   // and a returned stage carries a break rather than a stale return of a held result.
   val Safety = all {
-    state.reviews.forall(review => review.by == Owner),
+    state.reviews.forall(review => review.byOwner),
     state.reviews.size() <= 1,
     state.phase == Done implies state.reviews.exists(review => review.verdict == Holds),
     state.phase == Back implies state.reviews.forall(review => review.verdict == Breaks),
@@ -81,7 +80,7 @@ module humanStageCase {
   }
   // The owner's own holding review moved the stage to Done; nobody else tried the review.
   val Success = all {
-    state.servedBy == Owner, state.phase == Done,
+    state.ownerReviews, state.phase == Done,
     state.reviews.size() == 1, state.refused.size() == 0,
   }
   // AI staff, a non-owner, a duplicate, and a stale return were each refused; the stage is Done.

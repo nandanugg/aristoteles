@@ -1,13 +1,13 @@
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, Name, ReadPosition, Rationale, hostSession, partyFor, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, proposalTargetDiff, budgetSpent, runLimit, runRoot,
+  EventNumber, Name, ReadPosition, Rationale, hostSession, partyFor, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot,
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { returnedParts } from '../state/parent-review.ts'
 import { reviewCohort } from '../state/host-review.ts'
-import { requiredFollowing, companionKind, budgetRaise, type MoveInput } from '../state/required-following.ts'
+import { requiredFollowing, companionKind, budgetRaise, directionApplyMove, type MoveInput } from '../state/required-following.ts'
 import { reviewTask } from '../state/task-review.ts'
 import { applyEvent, continueFolded, foldWithHistory, readPosition, withCompletion } from '../state/project.ts'
 import { addedBudget, runOpenedAt, runSpentTokens } from '../state/history.ts'
@@ -71,17 +71,8 @@ const followingMoves = (event: StoredEvent, project: Project, before: Projection
   if (from !== 'Ended' && (value._tag === 'Staffing' || value._tag === 'Responsibility' || value._tag === 'Role' ||
       value._tag === 'Settings'))
     moves.push({ line: 'Project', move: 'apply', input: { proposal: event.key }, from })
-  // A direction's added targets join the approved set in the same transaction; a direction
-  // that only keeps or removes targets has no apply, and its removed targets recheck.
-  if (value._tag === 'Direction') {
-    const phase = project.phase
-    if (phase._tag === 'Active' || phase._tag === 'Started') {
-      const added = proposalTargetDiff(proposal).added.map(({ name }) => name)
-        .filter((name) => !phase.targets.includes(name))
-      if (added.length > 0)
-        moves.push({ line: 'Project', move: 'apply', input: { proposal: event.key }, from: phase._tag })
-    }
-  }
+  const applyDirection = directionApplyMove(project, proposal)
+  if (applyDirection) moves.push(applyDirection)
   if (proposal.subject._tag === 'Fix')
     moves.push({ line: 'Task', key: proposal.subject.task, from: 'Raised', move: 'applyFix', input: { proposal: event.key } })
   return moves
@@ -403,7 +394,7 @@ const moveFor = (
       if (request.input._tag === 'Work' && authenticated._tag === 'Staff' &&
           phase?._tag === 'Requested' && (phase.target._tag === 'Work' || phase.target._tag === 'Budget') &&
           phase.target.attempt === request.input.attempt && phase.target.session === authenticated.session.key)
-        return moved({ ...request, from: 'Requested', input: request.input })
+        return moved({ ...request, from: 'Requested', move: phase.target._tag === 'Budget' ? 'cancel' : 'stopped', input: request.input })
       if (request.input._tag === 'Review' && authenticated._tag === 'Review' &&
           authenticated.line === line && authenticated.queuedIn === request.input.queuedIn &&
           phase?._tag === 'Requested' && phase.target._tag === 'Review' &&
@@ -464,7 +455,7 @@ const moveFor = (
     }
     if (task?.phase._tag === 'Working' && task.phase.attempt.actor.key !== current.key) return Result.fail(retired())
     if (request.move === 'raise')
-      return moved({ line, key, from: 'Working', move: 'raise', input: { _tag: 'Work', ...request.input } })
+      return moved({ line, key, from: 'Working', move: 'raise', input: request.input })
     if (request.move === 'track') {
       if (task?.phase._tag !== 'Working') return Result.fail(refuse('WrongMove', Rationale.make(
         'Record an operation only while this attempt is working.')))

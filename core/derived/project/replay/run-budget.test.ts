@@ -308,6 +308,9 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
     case 'CrossMinutes': {
       // Wall time crosses the minute limit of the second run while its parts are Sent.
       clockOffset += 10 * 60_000
+      return
+    }
+    case 'RaiseMinutes': {
       const view = yield* readOpenProject(journal)
       const refused = yield* pickup(journal, view, itemT)
       expect(Result.isFailure(refused)).toBe(true)
