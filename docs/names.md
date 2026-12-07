@@ -36,7 +36,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Attempted`, `Available`, `Break`, `Breaks`, `Brief`, `BrokenPromise`, `Budget`, `CollectedResults`, `Command`, `CommandOutput`, `Company`, `Contract`, `ContractWrong`, `Deleted` |
 | Tag | `Direction`, `Done`, `Drafting`, `Dropped`, `Ended`, `Engine`, `Estimated`, `Everywhere`, `File` |
 | Tag | `Fix`, `Finished`, `Guidance`, `Holds`, `Host`, `Human`, `Independent`, `InvalidEvidence`, `InvalidInput`, `Limited`, `Live` |
-| Tag | `Leaf`, `Local`, `MadeUp`, `Many`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Misses`, `MovingTarget`, `NoCapacity` |
+| Tag | `Leaf`, `Local`, `MadeUp`, `Many`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Misses`, `MovingArtifact`, `NoCapacity` |
 | Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotReported`, `NotStarted`, `Onboarding`, `One`, `OneChoice`, `Open`, `Owner` |
 | Tag | `Parallel`, `Parent`, `Part`, `Partition`, `Partly`, `Passage`, `Paused`, `Pipeline`, `Present`, `Project`, `ProjectEnded`, `Prompt` |
 | Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `RejectedByHuman`, `Removed`, `Result` |

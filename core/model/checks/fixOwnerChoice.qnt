@@ -11,7 +11,7 @@
 module fixOwnerChoiceCase {
   import lines.* from "../lines"
   type Resolution = Unresolved | SentAgain | Taken | Dropped
-  type Missed = Unassessed | StaffMiss | GuidanceMiss | MovingTarget
+  type Missed = Unassessed | StaffMiss | GuidanceMiss | MovingArtifact
   const basisGuard: bool
   const retryGuard: bool
   var state: {
@@ -24,11 +24,11 @@ module fixOwnerChoiceCase {
       proposal: Removed, declinedRetry: false, badBasis: false }
   }
   action assess = {
-    nondet missed = Set(StaffMiss, GuidanceMiss, MovingTarget).oneOf()
+    nondet missed = Set(StaffMiss, GuidanceMiss, MovingArtifact).oneOf()
     all { state.phase == Unresolved, state.retained, state.missed == Unassessed,
       state' = { ...state, missed: missed } }
   }
-  def retryCause(missed: Missed): bool = missed == StaffMiss or missed == MovingTarget
+  def retryCause(missed: Missed): bool = missed == StaffMiss or missed == MovingArtifact
   action tryAgain = all {
     state.phase == Unresolved, retryCause(state.missed), state.proposal == Removed,
     state' = if (state.retries == 0 or not(retryGuard)) { ...state, phase: SentAgain, retries: state.retries + 1 }
@@ -74,7 +74,7 @@ module fixOwnerChoiceCase {
     accept, takeAsIs, drop, state' = state }
   val Safety = state.retries <= 1 and not(state.badBasis) and (state.phase == Taken implies state.retained)
   val Success = state.phase == SentAgain and state.missed == GuidanceMiss and state.proposal == Accepted(2)
-  val Fault = state.declinedRetry and state.proposal == WaitingForOwner(1) and state.missed == MovingTarget
+  val Fault = state.declinedRetry and state.proposal == WaitingForOwner(1) and state.missed == MovingArtifact
 }
 module fixOwnerChoice {
   import fixOwnerChoiceCase(basisGuard = true, retryGuard = true).* from "./fixOwnerChoice"

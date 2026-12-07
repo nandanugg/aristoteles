@@ -140,7 +140,7 @@ export const COMMANDS: readonly {
     summary: 'Send a correction or a split brief for the same part.',
     input: [], guides: ['split', 'task'], surface: 'work', dispatch: 'cli' },
   { path: ['assess'], usage: 'work assess <token> <task> --on=<read> --file=assessment.yaml',
-    summary: 'Record why a raised result missed: Staff, Guidance, or MovingTarget.',
+    summary: 'Record why a raised result missed: Staff, Guidance, or MovingArtifact.',
     input: [{ name: 'Assessment', fields: Assessment.fields }], guides: ['raised'], surface: 'work', dispatch: 'cli' },
   { path: ['try-again'], usage: 'work try-again <token> <task> --on=<read>',
     summary: 'Return a raised task to its role once, with the breaks and a fresh retry count.',

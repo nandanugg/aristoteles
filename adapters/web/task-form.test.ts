@@ -83,7 +83,7 @@ test('a settled Sent attempt is not announced on the page or in the words', () =
     const assigned = (yield* startChild(journal, ready, taskKey, session, 'Review')).state
     const raised = (yield* reportReview(journal, assigned, 'Breaks')).state
     const assessed = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: raised.read, move: 'assess',
-      input: { missed: 'MovingTarget', why: 'The target changed after the attempt.' } })).state
+      input: { missed: 'MovingArtifact', why: 'The target changed after the attempt.' } })).state
     const retried = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: assessed.read, move: 'tryAgain', input: {} })).state
     const task = retried.tasks.get(taskKey)!
     const observation = taskObservation(retried, task)

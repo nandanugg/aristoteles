@@ -148,7 +148,7 @@ export const fixKind = (task: Task) => {
       ? task.work._tag === 'Leaf' ? undefined : 'Contract'
       : 'Direction'
     case 'Staff':
-    case 'MovingTarget': return task.work._tag === 'Leaf' && task.automaticRetry === 'Used' ? 'Staffing' : undefined
+    case 'MovingArtifact': return task.work._tag === 'Leaf' && task.automaticRetry === 'Used' ? 'Staffing' : undefined
   }
 }
 

@@ -95,7 +95,7 @@ const raiseAfterReview = (journal: Journal, project: Project, key: Of<typeof Tas
     const assigned = yield* startChild(journal, queued.state, key, session, 'Review')
     return (yield* reportReview(journal, assigned.state, holds, line)).state
   })
-const assess = (journal: Journal, project: Project, missed: 'Staff' | 'Guidance' | 'MovingTarget', key = taskKey) =>
+const assess = (journal: Journal, project: Project, missed: 'Staff' | 'Guidance' | 'MovingArtifact', key = taskKey) =>
   staffInput(journal, { ...taskLine, key, move: 'assess', read: project.read, input: { missed, why: why('The cause.') } })
 
 // A project with task:sample Working and the bound host live.

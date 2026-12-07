@@ -90,7 +90,7 @@ project's files to guess an input shape.
   either.
 - A dependent parallel part waits for an accepted contract. If the partition changes, the old
   contract no longer admits it; propose a new one.
-- A raised task is assessed as `Staff`, `Guidance`, or `MovingTarget`. The fix path depends on
+- A raised task is assessed as `Staff`, `Guidance`, or `MovingArtifact`. The fix path depends on
   that answer; read `work guide raised`.
 - A fix proposal that is not accepted leaves the raised task waiting. `work wait` names the
   pending fix.

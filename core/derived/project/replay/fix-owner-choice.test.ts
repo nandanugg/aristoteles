@@ -45,7 +45,7 @@ const raiseAfterReview = (journal: Journal, project: Project) => Effect.gen(func
   const { state: assigned } = yield* startChild(journal, queued, taskKey, session, 'Review')
   return (yield* reportReview(journal, assigned, 'Breaks')).state
 })
-const assess = (journal: Journal, read: Project['read'], missed: 'Staff' | 'Guidance' | 'MovingTarget') =>
+const assess = (journal: Journal, read: Project['read'], missed: 'Staff' | 'Guidance' | 'MovingArtifact') =>
   staffInput(journal, { ...taskLine, move: 'assess', read, input: { missed, why } })
 // A started Raised task states what its attempt left when it is dropped; takeAsIs does not.
 const taskMove = (journal: Journal, project: Project, move: 'takeAsIs' | 'drop', owner: boolean) => {
@@ -87,7 +87,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
           const live = state.sessions.get(session.key)
           if (live?._tag !== 'Live') throw new Error('Expected pipeline authority')
           expect(nextStep(state, live, yield* journal.eventsAfter(origin), state.read)).toMatchObject({ for: 'Assess' })
-          state = (yield* assess(journal, state.read, missed === 'StaffMiss' ? 'Staff' : missed === 'MovingTarget' ? 'MovingTarget' : 'Guidance')).state
+          state = (yield* assess(journal, state.read, missed === 'StaffMiss' ? 'Staff' : missed === 'MovingArtifact' ? 'MovingArtifact' : 'Guidance')).state
           break
         }
         case 'submitFirst': {
@@ -249,7 +249,7 @@ for (const retained of [false, true]) test('page take as is requires an actual f
   })))))
 
 
-test('a moving-target reassessment leaves the policy with the app and keeps the owner choice', () =>
+test('a moving-artifact reassessment leaves the policy with the app and keeps the owner choice', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
@@ -271,11 +271,11 @@ test('a moving-target reassessment leaves the policy with the app and keeps the 
     }, byPipeline)
     const reviewed = yield* reviewFix(journal, submitted)
     const { state: returned } = yield* cliProposal(journal, reviewed, { ...proposalLine, move: 'sendBack', input: { why } })
-    const reassessed = yield* assess(journal, returned.read, 'MovingTarget')
+    const reassessed = yield* assess(journal, returned.read, 'MovingArtifact')
     expect(reassessed.following.map(({ move }) => move)).toEqual(['remove'])
     expect(reassessed.state.proposals.get(proposalLine.key)?.phase._tag).toBe('Removed')
     expect(reassessed.state.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'Raised', fix: { _tag: 'Assessed', assessment: { missed: 'MovingTarget', why } },
+      _tag: 'Raised', fix: { _tag: 'Assessed', assessment: { missed: 'MovingArtifact', why } },
     })
     const accepted = yield* taskMove(journal, reassessed.state, 'takeAsIs', true)
     expect(accepted.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Owner', why } })

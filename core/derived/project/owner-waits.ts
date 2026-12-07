@@ -26,7 +26,7 @@ const missedWord = (missed: Assessment['missed']): string => {
   switch (missed) {
     case 'Staff': return 'the staff missed it'
     case 'Guidance': return 'the guidance missed it'
-    case 'MovingTarget': return 'the app moved under the guidance'
+    case 'MovingArtifact': return 'the artifact moved under the work'
   }
 }
 

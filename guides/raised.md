@@ -15,7 +15,7 @@ evidence. Raised preserves the list and stops work.
 
 The pipeline reads the task's evidence and records its assessment with
 `work assess <token> <task-key> --on=<read> --file=assessment.yaml`. Write
-`{ missed: Staff | Guidance | MovingTarget, why }`. Explain the cause with the recorded breaks
+`{ missed: Staff | Guidance | MovingArtifact, why }`. Explain the cause with the recorded breaks
 and any relevant prior work. The raised brief also lists operation failures by kind across the
 project's tasks and runs; repeated `Failed` operations of one kind are evidence for a guidance
 fix at the task's tier, not only for a retry.
@@ -26,7 +26,7 @@ fix at the task's tier, not only for a retry.
   draft (work guide staffing). End the previous-model session before the owner accepts.
 - **Guidance** submits the full direction with one applicable rule added or revised. Keep the
   rest of the direction intact (work guide task).
-- **MovingTarget** follows the app's directions and takes the same one automatic retry. On
+- **MovingArtifact** works from the artifact's current state and takes the same one automatic retry. On
   another miss, use the Staffing proposal route.
 
 A failed operation is evidence like any other. The retry is a new operation that names the

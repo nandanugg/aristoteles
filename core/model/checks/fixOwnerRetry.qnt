@@ -1,6 +1,6 @@
-// A second retry after another moving-target miss is declined.
+// A second retry after another moving-artifact miss is declined.
 //
-// The sender may send the work again once. A second `MovingTarget` assessment must not
+// The sender may send the work again once. A second `MovingArtifact` assessment must not
 // start a third attempt: `retryGuard` makes the second `tryAgain` a recorded decline
 // instead. Without it the attempt count grows without a bound on the same proposal.
 //

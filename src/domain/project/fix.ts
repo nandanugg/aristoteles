@@ -8,7 +8,7 @@ import type { Project } from './records.ts'
 import { Rationale, TaskKey, type Of } from './values.ts'
 
 export const Assessment = Schema.Struct({
-  missed: Schema.Literals(['Staff', 'Guidance', 'MovingTarget']), why: Rationale,
+  missed: Schema.Literals(['Staff', 'Guidance', 'MovingArtifact']), why: Rationale,
 })
 export type Assessment = Of<typeof Assessment>
 export const Fix = Schema.Union([
@@ -98,7 +98,7 @@ export const fixDuty = (project: Project, task: Task): FixDuty | undefined => {
   }
   switch (phase.fix.assessment.missed) {
     case 'Staff':
-    case 'MovingTarget':
+    case 'MovingArtifact':
       // A parent has no Sent attempt to retry; the guidance fix is its only fix path.
       return task.work._tag === 'Leaf' && task.automaticRetry === 'Available' ? 'TryAgain' : 'DraftFix'
     case 'Guidance': return 'DraftFix'

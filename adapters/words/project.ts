@@ -251,7 +251,7 @@ export const projectTaskWords = (
       ...(retained?._tag === 'Attempt' ? [`Finished result: ${retained.summary}`] : []),
       ...(phase.fix._tag !== 'Unassessed' ? [
         `Assessment: ${phase.fix.assessment.missed} · ${phase.fix.assessment.why}`,
-        ...(phase.fix.assessment.missed === 'MovingTarget' ? ['Follow the app’s directions for a moving target.'] : []),
+        ...(phase.fix.assessment.missed === 'MovingArtifact' ? ['Work from the artifact’s current state.'] : []),
         ...(proposal ? [
           `Fix proposal ${proposal.key} · ${proposal.phase._tag}`,
         ] : []),
@@ -491,7 +491,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
           switch (event.move) {
             case 'back': return `Task ${event.key} resent with a corrected brief · ${event.input.why}`
             case 'assess': return `Task ${event.key} assessed · ${event.input.missed} · ${event.input.why}` +
-              (event.input.missed === 'MovingTarget' ? '\nFollow the app’s directions for a moving target.' : '')
+              (event.input.missed === 'MovingArtifact' ? '\nWork from the artifact’s current state.' : '')
             case 'tryAgain': return `Task ${event.key} sent for its one automatic retry.`
             case 'takeAsIs': return `Task ${event.key} taken as is · ${event.input.why}`
             case 'addBudget': {
