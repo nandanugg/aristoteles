@@ -1,4 +1,4 @@
-import { Effect, Schema } from 'effect'
+import { Schema } from 'effect'
 import { ApprovedFiles, ApprovedTargets } from './activation.ts'
 import { PartDraft, PartitionDraft } from './task-tree.ts'
 import { Assessment } from './fix.ts'
@@ -10,7 +10,7 @@ import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol } from './lines.ts'
 import { Attempt, CommandOutcomes, Feedback, FoundField, Operation, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
 import { PartResult, Evidence } from './evidence.ts'
-import { Budget, DirectionVersion, Fact, Reviewer } from './direction.ts'
+import { Budget, DirectionVersion, Fact } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
 import { actLine } from './act.ts'
 import { AiStaff, Owner, Pane, Roles, Subscription, Usage } from './staff.ts'
@@ -21,7 +21,9 @@ import {
 
 const configuration = Schema.Struct({ owner: Owner, roles: Roles, staff: AiStaff, subscription: Subscription })
 export const TaskDraft = Schema.Struct({
-  name: Name, goal: Goal, role: RoleKey, reviewer: Reviewer, direction: DirectionVersion,
+  name: Name, goal: Goal, role: RoleKey,
+  reviewer: Schema.Union([Schema.TaggedStruct('Role', { key: RoleKey }), Schema.TaggedStruct('Owner', {})]),
+  direction: DirectionVersion,
   facts: Schema.Array(Fact).check(Schema.makeFilter((facts) => new Set(facts.map(({ name }) => name)).size === facts.length)),
 })
 export const TaskDraftWithPartition = Schema.Struct({
@@ -36,7 +38,7 @@ const openTask = Schema.Union([...opening.members, Schema.TaggedStruct('Part', P
 // work raise: the finding rides on the raise beside the reason it gives. A Budget raise is
 // the engine's own act: it carries its reason and no evidence.
 const beforeWorkProblem = Schema.Struct({
-  reason: Schema.Literals(['TooBig', 'Budget']), why: Rationale, found: FoundField,
+  reason: Schema.Literal('TooBig'), why: Rationale, found: FoundField,
 })
 const correction = Schema.Struct({ goal: Goal, why: Rationale })
 const empty = Schema.Record(Schema.String, Schema.Never)
@@ -82,15 +84,15 @@ const reviewRelease = Schema.Union([
 const reviewFacts = Schema.Struct({ facts: ReviewFacts })
 const proposalReviewReport = Schema.Struct({ ...reviewFacts.fields, queuedIn: EventNumber })
 // A raise after an unsettled attempt carries the finding and its observation evidence
-// beside the ordinary evidence for the problem. The engine's Budget raise cites no evidence
-// and names no attempt; its defaults decode to an empty list and attempt 1, and the fold
-// reads the reason, never those two fields, for the Budget cause.
+// beside the ordinary evidence for the problem. The engine's Budget raise is its own tag:
+// it carries the reason why and nothing else.
 const workProblem = Schema.Struct({
-  attempt: AttemptNumber.pipe(Schema.withDecodingDefaultKey(Effect.succeed(AttemptNumber.make(1)))),
-  reason: Schema.Literals(['TooBig', 'WrongTask', 'Interference', 'Budget']),
-  evidence: Schema.Array(Evidence).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  attempt: AttemptNumber,
+  reason: Schema.Literals(['TooBig', 'WrongTask', 'Interference']),
+  evidence: Schema.NonEmptyArray(Evidence),
   found: FoundField,
 })
+const budgetProblem = Schema.TaggedStruct('Budget', { why: Rationale })
 // Extending a run's budget is the owner's act on a Budget raise: the amount is one Budget,
 // and either field may be zero as long as the pair adds something.
 export const addBudgetInput = Schema.Struct({ value: Budget })
@@ -149,14 +151,16 @@ export const taskLine = line({
       submission: { move: 'next', input: empty } },
     split: { to: ['Split'], input: PartitionDraft, owes: 'Sender', submission: { move: 'split', input: PartitionDraft } },
     drop: { to: ['Dropped'], input: taskDrop, owes: 'Sender' },
-    raise: { to: ['Raised'], input: beforeWorkProblem, submission: { move: 'tooBig', input: beforeWorkProblem } },
+    raise: { to: ['Raised'], input: Schema.Union([Schema.TaggedStruct('Brief', beforeWorkProblem.fields), budgetProblem]),
+      submission: { move: 'tooBig', input: beforeWorkProblem } },
   } },
   Working: { from: Schema.Literal('Working'), owes: 'Assignee', moves: {
     next: { to: ['ReadyToReview'], input: WorkResult, submission: { move: 'next', input: WorkResult } },
     track: { to: ['Working'], input: Operation, submission: { move: 'track', input: Operation } },
     restart: { to: ['Sent'], input: session, owes: 'Engine' },
     drop: { to: ['Requested'], input: Schema.Struct({ why: Rationale }), owes: 'Sender' },
-    raise: { to: ['Raised'], input: workProblem, submission: { move: 'raise', input: workProblem } },
+    raise: { to: ['Raised', 'Requested'], input: Schema.Union([Schema.TaggedStruct('Work', workProblem.fields), budgetProblem]),
+      submission: { move: 'raise', input: workProblem } },
   } },
   ReadyToReview: { from: Schema.Literal('ReadyToReview'), owes: 'Engine', moves: {
     next: { to: ['Reviewing'], input: Schema.Struct({ outcomes: CommandOutcomes }) },
@@ -185,7 +189,7 @@ export const taskLine = line({
     joinParts: { to: ['Split'], input: PartitionDraft, submission: { move: 'joinParts', input: PartitionDraft } },
     redistribute: { to: ['Split'], input: PartitionDraft, submission: { move: 'redistribute', input: PartitionDraft } },
     // A parent run that has spent its budget raises for the owner to raise the limit.
-    raise: { to: ['Raised'], input: workProblem, owes: 'Sender', submission: { move: 'raise', input: workProblem } },
+    raise: { to: ['Raised'], input: budgetProblem, owes: 'Engine' },
   } },
   Raised: { from: Schema.Literal('Raised'), owes: 'None', moves: {
     split: { to: ['Split'], input: PartitionDraft, owes: 'Sender' },
@@ -201,9 +205,10 @@ export const taskLine = line({
   // The stop's duty follows its target: the working assignee confirms a Work stop, the
   // reviewer an assigned Review stop. The phase itself owes neither until the target says.
   Requested: { from: Schema.Literal('Requested'), owes: 'None', moves: {
-    stopped: { to: ['Dropped'], input: stopped, owes: { Work: 'Assignee', Review: 'Reviewer' },
+    stopped: { to: ['Dropped', 'Raised'], input: stopped, owes: { Work: 'Assignee', Review: 'Reviewer' },
       submission: { move: 'stopped', input: stopped } },
     close: { to: ['Dropped'], input: session, owes: 'Engine' },
+    raise: { to: ['Raised'], input: budgetProblem, owes: 'Engine' },
   } },
   // A dropped task whose attempt was never settled still owes its sender the finding. The
   // sender reports it with the same observation evidence a drop requires.
@@ -307,6 +312,7 @@ export const TaskEvent = Schema.Union([
   taskProtocol.event('Reviewing', 'drop'),
   taskProtocol.event('Requested', 'stopped'),
   taskProtocol.event('Requested', 'close'),
+  taskProtocol.event('Requested', 'raise'),
   taskProtocol.event('Dropped', 'drop'),
   taskProtocol.event('Sent', 'raise'),
   taskProtocol.event('Split', 'raise'),
@@ -348,9 +354,9 @@ const taskRequests = [
   taskProtocol.request('Sent', taskLine.Sent.moves.next),
   taskProtocol.request('Working', taskLine.Working.moves.next),
   taskProtocol.request('Working', taskLine.Working.moves.track),
-  // One checked raise input serves Working and Split; the fold picks the phase. The
-  // Sender entry is the wider duty (it admits the assignee staff too), so it is kept once.
-  taskProtocol.request('Split', taskLine.Split.moves.raise),
+  // One checked raise input serves the ordinary work raise; the Budget raise is the
+  // engine's own move and is never submitted.
+  taskProtocol.request('Working', taskLine.Working.moves.raise),
   taskProtocol.request('Reviewing', taskLine.Reviewing.moves.next),
   taskProtocol.request('Requested', taskLine.Requested.moves.stopped),
   taskProtocol.request('Dropped', taskLine.Dropped.moves.drop),

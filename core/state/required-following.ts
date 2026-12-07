@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  ActTarget, AttemptNumber, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, parentOf, pendingContract, pendingFix, proposalTargetDiff, runLimit, runRoot, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership,
+  ActTarget, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, parentOf, pendingContract, pendingFix, proposalTargetDiff, runLimit, runRoot, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership,
   type Of, type Project, type ProposalKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
 } from '../schema/project.ts'
 import { addedBudget, heldTasks, runOpenedAt, runSpentTokens, type History } from './history.ts'
@@ -252,10 +252,17 @@ const followingMovesFor = (
       if (phase._tag === 'Working' && phase.attempt.actor.key === event.key)
         moves.push({ line: 'Task', key, from: 'Working', move: 'restart', input })
       if (phase._tag === 'Requested' &&
-          ((phase.target._tag === 'Work' && phase.target.session === event.key) ||
-            (phase.target._tag === 'Review' && phase.target.assignment.actor.key === event.key))) {
-        moves.push({ line: 'Task', key, from: 'Requested', move: 'close', input })
-        closing.set(key, phase.why)
+          (phase.target._tag === 'Review'
+            ? phase.target.assignment.actor.key === event.key : phase.target.session === event.key)) {
+        // A Budget stop raises for the owner once its session has ended; every other stop
+        // is closed as a drop.
+        if (phase.target._tag === 'Budget')
+          moves.push({ line: 'Task', key, from: 'Requested', move: 'raise',
+            input: { _tag: 'Budget', why: phase.why } })
+        else {
+          moves.push({ line: 'Task', key, from: 'Requested', move: 'close', input })
+          closing.set(key, phase.why)
+        }
       }
       if (phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' && phase.assignment.actor.key === event.key) {
         moves.push({ line: 'Task', key, from: 'Reviewing', move: 'release', input })
@@ -452,14 +459,14 @@ const afterPlanned = (
 const budgetWhy = () => Rationale.make(
   'The run spent its budget. The owner raises it, adds to it, takes the result as is, or drops the run.')
 
-const budgetRaise = (root: Task): MoveInput | undefined => {
+export const budgetRaise = (root: Task): MoveInput | undefined => {
   switch (root.phase._tag) {
     case 'Sent': return { line: 'Task', key: root.key, from: 'Sent', move: 'raise',
-      input: { reason: 'Budget', why: budgetWhy(), found: { _tag: 'None' } } }
+      input: { _tag: 'Budget', why: budgetWhy() } }
     case 'Working': return { line: 'Task', key: root.key, from: 'Working', move: 'raise',
-      input: { reason: 'Budget', attempt: AttemptNumber.make(1), evidence: [], found: { _tag: 'None' } } }
+      input: { _tag: 'Budget', why: budgetWhy() } }
     case 'Split': return { line: 'Task', key: root.key, from: 'Split', move: 'raise',
-      input: { reason: 'Budget', attempt: AttemptNumber.make(1), evidence: [], found: { _tag: 'None' } } }
+      input: { _tag: 'Budget', why: budgetWhy() } }
     default: return undefined
   }
 }
@@ -471,9 +478,15 @@ const budgetRaises = (
   event: StoredEvent, project: Project, history: History, planned: readonly MoveInput[],
 ): readonly MoveInput[] => {
   const roots = new Set<Of<typeof TaskKey>>()
-  if (event.line === 'Session')
+  if (event.line === 'Session') {
+    // A part that finished before the pause or end still names its run: the session's last
+    // held tasks are credited beside the ones it holds now.
     for (const task of heldTasks(project, event.key)) roots.add(runRoot(project, task).key)
-  else if (event.line === 'Task') {
+    for (const key of history.lastHeld.get(event.key) ?? []) {
+      const task = project.tasks.get(key)
+      if (task) roots.add(runRoot(project, task).key)
+    }
+  } else if (event.line === 'Task') {
     const task = project.tasks.get(event.key)
     if (task) roots.add(runRoot(project, task).key)
   } else return []
@@ -487,7 +500,7 @@ const budgetRaises = (
     if (limit === undefined) continue
     const opened = runOpenedAt(history, key)
     const elapsedMs = opened === undefined ? 0 : Math.max(0, event.at.epochMilliseconds - opened.epochMilliseconds)
-    if (budgetSpent(limit, runSpentTokens(history, key), elapsedMs) !== 'Used') continue
+    if (budgetSpent(limit, runSpentTokens(history, key), elapsedMs)._tag !== 'Used') continue
     const move = budgetRaise(root)
     if (move) moves.push(move)
   }
@@ -507,6 +520,7 @@ export const requiredFollowing = (
 export const companionKind = (event: StoredEvent): 'Required' | 'Independent' => {
   const required = event.line === 'Task'
     ? (event.from === null && event.input._tag === 'Part') || event.move === 'close' ||
+      (event.from === 'Requested' && event.move === 'raise') ||
       (event.from === 'Split' && event.move === 'next') ||
       (event.from === 'Done' && event.move === 'back') ||
       (event.from === 'ReadyToReview' && event.move === 'recheck') ||

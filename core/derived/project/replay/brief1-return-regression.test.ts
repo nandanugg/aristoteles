@@ -157,6 +157,7 @@ test('B2: the same journal suffix projects the same result from the fold it buil
     // A base assembled outside the fold is refused, so a caller's Done map cannot steer the suffix.
     const tampered = { state: folded.state, history: Object.assign(new Map(folded.history), {
       reported: folded.history.reported, openedAt: folded.history.openedAt, spent: folded.history.spent, added: folded.history.added,
+      lastHeld: folded.history.lastHeld,
     }) }
     expect(continueFolded(suffix, tampered)).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
   })))))

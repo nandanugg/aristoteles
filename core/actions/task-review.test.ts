@@ -152,7 +152,7 @@ for (const reason of ['WrongTask', 'TooBig'] as const) test('work raises ' + rea
     const start = (yield* toWorking(journal)).state
     const send = (input: unknown, actor = staffAuthorityOf()) =>
       projectReportCommand(journal, taskKey, start.read, Bun.YAML.stringify(input)).pipe(auth(actor))
-    expect(yield* Effect.result(send({ attempt: 1, reason, evidence: [] }))).toMatchObject(refused('InvalidEvidence'))
+    expect(yield* Effect.result(send({ attempt: 1, reason, evidence: [] }))).toMatchObject(refused('InvalidInput'))
     expect(yield* Effect.result(send({ attempt: 1, reason, evidence: artifactQuote }))).toMatchObject(refused('InvalidInput'))
     expect(yield* Effect.result(send({ attempt: 2, reason, evidence: [artifactQuote] }))).toMatchObject(refused('Stale'))
     expect(yield* Effect.result(send({ attempt: 1, reason, evidence: [artifactQuote] },

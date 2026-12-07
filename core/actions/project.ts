@@ -1,15 +1,16 @@
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, Name, ReadPosition, Rationale, hostSession, partyFor, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, proposalTargetDiff,
+  EventNumber, Name, ReadPosition, Rationale, hostSession, partyFor, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, proposalTargetDiff, budgetSpent, runLimit, runRoot,
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { returnedParts } from '../state/parent-review.ts'
 import { reviewCohort } from '../state/host-review.ts'
-import { requiredFollowing, companionKind, type MoveInput } from '../state/required-following.ts'
+import { requiredFollowing, companionKind, budgetRaise, type MoveInput } from '../state/required-following.ts'
 import { reviewTask } from '../state/task-review.ts'
 import { applyEvent, continueFolded, foldWithHistory, readPosition, withCompletion } from '../state/project.ts'
+import { addedBudget, runOpenedAt, runSpentTokens } from '../state/history.ts'
 import { guideText } from '../../guides/short.ts'
 
 export type AuthenticatedActor =
@@ -86,14 +87,40 @@ const followingMoves = (event: StoredEvent, project: Project, before: Projection
   return moves
 }
 
+// A start refused because the run is spent still commits the Budget raise, so the run never
+// stalls silently: the engine raises the root in its own transaction and the original refusal
+// stands. A race that already moved the task is ignored.
+export const raiseSpentRoot = (journal: Journal, key: Of<typeof TaskKey>): Effect.Effect<void, Refusal> =>
+  Effect.gen(function* () {
+    const events = yield* journal.eventsAfter(ReadPosition.make(0))
+    const folded = foldWithHistory(events)
+    if (Result.isFailure(folded) || !folded.success.state) return
+    const { state, history } = folded.success
+    const task = state.tasks.get(key)
+    if (!task) return
+    const root = runRoot(state, task)
+    const at = yield* DateTime.now
+    const limit = runLimit(root, addedBudget(history, root.key))
+    if (limit === undefined) return
+    const opened = runOpenedAt(history, root.key)
+    const elapsedMs = opened === undefined ? 0 : Math.max(0, at.epochMilliseconds - opened.epochMilliseconds)
+    if (budgetSpent(limit, runSpentTokens(history, root.key), elapsedMs)._tag !== 'Used') return
+    const move = budgetRaise(root)
+    if (!move) return
+    // A race that already moved the task is ignored: the raise is best effort.
+    yield* Effect.result(commitProjectMove(journal, { _tag: 'Human' }, state.read, () => Result.succeed(move)))
+  })
+
 export const commitProjectMove = (
   journal: Journal, actor: StoredActor, read: Of<typeof ReadPosition>, build: BuildMove,
 ): Effect.Effect<Committed, Refusal> => Effect.gen(function* () {
   const at = yield* DateTime.now
+  let attempted: MoveInput | undefined
   const edit: Write = (events, number) => Result.flatMap(foldWithHistory(events), (journal) => {
     const { state, history } = journal
     if (read > readPosition(state)) return Result.fail(refuse('Stale', Rationale.make('That read is ahead of the journal.')))
     return Result.flatMap(build(state, events, history), (move) => {
+      attempted = move
       const entry: StoredEvent = { ...move, number, actor, read, at }
       if (!Schema.is(StoredEvent)(entry)) {
         return Result.fail(refuse('WrongMove', Rationale.make('The stored input must match the move on its line.')))
@@ -161,7 +188,14 @@ export const commitProjectMove = (
       })
     })
   })
-  return yield* journal.transact(edit)
+  const committed = yield* Effect.result(journal.transact(edit))
+  if (Result.isFailure(committed)) {
+    if (committed.failure.code === 'WrongMove' && attempted?.line === 'Task' &&
+        attempted.from === 'Sent' && attempted.move === 'next')
+      yield* raiseSpentRoot(journal, attempted.key)
+    return yield* Effect.fail(committed.failure)
+  }
+  return committed.success
 })
 
 // The events a batch submission would append: the primary move, its companions, and the
@@ -322,7 +356,8 @@ const moveFor = (
       return Result.fail(refuse('WrongMove', Rationale.make('Split a sent, raised, or already split task.')))
     }
     if (request.move === 'joinParts' || request.move === 'redistribute') return moved({ ...request, from: 'Split' })
-    if (request.move === 'tooBig') return moved({ ...request, from: 'Sent', move: 'raise' })
+    if (request.move === 'tooBig') return moved({ ...request, from: 'Sent', move: 'raise',
+      input: { _tag: 'Brief', ...request.input } })
     if (request.move === 'back') return moved({ ...request, from: 'Raised' })
     if (request.move === 'drop') {
       const from = project.tasks.get(request.key)?.phase._tag
@@ -357,20 +392,16 @@ const moveFor = (
         default: return moved({ line: 'Task', key: head.key, from: 'Reviewing', move: 'back', input: { _tag: 'Review', ...report } })
       }
     }
-    // A parent run in Split raises for its sender, who may be a human owner with no session.
+    // The workers raise their own work; the owner never submits a work raise.
+    if (request.move === 'raise' && authenticated._tag === 'Human') return Result.fail(wrongActor())
     const task = project.tasks.get(request.key)
-    if (request.move === 'raise') {
-      if (task?.phase._tag === 'Split')
-        return moved({ line: request.line, key: request.key, from: 'Split', move: 'raise', input: request.input })
-      if (authenticated._tag === 'Human') return Result.fail(wrongActor())
-    }
     if (!current) return Result.fail(retired())
     const { line, key } = request
     if (request.move === 'stopped') {
       if (!task) return Result.fail(retired())
       const phase = task.phase
       if (request.input._tag === 'Work' && authenticated._tag === 'Staff' &&
-          phase?._tag === 'Requested' && phase.target._tag === 'Work' &&
+          phase?._tag === 'Requested' && (phase.target._tag === 'Work' || phase.target._tag === 'Budget') &&
           phase.target.attempt === request.input.attempt && phase.target.session === authenticated.session.key)
         return moved({ ...request, from: 'Requested', input: request.input })
       if (request.input._tag === 'Review' && authenticated._tag === 'Review' &&
@@ -433,7 +464,7 @@ const moveFor = (
     }
     if (task?.phase._tag === 'Working' && task.phase.attempt.actor.key !== current.key) return Result.fail(retired())
     if (request.move === 'raise')
-      return moved({ line, key, from: 'Working', move: 'raise', input: request.input })
+      return moved({ line, key, from: 'Working', move: 'raise', input: { _tag: 'Work', ...request.input } })
     if (request.move === 'track') {
       if (task?.phase._tag !== 'Working') return Result.fail(refuse('WrongMove', Rationale.make(
         'Record an operation only while this attempt is working.')))
@@ -523,7 +554,15 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
         Array.isArray(move) ? move : [move])
     const commit = commitProjectMoves(journal, actor, request.read, build, head)
     const preview = previewProjectMoves(journal, actor, request.read, build, head)
-    return yield* (yield* CommitSubmission)(request, actor, commit, preview)
+    const submitted = yield* Effect.result((yield* CommitSubmission)(request, actor, commit, preview))
+    if (Result.isFailure(submitted)) {
+      // A spent run's start is refused, but the run still raises Budget for its owner.
+      if (submitted.failure.code === 'WrongMove' && request.line === 'Task' && request.move === 'next' &&
+          Schema.is(taskLine.Sent.moves.next.submission.input)(request.input))
+        yield* raiseSpentRoot(journal, request.key)
+      return yield* Effect.fail(submitted.failure)
+    }
+    return submitted.success
   })
 
 // The provider and other engine ports record the input of a specific line move.

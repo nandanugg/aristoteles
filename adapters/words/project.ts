@@ -195,7 +195,7 @@ export const projectTaskWords = (
     })(),
     ...(pending ? [taskDropNotice(pending)] : []),
     ...(pending
-      ? [pending.target._tag === 'Work'
+      ? [pending.target._tag !== 'Review'
         ? `Stopping attempt ${pending.target.attempt} needs its finding; without it the drop stays unsettled.`
         : 'Stopping this review needs its finding.'] : []),
     ...(phase._tag === 'Dropped' && unsettled !== undefined
@@ -510,8 +510,12 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             : event.move === 'raise' ? 'raised · ' + ('reason' in event.input ? event.input.reason : '') : 'accepted'
           return [`Task ${event.key} ${changes}`, ...reviewFactsWords(event.input.facts)].join('\n')
         }
-        if (event.move === 'raise') return [`Task ${event.key} raised · ${event.input.reason}`,
-          ...(event.from === 'Sent' ? [event.input.why] : event.input.evidence.map(taskEvidenceWords))].join('\n')
+        if (event.move === 'raise') {
+          const reason = event.input._tag === 'Budget' ? 'Budget' : event.input.reason
+          const detail = event.input._tag === 'Budget' || event.input._tag === 'Brief'
+            ? [event.input.why] : event.input.evidence.map(taskEvidenceWords)
+          return [`Task ${event.key} raised · ${reason}`, ...detail].join('\n')
+        }
         if (event.move === 'restart') return `Task ${event.key} sent for a fresh attempt.`
         if (event.from === 'Working' && event.move === 'track') {
           const { kind, handle, status, previous } = event.input

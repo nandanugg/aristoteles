@@ -3,17 +3,15 @@ import { Effect, Schema } from 'effect'
 import { Command, Lines, Quote } from './evidence.ts'
 import {
   Address, BudgetMinutes, ContextValue, ExampleText, FilePath, GitCommit, Goal, GuidanceText,
-  Name, PositiveTokens, QuestionText, Rationale, RoleKey, Summary, type Of,
+  Name, QuestionText, Rationale, RoleKey, Summary, TokenCount, limitOf, type Of,
 } from './values.ts'
 
-// Who reviews a stage: the AI staff serving a role, or the project's owner.
-export const Reviewer = Schema.Union([
-  Schema.TaggedStruct('Role', { key: RoleKey }),
-  Schema.TaggedStruct('Owner', {}),
-])
-export type Reviewer = Of<typeof Reviewer>
+// Who reviews a stage: the AI staff serving a role, or the project's owner. The union is
+// written where it is used; it is not a named type of its own.
 export const Stage = Schema.Struct({
-  name: Name, role: RoleKey, reviewer: Reviewer, work: Goal,
+  name: Name, role: RoleKey,
+  reviewer: Schema.Union([Schema.TaggedStruct('Role', { key: RoleKey }), Schema.TaggedStruct('Owner', {})]),
+  work: Goal,
   where: Schema.Union([
     Schema.TaggedStruct('Project', {}),
     Schema.TaggedStruct('File', { file: FilePath }),
@@ -22,19 +20,9 @@ export const Stage = Schema.Struct({
 })
 // A run fact's budget is the only fact value that is not one word: each dimension is either
 // Unlimited (absent) or a positive Limited limit. At least one dimension must be Limited.
-export const TokenBudget = Schema.Union([
-  Schema.TaggedStruct('Unlimited', {}),
-  Schema.TaggedStruct('Limited', { max: PositiveTokens }),
-])
-export type TokenBudget = Of<typeof TokenBudget>
-export const MinuteBudget = Schema.Union([
-  Schema.TaggedStruct('Unlimited', {}),
-  Schema.TaggedStruct('Limited', { max: BudgetMinutes }),
-])
-export type MinuteBudget = Of<typeof MinuteBudget>
 export const Budget = Schema.Struct({
-  tokens: TokenBudget,
-  minutes: MinuteBudget,
+  tokens: limitOf(TokenCount.check(Schema.isGreaterThanOrEqualTo(1))),
+  minutes: limitOf(BudgetMinutes.check(Schema.isGreaterThanOrEqualTo(1))),
 }).check(Schema.makeFilter(({ tokens, minutes }) => tokens._tag === 'Limited' || minutes._tag === 'Limited'))
 export type Budget = Of<typeof Budget>
 export const Fact = Schema.Struct({ name: Name, value: Schema.Union([ContextValue, Budget]) })

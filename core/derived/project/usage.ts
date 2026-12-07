@@ -1,6 +1,6 @@
 import { DateTime, Result } from 'effect'
 import {
-  Rationale, Timestamp, TokenCount, SpentMinutes, WindowShare, Markdown,
+  Rationale, Timestamp, TokenCount, BudgetMinutes, WindowShare, Markdown,
   BudgetState, ModelName, budgetSpent, noBudget, runLimit, runRoot,
   type Budget, type Of, type Project, type Staff, type StaffSession, type StaffSessionKey,
   type StoredEvent, type Subscription, type SubscriptionKey, type Task,
@@ -23,7 +23,7 @@ export type ModelUsage = {
 // or from the history the caller already folded.
 export type RunSpend = Readonly<{
   readonly tokens: Of<typeof TokenCount>
-  readonly minutes: Of<typeof SpentMinutes>
+  readonly minutes: Of<typeof BudgetMinutes>
 }>
 export type RunBudget = Readonly<{
   readonly limit: Budget
@@ -48,8 +48,8 @@ export const runBudgetStatus = (
   const spentTokens = runSpentTokens(meter, root.key)
   return {
     limit: limit ?? noBudget,
-    used: { tokens: spentTokens, minutes: SpentMinutes.make(Math.floor(elapsedMs / 60_000)) },
-    spent: limit === undefined ? 'Available' : budgetSpent(limit, spentTokens, elapsedMs),
+    used: { tokens: spentTokens, minutes: BudgetMinutes.make(Math.floor(elapsedMs / 60_000)) },
+    spent: limit === undefined ? { _tag: 'Available' } : budgetSpent(limit, spentTokens, elapsedMs),
   }
 }
 

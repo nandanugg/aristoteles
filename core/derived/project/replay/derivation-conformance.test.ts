@@ -373,7 +373,7 @@ const targetOwesKey = (
   const { phase } = task
   return owesFactKey(
     facts, phaseKey(phase._tag), membership,
-    phase._tag === 'Requested' ? (phase.target._tag === 'Work' ? 'WorkTarget' : 'ReviewTarget') : facts.target,
+    phase._tag === 'Requested' ? (phase.target._tag === 'Review' ? 'ReviewTarget' : 'WorkTarget') : facts.target,
     phase._tag === 'Reviewing' && phase.assignment._tag === 'Waiting', targetSettled(task),
   )
 }

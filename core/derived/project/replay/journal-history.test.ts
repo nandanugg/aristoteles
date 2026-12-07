@@ -168,7 +168,7 @@ test('the same journal suffix folds the same whatever history a caller holds', (
 
     // A history map a caller assembles is not a fold result; the fold refuses it.
     const forged = { state: repaired.before, history: Object.assign(new Map(held), {
-      reported: new Map(), openedAt: new Map(), spent: new Map(), added: new Map(),
+      reported: new Map(), openedAt: new Map(), spent: new Map(), added: new Map(), lastHeld: new Map(),
     }) } as Folded
     expect(continueFolded(suffix, forged)).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
   })))))

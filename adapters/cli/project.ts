@@ -7,7 +7,7 @@ import { nextStep, type Selection } from '../../core/derived/project/next-step.t
 import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, BudgetMinutes, EventNumber, Found, Name, PositiveTokens, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, approvedProposals, hostRole, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
+  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, approvedProposals, hostRole, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -423,11 +423,18 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     // Resume any review whose command run was interrupted, not only its reporter.
     yield* Effect.result(runReadyTaskCommands(journal, projectCommands))
     if (by._tag === 'Human') {
-      const view = yield* readProject(journal)
-      const person = ownerWaits(view, view.owner).flatMap((wait) =>
+      const { project: view, events } = yield* readProjectWithHistory(journal)
+      const waits = ownerWaits(view, view.owner, events)
+      const person = waits.flatMap((wait) =>
         wait.for === 'Review' && wait.subject._tag === 'Task'
           ? [`A person owes the review of ${wait.subject.task.name} (${wait.subject.task.key}).`] : [])
-      return [...person, 'Open the Project page to see what needs your attention.']
+      // A run raised for its spent budget waits for the owner's addition, shown as the
+      // exact command like every other due owner step.
+      const budget = waits.flatMap((wait) =>
+        wait.for === 'Choose' && wait.subject._tag === 'Task' && wait.subject.task.phase._tag === 'Raised' &&
+          raisedReason(wait.subject.task.phase) === 'Budget'
+          ? [`work add-budget ${wait.subject.task.key} --on=${view.read}`] : [])
+      return [...person, ...budget, 'Open the Project page to see what needs your attention.']
     }
     const ahead = () => refuse('Stale', Rationale.make(guideText('pointer/ReadAhead')))
     const continuation = (position: Of<typeof ReadPosition>) => guideText('pointer/ContinueWait', { read: position })
@@ -536,7 +543,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       return yield* Effect.fail(invalid())
     const tokens = rawTokens === undefined
       ? { _tag: 'Unlimited' as const }
-      : { _tag: 'Limited' as const, max: yield* decode(PositiveTokens, Number(rawTokens)) }
+      : { _tag: 'Limited' as const, max: yield* decode(TokenCount, Number(rawTokens)) }
     const minutes = rawMinutes === undefined
       ? { _tag: 'Unlimited' as const }
       : { _tag: 'Limited' as const, max: yield* decode(BudgetMinutes, Number(rawMinutes)) }
@@ -568,7 +575,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     const target = { read: basis, line: 'Task', key, move: 'stopped' } as const
     if (!task || !pending) return yield* Effect.fail(invalid())
     const found = yield* decode(Found, yield* yaml(yield* file(), parsed.one('file') ?? 'the finding'))
-    if (pending.target._tag === 'Work') {
+    if (pending.target._tag !== 'Review') {
       if (by._tag !== 'Staff' || by.session.key !== pending.target.session) return yield* Effect.fail(invalid())
       return commitWords(yield* write({ ...target,
         input: { _tag: 'Work', attempt: pending.target.attempt, found } }))
