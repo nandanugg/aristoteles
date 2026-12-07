@@ -143,7 +143,7 @@ proposal's Reviewing `next` as `review`.
   merge-base with `main` (or `<base>`), plus the gate tests when a gate input changed. It takes no
   lock, so workers run it instead of the full suite.
 - `bun run spec:check`, `bun run spec:tlc` and `sh core/model/run-checks.sh`: the models, their
-  checks and mutants.
+  checks and mutants; a check over its expected seconds fails the run.
 - `bun run spec:conformance`: the model witnesses replayed against the journal.
 
 ## Keep this guide current

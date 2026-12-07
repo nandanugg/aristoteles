@@ -1,4 +1,4 @@
-# check	fault classes	target seconds	cutoff seconds
+# check	fault classes	expected seconds	cutoff seconds
 taskReportRace	concurrency,duplicate,partial execution	120	600
 reportAppend	concurrency,duplicate,partial execution	120	600
 reviewEvidence	corruption,dependency failure	120	600

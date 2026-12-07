@@ -19,7 +19,7 @@ awk -F '\t' '
   /^#/ { next }
   {
     if (NF != 4 || $1 !~ /^[a-z][a-zA-Z0-9]*$/ || seen[$1]++ ||
-        $3 != 120 || $4 != 600) {
+        $3 !~ /^[0-9]+$/ || $3 < 1 || $4 !~ /^[0-9]+$/ || $4 < 1) {
       print "Invalid model registry row " NR > "/dev/stderr"; exit 1
     }
     n = split($2, classes, ",")
@@ -95,7 +95,7 @@ run() {
 failed=0
 selected=0
 tab=$(printf '\t')
-while IFS="$tab" read -r name classes target cutoff; do
+while IFS="$tab" read -r name classes expected cutoff; do
   case "$name" in "#"*) continue ;; esac
   if ! printf '%s\n' "$name" | grep -Eq "${ONLY:-.}"; then continue; fi
   selected=$((selected + 1))
@@ -112,7 +112,10 @@ while IFS="$tab" read -r name classes target cutoff; do
     done
   fi
   elapsed=$(($(date +%s) - started))
-  if [ "$elapsed" -gt "$target" ]; then echo "$name exceeded ${target}s target (${elapsed}s)"; fi
+  if [ "$elapsed" -gt "$expected" ]; then
+    echo "$name took ${elapsed}s (expected ${expected}s)"
+    failed=1
+  fi
 done < "$registry"
 [ "$selected" -ne 0 ] || { echo "No model check matched ONLY" >&2; exit 1; }
 exit "$failed"

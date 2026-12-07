@@ -9,8 +9,8 @@ export const registeredChecks = (root: string): readonly string[] => {
   const seen = new Set<string>()
   for (const row of readFileSync(root + '/' + registry, 'utf8').split('\n')) {
     if (!row || row.startsWith('#')) continue
-    const [name, classes, target, cutoff, ...extra] = row.split('\t')
-    if (!name || !/^[a-z][a-zA-Z0-9]*$/.test(name) || !classes || target !== '120' ||
+    const [name, classes, expected, cutoff, ...extra] = row.split('\t')
+    if (!name || !/^[a-z][a-zA-Z0-9]*$/.test(name) || !classes || expected !== '120' ||
         cutoff !== '600' || extra.length || seen.has(name)) throw new Error('Invalid model registry row: ' + row)
     seen.add(name)
   }

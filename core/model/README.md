@@ -21,7 +21,7 @@ the table.
 Each check defines or imports `init`, `step`, `Safety`, `Success`, and `Fault` in a
 shared case. The mutant removes one guard. Use `ONLY` with an extended regular
 expression to select registry rows, and `OUT` to choose the log directory.
-The target is 120 seconds per row, with a 600-second cutoff. The shared model
+The expected time is 120 seconds per row, with a 600-second cutoff. A run over its expected time fails. The shared model
 stays under about 500 lines and each check stays under about 80.
 
 `humanStage` covers a workflow stage whose reviewer role is served by a Human: the person's
