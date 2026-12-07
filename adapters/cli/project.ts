@@ -28,7 +28,7 @@ import {
   projectSendCommand, projectTrackCommand, projectActCommand, projectUsageWords, waitOnProject, waitOnTaskReview,
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
-import { contractBasisWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords, TaskBriefText, taskCriterionWords, threadNotStoppedRefusal, threadStartedUnrecordedRefusal } from '../words/project.ts'
+import { contractBasisWords, pageServerDownWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords, TaskBriefText, taskCriterionWords, threadNotStoppedRefusal, threadStartedUnrecordedRefusal } from '../words/project.ts'
 
 // Raw argv stays at the CLI boundary. Each command checks its flags before decoding input.
 const parseArgs = (argv: readonly string[]) => {
@@ -270,6 +270,12 @@ const onboardingStepWords = (project: Project): string => {
 
 const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typeof runProjectCli>[1]) => Effect.gen(function* () {
   const env = io.env
+  // The page server launches reviewers during work. The start path's own record and health
+  // check decide the one line `work wait` shows when it is down.
+  const pageServerDown = () => Effect.promise(async () => {
+    const { pageServerUrl } = await import('../live/project-page.ts')
+    return (await pageServerUrl(io.cwd, env)) === null
+  })
   const explicit = parsed.positional.filter((word) => word.startsWith('run.') || word.startsWith('host.'))
   const token = explicit[0] ?? env.ARISTOTELES_TOKEN
   const [command, act, subject, ...extra] = parsed.positional.filter((word) => !explicit.includes(word))
@@ -523,9 +529,10 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
           wait.subject.task.phase._tag === 'Sent' || wait.subject.task.phase._tag === 'Working' ||
           wait.subject.task.phase._tag === 'Split')
           ? [`work add-budget ${wait.subject.task.key} --on=${view.read}`] : [])
+      const down = yield* pageServerDown()
       return [...person, ...budget,
         ...(view.phase._tag === 'Onboarding' ? [onboardingStepWords(view)] : []),
-        'Open the Project page to see what needs your attention.']
+        ...(down ? [pageServerDownWords()] : ['Open the Project page to see what needs your attention.'])]
     }
     const ahead = () => refuse('Stale', Rationale.make(guideText('pointer/ReadAhead')))
     const continuation = (position: Of<typeof ReadPosition>) => guideText('pointer/ContinueWait', { read: position })
@@ -581,8 +588,10 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       // journal-derived held task is never silent; the page shows the same reasons per row.
       const assigned = staffOfSession(view, by.session)
       const waiting = assigned ? staffWaitingWords(view, assigned, events) : []
+      const down = yield* pageServerDown()
       return [...updates, ...(view.phase._tag === 'Onboarding' ? [onboardingStepWords(view)] : []), by._tag === 'Host'
-        ? 'The bound host can send a task. Read ' + view.read + '.' : 'Nothing is due.', ...waiting, follow]
+        ? 'The bound host can send a task. Read ' + view.read + '.' : 'Nothing is due.',
+        ...(down ? [pageServerDownWords()] : []), ...waiting, follow]
     }
     const { subject, read: basis } = step
     if (subject._tag === 'Question') return [...updates, ...projectQuestionWords(subject, basis), follow]
@@ -827,6 +836,11 @@ export const plainWorkCommand = async (
   const guide = (command: readonly string[]) => {
     if (!noguide) io.out(guideLines([], command).join('\n'))
   }
+  // The page server launches reviewers during work; plain `work` says when it is down.
+  const pageServerDown = async () => {
+    const { pageServerUrl } = await import('../live/project-page.ts')
+    return (await pageServerUrl(io.cwd, io.env)) === null
+  }
   const loaded = await Effect.runPromise(Effect.scoped(Effect.result(Effect.gen(function* () {
     const journal = yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Read')
     const project = yield* readProject(journal)
@@ -864,11 +878,13 @@ export const plainWorkCommand = async (
   }
   if (project.phase._tag === 'Active' || project.phase._tag === 'Started') {
     io.out(guideText('pointer/ActiveWait'))
+    if (await pageServerDown()) io.out(pageServerDownWords())
     guide(['wait'])
     return 0
   }
   io.out(`Onboarding: ${onboardingStep(project)}.`)
   io.out('The owner accepts, sends back, and activates on the page; the host runs the setup commands.')
+  if (await pageServerDown()) io.out(pageServerDownWords())
   guide(['onboard', 'status'])
   return 0
 }

@@ -1,38 +1,16 @@
 import { spawn } from 'node:child_process'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { Effect, Schema } from 'effect'
+import { fileURLToPath } from 'node:url'
+import { Effect } from 'effect'
 import { ReadPosition } from '../../core/schema/project.ts'
-import { dbPath, digest, openEmptyProjectJournal, projectLock } from '../../core/services/project.ts'
-import { PROJECT_FORMAT } from '../../core/services/project.ts'
+import { openEmptyProjectJournal, projectLock } from '../../core/services/project.ts'
 import { excludeFromGit } from '../live/git-exclude.ts'
+import { pageAlive, pageHealth, pageRecordUrl, pageServerUrl, readPageRecord } from '../live/project-page.ts'
 import { missingTools, missingToolsLine } from '../live/tools.ts'
 import { projectUrls, startProjectServer } from './project-server.ts'
 import { linkProjectSkills } from './project-skills.ts'
 
-const ServerPid = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand('ServerPid'))
-const ServerPort = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 })).pipe(Schema.brand('ServerPort'))
-const launchFile = Schema.Struct({ pid: ServerPid, port: ServerPort })
-
-const recordOf = (dir: string, env: Readonly<Record<string, string | undefined>>) => {
-  const database = dbPath(dir, env)
-  return { database, record: join(dirname(database), 'project-ui', digest(dir + '\0' + database) + '.json') }
-}
-const readRecord = (record: string) => {
-  try {
-    return Schema.decodeUnknownSync(launchFile)(JSON.parse(readFileSync(record, 'utf8')))
-  } catch { return null }
-}
-const alive = (pid: number) => {
-  try { process.kill(pid, 0); return true } catch { return false }
-}
-const healthOf = async (url: URL, dir: string) => {
-  try {
-    const response = await fetch(new URL('health', url), { signal: AbortSignal.timeout(500) })
-    const health = Schema.decodeUnknownSync(Schema.Struct({ dir: Schema.String, format: Schema.Literal(PROJECT_FORMAT) }))(await response.json())
-    return response.ok && health.dir === dir ? url : null
-  } catch { return null }
-}
 // The page serves an empty project, but not a journal of another format. Open it here so the
 // reason reaches the person; a detached child would only leave it in the record's log.
 const journalProblem = async (
@@ -65,11 +43,7 @@ export const startProjectCommand = async (
     process.stderr.write('Unavailable · ' + missingToolsLine(missing) + '\n')
     return 1
   }
-  const { record } = recordOf(dir, env)
-  const running = async () => {
-    const saved = readRecord(record)
-    return saved && alive(saved.pid) ? healthOf(new URL(`http://127.0.0.1:${saved.port}/`), dir) : null
-  }
+  const record = fileURLToPath(pageRecordUrl(dir, env))
   // A machine without an opener (a server over ssh) keeps the printed address.
   const openBrowser = (url: URL) => {
     if (env.WORK_NO_OPEN) return
@@ -81,7 +55,7 @@ export const startProjectCommand = async (
     const network = addresses.filter((address) => address.href !== url.href)
     if (network.length) process.stdout.write(`From other machines: ${network.map((address) => address.href).join(', ')}\n`)
   }
-  const previous = await running()
+  const previous = await pageServerUrl(dir, env)
   if (previous) { report(previous); openBrowser(previous); return 0 }
   const problem = await journalProblem(dir, env)
   if (problem !== null) {
@@ -98,7 +72,7 @@ export const startProjectCommand = async (
     child.unref()
     for (let i = 0; i < 100; i++) {
       await Bun.sleep(100)
-      const url = await running()
+      const url = await pageServerUrl(dir, env)
       if (url) { report(url); openBrowser(url); return 0 }
       if (child.exitCode !== null) break
     }
@@ -106,7 +80,7 @@ export const startProjectCommand = async (
     return 3
   }
   const started = await Effect.runPromise(Effect.scoped(Effect.andThen(projectLock(dir), Effect.tryPromise(async () => {
-    const existing = await running()
+    const existing = await pageServerUrl(dir, env)
     if (existing) { report(existing); openBrowser(existing); return 0 as const }
     linkProjectSkills(dir)
     excludeFromGit(dir, ['.work/'])
@@ -115,7 +89,7 @@ export const startProjectCommand = async (
     const stop = () => {
       server.stop()
       try {
-        const owned = readRecord(record)
+        const owned = readPageRecord(record)
         if (owned?.pid === process.pid) unlinkSync(record)
       } catch {}
     }
@@ -137,8 +111,8 @@ export const stopProjectCommand = async (
     process.stderr.write('Stop the Project page from the host shell.\n')
     return 1
   }
-  const { record } = recordOf(dir, env)
-  const saved = readRecord(record)
+  const record = fileURLToPath(pageRecordUrl(dir, env))
+  const saved = readPageRecord(record)
   if (!saved) {
     if (existsSync(record)) {
       unlinkSync(record)
@@ -148,20 +122,20 @@ export const stopProjectCommand = async (
     }
     return 0
   }
-  if (!alive(saved.pid)) {
+  if (!pageAlive(saved.pid)) {
     unlinkSync(record)
     process.stdout.write('Removed a stale Project page record.\n')
     return 0
   }
   const url = new URL(`http://127.0.0.1:${saved.port}/`)
-  const health = await healthOf(url, dir)
+  const health = await pageHealth(url, dir)
   if (!health) {
     process.stderr.write(`The recorded Project page at ${url.href} does not answer as this project; left it running.\n`)
     return 1
   }
   process.kill(saved.pid, 'SIGTERM')
-  for (let i = 0; i < 40 && alive(saved.pid); i++) await Bun.sleep(50)
-  if (alive(saved.pid)) {
+  for (let i = 0; i < 40 && pageAlive(saved.pid); i++) await Bun.sleep(50)
+  if (pageAlive(saved.pid)) {
     process.stderr.write(`The Project page at ${url.href} did not stop.\n`)
     return 3
   }

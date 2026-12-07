@@ -508,6 +508,70 @@ test('owner choices need the owner terminal and the hook marker stays inside the
   }
 })
 
+const pageRecord = (dir) => {
+  const record = readdirSync(join(dir, 'project-ui')).find((name) => name.endsWith('.json'))
+  return JSON.parse(readFileSync(join(dir, 'project-ui', record), 'utf8'))
+}
+
+test('session start leaves the project page answering from a pane and a T3 thread', async () => {
+  const t3 = mkdtempSync(join(tmpdir(), 'work-t3-'))
+  mkdirSync(join(t3, 'userdata'), { recursive: true })
+  writeFileSync(join(t3, 'userdata', 'environment-id'), 'environment-1\n')
+  const cases = [
+    // No reachable tmux server under this process: the host's pane is unknown, not ended.
+    { label: 'pane', env: { TMUX: '', TMUX_PANE: '%1' } },
+    { label: 'thread', env: { T3CODE_HOME: t3, T3CODE_THREAD_ID: 'host-thread' } },
+  ]
+  try {
+    for (const testCase of cases) {
+      const dir = project()
+      const db = join(dir, 'journal.db')
+      const env = { ARISTOTELES_DB: db, WORK_NO_OPEN: '1', ...testCase.env }
+      try {
+        const started = run(['session', 'start', '--noguide'], { dir, env })
+        expect({ label: testCase.label, code: started.code, err: started.err })
+          .toMatchObject({ label: testCase.label, code: 0, err: '' })
+        const url = /Project page (http:[^\s]+)/u.exec(started.out)?.[1]
+        expect(url, testCase.label).toBeString()
+        // The starting command has exited; the page it started still answers.
+        expect((await fetch(new URL('health', url))).status, testCase.label).toBe(200)
+        expect(pageRecord(dir).pid, testCase.label).toBeGreaterThan(0)
+        // The page's own watcher must not retire the host run the token names.
+        const token = /ARISTOTELES_TOKEN=(\S+)/u.exec(started.out)?.[1]
+        await Bun.sleep(400)
+        const status = run(['status', '--noguide'], { dir, env: { ...env, ARISTOTELES_TOKEN: token } })
+        expect({ label: testCase.label, code: status.code, err: status.err })
+          .toMatchObject({ label: testCase.label, code: 0, err: '' })
+      } finally {
+        run(['stop'], { dir, env: { ARISTOTELES_DB: db } })
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+  } finally { rmSync(t3, { recursive: true, force: true }) }
+}, 30_000)
+
+test('a dead project page gives wait and plain work the restart line', async () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  const env = { ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
+  try {
+    put(dir, 'project.yaml', opening('sleep 1'))
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+    expect(run(['start', '--detach'], { dir, env }).code).toBe(0)
+    process.kill(pageRecord(dir).pid, 'SIGKILL')
+    await Bun.sleep(100)
+    const waited = run(['wait', '--noguide'], { dir, env })
+    expect(waited.code).toBe(0)
+    expect(waited.out.match(/work start --detach/gu) ?? []).toHaveLength(1)
+    const plain = run(['--noguide'], { dir, env })
+    expect(plain.code).toBe(0)
+    expect(plain.out.match(/work start --detach/gu) ?? []).toHaveLength(1)
+  } finally {
+    run(['stop'], { dir, env: { ARISTOTELES_DB: db } })
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 20_000)
+
 test('stop ends this project page and a second stop reports no page', async () => {
   const dir = project()
   const db = join(dir, 'journal.db')

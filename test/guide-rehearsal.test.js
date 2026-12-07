@@ -151,7 +151,10 @@ test('a fake host onboards using only work guide topics and their examples', () 
       expect({ code: sent.exitCode, err: sent.stderr.toString() }).toMatchObject({ code: 0 })
       expect(sent.stdout.toString()).toContain('Committed event')
       Bun.spawnSync(['tmux', '-L', socketName, 'kill-server'])
-    } finally { rmSync(dir, { recursive: true, force: true }) }
+    } finally {
+      run(['stop', '--noguide'], dir, { ARISTOTELES_DB: join(dir, '.work', 'journal.db') })
+      rmSync(dir, { recursive: true, force: true })
+    }
   }))), 60_000)
 
 // The workload names stay out of every tracked file outside plan/. The Quint trace test double

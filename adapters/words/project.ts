@@ -802,6 +802,11 @@ export const reviewQueueWords = (project: Project, you?: Staff): readonly Of<typ
       (reviewQueueOwn(project, row, you) ? ' · <- you' : ''))
   })
 
+// The page server launches reviewers during work. When it is not answering, `work wait` and
+// plain `work` say so in one line with the command that restarts it.
+export const pageServerDownWords = (): Of<typeof Markdown> =>
+  Markdown.make(guideText('pointer/PageDown'))
+
 // The rows `work wait` prints when nothing is due for the session: every waiting task it owes
 // or serves, then the host's ordered review queue and its own session condition. The page
 // shows the same reasons per row and the same queue.

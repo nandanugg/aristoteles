@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
 import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '../../core/actions/project.ts'
 import { acknowledgeSession, readOpenProject, reserveSession } from '../../core/actions/staff-session.ts'
@@ -16,7 +16,7 @@ import type { Journal } from '../../core/services/project.ts'
 import { reviewCohort } from '../../core/state/host-review.ts'
 import { liveProjectBootstrap } from './activation.ts'
 import { hostSessionCredentials } from './host-session.ts'
-import { bootstrapPane, observeBootstrap } from './bootstrap.ts'
+import { bootstrapPane, observeBootstrap, paneObserved } from './bootstrap.ts'
 import { launchNextReview, type Reviews } from './proposal.ts'
 import { runnerFor, runners } from './runner.ts'
 import { staffSessionOperations, type Sessions } from './staff-session.ts'
@@ -43,6 +43,14 @@ const StopIntent = Schema.Struct({
 })
 const decodeStop = Schema.decodeUnknownSync(StopIntent, { onExcessProperty: 'error' })
 const encodeStop = Schema.encodeSync(StopIntent)
+// The session `work session start` reserved in the host's own pane. Its run has no bootstrap
+// session, so the pane itself is the observation.
+const HostMarker = Schema.Struct({ key: StaffSessionKey, address: EngineRunner })
+const decodeHostMarker = Schema.decodeUnknownSync(HostMarker)
+const currentHost = (dir: string) => {
+  try { return decodeHostMarker(JSON.parse(readFileSync(join(dir, '.work', 'current-host'), 'utf8'))) }
+  catch { return null }
+}
 type StoppedReview = Readonly<{
   queuedIn: Of<typeof EventNumber>
   session: Of<typeof StaffSessionKey>
@@ -205,9 +213,17 @@ export const projectRuns = (
     session: StaffSession | undefined, project: Project | undefined,
     events: readonly StoredEvent[] | undefined, ended: 'Ended' | undefined,
   ): 'Running' | 'Unknown' | 'Paused' | 'Ended' => {
-    if (runner._tag === 'Pane')
+    if (runner._tag === 'Pane') {
+      // The host's own run has no bootstrap pane; `session start` recorded the pane the
+      // person already runs in. Observe that pane, not the private bootstrap socket.
+      const host = currentHost(fileURLToPath(context.dir))
+      if (host?.key === 'session:' + key && host.address._tag === 'Pane' && session?._tag === 'Live') {
+        const observed = paneObserved(host.address.id)
+        return observed === 'live' ? 'Running' : observed === 'ended' ? 'Ended' : 'Unknown'
+      }
       return runners.Pane(runner, context).observe(key, address?._tag === 'Pane' ? address : null,
         session, project, events, ended)
+    }
     return runners.Thread(runner, context).observe(key, address?._tag === 'Thread' ? address : null,
       session, project, events, ended)
   }
@@ -618,12 +634,7 @@ export const projectRuns = (
       if (!key) return yield* Effect.fail(retired())
       const run = yield* Effect.mapError(perform(() => read(key)), retired)
       const address = yield* Effect.result(currentRunner(env))
-      const hostMarker = (() => {
-        try {
-          const value = JSON.parse(readFileSync(join(dir, '.work', 'current-host'), 'utf8'))
-          return typeof value === 'object' && value !== null ? value : null
-        } catch { return null }
-      })()
+      const hostMarker = currentHost(dir)
       const markedRun = hostMarker?.key === 'session:' + key && Schema.is(EngineRunner)(hostMarker.address) &&
         Result.isSuccess(address) && sameRunner(hostMarker.address, address.success)
       const markedHost = hostMarker?.key === run.session.key

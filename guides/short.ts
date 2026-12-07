@@ -26,6 +26,7 @@ export const SHORT_GUIDES = {
   'pointer/ReviewWait': 'You have a fresh review. Run work wait with the credential in ARISTOTELES_TOKEN and report facts with evidence.',
   'pointer/SessionAck': 'Run work session ack {session} in this pane to read your introduction. Follow its work wait command with ARISTOTELES_TOKEN.',
   'pointer/ActiveWait': 'The project is active. Run work wait (with $ARISTOTELES_TOKEN in a staff or host runner) for the next step.',
+  'pointer/PageDown': 'The Project page server is not running. Restart it with work start --detach.',
   'pointer/SkillInstall': 'Unavailable · The /aristoteles skill could not be linked; run work skill install.',
   'pointer/InvalidInput': 'Use the arguments and flags shown by work help.',
   'pointer/OwnerShell': 'Use the project owner’s shell or a current project credential.',

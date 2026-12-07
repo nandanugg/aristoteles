@@ -71,13 +71,11 @@ const run = async (argv: readonly string[], dir: string): Promise<0 | 1 | 3> => 
     guide(['start'])
     return code
   }
-  // A fresh `work session start` opens the project and then starts its page (B66). An existing
-  // project keeps the page its host already started.
+  // A started session starts the page too. Every runner takes the detached path so the page
+  // outlives this command: it serves the owner and launches reviewers during work.
   if (args[0] === 'session' && args[1] === 'start') {
-    const { dbPath } = await import('../core/services/project.ts')
-    const fresh = !existsSync(dbPath(dir, env))
     const code = await runProjectCli(argv, io)
-    if (code === 0 && fresh) await startPage(dir, env)
+    if (code === 0) await startPage(dir, env)
     return code
   }
   return runProjectCli(argv, io)

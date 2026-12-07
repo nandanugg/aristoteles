@@ -55,6 +55,14 @@ export const observeBootstrap = (dir: string, launch: string): 'live' | 'ended' 
     return 'unknown'
   }
 }
+// The host's own pane belongs to the tmux server this process runs under, not the private
+// bootstrap socket. A page server started without TMUX cannot reach it and reports unknown.
+export const paneObserved = (pane: string): 'live' | 'ended' | 'unknown' => {
+  if (!process.env.TMUX) return 'unknown'
+  const result = Bun.spawnSync(['tmux', 'display-message', '-p', '-t', pane, '#{pane_dead}'], { env: process.env })
+  if (result.exitCode !== 0) return 'unknown'
+  return /^0$/m.test(result.stdout.toString()) ? 'live' : 'ended'
+}
 export const stopBootstrap = (dir: string, launch: string): void => {
   const result = tmux(dir, ['kill-session', '-t', `=boot-${launch}`])
   if (result.exitCode !== 0 && bootstrapAlive(dir, launch)) {
