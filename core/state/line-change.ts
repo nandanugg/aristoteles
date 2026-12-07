@@ -64,7 +64,7 @@ export const lineChange = (before: Projection, after: Project, event: StoredEven
     case 'Task': {
       const previous = before.tasks.get(event.key)
       const current = after.tasks.get(event.key)
-      const tag = '_tag' in event.input && (event.input._tag === 'Work' || event.input._tag === 'Review') ? event.input._tag : undefined
+      const tag = '_tag' in event.input ? event.input._tag : undefined
       return (previous?.phase._tag ?? null) === from && current?.changedIn === number &&
         (previous ? entriesUnchanged(previous.questions, current.questions) : current.questions.size === 0) &&
         edge(taskLine, from ?? 'null', event.move, current.phase._tag, tag) === 'Allowed' ? 'Allowed' : 'Blocked'

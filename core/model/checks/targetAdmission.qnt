@@ -117,6 +117,7 @@ module targetAdmissionCase {
     state.writes.subseteq(state.approved),
     state.writes.forall(name => accessOf(name) == Write),
     state.writes.intersect(state.retired).subseteq(state.heldAfterRemove),
+    state.writes.intersect(state.reopened) == Set(),
     state.refused.intersect(state.reopened) == Set(),
   }
   // The added target kept the approved target's work and was written itself.

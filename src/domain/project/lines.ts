@@ -5,24 +5,29 @@ export type Party = 'Anyone' | 'Assignee' | 'Pipeline' | 'Reviewer' | 'Owner' | 
 // A move's party (and destinations) is fixed unless its checked input's tag selects it:
 // Working.stop is owed by Sender for Drop and Engine for Budget; Requested.stopped is owed
 // by Assignee for Work (Dropped | Raised) and Reviewer for Review (Dropped only).
-type TargetDuty<Value = Party> = ReadonlyMap<'Work' | 'Review' | 'Drop' | 'Budget', Value>
+// Keys are derived from each move's own input schema `_tag` literals so a key outside
+// that input fails to type-check.
+type TargetDuty<Key, Value = Party> = ReadonlyMap<Key, Value>
+type InputTag<Move> = Move extends { readonly input: { readonly Type: infer T } }
+  ? T extends { readonly _tag: infer Tag } ? Tag : never
+  : never
+type MoveEdges<Table, M> = {
+  readonly [Move in keyof M]: {
+    readonly to: readonly (keyof Table)[] | TargetDuty<InputTag<M[Move]>, readonly (keyof Table)[]>
+    readonly input: Schema.Top
+    readonly owes?: Party | TargetDuty<InputTag<M[Move]>>
+    readonly submission?: { readonly input: Schema.Top; readonly move: string }
+  }
+}
 type Edges<Table> = {
   readonly [Phase in keyof Table]: {
     readonly from: Schema.Top
     readonly owes: Party
-    readonly moves: {
-      readonly [Move in keyof (Table[Phase] extends { readonly moves: infer M } ? M : never)]:
-        {
-          readonly to: readonly (keyof Table)[] | TargetDuty<readonly (keyof Table)[]>
-          readonly input: Schema.Top
-          readonly owes?: Party | TargetDuty
-          readonly submission?: { readonly input: Schema.Top; readonly move: string }
-        }
-    }
+    readonly moves: MoveEdges<Table, Table[Phase] extends { readonly moves: infer M } ? M : never>
   }
 }
-export const partyFor = (
-  duty: Party | TargetDuty, tag: 'Work' | 'Review' | 'Drop' | 'Budget' | undefined,
+export const partyFor = <Tag>(
+  duty: Party | TargetDuty<Tag>, tag: Tag | undefined,
 ): Party | undefined =>
   typeof duty === 'string' ? duty : tag === undefined ? undefined : duty.get(tag)
 export const line = <const Table extends Edges<Table>>(states: Table & {
@@ -32,11 +37,16 @@ export const line = <const Table extends Edges<Table>>(states: Table & {
 type MoveOf<Table extends Edges<Table>> = {
   [Phase in keyof Table]: keyof Table[Phase]['moves']
 }[keyof Table]
+type TagOf<Table extends Edges<Table>> = {
+  [Phase in keyof Table]: {
+    [Move in keyof Table[Phase]['moves']]: InputTag<Table[Phase]['moves'][Move]>
+  }[keyof Table[Phase]['moves']]
+}[keyof Table]
 
 export const edge = <Table extends Edges<Table>>(
-  table: Table, from: keyof Table, move: MoveOf<Table>, to: keyof Table, tag?: 'Work' | 'Review' | 'Drop' | 'Budget',
+  table: Table, from: keyof Table, move: MoveOf<Table>, to: keyof Table, tag?: TagOf<Table>,
 ): 'Allowed' | 'Blocked' => {
-  for (const [key, entry] of Object.entries<{ readonly to: readonly (keyof Table)[] | TargetDuty<readonly (keyof Table)[]> }>(table[from].moves)) {
+  for (const [key, entry] of Object.entries<{ readonly to: readonly (keyof Table)[] | TargetDuty<TagOf<Table>, readonly (keyof Table)[]> }>(table[from].moves)) {
     if (key !== move) continue
     const targets = entry.to instanceof Map
       ? (tag !== undefined ? (entry.to.get(tag) ?? []) : [...entry.to.values()].flat())

@@ -44,7 +44,7 @@ type ModelState = {
   readonly shareA: number
   readonly shareB: number
   readonly minutesCrossed: boolean
-  readonly minutesRaised: boolean
+  readonly minutesObserved: boolean
   readonly refusals: readonly number[]
   readonly overBudgetStart: boolean
 }
@@ -150,20 +150,25 @@ const reportTotal = (journal: Journal, project: Project, tokens: number) => Effe
   return resumed
 })
 
-const addBudget = (journal: Journal, project: Project, who: 'owner' | 'staff', tokens: number, minutes: number) => {
+const addBudget = (
+  journal: Journal, project: Project, who: 'owner' | 'staff', tokens: number, minutes: number,
+  key: Of<typeof TaskKey> = runKey,
+) => {
   const request = {
-    read: project.read, line: 'Task', key: runKey, move: 'addBudget',
+    read: project.read, line: 'Task', key, move: 'addBudget',
     input: { value: {
       tokens: tokens === 0 ? { _tag: 'Unlimited' as const } : { _tag: 'Limited' as const, max: TokenCount.make(tokens) },
       minutes: minutes === 0 ? { _tag: 'Unlimited' as const } : { _tag: 'Limited' as const, max: BudgetMinutes.make(minutes) },
     } },
-  }
+  } as const
   return who === 'owner' ? Effect.result(ownerInput(journal, request)) : Effect.result(staffInput(journal, request))
 }
 
-const takeAsIs = (journal: Journal, project: Project) => Effect.result(ownerInput(journal, {
-  read: project.read, line: 'Task', key: runKey, move: 'takeAsIs', input: { why: 'Take the collected parts.' },
+const takeAsIs = (journal: Journal, project: Project, key: Of<typeof TaskKey> = runKey) => Effect.result(ownerInput(journal, {
+  read: project.read, line: 'Task', key, move: 'takeAsIs', input: { why: 'Take the collected parts.' },
 }))
+
+const raisedKey = (project: Project) => project.tasks.get(runKey)?.phase._tag === 'Raised' ? runKey : secondKey
 
 const evidence = {
   _tag: 'Quote' as const, file: 'artifact-A', lines: { first: 1, last: 1 }, text: 'A',
@@ -195,7 +200,9 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
     case 'ReportNobody': {
       yield* reportTotal(journal, project, Number(next.reported))
       const view = yield* readOpenProject(journal)
-      expect([...view.tasks.values()].some((task) => task.phase._tag === 'Raised')).toBe(false)
+      expect(view.tasks.get(runKey)?.phase._tag).not.toBe('Raised')
+      if (!next.minutesCrossed)
+        expect([...view.tasks.values()].some((task) => task.phase._tag === 'Raised')).toBe(false)
       return
     }
     case 'StartA': {
@@ -263,19 +270,23 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
       return
     }
     case 'RefusedUnlimited': {
-      const refused = yield* addBudget(journal, yield* readOpenProject(journal), 'owner', 0, 5)
+      const view = yield* readOpenProject(journal)
+      const key = raisedKey(view)
+      const refused = yield* addBudget(journal, view, 'owner', key === runKey ? 0 : 5, key === runKey ? 5 : 0, key)
       expect(Result.isFailure(refused)).toBe(true)
       if (Result.isFailure(refused)) expect(refused.failure.code).toBe('InvalidInput')
       return
     }
     case 'RefusedStaff': {
-      const refused = yield* addBudget(journal, yield* readOpenProject(journal), 'staff', 5, 0)
+      const view = yield* readOpenProject(journal)
+      const refused = yield* addBudget(journal, view, 'staff', 5, 0, raisedKey(view))
       expect(Result.isFailure(refused)).toBe(true)
       if (Result.isFailure(refused)) expect(refused.failure.code).toBe('WrongActor')
       return
     }
     case 'RefusedZero': {
-      const refused = yield* addBudget(journal, yield* readOpenProject(journal), 'owner', 0, 0)
+      const view = yield* readOpenProject(journal)
+      const refused = yield* addBudget(journal, view, 'owner', 0, 0, raisedKey(view))
       expect(Result.isFailure(refused)).toBe(true)
       if (Result.isFailure(refused)) expect(refused.failure.code).toBe('InvalidInput')
       return
@@ -295,7 +306,8 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
       return
     }
     case 'RefusedTakeAsIs': {
-      const refused = yield* takeAsIs(journal, yield* readOpenProject(journal))
+      const view = yield* readOpenProject(journal)
+      const refused = yield* takeAsIs(journal, view, raisedKey(view))
       expect(Result.isFailure(refused)).toBe(true)
       return
     }
@@ -325,7 +337,8 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
     case 'OverBudgetStart': {
       // A start on a spent run: the engine refuses it (the mutant trace proves the guard).
       const view = yield* readOpenProject(journal)
-      const refused = yield* pickup(journal, view, runKey)
+      const target = view.tasks.get(secondKey)?.phase._tag === 'Raised' ? itemS : runKey
+      const refused = yield* pickup(journal, view, target)
       expect(Result.isFailure(refused)).toBe(true)
       return
     }

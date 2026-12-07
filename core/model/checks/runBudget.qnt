@@ -15,21 +15,21 @@ module runBudgetCase {
   type RunState = {
     aLimit: int, aMinutesUnlimited: bool, aSpent: int, aPhase: APhase, aAdded: bool, aStopped: bool,
     held: int, partA: bool, reported: int,
-    bHeld: bool, splitReported: int, shareA: int, shareB: int,
-    minutesCrossed: bool, minutesRaised: bool, otherEventsAfterMinutes: int,
+    bHeld: bool, partB: bool, splitReported: int, shareA: int, shareB: int,
+    minutesCrossed: bool, minutesObserved: bool,
     refusals: Set[int], overBudgetStart: bool, last: str,
   }
   var state: RunState
   pure val addedTokens = 10
   pure val reportDelta = 5
 
-  pure def spentA(s: RunState): bool = s.aSpent >= s.aLimit
+  pure def spentA(s: RunState): bool = s.aSpent >= s.aLimit or (s.minutesCrossed and s.minutesObserved)
 
   action init = state' = {
     aLimit: 5, aMinutesUnlimited: true, aSpent: 0, aPhase: AWork, aAdded: false, aStopped: false,
     held: 0, partA: false, reported: 0,
-    bHeld: false, splitReported: 0, shareA: 0, shareB: 0,
-    minutesCrossed: false, minutesRaised: false, otherEventsAfterMinutes: 0,
+    bHeld: false, partB: false, splitReported: 0, shareA: 0, shareB: 0,
+    minutesCrossed: false, minutesObserved: false,
     refusals: Set(), overBudgetStart: false, last: "Init",
   }
 
@@ -40,7 +40,7 @@ module runBudgetCase {
   }
   // A second run's part is held by the same session while A runs.
   action startB = all {
-    state.held == 1, not(state.bHeld), state.aPhase == AWork,
+    state.held == 1, not(state.bHeld), not(state.partB), state.aPhase == AWork,
     state' = { ...state, bHeld: true, last: "StartB" },
   }
   // One held run: the whole growth is charged to A. P15 asks the session to stop first.
@@ -77,7 +77,7 @@ module runBudgetCase {
   // B's part finishes too.
   action finishB = all {
     state.bHeld, state.aPhase != ATaken,
-    state' = { ...state, bHeld: false, last: "FinishB" },
+    state' = { ...state, bHeld: false, partB: true, last: "FinishB" },
   }
   // The holding session confirms the requested stop: only now does the task raise (P15).
   action stopWorking = all {
@@ -117,19 +117,21 @@ module runBudgetCase {
     state.aPhase == ARaised, not(state.partA), not(state.refusals.contains(6)),
     state' = { ...state, refusals: state.refusals.union(Set(6)), last: "RefusedTakeAsIs" },
   }
-  // H2 + F3: wall time crossing and raising on the next event are separate moves; the
-  // raise mutant weakens only `raiseGuard` (leaving the spent run unraised when another
-  // run writes an event, never touching startSpent).
+  // H2 + G2: wall time crossing and another event observing it are separate moves; when
+  // minutes crossed and another event is written, `spentA` holds so `spentA implies aPhase != AWork`
+  // catches `runBudgetMinutesMutant` directly on run state without any mutant-only counter.
   action crossMinutes = all {
-    state.held == 0, not(state.minutesCrossed), state.aPhase != ATaken,
+    state.held == 0, not(state.minutesCrossed), state.aPhase == AWork,
     state' = { ...state, minutesCrossed: true, last: "CrossMinutes" },
   }
   action raiseMinutes = all {
-    state.held == 0, state.minutesCrossed, not(state.minutesRaised),
-    if (raiseGuard)
-      state' = { ...state, minutesRaised: true, aPhase: ARaised, last: "RaiseMinutes" }
-    else
-      state' = { ...state, otherEventsAfterMinutes: state.otherEventsAfterMinutes + 1, last: "RaiseMinutes" },
+    state.held == 0, state.minutesCrossed, not(state.minutesObserved),
+    state' = {
+      ...state,
+      minutesObserved: true,
+      aPhase: if (raiseGuard) ARaised else state.aPhase,
+      last: "RaiseMinutes",
+    },
   }
   // A start on a spent run: refused by budgetGuard, allowed by runBudgetMutant.
   action startSpent = all {
@@ -156,7 +158,6 @@ module runBudgetCase {
     spentA(state) implies state.aPhase != AWork,
     state.aPhase == ARaised implies state.held == 0 or state.aStopped,
     state.shareA + state.shareB == state.splitReported,
-    state.otherEventsAfterMinutes == 0,
     state.aMinutesUnlimited,
   }
   // The owner extended the run, the split credited both runs, the working stop was confirmed,

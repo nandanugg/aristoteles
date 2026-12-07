@@ -7,7 +7,7 @@ import {
   FixKind, OnboardingKind, ProposalBasis, ProposalPairs, ProposalValue,
 } from './proposal.ts'
 import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
-import { line, protocol, type Party } from './lines.ts'
+import { line, protocol } from './lines.ts'
 import { Attempt, CommandOutcomes, Feedback, FoundField, Operation, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
 import { PartResult, Evidence } from './evidence.ts'
 import { Budget, DirectionVersion, Fact, Stage } from './direction.ts'
@@ -161,7 +161,7 @@ export const taskLine = line({
     track: { to: ['Working'], input: Operation, submission: { move: 'track', input: Operation } },
     restart: { to: ['Sent'], input: session, owes: 'Engine' },
     stop: { to: ['Requested'], input: Schema.Union([Schema.TaggedStruct('Drop', { why: Rationale }), budgetProblem]),
-      owes: new Map<'Work' | 'Review' | 'Drop' | 'Budget', Party>([['Drop', 'Sender'], ['Budget', 'Engine']]) },
+      owes: new Map([['Drop', 'Sender'], ['Budget', 'Engine']] as const) },
     addBudget: { to: ['Working'], input: addBudgetInput, owes: 'Owner',
       submission: { move: 'addBudget', input: addBudgetInput } },
     raise: { to: ['Raised'], input: workProblem, submission: { move: 'raise', input: workProblem } },
@@ -211,8 +211,8 @@ export const taskLine = line({
   // The stop's duty follows its target: the working assignee confirms a Work stop, the
   // reviewer an assigned Review stop. The phase itself owes neither until the target says.
   Requested: { from: Schema.Literal('Requested'), owes: 'None', moves: {
-    stopped: { to: new Map<'Work' | 'Review' | 'Drop' | 'Budget', readonly ('Dropped' | 'Raised')[]>([['Work', ['Dropped', 'Raised']], ['Review', ['Dropped']]]), input: stopped,
-      owes: new Map<'Work' | 'Review' | 'Drop' | 'Budget', Party>([['Work', 'Assignee'], ['Review', 'Reviewer']]),
+    stopped: { to: new Map([['Work', ['Dropped', 'Raised']], ['Review', ['Dropped']]] as const), input: stopped,
+      owes: new Map([['Work', 'Assignee'], ['Review', 'Reviewer']] as const),
       submission: { move: 'stopped', input: stopped } },
     close: { to: ['Dropped'], input: session, owes: 'Engine' },
     raise: { to: ['Raised'], input: budgetProblem, owes: 'Engine' },

@@ -39,15 +39,21 @@ const engineRows = (): ReadonlyMap<string, Row> => {
   const rows = new Map<string, Row>()
   for (const [phase, row] of Object.entries(taskLine)) {
     if (phase === 'null') continue
-    const moves = Object.entries(row.moves).flatMap(([, move]) => {
+    const moves = Object.entries(row.moves).flatMap(([name, move]) => {
       const owes: string | ReadonlyMap<string, string> = move.owes ?? row.owes
       const to = move.to as readonly string[] | ReadonlyMap<string, readonly string[]>
       if (typeof owes === 'string') {
         const targets: readonly string[] = to instanceof Map ? [...to.values()].flat() : (to as readonly string[])
         return targets.map((target) => ({ to: target, by: owes }))
       }
+      if (to instanceof Map) {
+        const missing = [...owes.keys()].filter((tag) => !to.has(tag))
+        const extra = [...to.keys()].filter((tag) => !owes.has(tag))
+        if (missing.length || extra.length)
+          throw new Error(`${phase}.${name} keyed owes/to mismatch: missing=[${missing.join(',')}] extra=[${extra.join(',')}]`)
+      }
       return [...owes.entries()].flatMap(([tag, by]) => {
-        const targets: readonly string[] = to instanceof Map ? (to.get(tag) ?? []) : (to as readonly string[])
+        const targets: readonly string[] = to instanceof Map ? to.get(tag)! : (to as readonly string[])
         return targets.map((target) => ({ to: target, by }))
       })
     })

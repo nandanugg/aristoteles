@@ -152,8 +152,9 @@ export const applyTaskMove = (
   const before = task.phase
   const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined
   type Fields = Partial<Pick<Task, 'direction' | 'retryCount' | 'goal' | 'automaticRetry'>>
+  const tag = '_tag' in event.input ? event.input._tag : undefined
   const entered = (state: TaskState, fields: Fields = {}): Result.Result<Task, Refusal> => {
-    if (edge(taskLine, before._tag, move, state.phase._tag) !== 'Allowed') return wrongMove()
+    if (edge(taskLine, before._tag, move, state.phase._tag, tag) !== 'Allowed') return wrongMove()
     return Result.succeed({ ...task, ...fields, ...state, changedIn: number })
   }
   const enterLeaf = (phase: LeafTask['phase'], fields?: Fields) =>

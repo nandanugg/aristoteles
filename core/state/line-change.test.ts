@@ -4,7 +4,7 @@ import { open, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { resultInput, taskKey, toWorking } from '../../src/store/task.probe.ts'
 import {
   ActEvent, ProjectEvent, ProposalEvent, QuestionEvent, ReadPosition, SessionEvent, StoredEvent, TaskEvent,
-  actLine, partyFor, projectLine, proposalLine, questionLine, sessionLine, taskLine, type Task,
+  actLine, edge, line, partyFor, projectLine, proposalLine, questionLine, sessionLine, taskLine, type Task,
 } from '../schema/project.ts'
 import { lineChange } from './line-change.ts'
 import { applyEvent, fold } from './project.ts'
@@ -115,9 +115,25 @@ test('a non-terminal zero-move state is refused as a dead end', () => {
   // A Working stop's static duty follows its input tag (Drop -> Sender, Budget -> Engine).
   expect(partyFor(taskLine.Working.moves.stop.owes!, 'Drop')).toBe('Sender')
   expect(partyFor(taskLine.Working.moves.stop.owes!, 'Budget')).toBe('Engine')
-  // A Requested stop's static duty follows the target the checked input names.
+  // A Requested stop's static duty and destinations follow the target the checked input names.
   expect(partyFor(taskLine.Requested.moves.stopped.owes!, 'Work')).toBe('Assignee')
   expect(partyFor(taskLine.Requested.moves.stopped.owes!, 'Review')).toBe('Reviewer')
+  expect(edge(taskLine, 'Requested', 'stopped', 'Raised', 'Work')).toBe('Allowed')
+  expect(edge(taskLine, 'Requested', 'stopped', 'Raised', 'Review')).toBe('Blocked')
+  // A keyed duty/destination outside the move's own input tags fails to type-check.
+  const illegalTable = () => line({
+    Working: {
+      from: Schema.Literal('Working'), owes: 'Assignee', moves: {
+        stop: {
+          to: ['Working'],
+          input: Schema.Union([Schema.TaggedStruct('Drop', {}), Schema.TaggedStruct('Budget', {})]),
+          // @ts-expect-error Review is not a tag of Working.stop's input
+          owes: new Map([['Review', 'Sender'], ['Budget', 'Engine']] as const),
+        },
+      },
+    },
+  })
+  expect(typeof illegalTable).toBe('function')
   // Genuine terminal states pass: each has no move, owes nobody, and is listed.
   for (const [line, terminal] of Object.entries(terminalStates))
     for (const phase of terminal) {
