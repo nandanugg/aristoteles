@@ -136,6 +136,53 @@ test('activation refuses a direction role whose Role proposal was removed', () =
   }))),
 ), 30_000)
 
+test('activation uses only in-force directions, so a new direction recovers a removed role', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const created = yield* create(journal)
+    const roleKey = RoleKey.make('role:x')
+    const v1Value = Schema.decodeUnknownSync(Direction)({
+      ...direction, stages: [{ ...direction.stages[0], role: roleKey, reviewer: { _tag: 'Owner' } }],
+    })
+    const v1Key = ProposalKey.make('proposal:direction-v1')
+    const v2Key = ProposalKey.make('proposal:direction-v2')
+    const roleProposal = ProposalKey.make('proposal:x')
+    const staffingKey = ProposalKey.make('proposal:onboarding-staffing')
+    const draftedRole = yield* opened(journal, created.state, roleProposal, roleFor('Writer'))
+    const draftedDirection = yield* opened(journal, draftedRole.state, v1Key, v1Value)
+    const acceptedDirection = yield* accepts(journal, draftedDirection.state, v1Key)
+    const removedRole = yield* cliProposal(journal, acceptedDirection.state, {
+      line: 'Proposal', key: roleProposal, move: 'remove', input: {},
+    })
+    const plan = rolePlan([RoleKey.make('role:host'), RoleKey.make('role:pipeline')])
+    const draftedStaffing = yield* opened(journal, removedRole.state, staffingKey, {
+      ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing',
+    })
+    const staffed = yield* accepts(journal, draftedStaffing.state, staffingKey)
+    writeFileSync(join(dirname(path), 'AGENTS.md'), '# Project\n')
+    const files = yield* projectActivationFiles(dirname(path))
+    const refused = yield* Effect.result(agree(journal, staffed.state, files))
+    expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+    if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('role:x was removed')
+    // Direction v2 drops the removed role; v1 is superseded, so activation now succeeds.
+    const v1 = acceptedDirection.state.proposals.get(v1Key)?.phase
+    if (v1?._tag !== 'Accepted') throw new Error('Missing accepted direction v1')
+    const previous = { _tag: 'Version' as const, version: {
+      number: v1.number, acceptedIn: v1.acceptedIn, value: v1Value,
+    } }
+    const draftV2 = yield* cliProposal(journal, staffed.state, {
+      line: 'Proposal', key: v2Key, move: 'open',
+      input: { subject: { _tag: 'Onboarding' }, previous, value: direction },
+    })
+    const submitV2 = yield* cliProposal(journal, draftV2.state, {
+      line: 'Proposal', key: v2Key, move: 'submit', input: { value: direction },
+    })
+    const v2 = yield* accepts(journal, submitV2.state, v2Key)
+    const activating = yield* agree(journal, v2.state, files)
+    expect(activating.state.phase._tag).toBe('Activating')
+  }))),
+), 30_000)
+
 test('a direction naming an unknown role is InvalidInput, not WrongActor', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)

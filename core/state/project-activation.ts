@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import { hostRole, declaredArtifacts, artifactApprovalProblem, newApprovedArtifacts,
-  ProposalValue, Rationale, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleKeyFor, roleOf, aiStaffOf, versionOf,
+  ProposalValue, Rationale, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleKeyFor, roleOf, aiStaffOf, versionOf, acceptedDirections, staffingVersion,
   type Of, type RoleKey, type ProjectPhase, type ProjectEvent, type Project, type Refusal,
 } from '../schema/project.ts'
 
@@ -53,21 +53,27 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
     const staff = aiStaffOf(project, hostRole(project).key)
     if (!proposals || !staff) return wrong()
     if (project.changedIn > read || proposals.some(({ acceptedIn }) => acceptedIn > read)) return stale()
-    // The whole draft set is checked here: every role the accepted direction and staffing name
-    // is an accepted role, so a proposal removed after its draft named it cannot slip through.
+    // The whole draft set is checked here. Only the versions in force name roles: a superseded
+    // direction, or an older staffing plan, cannot keep a removed role alive.
     const named = new Set<Of<typeof RoleKey>>()
-    for (const { value } of proposals) {
-      if (value._tag === 'Direction') for (const stage of value.stages) {
+    for (const { value } of acceptedDirections(project)) {
+      if (value._tag !== 'Direction') continue
+      for (const stage of value.stages) {
         named.add(stage.role)
         if (stage.reviewer._tag === 'Role') named.add(stage.reviewer.key)
       }
-      if (value._tag === 'Staffing') for (const member of value.staff.values())
-        for (const role of member.roles) named.add(role)
     }
+    const staffing = staffingVersion(project)?.value
+    if (staffing?._tag === 'Staffing') for (const member of staffing.staff.values())
+      for (const role of member.roles) named.add(role)
     const missing = [...named].filter((key) => roleOf(project, key) === undefined).sort()
-    if (missing.length)
-      return Result.fail(refuse('InvalidInput', Rationale.make(
-        'Accept the roles the direction and staffing name: ' + missing.join(', ') + '.')))
+    if (missing.length) {
+      const removed = new Set([...project.proposals.values()].flatMap(({ key, phase, subject }) =>
+        phase._tag === 'Removed' && subject.value._tag === 'Role' ? [roleKeyFor(key)] : []))
+      return Result.fail(refuse('InvalidInput', Rationale.make(missing.map((key) => removed.has(key)
+        ? `${key} was removed; accept a direction and staffing that don't name it, or propose the role again`
+        : `${key} is not accepted; accept it, or accept a direction and staffing that don't name it`).join('. '))))
+    }
     // The same artifact check the later approval reads: a name must be declared by an accepted direction.
     const problem = artifactApprovalProblem(declaredArtifacts(proposals.flatMap(({ value }) =>
       value._tag === 'Direction' ? [value] : [])), event.input.artifacts)
