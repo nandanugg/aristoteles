@@ -138,7 +138,7 @@ function ProposalCard({ proposal, project, read, submit, openDirection, stateWor
         ${may('sendBack') ? reviewInput({ label: 'What should change?', action: 'Send back',
           onSubmit: (why: string) => choose({ move: 'sendBack', input: { why: Rationale.make(why) } }) }) : null}
       </div>
-      ${proposal.subject._tag === 'Onboarding' ? null : reviewFactsView({ facts: phase.facts })}` : null}
+      ${phase.review._tag === 'Reviewed' ? reviewFactsView({ facts: phase.review.facts }) : null}` : null}
     ${phase._tag === 'Drafting' ? html`
       ${phase.feedback._tag === 'Review' ? html`
         <p class="muted">The host sent this back. Read the findings, change the draft and send it again.</p>
@@ -146,8 +146,8 @@ function ProposalCard({ proposal, project, read, submit, openDirection, stateWor
       ${phase.feedback._tag === 'Owner' ? html`<p class="muted">You sent this back: ${phase.feedback.why}</p>` : null}
       <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
         ${may('submit') && proposal.proposer._tag === 'Human' ? html`<button class="btn primary" disabled=${busy}
-          onClick=${() => void retry()}>${proposal.subject._tag === 'Onboarding' ? 'Send it to the owner' : 'Send it for review'}</button>`
-          : html`<p class="muted">The proposer ${proposal.subject._tag === 'Onboarding' ? 'sends the revised draft back to the owner' : 'sends the revised draft back to the host'}.</p>`}
+          onClick=${() => void retry()}>Send the revised draft</button>`
+          : html`<p class="muted">The proposer sends the revised draft.</p>`}
       </div>` : null}
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
   </article>`

@@ -61,7 +61,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Field | `members`, `minutes`, `missed`, `model`, `move`, `name`, `needs`, `number`, `observed`, `openedIn`, `options`, `order` |
 | Field | `operations`, `outcomes`, `owner`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `next`, `promises` |
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `read` |
-| Field | `reason`, `relayedBy`, `ref`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
+| Field | `reason`, `relayedBy`, `ref`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `review`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
 | Field | `risk`, `role`, `roles`, `rows`, `rules`, `scope`, `session`, `sessions`, `share`, `source` |
 | Field | `staff`, `staffedIn`, `staffing`, `stages`, `standards`, `startedIn`, `state`, `status`, `stderr`, `stdout` |
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `task`, `tasks`, `text`, `thread`, `to`, `tokens`, `usage`, `usageWindow` |

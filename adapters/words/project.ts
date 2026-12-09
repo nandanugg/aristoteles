@@ -495,7 +495,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
           return `Proposal ${event.key} returned\n${event.from === 'Reviewing' ? reviewFactsWords(event.input.facts).join('\n') : event.input.why}`
         if (event.from === 'Drafting' && event.move === 'submit') {
           const proposal = project.proposals.get(event.key)
-          return proposal?.subject._tag === 'Onboarding'
+          return proposal?.phase._tag === 'WaitingForOwner' && proposal.phase.review._tag === 'None'
             ? `Proposal ${event.key} submitted to the owner.`
             : `Proposal ${event.key} submitted for review.`
         }

@@ -106,7 +106,10 @@ export const Proposal = Schema.Struct({
       Schema.TaggedStruct('Owner', { why: Rationale }),
     ]) }),
     reviewing({}),
-    Schema.TaggedStruct('WaitingForOwner', { queuedIn: EventNumber, facts: ReviewFacts }),
+    Schema.TaggedStruct('WaitingForOwner', { queuedIn: EventNumber, review: Schema.Union([
+      Schema.TaggedStruct('None', {}),
+      Schema.TaggedStruct('Reviewed', { facts: ReviewFacts }),
+    ]) }),
     // The accepted number and instant; the accepted value stays on the subject.
     Schema.TaggedStruct('Accepted', { number: VersionNumber, acceptedIn: EventNumber }),
     Schema.TaggedStruct('Removed', {}),

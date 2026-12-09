@@ -401,7 +401,7 @@ export const applyProposalMove = (
     // Onboarding drafts go straight to the owner: the host and the owner settle the whole set
     // at activation, so no fresh reviewer serves them. Any other draft keeps its review.
     const submitted = project.phase._tag === 'Onboarding'
-      ? { _tag: 'WaitingForOwner' as const, queuedIn: number, facts: { outcomes: [], findings: [] } }
+      ? { _tag: 'WaitingForOwner' as const, queuedIn: number, review: { _tag: 'None' as const } }
       : { _tag: 'Reviewing' as const, assignment: { _tag: 'Waiting' as const, queuedIn: number } }
     return Result.flatMap(validateValue(project, value, event.move), (checked) =>
       move(submitted,
@@ -464,7 +464,7 @@ export const applyProposalMove = (
         if (!Schema.is(VersionNumber)(versionNumber)) return wrongMove()
         return move({ _tag: 'Accepted', number: versionNumber, acceptedIn: number })
       }
-      return move({ _tag: 'WaitingForOwner', queuedIn, facts })
+      return move({ _tag: 'WaitingForOwner', queuedIn, review: { _tag: 'Reviewed', facts } })
     }
     if (event.move !== 'sendBack') return wrongMove()
     const retries = stage.retryCount + 1
