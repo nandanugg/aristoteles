@@ -4,8 +4,9 @@ reportAppend	concurrency,duplicate,partial execution	120	600
 reviewEvidence	corruption,dependency failure	120	600
 reviewSlot	concurrency,timing,out of order	120	600
 staffCapacity	concurrency,config changes	120	600
-onboardingReview	dependency failure,config changes	120	600
-onboardingServed	dependency failure,config changes	120	600
+workProposalReview	dependency failure,config changes	120	600
+workProposalServed	dependency failure,config changes	120	600
+onboardingSubmit	config changes,human intervention	60	300
 activationCommit	crash,partial execution,out of order	120	600
 activationRollback	human intervention,config changes,data loss,crash	120	600
 rollbackRestart	crash,data loss	120	600

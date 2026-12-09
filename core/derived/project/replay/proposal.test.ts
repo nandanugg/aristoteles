@@ -14,9 +14,9 @@ import { ownerProposals } from '../review.ts'
 import { proposalText, staffedIn, EventNumber, ProposalKey, StaffSessionKey, type Of, type LiveSession } from '../../../schema/project.ts'
 import { readPosition } from '../../../state/project.ts'
 import { readTrace, registeredChecks } from './driver.ts'
-import { replayOnboardingReview } from './proposal.ts'
+import { replayWorkProposalReview } from './proposal.ts'
 
-const check = 'onboardingReview'
+const check = 'workProposalReview'
 const kinds = ['success', 'fault', 'mutant'] as const
 const fixtures = join(import.meta.dir, 'traces')
 const key = ProposalKey.make('proposal:document')
@@ -26,12 +26,38 @@ const purpose = `"text": ${JSON.stringify(direction.text)}`
 const purposeLine = proposalText(direction).split('\n').findIndex((line) => line.includes(purpose)) + 1
 const misplaced = { _tag: 'Quote', file: 'proposal.json', lines: { first: purposeLine, last: purposeLine }, text: purpose }
 
-test('onboarding review is registered with all three witness fixtures', () => {
+test('work proposal review is registered with all three witness fixtures', () => {
   expect(registeredChecks(resolve(import.meta.dir, '../../../..'))).toContain(check)
   expect(new Set(kinds.map((kind) => readTrace(join(fixtures, check + '-' + kind + '.itf.json.gz'), check, kind).modelRevision)).size).toBe(1)
 })
 
-for (const kind of kinds) test('onboarding review — ' + kind, () => withJournal((path) =>
+test('an onboarding proposal reaches the owner with review None and no fresh child', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const live = yield* startFixtureSession(journal, opened.state)
+    const draft = { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' as const }, previous: { _tag: 'None' as const }, value: direction } }
+    const openedProposal = yield* cliProposal(journal, live.state, draft, staffAuthorityOf())
+    const submitted = yield* cliProposal(journal, openedProposal.state,
+      { ...line, move: 'submit', input: { value: direction } }, staffAuthorityOf())
+    expect(submitted.state.proposals.get(key)?.phase).toMatchObject({
+      _tag: 'WaitingForOwner', review: { _tag: 'None' },
+    })
+    expect(yield* launchNextReview(dirname(path), journal, {
+      reconcile: () => Effect.void, open: () => Effect.void,
+    })).toBeNull()
+    // The owner sends it back; the next submit still waits direct with no review facts.
+    const returned = yield* cliProposal(journal, submitted.state,
+      { ...line, move: 'sendBack', input: { why: 'Say less.' } })
+    const again = yield* cliProposal(journal, returned.state,
+      { ...line, move: 'submit', input: { value: direction } }, staffAuthorityOf())
+    expect(again.state.proposals.get(key)?.phase).toMatchObject({
+      _tag: 'WaitingForOwner', review: { _tag: 'None' },
+    })
+  }))),
+), 30_000)
+
+for (const kind of kinds) test('work proposal review — ' + kind, () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
@@ -47,7 +73,7 @@ for (const kind of kinds) test('onboarding review — ' + kind, () => withJourna
     const project = () => Effect.runPromise(readOpenProject(journal))
     const provider: Reviews = { reconcile: () => Effect.void, open: () => Effect.void }
     const launch = launchNextReview(dirname(path), journal, provider)
-    yield* Effect.promise(() => replayOnboardingReview(trace, kind, {
+    yield* Effect.promise(() => replayWorkProposalReview(trace, kind, {
       submit: async () => {
         const view = await project()
         await Effect.runPromise(cliProposal(journal, view, { ...line, move: 'submit', input: { value: direction } },

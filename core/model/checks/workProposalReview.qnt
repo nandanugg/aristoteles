@@ -11,8 +11,8 @@
 //
 // `liveGuard` is the departed-host guard certified by this check's mutant: without it a
 // report from the ended session applies, the proposal reaches the owner unserved, and the
-// owner's acceptance is recorded as early. The report's child check is `onboardingServed`.
-module onboardingReviewCase {
+// owner's acceptance is recorded as early. The report's child check is `workProposalServed`.
+module workProposalReviewCase {
   import lines.* from "../lines"
   import people.* from "../people"
   const liveGuard: bool
@@ -79,9 +79,9 @@ module onboardingReviewCase {
   val Success = state.proposal == Accepted(1) and state.returnedOnce
   val Fault = state.staleTried and current(state.session, 1, 2) and state.proposal == Accepted(1)
 }
-module onboardingReview {
-  import onboardingReviewCase(liveGuard = true, servedGuard = true).* from "./onboardingReview"
+module workProposalReview {
+  import workProposalReviewCase(liveGuard = true, servedGuard = true).* from "./workProposalReview"
 }
-module onboardingReviewMutant {
-  import onboardingReviewCase(liveGuard = false, servedGuard = true).* from "./onboardingReview"
+module workProposalReviewMutant {
+  import workProposalReviewCase(liveGuard = false, servedGuard = true).* from "./workProposalReview"
 }

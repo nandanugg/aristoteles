@@ -6,11 +6,11 @@
 // (the host's earlier lifetime, or a report that never served this review) moves the proposal
 // to the owner with `reviewLive` false, and the owner's acceptance is recorded as early.
 //
-// The departed-host claim is `onboardingReview`; this check keeps `liveGuard` at its
+// The departed-host claim is `workProposalReview`; this check keeps `liveGuard` at its
 // faithful value so its one mutant certifies only the child the report belongs to.
-module onboardingServed {
-  import onboardingReviewCase(liveGuard = true, servedGuard = true).* from "./onboardingReview"
+module workProposalServed {
+  import workProposalReviewCase(liveGuard = true, servedGuard = true).* from "./workProposalReview"
 }
-module onboardingServedMutant {
-  import onboardingReviewCase(liveGuard = true, servedGuard = false).* from "./onboardingReview"
+module workProposalServedMutant {
+  import workProposalReviewCase(liveGuard = true, servedGuard = false).* from "./workProposalReview"
 }

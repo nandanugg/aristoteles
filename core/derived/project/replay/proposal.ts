@@ -10,7 +10,7 @@ type Observation = Readonly<{
   session: 'Live' | 'Ended'
   visible: boolean
 }>
-export interface OnboardingReviewPort {
+export interface WorkProposalReviewPort {
   readonly submit: () => Promise<void>
   readonly launch: (lifetime: number) => Promise<void>
   readonly exit: () => Promise<void>
@@ -36,11 +36,11 @@ const model = (step: Trace['states'][number]): Observation => {
 const compare = (actual: Observation, expected: Observation) => {
   for (const field of ['phase', 'child', 'lifetime', 'session', 'visible'] as const) {
     if (actual[field] !== expected[field])
-      throw new Error('Onboarding replay differs for ' + field + ': ' + JSON.stringify({ expected, actual }))
+      throw new Error('Work proposal replay differs for ' + field + ': ' + JSON.stringify({ expected, actual }))
   }
 }
 
-export const replayOnboardingReview = async (trace: Trace, kind: Kind, port: OnboardingReviewPort): Promise<void> => {
+export const replayWorkProposalReview = async (trace: Trace, kind: Kind, port: WorkProposalReviewPort): Promise<void> => {
   let before = model(trace.states[0]!)
   let returned = false
   let stale = false
@@ -77,8 +77,8 @@ export const replayOnboardingReview = async (trace: Trace, kind: Kind, port: Onb
     }
     compare(await port.observe(), after)
     if (returned !== step.state.returnedOnce || stale !== step.state.staleTried || step.state.acceptedEarly)
-      throw new Error('Onboarding replay differs on refusal or send-back history')
+      throw new Error('Work proposal replay differs on refusal or send-back history')
     before = after
   }
-  if (kind === 'mutant') throw new Error('Onboarding mutant did not attempt a stale review')
+  if (kind === 'mutant') throw new Error('Work proposal mutant did not attempt a stale review')
 }
