@@ -60,7 +60,8 @@ export const observeBootstrap = (dir: string, launch: string): 'live' | 'ended' 
 export const paneObserved = (pane: string): 'live' | 'ended' | 'unknown' => {
   if (!process.env.TMUX) return 'unknown'
   const result = Bun.spawnSync(['tmux', 'display-message', '-p', '-t', pane, '#{pane_dead}'], { env: process.env })
-  if (result.exitCode !== 0) return 'unknown'
+  if (result.exitCode !== 0)
+    return bootstrapGone.test(result.stderr.toString()) ? 'ended' : 'unknown'
   return /^0$/m.test(result.stdout.toString()) ? 'live' : 'ended'
 }
 export const stopBootstrap = (dir: string, launch: string): void => {
