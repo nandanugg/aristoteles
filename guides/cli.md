@@ -54,6 +54,19 @@ the owner's `take-as-is`/`drop` choices need the owner's terminal or the page. T
 never runs a setup or session command; launched staff agents run their own `session ack` and
 `session collect` in their panes.
 
+## The page server
+
+`work start` serves the page in this terminal. `work start --detach` and `work session start`
+start it outside the command's process tree: a transient `systemd --user` service when the host
+has one, otherwise a detached process. `work doctor` prints `page systemd --user (<unit>)` or
+`page plain detached (<reason>)`.
+
+The page keeps one port per project in `.work/project-ui/<digest>.port`. A later start reuses it;
+when another process holds that port, the start says
+`The recorded port N is taken; the page now uses M.` and records the new port. `work stop` stops
+the service or process, removes the live record, and leaves the port record, so the next start
+prints the same address.
+
 ## Work
 
 ```sh

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { bootstrapSocket } from '../adapters/live/bootstrap.ts'
@@ -187,17 +187,18 @@ test('start refuses a folder with no project and doctor reports the host tools',
     const page = run(['start', '--detach'], { dir, env: { ARISTOTELES_DB: db, WORK_NO_OPEN: '1' } })
     expect(page.code).toBe(0)
     expect(page.out).toContain('Project page http')
-    trackPageServer(db)
+    trackPageServer(db, dir)
     run(['stop'], { dir, env: { ARISTOTELES_DB: db } })
     const doctor = run(['doctor'], { dir, env: { ARISTOTELES_DB: db } })
     expect(doctor.code).toBe(0)
     expect(doctor.out).toContain('ok   bun')
     expect(doctor.out).toContain('ok   git')
     expect(doctor.out).toContain('ok   tmux')
+    expect(doctor.out).toContain('ok   page       plain detached (WORK_PAGE_PLAIN is set)')
     expect(doctor.out).not.toContain('flock')
     expect(doctor.out).toContain('format ' + PROJECT_FORMAT)
   } finally {
-    stopPageServer(db)
+    stopPageServer(db, dir)
     rmSync(dir, { recursive: true, force: true })
   }
 })
@@ -416,8 +417,8 @@ test('stop leaves another project page running', async () => {
     const two = run(['start', '--detach'], { dir: second, env: { ARISTOTELES_DB: secondDb, WORK_NO_OPEN: '1' } })
     expect(one.code).toBe(0)
     expect(two.code).toBe(0)
-    trackPageServer(firstDb)
-    trackPageServer(secondDb)
+    trackPageServer(firstDb, first)
+    trackPageServer(secondDb, second)
     const firstUrl = /Project page (http:[^\s]+)/u.exec(one.out)?.[1]
     const secondUrl = /Project page (http:[^\s]+)/u.exec(two.out)?.[1]
     expect((await fetch(new URL('health', secondUrl))).status).toBe(200)
@@ -426,10 +427,66 @@ test('stop leaves another project page running', async () => {
     expect((await fetch(new URL('health', secondUrl))).status).toBe(200)
     expect(run(['stop'], { dir: second, env: { ARISTOTELES_DB: secondDb } }).code).toBe(0)
   } finally {
-    stopPageServer(firstDb)
-    stopPageServer(secondDb)
+    stopPageServer(firstDb, first)
+    stopPageServer(secondDb, second)
     rmSync(first, { recursive: true, force: true })
     rmSync(second, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test('the page keeps one port across a stop and start', async () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  const env = { ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
+  try {
+    put(dir, 'project.yaml', opening('sleep 1'))
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+    const first = run(['start', '--detach'], { dir, env })
+    expect(first.code).toBe(0)
+    const firstRecord = trackPageServer(db, dir)
+    const file = pagePortFile(dir)
+    expect(Number(readFileSync(file, 'utf8'))).toBe(firstRecord.port)
+    expect(statSync(file).mode & 0o777).toBe(0o600)
+    expect(run(['stop'], { dir, env }).code).toBe(0)
+    expect(existsSync(file)).toBe(true)
+    const second = run(['start', '--detach'], { dir, env })
+    expect(second.code).toBe(0)
+    expect(second.out).toContain('Project page http://127.0.0.1:' + firstRecord.port + '/')
+    expect(second.out).not.toContain('The recorded port')
+    expect(trackPageServer(db, dir).port).toBe(firstRecord.port)
+    expect(Number(readFileSync(file, 'utf8'))).toBe(firstRecord.port)
+  } finally {
+    stopPageServer(db, dir)
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test('a taken recorded port is replaced and the page says so', async () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  const env = { ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
+  let blocker
+  try {
+    put(dir, 'project.yaml', opening('sleep 1'))
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+    expect(run(['start', '--detach'], { dir, env }).code).toBe(0)
+    const recorded = trackPageServer(db, dir).port
+    expect(run(['stop'], { dir, env }).code).toBe(0)
+    const file = pagePortFile(dir)
+    // Hold the recorded port as another process would, so the start must choose a new one.
+    blocker = Bun.serve({ hostname: '::', port: recorded, fetch: () => new Response('busy') })
+    const next = run(['start', '--detach'], { dir, env })
+    expect({ code: next.code, err: next.err }).toMatchObject({ code: 0, err: '' })
+    expect(next.out).toContain(`The recorded port ${recorded} is taken; the page now uses `)
+    const replacement = Number(/page now uses (\d+)\./u.exec(next.out)?.[1])
+    expect(replacement).toBeGreaterThan(0)
+    expect(replacement).not.toBe(recorded)
+    expect(trackPageServer(db, dir).port).toBe(replacement)
+    expect(Number(readFileSync(file, 'utf8'))).toBe(replacement)
+  } finally {
+    blocker?.stop(true)
+    stopPageServer(db, dir)
+    rmSync(dir, { recursive: true, force: true })
   }
 }, 20_000)
 
@@ -449,14 +506,14 @@ test('page startup removes retired skill links in a configured model folder', ()
     writeFileSync(join(folder, 'team-notes', 'SKILL.md'), 'our own skill\n')
     const started = run(['start', '--detach', '--noguide'], { dir, env })
     expect(started.code).toBe(0)
-    trackPageServer(db)
+    trackPageServer(db, dir)
     expect(started.out).not.toContain('[guide')
     expect(lstatSync(join(folder, 'aristoteles')).isSymbolicLink()).toBe(true)
     for (const skill of ['assess', 'work', 'role-fitness'])
       expect(() => lstatSync(join(folder, skill)), skill).toThrow()
     expect(readFileSync(join(folder, 'team-notes', 'SKILL.md'), 'utf8')).toBe('our own skill\n')
   } finally {
-    stopPageServer(db)
+    stopPageServer(db, dir)
     rmSync(dir, { recursive: true, force: true })
   }
 }, 20_000)
@@ -522,6 +579,11 @@ const pageRecord = (dir) => {
   const record = readdirSync(join(dir, 'project-ui')).find((name) => name.endsWith('.json'))
   return JSON.parse(readFileSync(join(dir, 'project-ui', record), 'utf8'))
 }
+const pagePortFile = (dir) => {
+  const name = readdirSync(join(dir, 'project-ui')).find((entry) => entry.endsWith('.port'))
+  if (!name) throw new Error('No Project page port file in ' + join(dir, 'project-ui'))
+  return join(dir, 'project-ui', name)
+}
 
 test('session start leaves the project page answering from a pane and a T3 thread', async () => {
   const t3 = mkdtempSync(join(tmpdir(), 'work-t3-'))
@@ -541,7 +603,7 @@ test('session start leaves the project page answering from a pane and a T3 threa
         const started = run(['session', 'start', '--noguide'], { dir, env })
         expect({ label: testCase.label, code: started.code, err: started.err })
           .toMatchObject({ label: testCase.label, code: 0, err: '' })
-        trackPageServer(db)
+        trackPageServer(db, dir)
         const url = /Project page (http:[^\s]+)/u.exec(started.out)?.[1]
         expect(url, testCase.label).toBeString()
         // The starting command has exited; the page it started still answers.
@@ -554,7 +616,7 @@ test('session start leaves the project page answering from a pane and a T3 threa
         expect({ label: testCase.label, code: status.code, err: status.err })
           .toMatchObject({ label: testCase.label, code: 0, err: '' })
       } finally {
-        stopPageServer(db)
+        stopPageServer(db, dir)
         rmSync(dir, { recursive: true, force: true })
       }
     }
@@ -569,7 +631,7 @@ test('a dead project page gives wait and plain work the restart line', async () 
     put(dir, 'project.yaml', opening('sleep 1'))
     expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
     expect(run(['start', '--detach'], { dir, env }).code).toBe(0)
-    trackPageServer(db)
+    trackPageServer(db, dir)
     process.kill(pageRecord(dir).pid, 'SIGKILL')
     await Bun.sleep(100)
     const waited = run(['wait', '--noguide'], { dir, env })
@@ -579,7 +641,7 @@ test('a dead project page gives wait and plain work the restart line', async () 
     expect(plain.code).toBe(0)
     expect(plain.out.match(/work start --detach/gu) ?? []).toHaveLength(1)
   } finally {
-    stopPageServer(db)
+    stopPageServer(db, dir)
     rmSync(dir, { recursive: true, force: true })
   }
 }, 20_000)
@@ -593,7 +655,7 @@ test('stop ends this project page and a second stop reports no page', async () =
     expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
     const start = run(['start', '--detach'], { dir, env: { ...env, WORK_NO_OPEN: '1' } })
     expect(start.code).toBe(0)
-    trackPageServer(db)
+    trackPageServer(db, dir)
     const url = /Project page (http:[^\s]+)/u.exec(start.out)?.[1]
     expect(url).toBeDefined()
     expect((await fetch(new URL('health', url))).status).toBe(200)
@@ -608,7 +670,7 @@ test('stop ends this project page and a second stop reports no page', async () =
     expect(again.code).toBe(0)
     expect(again.out).toContain('No Project page is running for this directory.')
   } finally {
-    stopPageServer(db)
+    stopPageServer(db, dir)
     rmSync(dir, { recursive: true, force: true })
   }
 }, 20_000)

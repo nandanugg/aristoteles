@@ -136,7 +136,7 @@ exec sleep 900
     const record = readdirSync(join(scratch, 'project-ui')).find((name) => name.endsWith('.json'))
     const webRecord = join(scratch, 'project-ui', record)
     webPid = JSON.parse(readFileSync(webRecord, 'utf8')).pid
-    trackPageServer(db)
+    trackPageServer(db, dir)
     const state = async () => (await (await fetch(new URL('api/project/snapshot', url))).json()).project
     const basis = async () => '--on=' + (await state()).read
     const events = async () => (await fetch(new URL('api/project/events?after=0', url))).json()
@@ -1247,7 +1247,7 @@ exec sleep 900
     })
   } finally {
     await browser?.close().catch(() => {})
-    stopPageServer(db)
+    stopPageServer(db, dir)
     Bun.spawnSync([realTmux, '-L', bootstrapSocket(dir), 'kill-server'])
     rmSync(scratch, { recursive: true, force: true })
   }

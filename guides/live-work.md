@@ -21,8 +21,9 @@ whether the session ended, is still live, is starting, or is paused. `work usage
 the recorded per-model usage and its estimate and is read-only. A manual total is
 `work usage <session> --tokens=N` from the owner's terminal, for a paused or ended session; it
 corrects that session's own observation and never ends or stops the session. `work doctor`
-names a missing host tool and reports the resolved `t3` binary, its version and whether the
-pinned thread commands answer. A session's usage comes from its own provider store: a tmux
+names a missing host tool, reports the resolved `t3` binary, its version and whether the
+pinned thread commands answer, and says whether the page starts as a `systemd --user` service
+or a plain detached process. A session's usage comes from its own provider store: a tmux
 session from the launched CLI's store, a T3 Code thread from `~/.t3/userdata/statev2.sqlite`
 and that thread's native Claude transcript or Codex rollout.
 

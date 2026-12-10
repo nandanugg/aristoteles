@@ -4,9 +4,12 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Effect } from 'effect'
 import { ReadPosition } from '../../core/schema/project.ts'
-import { openEmptyProjectJournal, projectLock } from '../../core/services/project.ts'
+import { dbPath, openEmptyProjectJournal, projectLock } from '../../core/services/project.ts'
 import { excludeFromGit } from '../live/git-exclude.ts'
-import { pageAlive, pageHealth, pageRecordUrl, pageServerUrl, readPageRecord } from '../live/project-page.ts'
+import {
+  pageAlive, pageHealth, pageLaunchMode, pagePort, pageRecordUrl, pageServerUrl, pageSystemdRun, pageUnit, readPagePort,
+  readPageRecord, stopPageUnit,
+} from '../live/project-page.ts'
 import { missingTools, missingToolsLine } from '../live/tools.ts'
 import { projectUrls, startProjectServer } from './project-server.ts'
 import { linkProjectSkills } from './project-skills.ts'
@@ -63,7 +66,41 @@ export const startProjectCommand = async (
     return 1
   }
   mkdirSync(dirname(record), { recursive: true, mode: 0o700 })
+  const chosenPort = () => {
+    const recorded = readPagePort(dir, env)
+    const port = pagePort(dir, env)
+    if (recorded !== null && recorded !== port) {
+      process.stdout.write(`The recorded port ${recorded} is taken; the page now uses ${port}.\n`)
+    }
+    return port
+  }
   if (argv.includes('--detach')) {
+    chosenPort()
+    const launch = pageLaunchMode(dir, env)
+    const systemdRun = launch === 'Systemd' ? pageSystemdRun(env) : null
+    if (launch === 'Systemd' && systemdRun !== null) {
+      // A transient user service keeps the page outside the caller's process tree; the service's
+      // main pid is the page itself, which writes the same record a plain start does.
+      const unit = Bun.spawnSync([
+        systemdRun, '--user', `--unit=${pageUnit(dir, env)}`, '--collect',
+        `--property=WorkingDirectory=${dir}`,
+        `--setenv=WORK_DIR=${dir}`,
+        '--setenv=WORK_NO_OPEN=1',
+        `--setenv=ARISTOTELES_DB=${dbPath(dir, env)}`,
+        process.execPath, join(import.meta.dir, '..', '..', 'bin', 'work.js'), 'start',
+      ], { env, stdout: 'ignore', stderr: 'ignore' })
+      if (unit.exitCode === 0) {
+        for (let i = 0; i < 100; i++) {
+          await Bun.sleep(100)
+          const url = await pageServerUrl(dir, env)
+          if (url) { report(url); openBrowser(url); return 0 }
+        }
+        process.stderr.write('The Project page could not start.\n')
+        return 3
+      }
+    }
+    // systemd is absent, switched off for tests, or refused the unit: use the plain detached
+    // process the page used before the user service.
     const log = openSync(record + '.log', 'a', 0o600)
     const child = spawn(process.execPath, [join(import.meta.dir, '..', '..', 'bin', 'work.js'), 'start'], {
       cwd: dir, env: { ...env, WORK_DIR: dir, WORK_NO_OPEN: '1' }, detached: true, stdio: ['ignore', log, log],
@@ -82,9 +119,10 @@ export const startProjectCommand = async (
   const started = await Effect.runPromise(Effect.scoped(Effect.andThen(projectLock(dir), Effect.tryPromise(async () => {
     const existing = await pageServerUrl(dir, env)
     if (existing) { report(existing); openBrowser(existing); return 0 as const }
+    const port = chosenPort()
     linkProjectSkills(dir)
     excludeFromGit(dir, ['.work/'])
-    const server = await startProjectServer(dir, env, Number(env.WORK_PORT ?? 0))
+    const server = await startProjectServer(dir, env, port)
     writeFileSync(record, JSON.stringify({ pid: process.pid, port: Number(server.url.port) }), { mode: 0o600 })
     const stop = () => {
       server.stop()
@@ -113,33 +151,38 @@ export const stopProjectCommand = async (
   }
   const record = fileURLToPath(pageRecordUrl(dir, env))
   const saved = readPageRecord(record)
-  if (!saved) {
-    if (existsSync(record)) {
-      unlinkSync(record)
-      process.stdout.write('Removed a stale Project page record.\n')
-    } else {
-      process.stdout.write('No Project page is running for this directory.\n')
+  const url = saved ? new URL(`http://127.0.0.1:${saved.port}/`) : null
+  const alive = saved ? pageAlive(saved.pid) : false
+  if (saved && alive) {
+    const health = await pageHealth(url!, dir)
+    if (!health) {
+      process.stderr.write(`The recorded Project page at ${url!.href} does not answer as this project; left it running.\n`)
+      return 1
     }
+  }
+  // The transient unit owns the page process when systemd started it. Stopping the unit is
+  // best effort: a plain page, or a host without systemd, has neither a unit nor systemctl.
+  stopPageUnit(dir, env)
+  if (saved && alive) {
+    if (pageAlive(saved.pid)) process.kill(saved.pid, 'SIGTERM')
+    for (let i = 0; i < 40 && pageAlive(saved.pid); i++) await Bun.sleep(50)
+    if (pageAlive(saved.pid)) {
+      process.stderr.write(`The Project page at ${url!.href} did not stop.\n`)
+      return 3
+    }
+  }
+  if (saved) {
+    if (existsSync(record)) unlinkSync(record)
+    process.stdout.write(alive
+      ? `Stopped Project page ${url!.href}\n`
+      : 'Removed a stale Project page record.\n')
     return 0
   }
-  if (!pageAlive(saved.pid)) {
+  if (existsSync(record)) {
     unlinkSync(record)
     process.stdout.write('Removed a stale Project page record.\n')
-    return 0
+  } else {
+    process.stdout.write('No Project page is running for this directory.\n')
   }
-  const url = new URL(`http://127.0.0.1:${saved.port}/`)
-  const health = await pageHealth(url, dir)
-  if (!health) {
-    process.stderr.write(`The recorded Project page at ${url.href} does not answer as this project; left it running.\n`)
-    return 1
-  }
-  process.kill(saved.pid, 'SIGTERM')
-  for (let i = 0; i < 40 && pageAlive(saved.pid); i++) await Bun.sleep(50)
-  if (pageAlive(saved.pid)) {
-    process.stderr.write(`The Project page at ${url.href} did not stop.\n`)
-    return 3
-  }
-  if (existsSync(record)) unlinkSync(record)
-  process.stdout.write(`Stopped Project page ${url.href}\n`)
   return 0
 }

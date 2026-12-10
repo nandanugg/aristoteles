@@ -4,6 +4,11 @@
 // uses this PATH for child processes launched with an explicit environment.
 import { existsSync } from 'node:fs'
 
+// Tests never create a real systemd user unit: every `bin/work` child starts its page as a plain
+// detached process. A test of the systemd path removes this from its own child environment and
+// puts stub `systemd-run` and `systemctl` first on PATH.
+process.env.WORK_PAGE_PLAIN = '1'
+
 const folders = (process.env.PATH ?? '').split(':')
 process.env.PATH = [...new Set(folders)].filter((f) => f !== '' && existsSync(f)).join(':')
 

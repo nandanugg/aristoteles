@@ -83,7 +83,8 @@ open --file=project.yaml`; otherwise plain `work` or `work session start` opens
 it with the defaults. `work start` also works from an empty project and opens
 the page on the setup steps. `work --version` prints the package version, code
 root, journal format, and Bun version. `work doctor` checks Bun 1.4.3 or later,
-Git, tmux, the code root, and the journal format.
+Git, tmux, the code root, the journal format, and whether the page starts as a
+`systemd --user` service or a detached process.
 
 `work guide onboarding` shows the opening file and the proposal shapes;
 `work onboard open` prints its short guide with its output. The host opens the
@@ -228,8 +229,8 @@ See `work guide` for the topics and `work guide cli` for every command form and 
 each command prints a short guide and points to its topic. `work session observe <session>` reports whether the
 session ended, is still live, is starting, or is paused. If the launch template
 is wrong, `work session launch` says that the pane exited and names the template.
-`work doctor` names a missing host tool; `work stop` stops this project’s detached
-page.
+`work doctor` names a missing host tool; `work stop` stops this project’s page
+service or detached page.
 
 ### Relay an owner act
 

@@ -156,7 +156,7 @@ test('status, start and plain work name the old default journal and leave it alo
     expect(existsSync(join(dir, '.work', 'lock-owners'))).toBe(false)
     expect(existsSync(join(dir, '.work', 'project-ui'))).toBe(false)
   } finally {
-    stopPageServer(join(dir, '.work', 'journal.db'))
+    stopPageServer(join(dir, '.work', 'journal.db'), dir)
     rmSync(dir, { recursive: true, force: true })
   }
 }, 30_000)

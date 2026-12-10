@@ -59,7 +59,8 @@ project's files to guess an input shape.
 - `work session observe <session>` says whether a session ended, is starting, is live, or is
   paused.
 - `work doctor` names a missing host tool (Bun, Git, tmux), the resolved `t3` binary and
-  version with any missing pinned thread command, or a journal-format problem.
+  version with any missing pinned thread command, whether the page starts as a `systemd --user`
+  service or a plain detached process, or a journal-format problem.
 
 ## Onboarding and activation
 

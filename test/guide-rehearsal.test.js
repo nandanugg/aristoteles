@@ -83,7 +83,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
         .stdout.toString().split('\n')[0]
       const self = run(['session', 'start', '--noguide'], dir, { ...env, TMUX: socket, TMUX_PANE: pane })
       expect({ code: self.exitCode, err: self.stderr.toString() }).toMatchObject({ code: 0 })
-      trackPageServer(db)
+      trackPageServer(db, dir)
       expect(self.stdout.toString()).toContain('Host session session:')
       expect(self.stdout.toString()).toContain('ARISTOTELES_TOKEN=run.')
       expect(self.stdout.toString()).not.toContain('work session ack')
@@ -155,7 +155,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
       expect(sent.stdout.toString()).toContain('Committed event')
       Bun.spawnSync(['tmux', '-L', socketName, 'kill-server'])
     } finally {
-      stopPageServer(join(dir, '.work', 'journal.db'))
+      stopPageServer(join(dir, '.work', 'journal.db'), dir)
       rmSync(dir, { recursive: true, force: true })
     }
   }))), 60_000)
