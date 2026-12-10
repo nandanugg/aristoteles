@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { dbPath, PROJECT_APPLICATION, PROJECT_FORMAT } from '../../core/services/project.ts'
-import { pageLaunchWords } from '../live/project-page.ts'
+import { pageEnvironmentValue, pageLaunchWords } from '../live/project-page.ts'
 import { resolveT3, t3Doctor } from '../live/t3-contract.ts'
 
 const ROOT = resolve(import.meta.dir, '..', '..')
@@ -61,8 +61,25 @@ export const doctorCommand = (dir: string, env: Readonly<Record<string, string |
     ? 'FAIL not found under ~/.t3/runtime or on PATH; T3 Code thread sessions need it'
     : t3Doctor(t3, dir)
   checks.push({ name: 't3', ok: t3Line.startsWith('ok '), text: t3Line.replace(/^(?:ok|FAIL) /u, '') })
-  const page = pageLaunchWords(dir, env)
-  checks.push({ name: 'page', ok: true, text: page })
+  // The page launch is probed once here and never by `work start`: systemd decides whether a
+  // transient user service or the plain detached process serves the page.
+  const pageWords = pageLaunchWords(dir, env)
+  const noBus = (env.XDG_RUNTIME_DIR ?? process.env.XDG_RUNTIME_DIR) === undefined
+  const pageText = pageWords + (pageWords.startsWith('plain detached') && noBus
+    ? '; no user bus (XDG_RUNTIME_DIR is unset); a plain page stops at logout unless lingering is on'
+    : '')
+  checks.push({ name: 'page', ok: !pageWords.startsWith('unavailable'), text: pageText })
+  // The page launches and observes sessions under its own launch environment, so the tools it
+  // needs are looked up there, not in the doctor's shell.
+  const pagePath = pageEnvironmentValue(env, 'PATH') ?? ''
+  const pageHome = pageEnvironmentValue(env, 'HOME')
+  const tmuxInPage = Bun.which('tmux', { PATH: pagePath })
+  const t3InPage = resolveT3({ ...env, PATH: pagePath, ...(pageHome === undefined ? {} : { HOME: pageHome }) })
+  const pageTools = [tmuxInPage, t3InPage].filter((path): path is string => path !== null && path !== undefined)
+  checks.push({ name: 'page tools', ok: pageTools.length > 0,
+    text: pageTools.length > 0
+      ? pageTools.join(', ')
+      : `neither tmux nor t3 resolves from the page (PATH ${pagePath === '' ? '(empty)' : pagePath})` })
   const missing = REQUIRED.filter((path) => !existsSync(join(ROOT, path)))
   checks.push({ name: 'code root', ok: missing.length === 0,
     text: missing.length ? `${ROOT} (missing ${missing.join(', ')})` : ROOT })

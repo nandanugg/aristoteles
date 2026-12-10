@@ -195,12 +195,53 @@ test('start refuses a folder with no project and doctor reports the host tools',
     expect(doctor.out).toContain('ok   git')
     expect(doctor.out).toContain('ok   tmux')
     expect(doctor.out).toContain('ok   page       plain detached (WORK_PAGE_PLAIN is set)')
+    expect(doctor.out).toContain('ok   page tools')
     expect(doctor.out).not.toContain('flock')
     expect(doctor.out).toContain('format ' + PROJECT_FORMAT)
   } finally {
     stopPageServer(db, dir)
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('doctor fails the page tools check when the page environment has neither tmux nor t3', () => {
+  const dir = project()
+  const home = mkdtempSync(join(tmpdir(), 'doctor-home-'))
+  const empty = mkdtempSync(join(tmpdir(), 'doctor-path-'))
+  try {
+    const doctor = run(['doctor'], { dir, env: { HOME: home, PATH: empty, T3CODE_HOME: join(home, '.t3') } })
+    expect(doctor.code).toBe(1)
+    expect(doctor.out).toContain('FAIL page tools')
+    expect(doctor.out).toContain('neither tmux nor t3 resolves from the page')
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+    rmSync(empty, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('doctor names a missing user bus for the plain page', () => {
+  const dir = project()
+  try {
+    const env = { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: join(dir, 'journal.db'), WORK_PAGE_PLAIN: '1' }
+    delete env.XDG_RUNTIME_DIR
+    const result = Bun.spawnSync([process.execPath, bin, 'doctor'], { cwd: dir, env })
+    const out = result.stdout.toString().replaceAll('\r', '')
+    expect(result.exitCode).toBe(0)
+    expect(out).toContain('no user bus (XDG_RUNTIME_DIR is unset)')
+    expect(out).toContain('a plain page stops at logout unless lingering is on')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('doctor fails the page check when neither systemd nor a plain page can work', () => {
+  const dir = project()
+  writeFileSync(join(dir, 'project-ui'), 'not a folder\n')
+  try {
+    const doctor = run(['doctor'], { dir, env: { ARISTOTELES_DB: join(dir, 'journal.db'), WORK_PAGE_PLAIN: '1' } })
+    expect(doctor.code).toBe(1)
+    expect(doctor.out).toContain('FAIL page       unavailable (')
+    expect(doctor.out).toContain('the page record folder cannot be written')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 test('session launch warns about a dead pane, and observe reports starting then ended', () => {
@@ -490,6 +531,36 @@ test('a taken recorded port is replaced and the page says so', async () => {
   }
 }, 20_000)
 
+test('WORK_PORT overrides the recorded port', async () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  const env = { ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
+  try {
+    put(dir, 'project.yaml', opening('sleep 1'))
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+    expect(run(['start', '--detach'], { dir, env }).code).toBe(0)
+    const recorded = trackPageServer(db, dir).port
+    expect(run(['stop'], { dir, env }).code).toBe(0)
+    let chosen
+    do {
+      const probe = Bun.serve({ hostname: '::', port: 0, fetch: () => new Response() })
+      chosen = Number(probe.port)
+      probe.stop(true)
+    } while (chosen === recorded)
+    const next = run(['start', '--detach'], { dir, env: { ...env, WORK_PORT: String(chosen) } })
+    expect({ code: next.code, err: next.err }).toMatchObject({ code: 0, err: '' })
+    expect(next.out).toContain('WORK_PORT is set; the page uses ' + chosen +
+      ' instead of the recorded port ' + recorded + '.')
+    expect(next.out).toContain('Project page http://127.0.0.1:' + chosen + '/')
+    expect(trackPageServer(db, dir).port).toBe(chosen)
+    expect(Number(readFileSync(pagePortFile(dir), 'utf8'))).toBe(chosen)
+    expect(run(['stop'], { dir, env }).code).toBe(0)
+  } finally {
+    stopPageServer(db, dir)
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 20_000)
+
 test('page startup removes retired skill links in a configured model folder', () => {
   const dir = project()
   const db = join(dir, 'journal.db')
@@ -669,6 +740,27 @@ test('stop ends this project page and a second stop reports no page', async () =
     const again = run(['stop'], { dir, env })
     expect(again.code).toBe(0)
     expect(again.out).toContain('No Project page is running for this directory.')
+  } finally {
+    stopPageServer(db, dir)
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 20_000)
+
+test('stop names a record whose page is dead as stopped, not stale', async () => {
+  const dir = project()
+  const db = join(dir, 'journal.db')
+  const env = { ARISTOTELES_DB: db }
+  try {
+    put(dir, 'project.yaml', opening('sleep 1'))
+    expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
+    expect(run(['start', '--detach'], { dir, env: { ...env, WORK_NO_OPEN: '1' } }).code).toBe(0)
+    trackPageServer(db, dir)
+    process.kill(pageRecord(dir).pid, 'SIGKILL')
+    await Bun.sleep(100)
+    const stop = run(['stop'], { dir, env })
+    expect(stop.code).toBe(0)
+    expect(stop.out).toContain('Stopped the Project page.')
+    expect(stop.out).not.toContain('stale')
   } finally {
     stopPageServer(db, dir)
     rmSync(dir, { recursive: true, force: true })

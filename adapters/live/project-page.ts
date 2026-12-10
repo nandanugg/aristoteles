@@ -2,7 +2,7 @@
 // journal's folder, and the port it keeps for the project. The health answer proves the server
 // at that port still serves this directory, so the start path reuses a running page and
 // `work wait` says when it is down.
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Schema } from 'effect'
@@ -59,6 +59,31 @@ const readPort = (file: string): number | null => {
   } catch { return null }
 }
 
+// WORK_PORT is an explicit override: the caller names the one port the page uses, and it wins
+// over the recorded port. `0` keeps the usual free-port choice.
+export const explicitPagePort = (
+  env: Readonly<Record<string, string | undefined>>,
+): number | null => {
+  const text = env.WORK_PORT?.trim()
+  if (text === undefined || !/^\d+$/u.test(text)) return null
+  const port = Number(text)
+  return port > 0 && port <= 65535 ? port : null
+}
+
+// The port file is replaced in one rename, so two starts and a stop never read a half-written
+// number, and a failed write leaves the old record untouched.
+const writePort = (file: string, port: number): void => {
+  const temp = `${file}.${process.pid}.tmp`
+  try {
+    writeFileSync(temp, String(port), { mode: 0o600 })
+    chmodSync(temp, 0o600)
+    renameSync(temp, file)
+  } catch (error) {
+    try { unlinkSync(temp) } catch {}
+    throw error
+  }
+}
+
 // Read the project's port before serving. A free recorded port is used as it is; a taken one is
 // replaced with a free port, so the start path can compare and say so.
 export const readPagePort = (
@@ -69,61 +94,121 @@ export const pagePort = (
   dir: string, env: Readonly<Record<string, string | undefined>>,
 ): number => {
   const file = fileURLToPath(pagePortUrl(dir, env))
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  const override = explicitPagePort(env)
+  if (override !== null) {
+    writePort(file, override)
+    return override
+  }
   const recorded = readPort(file)
   if (recorded !== null && portFree(recorded)) return recorded
   const port = freePort()
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  writeFileSync(file, String(port), { mode: 0o600 })
-  chmodSync(file, 0o600)
+  writePort(file, port)
   return port
 }
 
 // The page starts as a transient systemd user service when the host has one, else as the plain
-// detached process. The mode decides how the page is started and stopped; the words are shown by
-// `work doctor`. Both read the same probe.
+// detached process. `work doctor` probes once and prints the mode; a start tries the real unit
+// and falls back to the plain process when it cannot run.
 const pathOf = (env: Readonly<Record<string, string | undefined>>): string =>
   env.PATH ?? process.env.PATH ?? ''
 
 export const pageSystemdRun = (env: Readonly<Record<string, string | undefined>>): string | null =>
   Bun.which('systemd-run', { PATH: pathOf(env) })
 
-const pageLaunchState = (dir: string, env: Readonly<Record<string, string | undefined>>) => {
-  if (env.WORK_PAGE_PLAIN !== undefined) return { _tag: 'Plain' as const, why: 'WORK_PAGE_PLAIN is set' }
+// A transient user service starts with the user manager's environment, not the caller's. The
+// non-secret launch values keep the tools on PATH, HOME's additions, and the tmux pane the page
+// serves; tokens and keys never enter the unit.
+export const pageEnvironmentNames = ['PATH', 'HOME', 'TMUX', 'TMUX_PANE'] as const
+
+export const pageEnvironmentValue = (
+  env: Readonly<Record<string, string | undefined>>, name: (typeof pageEnvironmentNames)[number],
+): string | undefined => env[name] ?? process.env[name]
+
+// A plain page writes its record under the journal's folder; a folder that cannot be made is
+// not a page that works. This is the only fallback a host without a user bus has.
+const launchOf = (
+  dir: string, env: Readonly<Record<string, string | undefined>>,
+): { readonly _tag: 'Systemd' | 'Plain' | 'Unavailable'; readonly text: string } => {
+  const plain = (why: string) => {
+    try {
+      mkdirSync(dirname(fileURLToPath(pageRecordUrl(dir, env))), { recursive: true, mode: 0o700 })
+    } catch {
+      return { _tag: 'Unavailable' as const,
+        text: `unavailable (${why}; the page record folder cannot be written)` }
+    }
+    return { _tag: 'Plain' as const, text: `plain detached (${why})` }
+  }
+  if (env.WORK_PAGE_PLAIN !== undefined) return plain('WORK_PAGE_PLAIN is set')
   const systemdRun = pageSystemdRun(env)
-  if (systemdRun === null) return { _tag: 'Plain' as const, why: 'systemd-run is not on PATH' }
+  if (systemdRun === null) return plain('systemd-run is not on PATH')
   try {
     const probe = Bun.spawnSync([systemdRun, '--user', '--collect', '--wait', '--', 'true'], {
       env, stdout: 'ignore', stderr: 'ignore', timeout: 5000,
     })
-    if (probe.exitCode !== 0) return { _tag: 'Plain' as const, why: 'systemd --user is not available' }
-  } catch { return { _tag: 'Plain' as const, why: 'systemd --user is not available' } }
-  return { _tag: 'Systemd' as const, unit: pageUnit(dir, env) }
+    if (probe.exitCode !== 0) return plain('systemd --user is not available')
+  } catch { return plain('systemd --user is not available') }
+  return { _tag: 'Systemd', text: `systemd --user (${pageUnit(dir, env)})` }
 }
 
-export const pageLaunchMode = (
-  dir: string, env: Readonly<Record<string, string | undefined>>,
-): 'Systemd' | 'Plain' => pageLaunchState(dir, env)._tag
-
+// The one page line `work doctor` prints; it starts with `unavailable` when neither mode works.
 export const pageLaunchWords = (
   dir: string, env: Readonly<Record<string, string | undefined>>,
-): string => {
-  const state = pageLaunchState(dir, env)
-  return state._tag === 'Systemd' ? `systemd --user (${state.unit})` : `plain detached (${state.why})`
+): string => launchOf(dir, env).text
+
+const pageSystemctl = (env: Readonly<Record<string, string | undefined>>): string | null =>
+  Bun.which('systemctl', { PATH: pathOf(env) })
+
+const systemctl = (
+  env: Readonly<Record<string, string | undefined>>, command: readonly string[],
+): ReturnType<typeof Bun.spawnSync> | null => {
+  const binary = pageSystemctl(env)
+  if (binary === null) return null
+  try {
+    return Bun.spawnSync([binary, '--user', ...command], {
+      env, stdout: 'pipe', stderr: 'pipe', timeout: 5000,
+    })
+  } catch { return null }
+}
+
+export type PageUnitState = 'active' | 'inactive' | 'failed' | 'unknown'
+
+// The unit's state as systemctl reports it. A host without a user bus answers nothing, which is
+// 'unknown': the start path then asks systemd-run instead of assuming the unit exists.
+export const pageUnitState = (
+  dir: string, env: Readonly<Record<string, string | undefined>>,
+): PageUnitState => {
+  const result = systemctl(env, ['is-active', pageUnit(dir, env)])
+  if (result === null) return 'unknown'
+  const word = result.stdout?.toString().trim() ?? ''
+  return word === 'active' || word === 'inactive' || word === 'failed' ? word : 'unknown'
+}
+
+// A failed or inactive unit with this name is a leftover from an earlier start: clear it before
+// the fresh systemd-run so the new service is the one that runs.
+export const resetPageUnit = (
+  dir: string, env: Readonly<Record<string, string | undefined>>,
+): void => {
+  for (const command of ['reset-failed', 'stop'] as const)
+    systemctl(env, [command, pageUnit(dir, env)])
 }
 
 // Stop the transient unit before the pid: the unit is the owner of the page process when the
-// host has systemd. A missing unit or systemctl is not an error here.
+// host has systemd. A stop that fails on a running unit returns its reason; a stop of a unit
+// that was never running is not a failure.
 export const stopPageUnit = (
   dir: string, env: Readonly<Record<string, string | undefined>>,
-): void => {
-  const systemctl = Bun.which('systemctl', { PATH: pathOf(env) })
-  if (systemctl === null) return
-  try {
-    Bun.spawnSync([systemctl, '--user', 'stop', pageUnit(dir, env)], {
-      env, stdout: 'ignore', stderr: 'ignore', timeout: 5000,
-    })
-  } catch {}
+): string | null => {
+  const unit = pageUnit(dir, env)
+  const wasRunning = pageUnitState(dir, env) === 'active'
+  const result = systemctl(env, ['stop', unit])
+  if (result === null) return null
+  const running = pageUnitState(dir, env) === 'active'
+  if (result.exitCode === 0) return null
+  if (!wasRunning && !running) return null
+  return result.stderr?.toString().trim() || `systemctl --user stop ${unit} exited ${result.exitCode}`
 }
+
 export const readPageRecord = (record: string) => {
   try {
     return Schema.decodeUnknownSync(launchFile)(JSON.parse(readFileSync(record, 'utf8')))
