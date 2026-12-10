@@ -149,7 +149,6 @@ export const moveProblem = (project: Project, move: ActMove): Of<typeof Rational
     case 'SendBack': {
       const proposal = proposalOf(project, move)
       if (!proposal) return invalid('The proposal does not exist.')
-      if (proposal.subject._tag !== 'Fix') return invalid('A relayed send back applies only to a fix proposal.')
       if (proposal.phase._tag !== 'WaitingForOwner')
         return invalid(`The proposal is ${proposal.phase._tag}; only a proposal waiting for the owner can be sent back.`)
       return undefined
