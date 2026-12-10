@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openProjectPage } from './browser/project-first-task.check.js'
+import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
 import { owner, host, pipeline, staff, subscription } from '../src/store/project.probe.ts'
 
+watchPageServers()
 const bin = resolve(import.meta.dir, '../bin/work.js')
 const quote = (word) => "'" + word.replaceAll("'", "'\\''") + "'"
 const until = async (read, description) => {
@@ -73,6 +75,7 @@ exec sleep 90
       put('project.yaml', { owner, roles: [host, pipeline], staff: local, subscription })
       await ok(['onboard', 'open', '--file=project.yaml'])
       const started = await ok(['start', '--detach'])
+      trackPageServer(db)
       const address = /Project page (http:[^\s]+)/u.exec(started)?.[1]
       if (!address) throw new Error('Missing Project page address')
       context.url = new URL(address)
@@ -101,7 +104,7 @@ exec sleep 90
     },
     async close() {
       await context.browser?.close().catch(() => {})
-      await call(['stop']).catch(() => {})
+      stopPageServer(db)
       rmSync(scratch, { recursive: true, force: true })
     },
   }

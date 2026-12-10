@@ -6,7 +6,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openProjectPage } from './browser/project-first-task.check.js'
+import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
 
+watchPageServers()
 const bin = resolve(import.meta.dir, '../bin/work.js')
 const readme = readFileSync(resolve(import.meta.dir, '../README.md'), 'utf8')
 
@@ -42,6 +44,7 @@ test('the 3-line paste prompt opens the project and serves the setup page', asyn
       .stdout.toString().split('\n')[0]
     const started = await run(['session', 'start', '--noguide'], { TMUX: socketPath, TMUX_PANE: pane })
     expect({ code: started.code, err: started.err }).toMatchObject({ code: 0, err: '' })
+    trackPageServer(db)
     expect(started.out).toContain('Host session session:')
     const url = new URL(/Project page (http:[^\s]+)/u.exec(started.out)?.[1])
     const health = await (await fetch(new URL('/health', url))).json()
@@ -68,7 +71,7 @@ test('the 3-line paste prompt opens the project and serves the setup page', asyn
     expect(await (await run(['stop', '--noguide'])).code).toBe(0)
   } finally {
     if (browser) await browser.close().catch(() => {})
-    await run(['stop', '--noguide']).catch(() => {})
+    stopPageServer(db)
     Bun.spawnSync(['tmux', '-L', socket, 'kill-server'])
     rmSync(scratch, { recursive: true, force: true })
   }

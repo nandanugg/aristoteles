@@ -9,7 +9,9 @@ import { join, resolve } from 'node:path'
 import { bootstrapSocket } from '../adapters/live/bootstrap.ts'
 import { owner } from '../src/store/project.probe.ts'
 import { openWalkthrough, submissionConflict } from './browser/project-walkthrough.check.js'
+import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
 
+watchPageServers()
 const bin = resolve(import.meta.dir, '../bin/work.js')
 const until = async (read, description) => {
   const deadline = Date.now() + 10000
@@ -134,6 +136,7 @@ exec sleep 900
     const record = readdirSync(join(scratch, 'project-ui')).find((name) => name.endsWith('.json'))
     const webRecord = join(scratch, 'project-ui', record)
     webPid = JSON.parse(readFileSync(webRecord, 'utf8')).pid
+    trackPageServer(db)
     const state = async () => (await (await fetch(new URL('api/project/snapshot', url))).json()).project
     const basis = async () => '--on=' + (await state()).read
     const events = async () => (await fetch(new URL('api/project/events?after=0', url))).json()
@@ -1244,7 +1247,7 @@ exec sleep 900
     })
   } finally {
     await browser?.close().catch(() => {})
-    if (webPid) { try { process.kill(webPid) } catch {} }
+    stopPageServer(db)
     Bun.spawnSync([realTmux, '-L', bootstrapSocket(dir), 'kill-server'])
     rmSync(scratch, { recursive: true, force: true })
   }

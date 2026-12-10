@@ -9,6 +9,7 @@ import { dbPath, legacyDbPath } from '../src/store/path.ts'
 import { openEmptyProjectJournal, openProjectJournal } from '../src/store/project.ts'
 import { PROJECT_APPLICATION, PROJECT_EVENTS, PROJECT_FORMAT } from '../src/store/schema.ts'
 import { Env } from '../src/services/io.ts'
+import { stopPageServer } from './page-server.ts'
 
 const root = resolve(import.meta.dir, '..')
 const folder = () => mkdtempSync(join(tmpdir(), 'journal-path-'))
@@ -154,7 +155,10 @@ test('status, start and plain work name the old default journal and leave it alo
     expect(existsSync(join(dir, '.work', 'locks.db'))).toBe(false)
     expect(existsSync(join(dir, '.work', 'lock-owners'))).toBe(false)
     expect(existsSync(join(dir, '.work', 'project-ui'))).toBe(false)
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  } finally {
+    stopPageServer(join(dir, '.work', 'journal.db'))
+    rmSync(dir, { recursive: true, force: true })
+  }
 }, 30_000)
 
 test('the legacy home store is reported as ignored when the default journal is in use', () => {

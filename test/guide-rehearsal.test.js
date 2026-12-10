@@ -13,7 +13,9 @@ import { ApprovedFiles, ProposalKey } from '../core/schema/project.ts'
 import { open, ownerInput } from '../src/store/project.probe.ts'
 import { cliProposal } from '../src/store/proposal.probe.ts'
 import { ownerAuthority } from '../src/store/question.probe.ts'
+import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
 
+watchPageServers()
 const bin = resolve(import.meta.dir, '../bin/work.js')
 const ROOT = resolve(import.meta.dir, '..')
 const run = (args, dir, env = {}) => Bun.spawnSync([process.execPath, bin, ...args], {
@@ -81,6 +83,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
         .stdout.toString().split('\n')[0]
       const self = run(['session', 'start', '--noguide'], dir, { ...env, TMUX: socket, TMUX_PANE: pane })
       expect({ code: self.exitCode, err: self.stderr.toString() }).toMatchObject({ code: 0 })
+      trackPageServer(db)
       expect(self.stdout.toString()).toContain('Host session session:')
       expect(self.stdout.toString()).toContain('ARISTOTELES_TOKEN=run.')
       expect(self.stdout.toString()).not.toContain('work session ack')
@@ -152,7 +155,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
       expect(sent.stdout.toString()).toContain('Committed event')
       Bun.spawnSync(['tmux', '-L', socketName, 'kill-server'])
     } finally {
-      run(['stop', '--noguide'], dir, { ARISTOTELES_DB: join(dir, '.work', 'journal.db') })
+      stopPageServer(join(dir, '.work', 'journal.db'))
       rmSync(dir, { recursive: true, force: true })
     }
   }))), 60_000)

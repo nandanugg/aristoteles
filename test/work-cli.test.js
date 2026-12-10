@@ -6,7 +6,9 @@ import { join, resolve } from 'node:path'
 import { bootstrapSocket } from '../adapters/live/bootstrap.ts'
 import { claudeProjectFolder } from '../adapters/live/usage-store.ts'
 import { PROJECT_FORMAT } from '../src/store/schema.ts'
+import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
 
+watchPageServers()
 const bin = resolve(import.meta.dir, '../bin/work.js')
 const quote = (word) => "'" + word.replaceAll("'", "'\\''") + "'"
 const terminal = (args) => ['script', '-qec', [process.execPath, bin, ...args].map(quote).join(' '), '/dev/null']
@@ -185,6 +187,7 @@ test('start refuses a folder with no project and doctor reports the host tools',
     const page = run(['start', '--detach'], { dir, env: { ARISTOTELES_DB: db, WORK_NO_OPEN: '1' } })
     expect(page.code).toBe(0)
     expect(page.out).toContain('Project page http')
+    trackPageServer(db)
     run(['stop'], { dir, env: { ARISTOTELES_DB: db } })
     const doctor = run(['doctor'], { dir, env: { ARISTOTELES_DB: db } })
     expect(doctor.code).toBe(0)
@@ -193,7 +196,10 @@ test('start refuses a folder with no project and doctor reports the host tools',
     expect(doctor.out).toContain('ok   tmux')
     expect(doctor.out).not.toContain('flock')
     expect(doctor.out).toContain('format ' + PROJECT_FORMAT)
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  } finally {
+    stopPageServer(db)
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('session launch warns about a dead pane, and observe reports starting then ended', () => {
@@ -410,6 +416,8 @@ test('stop leaves another project page running', async () => {
     const two = run(['start', '--detach'], { dir: second, env: { ARISTOTELES_DB: secondDb, WORK_NO_OPEN: '1' } })
     expect(one.code).toBe(0)
     expect(two.code).toBe(0)
+    trackPageServer(firstDb)
+    trackPageServer(secondDb)
     const firstUrl = /Project page (http:[^\s]+)/u.exec(one.out)?.[1]
     const secondUrl = /Project page (http:[^\s]+)/u.exec(two.out)?.[1]
     expect((await fetch(new URL('health', secondUrl))).status).toBe(200)
@@ -418,7 +426,8 @@ test('stop leaves another project page running', async () => {
     expect((await fetch(new URL('health', secondUrl))).status).toBe(200)
     expect(run(['stop'], { dir: second, env: { ARISTOTELES_DB: secondDb } }).code).toBe(0)
   } finally {
-    for (const [dir, db] of [[first, firstDb], [second, secondDb]]) run(['stop'], { dir, env: { ARISTOTELES_DB: db } })
+    stopPageServer(firstDb)
+    stopPageServer(secondDb)
     rmSync(first, { recursive: true, force: true })
     rmSync(second, { recursive: true, force: true })
   }
@@ -440,13 +449,14 @@ test('page startup removes retired skill links in a configured model folder', ()
     writeFileSync(join(folder, 'team-notes', 'SKILL.md'), 'our own skill\n')
     const started = run(['start', '--detach', '--noguide'], { dir, env })
     expect(started.code).toBe(0)
+    trackPageServer(db)
     expect(started.out).not.toContain('[guide')
     expect(lstatSync(join(folder, 'aristoteles')).isSymbolicLink()).toBe(true)
     for (const skill of ['assess', 'work', 'role-fitness'])
       expect(() => lstatSync(join(folder, skill)), skill).toThrow()
     expect(readFileSync(join(folder, 'team-notes', 'SKILL.md'), 'utf8')).toBe('our own skill\n')
   } finally {
-    run(['stop'], { dir, env })
+    stopPageServer(db)
     rmSync(dir, { recursive: true, force: true })
   }
 }, 20_000)
@@ -531,6 +541,7 @@ test('session start leaves the project page answering from a pane and a T3 threa
         const started = run(['session', 'start', '--noguide'], { dir, env })
         expect({ label: testCase.label, code: started.code, err: started.err })
           .toMatchObject({ label: testCase.label, code: 0, err: '' })
+        trackPageServer(db)
         const url = /Project page (http:[^\s]+)/u.exec(started.out)?.[1]
         expect(url, testCase.label).toBeString()
         // The starting command has exited; the page it started still answers.
@@ -543,7 +554,7 @@ test('session start leaves the project page answering from a pane and a T3 threa
         expect({ label: testCase.label, code: status.code, err: status.err })
           .toMatchObject({ label: testCase.label, code: 0, err: '' })
       } finally {
-        run(['stop'], { dir, env: { ARISTOTELES_DB: db } })
+        stopPageServer(db)
         rmSync(dir, { recursive: true, force: true })
       }
     }
@@ -558,6 +569,7 @@ test('a dead project page gives wait and plain work the restart line', async () 
     put(dir, 'project.yaml', opening('sleep 1'))
     expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
     expect(run(['start', '--detach'], { dir, env }).code).toBe(0)
+    trackPageServer(db)
     process.kill(pageRecord(dir).pid, 'SIGKILL')
     await Bun.sleep(100)
     const waited = run(['wait', '--noguide'], { dir, env })
@@ -567,7 +579,7 @@ test('a dead project page gives wait and plain work the restart line', async () 
     expect(plain.code).toBe(0)
     expect(plain.out.match(/work start --detach/gu) ?? []).toHaveLength(1)
   } finally {
-    run(['stop'], { dir, env: { ARISTOTELES_DB: db } })
+    stopPageServer(db)
     rmSync(dir, { recursive: true, force: true })
   }
 }, 20_000)
@@ -581,6 +593,7 @@ test('stop ends this project page and a second stop reports no page', async () =
     expect(run(['onboard', 'open', '--file=project.yaml'], { dir, tty: true, env }).code).toBe(0)
     const start = run(['start', '--detach'], { dir, env: { ...env, WORK_NO_OPEN: '1' } })
     expect(start.code).toBe(0)
+    trackPageServer(db)
     const url = /Project page (http:[^\s]+)/u.exec(start.out)?.[1]
     expect(url).toBeDefined()
     expect((await fetch(new URL('health', url))).status).toBe(200)
@@ -594,5 +607,8 @@ test('stop ends this project page and a second stop reports no page', async () =
     const again = run(['stop'], { dir, env })
     expect(again.code).toBe(0)
     expect(again.out).toContain('No Project page is running for this directory.')
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  } finally {
+    stopPageServer(db)
+    rmSync(dir, { recursive: true, force: true })
+  }
 }, 20_000)
