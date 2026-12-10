@@ -52,8 +52,9 @@ work skill install
 back is the owner's act too, and she may give it in the conversation for a draft waiting for
 her: the host relays her words as a `SendBack` Act, revises the same proposal, and resubmits it
 as the next version (work guide relay). Never open a second proposal to replace the one she
-asked to change. The owner's `project start`, `project end`, `take-as-is`, and `drop` choices
-are relayed the same way. The host may run `onboard open`, `check`, `session launch`, and the
+asked to change. The owner's `project start` and `take-as-is` choices are direct relays: the
+host applies them at once. Her `project end` and `drop` choices are asks: they wait for her
+yes (work guide relay). The host may run `onboard open`, `check`, `session launch`, and the
 setup commands from its own shell. The owner never runs a setup or session command; launched
 staff agents run their own `session ack` and `session collect` in their panes.
 
@@ -64,9 +65,10 @@ start it outside the command's process tree: a transient `systemd --user` servic
 has one, otherwise a detached process. `work doctor` prints `page systemd --user (<unit>)` or
 `page plain detached (<reason>)`.
 
-The page keeps one port per project in `.work/project-ui/<digest>.port`. A later start reuses it;
-when another process holds that port, the start says
-`The recorded port N is taken; the page now uses M.` and records the new port. `work stop` stops
+The page keeps one port per project in `.work/project-ui/<digest>.port`. A later start reuses it
+while that port is free; when another process holds that port, the start says
+`The recorded port N is taken; the page now uses M.` and records the new port. `WORK_PORT`
+chooses the port explicitly and wins over the record. `work stop` stops
 the service or process, removes the live record, and leaves the port record, so the next start
 prints the same address.
 

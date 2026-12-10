@@ -12,9 +12,10 @@ project's files to guess an input shape.
   position. Do not retry with the old number.
 - **`WrongMove`** — the task or proposal is not in a phase where that move applies. Read the brief
   or proposal again; the phase and the owed party change what is legal.
-- **`WrongActor`** — you are not the party that owes the move. The owner's choices need the
-  owner's terminal or the page; staff moves need the assigned staff session; sender moves need
-  the sender; a fresh review needs its own credential.
+- **`WrongActor`** — you are not the party that owes the move. The owner's choices are given on
+  the page, in the owner's terminal, or in the conversation when the host relays her words;
+  staff moves need the assigned staff session; sender moves need the sender; a fresh review
+  needs its own credential.
 - **`InvalidInput`** — the YAML or flag does not match the checked shape. Open the topic named
   by the command guide and copy the complete example. Check `_tag` values, required fields, and
   that every file path names an existing file.

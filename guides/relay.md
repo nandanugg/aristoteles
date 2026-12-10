@@ -196,8 +196,9 @@ same journal.
 
 ## Refusals
 
-- `WrongActor` — only the bound host relays; only the owner accepts or declines; only the
-  relaying host withdraws its own ask.
+- `WrongActor` — only the host relays: the bound host after activation, or the host's live
+  session during onboarding. Only the owner accepts or declines; only the relaying host
+  withdraws its own ask.
 - `WrongMove` — the move is not legal in the current phase.
 - `Stale` — the read is behind the journal; wait again.
 - `InvalidInput` — the act file or move shape is not checked; read the shapes above.

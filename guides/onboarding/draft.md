@@ -17,8 +17,9 @@ without writing the journal, and it fails while any `REPLACE` value remains, nam
 fields.
 
 The host runs setup from its own shell; no TTY is required. The host runs `work session start` in its own runner once. The owner's choices — proposals,
-staffing, activation, and the artifact set — are made on the page, with no owner terminal and no copy-paste
-blocks. The owner never runs a setup or session command. The journal defaults to `<project>/.work/journal.db`; `ARISTOTELES_DB` is optional.
+staffing, activation, and the artifact set — are made on the page, or told to the host in the
+conversation and relayed as her checked act; there is no owner terminal and no copy-paste
+block. The owner never runs a setup or session command. The journal defaults to `<project>/.work/journal.db`; `ARISTOTELES_DB` is optional.
 
 ```sh
 cd <the project directory>
