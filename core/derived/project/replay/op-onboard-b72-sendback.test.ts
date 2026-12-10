@@ -9,8 +9,8 @@ import { openPageProject } from '../../../../adapters/web/app/project-state.ts'
 import { projectSnapshot } from '../../../../adapters/web/project.ts'
 import { Authority } from '../../../actions/project.ts'
 import {
-  Direction, Name, ProposalKey, Rationale, RelayedActKey, hostSession, relayedRisk,
-  type Project,
+  Direction, Name, ProposalKey, Rationale, RelayedActKey, aiStaffOf, hostRole, latestSession,
+  relayedRisk, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import {
@@ -45,7 +45,10 @@ test('a relayed send back revises an onboarding direction on its own proposal', 
     const created = (yield* create(journal)).state
     const project = (yield* startFixtureSession(journal, created, session)).state
     expect(project.phase._tag).toBe('Onboarding')
-    const host = hostSession(project)
+    // The onboarding relay reads the host staff's latest session directly; the shared
+    // hostSession read stays undefined before activation.
+    const staff = aiStaffOf(project, hostRole(project).key)
+    const host = staff && latestSession(project, staff)
     expect(host).toMatchObject({ _tag: 'Live', key: session.key })
     if (host?._tag !== 'Live') throw new Error('Expected the live onboarding host')
 

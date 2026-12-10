@@ -1,6 +1,7 @@
 import { Result } from 'effect'
 import {
-  hostSession, openAskFor, relayedRisk, moveChangedIn, moveProblem, EventNumber, Rationale, refuse,
+  aiStaffOf, boundHostSession, hostRole, latestSession, openAskFor, relayedRisk, moveChangedIn,
+  moveProblem, EventNumber, Rationale, refuse,
   type Of, type Project, type ActEvent, type Refusal, type RelayedAct,
 } from '../schema/project.ts'
 
@@ -12,17 +13,20 @@ const stale = (why = 'The act or its move changed after it was read.') =>
   Result.fail(refuse('Stale', Rationale.make(why)))
 const invalid = (why: string) => Result.fail(refuse('InvalidInput', Rationale.make(why)))
 
+// The session a relay must come from. During onboarding the host staff's latest session may
+// relay while it is Live; every other phase keeps the bound host session that active work uses.
+export const relayingHostSession = (project: Project) => {
+  if (project.phase._tag !== 'Onboarding') return boundHostSession(project)
+  const staff = aiStaffOf(project, hostRole(project).key)
+  const session = staff && latestSession(project, staff)
+  return session?._tag === 'Live' ? session : undefined
+}
+
 const relaying = (
   project: Project, event: Extract<ActEvent, { from: null }>,
 ): Result.Result<RelayedAct, Refusal> => {
   const { key, actor, number, read, input } = event
-  // The live host relays during onboarding as well as active work; the bound host session is the
-  // active-work authority, so the onboarding case reads the host session and the phase directly.
-  if (actor._tag !== 'Session') return wrongActor('The relay must come from the project’s live host session.')
-  const host = hostSession(project)
-  const phase = project.phase._tag
-  if (host?._tag !== 'Live' || host.key !== actor.key ||
-      (phase !== 'Onboarding' && phase !== 'Active' && phase !== 'Started'))
+  if (actor._tag !== 'Session' || relayingHostSession(project)?.key !== actor.key)
     return wrongActor('The relay must come from the project’s live host session.')
   if (project.acts.has(key)) return stale('That act key is already recorded.')
   const { words, move } = input

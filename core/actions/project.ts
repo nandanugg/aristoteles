@@ -10,6 +10,7 @@ import { reviewCohort } from '../state/host-review.ts'
 import { requiredFollowing, companionKind, budgetRaise, directionApplyMove, type MoveInput } from '../state/required-following.ts'
 import { reviewTask } from '../state/task-review.ts'
 import { applyEvent, continueFolded, foldWithHistory, readPosition, withCompletion } from '../state/project.ts'
+import { relayingHostSession } from '../state/act.ts'
 import { addedBudget, runOpenedAt, runSpentTokens } from '../state/history.ts'
 import { guideText } from '../../guides/short.ts'
 
@@ -321,12 +322,10 @@ const moveFor = (
   if (!project) return Result.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
   if (request.line === 'Act') {
     if (request.move === 'relay') {
-      const host = hostSession(project)
-      const phase = project.phase._tag
-      // The live host relays during onboarding as well as active work (core/state/act.ts).
-      if (authenticated._tag !== 'Host' || host?._tag !== 'Live' ||
-          host.key !== authenticated.session.key ||
-          (phase !== 'Onboarding' && phase !== 'Active' && phase !== 'Started'))
+      // The same act-gate permission the fold checks: the live onboarding host may relay, while
+      // every other phase keeps the bound host session (core/state/act.ts).
+      if (authenticated._tag !== 'Host' ||
+          relayingHostSession(project)?.key !== authenticated.session.key)
         return Result.fail(wrongActor())
       return moved({ ...request, from: null })
     }

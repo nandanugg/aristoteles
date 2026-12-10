@@ -10,10 +10,10 @@ import { bootstrapPane, NONCE_ENV, PROJECT_ENV } from '../../adapters/live/boots
 import { liveProjectBootstrap, projectActivationFiles, projectActivationOperations, projectDirectoryAt, resumeProjectActivation } from '../../adapters/live/activation.ts'
 import { projectActivationApproval, projectEvents, projectSnapshot } from '../../adapters/web/project.ts'
 import { agree, approvedText, hostKey, newerText, readyActivation, readyProject, startWork } from '../../src/store/project-activation.probe.ts'
-import { create, open, ownerInput, staff, withJournal } from '../../src/store/project.probe.ts'
+import { create, open, ownerInput, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority } from '../../src/store/question.probe.ts'
-import { ApprovedFiles, Direction, LaunchText, Name, ProposalKey, Rationale, ReadPosition } from '../schema/project.ts'
+import { ApprovedFiles, Direction, LaunchText, Name, ProposalKey, Rationale, ReadPosition, hostSession } from '../schema/project.ts'
 import { HostCredential, LaunchNonce } from '../services/project.ts'
 import { applyEvent } from '../state/project.ts'
 import { Authority } from './project.ts'
@@ -136,6 +136,32 @@ test('changed proposal basis refuses activation and the host stays Starting', ()
     expect(state).toEqual(draft.state)
     expect(state.phase._tag).toBe('Activating')
     expect(state.sessions.get(key)?._tag).toBe('Starting')
+  }))),
+))
+
+test('a live onboarding host keeps the Activating confirm and launch candidate unchanged', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const f = yield* readyActivation(path)
+    // The onboarding host is Live before activation, but the shared hostSession read hides it.
+    const live = (yield* startFixtureSession(f.journal, f.project, session)).state
+    expect(live.phase._tag).toBe('Onboarding')
+    expect(hostSession(live)).toBeUndefined()
+    const approving = yield* agree(f.journal, live, f.files)
+    expect(approving.state.phase._tag).toBe('Activating')
+    // Activation still reads the host staff's latest session, the live onboarding host.
+    expect(hostSession(approving.state)).toMatchObject({ _tag: 'Live', key: session.key })
+    // A live host is not a launch candidate; only a Starting host may acknowledge activation.
+    expect(yield* Effect.result(f.operations.acknowledge(session.key, LaunchNonce.make('0'.repeat(64)))))
+      .toMatchObject(refused('RetiredSession'))
+    const key = hostKey(1)
+    yield* f.operations.reserve(key)
+    yield* f.operations.mark
+    yield* f.operations.spawn
+    const committed = yield* f.operations.acknowledge(key, f.nonces.get(key)!)
+    expect(committed.following).toMatchObject([{
+      line: 'Project', from: 'Activating', move: 'next', input: { session: key },
+    }])
+    expect(committed.state.phase._tag).toBe('Active')
   }))),
 ))
 

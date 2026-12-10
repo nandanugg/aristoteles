@@ -56,11 +56,10 @@ export const approvedProposals = (
   return approvedAt(project, EventNumber.make(Number(project.read) + 1))
 }
 
-// The host session is the host staff's latest session. It is visible during onboarding so the
-// host can relay the owner's acts before activation; authority over work stays with the bound
-// host session below.
+// The host session is the host staff's latest session after activation. Onboarding keeps this
+// read undefined; the relay of the owner's words before activation is judged by the act gate.
 export const hostSession = (project: Project) => {
-  if (project.phase._tag === 'Ended') return undefined
+  if (project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended') return undefined
   const staff = aiStaffOf(project, hostRole(project).key)
   return staff && latestSession(project, staff)
 }
