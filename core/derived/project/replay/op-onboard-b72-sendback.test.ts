@@ -1,24 +1,22 @@
 // B72: the owner's send back is one act, whether given on the page or relayed by the host.
-// A relayed SendBack reaches any proposal waiting for the owner, not only a Fix. The host
-// revises the same proposal and never opens a duplicate direction.
+// A relayed SendBack reaches any proposal waiting for the owner, not only a Fix, and the host
+// does it during onboarding too. The host revises the same proposal and never opens a duplicate
+// direction.
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { projectActCommand } from '../../../../adapters/cli/commands/project.ts'
 import { openPageProject } from '../../../../adapters/web/app/project-state.ts'
 import { projectSnapshot } from '../../../../adapters/web/project.ts'
-import { assignProposalReview } from '../../../actions/proposal.ts'
 import { Authority } from '../../../actions/project.ts'
 import {
-  Direction, Name, ProposalKey, Rationale, RelayedActKey, boundHostSession, relayedRisk,
+  Direction, Name, ProposalKey, Rationale, RelayedActKey, hostSession, relayedRisk,
   type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import {
-  create, open, startFixtureSession, withJournal,
+  create, open, session, startFixtureSession, withJournal,
 } from '../../../../src/store/project.probe.ts'
-import { cliProposal, direction, evidence } from '../../../../src/store/proposal.probe.ts'
-import { activateTasks } from '../../../../src/store/task.probe.ts'
-import { startWork } from '../../../../src/store/project-activation.probe.ts'
+import { cliProposal, direction } from '../../../../src/store/proposal.probe.ts'
 import { onboardingProposals } from '../onboarding-step.ts'
 
 const directionKey = ProposalKey.make('proposal:onboarding-direction-change')
@@ -28,36 +26,28 @@ const why = Rationale.make('Say less about the tests.')
 const revised = (name: string, text: string) =>
   Schema.decodeUnknownSync(Direction)({ ...direction, name: Name.make(name), text })
 
-// Submit a Drafting onboarding direction and let the bound host review it. After activation
-// a direction still has a fresh review; only an onboarding-phase draft waits direct.
+// Draft the direction and submit it. An onboarding proposal goes straight to the owner: the
+// host drafts the first set, and no fresh child reviews it.
 const submitDirection = (journal: Journal, project: Project, value: Direction) => Effect.gen(function* () {
   const drafted = yield* cliProposal(journal, project, { ...line, move: 'open', input: {
     subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
   } })
-  return yield* reviewDirection(journal, drafted.state, value)
+  return (yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })).state
 })
-const reviewDirection = (journal: Journal, project: Project, value: Direction) => Effect.gen(function* () {
-  const submitted = yield* cliProposal(journal, project, { ...line, move: 'submit', input: { value } })
-  const proposal = submitted.state.proposals.get(directionKey)
-  const host = boundHostSession(submitted.state)
-  if (!proposal || !host) throw new Error('Expected a direction and the bound host')
-  const assigned = yield* assignProposalReview(journal, proposal, host, submitted.state.read)
-  const phase = assigned.state.proposals.get(directionKey)?.phase
-  if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
-    throw new Error('Expected the host to own the direction review')
-  return (yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-    input: { facts: evidence('Holds', 'Direction') } },
-  { _tag: 'Review', session: host, ...line, queuedIn: phase.assignment.queuedIn })).state
-})
+// A revised draft submits on the same proposal key; it never opens a second direction.
+const resubmitDirection = (journal: Journal, project: Project, value: Direction) =>
+  Effect.map(cliProposal(journal, project, { ...line, move: 'submit', input: { value } }),
+    ({ state }) => state)
 
 test('a relayed send back revises an onboarding direction on its own proposal', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const active = yield* activateTasks(journal, (yield* create(journal)).state)
-    const started = (yield* startWork(journal, active)).state
-    const project = (yield* startFixtureSession(journal, started)).state
-    const host = boundHostSession(project)
-    if (!host) throw new Error('Expected the bound host')
+    const created = (yield* create(journal)).state
+    const project = (yield* startFixtureSession(journal, created, session)).state
+    expect(project.phase._tag).toBe('Onboarding')
+    const host = hostSession(project)
+    expect(host).toMatchObject({ _tag: 'Live', key: session.key })
+    if (host?._tag !== 'Live') throw new Error('Expected the live onboarding host')
 
     const waiting = yield* submitDirection(journal, project, revised('B72 direction', 'A first direction.'))
     expect(waiting.proposals.get(directionKey)?.phase).toMatchObject({ _tag: 'WaitingForOwner' })
@@ -69,6 +59,7 @@ test('a relayed send back revises an onboarding direction on its own proposal', 
     })).pipe(Effect.provideService(Authority, {
       actor: Effect.succeed({ _tag: 'Host', session: host } as const),
     }))
+    expect(relayed.state.phase._tag).toBe('Onboarding')
     expect(relayed.state.acts.get(actKey)?.phase).toMatchObject({ _tag: 'Applied' })
     expect(relayed.following.map(({ line: moved, move: name }) => [moved, name]))
       .toEqual([['Proposal', 'sendBack']])
@@ -77,7 +68,7 @@ test('a relayed send back revises an onboarding direction on its own proposal', 
     })
 
     // The host revises the same proposal rather than opening a second direction.
-    const revisedState = yield* reviewDirection(journal, relayed.state, revised('B72 direction', 'A shorter direction.'))
+    const revisedState = yield* resubmitDirection(journal, relayed.state, revised('B72 direction', 'A shorter direction.'))
     const revisedProposal = revisedState.proposals.get(directionKey)
     expect(revisedProposal?.phase).toMatchObject({ _tag: 'WaitingForOwner' })
     expect(revisedProposal?.subject.value).toEqual(revised('B72 direction', 'A shorter direction.'))
@@ -85,11 +76,11 @@ test('a relayed send back revises an onboarding direction on its own proposal', 
     const snapshot = yield* projectSnapshot(journal)
     const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => snapshot.json()), () => {}))
     const shown = onboardingProposals(page.current()!, 'Direction')
-    // The accepted activation direction remains history; the change is exactly one waiting card.
+    // The change is exactly one pending card; onboarding has no accepted direction yet.
     expect(shown.filter(({ key }) => key === directionKey)).toHaveLength(1)
     expect(shown.filter(({ phase }) => phase._tag !== 'Accepted')).toHaveLength(1)
-    expect(shown.filter(({ subject }) => subject.value._tag === 'Direction' &&
-      subject.value.name === Name.make('B72 direction'))).toHaveLength(1)
+    expect(shown.filter(({ phase }) => phase._tag === 'Accepted')).toEqual([])
+    expect([...page.current()!.proposals.values()].filter(({ phase }) => phase._tag === 'Accepted')).toEqual([])
   })))),
   30_000,
 )

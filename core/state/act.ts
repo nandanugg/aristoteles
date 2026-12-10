@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  boundHostSession, openAskFor, relayedRisk, moveChangedIn, moveProblem, EventNumber, Rationale, refuse,
+  hostSession, openAskFor, relayedRisk, moveChangedIn, moveProblem, EventNumber, Rationale, refuse,
   type Of, type Project, type ActEvent, type Refusal, type RelayedAct,
 } from '../schema/project.ts'
 
@@ -16,8 +16,14 @@ const relaying = (
   project: Project, event: Extract<ActEvent, { from: null }>,
 ): Result.Result<RelayedAct, Refusal> => {
   const { key, actor, number, read, input } = event
-  if (actor._tag !== 'Session' || boundHostSession(project)?.key !== actor.key)
-    return wrongActor('The relay must come from the project’s bound host session.')
+  // The live host relays during onboarding as well as active work; the bound host session is the
+  // active-work authority, so the onboarding case reads the host session and the phase directly.
+  if (actor._tag !== 'Session') return wrongActor('The relay must come from the project’s live host session.')
+  const host = hostSession(project)
+  const phase = project.phase._tag
+  if (host?._tag !== 'Live' || host.key !== actor.key ||
+      (phase !== 'Onboarding' && phase !== 'Active' && phase !== 'Started'))
+    return wrongActor('The relay must come from the project’s live host session.')
   if (project.acts.has(key)) return stale('That act key is already recorded.')
   const { words, move } = input
   // B24: the bucket decides the destination and its risk. Only the judged split move

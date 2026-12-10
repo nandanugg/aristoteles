@@ -321,7 +321,12 @@ const moveFor = (
   if (!project) return Result.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
   if (request.line === 'Act') {
     if (request.move === 'relay') {
-      if (authenticated._tag !== 'Host' || boundHostSession(project)?.key !== authenticated.session.key)
+      const host = hostSession(project)
+      const phase = project.phase._tag
+      // The live host relays during onboarding as well as active work (core/state/act.ts).
+      if (authenticated._tag !== 'Host' || host?._tag !== 'Live' ||
+          host.key !== authenticated.session.key ||
+          (phase !== 'Onboarding' && phase !== 'Active' && phase !== 'Started'))
         return Result.fail(wrongActor())
       return moved({ ...request, from: null })
     }
