@@ -34,7 +34,7 @@ export const SHORT_GUIDES = {
   'pointer/Retired': 'Use the current live session. Run work wait to see what is due.',
   'hint/Stale': 'Run work wait and use the new read position.',
   'hint/WrongMove': 'Read the task brief or proposal again; the phase decides the legal move.',
-  'hint/WrongActor': 'Use the session or owner terminal that owes this move.',
+  'hint/WrongActor': 'Use the session that owes this move, or the owner’s page or relayed words.',
   'hint/InvalidInput': 'Copy the complete example from the topic named by the command guide.',
   'hint/InvalidEvidence': 'Report the observation with a quote or command output, naming the artifact when one applies.',
   'hint/RetiredSession': 'Wait for the current assignment; do not retry the old session.',

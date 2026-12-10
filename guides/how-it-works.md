@@ -98,14 +98,17 @@ response). Every built-in criterion gets one outcome, and any finding names its 
 owner accepts the exact reviewed version or sends it back with a reason. A changed version goes
 through review again.
 
-An onboarding proposal has no fresh child: the owner reviews the draft on the page. The host
-drafts the direction first, with its roles and staffing alongside it; the owner reviews the
-direction, then the roles, then the staffing in that order, accepting or sending back each
-draft. Activation checks the accepted set as a whole.
+An onboarding proposal has no fresh child: the owner reviews the draft on the page, or tells the
+host what to change. The host drafts the direction first, with its roles and staffing alongside
+it; the owner reviews the direction, then the roles, then the staffing in that order, accepting
+or sending back each draft. An in-conversation request is her send back: the host relays it with
+her words, revises the same proposal, and resubmits it as the next version. Activation checks
+the accepted set as a whole.
 
 Outside onboarding, a proposal review is a **fresh** review: the reviewer did not write the
 draft. The review records Holds/Breaks for the built-in rules and any finding; it never edits
-the draft. The owner sees the reviewed version and accepts or sends it back on the page.
+the draft. The owner sees the reviewed version and accepts it or sends it back, on the page or
+in the conversation.
 
 ## The review queue and groups
 
@@ -233,8 +236,9 @@ evidence for the change and let them decide.
 The bound host relays the owner's instruction as an Act: the owner's words and the exact move.
 The move's bucket decides what happens:
 
-- **Direct** — applies at once as the owner's act: an answer to an owner question, a fix send
-  back, a raised brief correction, take as is, try again, or start work.
+- **Direct** — applies at once as the owner's act: an answer to an owner question, a send back
+  of a proposal waiting for the owner, a raised brief correction, take as is, try again, or
+  start work.
 - **Ask** — recorded as asked until the owner accepts or declines: `End`, `Drop`, and `Accept`
   (a task fix, staffing, a project-wide direction, a responsibility edit, or a new role).
 - **Judged** — `Split` carries the host's risk judgement; the host says whether it applies at
@@ -242,7 +246,9 @@ The move's bucket decides what happens:
 
 A relayed `Drop` of a started attempt carries the same `found` observation as a direct drop.
 `Reviewing.sendBack`, session end, contracts, onboarding activation, and task review are not
-relay moves. An infeasible ask is refused at relay; a stale ask stays asked, its yes is
+relay moves. An in-conversation request to change a draft waiting for the owner is her send
+back, not a new proposal: the host relays it, revises the same proposal, and resubmits it as the
+next version. An infeasible ask is refused at relay; a stale ask stays asked, its yes is
 refused, and the host may withdraw it with a reason.
 
 ## Usage

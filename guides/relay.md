@@ -14,8 +14,9 @@ work act withdraw <act-key> --on=<read> --why=<reason>
 
 ## The three buckets
 
-- **Direct** — applies at once as the owner's act: an answer to an owner question, a fix send
-  back, a raised brief correction, take as is, try again, or start work.
+- **Direct** — applies at once as the owner's act: an answer to an owner question, a send back
+  of a proposal waiting for the owner, a raised brief correction, take as is, try again, or
+  start work.
 - **Ask** — recorded as asked until the owner accepts or declines: `End`, `Drop`, and `Accept`
   (a task fix, staffing, a project-wide direction, a responsibility edit, or a new role).
 - **Judged** — `Split` carries the host's risk judgement. The host says `Direct` or `Risky`
@@ -23,6 +24,10 @@ work act withdraw <act-key> --on=<read> --why=<reason>
 
 Do not relay a session end, a reviewing send back, a contract, onboarding activation, or task
 review. A stale ask stays asked; its yes is refused, and the host may withdraw it with a reason.
+
+When the owner asks in conversation for a change to a draft waiting for her, that request is
+her send back. Relay `SendBack` with her words, revise the same proposal, and resubmit it as the
+next version. Never open a second proposal to replace the one she asked to change.
 
 ## The act file
 

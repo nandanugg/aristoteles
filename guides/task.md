@@ -14,7 +14,7 @@ goal needs "and" to join two outcomes, it is two tasks.
 
 `work send <token> --on=<read> --file=task.yaml` sends a root task; a part is sent inside a
 partition (work guide split). The file carries `key`, `name`, `goal`, `role` (the
-worker's role key), `reviewer` (a role key or the owner), the complete accepted
+worker's role key), `reviewer` (a work role key or the owner), the complete accepted
 `direction: { number, value, acceptedIn }`, and the attached `facts` that place the deliverable
 and name its artifact. Sending pins the reviewer's responsibility version when staff serves it.
 
@@ -32,7 +32,7 @@ key: task:region
 name: Publish the pricing region
 goal: Publish the pricing region and its review note.
 role: role:editor
-reviewer: { _tag: Role, key: role:pipeline }
+reviewer: { _tag: Role, key: role:reviewer }
 direction:
   number: 1
   acceptedIn: 1
@@ -55,7 +55,7 @@ direction:
     stages:
       - name: Edit
         role: role:editor
-        reviewer: { _tag: Role, key: role:pipeline }
+        reviewer: { _tag: Role, key: role:reviewer }
         work: Edit the region.
         where: { _tag: Project }
       - name: Confirm

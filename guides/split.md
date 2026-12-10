@@ -81,7 +81,7 @@ key: task:catalog-run-2
 name: Refresh the catalog
 goal: Refresh the changed catalog items and carry the unchanged ones.
 role: role:editor
-reviewer: { _tag: Role, key: role:pipeline }
+reviewer: { _tag: Role, key: role:reviewer }
 direction:
   number: 1
   acceptedIn: 1
@@ -100,12 +100,12 @@ direction:
     stages:
       - name: Diff
         role: role:host
-        reviewer: { _tag: Role, key: role:pipeline }
+        reviewer: { _tag: Role, key: role:reviewer }
         work: Compute the change set against the basis.
         where: { _tag: Project }
       - name: Refresh
         role: role:editor
-        reviewer: { _tag: Role, key: role:pipeline }
+        reviewer: { _tag: Role, key: role:reviewer }
         work: Regenerate one changed item.
         where: { _tag: Project }
     standards: []

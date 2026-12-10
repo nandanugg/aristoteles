@@ -128,7 +128,7 @@ input:
     stages:
       - name: Edit
         role: role:editor
-        reviewer: { _tag: Role, key: role:pipeline }
+        reviewer: { _tag: Role, key: role:reviewer }
         work: Edit the region.
         where: { _tag: Project }
       - name: Confirm

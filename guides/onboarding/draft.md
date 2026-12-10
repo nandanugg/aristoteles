@@ -71,8 +71,8 @@ roles:
         summary: Build the deliverable
         introduction: Read the brief and the accepted direction.
         duties: [Build the assigned deliverable against its artifacts.]
-  # A Work role for confirmation work. It is declared here and left uncovered until a
-  # staffing proposal assigns it to AI staff.
+  # A Work role for confirmation work and stage review. It is staffed below with the other
+  # roles, so a task may name it as its reviewer.
   - _tag: Work
     key: role:reviewer
     name: Reviewer
@@ -87,7 +87,7 @@ staff:
   _tag: Staff
   key: staff:host
   name: Host staff
-  roles: [role:host, role:pipeline, role:builder]
+  roles: [role:host, role:pipeline, role:builder, role:reviewer]
   subagents: 2
   model: claude-sonnet-4
   launch: "claude --model {model} --session-id {session} {prompt}"
@@ -155,7 +155,9 @@ Responsibility proposal and is never deleted.
 The new role is uncovered until a staffing proposal assigns it to AI staff. No task may be sent
 to an uncovered role, so propose the staffing change after the role is accepted. A role given in
 the opening file counts the same way and needs staffing before tasks use it. A stage's reviewer
-may be the owner instead of a role; the work role of a task always needs AI staff.
+may be the owner instead of a role; the work role of a task always needs AI staff. Otherwise a
+stage's reviewer is a work role. Pipeline assesses raised work and drafts its fix; it is not a
+stage reviewer.
 
 ## The page and activation
 
@@ -174,6 +176,13 @@ collects its own credential in its pane.
 
 The owner opens work with **Start work** once the host session is Live. `work activation
 resume`, `relaunch`, or `rollback` is a recovery path for the host when activation needs it.
+
+## Propose the structure
+
+Before drafting a large direction, the host proposes the project's structure to the owner as
+options and asks: how many directions the work takes, how the standards are grouped, and which
+roles review which stages. Ask with a Question addressed to the owner and wait for the answer.
+The owner chooses the structure; the host does not pick one itself.
 
 ## Drafting proposals
 
@@ -214,7 +223,7 @@ input:
     _tag: Direction
     name: Deliver the result
     summary: Produce the deliverable in its declared artifact
-    text: One direction for the deliverable, its artifacts, and its confirmation.
+    text: A direction for the deliverable, its artifacts, and its confirmation.
     source: { _tag: Local }
     facts: [item, region, basis]
     artifacts:
@@ -229,7 +238,7 @@ input:
     stages:
       - name: Build
         role: role:builder
-        reviewer: { _tag: Role, key: role:pipeline }
+        reviewer: { _tag: Role, key: role:reviewer }
         work: Build the deliverable from the source.
         where: { _tag: Project }
       - name: Confirm
@@ -282,4 +291,8 @@ the Question. Wait for its answer before submitting.
 An onboarding proposal goes straight to the owner; there is no fresh child. Draft the
 direction first, with its roles and staffing alongside it. The owner reviews the direction,
 then the roles, then the staffing in that order, accepting or sending back each draft on the
-page. A changed version returns to the owner the same way.
+page or in the conversation. When the owner asks in conversation for a change to a draft
+waiting for her, that request is her send-back: relay `SendBack` with her words (work guide
+relay), revise the same proposal, and resubmit it as the next version. Never open a second
+proposal to replace the one she asked to change. A changed version returns to the owner the
+same way.

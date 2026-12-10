@@ -136,7 +136,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
         key: 'task:region',
         goal: 'Publish the pricing region and its review note.',
         role: 'role:builder',
-        reviewer: { _tag: 'Role', key: 'role:pipeline' },
+        reviewer: { _tag: 'Role', key: 'role:reviewer' },
         direction: {
           number: acceptedDirection.phase.number,
           acceptedIn: acceptedDirection.phase.acceptedIn,

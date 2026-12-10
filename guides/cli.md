@@ -48,11 +48,14 @@ work usage session:<32-hex> --tokens=1200
 work skill install
 ```
 
-`work onboard accept`, `remove`, `send-back`, `project start`, `project end`, `activation`, and
-the owner's `take-as-is`/`drop` choices need the owner's terminal or the page. The host may run
-`onboard open`, `check`, `session launch`, and the setup commands from its own shell. The owner
-never runs a setup or session command; launched staff agents run their own `session ack` and
-`session collect` in their panes.
+`work onboard accept`, `remove`, and `activation` need the owner's terminal or the page. A send
+back is the owner's act too, and she may give it in the conversation for a draft waiting for
+her: the host relays her words as a `SendBack` Act, revises the same proposal, and resubmits it
+as the next version (work guide relay). Never open a second proposal to replace the one she
+asked to change. The owner's `project start`, `project end`, `take-as-is`, and `drop` choices
+are relayed the same way. The host may run `onboard open`, `check`, `session launch`, and the
+setup commands from its own shell. The owner never runs a setup or session command; launched
+staff agents run their own `session ack` and `session collect` in their panes.
 
 ## The page server
 
@@ -130,7 +133,7 @@ key: task:billing-fix
 name: Fix the billing queue
 goal: Preserve billing order under load.
 role: role:engineer
-reviewer: { _tag: Role, key: role:pipeline }
+reviewer: { _tag: Role, key: role:reviewer }
 direction:
   number: 1
   acceptedIn: 1
@@ -144,7 +147,7 @@ direction:
     stages:
       - name: Build
         role: role:engineer
-        reviewer: { _tag: Role, key: role:pipeline }
+        reviewer: { _tag: Role, key: role:reviewer }
         work: Build the billing fix.
         where: { _tag: Project }
     standards:
@@ -282,7 +285,7 @@ A refusal prints `Code · explanation`. The common codes:
 | --- | --- | --- |
 | `Stale` | The read is behind or ahead of the journal. | Run `work wait`; use its read. |
 | `WrongMove` | The phase does not allow that move. | Read the brief or proposal; use the owed command. |
-| `WrongActor` | This actor does not owe the move. | Use the assigned session, sender, or owner terminal. |
+| `WrongActor` | This actor does not owe the move. | Use the assigned session, sender, or the owner's page or relayed words. |
 | `InvalidInput` | YAML or a flag does not match the checked shape. | Copy the complete example from the topic. |
 | `InvalidEvidence` | A result, raise, or review lacks its required evidence. | Report the observation with a quote or command output. |
 | `RetiredSession` | The session or review is no longer current. | Wait for the new assignment; do not retry. |
