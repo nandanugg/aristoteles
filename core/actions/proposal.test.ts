@@ -92,7 +92,7 @@ test('a fix review brief carries the judgement and one fixed Direct criterion', 
   expect(risky).toContain('Why: It rewrites a rule.')
   expect(proposalReviewText({ ...base, risk: { _tag: 'Direct' } })).toContain('Judgement: Direct')
   expect(proposalReviewRules('Direction', true)).toContain(guidanceFixReviewRule)
-  expect(guidanceFixReviewRule.name).toBe('F1 Direct scope')
+  expect(guidanceFixReviewRule.name).toBe(Name.make('F1 Direct scope'))
   expect(guidanceFixReviewRule.verification._tag).toBe('Prompt')
   expect(proposalReviewRules('Direction', false)).not.toContain(guidanceFixReviewRule)
 })
