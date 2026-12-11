@@ -1,14 +1,13 @@
-// B48/B53: the project has one accountable owner, staffing is AI staff only, and nobody
-// other than the owner can access it. Every owner-only move refuses a non-owner Human (and the
-// actors its party does not admit); opening and staffing refuse a Human member; the page
-// shows the owner's review and hides owner coordination while it is owed.
+// B48/B53: the project has one accountable owner and staffing is AI staff only. Every
+// owner-only move refuses the actors its party does not admit, opening and staffing refuse a
+// Human member, and the owner is the human shell without a recorded identity.
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit, type AuthenticatedActor } from '../core/actions/project.ts'
 import { recordTaskCommands, taskBrief } from '../core/actions/task.ts'
 import { observeSession, startChild } from '../core/actions/staff-session.ts'
 import { readyProject, startWork } from '../src/store/project-activation.probe.ts'
-import { activateTasks, artifactQuote, draftFor, promptDirection, reviewAs, send } from '../src/store/task.probe.ts'
+import { activateTasks, artifactQuote, promptDirection, reviewAs, send } from '../src/store/task.probe.ts'
 import { acceptStaffing, proposeSettings, settingsValue } from '../src/store/proposal.probe.ts'
 import {
   create, host, open, owner, pipeline, role, session, staff, subscription, withJournal, ownerInput,
@@ -16,9 +15,8 @@ import {
 import {
   answerYaml, cliQuestion, ownerAuthority, questionKey, staffAuthorityOf,
 } from '../src/store/question.probe.ts'
-import { humanReviewFor, ownerCoordinates } from '../adapters/web/app/task.ts'
 import {
-  AiStaff, Direction, Markdown, Name, ProposalKey, Rationale, RelayedActKey, StaffingPlan, Submission, TaskKey,
+  AiStaff, Markdown, ProposalKey, Rationale, RelayedActKey, StaffingPlan, Submission, TaskKey,
   boundHostSession, taskPromptCriteria, validateOpening, validateStaffing,
   type Of, type Project, type StaffingPlan as StaffingPlanValue,
 } from '../core/schema/project.ts'
@@ -36,14 +34,6 @@ const personPlan = (): StaffingPlanValue => ({
   staff: new Map([[hostStaff.key, hostStaff], [person.key, person as never]]),
   subscriptions: new Map([[subscription.key, subscription]]),
 }) as StaffingPlanValue
-// The direction's stage is reviewed by the owner.
-const ownerDirection = Schema.decodeUnknownSync(Direction)({
-  ...promptDirection,
-  stages: promptDirection.stages.map((stage) => ({ ...stage, reviewer: { _tag: 'Owner' as const } })),
-})
-
-const other = (name = 'Other'): AuthenticatedActor =>
-  ({ _tag: 'Human', actor: { _tag: 'Human' }, name: Name.make(name) })
 const as = (actor: AuthenticatedActor) =>
   Effect.provideService(Authority, { actor: Effect.succeed(actor) })
 const hostIn = (project: Project): AuthenticatedActor => {
@@ -208,27 +198,4 @@ test('opening and staffing admit AI staff only', () => withJournal((path) =>
       expect(code(validateStaffing(created, plan, move))).toBe('Allowed')
     // The proposal path carries the same checked plan.
     yield* acceptStaffing(journal, created, plan)
-  })))))
-
-test('the page shows the owner review and hides coordination during it', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const project = yield* ownerProject(journal, ownerDirection)
-    // An owner-reviewed stage hides the owner's coordination controls from the owner.
-    let state = (yield* startWork(journal, project)).state
-    const key = TaskKey.make('task:owner-review')
-    const { key: task, ...draft } = draftFor(state, key, host, pipeline)
-    state = (yield* submit(journal, { read: state.read, line: 'Task', key: task, move: 'open',
-      input: { _tag: 'Brief', ...draft, reviewer: { _tag: 'Owner' } } }).pipe(as(hostIn(state)))).state
-    state = (yield* submit(journal, { read: state.read, line: 'Task', key, move: 'next', input: {} })
-      .pipe(as(staffAuthorityOf(session)))).state
-    state = (yield* submit(journal, { read: state.read, line: 'Task', key, move: 'next', input: {
-      attempt: 1, summary: 'Result',
-      files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
-    } }).pipe(as(staffAuthorityOf(session)))).state
-    state = (yield* recordTaskCommands(journal, key, state.read, [])).state
-    const taskState = state.tasks.get(key)!
-    expect(taskState.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Waiting' } })
-    expect(humanReviewFor(state, taskState)).toBeDefined()
-    expect(ownerCoordinates(state, taskState)).toBe(false)
   })))))

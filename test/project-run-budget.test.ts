@@ -17,7 +17,7 @@ import { readOpenProject, startChild } from '../core/actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../core/actions/task.ts'
 import { runBudgetStatus } from '../core/derived/project/usage.ts'
 import {
-  addBudgetInput, BudgetMinutes, Direction, Name, ReadPosition, TaskKey, TokenCount, parentOf, runBudgetFact, runConcurrency,
+  addBudgetInput, BudgetMinutes, Direction, ReadPosition, TaskKey, TokenCount, parentOf, runBudgetFact, runConcurrency,
   takeAsIsEligibility, type Budget, type Of, type Project,
 } from '../core/schema/project.ts'
 import { PROJECT_APPLICATION, PROJECT_FORMAT } from '../src/store/schema.ts'

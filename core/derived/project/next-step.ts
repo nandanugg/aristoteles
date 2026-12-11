@@ -139,19 +139,14 @@ export const availableSteps = (
       due.push({ _tag: 'Available', subject, for: 'Choose', read: project.read })
     else if (settling) due.push({ _tag: 'Available', subject, for: 'Stop', read: project.read })
     else if (owes(task)) due.push({ _tag: 'Available', subject, for: 'Report', read: project.read })
-    // A stage the owner reviews owes the owner's review facts. The owner is the only human
-    // who can access the project, so only the owner has this review step.
-    else if (authority._tag === 'Human' && authority.name === project.owner.name &&
-        task.phase._tag === 'Reviewing' &&
-        task.phase.assignment._tag === 'Waiting' &&
-        task.reviewer._tag === 'Owner')
-      due.push({ _tag: 'Available', subject, for: 'Review', read: project.read })
     else if (current && Result.isSuccess(mayAssignTaskReview(project, task, current)))
       due.push({ _tag: 'Available', subject, for: 'Assign', read: project.read })
   }
   for (const proposal of project.proposals.values()) {
     const duty = proposalLine[proposal.phase._tag].owes
-    const owner = duty === 'Owner' && actor?._tag === 'Human'
+    // Only a Risky guidance fix asks the owner; a Direct fix is accepted by its review.
+    const owner = duty === 'Owner' && actor?._tag === 'Human' &&
+      (proposal.subject._tag !== 'Fix' || proposal.subject.risk._tag === 'Risky')
     const proposer = actorFor(project, proposal.proposer)
     const proposing = duty === 'Proposer' && actor && proposer && sameActor(proposer, actor)
     if (owner || (proposing && proposal.subject._tag !== 'Fix')) due.push({ _tag: 'Available', subject: { _tag: 'Proposal', proposal },
