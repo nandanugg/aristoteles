@@ -4,14 +4,14 @@ import { versionOf, type Version } from './version.ts'
 import type { Proposal, ProposalValue } from './proposal.ts'
 import type { Project } from './records.ts'
 import {
-  AccountName, Address, DutyText, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, ProviderName, Rationale,
+  AccountName, Address, DutyText, Human, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, ProviderName, Rationale,
   SessionCount, StaffSessionKey, StaffKey, SubagentCount, SubscriptionKey, TokenCount, WindowMinutes, WindowShare,
   limitOf, recordsByKey, refuse, type Of, type Refusal, RoleKey,
 } from './values.ts'
 
 // The project's owner: the one Human. The journal records no name for the owner; the
 // name-less Human is the same shape every event's actor uses.
-export const Owner = Schema.TaggedStruct('Human', {})
+export const Owner = Human
 export const Responsibility = Schema.Struct({
   summary: Summary, introduction: Introduction, duties: Schema.NonEmptyArray(DutyText),
 })

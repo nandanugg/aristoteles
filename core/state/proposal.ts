@@ -3,7 +3,7 @@ import { fixKind, staffForFix } from './raised.ts'
 import { nextHostEntry } from './host-review.ts'
 import { hostRole,
   ContractSubject, ContractValue, Direction, ProjectProposal, Proposal, ProposalKey, ProposalValue, Rationale, Standard, acceptedContract, acceptedVersion, raisedReason, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, aiStaffOf, staffOf, subagentCapacity, taskDepth, taskStandards,
-  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, responsibilityOf, roleOf, admittedRole, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, settingsVersion, staffingVersion, staffOfSession, taskRules, proposalSubjectWithValue, type Of, type Task, type Project, type ProposalEvent, type Refusal, type Version, proposalText, versionOf,
+  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, responsibilityOf, roleOf, admittedRole, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, settingsVersion, staffingVersion, staffOfSession, taskRules, proposalSubjectWithValue, proposalReviewText, type Of, type Task, type Project, type ProposalEvent, type Refusal, type Version, versionOf,
 } from '../schema/project.ts'
 
 const wrongMove = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not apply to the proposal’s phase.')))
@@ -259,14 +259,12 @@ export const applyProposalMove = (
       if (task.changedIn > read || (session && session.startedIn > read)) return stale()
       const version = value._tag === 'Direction' ? directionBasis(project, task) : effectiveVersion(project, value)
       if (!version || version.acceptedIn > read) return stale()
-      return Result.flatMap(validFix(project, task, value, version, 'submit'), (checked) => {
-        const stored = proposalSubjectWithValue(subject, checked, risk)
-        return stored ? store({
-          key, subject: stored, basis: { _tag: 'Version', version }, questions: new Map(),
+      return Result.flatMap(validFix(project, task, value, version, 'submit'), (checked) =>
+        store({
+          key, subject: { ...subject, value: checked, risk }, basis: { _tag: 'Version', version }, questions: new Map(),
           proposer: actor, retryCount: RetryCount.make(0),
           phase: { _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } }, changedIn: number,
-        }) : wrongMove()
-      })
+        }))
     }
     if (!acting || (event.input.value._tag === 'Responsibility' && actor._tag !== 'Human')) return wrongActor()
     if (event.input.subject._tag === 'Contract') {
@@ -354,10 +352,14 @@ export const applyProposalMove = (
   if (event.move === 'remove') {
     if (stage.subject._tag === 'Fix' || stage.subject._tag === 'Contract') {
       const linked = project.tasks.get(stage.subject._tag === 'Fix' ? stage.subject.task : stage.subject.parent)
-      if (actor._tag !== 'Human' || !linked || linked.changedIn !== Number(read)) return wrongActor()
-      const terminal = linked.phase._tag === 'Dropped' ||
-        (linked.phase._tag === 'Done' && (stage.subject._tag === 'Contract' || linked.phase.accepted._tag === 'Owner'))
-      if (terminal ||
+      const terminal = linked !== undefined && (linked.phase._tag === 'Dropped' ||
+        (linked.phase._tag === 'Done' && (stage.subject._tag === 'Contract' || linked.phase.accepted._tag === 'Owner')))
+      // A fix whose task left Raised/Assessed is obsolete and may be removed at any read.
+      const obsolete = stage.subject._tag === 'Fix' && linked !== undefined &&
+        (linked.phase._tag !== 'Raised' || linked.phase.fix._tag !== 'Assessed')
+      if (actor._tag !== 'Human' || !linked || (!terminal && !obsolete && linked.changedIn !== Number(read)))
+        return wrongActor()
+      if (terminal || obsolete ||
           (linked.phase._tag === 'Raised' && linked.phase.fix._tag === 'Assessed' && phase._tag === 'Drafting'))
         return move({ _tag: 'Removed' })
       return wrongMove()
@@ -414,6 +416,11 @@ export const applyProposalMove = (
       if (!task) return wrongMove()
       if (risk._tag === 'None')
         return Result.fail(refuse('InvalidInput', Rationale.make('Judge the guidance fix Direct or Risky when you submit it.')))
+      // The risk may only go up: a Risky fix, or one the owner returned, stays Risky.
+      if (risk._tag === 'Direct' &&
+          (subject.risk._tag === 'Risky' || (phase._tag === 'Drafting' && phase.feedback._tag === 'Owner')))
+        return Result.fail(refuse('InvalidInput', Rationale.make(
+          'This fix was Risky or the owner sent it back; resubmit it as Risky.')))
       const version = value._tag === 'Direction' ? directionBasis(project, task) : effectiveVersion(project, value)
       if (!version || version.acceptedIn > read) return stale()
       return Result.flatMap(validFix(project, task, value, version, 'submit'), (checked) =>
@@ -468,8 +475,8 @@ export const applyProposalMove = (
     const { queuedIn, facts } = event.input
     if (phase.assignment._tag !== 'Assigned' || phase.assignment.actor.key !== session.key || phase.assignment.queuedIn !== queuedIn)
       return Result.fail(refuse('RetiredSession', Rationale.make('Review from the proposal’s fresh child.')))
-    const draft = proposalText(stage.subject.value)
-    if (ruleCoverage(proposalReviewRules(stage.subject.value._tag), facts.outcomes) !== 'Complete')
+    const draft = proposalReviewText(stage.subject)
+    if (ruleCoverage(proposalReviewRules(stage.subject.value._tag, stage.subject._tag === 'Fix'), facts.outcomes) !== 'Complete')
       return Result.fail(refuse('InvalidEvidence', Rationale.make('Supply one outcome per built-in rule for this proposal kind.')))
     if ([...facts.outcomes, ...facts.findings].some(({ evidence }) =>
         evidence.file !== 'proposal.json' || quoteIn(evidence, draft) !== 'Found'))
@@ -494,8 +501,14 @@ export const applyProposalMove = (
         if (!Schema.is(VersionNumber)(versionNumber)) return wrongMove()
         return move({ _tag: 'Accepted', number: versionNumber, acceptedIn: number })
       }
-      if (stage.subject._tag === 'Fix' && stage.subject.risk._tag === 'Direct')
-        return acceptStage()
+      if (stage.subject._tag === 'Fix' && stage.subject.risk._tag === 'Direct') {
+        const accepted = acceptStage()
+        if (Result.isSuccess(accepted)) return accepted
+        // A Direct fix whose acceptance is refused still needs an exit: the owner decides,
+        // with the refusal's own reason on the proposal.
+        return move({ _tag: 'WaitingForOwner', queuedIn,
+          review: { _tag: 'Refused', why: Rationale.make('The Direct fix could not be accepted: ' + accepted.failure.why) } })
+      }
       return move({ _tag: 'WaitingForOwner', queuedIn, review: { _tag: 'Reviewed', facts } })
     }
     if (event.move !== 'sendBack') return wrongMove()

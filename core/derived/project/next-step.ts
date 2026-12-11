@@ -144,9 +144,9 @@ export const availableSteps = (
   }
   for (const proposal of project.proposals.values()) {
     const duty = proposalLine[proposal.phase._tag].owes
-    // Only a Risky guidance fix asks the owner; a Direct fix is accepted by its review.
-    const owner = duty === 'Owner' && actor?._tag === 'Human' &&
-      (proposal.subject._tag !== 'Fix' || proposal.subject.risk._tag === 'Risky')
+    // The owner owes every WaitingForOwner proposal. A Risky fix waits after its review; a
+    // Direct fix only reaches here when its acceptance was refused and the owner must decide.
+    const owner = duty === 'Owner' && actor?._tag === 'Human'
     const proposer = actorFor(project, proposal.proposer)
     const proposing = duty === 'Proposer' && actor && proposer && sameActor(proposer, actor)
     if (owner || (proposing && proposal.subject._tag !== 'Fix')) due.push({ _tag: 'Available', subject: { _tag: 'Proposal', proposal },

@@ -15,7 +15,7 @@ import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.p
 import { cliProposal, direction, evidence, settingsValue } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { applyProposalMove } from '../state/proposal.ts'
-import { hostRole, boundHostSession, ContractValue, FileContents, Name, ProposalEvent, ProposalSubject, ProposalSubmission, ProposalValue, TaskKey, Rule, proposalReviewDirection, quoteIn, responsibilityOf, settingsOf, settingsVersion, staffingVersion, staffByKey, staffOfSession, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
+import { hostRole, boundHostSession, ContractValue, FileContents, Name, ProposalEvent, ProposalSubject, ProposalSubmission, ProposalValue, Rationale, TaskKey, Rule, guidanceFixReviewRule, proposalReviewDirection, proposalReviewRules, proposalReviewText, quoteIn, responsibilityOf, settingsOf, settingsVersion, staffingVersion, staffByKey, staffOfSession, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
 import { applyEvent, readPosition } from '../state/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
@@ -83,6 +83,18 @@ test('every built-in proposal rule quotes its shipped skill and requires both ex
     expect(Schema.is(Rule)({ ...rule, examples: { ...rule.examples, holds: [] } })).toBe(false)
     expect(Schema.is(Rule)({ ...rule, examples: { ...rule.examples, breaks: [] } })).toBe(false)
   }
+})
+
+test('a fix review brief carries the judgement and one fixed Direct criterion', () => {
+  const base = { _tag: 'Fix' as const, task: TaskKey.make('task:fix'), value: direction }
+  const risky = proposalReviewText({ ...base, risk: { _tag: 'Risky', why: Rationale.make('It rewrites a rule.') } })
+  expect(risky).toContain('Judgement: Risky')
+  expect(risky).toContain('Why: It rewrites a rule.')
+  expect(proposalReviewText({ ...base, risk: { _tag: 'Direct' } })).toContain('Judgement: Direct')
+  expect(proposalReviewRules('Direction', true)).toContain(guidanceFixReviewRule)
+  expect(guidanceFixReviewRule.name).toBe('F1 Direct scope')
+  expect(guidanceFixReviewRule.verification._tag).toBe('Prompt')
+  expect(proposalReviewRules('Direction', false)).not.toContain(guidanceFixReviewRule)
 })
 
 test('proposal queue launches the host’s fresh child and retains the reviewed version at acceptance', () => withJournal((path) =>

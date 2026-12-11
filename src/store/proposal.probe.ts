@@ -25,8 +25,10 @@ export const direction = Schema.decodeUnknownSync(Direction)({
     }],
   }],
 })
-export const evidence = (verdict: 'Holds' | 'Breaks', kind: ProposalValue['_tag'] = 'Direction'): ReviewFacts => Schema.decodeUnknownSync(ReviewFacts)({
-  outcomes: proposalReviewRules(kind).map((criterion) => ({ _tag: verdict, criterion, evidence: {
+export const evidence = (
+  verdict: 'Holds' | 'Breaks', kind: ProposalValue['_tag'] = 'Direction', fix = false,
+): ReviewFacts => Schema.decodeUnknownSync(ReviewFacts)({
+  outcomes: proposalReviewRules(kind, fix).map((criterion) => ({ _tag: verdict, criterion, evidence: {
     _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify(kind),
   } })), findings: [],
 })

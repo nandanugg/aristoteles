@@ -12,6 +12,7 @@ const roles = FilePath.make('guides/roles.md')
 const contract = FilePath.make('guides/contract.md')
 const staffing = FilePath.make('guides/staffing.md')
 const settings = FilePath.make('guides/how-it-works.md')
+const raised = FilePath.make('guides/raised.md')
 const source = (file: typeof FilePath.Type, line: typeof LineNumber.Type, text: typeof QuoteText.Type) =>
   ({ _tag: 'Quote', file, lines: { first: line, last: line }, text } as const)
 const fromAssess = (line: number, text: string) => source(assess, LineNumber.make(line), QuoteText.make(text))
@@ -20,6 +21,7 @@ const fromRoles = (line: number, text: string) => source(roles, LineNumber.make(
 const fromContract = (line: number, text: string) => source(contract, LineNumber.make(line), QuoteText.make(text))
 const fromStaffing = (line: number, text: string) => source(staffing, LineNumber.make(line), QuoteText.make(text))
 const fromSettings = (line: number, text: string) => source(settings, LineNumber.make(line), QuoteText.make(text))
+const fromRaised = (line: number, text: string) => source(raised, LineNumber.make(line), QuoteText.make(text))
 const checkedRule = Schema.decodeUnknownSync(Rule)
 const prompt = (
   name: string, question: string, guide: string, quote: ReturnType<typeof source>, holds: string, breaks: string,
@@ -151,5 +153,15 @@ export const proposalReviewDirection = {
   },
 } as const
 
-export const proposalReviewRules = (kind: ProposalValue['_tag']): readonly typeof Rule.Type[] =>
-  proposalReviewDirection.rules[kind]
+// Every guidance fix carries this one extra criterion, whichever value it changes. A Direct
+// fix cannot be accepted by its review unless the reviewer reports an outcome for it.
+export const guidanceFixReviewRule = prompt('F1 Direct scope', reviewQuestion('F1'),
+  'raised',
+  fromRaised(47, '`Direct` is a small, scoped addition, such as a new rule scoped to some tasks;'),
+  'The fix adds one rule scoped to the builder role and changes no goal, stage, role, artifact or existing rule.',
+  'The fix rewrites an existing rule and removes a stage while judging itself Direct.')
+
+export const proposalReviewRules = (
+  kind: ProposalValue['_tag'], fix = false,
+): readonly typeof Rule.Type[] =>
+  fix ? [...proposalReviewDirection.rules[kind], guidanceFixReviewRule] : proposalReviewDirection.rules[kind]

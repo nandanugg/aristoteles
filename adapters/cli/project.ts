@@ -7,7 +7,7 @@ import { onboardingProposals, onboardingSteps } from '../../core/derived/project
 import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
+  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { currentRunner, dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -554,9 +554,9 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
       if (!proposal || proposal.phase._tag !== 'Reviewing' || proposal.phase.assignment._tag !== 'Assigned' ||
           proposal.phase.assignment.actor.key !== by.session.key || proposal.phase.assignment.queuedIn !== by.queuedIn)
         return yield* Effect.fail(refuse('RetiredSession', Rationale.make('Read from the current fresh review.')))
-      return [...updates, 'Draft for review (proposal.json)', proposalText(proposal.subject.value),
+      return [...updates, 'Draft for review (proposal.json)', proposalReviewText(proposal.subject),
         proposalReviewDirection.name,
-        JSON.stringify(proposalReviewRules(proposal.subject.value._tag), null, 2),
+        JSON.stringify(proposalReviewRules(proposal.subject.value._tag, proposal.subject._tag === 'Fix'), null, 2),
         guideText('pointer/Review', { key: proposal.key, read: view.read }),
         continuation(view.read),
       ]

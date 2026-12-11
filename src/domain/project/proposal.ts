@@ -84,21 +84,30 @@ export const ContractProposalSubject = Schema.TaggedStruct('Contract', { parent:
 export const ProposalSubject = Schema.Union([OnboardingSubject, FixSubject, ContractProposalSubject])
 export type ProposalSubject = Of<typeof ProposalSubject>
 
+// The review brief is the draft plus the judgement when a Fix carries one: a reviewer must
+// see the risk and its reason before it decides whether the judgement fits.
+export const proposalReviewText = (subject: ProposalSubject): Of<typeof FileContents> => {
+  const draft = proposalText(subject.value)
+  if (subject._tag !== 'Fix') return draft
+  const judgement = subject.risk._tag === 'Risky'
+    ? `Judgement: Risky\nWhy: ${subject.risk.why}`
+    : 'Judgement: Direct'
+  return FileContents.make(draft + '\n\n' + judgement)
+}
+
 export const proposalSubjectWithValue = (
-  subject: ProposalSubjectKind, value: ProposalValue, risk?: Risk,
-): ProposalSubject | undefined => {
+  subject: Of<typeof OnboardingKind> | Of<typeof ContractSubject>, value: ProposalValue,
+): Of<typeof OnboardingSubject> | Of<typeof ContractProposalSubject> | undefined => {
   if (subject._tag === 'Contract') return value._tag === 'Contract' ? { ...subject, value } : undefined
   if (value._tag === 'Contract') return undefined
-  if (subject._tag === 'Fix')
-    return risk === undefined ? undefined : { ...subject, value, risk }
   return { ...subject, value }
 }
 
-// A proposal input pairs a subject kind with a value of its allowed kind.
+// A proposal input pairs a subject kind with a value of its allowed kind. A Fix always pairs
+// with a project proposal; its risk is set where that subject is built.
 export const ProposalPairs = Schema.makeFilter(
   ({ subject, value }: { readonly subject: ProposalSubjectKind; readonly value: ProposalValue }) =>
-    // The pairing check ignores the risk; the fold checks that a Fix carries one.
-    proposalSubjectWithValue(subject, value, { _tag: 'Direct' }) !== undefined,
+    subject._tag === 'Fix' ? value._tag !== 'Contract' : proposalSubjectWithValue(subject, value) !== undefined,
 )
 
 export const Proposal = Schema.Struct({
@@ -114,6 +123,8 @@ export const Proposal = Schema.Struct({
     Schema.TaggedStruct('WaitingForOwner', { queuedIn: EventNumber, review: Schema.Union([
       Schema.TaggedStruct('None', {}),
       Schema.TaggedStruct('Reviewed', { facts: ReviewFacts }),
+      // A Direct fix whose acceptance was refused reaches the owner with the refusal reason.
+      Schema.TaggedStruct('Refused', { why: Rationale }),
     ]) }),
     // The accepted number and instant; the accepted value stays on the subject.
     Schema.TaggedStruct('Accepted', { number: VersionNumber, acceptedIn: EventNumber }),

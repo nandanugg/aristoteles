@@ -155,7 +155,7 @@ const waitingProposal = (journal: Journal, state: Project, value: ProposalValue)
   if (!draft || live?._tag !== 'Live') throw new Error('Missing fix proposal')
   const assigned = yield* assignProposalReview(journal, draft, live, submitted.state.read)
   const reviewed = yield* cliProposal(journal, assigned.state, { ...proposalLine, move: 'review',
-    input: { facts: evidence('Holds', value._tag) } },
+    input: { facts: evidence('Holds', value._tag, true) } },
   { _tag: 'Review', session: live, ...proposalLine, queuedIn: draft.changedIn })
   return reviewed.state
 })
@@ -239,7 +239,7 @@ test('accepting a direction fix relays the move and its recheck companions', () 
     if (!draft || live?._tag !== 'Live') throw new Error('Missing fix proposal')
     const assigned = yield* assignProposalReview(journal, draft, live, submitted.state.read)
     const reviewed = yield* cliProposal(journal, assigned.state, { ...proposalLine, move: 'review',
-      input: { facts: evidence('Holds', 'Direction') } },
+      input: { facts: evidence('Holds', 'Direction', true) } },
     { _tag: 'Review', session: live, ...proposalLine, queuedIn: draft.changedIn })
     expect(reviewed.state.proposals.get(proposalKey)?.phase._tag).toBe('WaitingForOwner')
     const asked = yield* relay(journal, reviewed.state, actKey('accept'), { _tag: 'Accept', proposal: proposalKey })

@@ -133,12 +133,14 @@ function ProposalCard({ proposal, project, read, submit, openDirection, stateWor
       <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
         ${may('accept') ? html`<button class="btn primary" disabled=${busy}
           onClick=${() => void choose({ move: 'accept', input: {} })}>Accept</button>` : null}
-        ${may('remove') && proposal.subject._tag === 'Onboarding' ? html`<button class="btn" disabled=${busy}
-          onClick=${() => void choose({ move: 'remove', input: {} })}>Remove</button>` : null}
+        ${may('remove') && (proposal.subject._tag === 'Onboarding' || proposal.subject._tag === 'Fix')
+          ? html`<button class="btn" disabled=${busy}
+            onClick=${() => void choose({ move: 'remove', input: {} })}>Remove</button>` : null}
         ${may('sendBack') ? reviewInput({ label: 'What should change?', action: 'Send back',
           onSubmit: (why: string) => choose({ move: 'sendBack', input: { why: Rationale.make(why) } }) }) : null}
       </div>
-      ${phase.review._tag === 'Reviewed' ? reviewFactsView({ facts: phase.review.facts }) : null}` : null}
+      ${phase.review._tag === 'Reviewed' ? reviewFactsView({ facts: phase.review.facts })
+        : phase.review._tag === 'Refused' ? html`<p role="alert">${phase.review.why}</p>` : null}` : null}
     ${phase._tag === 'Drafting' ? html`
       ${phase.feedback._tag === 'Review' ? html`
         <p class="muted">The host sent this back. Read the findings, change the draft and send it again.</p>

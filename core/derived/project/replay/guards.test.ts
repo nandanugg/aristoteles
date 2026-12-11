@@ -213,7 +213,7 @@ test('a parent guidance fix reaches ReadyToReview and a breaking review returns 
     if (!draft) throw new Error('Expected the fix proposal')
     const assigned = (yield* assignProposalReview(journal, draft, session, submitted.read)).state
     const reviewed = (yield* cliProposal(journal, assigned, { ...proposalLine, move: 'review',
-      input: { facts: evidence('Holds', 'Direction') },
+      input: { facts: evidence('Holds', 'Direction', true) },
     }, { _tag: 'Review', session, ...proposalLine, queuedIn: draft.changedIn })).state
     const accepted = yield* ownerInput(journal, { ...proposalLine, read: reviewed.read, move: 'accept', input: {} })
     expect(accepted.following.map(({ line: eventLine, from, move }) => [eventLine, from, move])).toEqual([
