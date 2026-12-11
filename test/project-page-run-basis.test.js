@@ -216,6 +216,7 @@ test('a change set generates one part and carries the unchanged basis result to 
     try {
       const card = page.browser.page.getByRole('article', { name: 'Run two', exact: true })
       yield* Effect.promise(() => card.getByText('Done', { exact: true }).waitFor())
+      yield* Effect.promise(() => card.locator('.task-open').click())
       const current = card.getByRole('region', { name: 'Current partition' })
       yield* Effect.promise(() => current.getByText('Item A again', { exact: false }).waitFor())
       const currentText = yield* Effect.promise(() => current.innerText())

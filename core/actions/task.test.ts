@@ -413,6 +413,7 @@ test('the task panel marks changed lines and shows only committed command outcom
     const page = yield* Effect.promise(() => browser.newPage())
     yield* Effect.promise(() => page.goto(server.url.href))
     const card = page.getByRole('article', { name: 'First work' })
+    yield* Effect.promise(() => card.locator('.task-open').click())
     yield* Effect.promise(() => card.getByRole('status').getByText('Waiting for committed command outcomes.').waitFor())
     expect(yield* Effect.promise(() => card.getByText('Tests pass · Holds', { exact: false }).count())).toBe(0)
     yield* Effect.promise(() => card.getByText('notes.md').click())

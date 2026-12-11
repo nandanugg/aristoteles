@@ -10,7 +10,7 @@ import { actCard } from './project-act.ts'
 import { proposalCard } from './project-proposal.ts'
 import { questionCard } from './project-question.ts'
 
-const kindWord = (kind: WaitKind) => kind === 'System' ? 'system problem'
+export const kindWord = (kind: WaitKind) => kind === 'System' ? 'system problem'
   : kind === 'Guidance' ? 'guidance problem'
     : kind === 'Relay' ? 'relay to confirm'
       : kind === 'Question' ? 'question'
@@ -18,7 +18,7 @@ const kindWord = (kind: WaitKind) => kind === 'System' ? 'system problem'
           : kind === 'Activation' ? 'activation' : 'end of project'
 
 // A row's key is the domain record it shows, not its place in the list.
-const waitKey = (wait: OwnerWait): string =>
+export const waitKey = (wait: OwnerWait): string =>
   wait.subject._tag === 'Project' ? 'activation'
     : wait.subject._tag === 'Proposal' ? wait.subject.proposal.key
       : wait.subject._tag === 'Question'

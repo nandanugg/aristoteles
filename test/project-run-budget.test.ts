@@ -404,12 +404,15 @@ test('the page shows the add-budget form on an idle, spent Sent root using the c
       yield* Effect.promise(() => browser.page.evaluate(() => { location.hash = '#board' }))
       yield* Effect.promise(() => browser.read(Number(project.read)))
       const card = browser.page.locator(`[id=${JSON.stringify(leafKey)}]`)
+      const turn = browser.page.locator('section[aria-label="Your turn"]')
       // Before the 1-minute deadline, the Add budget form is not shown yet.
-      expect(yield* Effect.promise(() => card.getByLabel('Minutes to add').count())).toBe(0)
+      expect(yield* Effect.promise(() => turn.getByLabel('Minutes to add').count())).toBe(0)
       // Advance the browser clock past the 1-minute limit with NO journal event written.
       yield* Effect.promise(() => browser.page.clock.fastForward(120_000))
-      const input = card.getByLabel('Minutes to add')
+      const input = turn.getByLabel('Minutes to add')
       yield* Effect.promise(() => input.waitFor())
+      // The row is Your turn; open the task for its next-step words and budget meter.
+      yield* Effect.promise(() => card.locator('.task-open').click())
       const text = yield* Effect.promise(() => card.innerText())
       expect(text).toContain('next: you choose the fix')
       expect(text).toContain('spent')
@@ -417,7 +420,7 @@ test('the page shows the add-budget form on an idle, spent Sent root using the c
       // Also backdate the journal's open event so the server's real clock agrees the run is spent when POST arrives.
       backdateRunOpen(path, leafKey, 5)
       const addAt = (basis: number) => Effect.gen(function* () {
-        yield* Effect.promise(() => card.getByRole('button', { name: 'Add budget', exact: true }).click())
+        yield* Effect.promise(() => turn.getByRole('button', { name: 'Add budget', exact: true }).click())
         let latest = yield* readOpenProject(journal)
         const deadline = Date.now() + 5000
         while (latest.read === basis && Date.now() < deadline) {
@@ -433,7 +436,7 @@ test('the page shows the add-budget form on an idle, spent Sent root using the c
       if (updated.tasks.get(leafKey)?.phase._tag !== 'Sent') {
         expect(updated.tasks.get(leafKey)?.phase._tag).toBe('Raised')
         yield* Effect.promise(() => browser.read(Number(updated.read)))
-        yield* Effect.promise(() => card.getByLabel('Minutes to add').fill('10'))
+        yield* Effect.promise(() => turn.getByLabel('Minutes to add').fill('10'))
         updated = yield* addAt(Number(updated.read))
       }
       expect(updated.read).toBeGreaterThan(project.read)

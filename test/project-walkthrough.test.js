@@ -193,23 +193,31 @@ exec sleep 900
           return {
             count: 1,
             state: card.querySelector('.card-head .state')?.textContent?.trim(),
-            forLine: card.querySelector('p.for')?.textContent?.trim(),
+            forLine: card.querySelector('.for')?.textContent?.trim(),
             visible: card.offsetParent !== null,
           }
         }, { wanted: name })
         if (shown.count === 1 && shown.visible === true && shown.state === wantedState &&
-            shown.forLine?.includes('for ' + role)) return
+            shown.forLine?.includes(role)) return
         if (Date.now() > deadline) break
         await Bun.sleep(50)
       }
       expect(shown).toMatchObject({ count: 1, visible: true, state: wantedState })
-      expect(shown.forLine).toContain('for ' + role)
+      expect(shown.forLine).toContain(role)
     }
     const cardText = (name) => page.evaluate((wanted) => {
       const card = [...document.querySelectorAll('article.card.task')]
         .find((candidate) => candidate.getAttribute('aria-label') === wanted)
       return card?.innerText ?? ''
     }, name)
+    // A B2 row opens its task panel under it; interactions with result, raise and form details
+    // need that panel, and a second click would close it again.
+    const openTaskCard = async (name) => {
+      const card = page.getByRole('article', { name, exact: true })
+      if (await card.locator('.task-open').getAttribute('aria-expanded') !== 'true')
+        await card.locator('.task-open').click()
+      return card
+    }
     const boardText = () => page.evaluate(() => document.querySelector('.board-page')?.innerText ?? '')
     const waitsText = () => page.evaluate(() => document.querySelector('section[aria-label="Waits for you"]')?.innerText ?? '')
     const actText = (key) => page.evaluate((wanted) => document.getElementById(wanted)?.innerText ?? '', key)
@@ -420,7 +428,10 @@ exec sleep 900
       await browser.visit('Directions', screen.directions)
       await screen.directions.getByText('Local walkthrough direction', { exact: true }).waitFor()
       await screen.directions.getByText('Accepted · v' + accepted.number, { exact: true }).waitFor()
-      await screen.directions.getByRole('button', { name: /Local walkthrough direction/u }).click()
+      const history = screen.directions.getByRole('region', { name: 'Version history' })
+      await history.getByText(`v${accepted.number} · Local walkthrough direction`, { exact: true }).waitFor()
+      await history.getByText('Onboarding', { exact: true }).waitFor()
+      await screen.directions.locator('.review-card').filter({ hasText: 'Local walkthrough direction' }).click()
       const dialog = page.getByRole('dialog', { name: 'Direction', exact: true })
       await dialog.getByText(new RegExp('^Version ' + accepted.number + ' ·', 'u')).waitFor()
       await page.keyboard.press('Escape')
@@ -662,15 +673,11 @@ exec sleep 900
     await browser.step('W30 board-empty', async () => {
       await browser.go('board', screen.board)
       await browser.visit('Board', screen.board)
-      await screen.board.locator('section[aria-label="Task queue"]').waitFor()
-      await screen.board.getByRole('heading', { name: 'Task queue', exact: true }).waitFor()
-      await screen.board.getByRole('heading', { name: 'Questions on you', exact: true }).waitFor()
-      await screen.board.getByRole('heading', { name: 'Contracts', exact: true }).waitFor()
-      await screen.board.getByRole('heading', { name: 'Relayed acts', exact: true }).waitFor()
+      await screen.board.locator('section[aria-label="Your turn"]').waitFor()
+      await screen.board.getByRole('heading', { name: 'Your turn', exact: true }).waitFor()
+      await screen.board.getByRole('heading', { name: 'The work', exact: true }).waitFor()
+      await screen.board.getByText('Nothing waits on you.', { exact: true }).waitFor()
       await screen.board.getByText('No task yet.', { exact: true }).waitFor()
-      await screen.board.getByText('No question waits for you.', { exact: true }).waitFor()
-      await screen.board.getByText('No contract binds yet.', { exact: true }).waitFor()
-      await screen.board.getByText('No relayed act yet.', { exact: true }).waitFor()
     })
 
     await browser.step('W31 first-task', async () => {
@@ -679,6 +686,7 @@ exec sleep 900
       await browser.read((await state()).read)
       await phase('Local first result', writer.name, 'Sent')
       const card = page.getByRole('article', { name: 'Local first result', exact: true })
+      await card.locator('.task-open').click()
       await card.getByText('Task brief', { exact: true }).click()
       await card.getByRole('list', { name: 'Direction stages' }).getByText(/Check the result/u).waitFor()
       await card.getByText('The result file exists.', { exact: false }).waitFor()
@@ -745,7 +753,9 @@ exec sleep 900
     await browser.step('W33a first-work', async () => {
       await report({ key: 'task:first' }, {}, 'first begin')
       await phase('Local first result', writer.name, 'Working')
-      await page.getByRole('article', { name: 'Local first result', exact: true }).getByText('Attempt 1', { exact: true }).waitFor()
+      const first = page.getByRole('article', { name: 'Local first result', exact: true })
+      await first.locator('.task-open').click()
+      await first.getByText('Attempt 1', { exact: true }).waitFor()
       await reportResult({ key: 'task:first' }, 1, 'Local first result')
       await phase('Local first result', writer.name, 'Reviewing')
       await browser.go('staff', screen.staff)
@@ -764,6 +774,7 @@ exec sleep 900
 
     await browser.step('W33c first-done', async () => {
       const card = page.locator('article.card.task[aria-label="Local first result"]')
+      await card.locator('.task-open').click()
       const cardText = await page.evaluate(() => {
         const task = document.querySelector('article.card.task[aria-label="Local first result"]')
         const result = task?.querySelector('section[aria-label="Result"]')
@@ -777,7 +788,7 @@ exec sleep 900
       expect(cardText.card).toContain('Clear wording · Holds')
       await card.getByText('Earlier results from the journal · 1', { exact: true }).click()
       await card.getByText('Accepted · Reviewed', { exact: true }).waitFor()
-      expect(cardText.board).toContain('No question waits for you.')
+      expect(cardText.board).toContain('Nothing waits on you.')
     })
 
     await browser.step('W34 task-take', async () => {
@@ -787,6 +798,7 @@ exec sleep 900
       await report({ key: 'task:take' }, { attempt: 1, reason: 'WrongTask',
         evidence: [taskEvidence('Local first result')] }, 'take raise')
       await phase('Take the wrong task', writer.name, 'Raised')
+      await openTaskCard('Take the wrong task')
       const text = await cardText('Take the wrong task')
       expect(text.toLowerCase()).toContain('raised · wrongtask')
       expect(text).toContain('Reported by the work with its evidence.')
@@ -794,7 +806,7 @@ exec sleep 900
     }, { timeout: 15000 })
 
     await browser.step('W35 drop-with-found', async () => {
-      const card = page.getByRole('article', { name: 'Take the wrong task', exact: true })
+      const card = await openTaskCard('Take the wrong task')
       await card.getByRole('textbox', { name: 'Why drop this task?', exact: true }).fill('The sender will prepare a different brief.')
       await card.getByRole('combobox', { name: 'What did this attempt find?', exact: true }).selectOption('Partly')
       await card.getByRole('textbox', { name: 'File you looked at', exact: true }).fill('sample.md')
@@ -818,6 +830,7 @@ exec sleep 900
       let child = await assignReview()
       await reviewTask({ key: 'task:as-is' }, child, 'Breaks')
       await phase('Finished import', writer.name, 'Working')
+      await openTaskCard('Finished import')
       await page.getByRole('article', { name: 'Finished import', exact: true })
         .getByRole('heading', { name: 'Review feedback', exact: true }).waitFor()
       await reportResult({ key: 'task:as-is' }, 1, 'Local first result')
@@ -825,6 +838,7 @@ exec sleep 900
       child = await assignReview()
       await reviewTask({ key: 'task:as-is' }, child, 'Breaks')
       await phase('Finished import', writer.name, 'Raised')
+      await openTaskCard('Finished import')
       const text = await cardText('Finished import')
       expect(text.toLowerCase()).toContain('raised · misses')
       expect(text.toLowerCase()).toContain('retained result · attempt 1')
@@ -839,7 +853,7 @@ exec sleep 900
     }, { timeout: 15000 })
 
     await browser.step('W36b task-as-is', async () => {
-      const card = page.getByRole('article', { name: 'Finished import', exact: true })
+      const card = await openTaskCard('Finished import')
       await card.getByRole('textbox', { name: 'Why accept the finished result?', exact: true })
         .fill('The finished example serves the current purpose.')
       await card.getByRole('button', { name: 'Take as is', exact: true }).click()
@@ -866,7 +880,7 @@ exec sleep 900
       put('assessment.yaml', { missed: 'Staff', why: 'The staff overlooked the rule.' })
       await apply(['assess', 'task:again', await basis(), '--file=assessment.yaml'], hostToken, 'assess again')
       await browser.read((await state()).read)
-      const card = page.getByRole('article', { name: 'Retry the import', exact: true })
+      const card = await openTaskCard('Retry the import')
       await card.getByText('Missed · Staff · The staff overlooked the rule.', { exact: true }).waitFor()
     }, { timeout: 15000 })
 
@@ -876,12 +890,13 @@ exec sleep 900
       await apply(['act', 'relay', await basis(), '--file=act.yaml'], hostToken, 'relay try again')
       await browser.read((await state()).read)
       await phase('Retry the import', writer.name, 'Sent')
-      const card = page.getByRole('article', { name: 'Retry the import', exact: true })
+      const card = await openTaskCard('Retry the import')
       // The try-again result is the settled observation of attempt 1; a settled Sent attempt
       // is not announced again, so no observation form opens for it.
       expect(await card.getByRole('region', { name: 'Observation due' }).count()).toBe(0)
-      const act = page.locator('[id="act:try-again"]')
-      await act.getByText('Relayed owner act · Applied', { exact: true }).waitFor()
+      await card.locator('details[aria-label="Relayed acts on this task"] summary').click()
+      const act = card.locator('[id="act:try-again"]')
+      await act.getByText('Relayed act act:try-again · Applied', { exact: true }).waitFor()
       await act.getByText('Words: The owner asks for one more local attempt.', { exact: true }).waitFor()
       await act.getByText('Applied in event', { exact: false }).waitFor()
       await report({ key: 'task:again' }, {}, 'again second begin')
@@ -933,9 +948,10 @@ exec sleep 900
       await browser.read((await state()).read)
       await browser.go('board', screen.board)
       await phase('Relay the result', writer.name, 'Dropped')
-      const card = page.getByRole('article', { name: 'Relay the result', exact: true })
+      const card = await openTaskCard('Relay the result')
       await card.getByText('Found: Partly', { exact: true }).waitFor()
-      await page.locator('[id="act:relay-drop"]').getByText('Relayed owner act · Applied', { exact: true }).waitFor()
+      await card.locator('details[aria-label="Relayed acts on this task"] summary').click()
+      await card.locator('[id="act:relay-drop"]').getByText('Relayed act act:relay-drop · Applied', { exact: true }).waitFor()
       await browser.go('waits', screen.waits)
       const waits = screen.waits
       expect(await waits.getByText('relay to confirm', { exact: true }).count()).toBe(0)
@@ -958,7 +974,7 @@ exec sleep 900
       await phase('Stage partition', writer.name, 'Split')
       await page.locator('ol[aria-label="Current task parts"]').waitFor()
       await phase('Prepare', writer.name, 'Sent')
-      const second = page.getByRole('article', { name: 'Write and check', exact: true })
+      const second = await openTaskCard('Write and check')
       await second.getByText('Waiting for the preceding part.', { exact: true }).waitFor()
       await second.getByText('Task brief', { exact: true }).click()
       await second.getByRole('list', { name: 'Direction stages' }).getByText(/Check the result/u).waitFor()
@@ -971,8 +987,8 @@ exec sleep 900
       expect(early.err).toContain('preceding part')
       await browser.read((await state()).read)
       await phase('Write and check', writer.name, 'Sent')
-      await page.getByRole('article', { name: 'Write and check', exact: true })
-        .getByText('Waiting for the preceding part.', { exact: true }).waitFor()
+      const second = await openTaskCard('Write and check')
+      await second.getByText('Waiting for the preceding part.', { exact: true }).waitFor()
     }, { timeout: 15000 })
 
     await browser.step('W42a prepare-done', async () => {
@@ -984,12 +1000,12 @@ exec sleep 900
       await reviewTask({ key: 'task:prepare' }, child, 'Holds')
       await phase('Prepare', writer.name, 'Done')
       await phase('Stage partition', writer.name, 'Split')
-      const second = page.getByRole('article', { name: 'Write and check', exact: true })
+      const second = await openTaskCard('Write and check')
       expect(await second.getByText('Waiting for the preceding part.', { exact: true }).count()).toBe(0)
     }, { timeout: 15000 })
 
     await browser.step('W42b second-part', async () => {
-      const second = page.getByRole('article', { name: 'Write and check', exact: true })
+      const second = await openTaskCard('Write and check')
       await second.getByText('Waiting for the preceding part.', { exact: true }).waitFor({ state: 'hidden' })
       await report({ key: 'task:write-check' }, {}, 'write-check begin')
       await phase('Write and check', writer.name, 'Working')
@@ -1030,7 +1046,7 @@ exec sleep 900
       await taskRow.getByRole('button', { name: 'Review the task on the board', exact: true }).click()
       await phase('Waits evidence', writer.name, 'Raised')
       await browser.go('board', screen.board)
-      const card = page.getByRole('article', { name: 'Waits evidence', exact: true })
+      const card = await openTaskCard('Waits evidence')
       await card.getByRole('textbox', { name: 'Why drop this task?', exact: true }).fill('The interference is enough.')
       await card.getByRole('combobox', { name: 'What did this attempt find?', exact: true }).selectOption('Partly')
       await card.getByRole('textbox', { name: 'File you looked at', exact: true }).fill('sample.md')
@@ -1132,7 +1148,7 @@ exec sleep 900
       process.kill(webPid)
       await until(() => !existsSync(webRecord), 'server shutdown')
       await page.getByText('Project connection unavailable. Reconnecting…', { exact: true }).waitFor()
-      await screen.board.getByRole('heading', { name: 'Task queue', exact: true }).waitFor()
+      await screen.board.getByRole('heading', { name: 'The work', exact: true }).waitFor()
       const externalQuestion = 'Which result did the disconnected owner keep?'
       put('question.yaml', { key: 'question:reconnect', owner: { _tag: 'Project' }, text: externalQuestion,
         expects: { _tag: 'ShortAnswer' } })

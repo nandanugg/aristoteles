@@ -148,6 +148,13 @@ exec sleep 90
     })
     browser = await openProjectPage(url.href)
     await browser.read(1)
+    // A board task row opens its detail panel; the forms and review facts live there.
+    const openTask = async (name) => {
+      const card = browser.page.getByRole('article', { name, exact: true })
+      if (await card.locator('.task-open').getAttribute('aria-expanded') !== 'true')
+        await card.locator('.task-open').click()
+      return card
+    }
     const measures = []
     const launchStaff = async (assigned = local) => {
       const launched = await ok(['session', 'launch', assigned.key], { pane: true })
@@ -370,7 +377,7 @@ exec sleep 90
     }
     const child = await finish(1, 'Local first result', 'Breaks')
     await browser.phase(name, pipeline.name, 'Working')
-    await browser.page.getByRole('heading', { name: 'Review feedback' }).waitFor()
+    await (await openTask(name)).getByRole('heading', { name: 'Review feedback' }).waitFor()
     expect((await state()).tasks.find((task) => task.key === key).retryCount).toBe(1)
     expect((await call(['wait'], { token: child })).code).toBe(1)
 
@@ -402,7 +409,7 @@ exec sleep 90
     await report('task:raise', { attempt: 1, reason: 'WrongTask', evidence: [taskEvidence('Local second result')] }, 'raise')
     await browser.phase('Wrong cut', pipeline.name, 'Raised')
     expect(await ok(['brief', 'task:raise'])).toContain('Reason: WrongTask')
-    const wrongCut = browser.page.getByRole('article', { name: 'Wrong cut', exact: true })
+    const wrongCut = await openTask('Wrong cut')
     expect(await wrongCut.getByRole('button', { name: 'Take as is' }).count()).toBe(0)
     await wrongCut.getByRole('textbox', { name: 'Why drop this task?' }).fill('The sender will prepare a different brief.')
     await wrongCut.getByRole('combobox', { name: 'What did this attempt find?' }).selectOption('Partly')
@@ -440,7 +447,7 @@ exec sleep 90
     expect(await ok(['wait'], { token: fixReviewer.token })).toContain('Make the result clear and concise.')
     const assignedFix = (await state()).proposals.find(({ key }) => key === 'proposal:fix')
     expect(assignedFix.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
-    const raisedCard = browser.page.getByRole('article', { name: raisedName, exact: true })
+    const raisedCard = await openTask(raisedName)
     await raisedCard.getByRole('textbox', { name: 'Why accept the finished result?' }).fill('The finished example serves the current purpose.')
     await raisedCard.getByRole('button', { name: 'Take as is' }).click()
     await browser.phase(raisedName, pipeline.name, 'Done')
@@ -490,7 +497,7 @@ exec sleep 90
     expect(hostUpdate).toContain('Task task:tree opened with parts')
     await browser.phase('Stage partition', pipeline.name, 'Split')
     await browser.phase('Prepare', pipeline.name, 'Sent')
-    const secondPart = browser.page.getByRole('article', { name: 'Write and check', exact: true })
+    const secondPart = await openTask('Write and check')
     await secondPart.getByText('Waiting for the preceding part.').waitFor()
     await secondPart.getByText('Task brief', { exact: true }).click()
     await secondPart.getByRole('list', { name: 'Direction stages' }).getByText(/Check the result/).waitFor()
@@ -505,7 +512,7 @@ exec sleep 90
     await task(dropKey, dropName)
     await report(dropKey, {}, 'claim work before dropping')
     await browser.phase(dropName, pipeline.name, 'Working')
-    const dropCard = browser.page.getByRole('article', { name: dropName, exact: true })
+    const dropCard = await openTask(dropName)
     await dropCard.getByRole('textbox', { name: 'Why drop this task?' }).fill('The work is no longer needed.')
     await dropCard.getByRole('button', { name: 'Request drop' }).click()
     await dropCard.getByText('Stop requested · dropped by sender · The work is no longer needed.').waitFor()

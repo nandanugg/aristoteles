@@ -14,7 +14,7 @@ export const openProjectPage = async (url) => {
       phase: async (name, role, phase) => {
         const card = page.getByRole('article', { name, exact: true })
         await card.getByText(phase === 'ReadyToReview' ? 'Ready to review' : phase, { exact: true }).waitFor()
-        await card.getByText('for ' + role, { exact: false }).waitFor()
+        await card.locator('.task-open .for').filter({ hasText: role }).waitFor()
       },
       accept: async (proposal) => {
         const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: proposal, exact: true }) })

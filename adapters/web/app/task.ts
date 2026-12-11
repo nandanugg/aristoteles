@@ -11,8 +11,8 @@ import { taskDuty } from '../../../core/derived/project/waits.ts'
 import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
-import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, TokenCount, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { contractBasisWords, criterionWords, relayedActWords, taskCriterionWords } from '../../words/project.ts'
+import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, addBudgetInput, factValueWords, moveTask, BudgetMinutes, TokenCount, type AttemptNumber, type Budget, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
@@ -251,6 +251,11 @@ function DropInput({ requiresFound, requireWhy = true, action, onSubmit }: {
 export const dropInput = (props: Parameters<typeof DropInput>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${DropInput} ...${props} key=${key} />`
 
+// The one word for a task's phase on every page surface: the line state, with the one
+// two-word state spelled out. The board row and the task card cannot drift apart.
+export const taskStateWords = (phase: Task['phase']): string =>
+  phase._tag === 'ReadyToReview' ? 'Ready to review' : phase._tag
+
 // The owner's coordination controls (drop, take as is) stay on the card when the human
 // sender owns the task. Task results themselves are always checked by an AI staff role.
 export const ownerCoordinates = (project: Project, task: Task): boolean =>
@@ -275,19 +280,19 @@ export const taskObservation = (project: Project, task: Task): TaskObservation =
   return { ownNotice, inherited, waits: observationWaits(project, task) }
 }
 
-function TaskPanel({ task, project, history, events, submit }: {
-  readonly task: Task
+// Adding to a run's budget is one checked form wherever the owner may act on a spent run:
+// the task card and the board's compact row. The blank field is Unlimited; a filled one must
+// be a positive whole number, so the checked addBudget input is the only shape sent.
+function AddBudgetForm({ project, task, limit, submit }: {
   readonly project: Project
-  readonly history: History
-  readonly events: readonly StoredEvent[]
-  readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
+  readonly task: Task
+  readonly limit: Budget
+  readonly submit: (submission: Submission) => Promise<ProposalReply>
 }) {
-  const { phase } = task
-  const [failure, setFailure] = useState<Refusal | null>(null)
   const [budgetTokens, setBudgetTokens] = useState('')
   const [budgetMinutes, setBudgetMinutes] = useState('')
+  const [failure, setFailure] = useState<Refusal | null>(null)
   const addBudget = async () => {
-    if (!submit) return
     const rawTokens = budgetTokens.trim()
     const rawMinutes = budgetMinutes.trim()
     const tokens = Number(rawTokens)
@@ -298,7 +303,6 @@ function TaskPanel({ task, project, history, events, submit }: {
       setFailure(refuse('InvalidInput', Rationale.make('Add a positive token or minute amount to extend the budget.')))
       return
     }
-    // The checked factory is the only shape the journal accepts; a blank field is Unlimited.
     const input = addBudgetInput.make({
       value: {
         tokens: rawTokens === '' ? { _tag: 'Unlimited' as const } : { _tag: 'Limited' as const, max: TokenCount.make(tokens) },
@@ -308,8 +312,35 @@ function TaskPanel({ task, project, history, events, submit }: {
     const result = await submit({ line: 'Task', key: task.key, read: project.read, move: 'addBudget', input })
     setFailure(Result.isFailure(result) ? result.failure : null)
   }
+  return html`<form class="review-input" onSubmit=${async (event: Event) => { event.preventDefault(); await addBudget() }}>
+    ${limit.tokens._tag === 'Limited' ? html`<label class="field">Tokens to add
+      <input aria-label="Tokens to add" value=${budgetTokens}
+        onInput=${(event: Event) => setBudgetTokens((event.currentTarget as HTMLInputElement).value)} /></label>` : null}
+    ${limit.minutes._tag === 'Limited' ? html`<label class="field">Minutes to add
+      <input aria-label="Minutes to add" value=${budgetMinutes}
+        onInput=${(event: Event) => setBudgetMinutes((event.currentTarget as HTMLInputElement).value)} /></label>` : null}
+    <button type="submit">Add budget</button>
+    ${failure ? html`<p role="alert">${failure.why}</p>` : null}
+  </form>`
+}
+export const addBudgetForm = (props: Parameters<typeof AddBudgetForm>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${AddBudgetForm} ...${props} key=${key} />`
+
+// The owner's controls on a task, in one place: take as is, add budget, drop, or the one
+// finding that settles an owner's drop. The task card and the board's your-turn row draw the
+// same checked forms; neither invents a move the task line does not owe.
+function TaskControls({ project, task, history, events, now, submit }: {
+  readonly project: Project
+  readonly task: Task
+  readonly history: History
+  readonly events: readonly StoredEvent[]
+  readonly now: Of<typeof Timestamp>
+  readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
+}) {
+  const { phase } = task
+  const [failure, setFailure] = useState<Refusal | null>(null)
+  if (submit === null) return null
   const choose = async (move: 'takeAsIs' | 'drop', why: string, found?: Of<typeof Found>) => {
-    if (!submit) return
     const line = { line: 'Task' as const, key: task.key, read: project.read }
     if (move === 'drop' && phase._tag === 'Dropped') {
       // A dropped task's move is the missing finding itself; the recorded reason stands.
@@ -326,15 +357,61 @@ function TaskPanel({ task, project, history, events, submit }: {
       : await submit({ ...line, move, input: { why: Rationale.make(why), found: found ?? { _tag: 'None' } } })
     setFailure(Result.isFailure(result) ? result.failure : null)
   }
-  const admission = phase._tag === 'Sent' ? taskAdmission(project, task) : undefined
-  const parent = parentOf(project, task.key)
-  const contract = parent ? applicableContract(project, parent, project.read) : undefined
   const current = taskMembership(project, task) === 'Current'
-  const pending = taskDropRequest(task)
-  // A dropped task still owes the finding that settles it; that is the same drop act.
+  if (!current) return null
+  const raised = phase._tag === 'Raised' ? phase : undefined
+  // The caller supplies the page's current clock, so a spent minute budget surfaces its Add
+  // budget form without waiting for another journal event.
+  const budgetRoot = runRoot(project, task)
+  const rootBudget = budgetRoot === task && (phase._tag === 'Sent' || phase._tag === 'Working' || phase._tag === 'Split') &&
+    runBudgetFact(task) !== undefined
+    ? runBudgetStatus(project, task, events, now, history) : undefined
+  const spentUnraised = rootBudget?.spent._tag === 'Used'
+  const budgetLimit = raised && raisedReason(raised) === 'Budget'
+    ? runBudgetStatus(project, task, events, now, history).limit
+    : spentUnraised ? rootBudget.limit : undefined
   const drop = phase._tag === 'Dropped'
     ? unsettledAttempt(task) === undefined ? 'Unavailable' : 'Immediate'
     : taskDropDisposition(project, task)
+  const ownerMayAct = ownerCoordinates(project, task)
+  const sender = senderOf(project, task)
+  const senderStaff = sender?._tag === 'Staff' ? staffByKey(project, sender.key) : undefined
+  const senderAction = phase._tag === 'Dropped' ? 'report the finding'
+    : drop === 'Request' ? 'request the drop' : 'drop this task'
+  return html`<div class="task-controls">
+    ${raised && takeAsIsEligibility(raised) === 'Allowed' ? html`
+      ${reviewInput({ label: 'Why accept the finished result?', action: 'Take as is', onSubmit: (why: string) => choose('takeAsIs', why) })}
+    ` : null}
+    ${budgetLimit && (raised && raisedReason(raised) === 'Budget' || spentUnraised)
+      ? addBudgetForm({ project, task, limit: budgetLimit, submit }) : null}
+    ${drop !== 'Unavailable' && ownerMayAct ? html`
+      ${dropInput({ requiresFound: dropRequiresFinding(project, task),
+        requireWhy: phase._tag !== 'Dropped',
+        action: phase._tag === 'Dropped' ? 'Report the finding'
+          : drop === 'Request' ? 'Request drop' : 'Drop task',
+        onSubmit: (why: string, found?: Of<typeof Found>) => choose('drop', why, found) })}
+    ` : null}
+    ${drop !== 'Unavailable' && !ownerMayAct && senderStaff
+      ? html`<p class="muted" role="status">Only the sender, ${senderStaff.name}, can ${senderAction}.</p>` : null}
+    ${failure ? html`<p role="alert">${failure.why}</p>` : null}
+  </div>`
+}
+export const taskControls = (props: Parameters<typeof TaskControls>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${TaskControls} ...${props} key=${key} />`
+
+function TaskPanel({ task, project, history, events, submit, embedded }: {
+  readonly task: Task
+  readonly project: Project
+  readonly history: History
+  readonly events: readonly StoredEvent[]
+  readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
+  readonly embedded: boolean
+}) {
+  const { phase } = task
+  const admission = phase._tag === 'Sent' ? taskAdmission(project, task) : undefined
+  const parent = parentOf(project, task.key)
+  const contract = parent ? applicableContract(project, parent, project.read) : undefined
+  const pending = taskDropRequest(task)
   const raised = phase._tag === 'Raised' ? phase : undefined
   // A quiet run with a minute budget ticks against the current clock, not only the last
   // journal event, so a spent run surfaces its Add budget form without waiting for a write.
@@ -347,16 +424,6 @@ function TaskPanel({ task, project, history, events, submit }: {
     const timer = setInterval(() => setNow(DateTime.makeUnsafe(Date.now())), 5_000)
     return () => clearInterval(timer)
   }, [hasMinuteBudget])
-  // The run's effective limit: the owner may add only to a dimension the run limits, either
-  // on a Budget raise or on a spent, unraised root run (Sent, Working, Split).
-  const rootBudget = parentOf(project, task.key) === undefined &&
-    (phase._tag === 'Sent' || phase._tag === 'Working' || phase._tag === 'Split') &&
-    runBudgetFact(task) !== undefined
-    ? runBudgetStatus(project, task, events ?? [], now, history) : undefined
-  const spentUnraised = rootBudget?.spent._tag === 'Used'
-  const budgetLimit = raised && raisedReason(raised) === 'Budget'
-    ? runBudgetStatus(project, task, events ?? [], now, history).limit
-    : spentUnraised ? rootBudget.limit : undefined
   const failures = raised ? operationFailures(events) : []
   const retained = raised?.retained._tag === 'Retained' ? raised.retained : undefined
   const proposal = raised ? pendingFix(project, task.key) : undefined
@@ -379,23 +446,14 @@ function TaskPanel({ task, project, history, events, submit }: {
   const unsettled = unsettledAttempt(task)
   const { ownNotice, inherited, waits } = taskObservation(project, task)
   const carried = taskCarriedResults(project, task)
-  const sender = senderOf(project, task)
-  // Only the task's sender may drop it or report the finding that settles a drop. A root
-  // task's sender is the owner; a child's sender is the parent role's staff, so the owner must
-  // not be offered a form their submission would refuse as WrongActor. While the owner is the
-  // assigned Human reviewer, the card owes review facts instead of coordination controls.
-  const ownerMayAct = ownerCoordinates(project, task)
-  const senderStaff = current && sender?._tag === 'Staff' ? staffByKey(project, sender.key) : undefined
-  const senderAction = phase._tag === 'Dropped' ? 'report the finding'
-    : drop === 'Request' ? 'request the drop' : 'drop this task'
+  // A relayed act that decided this task is part of its history, not a board column. An Asked
+  // act is the owner's wait and lives in Your turn; the rest read here with their real effect.
+  const acts = [...project.acts.values()].filter((act) =>
+    act.phase._tag !== 'Asked' && moveTask(act.move) === task.key)
   const priorCompletions = [...history.values()].filter((completion) => completion.task === task.key)
     .map((completion) => completion.result)
     .sort((left, right) => left.doneIn - right.doneIn)
-  return html`<article class=${parentOf(project, task.key) ? 'card task inside' : 'card task'} aria-label=${task.name} id=${task.key}>
-    <div class="card-head"><strong class="task-title">${task.name}</strong>
-      <span class=${`state ${phase._tag.toLowerCase()}`}>${phase._tag === 'ReadyToReview' ? 'Ready to review' : phase._tag}</span>
-    </div>
-    <div class="card-body">
+  const body = html`<div class="card-body">
     ${ownNotice === undefined ? null : html`<section aria-label="Observation due">
       <p>Observe what attempt ${ownNotice} left and report it.</p>
       <p>Already done: that is the result; do not redo it. Not done: do it. Partly done: report what stands first, then finish it.</p>
@@ -496,6 +554,12 @@ function TaskPanel({ task, project, history, events, submit }: {
           ${status._tag === 'Failed' ? status.evidence.map((evidence, index) => reviewEvidence({ evidence }, index)) : null}</li>`)}</ul>
     </section>` : null}
     ${previous ? previousResult({ previous }) : null}
+    ${acts.length ? html`<details aria-label="Relayed acts on this task">
+      <summary>Relayed acts · ${acts.length}</summary>
+      ${acts.map((act) => html`<section key=${act.key} id=${act.key}>
+        ${relayedActWords(project, act).split('\n').map((words, at) => html`<p key=${at}>${words}</p>`)}
+      </section>`)}
+    </details>` : null}
     ${priorCompletions.length ? html`<details class="task-history">
       <summary>Earlier results from the journal · ${priorCompletions.length}</summary>
       ${priorCompletions.map((completion) => html`<section key=${completion.doneIn} aria-label=${`Result completed at ${completion.doneIn}`}>
@@ -571,39 +635,22 @@ function TaskPanel({ task, project, history, events, submit }: {
           </details>`
         : proposal?.phase._tag === 'Drafting' && proposal.phase.feedback._tag === 'Owner'
           ? html`<p class="muted">The owner returned this fix: ${proposal.phase.feedback.why}</p>` : null}
-      ${submit && current && takeAsIsEligibility(raised) === 'Allowed' ? html`
-        ${reviewInput({ label: 'Why accept the finished result?', action: 'Take as is', onSubmit: (why: string) => choose('takeAsIs', why) })}
-      ` : null}
     </section>` : null}
-    ${submit && current && budgetLimit && (raised && raisedReason(raised) === 'Budget' || spentUnraised) ? html`
-      <form class="review-input" onSubmit=${async (event: Event) => { event.preventDefault(); await addBudget() }}>
-        ${budgetLimit.tokens._tag === 'Limited' ? html`<label class="field">Tokens to add
-          <input aria-label="Tokens to add" value=${budgetTokens}
-            onInput=${(event: Event) => setBudgetTokens((event.currentTarget as HTMLInputElement).value)} /></label>` : null}
-        ${budgetLimit.minutes._tag === 'Limited' ? html`<label class="field">Minutes to add
-          <input aria-label="Minutes to add" value=${budgetMinutes}
-            onInput=${(event: Event) => setBudgetMinutes((event.currentTarget as HTMLInputElement).value)} /></label>` : null}
-        <button type="submit">Add budget</button>
-      </form>
-    ` : null}
     ${pending ? html`<p role="status">${pending.reason._tag === 'Budget'
       ? `Stop requested · run budget spent · ${pending.why}`
       : `Stop requested · dropped by sender · ${pending.why}`}</p>` : null}
-    ${submit && drop !== 'Unavailable' && ownerMayAct ? html`
-      ${dropInput({ requiresFound: dropRequiresFinding(project, task),
-        requireWhy: phase._tag !== 'Dropped',
-        action: phase._tag === 'Dropped' ? 'Report the finding'
-          : drop === 'Request' ? 'Request drop' : 'Drop task',
-        onSubmit: (why: string, found?: Of<typeof Found>) => choose('drop', why, found) })}
-    ` : null}
-    ${submit && drop !== 'Unavailable' && !ownerMayAct && senderStaff
-      ? html`<p class="muted" role="status">Only the sender, ${senderStaff.name}, can ${senderAction}.</p>` : null}
-    ${failure ? html`<p role="alert">${failure.why}</p>` : null}
+    ${submit ? taskControls({ project, task, history, events, now, submit }) : null}
     ${phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? html`<p>Taken as is · ${phase.accepted.why}</p>` : null}
     ${phase._tag === 'Dropped' ? html`<p>${phase.why}</p>
       ${phase.found._tag === 'None' ? null : html`<p>Found: ${phase.found._tag}</p>
         ${phase.found.evidence.map((evidence, index) => reviewEvidence({ evidence }, index))}`}` : null}
+    </div>`
+  // A board row draws its own head and opens the body under it; the standalone card keeps both.
+  return embedded ? html`<div class="task-detail">${body}</div>` : html`<article class=${parentOf(project, task.key) ? 'card task inside' : 'card task'} aria-label=${task.name} id=${task.key}>
+    <div class="card-head"><strong class="task-title">${task.name}</strong>
+      <span class=${`state ${phase._tag.toLowerCase()}`}>${taskStateWords(phase)}</span>
     </div>
+    ${body}
   </article>`
 }
 

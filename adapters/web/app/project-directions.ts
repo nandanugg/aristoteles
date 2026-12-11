@@ -13,6 +13,7 @@ import {
   type Direction, type Of, type Project, type Proposal, type ProposalKey, type RoleKey,
 } from '../../../core/schema/project.ts'
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
+import { taskProblemWords } from '../../../core/derived/project/owner-waits.ts'
 import { proposalMoves } from '../../../core/derived/project/review.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { modal } from './modal.ts'
@@ -315,17 +316,35 @@ export const directionModal = (props: Parameters<typeof DirectionModal>[0], key?
   html`<${DirectionModal} ...${props} key=${key} />`
 
 // The directions screen: accepted directions and the proposals still waiting for the owner,
-// oldest change first. A card opens the same modal the proposal cards use.
+// oldest change first. A card opens the same modal the proposal cards use. Accepted fixes are
+// not cards: they are versions, and their place is the version history below the grid, with the
+// Pipeline's judgement and the reason the fix was made (D7).
 function DirectionsView({ project, openDirection }: Pick<ScreenProps, 'project' | 'openDirection'>) {
   const accepted = new Set(acceptedDirections(project).map((version) => version.acceptedIn))
   const proposals = [...project.proposals.values()].filter((proposal) => {
     if (directionOf(proposal) === undefined) return false
+    // A Direct fix is small: it appears only in the history, never as its own direction card.
+    if (proposal.phase._tag === 'Accepted' && proposal.subject._tag === 'Fix' && proposal.subject.risk._tag === 'Direct')
+      return false
     return proposal.phase._tag === 'WaitingForOwner' ||
       proposal.phase._tag === 'Accepted' && accepted.has(proposal.phase.acceptedIn)
   }).sort((left, right) =>
     Number(right.phase._tag === 'WaitingForOwner') - Number(left.phase._tag === 'WaitingForOwner') ||
     left.changedIn - right.changedIn)
+  const history = [...project.proposals.values()].flatMap((proposal) => {
+    const direction = directionOf(proposal)
+    return direction !== undefined && proposal.phase._tag === 'Accepted'
+      ? [{ proposal, direction, number: proposal.phase.number, acceptedIn: proposal.phase.acceptedIn }] : []
+  }).sort((left, right) => left.acceptedIn - right.acceptedIn)
   return html`<section class="review-stage" aria-label="Directions">
+    <style>
+      .direction-history { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+      .direction-history > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+        padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+      .direction-history .version-link { border: 0; background: transparent; color: var(--text); font: inherit;
+        font-weight: 600; cursor: pointer; padding: 0; }
+      .direction-history .muted { margin: 0; }
+    </style>
     ${proposals.length ? html`<div class="review-grid">${proposals.map((proposal) => {
       const direction = directionOf(proposal)
       if (direction === undefined) return null
@@ -342,6 +361,24 @@ function DirectionsView({ project, openDirection }: Pick<ScreenProps, 'project' 
       </button>`
     })}
     </div>` : html`<p class="muted">No direction is accepted yet. The host drafts one during onboarding.</p>`}
+    ${history.length ? html`<section aria-label="Version history">
+      <h2 class="section-title">Version history</h2>
+      <ol class="direction-history">${history.map(({ proposal, direction, number }) => {
+        const subject = proposal.subject
+        const task = subject._tag === 'Fix' ? project.tasks.get(subject.task) : undefined
+        const problem = task === undefined ? [] : taskProblemWords(task)
+        return html`<li key=${proposal.key}>
+          <button class="version-link" onClick=${() => openDirection(proposal.key)}>v${number} · ${direction.name}</button>
+          ${subject._tag === 'Fix'
+            ? html`<span class=${`chip risk-${subject.risk._tag.toLowerCase()}`}>${subject.risk._tag}</span>`
+            : html`<span class="chip">Onboarding</span>`}
+          ${subject._tag === 'Fix' && subject.risk._tag === 'Risky'
+            ? html`<span class="muted">Judgement: ${subject.risk.why}</span>` : null}
+          ${subject._tag === 'Fix' && task !== undefined
+            ? html`<span class="muted">${task.name} · ${problem.join(' · ')}</span>` : null}
+        </li>`
+      })}</ol>
+    </section>` : null}
   </section>`
 }
 export const directionsView = (props: Parameters<typeof DirectionsView>[0], key?: string | number): ReturnType<typeof html> =>

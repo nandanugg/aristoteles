@@ -215,6 +215,7 @@ test('the served Project page shows the current contract as checked and the old 
     try {
       const page = await browser.newPage()
       await page.goto(server.url.href)
+      await page.locator('[id="task:sample"] .task-open').click()
       const panel = page.locator('[id="task:sample"]')
       const current = panel.getByRole('region', { name: 'Contracts this review checks' })
       await current.getByText('Contracts this review checks').waitFor({ timeout: 5000 })
