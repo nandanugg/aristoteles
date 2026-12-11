@@ -240,9 +240,9 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
               reviews.pipe(provideEnv), launch.pipe(provideEnv),
               (taskKey) => Effect.scoped(Effect.flatMap(openProjectJournal(key, 'Write'), (current) => runTaskCommands(current, taskKey, commands)))
                 .pipe(provideEnv)).pipe(provide)
-            // The opening is the one move before a project exists: its commit is a plain append,
-            // and pageCommit checks the opening's owner name before it. Every later submission
-            // goes through the live commit (its review-stop preflight).
+            // The opening is the one move before a project exists: its commit is a plain append
+            // under the project lock. Every later submission goes through the live commit
+            // (its review-stop preflight).
             return yield* submission.pipe(
               Effect.provideService(CommitSubmission, pageCommit(dir, projectRuns(dir, db, journal, vars).commitSubmission)))
           }

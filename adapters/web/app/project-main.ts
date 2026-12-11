@@ -76,7 +76,7 @@ const draw = (project: Projection, history: History, events: readonly StoredEven
 }
 const opened = await openProjectSnapshot(snapshot, (state) => draw(state, page.history(), page.events()))
 if (Result.isFailure(opened)) {
-  // The server's own reason, for example a directory with no Git user name.
+  // The server's own reason for a failed opening.
   if (status) status.textContent = opened.failure.why
 } else {
   page = opened.success

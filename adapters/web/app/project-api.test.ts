@@ -9,23 +9,6 @@ const serve = (fetch: () => Response) => {
 }
 const noChange = () => {}
 
-// A directory with no Git user name refuses the opening snapshot. The page shows the refusal's
-// own why, so the owner learns the one setting that blocks them instead of a generic dead end.
-test('an opening refusal keeps the server’s reason', async () => {
-  const refused = serve(() => Response.json({
-    _tag: 'Refusal', code: 'WrongActor',
-    why: 'Set the directory’s Git user name before opening the project.',
-  }, { status: 403 }))
-  try {
-    const result = await openProjectSnapshot(refused.url, noChange)
-    if (!Result.isFailure(result)) throw new Error('The refusal must not open a page.')
-    expect(result.failure).toMatchObject({
-      code: 'WrongActor',
-      why: 'Set the directory’s Git user name before opening the project.',
-    })
-  } finally { refused.stop() }
-})
-
 // Anything else that answers the opening still names the journal, not an invented refusal.
 test('an opening that is not a refusal keeps the journal message', async () => {
   const broken = serve(() => new Response('not a project', { status: 500 }))

@@ -88,7 +88,8 @@ export const waitReason = (
   if (task.phase._tag === 'Dropped') {
     const attempt = unsettledAttempt(task)
     return attempt === undefined ? { _tag: 'Ready' } : { _tag: 'Unsettled', task: task.key, attempt }
-  }  // A part of a run raised for its spent budget waits on the owner, not on a predecessor.
+  }
+  // A part of a run raised for its spent budget waits on the owner, not on a predecessor.
   const parent = parentOf(project, task.key)
   if (task.phase._tag === 'Sent' && parent?.phase._tag === 'Raised' && raisedReason(parent.phase) === 'Budget')
     return { _tag: 'Budget' }

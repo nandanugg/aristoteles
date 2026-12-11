@@ -10,9 +10,8 @@ export type ProposalReply = Result.Result<Project, ProjectRefusal>
 
 const encodeSubmission = Schema.encodeSync(Submission)
 
-// The opening read, folded into the page's own project. A directory with no Git user name
-// refuses the snapshot; keeping the refusal's why lets the page name the setting that blocks
-// the owner instead of showing a generic dead end.
+// The opening read, folded into the page's own project. A server refusal keeps its own why,
+// so the page can show the reason that blocks the owner instead of a generic dead end.
 export const openProjectSnapshot = async (
   endpoint: URL, changed: (state: Projection) => void,
 ): Promise<Result.Result<PageProject, ProjectRefusal>> => {

@@ -92,16 +92,12 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     if (!staffOf(project, draft.role))
       return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
     if (responsibility.acceptedIn > read) return stale()
-    let reviewerResponsibility: Task['reviewerResponsibility']
-    {
-      const reviewer = roleOf(project, draft.reviewer.key)
-      const version = reviewer && responsibilityOf(project, reviewer.key)
-      if (!reviewer || !version) return wrongActor()
-      if (!staffOf(project, draft.reviewer.key))
-        return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
-      if (version.acceptedIn > read) return stale()
-      reviewerResponsibility = version
-    }
+    const reviewer = roleOf(project, draft.reviewer.key)
+    const reviewerResponsibility = reviewer && responsibilityOf(project, reviewer.key)
+    if (!reviewer || !reviewerResponsibility) return wrongActor()
+    if (!staffOf(project, draft.reviewer.key))
+      return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
+    if (reviewerResponsibility.acceptedIn > read) return stale()
     if (edge(taskLine, 'null', event.move, phase._tag) !== 'Allowed') return wrongMove()
     const task = {
       ...draft, work, phase, key, responsibility, reviewerResponsibility,
