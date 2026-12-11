@@ -11,7 +11,10 @@ transitions from [lines](lines.qnt), [people](people.qnt), or
 the table.
 
 `fixJudgement` covers the Pipeline's judgement of a guidance fix: a Direct fix is accepted by
-its review hold, and a Risky fix goes to the owner. Its mutant makes a Direct fix wait.
+its review hold, and a Risky fix goes to the owner. Once a fix has been Risky, or the owner
+sent it back, a later Direct resubmit is refused; the mutant allows that downgrade. The AI
+task review's duplicate and stale guards (`oneReview`, `current`) are carried by `reviewSlot`,
+which assigns a slot once and refuses a finished child that is not the live run.
 
 - `bun run spec:check` checks the models and exercises the good and mutant instances
   with the Quint simulator.
