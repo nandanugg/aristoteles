@@ -129,7 +129,7 @@ test('the shipped CLI reports a fileless result and the page carries its command
       ['report', token, taskKey, '--on=' + read, '--file=report.yaml'],
       {
         cwd: dir, isTTY: true, env: { ...process.env, ARISTOTELES_DB: path, ARISTOTELES_TOKEN: token },
-        out: (text) => printed.push(text), err: (text) => printed.push(text), gitUser: () => 'Owner',
+        out: (text) => printed.push(text), err: (text) => printed.push(text),
       },
     )))
     expect({ status, printed: printed.join('\n') }).toMatchObject({ status: 0 })

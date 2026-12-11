@@ -222,7 +222,7 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
           const attempted = Schema.decodeUnknownResult(StaffingPlan)({
             staff: new Map<unknown, unknown>([
               [hostStaff.key, hostStaff],
-              ['staff:person', { _tag: 'Human', key: 'staff:person', name: person === 'Owner' ? owner.name : 'Other', roles: [maker.key] }],
+              ['staff:person', { _tag: 'Human', key: 'staff:person', name: person === 'Owner' ? 'The owner' : 'Another person', roles: [maker.key] }],
             ]),
             subscriptions: new Map([[subscription.key, subscription]]),
           })

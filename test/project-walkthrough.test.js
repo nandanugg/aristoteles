@@ -105,7 +105,6 @@ exec sleep 900
   let webPid
   try {
     git(dir, 'init', '-q')
-    git(dir, 'config', 'user.name', owner.name)
     writeFileSync(join(dir, 'AGENTS.md'), 'Review the local output.\n')
     writeFileSync(join(dir, 'aristoteles.yaml'), 'models:\n  local:\n    skills: .claude/skills\n')
     await ok(['skill', 'install'])
@@ -1078,7 +1077,7 @@ exec sleep 900
       await browser.visit('Settings', dialog)
       const facts = dialog.locator('[aria-label="Project facts"]')
       const factText = await facts.innerText()
-      for (const words of ['Owner', owner.name, 'Phase', 'Started', 'Read', 'Staffing', 'Accepted · version', 'Settings'])
+      for (const words of ['Owner', 'the owner', 'Phase', 'Started', 'Read', 'Staffing', 'Accepted · version', 'Settings'])
         expect(factText).toContain(words)
       const tabs = dialog.getByRole('tablist', { name: 'Settings sections' })
       await tabs.getByRole('tab', { name: 'Settings', exact: true }).waitFor()

@@ -136,7 +136,7 @@ const acceptFromOwner = (path: string, key: Of<typeof RelayedActKey>, read: Of<t
   const out: string[] = []
   const err: string[] = []
   return Effect.promise(() => runProjectCli(['act', 'accept', key, '--on=' + read], {
-    cwd: dirname(path), env: { ARISTOTELES_DB: path }, isTTY: true, gitUser: () => owner.name,
+    cwd: dirname(path), env: { ARISTOTELES_DB: path }, isTTY: true,
     out: (line) => out.push(line), err: (line) => err.push(line),
   })).pipe(Effect.map((status) => ({ status, out: out.join('\n'), err: err.join('\n') })))
 }

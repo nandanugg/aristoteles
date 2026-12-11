@@ -188,7 +188,7 @@ test('a shipped CLI settle lets a Serial Finished successor start', () => withJo
         ['drop', token, first, '--on=' + project.read, '--file=' + foundFile, '--noguide'],
         {
           cwd: dirname(path), env: { ...process.env, ARISTOTELES_DB: path, ARISTOTELES_TOKEN: token },
-          isTTY: true, gitUser: () => 'Owner', out: (line) => out.push(line), err: (line) => out.push(line),
+          isTTY: true, out: (line) => out.push(line), err: (line) => out.push(line),
         },
       ))
       expect(status).toBe(0)

@@ -739,7 +739,7 @@ test('the shipped CLI accepts an asked act from the owner terminal', () => withJ
     const out: string[] = []
     const err: string[] = []
     const status = yield* Effect.promise(() => runProjectCli(['act', 'accept', actKey('cli-owner'), '--on=' + asked.state.read], {
-      cwd: dirname(path), env: { ARISTOTELES_DB: path }, isTTY: true, gitUser: () => state.owner.name,
+      cwd: dirname(path), env: { ARISTOTELES_DB: path }, isTTY: true,
       out: (line) => out.push(line), err: (line) => err.push(line),
     }))
     expect(status).toBe(0)

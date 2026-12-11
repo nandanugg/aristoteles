@@ -111,7 +111,7 @@ const cli = (dir: string, db: string, token: string | undefined, args: readonly 
   return Effect.runPromise(Effect.promise(() => runProjectCli(args, {
     cwd: dir, isTTY: true,
     env: { ...process.env, ARISTOTELES_DB: db, ...(token === undefined ? {} : { ARISTOTELES_TOKEN: token }) },
-    out: (text) => printed.push(text), err: (text) => printed.push(text), gitUser: () => 'Owner',
+    out: (text) => printed.push(text), err: (text) => printed.push(text),
   }))).then((status) => ({ status, printed: printed.join('\n') }))
 }
 

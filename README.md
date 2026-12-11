@@ -88,18 +88,15 @@ Git, tmux, the code root, the journal format, and whether the page starts as a
 
 `work guide onboarding` shows the opening file and the proposal shapes;
 `work onboard open` prints its short guide with its output. The host opens the
-project from its own shell; the owner accepts on the page. The `owner.name` in
-an explicit opening file must match the project’s Git user name
-(`git config user.name`). A mismatch says which name the file has and which name
-the directory uses.
+project from its own shell; the owner accepts on the page. The opening records the
+owner as the name-less `Human`, so no Git user name is read or compared.
 
-A complete opening file looks like this. Replace the owner name, model, and
-launch template with the project’s values.
+A complete opening file looks like this. Replace the model and launch template
+with the project’s values.
 
 ```yaml
 # schema: Opening
-# owner.name must equal `git config user.name` in this directory.
-owner: { _tag: Human, name: your-git-user-name }
+owner: { _tag: Human }
 roles:
   - _tag: Host
     key: role:host

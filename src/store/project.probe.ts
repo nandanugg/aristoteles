@@ -39,7 +39,7 @@ export const session = Schema.decodeUnknownSync(LiveSession)({
 })
 export const ownerInput = (journal: Journal, input: unknown) =>
   submit(journal, input).pipe(Effect.provideService(Authority, {
-    actor: Effect.succeed({ _tag: 'Human', actor: human, name: owner.name } as const),
+    actor: Effect.succeed({ _tag: 'Human', actor: human } as const),
   }))
 export const staffInput = (journal: Journal, input: unknown, live = session) =>
   submit(journal, input).pipe(Effect.provideService(Authority, {

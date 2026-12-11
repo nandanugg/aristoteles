@@ -9,9 +9,9 @@ import {
   limitOf, recordsByKey, refuse, type Of, type Refusal, RoleKey,
 } from './values.ts'
 
-// The project's owner identity: one named Human. The journal's actor references stay the
-// name-less Human from values.ts, so an event never copies the owner's name.
-export const Owner = Schema.TaggedStruct('Human', { name: Name })
+// The project's owner: the one Human. The journal records no name for the owner; the
+// name-less Human is the same shape every event's actor uses.
+export const Owner = Schema.TaggedStruct('Human', {})
 export const Responsibility = Schema.Struct({
   summary: Summary, introduction: Introduction, duties: Schema.NonEmptyArray(DutyText),
 })

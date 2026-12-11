@@ -43,7 +43,7 @@ const cli = (dir: string, path: string, token: string | undefined, args: readonl
   return Effect.runPromise(Effect.promise(() => runProjectCli(args, {
     cwd: dir, isTTY: true,
     env: { ...process.env, ARISTOTELES_DB: path, ...(token === undefined ? {} : { ARISTOTELES_TOKEN: token }) },
-    out: (text) => printed.push(text), err: (text) => printed.push(text), gitUser: () => 'Owner',
+    out: (text) => printed.push(text), err: (text) => printed.push(text),
   }))).then((status) => ({ status, printed: printed.join('\n') }))
 }
 // A crashed first attempt, then the replacement session begins attempt 2 with the
@@ -84,7 +84,7 @@ test('the shipped CLI refuses a finding with no observation evidence', () => wit
       {
         cwd: dir, isTTY: true,
         env: { ...process.env, ARISTOTELES_DB: path, ARISTOTELES_TOKEN: replacementToken },
-        out: (text) => printed.push(text), err: (text) => printed.push(text), gitUser: () => 'Owner',
+        out: (text) => printed.push(text), err: (text) => printed.push(text),
       },
     ))).then((status) => ({ status, printed: printed.join('\n') }))
   }
@@ -128,7 +128,7 @@ test('the shipped CLI drop carries the finding and its observation', () => withJ
       ['drop', taskKey, '--on=' + read, '--why=The result is enough.', ...extra],
       {
         cwd: dir, isTTY: true, env: { ...process.env, ARISTOTELES_DB: path },
-        out: (text) => printed.push(text), err: (text) => printed.push(text), gitUser: () => 'Owner',
+        out: (text) => printed.push(text), err: (text) => printed.push(text),
       },
     ))).then((status) => ({ status, printed: printed.join('\n') }))
   }

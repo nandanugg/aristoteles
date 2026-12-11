@@ -85,7 +85,7 @@ test('onboard check reads a valid opening file without a journal, and names the 
     put(dir, 'project.yaml', opening('sleep 1'))
     const valid = run(['onboard', 'check', '--file=project.yaml'], { dir })
     expect(valid.code).toBe(0)
-    expect(valid.out).toContain('OK · project.yaml is a valid opening file for Owner.')
+    expect(valid.out).toContain('OK · project.yaml is a valid opening file.')
     expect(existsSync(join(dir, 'journal.db'))).toBe(false)
     expect(existsSync(join(dir, '.work'))).toBe(false)
 
@@ -108,7 +108,7 @@ test('onboard check reads a valid opening file without a journal, and names the 
     put(dir, 'two-roles.yaml', twoRoles)
     const projectRoles = run(['onboard', 'check', '--file=two-roles.yaml'], { dir })
     expect(projectRoles.code).toBe(0)
-    expect(projectRoles.out).toContain('OK · two-roles.yaml is a valid opening file for Owner.')
+    expect(projectRoles.out).toContain('OK · two-roles.yaml is a valid opening file.')
 
     const missing = run(['onboard', 'check', '--file=missing.yaml'], { dir })
     expect(missing.code).toBe(1)
@@ -148,20 +148,11 @@ test('onboard check refuses unfilled REPLACE values and names them', () => {
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('the owner gate names a staff token and an owner-name mismatch, and the host opens without a TTY', () => {
+test('the owner gate names a staff token, and the host opens without a TTY', () => {
   const dir = project()
   const db = join(dir, 'journal.db')
   try {
     put(dir, 'project.yaml', opening('sleep 1'))
-    Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Other'])
-
-    const mismatch = run(['onboard', 'open', '--file=project.yaml'], { dir,
-      env: { ARISTOTELES_DB: db } })
-    expect(mismatch.code).toBe(1)
-    expect(mismatch.out + mismatch.err).toContain('owner.name is Owner')
-    expect(mismatch.out + mismatch.err).toContain('Git user is Other')
-
-    Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner'])
     const token = run(['onboard', 'open', '--file=project.yaml'], { dir,
       env: { ARISTOTELES_DB: db,
         ARISTOTELES_TOKEN: 'run.' + 'a'.repeat(32) + '.' + 'b'.repeat(64) } })

@@ -192,7 +192,7 @@ const cli = (dir: string, path: string, token: string, args: readonly string[]) 
   return Effect.runPromise(Effect.promise(() => runProjectCli(args, {
     cwd: dir, isTTY: true,
     env: { ...process.env, ARISTOTELES_DB: path, ARISTOTELES_TOKEN: token },
-    out: (text) => printed.push(text), err: (text) => printed.push(text), gitUser: () => 'Owner',
+    out: (text) => printed.push(text), err: (text) => printed.push(text),
   }))).then((status) => ({ status, printed: printed.join('\n') }))
 }
 const staffRun = (dir: string, journal: Journal, path: string, token: string) => {

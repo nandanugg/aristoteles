@@ -21,12 +21,9 @@ import { readSessionUsage } from './usage-store.ts'
 
 export const projectDirectoryAt = (directory: string) => pathToFileURL(resolve(directory))
 
-export const activationOwner = (journal: Journal, name: string): Effect.Effect<AuthenticatedActor, Refusal> =>
-  Effect.flatMap(readProject(journal), (project) =>
-    project.owner.name === name
-      ? Effect.succeed({ _tag: 'Human', actor: project.owner, name: project.owner.name } as const)
-      : Effect.fail(refuse('WrongActor', Rationale.make(
-        `The project owner is ${project.owner.name}; this directory’s Git user is ${name || '(none)'}.`))))
+export const activationOwner = (journal: Journal): Effect.Effect<AuthenticatedActor, Refusal> =>
+  Effect.map(readProject(journal), (project) =>
+    ({ _tag: 'Human', actor: project.owner } as const))
 
 const protectedIO = <A>(operation: () => A): Effect.Effect<A, Refusal> =>
   Effect.try({

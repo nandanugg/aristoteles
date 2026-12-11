@@ -277,16 +277,6 @@ export const previewProjectMoves = (
 })
 
 const wrongActor = () => refuse('WrongActor', Rationale.make('Use the input for your authenticated actor.'))
-// B48/B51: one owner. A Human acts only as the owner: the opening names the owner in its
-// input, and every later move is checked against the project's owner before it is read.
-const ownerActor = (
-  project: Projection, request: Submission, authenticated: AuthenticatedActor,
-): boolean => {
-  if (authenticated._tag !== 'Human') return true
-  if (request.line === 'Project' && request.move === 'open')
-    return request.input.owner.name === authenticated.name
-  return project === null ? true : authenticated.name === project.owner.name
-}
 const retired = () => refuse('RetiredSession', Rationale.make(guideText('pointer/Retired')))
 const readSubmission = Schema.decodeUnknownEffect(Submission, { onExcessProperty: 'error' })
 

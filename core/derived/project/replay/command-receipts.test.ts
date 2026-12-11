@@ -244,7 +244,7 @@ test('work wait resumes a captured command whose reporter died', () => withJourn
       const printed: string[] = []
       const status = yield* Effect.promise(() => runProjectCli(['wait'], {
         cwd: directory, isTTY: true, env: { ...process.env, ARISTOTELES_DB: path },
-        out: (text) => printed.push(text), err: (text) => printed.push(text), gitUser: () => 'Owner',
+        out: (text) => printed.push(text), err: (text) => printed.push(text),
       }))
       expect(status).toBe(0)
       const after = yield* readOpenProject(journal)

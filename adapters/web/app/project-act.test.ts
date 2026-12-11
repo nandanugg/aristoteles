@@ -77,7 +77,7 @@ describe('a drop ask', () => {
   })
 })
 
-const owner = Owner.make({ _tag: 'Human', name: Name.make('Nanda') })
+const owner = Owner.make({ _tag: 'Human' })
 const worker = AiStaff.make({
   _tag: 'Staff', key: StaffKey.make('staff:worker'), name: Name.make('Worker'),
   model: ModelName.make('test-model'), launch: LaunchText.make('agent'),

@@ -359,7 +359,7 @@ test('the shipped review route takes only the parent review’s own capture', ()
     writeFileSync(join(dir, 'marker'), '3')
     const status = yield* Effect.promise(() => runProjectCli(['wait', '--noguide'], {
       cwd: dir, isTTY: true, env: { ...process.env, ARISTOTELES_DB: path },
-      out: () => {}, err: () => {}, gitUser: () => 'Owner',
+      out: () => {}, err: () => {},
     }))
     expect(status).toBe(0)
     const waiting = yield* readOpenProject(journal)

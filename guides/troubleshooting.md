@@ -65,8 +65,8 @@ project's files to guess an input shape.
 
 ## Onboarding and activation
 
-- The owner name in `project.yaml` must equal `git config user.name`. `work onboard check`
-  names both values when they differ.
+- The opening records the owner as `{ _tag: Human }`; there is no owner name to match against
+  `git config user.name`.
 - `REPLACE` values in the opening file are placeholders. `work onboard check` fails while one
   remains and names the field.
 - The page must be on the same journal as the host and staff. If the page shows a different

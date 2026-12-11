@@ -150,8 +150,8 @@ export const acceptEffectLines = (
   return [Markdown.make(`Accept proposal ${proposal.key} · ${tag}`)]
 }
 
-export const endEffectLines = (project: Project): readonly Of<typeof Markdown>[] => [
-  Markdown.make(`End the project owned by ${project.owner.name}.`),
+export const endEffectLines = (): readonly Of<typeof Markdown>[] => [
+  Markdown.make('End the project owned by the owner.'),
   Markdown.make('Every session must end before the project closes.'),
 ]
 
@@ -219,7 +219,7 @@ export const declinedActWords = (
   project: Project, act: RelayedAct, actor: StoredActor | undefined,
 ): string => {
   if (act.phase._tag !== 'Declined') return ''
-  if (actor?._tag === 'Human') return `Declined by ${project.owner.name}: ${act.phase.why}`
+  if (actor?._tag === 'Human') return `Declined by the owner: ${act.phase.why}`
   if (actor?._tag === 'Session') {
     const session = project.sessions.get(actor.key)
     const staff = session && staffOfSession(project, session)

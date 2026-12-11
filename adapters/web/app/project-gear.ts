@@ -359,7 +359,7 @@ function Gear({ project, events, submit, markerFiles, theme, flipTheme, sound, f
       command and subscription are on the Agents tab, and staffing, roles and directions change
       through proposals. Theme and sound are this browser's preferences.</p>
     <div class="gear-facts" aria-label="Project facts">
-      <div class="kv"><span class="k">Owner</span><span class="v">${project.owner.name}</span></div>
+      <div class="kv"><span class="k">Owner</span><span class="v">the owner</span></div>
       <div class="kv"><span class="k">Phase</span><span class="v">${phaseWords(project.phase)}</span></div>
       <div class="kv"><span class="k">Read</span><span class="v">${project.read}</span></div>
       <div class="kv"><span class="k">Staffing</span><span class="v">${staffingVersion(project) ? 'Accepted · version ' + staffingVersion(project)!.number : 'Opening plan'}</span></div>

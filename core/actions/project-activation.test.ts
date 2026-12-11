@@ -206,7 +206,6 @@ test('activation opens a real marked tmux host and retires credential delivery o
       const err: string[] = []
       const status = await runProjectCli(['session', action, key, '--noguide'], {
         cwd: f.directory, isTTY: false, out: (text) => { out.push(text) }, err: (text) => { err.push(text) },
-        gitUser: () => '',
         env: {
           ARISTOTELES_DB: path, [PROJECT_ENV]: f.journal.directory.href, [NONCE_ENV]: nonce,
           TMUX_PANE: from, TMUX: pane.socket + ',0,0',

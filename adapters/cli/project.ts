@@ -131,7 +131,7 @@ const words = (event: { readonly number: typeof EventNumber.Type }) =>
   'Committed event ' + event.number + '.'
 const commitWords = ({ event, following }: Committed) => [event, ...following].map(words)
 
-const openingShape = 'Expected owner: { _tag: Human, name: <git config user.name> }, roles: [exactly one Host, exactly one Pipeline, and any Work roles], staff: { key, name, model, launch, subagents, roles, subscription, why }, and subscription: { key, provider, account, plan, usageWindow, sessions, estimate }.'
+const openingShape = 'Expected owner: { _tag: Human }, roles: [exactly one Host, exactly one Pipeline, and any Work roles], staff: { key, name, model, launch, subagents, roles, subscription, why }, and subscription: { key, provider, account, plan, usageWindow, sessions, estimate }.'
 const oneLine = (text: string) => text.replaceAll(/\s+/gu, ' ').trim()
 const openingIssue = (input: unknown, message: string) => {
   if (message.includes('["roles"]') && message.startsWith('Expected <filter>')) {
@@ -238,13 +238,9 @@ const hostOpening = (name: string) => ({
 const openHostProject = (
   io: Parameters<typeof runProjectCli>[1], existing?: Journal,
 ) => Effect.gen(function* () {
-  const user = io.gitUser()
-  if (!Schema.is(Name)(user))
-    return yield* Effect.fail(refuse('WrongActor', Rationale.make(
-      'Set the directory’s Git user name before opening the project.')))
   const journal = existing ?? (yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Create'))
-  const input = hostOpening(user)
-  const actor = { _tag: 'Human', actor: { _tag: 'Human' }, name: user } as const
+  const input = hostOpening()
+  const actor = { _tag: 'Human', actor: { _tag: 'Human' } } as const
   return yield* submit(journal, { read: 0, line: 'Project', move: 'open', input }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(actor) }),
   )
@@ -284,9 +280,6 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   if (command === 'skill' && act === 'install' && !subject && !parsed.flags.length)
     return yield* Effect.sync(() => [installSkill(io.cwd)])
 
-  const ownerName = () => Effect.sync(() => io.gitUser())
-  // The host may run the owner's setup commands from any shell. A staff session or token
-  // still names its own actor and never becomes the human owner.
   const ownerShell = () => !token && !env.ARISTOTELES_SESSION
   // Setup commands need only the owner's shell; an owner choice needs the owner's terminal,
   // so the host cannot make it from its own AI shell.
@@ -316,18 +309,14 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     if (placeholders.length) return yield* Effect.fail(refuse('InvalidInput', Rationale.make(placeholderIssue(name, placeholders))))
     return { name, input, configuration }
   })
-  const ownerMismatch = (expected: string, actual: string) => refuse('WrongActor', Rationale.make(
-    `The opening file’s owner.name is ${expected}; this directory’s Git user is ${actual || '(none)'}. Use the owner’s name or change the file.`))
 
   if (command === 'onboard' && act === 'rules' && !subject && known([]))
     return [JSON.stringify(proposalReviewDirection, null, 2)]
 
   if (command === 'onboard' && act === 'check') {
     if (subject || !known(['file'])) return yield* Effect.fail(invalid())
-    const { name, configuration } = yield* openingFile()
-    const user = yield* ownerName()
-    if (configuration.owner.name !== user) return yield* Effect.fail(ownerMismatch(configuration.owner.name, user))
-    return [`OK · ${name} is a valid opening file for ${configuration.owner.name}.`]
+    const { name } = yield* openingFile()
+    return [`OK · ${name} is a valid opening file.`]
   }
 
   if (open) {
@@ -335,11 +324,9 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     if (!ownerShell()) return yield* Effect.fail(ownerProblem())
     // An existing store must already be this format before any opening file is decoded or written.
     if (existsSync(dbPath(io.cwd, env))) yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Read')
-    const { input, configuration } = yield* openingFile()
-    const user = yield* ownerName()
-    if (configuration.owner.name !== user) return yield* Effect.fail(ownerMismatch(configuration.owner.name, user))
+    const { input } = yield* openingFile()
     const journal = yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Create')
-    const actor = { _tag: 'Human', actor: { _tag: 'Human' }, name: configuration.owner.name } as const
+    const actor = { _tag: 'Human', actor: { _tag: 'Human' } } as const
     const result = yield* submit(journal, { read: 0, line: 'Project', move: 'open', input }).pipe(
       Effect.provideService(Authority, { actor: Effect.succeed(actor) }),
     )
@@ -382,7 +369,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     notStopped: threadNotStoppedRefusal, unrecorded: threadStartedUnrecordedRefusal,
   })
   const actor: Effect.Effect<AuthenticatedActor, Refusal> = token ? Effect.flatMap(decode(ProjectCredential, token), runs.authenticate)
-    : ownerShell() ? Effect.flatMap(ownerName(), (name) => activationOwner(journal, name)) : Effect.fail(ownerProblem())
+    : ownerShell() ? activationOwner(journal) : Effect.fail(ownerProblem())
   const asActor = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
     Effect.provideService(Authority, { actor }), Effect.provideService(CommitSubmission, runs.commitSubmission),
   )
@@ -789,7 +776,6 @@ export const runProjectCli = async (argv: readonly string[], io: {
   readonly out: (line: string) => void
   readonly err: (line: string) => void
   readonly isTTY: boolean
-  readonly gitUser: () => string
 }): Promise<0 | 1 | 3> => {
   const args = argv.filter((word) => word !== '--noguide')
   const parsed = parseArgs(args)

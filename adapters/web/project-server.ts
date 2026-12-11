@@ -116,38 +116,30 @@ const failure = (refusal: Refusal) => Response.json(Schema.encodeSync(Refusal)(r
 })
 const invalid = () => failure(refuse('InvalidInput', Rationale.make('Use a checked project request.')))
 const unavailable = () => failure(refuse('Unavailable', Rationale.make('The project server could not complete that operation.')))
-const ownerName = (dir: string) => Effect.sync(() => {
-  const git = Bun.spawnSync(['git', 'config', 'user.name'], { cwd: dir })
-  return git.exitCode === 0 ? git.stdout.toString().trim() : ''
-})
 // The page runs in the owner's terminal; a staff report may carry its own project
 // credential instead, as the CLI does.
 const bearer = (request: Request): string | undefined =>
   /^Bearer\s+(\S+)$/iu.exec(request.headers.get('authorization') ?? '')?.[1]
-// The owner of a project is its git name; before a project opens, the same git name is the
-// owner who may submit the opening (B22).
-const pageOwner = (journal: Parameters<typeof activationOwner>[0], name: string) =>
-  Effect.matchEffect(activationOwner(journal, name), {
+// The owner is the human at the page. A project that is not open yet has no recorded
+// owner, so the same name-less Human may submit its opening.
+const pageOwner = (journal: Parameters<typeof activationOwner>[0]) =>
+  Effect.matchEffect(activationOwner(journal), {
     onFailure: (failure) => {
       if (failure.code !== 'WrongMove' || !failure.why.startsWith('Open the project first')) return Effect.fail(failure)
-      if (!Schema.is(Name)(name))
-        return Effect.fail(refuse('WrongActor', Rationale.make('Set the directory’s Git user name before opening the project.')))
-      return Effect.succeed({ _tag: 'Human' as const, actor: Owner.make({ _tag: 'Human', name }), name })
+      return Effect.succeed({ _tag: 'Human' as const, actor: Owner.make({ _tag: 'Human' }) })
     },
     onSuccess: (actor) => Effect.succeed(actor),
   })
 
-// A crafted opening cannot name another owner: the first write takes the same lock as the
-// provider and refuses an owner name that is not the directory's Git user. Its own fold checks
-// that the journal is still empty; reading an open project here would refuse the first move.
+// The opening is the one move before a project exists, so its commit takes the same lock as
+// the provider. Its own fold checks that the journal is still empty; reading an open project
+// here would refuse the first move.
 const pageCommit = (
   dir: string, existing: typeof CommitSubmission.Service,
 ): typeof CommitSubmission.Service => (request, actor, commit, preview) => {
   if (request.line !== 'Project' || request.move !== 'open') return existing(request, actor, commit, preview)
   return Effect.scoped(Effect.gen(function* () {
     yield* projectLock(dir)
-    if (request.input.owner.name !== (yield* ownerName(dir)))
-      return yield* Effect.fail(refuse('WrongActor', Rationale.make('Use the directory’s Git user name as the project owner.')))
     return yield* commit
   }))
 }
