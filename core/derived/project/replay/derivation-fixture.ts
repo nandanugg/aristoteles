@@ -109,7 +109,6 @@ const reasonOf = (reason: string): string => {
     case 'RWrongTask': return 'WrongTask'
     case 'RInterference': return 'Interference'
     case 'RContractWrong': return 'ContractWrong'
-    case 'RRejected': return 'RejectedByHuman'
     default: throw new Error('Unknown raise reason ' + reason)
   }
 }

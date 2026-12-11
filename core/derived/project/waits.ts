@@ -37,7 +37,7 @@ const nextStaff = (project: Project, task: Task): Staff | undefined => {
 const hostQueueWait = (project: Project, task: Task): boolean => {
   const phase = task.phase
   if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting') return false
-  if (task.reviewer._tag !== 'Role' || aiStaffOf(project, task.reviewer.key)?.subagents !== 0) return false
+  if (aiStaffOf(project, task.reviewer.key)?.subagents !== 0) return false
   if (hostRunningGroupFor(project, task)) return true
   const head = nextHostEntry(project)
   if (head === undefined) return false
@@ -88,8 +88,7 @@ export const waitReason = (
   if (task.phase._tag === 'Dropped') {
     const attempt = unsettledAttempt(task)
     return attempt === undefined ? { _tag: 'Ready' } : { _tag: 'Unsettled', task: task.key, attempt }
-  }
-  // A part of a run raised for its spent budget waits on the owner, not on a predecessor.
+  }  // A part of a run raised for its spent budget waits on the owner, not on a predecessor.
   const parent = parentOf(project, task.key)
   if (task.phase._tag === 'Sent' && parent?.phase._tag === 'Raised' && raisedReason(parent.phase) === 'Budget')
     return { _tag: 'Budget' }
@@ -107,11 +106,6 @@ export const waitReason = (
   }
 
   if (hostQueueWait(project, task)) return { _tag: 'ReviewQueue' }
-
-  // A stage the owner reviews owes the owner's review facts; no session or subagent slot
-  // holds it.
-  if (task.phase._tag === 'Reviewing' && waitingReview(task) && task.reviewer._tag === 'Owner')
-    return { _tag: 'WaitingForOwner' }
 
   // The engine's own order: a paused session cannot take the move at all, because the move
   // needs a live session; a missing or ended session is refused with RetiredSession before

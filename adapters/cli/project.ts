@@ -210,8 +210,8 @@ const commandWords = (parsed: ReturnType<typeof parseArgs>): readonly string[] =
 // Host and Pipeline roles, and one local subscription. The owner never sees an opening form;
 // the first page is Set up -> Directions. An explicit `work onboard open --file` remains for a
 // host that wants other values.
-const hostOpening = (name: string) => ({
-  owner: { _tag: 'Human', name },
+const hostOpening = () => ({
+  owner: { _tag: 'Human' },
   roles: [
     { _tag: 'Host', key: 'role:host', name: 'Host',
       responsibility: { number: 1, acceptedIn: 1, value: {
@@ -505,9 +505,6 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     if (by._tag === 'Human') {
       const { project: view, events } = yield* readProjectWithHistory(journal)
       const waits = ownerWaits(view, view.owner, events, yield* DateTime.now)
-      const person = waits.flatMap((wait) =>
-        wait.for === 'Review' && wait.subject._tag === 'Task'
-          ? [`A person owes the review of ${wait.subject.task.name} (${wait.subject.task.key}).`] : [])
       // A run spent on its budget waits for the owner's addition — whether already Raised or
       // crossed while idle — shown as the exact command like every other due owner step.
       const budget = waits.flatMap((wait) =>
@@ -517,7 +514,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
           wait.subject.task.phase._tag === 'Split')
           ? [`work add-budget ${wait.subject.task.key} --on=${view.read}`] : [])
       const down = yield* pageServerDown()
-      return [...person, ...budget,
+      return [...budget,
         ...(view.phase._tag === 'Onboarding' ? [onboardingStepWords(view)] : []),
         ...(down ? [pageServerDownWords()] : ['Open the Project page to see what needs your attention.'])]
     }

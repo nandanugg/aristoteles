@@ -146,7 +146,7 @@ const Acceptance = Schema.Union([
   Schema.TaggedStruct('Reviewed', {}),
   Schema.TaggedStruct('Owner', { why: Rationale }),
 ])
-export const RaiseReason = Schema.Literals(['Tries', 'Misses', 'NoRule', 'TooBig', 'WrongTask', 'Interference', 'ContractWrong', 'RejectedByHuman', 'Budget'])
+export const RaiseReason = Schema.Literals(['Tries', 'Misses', 'NoRule', 'TooBig', 'WrongTask', 'Interference', 'ContractWrong', 'Budget'])
 // The attempt a task began and has not settled; `Attempted` names it for the next
 // attempt's observation duty and keeps its operations while the next attempt starts.
 export const LastAttempt = Schema.Union([
@@ -246,12 +246,8 @@ const taskFields = {
   key: TaskKey, name: Name, goal: Goal, role: RoleKey,
   reviewer: Stage.fields.reviewer,
   responsibility: versionOf(Responsibility), direction: DirectionVersion,
-  // The review a task owes: none when the owner reviews it, or the reviewer's responsibility
-  // version when AI staff serves the reviewer role.
-  reviewerResponsibility: Schema.Union([
-    Schema.TaggedStruct('None', {}),
-    Schema.TaggedStruct('Present', { version: versionOf(Responsibility) }),
-  ]),
+  // The reviewer's responsibility version. A task's reviewer is always an AI staff role.
+  reviewerResponsibility: versionOf(Responsibility),
   facts: Schema.Array(Fact),
   questions: recordsByKey(Question, QuestionKey),
   retryCount: RetryCount, automaticRetry: Schema.Literals(['Available', 'Used']), changedIn: EventNumber,
@@ -530,9 +526,8 @@ export const taskCommandRules = (project: Project, task: Task) =>
 
 export const taskRole = (task: Task) => task.role
 
-// The AI staff a review runs in. An owner-reviewed stage has no staff session.
+// The AI staff a review runs in.
 export const taskReviewStaff = (project: Project, task: Task) => {
-  if (task.reviewer._tag === 'Owner') return undefined
   const reviewer = aiStaffOf(project, task.reviewer.key)
   return reviewer?.subagents === 0 ? aiStaffOf(project, hostRole(project).key) : reviewer
 }

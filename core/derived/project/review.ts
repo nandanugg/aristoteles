@@ -69,14 +69,12 @@ export const mayAssignTaskReview = (
   const current = liveSession(project, session.key)
   if (current?.staff !== session.staff)
     return Result.fail(refuse('RetiredSession', Rationale.make('Use the current live task session.')))
-  if (task.reviewer._tag === 'Owner')
-    return Result.fail(refuse('WrongActor', Rationale.make('The owner reviews this stage; AI staff cannot take it.')))
   const staff = taskReviewStaff(project, task)
   if (!staff || staff.key !== current.staff)
     return Result.fail(refuse('WrongActor', Rationale.make('The actor does not serve the assigned task role.')))
   if (!subagentCapacity(project, staff).freeSubagents)
     return Result.fail(refuse('NoCapacity', Rationale.make('The staff has no free subagent slot.')))
-  if (task.reviewer._tag === 'Role' && aiStaffOf(project, task.reviewer.key)?.subagents === 0) {
+  if (aiStaffOf(project, task.reviewer.key)?.subagents === 0) {
     const head = nextHostEntry(project)
     if (head?._tag !== 'Task' || head.task.key !== task.key)
       return Result.fail(refuse('WrongMove', Rationale.make('Wait for review in the host queue. The host opens the review.')))

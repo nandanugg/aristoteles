@@ -58,14 +58,10 @@ const tagOf = (value: Plain | null): string => {
 type ModelState = {
   readonly staffed: string
   readonly done: number
-  readonly actors: readonly string[]
-  readonly reviewed: boolean
   readonly refused: readonly number[]
 }
 const model = (step: { readonly state: unknown }): ModelState => step.state as ModelState
 
-const human = (name: string): AuthenticatedActor =>
-  ({ _tag: 'Human', actor: { _tag: 'Human' }, name: Name.make(name) })
 const staffActor: AuthenticatedActor = { _tag: 'Staff', session }
 const hostActor = (project: Project): AuthenticatedActor => {
   const live = [...project.sessions.values()].find((item) => item._tag === 'Live' && item.staff === hostStaff.key)
@@ -73,28 +69,9 @@ const hostActor = (project: Project): AuthenticatedActor => {
   return { _tag: 'Host', session: live }
 }
 const authorityFor = (actor: string): AuthenticatedActor =>
-  actor === 'Owner' ? ownerAuthority : actor === 'OtherHuman' ? human('Other') : staffActor
+  actor === 'Owner' ? ownerAuthority : staffActor
 const as = (actor: AuthenticatedActor) =>
   Effect.provideService(Authority, { actor: Effect.succeed(actor) })
-
-const line = (key: Of<typeof TaskKey>) => ({ line: 'Task' as const, key })
-const resultAt = (read: Project['read'], key: Of<typeof TaskKey>) => ({
-  read, ...line(key), move: 'next' as const,
-  input: {
-    attempt: 1, summary: 'Result',
-    files: [{ path: 'output', image: { _tag: 'Present' as const, contents: '7' }, changed: [{ first: 1, last: 1 }] }],
-  },
-})
-const facts = (project: Project, key: Of<typeof TaskKey>, verdict: 'Holds' | 'Breaks') => {
-  const task = project.tasks.get(key)
-  if (!task) throw new Error('Missing the stage')
-  return {
-    outcomes: taskPromptCriteria(project, task).map((criterion) => ({
-      _tag: criterion._tag === 'Rule' ? verdict : 'Holds' as const, criterion, evidence: artifactQuote,
-    })),
-    findings: [],
-  }
-}
 
 // The owner's Direction proposal stays waiting for the owner; accept is its own act.
 const proposeDirection = (journal: Journal, project: Project, key: Of<typeof ProposalKey>) => Effect.gen(function* () {
@@ -138,8 +115,9 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
       const authority = authorityFor(actor)
       // A non-owner is refused for the actor, never for a later phase guard.
       const refusal = (code?: string) => {
-        if (actor !== 'Owner') expect(code).toBe('WrongActor')
-        refused.add(actor === 'OtherHuman' ? 1 : 2)
+        expect(actor).toBe('Staff')
+        expect(code).toBe('WrongActor')
+        refused.add(2)
       }
       switch (act) {
         case 'Accept':
@@ -172,9 +150,8 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
         }
         case 'Start':
         case 'End': {
-          // Ending the project is the engine's move once every session is Ended. The
-          // mutant's End is driven to the same point so its refusal is the actor's.
-          if (act === 'End' && (actor === 'Owner' || kind === 'mutant')) {
+          // Ending the project is the engine's move once every session is Ended.
+          if (act === 'End' && actor === 'Owner') {
             for (const item of [...project.sessions.values()]) {
               if (item._tag === 'Ended') continue
               project = (yield* observeSession(journal, project, item.key, 'Ended')).state
@@ -236,32 +213,9 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
           break
         }
         case 'otherAct': {
-          const actor = tagOf(picked(step.picks.actor))
-          const took = yield* coordinate(actOrder[done]!, actor)
+          const took = yield* coordinate(actOrder[done]!, 'Staff')
           expect(took).toBe(false)
-          if (kind === 'mutant' && actor === 'OtherHuman') mutantRefused = true
-          break
-        }
-        case 'review': {
-          if (stageKey === undefined) {
-            const key = TaskKey.make('task:single-owner-review')
-            const { key: task, ...draft } = draftFor(project, key, host, pipeline)
-            const sent = (yield* submit(journal, {
-              read: project.read, line: 'Task', key: task, move: 'open',
-              input: { _tag: 'Brief', ...draft, reviewer: { _tag: 'Owner' } },
-            }).pipe(as({ _tag: 'Host', session }))).state
-            const begun = (yield* staffInput(journal, { read: sent.read, ...line(key), move: 'next', input: {} }, session)).state
-            const finished = (yield* staffInput(journal, resultAt(begun.read, key), session)).state
-            project = (yield* recordTaskCommands(journal, key, finished.read, [])).state
-            stageKey = key
-          }
-          const took = yield* Effect.result(submit(journal, {
-            read: project.read, ...line(stageKey), move: 'review',
-            input: { facts: facts(project, stageKey, 'Holds') },
-          }).pipe(as(ownerAuthority)))
-          expect(Result.isSuccess(took)).toBe(true)
-          project = Result.getOrThrow(took).state
-          reviewed = true
+          if (kind === 'mutant') mutantRefused = true
           break
         }
         default: throw new Error('Unknown single owner witness action: ' + step.action)
@@ -273,20 +227,17 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
       const expected = model(step)
       expect(staffed).toBe(expected.staffed)
       expect(done).toBe(expected.done)
-      expect([...actors].sort()).toEqual([...expected.actors].sort())
-      expect(reviewed).toBe(expected.reviewed)
+      expect([...actors].sort()).toEqual(['Owner'])
       expect([...refused].sort((a, b) => a - b)).toEqual([...expected.refused].sort((a, b) => a - b))
       if (ended) break
     }
     if (kind === 'success') {
       expect(done).toBe(6)
-      expect(reviewed).toBe(true)
       expect(refused.size).toBe(0)
     }
     if (kind === 'fault') {
-      expect([...refused].sort()).toEqual([1, 2, 3])
+      expect([...refused].sort()).toEqual([2, 3])
       expect(done).toBe(6)
-      expect(reviewed).toBe(true)
     }
     if (kind === 'mutant') expect(mutantRefused).toBe(true)
   })))))

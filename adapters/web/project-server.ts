@@ -6,7 +6,7 @@ import { Cause, Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
-import { ReadPosition, Refusal, Rationale, Name, Owner, StaffSessionKey, refuse, type Of } from '../../core/schema/project.ts'
+import { ReadPosition, Refusal, Rationale, Owner, StaffSessionKey, refuse, type Of } from '../../core/schema/project.ts'
 import { ProjectCredential } from '../../core/services/project.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
 import { projectLock, withProjectEnv } from '../../core/services/project.ts'
@@ -216,7 +216,7 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
         const journal = yield* openProjectJournal(key, write ? 'Write' : 'Read')
         const token = bearer(request)
         const actor = token === undefined
-          ? Effect.flatMap(ownerName(dir), (name) => pageOwner(journal, name))
+          ? pageOwner(journal)
           : Effect.flatMap(Effect.try({
             try: () => Schema.decodeUnknownSync(ProjectCredential)(token),
             catch: () => refuse('RetiredSession', Rationale.make('Use a current project credential.')),
@@ -225,7 +225,7 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
         yield* actor
         switch (url.pathname) {
           case '/api/project/snapshot': return yield* projectSnapshot(journal)
-          case '/api/project/owner': return Response.json({ owner: yield* ownerName(dir) })
+          case '/api/project/owner': return Response.json({ owner: 'the owner' })
           case '/api/project/terminal': return yield* Effect.flatMap(readProject(journal), (project) => terminalRequest(dir, url, request, project))
           case '/api/project/events': {
             const text = url.searchParams.get('after')

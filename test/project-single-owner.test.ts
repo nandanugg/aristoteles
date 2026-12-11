@@ -75,7 +75,7 @@ test('a proposal coordination move belongs to the owner', () => withJournal((pat
         ProposalKey.make('proposal:owner-' + move))
       project = proposed.state
       const moveInput = { read: project.read, line: 'Proposal' as const, key: proposed.key, move, input }
-      for (const actor of [other(), staffAuthorityOf(session), hostIn(project)])
+      for (const actor of [staffAuthorityOf(session), hostIn(project)])
         expect(code(yield* Effect.result(submit(journal, moveInput).pipe(as(actor))))).toBe('WrongActor')
       project = (yield* submit(journal, moveInput).pipe(as(ownerAuthority))).state
     }
@@ -86,7 +86,7 @@ test('activation next belongs to the owner', () => withJournal((path) =>
     const f = yield* readyProject(path)
     const moveInput = { read: f.project.read, line: 'Project' as const, move: 'next' as const,
       input: { files: f.files, artifacts: [] } }
-    for (const actor of [other(), staffAuthorityOf(session), { _tag: 'Host' as const, session }])
+    for (const actor of [staffAuthorityOf(session), { _tag: 'Host' as const, session }])
       expect(code(yield* Effect.result(submit(f.journal, moveInput).pipe(as(actor))))).toBe('WrongActor')
     const approved = yield* ownerInput(f.journal, moveInput)
     expect(approved.state.phase._tag).toBe('Activating')
@@ -96,11 +96,11 @@ test('start and end belong to the owner', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const project = yield* ownerProject(journal)
-    for (const actor of [other(), staffAuthorityOf(session), hostIn(project)])
+    for (const actor of [staffAuthorityOf(session), hostIn(project)])
       expect(code(yield* Effect.result(submit(journal,
         { read: project.read, line: 'Project', move: 'start', input: {} }).pipe(as(actor))))).toBe('WrongActor')
     let started = (yield* startWork(journal, project)).state
-    for (const actor of [other(), staffAuthorityOf(session), hostIn(started)])
+    for (const actor of [staffAuthorityOf(session), hostIn(started)])
       expect(code(yield* Effect.result(submit(journal,
         { read: started.read, line: 'Project', move: 'end', input: {} }).pipe(as(actor))))).toBe('WrongActor')
     for (const item of [...started.sessions.values()])
@@ -117,14 +117,14 @@ test('a wide relay decision belongs to the owner', () => withJournal((path) =>
       move: 'relay', input: { words: Markdown.make('End the work.'), move: { _tag: 'End' } } }).pipe(as(hostIn(project)))
     let key = RelayedActKey.make('act:decline')
     project = (yield* relay(key)).state
-    for (const actor of [other(), staffAuthorityOf(session), hostIn(project)])
+    for (const actor of [staffAuthorityOf(session), hostIn(project)])
       expect(code(yield* Effect.result(submit(journal, { read: project.read, line: 'Act', key, move: 'decline',
         input: { why: Rationale.make('Not now.') } }).pipe(as(actor))))).toBe('WrongActor')
     project = (yield* submit(journal, { read: project.read, line: 'Act', key, move: 'decline',
       input: { why: Rationale.make('Not now.') } }).pipe(as(ownerAuthority))).state
     key = RelayedActKey.make('act:accept')
     project = (yield* relay(key)).state
-    for (const actor of [other(), staffAuthorityOf(session), hostIn(project)])
+    for (const actor of [staffAuthorityOf(session), hostIn(project)])
       expect(code(yield* Effect.result(submit(journal, { read: project.read, line: 'Act', key, move: 'accept',
         input: {} }).pipe(as(actor))))).toBe('WrongActor')
     for (const item of [...project.sessions.values()])
@@ -160,36 +160,33 @@ test('a task coordination move belongs to the owner', () => withJournal((path) =
     project = (yield* submit(journal, { read: project.read, line: 'Task', key, move: 'review',
       input: { facts: reviewFacts } }).pipe(as(reviewAs(project, { line: 'Task', key })))).state
     expect(project.tasks.get(key)?.phase._tag).toBe('Raised')
-    for (const actor of [other(), staffAuthorityOf(session), hostIn(project)])
+    for (const actor of [staffAuthorityOf(session), hostIn(project)])
       expect(code(yield* Effect.result(submit(journal, { read: project.read, line: 'Task', key, move: 'takeAsIs',
         input: { why: Rationale.make('Enough.') } }).pipe(as(actor))))).toBe('WrongActor')
     project = (yield* submit(journal, { read: project.read, line: 'Task', key, move: 'takeAsIs',
       input: { why: Rationale.make('Enough.') } }).pipe(as(ownerAuthority))).state
     const dropKey = TaskKey.make('task:owner-drop')
     project = (yield* send(journal, project.read, dropKey, host, pipeline)).state
-    // The sender may drop its own task; a Human who is not the owner may not.
-    expect(code(yield* Effect.result(submit(journal, { read: project.read, line: 'Task', key: dropKey, move: 'drop',
-      input: { why: Rationale.make('Stop.'), found: { _tag: 'None' } } }).pipe(as(other()))))).toBe('WrongActor')
+    // The sender may drop its own task.
     project = (yield* submit(journal, { read: project.read, line: 'Task', key: dropKey, move: 'drop',
       input: { why: Rationale.make('Stop.'), found: { _tag: 'None' } } }).pipe(as(ownerAuthority))).state
     expect(project.tasks.get(dropKey)?.phase._tag).toBe('Dropped')
   })))))
 
-test('a question to the owner is answered by the owner, and the brief is the owner’s as a human', () => withJournal((path) =>
+test('a question to the owner is answered by the owner, and the brief is the owner’s', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* ownerProject(journal)
     project = (yield* startWork(journal, project)).state
     const key = TaskKey.make('task:brief')
     project = (yield* send(journal, project.read, key, host, pipeline)).state
-    expect(code(yield* Effect.result(taskBrief(journal, key).pipe(as(other()))))).toBe('WrongActor')
     yield* taskBrief(journal, key).pipe(as(ownerAuthority))
     yield* taskBrief(journal, key).pipe(as(hostIn(project)))
     yield* taskBrief(journal, key).pipe(as(staffAuthorityOf(session)))
     const asked = yield* cliQuestion(journal, ownerAuthority, 'question', 'owner', project.read,
       Bun.YAML.stringify({ key: questionKey, owner: { _tag: 'Project' }, text: 'What now?',
         expects: { _tag: 'ShortAnswer' } }))
-    for (const actor of [other(), staffAuthorityOf(session), hostIn(asked.state)])
+    for (const actor of [staffAuthorityOf(session), hostIn(asked.state)])
       expect(code(yield* Effect.result(cliQuestion(journal, actor, 'answer', `project/${questionKey}`,
         asked.state.read, answerYaml('Wait.'))))).toBe('WrongActor')
     yield* cliQuestion(journal, ownerAuthority, 'answer', `project/${questionKey}`, asked.state.read, answerYaml('Wait.'))

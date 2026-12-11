@@ -724,7 +724,7 @@ test('the CLI relays a direct move and the owner accepts a risky one', () => wit
     const asked = yield* projectActCommand(journal, 'relay', undefined, askedState.read,
       Bun.YAML.stringify({ key: actKey('cli-end'), words: 'End it.', move: { _tag: 'End' } })).pipe(asHost)
     const ended = (yield* observeSession(journal, asked.state, binding(asked.state).key, 'Ended')).state
-    const owner = Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' }, name: Name.make('Owner') } as const) })
+    const owner = Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' } } as const) })
     const accepted = yield* projectActCommand(journal, 'accept', actKey('cli-end'), ended.read).pipe(owner)
     expect(accepted.state.phase._tag).toBe('Ended')
     expect(accepted.state.acts.get(actKey('cli-start'))?.phase).toMatchObject({ _tag: 'Applied' })

@@ -2,11 +2,11 @@ import { Effect, Schema } from 'effect'
 import { projectQuestionCommand } from '../../adapters/cli/commands/project.ts'
 import { projectSubmission } from '../../adapters/web/project.ts'
 import { Authority, type AuthenticatedActor } from '../../core/actions/project.ts'
-import { Name, QuestionKey, Refusal, type LiveSession, type Of, type ReadPosition, type Submission } from '../../core/schema/project.ts'
+import { QuestionKey, Refusal, type LiveSession, type Of, type ReadPosition, type Submission } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
 import { session } from './project.probe.ts'
 
-export const ownerAuthority: AuthenticatedActor = { _tag: 'Human', actor: { _tag: 'Human' }, name: Name.make('Owner') }
+export const ownerAuthority: AuthenticatedActor = { _tag: 'Human', actor: { _tag: 'Human' } }
 export const staffAuthorityOf = (live: LiveSession = session): AuthenticatedActor => ({ _tag: 'Staff', session: live })
 export const questionKey = QuestionKey.make('question:example')
 export const shortAnswer = { _tag: 'ShortAnswer' } as const

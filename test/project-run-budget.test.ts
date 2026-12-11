@@ -233,14 +233,6 @@ test('a staff session cannot add budget, and the owner can still drop the run', 
     const refused = yield* addBudgetMove(journal, raised, 'staff')
     expect(Result.isFailure(refused)).toBe(true)
     if (Result.isFailure(refused)) expect(refused.failure.code).toBe('WrongActor')
-    const nonOwner = yield* Effect.result(submit(journal, {
-      read: raised.read, line: 'Task', key: runKey, move: 'addBudget',
-      input: addBudgetInput.make({ value: budget(100, 1) }),
-    }).pipe(Effect.provideService(Authority, {
-      actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' }, name: Name.make('Other') }),
-    })))
-    expect(Result.isFailure(nonOwner)).toBe(true)
-    if (Result.isFailure(nonOwner)) expect(nonOwner.failure.code).toBe('WrongActor')
     const dropped = (yield* ownerInput(journal, { ...line(runKey), read: raised.read, move: 'drop',
       input: { why: 'The run cannot finish.', found: { _tag: 'None' } } })).state
     expect(dropped.tasks.get(runKey)?.phase._tag).toBe('Dropped')

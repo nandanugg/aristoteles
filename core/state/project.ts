@@ -92,18 +92,15 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     if (!staffOf(project, draft.role))
       return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
     if (responsibility.acceptedIn > read) return stale()
-    let reviewerResponsibility: Task['reviewerResponsibility'] = { _tag: 'None' }
-    if (draft.reviewer._tag === 'Role') {
+    let reviewerResponsibility: Task['reviewerResponsibility']
+    {
       const reviewer = roleOf(project, draft.reviewer.key)
       const version = reviewer && responsibilityOf(project, reviewer.key)
       if (!reviewer || !version) return wrongActor()
       if (!staffOf(project, draft.reviewer.key))
         return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
       if (version.acceptedIn > read) return stale()
-      reviewerResponsibility = { _tag: 'Present', version }
-    } else if (!draft.direction.value.stages.some((stage) => stage.reviewer._tag === 'Owner')) {
-      return Result.fail(refuse('InvalidInput', Rationale.make(
-        'An owner-reviewed task needs an owner-reviewed stage in its direction.')))
+      reviewerResponsibility = version
     }
     if (edge(taskLine, 'null', event.move, phase._tag) !== 'Allowed') return wrongMove()
     const task = {
@@ -435,7 +432,7 @@ const dispatchCohort = (
 ): Readonly<{ token: Of<typeof EventNumber>; members: readonly Of<typeof TaskKey>[] }> | undefined => {
   if (!before || event.line !== 'Task' || event.from !== 'Reviewing' || event.move !== 'assign') return undefined
   const task = before.tasks.get(event.key)
-  if (!task || task.reviewer._tag !== 'Role' || aiStaffOf(before, task.reviewer.key)?.subagents !== 0) return undefined
+  if (!task || aiStaffOf(before, task.reviewer.key)?.subagents !== 0) return undefined
   const [group] = hostTaskGroups(before)
   if (!group || group.head.key !== event.key || group.members.length < 2 ||
       nextHostReview(before)?.key !== event.key) return undefined

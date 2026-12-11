@@ -69,7 +69,7 @@ test('onboarding drafts may name live role proposals and activation admits them'
       ...direction,
       stages: [
         { ...direction.stages[0], name: 'Write', role: writer, reviewer: { _tag: 'Role', key: pipeline.key } },
-        { ...direction.stages[0], name: 'Publish', role: publisherKey, reviewer: { _tag: 'Owner' } },
+        { ...direction.stages[0], name: 'Publish', role: publisherKey, reviewer: { _tag: 'Role', key: pipeline.key } },
       ],
     })
     const directionKey = ProposalKey.make('proposal:onboarding-direction')
@@ -107,8 +107,8 @@ test('activation refuses a direction role whose Role proposal was removed', () =
     const directionValue = Schema.decodeUnknownSync(Direction)({
       ...direction,
       stages: [
-        { ...direction.stages[0], name: 'Write', role: writer, reviewer: { _tag: 'Owner' } },
-        { ...direction.stages[0], name: 'Publish', role: publisherKey, reviewer: { _tag: 'Owner' } },
+        { ...direction.stages[0], name: 'Write', role: writer, reviewer: { _tag: 'Role', key: pipeline.key } },
+        { ...direction.stages[0], name: 'Publish', role: publisherKey, reviewer: { _tag: 'Role', key: pipeline.key } },
       ],
     })
     const directionKey = ProposalKey.make('proposal:onboarding-direction')
@@ -142,7 +142,7 @@ test('activation uses only in-force directions, so a new direction recovers a re
     const created = yield* create(journal)
     const roleKey = RoleKey.make('role:x')
     const v1Value = Schema.decodeUnknownSync(Direction)({
-      ...direction, stages: [{ ...direction.stages[0], role: roleKey, reviewer: { _tag: 'Owner' } }],
+      ...direction, stages: [{ ...direction.stages[0], role: roleKey, reviewer: { _tag: 'Role', key: pipeline.key } }],
     })
     const v1Key = ProposalKey.make('proposal:direction-v1')
     const v2Key = ProposalKey.make('proposal:direction-v2')

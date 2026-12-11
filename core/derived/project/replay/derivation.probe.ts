@@ -155,7 +155,7 @@ export const expectConsistent = (project: Project): void => {
     // The review row serves the same wait; a hosted review runs in the host's session and an
     // owner-reviewed stage waits for the owner.
     if (task.phase._tag === 'Reviewing')
-      expect(task.reviewer._tag === 'Owner' || taskReviewStaff(project, task) !== undefined).toBe(true)
+      expect(taskReviewStaff(project, task)).toBeDefined()
   }
   // The partition the page and admission read: every current task appears once.
   const current = [...project.tasks.values()].filter((task) => taskMembership(project, task) === 'Current')

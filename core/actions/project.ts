@@ -1,6 +1,6 @@
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, Name, ReadPosition, Rationale, hostSession, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot,
+  EventNumber, ReadPosition, Rationale, hostSession, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot,
   type Project, type ProposalKey, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
 } from '../schema/project.ts'
 import type { Committed, Journal, Write } from '../services/project.ts'
@@ -15,7 +15,7 @@ import { addedBudget, runOpenedAt, runSpentTokens } from '../state/history.ts'
 import { guideText } from '../../guides/short.ts'
 
 export type AuthenticatedActor =
-  | { readonly _tag: 'Human'; readonly actor: Extract<StoredActor, { _tag: 'Human' }>; readonly name: Of<typeof Name> }
+  | { readonly _tag: 'Human'; readonly actor: Extract<StoredActor, { _tag: 'Human' }> }
   | { readonly _tag: 'Staff'; readonly session: LiveSession }
   | { readonly _tag: 'Host'; readonly session: LiveSession }
   | { readonly _tag: 'Review'; readonly session: LiveSession; readonly queuedIn: Of<typeof EventNumber> } & (
@@ -63,7 +63,7 @@ const followingMoves = (event: StoredEvent, project: Project, before: Projection
     return [{ line: 'Proposal', key: proposal.key, move: 'remove', from, input: {} }]
   }
   if (event.line !== 'Proposal') return []
-  if (event.move !== 'accept') return []
+  if (event.move !== 'accept' && !(event.from === 'Reviewing' && event.move === 'next')) return []
   const proposal = project.proposals.get(event.key)
   if (proposal?.phase._tag !== 'Accepted') return []
   const moves: MoveInput[] = []
@@ -300,7 +300,6 @@ const moveFor = (
   project: Projection, request: Submission, authenticated: AuthenticatedActor,
   history: History,
 ): Result.Result<MoveInput | readonly MoveInput[], Refusal> => {
-  if (!ownerActor(project, request, authenticated)) return Result.fail(wrongActor())
   const moved = (input: MoveInput) => Result.succeed(input)
   if (request.line === 'Project') {
     if (request.move === 'open') return moved({ ...request, from: null })
@@ -362,28 +361,6 @@ const moveFor = (
       if (from === 'Raised' || from === 'Sent' || from === 'Working' || from === 'Split')
         return moved({ ...request, from })
       return Result.fail(refuse('WrongMove', Rationale.make('Add budget to a spent or Budget-raised run root.')))
-    }
-    // A stage the owner reviews takes the owner's ordinary review facts. The owner is the
-    // only human who can access the project; an AI staff or anyone else is refused.
-    if (request.move === 'review' && authenticated._tag === 'Human') {
-      const head = project.tasks.get(request.key)
-      const phase = head?.phase
-      if (!head || head.reviewer._tag !== 'Owner' || authenticated.name !== project.owner.name ||
-          phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting')
-        return Result.fail(wrongActor())
-      const group = request.input.members
-      if (group.length !== 1 || group[0]!.task !== head.key)
-        return Result.fail(refuse('InvalidEvidence', Rationale.make('A person reviews one workflow stage at a time.')))
-      const facts = group[0]!.facts
-      const report = { queuedIn: phase.assignment.queuedIn, facts }
-      const reviewed = reviewTask(project, head, phase, facts, history)
-      if (Result.isFailure(reviewed)) return Result.fail(reviewed.failure)
-      switch (reviewed.success._tag) {
-        case 'Raised': return moved({ line: 'Task', key: head.key, from: 'Reviewing', move: 'raise',
-          input: { _tag: 'Review', ...report, reason: raisedReason(reviewed.success) } })
-        case 'Done': return moved({ line: 'Task', key: head.key, from: 'Reviewing', move: 'next', input: report })
-        default: return moved({ line: 'Task', key: head.key, from: 'Reviewing', move: 'back', input: { _tag: 'Review', ...report } })
-      }
     }
     // The workers raise their own work; the owner never submits a work raise.
     if (request.move === 'raise' && authenticated._tag === 'Human') return Result.fail(wrongActor())

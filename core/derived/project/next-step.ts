@@ -15,7 +15,7 @@ export type Selection =
       readonly _tag: 'Available'
       readonly subject: { readonly _tag: 'Task'; readonly task: Task } | { readonly _tag: 'Question'; readonly question: Question; readonly owner: QuestionEvent['owner'] }
         | { readonly _tag: 'Proposal'; readonly proposal: Proposal } | { readonly _tag: 'Act'; readonly act: RelayedAct }
-      readonly for: 'Report' | 'Answer' | 'Choose' | 'Review' | 'Assign' | 'Split' | 'Assess' | 'TryAgain' | 'DraftFix' | 'Contract' | 'Stop' | 'Interference'
+      readonly for: 'Report' | 'Answer' | 'Choose' | 'Assign' | 'Split' | 'Assess' | 'TryAgain' | 'DraftFix' | 'Contract' | 'Stop' | 'Interference'
       readonly read: Of<typeof ReadPosition>
     }
 

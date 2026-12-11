@@ -33,7 +33,7 @@ Three shapes cover most work:
   `minutes`) plus `concurrency`.
 - **A live-runtime ticket** (Shape C) is a ticket over a multi-repo artifact set (`Read`/`Write`
   artifacts), `Operation` tracking (`work track` with `NotStarted` → `Running` →
-  `Succeeded | Failed`, and a retry naming `previous`), and owner review stages.
+  `Succeeded | Failed`, and a retry naming `previous`).
 
 ## Lines and moves
 
@@ -126,7 +126,7 @@ it would change as a finding.
 
 A task is one goal for one role under one accepted direction version, with the facts that place
 it and a review that decides it. Its facts name the deliverable and the artifacts it works on. A
-task has a key, name, goal, role, reviewer (a role or the owner), direction version, facts, and questions. A leaf task
+task has a key, name, goal, role, reviewer role, direction version, facts, and questions. A leaf task
 is one attempt. A parent task owns a partition of parts.
 
 An attempt is one agent in one session producing one result for one review. The attempt record

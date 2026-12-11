@@ -60,7 +60,7 @@ export const applyProjectPhase = (project: Project, event: Exclude<ProjectEvent,
       if (value._tag !== 'Direction') continue
       for (const stage of value.stages) {
         named.add(stage.role)
-        if (stage.reviewer._tag === 'Role') named.add(stage.reviewer.key)
+        named.add(stage.reviewer.key)
       }
     }
     const staffing = staffingVersion(project)?.value

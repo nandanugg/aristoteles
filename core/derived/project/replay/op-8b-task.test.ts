@@ -77,8 +77,8 @@ test('a sent task pins the accepted responsibility, and the brief shows it', () 
     const project = committed.state
     const task = project.tasks.get(taskKey)!
     expect(task.responsibility).toEqual(current)
-    if (task.reviewer._tag !== 'Role') throw new Error('Expected an AI staff reviewer')
-    expect(task.reviewerResponsibility).toEqual({ _tag: 'Present', version: responsibilityOf(project, task.reviewer.key)! })
+    expect(task.reviewer).toEqual({ _tag: 'Role', key: task.reviewer.key })
+    expect(task.reviewerResponsibility).toEqual(responsibilityOf(project, task.reviewer.key)!)
     const brief = projectTaskWords(project, task)
     expect(brief).toContain(`responsibility version ${current.number}`)
     expect(brief).toContain('Name the evidence')

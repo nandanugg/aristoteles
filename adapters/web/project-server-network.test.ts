@@ -10,7 +10,6 @@ test('the served project accepts this machine and rejects foreign host and page 
   const dir = dirname(path)
   mkdirSync(dir, { recursive: true })
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
-  expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
   const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
   try {
     const port = Number(server.url.port)

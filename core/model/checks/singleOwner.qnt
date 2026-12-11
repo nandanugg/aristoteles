@@ -1,16 +1,16 @@
-// B48/B53: one accountable owner makes every coordination decision, staffing is AI staff
-// only, and nobody other than that owner can access the project. Adding a person to staffing
-// is refused; only the owner performs a coordination act or the review of an owner-reviewed
-// stage.
+// B48/B53: one accountable owner makes every coordination decision, and staffing is AI staff
+// only. Adding a person to staffing is refused; only the owner performs a coordination act.
+// The CLI and page admit the human shell as the owner without recording an identity, so the
+// claim that remains checked here is that a person can never serve a workflow role and an AI
+// staff can never make the owner's coordination act.
 //
-// The acts run in order (accept, settings, start, relay, budget, end) so every
-// witness reaches all of them. `ownerOnly` is the authorization guard this check's
-// mutant certifies: without it another Human performs a coordination act and Safety
-// fails. `aiOnly` is the staffing guard: no person can be staffed.
+// The acts run in order (accept, settings, start, relay, budget, end) so every witness reaches
+// all of them. `aiOnly` is the staffing guard this check's mutant certifies: without it a
+// person can be staffed and Safety fails. The staff refusal is structural: `otherAct` never
+// produces an accepted coordination act.
 module singleOwnerCase {
-  const ownerOnly: bool
   const aiOnly: bool
-  type Actor = Owner | OtherHuman | Staff
+  type Actor = Owner | Staff | Person
   type Act = Accept | Settings | Start | Relay | Budget | End
   pure def actAt(n: int): Act =
     if (n == 0) Accept
@@ -20,14 +20,14 @@ module singleOwnerCase {
     else if (n == 4) Budget
     else End
   var state: {
-    staffed: Actor, done: int, actors: Set[Actor], reviewed: bool, refused: Set[int],
+    staffed: Actor, done: int, refused: Set[int],
   }
   action init = state' = {
-    staffed: Owner, done: 0, actors: Set(), reviewed: false, refused: Set(),
+    staffed: Owner, done: 0, refused: Set(),
   }
   // Opening/staffing admits AI staff only: a person cannot serve a workflow role.
   action staff = {
-    nondet person = Set(Owner, OtherHuman).oneOf()
+    nondet person = Set(Owner, Person).oneOf()
     all {
       state.done < 6,
       state.staffed == Owner,
@@ -39,40 +39,28 @@ module singleOwnerCase {
   // start, wide relay, budget decision, end.
   action ownerAct = all {
     state.done < 6,
-    state' = { ...state, done: state.done + 1, actors: state.actors.union(Set(Owner)) },
+    state' = { ...state, done: state.done + 1 },
   }
-  // Someone else tries the same act. Without the guard, another Human takes it.
-  action otherAct = {
-    nondet actor = Set(OtherHuman, Staff).oneOf()
-    val allowed = not(ownerOnly) and actor == OtherHuman
-    all {
-      state.done < 6,
-      state' = if (allowed) { ...state, done: state.done + 1,
-          actors: state.actors.union(Set(actor)) }
-        else { ...state, refused: state.refused.union(Set(if (actor == OtherHuman) 1 else 2)) },
-    }
+  // AI staff cannot take the owner's coordination act.
+  action otherAct = all {
+    state.done < 6,
+    state' = { ...state, refused: state.refused.union(Set(2)) },
   }
-  // The owner serves the workflow review of an owner-reviewed stage after work starts.
-  action review = all {
-    state.done >= 3, state.done < 6, not(state.reviewed),
-    state' = { ...state, reviewed: true },
-  }
-  action step = any { staff, ownerAct, otherAct, review, state' = state }
-  // One owner: no person is staffed, and every act was the owner's.
-  val Safety = state.staffed == Owner and state.actors.forall(actor => actor == Owner)
-  // The owner completed every coordination act and the workflow review, no refusal.
+  action step = any { staff, ownerAct, otherAct, state' = state }
+  // One owner: no person is staffed, and every coordination act is the owner's.
+  val Safety = state.staffed == Owner
+  // The owner completed every coordination act, no refusal.
   val Success = all {
-    state.staffed == Owner, state.done == 6, state.reviewed, state.refused.size() == 0,
+    state.staffed == Owner, state.done == 6, state.refused.size() == 0,
   }
-  // Another Human, AI staff and a person in staffing were refused; the owner finished.
+  // AI staff and a person in staffing were refused; the owner finished.
   val Fault = all {
-    Set(1, 2, 3).subseteq(state.refused), state.done == 6,
-    state.actors == Set(Owner), state.reviewed,
+    Set(2, 3).subseteq(state.refused), state.done == 6, state.staffed == Owner,
   }
 }
 module singleOwner {
-  import singleOwnerCase(ownerOnly = true, aiOnly = true).* from "./singleOwner"
+  import singleOwnerCase(aiOnly = true).* from "./singleOwner"
 }
 module singleOwnerMutant {
-  import singleOwnerCase(ownerOnly = false, aiOnly = true).* from "./singleOwner"
+  import singleOwnerCase(aiOnly = false).* from "./singleOwner"
 }

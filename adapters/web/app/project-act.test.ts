@@ -145,7 +145,7 @@ describe('an accepted new role', () => {
 describe('a declined act', () => {
   test('names the owner who declined or the staff who withdrew', () => {
     expect(declinedActWords(project, declined, { _tag: 'Human' }))
-      .toBe('Declined by Nanda: The work stays.')
+      .toBe('Declined by the owner: The work stays.')
     expect(declinedActWords(project, declined, { _tag: 'Session', key: workerSession }))
       .toBe('Withdrawn by Worker: The work stays.')
     expect(declinedActWords(project, declined, undefined))

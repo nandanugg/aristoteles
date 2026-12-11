@@ -185,14 +185,9 @@ export const projectTaskWords = (
     `Direction: ${task.direction.value.name} (version ${task.direction.number})`,
     `Role: ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} (responsibility version ${task.responsibility.number})`,
     ...task.responsibility.value.duties,
-    ...(task.reviewer._tag === 'Owner'
-      ? ['Reviewer Owner']
-      : [
-        `Reviewer ${roleOf(project, task.reviewer.key)?.name ?? task.reviewer.key}` +
-          (task.reviewerResponsibility._tag === 'Present'
-            ? ` (responsibility version ${task.reviewerResponsibility.version.number})` : ''),
-        ...(task.reviewerResponsibility._tag === 'Present' ? task.reviewerResponsibility.version.value.duties : []),
-      ]),
+    `Reviewer ${roleOf(project, task.reviewer.key)?.name ?? task.reviewer.key}` +
+      ` (responsibility version ${task.reviewerResponsibility.number})`,
+    ...task.reviewerResponsibility.value.duties,
     ...task.direction.value.stages.map((stage) => `${stage.name}: ${stage.work}`),
     ...taskReviewCriteria(project, task).map((rule) => `${taskCriterionWords(project, task, rule)}: ${rule.text}`),
     `Phase: ${phase._tag}`,
@@ -698,8 +693,6 @@ const reasonWords = (project: Project, task: Task, reason: WaitReason): WaitWord
       `The session of ${staffName(project, reason.staff)} is paused. A resume or an end moves it.`)
     case 'NoSession': return waitWords('No live session',
       `The owner launches ${staffName(project, reason.staff)}’s session.`)
-    case 'WaitingForOwner': return waitWords('Waiting for you',
-      'The owner reviews this stage. The owner’s holds or breaks move it next or back.')
     case 'Unsettled': return waitWords(`Attempt ${reason.attempt} unsettled`,
       `Attempt ${reason.attempt} of ${task.name} (${reason.task}) has no reported result. ` +
       (task.phase._tag === 'Dropped'

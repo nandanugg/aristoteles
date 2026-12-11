@@ -12,7 +12,7 @@ import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
 import { contractBasisWords, criterionWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskPromptCriteria, taskReviewCriteria, TaskReviewFacts, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, TokenCount, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, addBudgetInput, factValueWords, BudgetMinutes, TokenCount, type AttemptNumber, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
@@ -21,7 +21,6 @@ const NEXT_WORDS: Readonly<Record<AvailableStep['for'], string>> = {
   Report: 'report the result',
   Answer: 'answer the question',
   Choose: 'choose the fix',
-  Review: 'review the stage',
   Assign: 'assign the review',
   Split: 'split it into parts',
   Assess: 'assess the fix',
@@ -58,7 +57,6 @@ export const taskNextWords = (
   if (step) return task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined
     ? 'you report what was found'
     : 'you ' + NEXT_WORDS[step.for]
-  if (task.reviewer._tag === 'Owner') return 'you review it'
   // A requested stop names the work it stops; a dropped task owes nobody once settled.
   if (task.phase._tag === 'Requested') return task.phase.work._tag === 'Review'
     ? 'the reviewer confirms the stop' : 'the assignee confirms the stop'
@@ -253,115 +251,10 @@ function DropInput({ requiresFound, requireWhy = true, action, onSubmit }: {
 export const dropInput = (props: Parameters<typeof DropInput>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${DropInput} ...${props} key=${key} />`
 
-// A stage the owner reviews takes the owner's ordinary task review facts on the page.
-export const humanReviewFor = (project: Project, task: Task) => {
-  const phase = task.phase
-  if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting') return undefined
-  return task.reviewer._tag === 'Owner' ? project.owner : undefined
-}
-
-// The owner's coordination controls (drop, take as is) stay off the card while the owner
-// reviews the stage: that card owes ordinary review facts, not an owner decision.
+// The owner's coordination controls (drop, take as is) stay on the card when the human
+// sender owns the task. Task results themselves are always checked by an AI staff role.
 export const ownerCoordinates = (project: Project, task: Task): boolean =>
-  taskMembership(project, task) === 'Current' && senderOf(project, task)?._tag === 'Human' &&
-  task.reviewer._tag !== 'Owner'
-
-// The page form's facts: one outcome for every pinned prompt criterion, and an optional
-// finding with the same quoted evidence.
-export const humanReviewFacts = (
-  project: Project, task: Task, verdict: 'Holds' | 'Breaks',
-  evidence: {
-    readonly _tag: 'Quote'
-    readonly file: string
-    readonly lines: { readonly first: number; readonly last: number }
-    readonly text: string
-    readonly source: { readonly _tag: 'None' }
-  },
-  finding = '',
-) => Schema.decodeUnknownResult(TaskReviewFacts)({
-  outcomes: taskPromptCriteria(project, task).map((criterion) => ({ _tag: verdict, criterion, evidence })),
-  findings: finding.trim() === '' ? [] : [{ text: Rationale.make(finding.trim()), evidence }],
-})
-
-// A stage whose reviewer role is served by the project owner takes the owner's ordinary task
-// review facts on the page. The quote is a passage in the reported result; the verdict applies
-// to every pinned prompt criterion, and an optional finding carries the owner's reason.
-function HumanReviewInput({ project, task, submit }: {
-  readonly project: Project
-  readonly task: Task
-  readonly submit: (submission: Submission) => Promise<ProposalReply>
-}) {
-  const phase = task.phase
-  const result = phase._tag === 'Reviewing' && phase.result._tag === 'Attempt' ? phase.result : undefined
-  const file = result?.files[0]
-  const contents = file === undefined ? '' : file.image._tag === 'Present' ? file.image.contents : file.image.previousContents
-  const changed = file?.changed[0]
-  const defaultText = changed === undefined ? '' : contents.split('\n').slice(changed.first - 1, changed.last).join('\n')
-  const [verdict, setVerdict] = useState<'Holds' | 'Breaks'>('Holds')
-  const [path, setPath] = useState(file?.path ?? '')
-  const [first, setFirst] = useState(String(changed?.first ?? 1))
-  const [last, setLast] = useState(String(changed?.last ?? 1))
-  const [text, setText] = useState(defaultText)
-  const [finding, setFinding] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [failure, setFailure] = useState<Refusal | null>(null)
-  if (file === undefined)
-    return html`<p class="muted">This stage has no result file to cite. Report its review facts with the review command.</p>`
-  const send = async (event: Event) => {
-    event.preventDefault()
-    if (saving) return
-    const firstLine = Number(first)
-    const lastLine = Number(last)
-    if (!path.trim() || !text.trim() || !Number.isSafeInteger(firstLine) || !Number.isSafeInteger(lastLine) ||
-        firstLine < 1 || lastLine < firstLine) {
-      setFailure(refuse('InvalidEvidence', Rationale.make('Cite a file and a safe, ordered line range.')))
-      return
-    }
-    const evidence = {
-      _tag: 'Quote' as const, file: path.trim(), lines: { first: firstLine, last: lastLine },
-      text: text.trim(), source: { _tag: 'None' as const },
-    }
-    const facts = humanReviewFacts(project, task, verdict, evidence, finding)
-    if (Result.isFailure(facts)) {
-      setFailure(refuse('InvalidEvidence', Rationale.make('Cite a passage in the result for the review facts.')))
-      return
-    }
-    setSaving(true)
-    try {
-      const reply = await submit({ read: project.read, line: 'Task', key: task.key, move: 'review',
-        input: { members: [{ task: task.key, facts: facts.success }] } })
-      setFailure(Result.isFailure(reply) ? reply.failure : null)
-    } finally { setSaving(false) }
-  }
-  return html`<form class="review-input human-review" aria-label="Human review" onSubmit=${send}>
-    <h4>Review this stage</h4>
-    <label class="field">Verdict
-      <select aria-label="Verdict" value=${verdict}
-        onChange=${(event: Event) => setVerdict((event.currentTarget as HTMLSelectElement).value === 'Breaks' ? 'Breaks' : 'Holds')}>
-        <option value="Holds">Holds</option><option value="Breaks">Breaks</option>
-      </select></label>
-    <label class="field">Evidence file
-      <input aria-label="Evidence file" value=${path}
-        onInput=${(event: Event) => setPath((event.currentTarget as HTMLInputElement).value)} /></label>
-    <label class="field">First line
-      <input aria-label="First line" value=${first}
-        onInput=${(event: Event) => setFirst((event.currentTarget as HTMLInputElement).value)} /></label>
-    <label class="field">Last line
-      <input aria-label="Last line" value=${last}
-        onInput=${(event: Event) => setLast((event.currentTarget as HTMLInputElement).value)} /></label>
-    <label class="field">Evidence text
-      <textarea aria-label="Evidence text" rows="2" value=${text}
-        onInput=${(event: Event) => setText((event.currentTarget as HTMLTextAreaElement).value)} /></label>
-    <label class="field">Finding (optional, raises for guidance)
-      <textarea aria-label="Finding" rows="2" value=${finding}
-        onInput=${(event: Event) => setFinding((event.currentTarget as HTMLTextAreaElement).value)} /></label>
-    <button class="btn primary" disabled=${saving}>Submit review</button>
-    ${failure ? html`<p role="alert">${failure.why}</p>` : null}
-  </form>`
-}
-export const humanReviewInput = (props: Parameters<typeof HumanReviewInput>[0], key?: string | number): ReturnType<typeof html> =>
-  html`<${HumanReviewInput} ...${props} key=${key} />`
-
+  taskMembership(project, task) === 'Current' && senderOf(project, task)?._tag === 'Human'
 
 // The page's observation duty is the one M1 derivation, not the raw lastAttempt: a
 // settled Sent attempt is not announced again. The inherited notice names the nearest
@@ -491,7 +384,6 @@ function TaskPanel({ task, project, history, events, submit }: {
   // task's sender is the owner; a child's sender is the parent role's staff, so the owner must
   // not be offered a form their submission would refuse as WrongActor. While the owner is the
   // assigned Human reviewer, the card owes review facts instead of coordination controls.
-  const reviewing = humanReviewFor(project, task)
   const ownerMayAct = ownerCoordinates(project, task)
   const senderStaff = current && sender?._tag === 'Staff' ? staffByKey(project, sender.key) : undefined
   const senderAction = phase._tag === 'Dropped' ? 'report the finding'
@@ -544,7 +436,7 @@ function TaskPanel({ task, project, history, events, submit }: {
       <p>${task.direction.value.name} · version ${task.direction.number}</p>
       <p>Responsibility version ${task.responsibility.number}</p>
       <ol aria-label="Direction stages">${task.direction.value.stages.map((stage, index) => html`<li key=${index}>
-        ${stage.name} · ${roleOf(project, stage.role)?.name ?? stage.role} · reviewer ${stage.reviewer._tag === 'Owner' ? 'Owner' : roleOf(project, stage.reviewer.key)?.name ?? stage.reviewer.key} · ${stage.work}
+        ${stage.name} · ${roleOf(project, stage.role)?.name ?? stage.role} · reviewer ${roleOf(project, stage.reviewer.key)?.name ?? stage.reviewer.key} · ${stage.work}
       </li>`)}</ol>
       ${taskReviewCriteria(project, task).map((rule, index) => html`<p key=${index}>${taskCriterionWords(project, task, rule)} · ${rule.text}</p>`)}
     </details>
@@ -706,7 +598,6 @@ function TaskPanel({ task, project, history, events, submit }: {
     ` : null}
     ${submit && drop !== 'Unavailable' && !ownerMayAct && senderStaff
       ? html`<p class="muted" role="status">Only the sender, ${senderStaff.name}, can ${senderAction}.</p>` : null}
-    ${submit && reviewing ? humanReviewInput({ project, task, submit }) : null}
     ${failure ? html`<p role="alert">${failure.why}</p>` : null}
     ${phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? html`<p>Taken as is · ${phase.accepted.why}</p>` : null}
     ${phase._tag === 'Dropped' ? html`<p>${phase.why}</p>

@@ -121,7 +121,7 @@ export const acceptEffectLines = (
       Markdown.make(value.summary),
       Markdown.make(value.text),
       ...value.stages.map((stage) => Markdown.make(
-        `Stage ${stage.name} · ${roleLabel(project, stage.role)} · reviewer ${stage.reviewer._tag === 'Owner' ? 'Owner' : roleLabel(project, stage.reviewer.key)} · ${stage.work}`)),
+        `Stage ${stage.name} · ${roleLabel(project, stage.role)} · reviewer ${roleLabel(project, stage.reviewer.key)} · ${stage.work}`)),
     ]
     case 'Responsibility': return [
       Markdown.make(`Accept the responsibility of ${roleLabel(project, value.role)}`),
@@ -163,7 +163,7 @@ export const actEffectLines = (project: Project, move: Of<typeof ActMove>): read
     case 'TakeAsIs': return [Markdown.make(`Take ${taskLabel(project, move.task)} as is: ${move.why}`)]
     case 'TryAgain': return [Markdown.make(`Try ${taskLabel(project, move.task)} again.`)]
     case 'Start': return [Markdown.make('Start the project work.')]
-    case 'End': return endEffectLines(project)
+    case 'End': return endEffectLines()
     case 'Drop': return dropEffectLines(taskLabel(project, move.task), move)
     case 'Accept': return acceptEffectLines(project, move)
     case 'Split':

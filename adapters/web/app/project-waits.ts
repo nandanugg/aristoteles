@@ -12,7 +12,6 @@ import { questionCard } from './project-question.ts'
 
 const kindWord = (kind: WaitKind) => kind === 'System' ? 'system problem'
   : kind === 'Guidance' ? 'guidance problem'
-    : kind === 'Owner' ? 'owner review'
     : kind === 'Relay' ? 'relay to confirm'
       : kind === 'Question' ? 'question'
         : kind === 'Proposal' ? 'proposal'
@@ -104,10 +103,9 @@ function WaitRow({ project, wait, submit, go, openDirection }: {
       <p class="decision">${task.name}</p>
       ${taskProblemWords(task).map((words, at) => html`<p key=${at} class=${at === 0 ? '' : 'muted'}>${words}</p>`)}
       <p class="muted">${roleOf(project, taskRole(task))?.name ?? taskRole(task)}</p>
-      ${wait.for === 'Review' ? html`<p class="muted">The owner owes this review.</p>` : null}
     </div>
     <div class="wait-acts"><button class="btn primary" onClick=${() => openTask(task)}>
-      ${wait.for === 'Review' ? 'Review the stage' : 'Review the task on the board'}</button></div>
+      Review the task on the board</button></div>
   </li>`
 }
 export const waitRow = (props: Parameters<typeof WaitRow>[0], key?: string | number): ReturnType<typeof html> =>

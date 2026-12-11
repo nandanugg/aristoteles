@@ -733,7 +733,7 @@ export const applyTaskMove = (
         if (!session || actor._tag !== 'Session' || read < session.startedIn) return retired()
         const reviewer = taskReviewStaff(project, task)
         if (!reviewer || reviewer.key !== session.staff) return wrongActor()
-        const hostedReview = task.reviewer._tag === 'Role' && aiStaffOf(project, task.reviewer.key)?.subagents === 0
+        const hostedReview = aiStaffOf(project, task.reviewer.key)?.subagents === 0
         // The group's token comes from the dispatch batch, not from the projection a
         // single assign leaves behind. A member that is not part of such a batch is only
         // a lone hosted group of one.
@@ -785,14 +785,7 @@ export const applyTaskMove = (
           ? enterLeaf({ ...phase, retained: { ...retained, result } })
           : enterParent({ ...phase, retained: { ...retained, result } })
       }
-      // A stage the owner reviews owes the owner's ordinary review facts; the review waits
-      // unassigned because no session takes it. Any other actor is refused.
-      if (task.reviewer._tag === 'Owner') {
-        if (actor._tag !== 'Human') return wrongActor()
-        if (assignment._tag !== 'Waiting') return wrongMove()
-        if (queuedIn !== assignment.queuedIn) return retired()
-        return Result.flatMap(reviewTask(project, task, before, facts, history), finishReview)
-      }
+      // A review is assigned to a staff session; the reviewer is always an AI staff role.
       if (assignment._tag !== 'Assigned' || queuedIn !== assignment.queuedIn) return retired()
       if (!session || read < session.startedIn || session.key !== assignment.actor.key) return retired()
       // The review reads the limit the work pinned when its attempt began.

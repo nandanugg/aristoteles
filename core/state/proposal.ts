@@ -59,7 +59,7 @@ function validateValue(
   if (value._tag === 'Contract') return Result.succeed(value)
   if (value._tag === 'Role') return Result.succeed(value)
   const unknown = value.stages.flatMap(({ role, reviewer }) =>
-    [role, ...(reviewer._tag === 'Role' ? [reviewer.key] : [])])
+    [role, reviewer.key])
     .find((key) => admittedRole(project, key) === undefined)
   return unknown === undefined ? Result.succeed(value)
     : Result.fail(refuse('InvalidInput', Rationale.make(`Name a role the project admits: ${unknown}.`)))

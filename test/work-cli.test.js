@@ -27,8 +27,8 @@ const run = (args, { dir, env = {}, tty = false } = {}) => {
     err: result.stderr.toString().replaceAll('\r', ''),
   }
 }
-const opening = (launch, owner = 'Owner') => ({
-  owner: { _tag: 'Human', name: owner },
+const opening = (launch) => ({
+  owner: { _tag: 'Human' },
   roles: [
     { _tag: 'Host', key: 'role:host', name: 'Host', responsibility: { number: 1, acceptedIn: 1,
       value: { summary: 'Send scoped work', introduction: 'Read the project.', duties: ['Send a task.'] } } },

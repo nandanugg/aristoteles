@@ -63,7 +63,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
       mkdirSync(join(dir, '.work'), { recursive: true })
 
       const opening = block(onboarding, 'Opening')
-      opening.owner = { _tag: 'Human', name: 'Owner' }
+      opening.owner = { _tag: 'Human' }
       opening.staff.model = 'test-model'
       opening.staff.launch = 'sleep 1'
       writeFileSync(join(dir, 'project.yaml'), Bun.YAML.stringify(opening))

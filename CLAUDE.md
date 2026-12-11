@@ -69,8 +69,9 @@ proposal's Reviewing `next` as `review`.
   before, which includes added and removed artifacts (`src/domain/project/guidance.ts`). Accepted
   artifacts are added, never replaced. Work that depends on a changed rule or a removed artifact is
   rechecked (`core/state/guidance-changes.ts`).
-- **A person confirming.** This is a review owed by `Owner`; a workflow stage's reviewer is a Role
-  or the Owner. There is one person, the owner, and no other identity.
+- **A person confirming.** This is a proposal waiting for the owner: the owner reviews guidance,
+  never Task results. A workflow stage's reviewer is always a Role. There is one person, the
+  owner, and no other identity.
 - **Waiting.** A part's wait is a `WaitReason` (`src/domain/project/task-tree.ts`). The owner's own
   waits are listed in `core/derived/project/owner-waits.ts`.
 - **A failure.** The staff member `raise`s with a reason. The pipeline assesses the raise. The

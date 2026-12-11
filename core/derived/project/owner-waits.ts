@@ -17,7 +17,6 @@ const raisedReasonWord = (reason: Of<typeof RaiseReason>): string => {
     case 'WrongTask': return 'the task is the wrong task'
     case 'Interference': return 'something interfered with the work'
     case 'ContractWrong': return 'the result broke a promised contract'
-    case 'RejectedByHuman': return 'the owner rejected the result'
     case 'Budget': return 'the run spent its budget'
   }
 }

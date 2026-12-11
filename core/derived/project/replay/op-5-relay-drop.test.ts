@@ -10,7 +10,7 @@ import { activateTasks, draftFor, send } from '../../../../src/store/task.probe.
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
 import {
-  create, open, owner, ownerInput, role, session, staff, staffInput, startSession, subscription, withJournal,
+  create, open, ownerInput, role, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import {
   Goal, Name, Rationale, ReadPosition, RelayedActKey, StaffSessionKey, StoredEvent, TaskKey,

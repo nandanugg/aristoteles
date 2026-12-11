@@ -5,16 +5,15 @@ import type { OwnerWait } from './owner-waits.ts'
 // guidance problem when the fault is in a rule, a contract, a task brief or the app the
 // guidance describes; a staff failure, an interference or a result the owner rejected is a
 // system problem. The pipeline's own assessment decides when it has one.
-export type WaitKind = 'System' | 'Guidance' | 'Owner' | 'Relay' | 'Question' | 'Proposal' | 'Activation' | 'End'
+export type WaitKind = 'System' | 'Guidance' | 'Relay' | 'Question' | 'Proposal' | 'Activation' | 'End'
 
 const taskKind = (task: Task, duty: OwnerWait['for']): WaitKind => {
-  if (duty === 'Review') return 'Owner'
   if (task.phase._tag === 'Raised') {
     if (task.phase.fix._tag === 'Assessed')
       return task.phase.fix.assessment.missed === 'Staff' ? 'System' : 'Guidance'
     switch (raisedReason(task.phase)) {
       case 'NoRule': case 'Misses': case 'ContractWrong': case 'TooBig': case 'WrongTask': return 'Guidance'
-      case 'Tries': case 'Interference': case 'RejectedByHuman': case 'Budget': return 'System'
+      case 'Tries': case 'Interference': case 'Budget': return 'System'
     }
   }
   switch (duty) {

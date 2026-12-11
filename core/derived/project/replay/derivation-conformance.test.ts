@@ -58,9 +58,6 @@ const wait = (value: ReturnType<typeof waitReasonOf>): unknown => {
     case 'Capacity': return 'WCapacity'
     case 'Paused': return 'WPaused'
     case 'NoSession': return 'WNoSession'
-    // The model has no owner wait; an owner-review state in a derivation witness is a
-    // mismatch, never the undefined answer an unhandled tag used to produce.
-    case 'WaitingForOwner': return 'WWaitingForOwner'
     case 'Unsettled': return { tag: 'WUnsettled', value: Number(value.attempt) }
     case 'Budget': return 'WBudget'
   }

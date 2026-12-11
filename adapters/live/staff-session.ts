@@ -166,7 +166,7 @@ export const staffSessionOperations = (
         changed(Effect.andThen(provider.child(session, staff, taskKey, child), startChild(journal, project, taskKey, session, work)))
       if (work === 'Review') {
         // A role with its own subagents takes the review itself; only a hosted review queues.
-        if (!task || task.reviewer._tag !== 'Role' || aiStaffOf(project, task.reviewer.key)?.subagents !== 0) {
+        if (!task || aiStaffOf(project, task.reviewer.key)?.subagents !== 0) {
           const queuedIn = yield* checkTaskReview(project, taskKey, session)
           return yield* open({ _tag: 'Review', queuedIn })
         }

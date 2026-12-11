@@ -6,11 +6,11 @@ import {
   Name, QuestionText, Rationale, RoleKey, Summary, TokenCount, limitOf, type Of,
 } from './values.ts'
 
-// Who reviews a stage: the AI staff serving a role, or the project's owner. The union is
-// written where it is used; it is not a named type of its own.
+// Who reviews a stage: the AI staff serving a role. The owner never reviews Task results;
+// the owner reviews the guidance (a proposal waiting for the owner).
 export const Stage = Schema.Struct({
   name: Name, role: RoleKey,
-  reviewer: Schema.Union([Schema.TaggedStruct('Role', { key: RoleKey }), Schema.TaggedStruct('Owner', {})]),
+  reviewer: Schema.TaggedStruct('Role', { key: RoleKey }),
   work: Goal,
   where: Schema.Union([
     Schema.TaggedStruct('Project', {}),

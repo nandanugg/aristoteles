@@ -30,7 +30,7 @@ The same records describe every deliverable; the Direction's facts, artifacts, s
 standards carry what differs.
 
 - **Shape A, a document region.** A Direction declares a region it writes and a brief it reads.
-  A build stage writes the region, a confirm stage is reviewed by the owner, and a publish
+  A build stage writes the region, a confirm stage is reviewed by a role, and a publish
   operation tracks the release.
 - **Shape B, a recurring fan-out refresh.** A root run names its `basis` run. A change-set stage
   compares changed and unchanged items, generated parts carry item `facts`, and unchanged items
@@ -38,8 +38,7 @@ standards carry what differs.
   `minutes`, and `concurrency` decides how many parts run at once.
 - **Shape C, a live-runtime ticket.** A ticket names a multi-repo artifact set it reads and
   writes. `work track` records each operation from `NotStarted` to `Running` to `Succeeded` or
-  `Failed`, and a retry names the `previous` operation it replaces. Owner review stages confirm
-  the outcome.
+  `Failed`, and a retry names the `previous` operation it replaces.
 
 ## A project end to end
 

@@ -109,7 +109,7 @@ export const startChild = (
     return recordObserved(journal, actor, project.read, { line: 'Task', key, from: 'Sent', move: 'next', input: { ...input, where: 'Subagent' } })
   const task = project.tasks.get(key)
   // A role with its own subagents takes the review itself; only a hosted review queues.
-  if (!task || task.reviewer._tag !== 'Role' || aiStaffOf(project, task.reviewer.key)?.subagents !== 0)
+  if (!task || aiStaffOf(project, task.reviewer.key)?.subagents !== 0)
     return assignTaskReview(journal, project, key, session)
   const group = hostTaskGroups(project).find(({ members }) => members.some(({ key: member }) => member === key))
   return group && group.head.key === key

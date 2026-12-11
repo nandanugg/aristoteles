@@ -26,21 +26,21 @@ cd <the project directory>
 work
 ```
 
-The owner's name must equal the project's Git user name (`git config user.name`). A mismatch
-says which name the file has and which name the directory uses.
+The opening records the owner as the name-less `Human`; the project does not store the
+owner's name, so there is no Git user name to match.
 
 The opening file has `owner`, `roles` (exactly one Host and one Pipeline; a Work role may be
 listed too), `staff` (the initial AI staff assigned to the host), and `subscription`. Use the
 checked records. Opening needs only the Host and Pipeline roles; a Work role that the assessment
 shows is added later as a Role proposal. A later staffing proposal assigns that Work role to AI
-staff; staffing admits no person. A stage whose direction marks its reviewer as `Owner` is
-reviewed by the project owner; there is no identity, login, or invite for anyone else, ever.
-This complete example needs only the owner name and the CLI values replaced:
+staff; staffing admits no person. Every stage's reviewer is a role served by AI staff; the
+owner reviews guidance proposals, not Task results. There is no identity, login, or invite for
+anyone else, ever.
+This complete example needs only the CLI values replaced:
 
 ```yaml
 # schema: Opening
-# owner.name must equal this project's Git user name (`git config user.name`).
-owner: { _tag: Human, name: your-git-user-name }
+owner: { _tag: Human }
 roles:
   - _tag: Host
     key: role:host
@@ -244,7 +244,7 @@ input:
         where: { _tag: Project }
       - name: Confirm
         role: role:reviewer
-        reviewer: { _tag: Owner }
+        reviewer: { _tag: Role, key: role:reviewer }
         work: Confirm the deliverable before it is published.
         where: { _tag: Project }
     standards:

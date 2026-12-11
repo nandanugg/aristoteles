@@ -22,11 +22,9 @@ Name the output the role owns and is answerable for.
 A sharper responsibility belongs to a responsibility proposal. A staffing change belongs to
 the staffing proposal. The owner decides between them after reviewing the evidence.
 
-Every role is served by AI staff; staffing admits no person. A stage's direction may mark its
-reviewer as `Owner` instead of a role: the project owner then owes that review. When the stage
-reaches the owner it appears as **Waits for you**; the owner's ordinary review facts move it
-next or back (work guide live-work). There is no identity, login, or invite for anyone else,
-ever.
+Every role is served by AI staff; staffing admits no person. A stage's reviewer is a role
+served by AI staff. The owner reviews guidance proposals, not Task results. There is no
+identity, login, or invite for anyone else, ever.
 
 ## A role that is not there yet
 

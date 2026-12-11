@@ -8,11 +8,8 @@ reviews it on the page or in the conversation. Run the command printed by `work 
 fresh child. A review judges one deliverable against the artifact it names; the direction
 declares both.
 
-When the reviewer is `Owner`, there is no fresh child: the stage waits for the owner as
-**Waits for you**, and the owner reports the same task review facts from the page or with
-`work review`. `Holds` moves the stage to Done and `Breaks` returns it with the break as
-feedback. AI staff cannot submit the owner's review, and a person other than the owner is
-refused with `WrongActor`.
+A stage's reviewer is a role served by AI staff. The owner reviews guidance proposals, never
+Task results: a hold or a break on a result is the reviewer's.
 
 Quote exact passages in the reviewed file images. A task report gives one outcome for each
 criterion printed by wait, with the complete pinned criterion in the outcome's `criterion`
@@ -34,8 +31,7 @@ A finding carries `{ text, evidence }` and names a problem the criteria do not c
 
 A live-runtime ticket reviews one deliverable over a multi-repo artifact set. Each part reads or
 writes its own artifact, the outcomes cite the artifact they observed, and the operations the parts
-started are part of the evidence. An owner review stage waits for the owner: the owner reports
-the same review facts from the page or with `work review`, and AI staff cannot submit them.
+started are part of the evidence. Every stage's reviewer is a role served by AI staff.
 
 ## Carried results in a run
 

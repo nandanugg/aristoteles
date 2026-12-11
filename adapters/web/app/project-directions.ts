@@ -187,7 +187,7 @@ function DirectionBody({ direction, project }: {
         <div class="stage-head"><span class="level-tag direction">Stage</span>
           <strong>${stage.name}</strong>
           <span class="stage-role">${roleName(project, stage.role)}</span>
-          <span class="stage-role">reviewer ${stage.reviewer._tag === 'Owner' ? 'Owner' : roleName(project, stage.reviewer.key)}</span></div>
+          <span class="stage-role">reviewer ${roleName(project, stage.reviewer.key)}</span></div>
         <p>${stage.work}</p>
         <div class="stage-where">${stageWhere(stage)}</div>
       </li>`)}</ol>

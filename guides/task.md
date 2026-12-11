@@ -60,7 +60,7 @@ direction:
         where: { _tag: Project }
       - name: Confirm
         role: role:owner
-        reviewer: { _tag: Owner }
+        reviewer: { _tag: Role, key: role:reviewer }
         work: Confirm the region before publishing.
         where: { _tag: Project }
     standards:

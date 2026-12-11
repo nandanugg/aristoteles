@@ -104,21 +104,17 @@ A returned task joins the work queue and stays with its role: whichever staff se
 role now continues from the previous result and the feedback, with every break or broken
 promise and its evidence, and pickup checks capacity as for any start.
 
-## The owner's stage review
+## A stage reviewed by a role
 
-A task whose direction marks the reviewer `Owner` is a workflow stage. It waits for the owner
-as an **owner review** row: the page's **Waits for you** list names it, and the task card says
-the stage waits for the owner. No AI session takes it. When the deliverable is a document
-region, this is Shape A: `Read`/`Write` artifacts, the owner's confirmation stage, and a publish
-`Operation` tracked with `work track`.
+Every stage's reviewer is a role served by AI staff, so every review waits for a fresh child of
+that role. When the deliverable is a document region, this is Shape A: `Read`/`Write`
+artifacts, a role's confirmation stage, and a publish `Operation` tracked with `work track`.
 
-The owner reports ordinary task review facts, exactly as any reviewer does
-(work guide review): one outcome for each pinned criterion, with the evidence it rests on.
-`Holds` moves the stage to Done; `Breaks` returns it with that break as feedback. AI staff
-cannot submit the owner's review, and no one else can answer for the owner. There is no
-identity, login, or invite for anyone else, now or ever. The owner's coordination choices
-(accept a proposal, take a raised result as is, drop, add budget) stay separate from this
-workflow review, and the task card hides them while the owner's review is owed.
+The reviewer reports ordinary task review facts (work guide review): one outcome for each
+pinned criterion, with the evidence it rests on. `Holds` moves the stage to Done; `Breaks`
+returns it with that break as feedback. The owner reviews guidance proposals, never Task
+results; the owner's coordination choices (accept a proposal, take a raised result as is, drop,
+add budget) stay separate from the reviewer's facts.
 
 ## Observation-only review commands
 

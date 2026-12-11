@@ -7,7 +7,7 @@ module lines {
     line.get(from).moves.contains((move, destination))
   pure def owed(line: Line[s, m], phase: s): Duty = line.get(phase).owes
 
-  type RaiseReason = Tries | Misses | NoRule | TooBig | WrongTask | ContractWrong | RejectedByHuman
+  type RaiseReason = Tries | Misses | NoRule | TooBig | WrongTask | ContractWrong
   type Review = Waiting | By(int)
   type Attempt = { number: int, session: int, retries: int, pointedOut: Set[int] }
   type Outcome = { rule: int, breaks: bool, evidence: bool }
@@ -21,7 +21,7 @@ module lines {
 
   type TaskMove = Next | Back | Raise(RaiseReason) | Restart | ReleaseTaskReview | Recheck
   pure val raises: Set[(TaskMove, TaskKey)] =
-    Set(Tries, Misses, NoRule, TooBig, WrongTask, ContractWrong, RejectedByHuman).map(reason => (Raise(reason), Raised(NoPayload)))
+    Set(Tries, Misses, NoRule, TooBig, WrongTask, ContractWrong).map(reason => (Raise(reason), Raised(NoPayload)))
   pure val taskLine: Line[TaskKey, TaskMove] = Map(
     Sent(NoPayload) -> { owes: Assignee, moves: Set((Next, Working(NoPayload))) },
     Working(NoPayload) -> { owes: Assignee,
@@ -132,7 +132,7 @@ module lines {
   pure val proposalLine: Line[ProposalKey, ProposalMove] = Map(
     Drafting(NoPayload) -> { owes: Proposer, moves: Set((Submit, ProposalReview(NoPayload)), (Submit, WaitingForOwner(NoPayload))) },
     ProposalReview(NoPayload) -> { owes: Reviewer, moves: Set((ProposalNext, ProposalReview(NoPayload)), (ReleaseProposalReview, ProposalReview(NoPayload)),
-      (ProposalNext, WaitingForOwner(NoPayload)), (SendBack, Drafting(NoPayload))) },
+      (ProposalNext, WaitingForOwner(NoPayload)), (ProposalNext, Accepted(NoPayload)), (SendBack, Drafting(NoPayload))) },
     WaitingForOwner(NoPayload) -> { owes: Owner, moves: Set((SendBack, Drafting(NoPayload)),
       (Accept, Accepted(NoPayload)), (Remove, Removed)) },
     Accepted(NoPayload) -> { owes: NoDuty, moves: Set() },
@@ -285,7 +285,7 @@ module derivation {
     | PriorOpen | PriorOpenUnsettled | PriorMissing | PriorUnread
   type DSession = SessionLive | SessionPaused | SessionStarting | SessionEnded | SessionMissing
   type DReason =
-    | RTries | RMisses | RNoRule | RTooBig | RWrongTask | RInterference | RContractWrong | RRejected
+    | RTries | RMisses | RNoRule | RTooBig | RWrongTask | RInterference | RContractWrong
   type DParty = PartyAssignee | PartyReviewer | PartySender | PartyEngine | PartyPipeline | PartyOwner | PartyStaff | PartyNone
   type DAdmission = AReady | APredecessor | AContract | AReplaced
   type TaskRef = Subject | Blocker | Parent

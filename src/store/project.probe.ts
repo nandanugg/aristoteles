@@ -22,7 +22,7 @@ export const role = (name: 'host' | 'pipeline' | 'maker') => Schema.decodeUnknow
     value: { summary: 'Review work', introduction: 'Start with the evidence', duties: ['Check output'] },
   },
 })
-export const owner = Schema.decodeUnknownSync(Owner)({ _tag: 'Human', name: 'Owner' })
+export const owner = Schema.decodeUnknownSync(Owner)({ _tag: 'Human' })
 export const human: StoredActor = { _tag: 'Human' }
 export const host = role('host')
 export const pipeline = role('pipeline')

@@ -130,7 +130,7 @@ test('work <command> prints its short guide with its output, and --noguide print
   const dir = project()
   try {
     const opening = {
-      owner: { _tag: 'Human', name: 'Owner' },
+      owner: { _tag: 'Human' },
       roles: [
         { _tag: 'Host', key: 'role:host', name: 'Host', responsibility: { number: 1, acceptedIn: 1,
           value: { summary: 'Send work', introduction: 'Read the project.', duties: ['Send a task.'] } } },

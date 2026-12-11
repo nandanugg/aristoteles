@@ -30,10 +30,8 @@ AI staff: a key, name, its list of assigned roles as role keys such as `role:hos
 has a key, provider, account, plan, usage window, a session limit or Unlimited, and an estimate
 or `NoEstimate`. Staffing admits no person; the project owner is a party, not a staff member.
 
-A stage whose direction marks its reviewer as `Owner` is reviewed by the project owner. It
-reaches the owner as **Waits for you**, and the owner's ordinary review facts (holds or breaks,
-each with its evidence) move it next or back (work guide live-work). AI staff cannot take an
-owner-reviewed stage; a person other than the owner is refused with `WrongActor`.
+Every stage's reviewer is a role served by AI staff. The owner reviews guidance proposals
+(directions, roles, staffing, settings, contracts and fixes), never a Task result.
 
 State in `why` what the model must judge for its roles, and name the evidence for a usage
 estimate. An estimate without evidence is `NoEstimate`.

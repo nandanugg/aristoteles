@@ -122,7 +122,7 @@ const untilLiveRun = (dir: string, journal: Journal, path: string, queuedIn: num
 const submitThrough = (journal: Journal, runs: ReturnType<typeof projectRuns>, input: unknown) =>
   submit(journal, input).pipe(
     Effect.provideService(Authority, {
-      actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' }, name: Name.make('Owner') } as const),
+      actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' } } as const),
     }),
     Effect.provideService(CommitSubmission, runs.commitSubmission),
   )

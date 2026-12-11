@@ -20,8 +20,6 @@ export const WaitReason = Schema.Union([
   Schema.TaggedStruct('Capacity', { staff: StaffKey }),
   Schema.TaggedStruct('Paused', { staff: StaffKey }),
   Schema.TaggedStruct('NoSession', { staff: StaffKey }),
-  // A stage the owner reviews: the owner owes the review itself, so there is no session.
-  Schema.TaggedStruct('WaitingForOwner', {}),
   Schema.TaggedStruct('Unsettled', { task: TaskKey, attempt: AttemptNumber }),
   // The run's own budget is spent: the owner raises it, adds to it, takes as is, or drops.
   Schema.TaggedStruct('Budget', {}),

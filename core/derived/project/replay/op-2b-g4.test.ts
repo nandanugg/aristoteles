@@ -66,7 +66,7 @@ const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) 
 }
 const brief = (journal: Journal, key: typeof TaskKey.Type) =>
   projectBriefCommand(journal, key).pipe(Effect.provideService(Authority, {
-    actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' }, name: Name.make('Owner') } as const),
+    actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' } } as const),
   }))
 const reviewed = (journal: Journal, project: Project, key: typeof TaskKey.Type, facts: unknown) =>
   submit(journal, { ...taskLine(key), read: project.read, move: 'review', input: { facts } }).pipe(

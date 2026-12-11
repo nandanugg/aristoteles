@@ -52,7 +52,7 @@ test('the 3-line paste prompt opens the project and serves the setup page', asyn
     const snapshot = await (await fetch(new URL('/api/project/snapshot', url))).json()
     const project = snapshot.project
     expect(project.phase).toEqual({ _tag: 'Onboarding' })
-    expect(project.owner).toEqual({ _tag: 'Human', name: 'Owner' })
+    expect(project.owner).toEqual({ _tag: 'Human' })
     expect(project.roles.map(({ _tag, key }) => ({ _tag, key }))).toEqual([
       { _tag: 'Host', key: 'role:host' },
       { _tag: 'Pipeline', key: 'role:pipeline' },

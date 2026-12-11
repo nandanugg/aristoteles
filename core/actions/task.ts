@@ -55,7 +55,7 @@ export const taskBrief = (journal: Journal, key: Of<typeof TaskKey>): Effect.Eff
         return yield* Effect.fail(refuse('RetiredSession', Rationale.make('Read from the current fresh review.')))
       }
       const staff = staffOfSession(project, session)
-      if (staff?.roles.some((role) => role === taskRole(task) || (task.reviewer._tag === 'Role' && role === task.reviewer.key)))
+      if (staff?.roles.some((role) => role === taskRole(task) || role === task.reviewer.key))
         return { project, task, history, events }
     }
     return yield* Effect.fail(refuse('WrongActor', Rationale.make('Read the brief as the owner, host or assigned staff.')))
