@@ -72,7 +72,7 @@ const acceptContract = (journal: Journal, project: Project) => Effect.gen(functi
   const drafted = yield* cliProposal(journal, project, {
     ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
   }, { _tag: 'Staff', session })
-  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } },
+  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } },
     { _tag: 'Staff', session })
   const proposal = submitted.state.proposals.get(key)
   if (!proposal) throw new Error('Missing contract proposal')

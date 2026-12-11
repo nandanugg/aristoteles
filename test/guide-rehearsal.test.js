@@ -39,7 +39,7 @@ const submitAndAccept = (journal, project, input, live) => Effect.gen(function* 
   const line = { line: 'Proposal', key: input.key }
   const opened = yield* cliProposal(journal, project, input, staff)
   const submitted = yield* cliProposal(journal, opened.state,
-    { ...line, move: 'submit', input: { value: input.input.value } }, staff)
+    { ...line, move: 'submit', input: { value: input.input.value, risk: { _tag: 'None' } } }, staff)
   const proposal = submitted.state.proposals.get(ProposalKey.make(input.key))
   if (proposal?.phase._tag !== 'WaitingForOwner')
     throw new Error('The guide proposal did not reach the owner: ' + input.key)

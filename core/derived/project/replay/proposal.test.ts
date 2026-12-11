@@ -39,7 +39,7 @@ test('an onboarding proposal reaches the owner with review None and no fresh chi
     const draft = { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' as const }, previous: { _tag: 'None' as const }, value: direction } }
     const openedProposal = yield* cliProposal(journal, live.state, draft, staffAuthorityOf())
     const submitted = yield* cliProposal(journal, openedProposal.state,
-      { ...line, move: 'submit', input: { value: direction } }, staffAuthorityOf())
+      { ...line, move: 'submit', input: { value: direction, risk: { _tag: 'None' } } }, staffAuthorityOf())
     expect(submitted.state.proposals.get(key)?.phase).toMatchObject({
       _tag: 'WaitingForOwner', review: { _tag: 'None' },
     })
@@ -50,7 +50,7 @@ test('an onboarding proposal reaches the owner with review None and no fresh chi
     const returned = yield* cliProposal(journal, submitted.state,
       { ...line, move: 'sendBack', input: { why: 'Say less.' } })
     const again = yield* cliProposal(journal, returned.state,
-      { ...line, move: 'submit', input: { value: direction } }, staffAuthorityOf())
+      { ...line, move: 'submit', input: { value: direction, risk: { _tag: 'None' } } }, staffAuthorityOf())
     expect(again.state.proposals.get(key)?.phase).toMatchObject({
       _tag: 'WaitingForOwner', review: { _tag: 'None' },
     })
@@ -76,7 +76,7 @@ for (const kind of kinds) test('work proposal review — ' + kind, () => withJou
     yield* Effect.promise(() => replayWorkProposalReview(trace, kind, {
       submit: async () => {
         const view = await project()
-        await Effect.runPromise(cliProposal(journal, view, { ...line, move: 'submit', input: { value: direction } },
+        await Effect.runPromise(cliProposal(journal, view, { ...line, move: 'submit', input: { value: direction, risk: { _tag: 'None' } } },
           staffAuthorityOf(lifetime === 1 ? session : second)))
       },
       launch: async (expected) => {

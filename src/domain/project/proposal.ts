@@ -2,6 +2,7 @@ import { Schema } from 'effect'
 import { Question } from './question.ts'
 import { ContractSubject, ContractValue } from './contract.ts'
 import { Direction } from './direction.ts'
+import { Risk } from './lines.ts'
 import { ReviewFacts, reviewing } from './review.ts'
 import { Responsibility, StaffingPlan } from './staff.ts'
 import { versionOf, type Version } from './version.ts'
@@ -78,22 +79,26 @@ export type ProposalSubjectKind = Of<typeof ProposalSubjectKind>
 // A stored subject carries its value. Each arm allows only its own value kind, so the
 // subject and value cannot be paired wrongly.
 export const OnboardingSubject = Schema.TaggedStruct('Onboarding', { value: ProjectProposal })
-export const FixSubject = Schema.TaggedStruct('Fix', { task: TaskKey, value: ProjectProposal })
+export const FixSubject = Schema.TaggedStruct('Fix', { task: TaskKey, value: ProjectProposal, risk: Risk })
 export const ContractProposalSubject = Schema.TaggedStruct('Contract', { parent: TaskKey, value: ContractValue })
 export const ProposalSubject = Schema.Union([OnboardingSubject, FixSubject, ContractProposalSubject])
 export type ProposalSubject = Of<typeof ProposalSubject>
 
 export const proposalSubjectWithValue = (
-  subject: ProposalSubjectKind, value: ProposalValue,
+  subject: ProposalSubjectKind, value: ProposalValue, risk?: Risk,
 ): ProposalSubject | undefined => {
   if (subject._tag === 'Contract') return value._tag === 'Contract' ? { ...subject, value } : undefined
-  return value._tag === 'Contract' ? undefined : { ...subject, value }
+  if (value._tag === 'Contract') return undefined
+  if (subject._tag === 'Fix')
+    return risk === undefined ? undefined : { ...subject, value, risk }
+  return { ...subject, value }
 }
 
 // A proposal input pairs a subject kind with a value of its allowed kind.
 export const ProposalPairs = Schema.makeFilter(
   ({ subject, value }: { readonly subject: ProposalSubjectKind; readonly value: ProposalValue }) =>
-    proposalSubjectWithValue(subject, value) !== undefined,
+    // The pairing check ignores the risk; the fold checks that a Fix carries one.
+    proposalSubjectWithValue(subject, value, { _tag: 'Direct' }) !== undefined,
 )
 
 export const Proposal = Schema.Struct({

@@ -274,7 +274,7 @@ export const fixtureFor = (project: ProjectType) => {
       subject._tag === 'Onboarding' && subject.value._tag === 'Direction')
     if (!direction) throw new Error('No direction for a fix')
     value.proposals.push({
-      key: 'proposal:fix', subject: { _tag: 'Fix', task: SUBJECT, value: direction.subject.value },
+      key: 'proposal:fix', subject: { _tag: 'Fix', task: SUBJECT, value: direction.subject.value, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' } },
       questions: [], basis: { _tag: 'None' }, proposer: { _tag: 'Human' }, retryCount: 0,
       phase: { _tag: 'Drafting', feedback: { _tag: 'Owner', why: 'Address the owner’s note.' } }, changedIn: 20,
     })

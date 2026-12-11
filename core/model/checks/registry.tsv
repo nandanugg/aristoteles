@@ -17,6 +17,7 @@ questionAnswer	human intervention,duplicate,dependency failure	120	600
 questionFollowsTask	human intervention,dependency failure	120	600
 fixOwnerChoice	human intervention,out of order,duplicate	120	600
 fixOwnerRetry	human intervention,out of order,duplicate	120	600
+fixJudgement	human intervention,config changes	120	600
 splitDependency	concurrency,corruption	120	600
 partOrder	dependency failure,corruption	120	600
 unevenReview	corruption,out of order	120	600

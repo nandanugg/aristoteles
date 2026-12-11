@@ -55,7 +55,7 @@ export const proposeSettings = (
   const opened = yield* cliProposal(journal, project, { ...line, move: 'open', input: {
     subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
   } })
-  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value } })
+  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
   const proposal = submitted.state.proposals.get(key)
   if (!proposal) throw new Error('Missing settings proposal')
   // An onboarding settings change goes straight to the owner; after activation a fresh child
@@ -83,7 +83,7 @@ export const acceptStaffing = (journal: Journal, project: Project, plan: Staffin
   const key = ProposalKey.make('proposal:staffing-' + project.read)
   const proposed = yield* proposeStaffing(journal, project, plan, key)
   const line = { line: 'Proposal', key } as const
-  const staged = yield* cliProposal(journal, proposed.state, { ...line, move: 'submit', input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } } })
+  const staged = yield* cliProposal(journal, proposed.state, { ...line, move: 'submit', input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }, risk: { _tag: 'None' } } })
   const proposal = staged.state.proposals.get(key)
   if (!proposal) throw new Error('Missing staffing proposal')
   if (proposal.phase._tag === 'WaitingForOwner') {

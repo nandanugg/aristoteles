@@ -251,7 +251,7 @@ exec sleep 900
     }
     // An onboarding draft waits for the owner directly: submit is the whole review.
     const submitProposal = async (key, value, token = hostToken) => {
-      put('draft.yaml', { line: 'Proposal', key, move: 'submit', input: { value } })
+      put('draft.yaml', { line: 'Proposal', key, move: 'submit', input: { value, risk: { _tag: 'None' } } })
       const submitted = await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], token, key + ' submit')
       return { submitted }
     }

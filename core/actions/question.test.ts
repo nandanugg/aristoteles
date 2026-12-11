@@ -132,7 +132,7 @@ test('the host consults the owner on a particular staffing draft basis', () => w
     const firstAddress = questionAddressText(address(questionKey))
     expect(first.state.questions.size).toBe(0)
     expect(first.state.proposals.get(line.key)?.questions.get(questionKey)?.state._tag).toBe('Open')
-    const send = { ...line, move: 'submit', input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } } }
+    const send = { ...line, move: 'submit', input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }, risk: { _tag: 'None' } } }
     expect(yield* Effect.result(cliProposal(journal, first.state, send))).toMatchObject(failure('Stale'))
     const firstAnswer = yield* cliQuestion(journal, ownerAuthority, 'answer', firstAddress, first.state.read, answerYaml('Keep two slots.'))
     expect(yield* Effect.result(cliProposal(journal, first.state, send))).toMatchObject(failure('Stale'))

@@ -3,17 +3,11 @@ import type { Project } from './records.ts'
 import { Answer, QuestionOwner } from './question.ts'
 import { PartitionDraft, taskDropDisposition, taskMembership } from './task-tree.ts'
 import { FoundField, attemptToDrop, raisedReason, unsettledAttempt } from './task.ts'
-import { line } from './lines.ts'
+import { line, Risk } from './lines.ts'
 import {
   EventNumber, Goal, Markdown, ProposalKey, QuestionKey, Rationale, RelayedActKey,
   StaffSessionKey, StoredActor, TaskKey, type Of,
 } from './values.ts'
-
-export const Risk = Schema.Union([
-  Schema.TaggedStruct('Direct', {}),
-  Schema.TaggedStruct('Risky', { why: Rationale }),
-])
-export type Risk = Of<typeof Risk>
 
 // The finite ActMove is exactly one existing line move, with its checked input. Only the
 // judged split move carries the host's risk judgement; every other move's destination

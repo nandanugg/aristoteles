@@ -48,7 +48,7 @@ const retirement = (journal: Journal) => Effect.gen(function* () {
     subject: { _tag: 'Onboarding' },
     previous: { _tag: 'None' }, value: direction,
   } })
-  const queued = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value: direction } })
+  const queued = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value: direction, risk: { _tag: 'None' } } })
   const proposal = queued.state.proposals.get(line.key)
   if (!proposal) throw new Error('Expected a queued proposal')
   const before = (yield* assignProposalReview(journal, proposal, session, queued.state.read)).state

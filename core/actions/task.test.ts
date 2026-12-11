@@ -65,12 +65,12 @@ test('the host sends a checked brief only after work starts and its basis stays 
     expect(taskRole(task)).toBe(host.key)
     expect(task.responsibility).toEqual(host.responsibility)
     expect(task.reviewer).toEqual({ _tag: 'Role', key: pipeline.key })
-    expect(task.reviewerResponsibility).toEqual({ _tag: 'Present', version: pipeline.responsibility })
+    expect(task.reviewerResponsibility).toEqual(pipeline.responsibility)
     const line = { line: 'Proposal', key: ProposalKey.make('proposal:new-worker-responsibility') } as const
     const value = { _tag: 'Responsibility', role: host.key, ...host.responsibility.value,
       summary: Summary.make('A newer role summary') }
     const change = yield* cliProposal(journal, sent.state, { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
-    const submitted = yield* cliProposal(journal, change.state, { ...line, move: 'submit', input: { value } })
+    const submitted = yield* cliProposal(journal, change.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
     const edits = submitted.state.proposals.get(line.key)!
     const reviewHost = submitted.state.sessions.get(boundHost)
     if (reviewHost?._tag !== 'Live') throw new Error('Expected a live host reviewer')

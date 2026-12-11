@@ -82,7 +82,7 @@ const acceptContract = (
     ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
   }, { _tag: 'Staff', session: writer })
   const submitted = yield* cliProposal(journal, drafted.state, {
-    ...line, move: 'submit', input: { value },
+    ...line, move: 'submit', input: { value, risk: { _tag: 'None' } },
   }, { _tag: 'Staff', session: writer })
   const proposalRecord = submitted.state.proposals.get(proposal)
   if (!proposalRecord) throw new Error('Missing contract proposal')
@@ -175,7 +175,7 @@ test('a leaf’s broken promise is fixed by the parent role’s replacement cont
       },
     }, { _tag: 'Staff', session: makerSession })
     const submitted = yield* cliProposal(journal, opened.state, {
-      ...proposalLine, move: 'submit', input: { value },
+      ...proposalLine, move: 'submit', input: { value, risk: { _tag: 'None' } },
     }, { _tag: 'Staff', session: makerSession })
     const proposal = submitted.state.proposals.get(proposalLine.key)
     if (!proposal) throw new Error('Missing replacement contract')

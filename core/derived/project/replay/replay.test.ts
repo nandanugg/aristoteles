@@ -231,7 +231,7 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
     const reviewed = yield* startChild(journal, entered.state, reviewLine.key, session, 'Review')
     const proposalLine = { line: 'Proposal', key: ProposalKey.make('proposal:retained-review') } as const
     const draft = yield* cliProposal(journal, reviewed.state, { ...proposalLine, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction } })
-    const submitted = yield* cliProposal(journal, draft.state, { ...proposalLine, move: 'submit', input: { value: direction } })
+    const submitted = yield* cliProposal(journal, draft.state, { ...proposalLine, move: 'submit', input: { value: direction, risk: { _tag: 'None' } } })
     const proposal = submitted.state.proposals.get(proposalLine.key)!
     const pending = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
     const asked = yield* cliQuestion(journal, ownerAuthority, 'question', staff.key, pending.state.read, Bun.YAML.stringify({

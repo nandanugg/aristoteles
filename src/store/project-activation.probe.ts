@@ -40,7 +40,7 @@ export const readyProject = (
   const proposalKey = ProposalKey.make('proposal:activation-direction')
   const line = { line: 'Proposal', key: proposalKey } as const
   const drafted = yield* cliProposal(journal, live.state, { line: 'Proposal', key: proposalKey, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
-  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })
+  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
   const proposal = submitted.state.proposals.get(proposalKey)
   if (!proposal) throw new Error('Missing activation direction')
   // Onboarding drafts wait for the owner directly; no fresh child reviews them.

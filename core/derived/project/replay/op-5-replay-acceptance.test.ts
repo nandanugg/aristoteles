@@ -91,7 +91,7 @@ const pendingFixReview = (journal: Journal) => Effect.gen(function* () {
   })).state
   const submitted = (yield* cliProposal(journal, assessed, {
     line: 'Proposal', key: fixProposal, move: 'submit',
-    input: { subject: { _tag: 'Fix', task: taskKey }, value: fixValue },
+    input: { subject: { _tag: 'Fix', task: taskKey }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value: fixValue },
   }, { _tag: 'Staff', session })).state
   const proposal = submitted.proposals.get(fixProposal)
   const live = submitted.sessions.get(session.key)
@@ -121,7 +121,7 @@ const pendingContract = (journal: Journal, project: Project, proposal: Of<typeof
     const drafted = yield* cliProposal(journal, project, {
       ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
     }, { _tag: 'Staff' as const, session })
-    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } },
+    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } },
       { _tag: 'Staff' as const, session })
     const record = submitted.state.proposals.get(proposal)
     if (!record) throw new Error('Missing contract proposal')

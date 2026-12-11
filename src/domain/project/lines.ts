@@ -1,5 +1,12 @@
 import { Schema } from 'effect'
-import { EventNumber, ReadPosition, StoredActor, Timestamp } from './values.ts'
+import { EventNumber, Rationale, ReadPosition, StoredActor, Timestamp, type Of } from './values.ts'
+
+// The same judged bucket the relay's split uses: a Direct act applies, a Risky act asks.
+export const Risk = Schema.Union([
+  Schema.TaggedStruct('Direct', {}),
+  Schema.TaggedStruct('Risky', { why: Rationale }),
+])
+export type Risk = Of<typeof Risk>
 
 export type Party = 'Anyone' | 'Assignee' | 'Pipeline' | 'Reviewer' | 'Owner' | 'Recipient' | 'Proposer' | 'Engine' | 'Host' | 'Sender' | 'Staff' | 'None'
 // A move's party is fixed unless its checked input's tag selects it: Working.stop is owed

@@ -326,58 +326,63 @@ const followingMovesFor = (
   // accepted contract back to Split in the same batch.
   if (event.line === 'Proposal' && event.from === 'Reviewing' && event.move === 'next') {
     const proposal = project.proposals.get(event.key)
-    if (proposal?.phase._tag !== 'Accepted' || proposal.subject._tag !== 'Contract') return undefined
-    const parentKey = proposal.subject.parent
-    const parent = project.tasks.get(parentKey)
-    if (parent?.phase._tag === 'Raised')
-      return [{ line: 'Task', key: parentKey, from: 'Raised', move: 'applyFix', input: { proposal: event.key } }]
-    // An accepted replacement rechecks every current Done part whose outcomes do not yet name
-    // the current contract’s promises. The plan carries the exact to-check list.
-    const done = [...project.tasks.values()].flatMap((part) => {
-      if (part.phase._tag !== 'Done' || part.phase.result._tag !== 'Attempt') return []
-      if (parentOf(project, part.key)?.key !== parentKey) return []
-      const completed = completedResultOf(part)
-      if (!completed || !recheckPlan(project, part, completed)) return []
-      return [{ line: 'Task' as const, key: part.key, from: 'Done' as const, move: 'back' as const,
-        input: { _tag: 'Recheck' as const } }]
-    })
-    // One acceptance supersedes every open recheck of this parent instead of leaving its old
-    // to-check list in place. The acceptance stops the assigned fresh child (the app confirms
-    // the process stop) and releases it here, in this append; its late report is refused.
-    // B19: stopping the group's one child sends every member back to the queue at the group's
-    // place; only the member whose basis is replaced goes back to a fresh recheck.
-    const released = new Set<Of<typeof TaskKey>>()
-    const open: MoveInput[] = []
-    for (const part of project.tasks.values()) {
-      const phase = part.phase
-      if (phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing') continue
-      if (phase.basis._tag !== 'Recheck') continue
-      if (parentOf(project, part.key)?.key !== parentKey) continue
-      if (taskMembership(project, part) !== 'Current') continue
-      if (!supersedePlan(project, part, phase.basis)) continue
-      if (phase._tag === 'ReadyToReview') {
-        open.push({ line: 'Task', key: part.key, from: 'ReadyToReview', move: 'recheck', input: { _tag: 'Recheck' } })
-        continue
-      }
-      if (phase.assignment._tag === 'Waiting') {
+    if (proposal?.phase._tag !== 'Accepted') return undefined
+    if (proposal.subject._tag === 'Contract') {
+      const parentKey = proposal.subject.parent
+      const parent = project.tasks.get(parentKey)
+      if (parent?.phase._tag === 'Raised')
+        return [{ line: 'Task', key: parentKey, from: 'Raised', move: 'applyFix', input: { proposal: event.key } }]
+      // An accepted replacement rechecks every current Done part whose outcomes do not yet name
+      // the current contract’s promises. The plan carries the exact to-check list.
+      const done = [...project.tasks.values()].flatMap((part) => {
+        if (part.phase._tag !== 'Done' || part.phase.result._tag !== 'Attempt') return []
+        if (parentOf(project, part.key)?.key !== parentKey) return []
+        const completed = completedResultOf(part)
+        if (!completed || !recheckPlan(project, part, completed)) return []
+        return [{ line: 'Task' as const, key: part.key, from: 'Done' as const, move: 'back' as const,
+          input: { _tag: 'Recheck' as const } }]
+      })
+      // One acceptance supersedes every open recheck of this parent instead of leaving its old
+      // to-check list in place. The acceptance stops the assigned fresh child (the app confirms
+      // the process stop) and releases it here, in this append; its late report is refused.
+      // B19: stopping the group's one child sends every member back to the queue at the group's
+      // place; only the member whose basis is replaced goes back to a fresh recheck.
+      const released = new Set<Of<typeof TaskKey>>()
+      const open: MoveInput[] = []
+      for (const part of project.tasks.values()) {
+        const phase = part.phase
+        if (phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing') continue
+        if (phase.basis._tag !== 'Recheck') continue
+        if (parentOf(project, part.key)?.key !== parentKey) continue
+        if (taskMembership(project, part) !== 'Current') continue
+        if (!supersedePlan(project, part, phase.basis)) continue
+        if (phase._tag === 'ReadyToReview') {
+          open.push({ line: 'Task', key: part.key, from: 'ReadyToReview', move: 'recheck', input: { _tag: 'Recheck' } })
+          continue
+        }
+        if (phase.assignment._tag === 'Waiting') {
+          open.push({ line: 'Task', key: part.key, from: 'Reviewing', move: 'recheck', input: { _tag: 'Recheck' } })
+          continue
+        }
+        for (const member of reviewCohort(project, part.key)) {
+          if (released.has(member.key)) continue
+          const assigned = member.phase
+          if (assigned._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned') continue
+          released.add(member.key)
+          open.push({
+            line: 'Task', key: member.key, from: 'Reviewing', move: 'release',
+            input: { session: assigned.assignment.actor.key },
+          })
+        }
         open.push({ line: 'Task', key: part.key, from: 'Reviewing', move: 'recheck', input: { _tag: 'Recheck' } })
-        continue
       }
-      for (const member of reviewCohort(project, part.key)) {
-        if (released.has(member.key)) continue
-        const assigned = member.phase
-        if (assigned._tag !== 'Reviewing' || assigned.assignment._tag !== 'Assigned') continue
-        released.add(member.key)
-        open.push({
-          line: 'Task', key: member.key, from: 'Reviewing', move: 'release',
-          input: { session: assigned.assignment.actor.key },
-        })
-      }
-      open.push({ line: 'Task', key: part.key, from: 'Reviewing', move: 'recheck', input: { _tag: 'Recheck' } })
+      return [...done, ...open]
     }
-    return [...done, ...open]
   }
-  if (event.line === 'Proposal' && event.from === 'WaitingForOwner' && event.move === 'accept') {
+  // A Direct fix is accepted by its review hold on the Reviewing next edge; an owner
+  // acceptance takes the WaitingForOwner edge. Both carry the same apply companions.
+  if (event.line === 'Proposal' &&
+      (event.move === 'accept' || (event.from === 'Reviewing' && event.move === 'next'))) {
     const proposal = project.proposals.get(event.key)
     if (proposal?.phase._tag !== 'Accepted') return undefined
     const version = acceptedVersion(proposal)

@@ -207,7 +207,7 @@ test('a parent guidance fix reaches ReadyToReview and a breaking review returns 
       })),
     })
     const submitted = (yield* cliProposal(journal, assessed, { ...proposalLine, move: 'submit', input: {
-      subject: { _tag: 'Fix', task: chain.root }, value: acceptedDirection,
+      subject: { _tag: 'Fix', task: chain.root }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value: acceptedDirection,
     } }, byPipeline)).state
     const draft = submitted.proposals.get(proposalLine.key)
     if (!draft) throw new Error('Expected the fix proposal')
@@ -268,7 +268,7 @@ const guidanceRaised = (journal: Journal, state: Project, key: typeof TaskKey.Ty
   })
 const submitFix = (journal: Journal, state: Project, key: typeof TaskKey.Type, value: unknown) =>
   cliProposal(journal, state, {
-    ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: key }, value },
+    ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: key }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value },
   }, byPipeline)
 
 test('the whole rewrites the direction text and its standard', () =>

@@ -20,7 +20,7 @@ const waiting = (journal, project, key, value) => Effect.gen(function* () {
   const opened = yield* cliProposal(journal, project, { ...line, move: 'open',
     input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
   // An onboarding draft waits for the owner directly; no fresh reviewer serves it.
-  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value } })
+  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
   if (!submitted.state.proposals.has(line.key)) throw new Error('Missing proposal ' + key)
   return submitted.state
 })

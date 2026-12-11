@@ -49,13 +49,13 @@ const reviewedOnboarding = (dir, db, worker) => Effect.runPromise(Effect.scoped(
   const staffingValue = { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }
   const proposedStaffing = yield* proposeStaffing(journal, opened.state, plan, staffingKey)
   const submittedStaffing = yield* cliProposal(journal, proposedStaffing.state,
-    { ...staffingLine, move: 'submit', input: { value: staffingValue } })
+    { ...staffingLine, move: 'submit', input: { value: staffingValue, risk: { _tag: 'None' } } })
   const directionKey = ProposalKey.make('proposal:direction')
   const directionLine = { line: 'Proposal', key: directionKey }
   const openedDirection = yield* cliProposal(journal, submittedStaffing.state, { ...directionLine, move: 'open',
     input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction } })
   const submittedDirection = yield* cliProposal(journal, openedDirection.state,
-    { ...directionLine, move: 'submit', input: { value: direction } })
+    { ...directionLine, move: 'submit', input: { value: direction, risk: { _tag: 'None' } } })
   for (const key of [staffingKey, directionKey])
     if (submittedDirection.state.proposals.get(key)?.phase._tag !== 'WaitingForOwner')
       throw new Error('The fixture proposal ' + key + ' is not waiting for the owner.')

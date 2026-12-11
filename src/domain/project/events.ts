@@ -7,7 +7,7 @@ import {
   FixKind, OnboardingKind, ProposalBasis, ProposalPairs, ProposalValue,
 } from './proposal.ts'
 import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
-import { line, protocol } from './lines.ts'
+import { line, protocol, Risk } from './lines.ts'
 import { Attempt, CommandOutcomes, Feedback, FoundField, Operation, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
 import { PartResult, Evidence } from './evidence.ts'
 import { Budget, DirectionVersion, Fact, Stage } from './direction.ts'
@@ -72,10 +72,12 @@ export const activationFiles = Schema.Struct({ files: ApprovedFiles, artifacts: 
 const proposalOpening = Schema.Struct({
   subject: Schema.Union([OnboardingKind, ContractSubject]), previous: ProposalBasis, value: ProposalValue,
 }).check(ProposalPairs)
+const DraftRisk = Schema.Union([Risk, Schema.TaggedStruct('None', {})])
 const firstProposal = Schema.Struct({
-  subject: Schema.Union([FixKind, ContractSubject]), value: ProposalValue,
+  subject: Schema.Union([FixKind, ContractSubject]), value: ProposalValue, risk: DraftRisk,
 }).check(ProposalPairs)
-const proposalDraft = Schema.Struct({ value: ProposalValue })
+// A draft's submit may replace its judged risk; a non-Fix draft carries None.
+const proposalDraft = Schema.Struct({ value: ProposalValue, risk: DraftRisk })
 const fixProposal = Schema.Struct({ proposal: ProposalKey })
 const reviewRelease = Schema.Union([
   Schema.TaggedStruct('SessionEnded', session.fields),

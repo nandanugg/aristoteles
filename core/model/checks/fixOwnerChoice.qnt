@@ -46,7 +46,7 @@ module fixOwnerChoiceCase {
   action resubmit = all { state.proposal == Drafting(2),
     state' = { ...state, proposal: submit(state.proposal) } }
   action review = {
-    val proposal = proposalFacts(reviewProposal(state.proposal, 1), 1, true)
+    val proposal = proposalFacts(reviewProposal(state.proposal, 1), 1, true, false)
     all { proposal != state.proposal, state' = { ...state, proposal: proposal } }
   }
   action sendBack = all { state.proposal == WaitingForOwner(1),

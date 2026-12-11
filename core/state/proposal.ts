@@ -248,8 +248,10 @@ export const applyProposalMove = (
           }))
       }
       if (event.input.subject._tag !== 'Fix') return wrongMove()
-      const { subject, value } = event.input
+      const { subject, value, risk } = event.input
       if (value._tag === 'Contract') return wrongMove()
+      if (risk._tag === 'None')
+        return Result.fail(refuse('InvalidInput', Rationale.make('Judge the guidance fix Direct or Risky when you submit it.')))
       if (!session || session.staff !== pipelineStaff(project)?.key) return wrongActor()
       const task = project.tasks.get(subject.task)
       if (!activeWork(project) || task?.phase._tag !== 'Raised' || task.phase.fix._tag !== 'Assessed' ||
@@ -258,7 +260,7 @@ export const applyProposalMove = (
       const version = value._tag === 'Direction' ? directionBasis(project, task) : effectiveVersion(project, value)
       if (!version || version.acceptedIn > read) return stale()
       return Result.flatMap(validFix(project, task, value, version, 'submit'), (checked) => {
-        const stored = proposalSubjectWithValue(subject, checked)
+        const stored = proposalSubjectWithValue(subject, checked, risk)
         return stored ? store({
           key, subject: stored, basis: { _tag: 'Version', version }, questions: new Map(),
           proposer: actor, retryCount: RetryCount.make(0),
@@ -326,6 +328,29 @@ export const applyProposalMove = (
   // Only the release below uses it; the fix acceptance keeps its own task resolution.
   const reviewed = stage.subject._tag === 'Fix' ? project.tasks.get(stage.subject.task)
     : stage.subject._tag === 'Contract' ? project.tasks.get(stage.subject.parent) : undefined
+  // A reviewed proposal is accepted by its review when the fix is Direct; a Risky fix waits
+  // for the owner. Both paths share this acceptance and its apply companions.
+  const acceptStage = (): Result.Result<Project, Refusal> => {
+    const previous = stage.basis._tag === 'Version' ? stage.basis.version : undefined
+    if (stage.subject.value._tag === 'Direction' ? previous && !latestDirectionVersion(project, previous)
+      : effectiveVersion(project, stage.subject.value)?.acceptedIn !== previous?.acceptedIn) return stale()
+    const versionNumber = (previous?.number ?? 0) + 1
+    if (!Schema.is(VersionNumber)(versionNumber)) return wrongMove()
+    if (task && (task.phase._tag !== 'Raised' || task.phase.fix._tag !== 'Assessed' || pendingFix(project, task.key)?.key !== key))
+      return wrongMove()
+    if (task && task.changedIn > read) return stale()
+    const value = stage.subject.value
+    if (value._tag === 'Contract') {
+      const accepted = task && previous ? validFix(project, task, value, previous, 'accept')
+        : validateValue(project, value, 'accept')
+      return Result.flatMap(accepted, () =>
+        move({ _tag: 'Accepted', number: versionNumber, acceptedIn: number }))
+    }
+    const accepted = task && previous ? validFix(project, task, value, previous, 'accept')
+      : validateValue(project, value, 'accept')
+    return Result.flatMap(accepted, () =>
+      move({ _tag: 'Accepted', number: versionNumber, acceptedIn: number }))
+  }
   if (event.move === 'remove') {
     if (stage.subject._tag === 'Fix' || stage.subject._tag === 'Contract') {
       const linked = project.tasks.get(stage.subject._tag === 'Fix' ? stage.subject.task : stage.subject.parent)
@@ -384,14 +409,19 @@ export const applyProposalMove = (
     if (value._tag === 'Contract' || subject.value._tag !== value._tag ||
         (subject.value._tag === 'Responsibility' &&
           (value._tag !== 'Responsibility' || subject.value.role !== value.role))) return wrongMove()
-    if (task) {
+    const risk = event.input.risk
+    if (subject._tag === 'Fix') {
+      if (!task) return wrongMove()
+      if (risk._tag === 'None')
+        return Result.fail(refuse('InvalidInput', Rationale.make('Judge the guidance fix Direct or Risky when you submit it.')))
       const version = value._tag === 'Direction' ? directionBasis(project, task) : effectiveVersion(project, value)
       if (!version || version.acceptedIn > read) return stale()
       return Result.flatMap(validFix(project, task, value, version, 'submit'), (checked) =>
         move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: number } }, {
-          subject: { ...subject, value: checked }, basis: { _tag: 'Version', version },
+          subject: { ...subject, value: checked, risk }, basis: { _tag: 'Version', version },
         }))
     }
+    if (risk._tag !== 'None') return wrongMove()
     const collision = roleCollision(project, key, value)
     if (collision) return Result.fail(refuse('InvalidInput', collision))
     // A Settings draft carries a complete value. Submitting it again re-bases it on the current
@@ -464,6 +494,8 @@ export const applyProposalMove = (
         if (!Schema.is(VersionNumber)(versionNumber)) return wrongMove()
         return move({ _tag: 'Accepted', number: versionNumber, acceptedIn: number })
       }
+      if (stage.subject._tag === 'Fix' && stage.subject.risk._tag === 'Direct')
+        return acceptStage()
       return move({ _tag: 'WaitingForOwner', queuedIn, review: { _tag: 'Reviewed', facts } })
     }
     if (event.move !== 'sendBack') return wrongMove()
@@ -473,24 +505,6 @@ export const applyProposalMove = (
   }
   if (event.from !== 'WaitingForOwner' || actor._tag !== 'Human') return wrongActor()
   if (event.move === 'sendBack') return move({ _tag: 'Drafting', feedback: { _tag: 'Owner', why: event.input.why } })
-  const previous = stage.basis._tag === 'Version' ? stage.basis.version : undefined
-  if (stage.subject.value._tag === 'Direction' ? previous && !latestDirectionVersion(project, previous)
-    : effectiveVersion(project, stage.subject.value)?.acceptedIn !== previous?.acceptedIn) return stale()
-  const versionNumber = (previous?.number ?? 0) + 1
-  if (!Schema.is(VersionNumber)(versionNumber)) return wrongMove()
-  if (task && (task.phase._tag !== 'Raised' || task.phase.fix._tag !== 'Assessed' || pendingFix(project, task.key)?.key !== key))
-    return wrongMove()
-  if (task && task.changedIn > read) return stale()
-  if (stage.subject.value._tag === 'Contract') {
-    const value = stage.subject.value
-    const accepted = task && previous ? validFix(project, task, value, previous, 'accept')
-      : validateValue(project, value, event.move)
-    return Result.flatMap(accepted, () =>
-      move({ _tag: 'Accepted', number: versionNumber, acceptedIn: number }))
-  }
-  const value = stage.subject.value
-  const accepted = task && previous ? validFix(project, task, value, previous, 'accept')
-    : validateValue(project, value, event.move)
-  return Result.flatMap(accepted, () =>
-    move({ _tag: 'Accepted', number: versionNumber, acceptedIn: number }))
+  if (event.move !== 'accept') return wrongMove()
+  return acceptStage()
 }

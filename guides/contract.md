@@ -20,6 +20,7 @@ key: proposal:contract-one
 move: submit
 input:
   subject: { _tag: Contract, parent: task:parent }
+  risk: { _tag: None }
   value: { _tag: Contract, promises: ["The catalog part supplies the checked schema to the report part."], basis: { _tag: None } }
 ```
 

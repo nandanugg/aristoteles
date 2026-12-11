@@ -1,30 +1,27 @@
-// The singleOwner witness: one accountable owner makes every coordination decision, staffing
-// is AI staff only, and nobody else can access the project. Each trace action is driven
-// against the real engine: a coordination act is a real owner move (proposal accept, settings
-// change, start, wide relay, budget decision, end), a person trying to serve a workflow role
-// is refused by the staffing schema, and the workflow review is an owner-reviewed stage. The
-// mutant lets another Human perform a coordination act; the engine's refusal is the
-// disagreement it proves.
+// The singleOwner witness: one accountable owner makes every coordination decision, and
+// staffing is AI staff only. Each trace action is driven against the real engine: a
+// coordination act is a real owner move (proposal accept, settings change, start, wide relay,
+// budget decision, end), a person trying to serve a workflow role is refused by the staffing
+// schema, and an AI staff's coordination act is refused. The mutant lets a person into
+// staffing; the schema's refusal is the disagreement it proves.
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit, type AuthenticatedActor } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { readOpenProject, observeSession } from '../../../actions/staff-session.ts'
-import { recordTaskCommands } from '../../../actions/task.ts'
 import {
   acceptStaffing, cliProposal, evidence, proposeSettings, settingsValue,
 } from '../../../../src/store/proposal.probe.ts'
 import {
-  activateTasks, artifactQuote, draftFor, promptDirection,
+  activateTasks, promptDirection,
 } from '../../../../src/store/task.probe.ts'
 import {
-  create, host, open, owner, pipeline, role, session, staff, staffInput, subscription, withJournal,
+  create, host, open, pipeline, role, session, staff, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import { ownerAuthority } from '../../../../src/store/question.probe.ts'
 import {
-  AiStaff, Direction, Markdown, Name, ProposalKey, Rationale, RelayedActKey, StaffingPlan, TaskKey, hostRole,
-  staffOf, taskPromptCriteria,
+  AiStaff, Markdown, ProposalKey, Rationale, RelayedActKey, StaffingPlan, hostRole, staffOf,
   type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -42,12 +39,6 @@ const plan: StaffingPlan = {
   staff: new Map([[hostStaff.key, hostStaff]]),
   subscriptions: new Map([[subscription.key, subscription]]),
 }
-// The direction's stage is reviewed by the owner.
-const ownerDirection = Schema.decodeUnknownSync(Direction)({
-  ...promptDirection,
-  stages: promptDirection.stages.map((stage) => ({ ...stage, reviewer: { _tag: 'Owner' as const } })),
-})
-
 const tagOf = (value: Plain | null): string => {
   if (typeof value === 'string') return value
   if (typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Map) &&
@@ -80,9 +71,9 @@ const proposeDirection = (journal: Journal, project: Project, key: Of<typeof Pro
   if (live?._tag !== 'Live') throw new Error('Missing the host session')
   const at = { line: 'Proposal', key } as const
   const opened = yield* cliProposal(journal, project, { ...at, move: 'open', input: {
-    subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: ownerDirection,
+    subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: promptDirection,
   } })
-  const submitted = yield* cliProposal(journal, opened.state, { ...at, move: 'submit', input: { value: ownerDirection } })
+  const submitted = yield* cliProposal(journal, opened.state, { ...at, move: 'submit', input: { value: promptDirection, risk: { _tag: 'None' } } })
   const proposal = submitted.state.proposals.get(key)
   if (!proposal) throw new Error('Missing the direction proposal')
   const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
@@ -97,14 +88,12 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
     const journal = yield* open(path)
     const created = (yield* create(journal, [maker])).state
     let project: Project = yield* acceptStaffing(journal, created, plan)
-    project = yield* activateTasks(journal, project, ownerDirection)
+    project = yield* activateTasks(journal, project, promptDirection)
     // No person serves a workflow role: staffing is AI staff only.
     let staffed = 'Owner'
     let done = 0
     const actors = new Set<string>()
     const refused = new Set<number>()
-    let reviewed = false
-    let stageKey: Of<typeof TaskKey> | undefined
     const pending = new Map<string, Of<typeof ProposalKey>>()
     const pendingAct = new Map<string, Of<typeof RelayedActKey>>()
     let stepIndex = 0

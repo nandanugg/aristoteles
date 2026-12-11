@@ -176,7 +176,7 @@ export const settingsSubmit = async (
   const draft = settingsDraft(project)
   if (draft) {
     const sent = await submit({ read: project.read, line: 'Proposal', key: draft.key,
-      move: 'submit', input: { value } })
+      move: 'submit', input: { value, risk: { _tag: 'None' } } })
     return Result.isFailure(sent) ? sent.failure : null
   }
   const key = ProposalKey.make(randomKey('proposal'))
@@ -184,7 +184,7 @@ export const settingsSubmit = async (
     move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
   if (Result.isFailure(opened)) return opened.failure
   const sent = await submit({ read: opened.success.read, line: 'Proposal', key,
-    move: 'submit', input: { value } })
+    move: 'submit', input: { value, risk: { _tag: 'None' } } })
   return Result.isFailure(sent) ? sent.failure : null
 }
 

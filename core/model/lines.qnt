@@ -163,9 +163,12 @@ module lines {
       else proposal
     | _ => proposal
   }
-  pure def proposalFacts(proposal: Proposal, by: int, holds: bool): Proposal = match proposal {
+  // A hold accepts a Direct fix and sends a Risky one to the owner. The caller names the
+  // judged risk; the onboarding and contract paths keep `false`.
+  pure def proposalFacts(proposal: Proposal, by: int, holds: bool, direct: bool): Proposal = match proposal {
     | ProposalReview(input) => if (input.review != By(by)) proposal
-      else if (holds) proposalMove(proposal, ProposalNext, WaitingForOwner(input.draft))
+      else if (holds) proposalMove(proposal, ProposalNext,
+        if (direct) Accepted(input.draft) else WaitingForOwner(input.draft))
       else proposalMove(proposal, SendBack, Drafting(input.draft))
     | _ => proposal
   }

@@ -271,7 +271,7 @@ test('the page and work wait list one ordered review queue with each entry’s n
     state = (yield* proposeStaffing(journal, state, plan, proposal)).state
     state = (yield* cliProposal(journal, state, {
       line: 'Proposal', key: proposal, move: 'submit',
-      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }, risk: { _tag: 'None' } },
     })).state
     const queue = hostReviewQueue(state)
     const rawRows = reviewQueueRows(state)
@@ -328,7 +328,7 @@ test('the queue marks the host’s own task and proposal, never the rows it revi
     state = (yield* proposeStaffing(journal, state, plan, reviewed)).state
     state = (yield* cliProposal(journal, state, {
       line: 'Proposal', key: reviewed, move: 'submit',
-      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }, risk: { _tag: 'None' } },
     })).state
     // The host's own proposal: it proposes a settings change the host then reviews.
     const settings = settingsValue(2, 10)
@@ -337,7 +337,7 @@ test('the queue marks the host’s own task and proposal, never the rows it revi
       input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: settings },
     }, staffAuthorityOf(live))).state
     state = (yield* cliProposal(journal, state, {
-      line: 'Proposal', key: proposed, move: 'submit', input: { value: settings },
+      line: 'Proposal', key: proposed, move: 'submit', input: { value: settings, risk: { _tag: 'None' } },
     }, staffAuthorityOf(live))).state
     const rows = reviewQueueRows(state)
     const ownTask = rows.find((row) => row._tag === 'Task' && row.task.key === own)
@@ -402,7 +402,7 @@ test('the task groups card shows the running group’s queue rank', () =>
     state = (yield* proposeStaffing(journal, state, plan, proposal)).state
     state = (yield* cliProposal(journal, state, {
       line: 'Proposal', key: proposal, move: 'submit',
-      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' } },
+      input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }, risk: { _tag: 'None' } },
     })).state
     const rows = reviewQueueRows(state)
     const running = rows.findIndex((row) => row._tag === 'Task' && row.task.key === key)

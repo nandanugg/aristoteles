@@ -33,7 +33,7 @@ const waitingDirection = (journal, project, key) => Effect.gen(function* () {
   const line = { line: 'Proposal', key }
   const opened = yield* cliProposal(journal, project, { ...line, move: 'open',
     input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction } })
-  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: direction } })
+  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: direction, risk: { _tag: 'None' } } })
   const proposal = submitted.state.proposals.get(key)
   if (!proposal) throw new Error('Missing direction proposal')
   const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)

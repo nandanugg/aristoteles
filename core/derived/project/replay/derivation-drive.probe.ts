@@ -216,7 +216,7 @@ const driveContract = (
     number: EventNumber.make(Number(number) + 1), actor: { _tag: 'Session', key: actor.key },
     read: ReadPosition.make(Number(number)), at,
     line: 'Proposal', key, from: 'Drafting', move: 'submit',
-    input: { value },
+    input: { value, risk: { _tag: 'None' } },
   })
   const submitted = applyProposalMove(opened.success, submittedEvent)
   if (Result.isFailure(submitted)) return submitted

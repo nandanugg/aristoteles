@@ -67,7 +67,7 @@ const acceptContract = (
     ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
   }, { _tag: 'Staff', session })
   const submitted = yield* cliProposal(journal, drafted.state, {
-    ...line, move: 'submit', input: { value },
+    ...line, move: 'submit', input: { value, risk: { _tag: 'None' } },
   }, { _tag: 'Staff', session })
   const proposalRecord = submitted.state.proposals.get(proposal)
   if (!proposalRecord) throw new Error('Missing contract proposal')
@@ -145,6 +145,7 @@ test('B4/B8: each broken promise keeps its own text on the part’s Done.back', 
     const submitted = yield* cliProposal(journal, assessed.state, {
       ...line, move: 'submit', input: {
         subject: { _tag: 'Contract', parent: parentKey }, value: { _tag: 'Contract', promises: replacement, basis: { _tag: 'None' } },
+        risk: { _tag: 'None' },
       },
     }, { _tag: 'Staff', session })
     const proposal = submitted.state.proposals.get(line.key)

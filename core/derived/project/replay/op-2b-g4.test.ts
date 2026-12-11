@@ -8,7 +8,7 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  ContractText, Direction, Name, ProposalKey, ReadPosition, TaskKey, taskReviewCriteria,
+  ContractText, Direction, ProposalKey, ReadPosition, TaskKey, taskReviewCriteria,
   type Of, type Project, type Task,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -201,7 +201,7 @@ const acceptContract = (
     ...line, move: 'open', input: { subject: { _tag: 'Contract', parent: parentKey }, previous: { _tag: 'None' }, value },
   }, { _tag: 'Staff', session })
   const submitted = yield* cliProposal(journal, drafted.state, {
-    ...line, move: 'submit', input: { value },
+    ...line, move: 'submit', input: { value, risk: { _tag: 'None' } },
   }, { _tag: 'Staff', session })
   const proposalRecord = submitted.state.proposals.get(proposal)
   if (!proposalRecord) throw new Error('Missing contract proposal')
@@ -275,6 +275,7 @@ test('a single returned part keeps every broken promise in its event, feedback a
       ...line, move: 'submit', input: {
         subject: { _tag: 'Contract', parent: parentKey },
         value: { _tag: 'Contract', promises: promises('replacement'), basis: { _tag: 'None' } },
+        risk: { _tag: 'None' },
       },
     }, { _tag: 'Staff', session })
     const proposal = submitted.state.proposals.get(line.key)

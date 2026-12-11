@@ -149,7 +149,7 @@ const waitingProposal = (journal: Journal, state: Project, value: ProposalValue)
   // The submission carries the encoded value: a staffing plan’s checked maps travel as arrays.
   const wire = Schema.encodeSync(ProposalValue)(value)
   const submitted = yield* cliProposal(journal, state, { ...proposalLine, move: 'submit',
-    input: { subject: { _tag: 'Fix', task: taskKey }, value: wire } }, byPipeline)
+    input: { subject: { _tag: 'Fix', task: taskKey }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value: wire } }, byPipeline)
   const draft = submitted.state.proposals.get(proposalKey)
   const live = submitted.state.sessions.get(session.key)
   if (!draft || live?._tag !== 'Live') throw new Error('Missing fix proposal')
@@ -194,7 +194,7 @@ const waitingOnboarding = (
   const wire = Schema.encodeSync(ProposalValue)(value)
   const opened = yield* cliProposal(journal, state, { ...line, move: 'open', input: {
     subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: wire } })
-  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: wire } })
+  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: wire, risk: { _tag: 'None' } } })
   const proposal = submitted.state.proposals.get(key)
   const live = submitted.state.sessions.get(session.key)
   if (!proposal || live?._tag !== 'Live') throw new Error('Missing project proposal')
@@ -233,7 +233,7 @@ test('accepting a direction fix relays the move and its recheck companions', () 
         rules: standard.rules.map((rule) => ({ ...rule, text: 'Use the clearest wording.' })) })),
     })
     const submitted = yield* cliProposal(journal, assessed, { ...proposalLine, move: 'submit',
-      input: { subject: { _tag: 'Fix', task: task2 }, value } }, byPipeline)
+      input: { subject: { _tag: 'Fix', task: task2 }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value } }, byPipeline)
     const draft = submitted.state.proposals.get(proposalKey)
     const live = submitted.state.sessions.get(session.key)
     if (!draft || live?._tag !== 'Live') throw new Error('Missing fix proposal')
@@ -501,7 +501,7 @@ test('a reviewing proposal is not relayable as a send back', () => withJournal((
     const raised = yield* raiseAfterReview(journal, (yield* working(journal)).state)
     const assessed = (yield* assess(journal, raised, 'Guidance')).state
     const submitted = yield* cliProposal(journal, assessed, { ...proposalLine, move: 'submit',
-      input: { subject: { _tag: 'Fix', task: taskKey }, value: direction } }, byPipeline)
+      input: { subject: { _tag: 'Fix', task: taskKey }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value: direction } }, byPipeline)
     expect(submitted.state.proposals.get(proposalKey)?.phase._tag).toBe('Reviewing')
     const refused = yield* Effect.result(relay(journal, submitted.state, actKey('bad-sendback'),
       { _tag: 'SendBack', proposal: proposalKey, why: why('No.') }))

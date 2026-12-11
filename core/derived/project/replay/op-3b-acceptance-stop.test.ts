@@ -66,7 +66,7 @@ const pendingContract = (journal: Journal, project: Project, proposal: Of<typeof
     const drafted = yield* cliProposal(journal, project, {
       ...line, move: 'open', input: { subject, previous: { _tag: 'None' }, value },
     }, { _tag: 'Staff' as const, session })
-    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } },
+    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } },
       { _tag: 'Staff' as const, session })
     const record = submitted.state.proposals.get(proposal)
     if (!record) throw new Error('Missing contract proposal')

@@ -32,11 +32,11 @@ const submitDirection = (journal: Journal, project: Project, value: Direction) =
   const drafted = yield* cliProposal(journal, project, { ...line, move: 'open', input: {
     subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
   } })
-  return (yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })).state
+  return (yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })).state
 })
 // A revised draft submits on the same proposal key; it never opens a second direction.
 const resubmitDirection = (journal: Journal, project: Project, value: Direction) =>
-  Effect.map(cliProposal(journal, project, { ...line, move: 'submit', input: { value } }),
+  Effect.map(cliProposal(journal, project, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } }),
     ({ state }) => state)
 
 test('a relayed send back revises an onboarding direction on its own proposal', () => withJournal((path) =>

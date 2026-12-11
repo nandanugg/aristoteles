@@ -95,7 +95,7 @@ function RoleCard({ project, submit }: {
               move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
             if (Result.isFailure(opened)) { setFailure(opened.failure); return }
             const sent = await submit({ read: opened.success.read, line: 'Proposal', key,
-              move: 'submit', input: { value } })
+              move: 'submit', input: { value, risk: { _tag: 'None' } } })
             setFailure(Result.isFailure(sent) ? sent.failure : null)
           } finally { setBusy(false) }
         }}>

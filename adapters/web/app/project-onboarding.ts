@@ -291,7 +291,7 @@ function RoleModal({ role, project, submit, openDirection, onClose }: {
                 input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: value.success } })
               if (Result.isFailure(opened)) { setFailure(opened.failure.why); return }
               const sent = await submit({ read: opened.success.read, line: 'Proposal', key, move: 'submit',
-                input: { value: value.success } })
+                input: { value: value.success, risk: { _tag: 'None' } } })
               setFailure(Result.isFailure(sent) ? sent.failure.why : null)
             } finally { setBusy(false) }
           }}>
@@ -349,14 +349,14 @@ function StaffingStep({ project, submit, onAccept }: {
     const key = draft?.key ?? ProposalKey.make(randomKey('proposal'))
     if (draft) {
       const sent = await submit({ read: project.read, line: 'Proposal', key, move: 'submit',
-        input: { value: decoded.success } })
+        input: { value: decoded.success, risk: { _tag: 'None' } } })
       return Result.isFailure(sent) ? sent.failure.why : null
     }
     const opened = await submit({ read: project.read, line: 'Proposal', key, move: 'open',
       input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: decoded.success } })
     if (Result.isFailure(opened)) return opened.failure.why
     const sent = await submit({ read: opened.success.read, line: 'Proposal', key, move: 'submit',
-      input: { value: decoded.success } })
+      input: { value: decoded.success, risk: { _tag: 'None' } } })
     return Result.isFailure(sent) ? sent.failure.why : null
   }
   return html`<section class="review-stage staffing-stage" aria-label="Staffing">

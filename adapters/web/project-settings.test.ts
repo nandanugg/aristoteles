@@ -57,7 +57,7 @@ test('the page opens and submits a settings proposal; nothing changes before the
       input: { subject: openInput, previous: { _tag: 'None' }, value } })
     expect(Result.isSuccess(draft)).toBe(true)
     if (Result.isFailure(draft)) return
-    const submitted = yield* post({ read: draft.success.read, line: 'Proposal', key, move: 'submit', input: { value } })
+    const submitted = yield* post({ read: draft.success.read, line: 'Proposal', key, move: 'submit', input: { value, risk: { _tag: 'None' } } })
     expect(Result.isSuccess(submitted)).toBe(true)
     const reviewed = yield* readOpenProject(journal)
     expect(reviewed.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
@@ -88,7 +88,7 @@ test('the gear re-bases an equal-value settings draft and acceptance stores the 
         const opened = yield* cliProposal(journal, state, { ...line(key), move: 'open', input: {
           subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: setting,
         } })
-        return yield* cliProposal(journal, opened.state, { ...line(key), move: 'submit', input: { value: setting } })
+        return yield* cliProposal(journal, opened.state, { ...line(key), move: 'submit', input: { value: setting, risk: { _tag: 'None' } } })
       })
     const review = (state: Project, key: Of<typeof ProposalKey>, verdict: 'Holds' | 'Breaks') => Effect.gen(function* () {
       const proposal = state.proposals.get(key)
@@ -173,7 +173,7 @@ test('the gear edits a settings draft the host sent back and activation is no lo
     const drafted = yield* cliProposal(journal, live.state, { ...line, move: 'open', input: {
       subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
     } })
-    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })
+    const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
     const proposal = submitted.state.proposals.get(key)
     if (!proposal) return yield* Effect.die('missing settings proposal')
     const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)

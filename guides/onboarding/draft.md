@@ -267,7 +267,7 @@ input:
 ```
 
 After the draft exists, submit the exact candidate with `move: submit` and
-`input: { value: <the same value> }` under the same `line`, `key`, and `move` file shape.
+`input: { value: <the same value>, risk: { _tag: None } }` under the same `line`, `key`, and `move` file shape.
 
 A responsibility value uses `_tag: Responsibility`, the role key, and the responsibility's
 summary, introduction, and duties.

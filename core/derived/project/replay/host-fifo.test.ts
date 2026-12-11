@@ -411,7 +411,7 @@ const draftContract = (journal: Journal, project: Project, line: ReturnType<type
   input: { subject: { _tag: 'Contract', parent }, previous: { _tag: 'None' }, value: contractValue(text) },
 }, { _tag: 'Staff', session: live })
 const submitContract = (journal: Journal, project: Project, line: ReturnType<typeof contractLine>, text: string, live: LiveSession) =>
-  cliProposal(journal, project, { ...line, move: 'submit', input: { value: contractValue(text) } }, { _tag: 'Staff', session: live })
+  cliProposal(journal, project, { ...line, move: 'submit', input: { value: contractValue(text), risk: { _tag: 'None' } } }, { _tag: 'Staff', session: live })
 
 test('an earlier contract review blocks a later task review in the shared host FIFO', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {

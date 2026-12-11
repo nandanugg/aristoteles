@@ -43,21 +43,26 @@ status:
 previous: { _tag: None }
 ```
 
-To submit the first fix, write
-`{ line: Proposal, key: <proposal-key>, move: submit, input: { subject: { _tag: Fix, task: <task-key> }, value } }`
+The pipeline judges each fix **Direct** or **Risky** with the same ruled tags as a relayed
+act. `Direct` is a small, scoped addition, such as a new rule scoped to some tasks;
+`Risky` changes the goal, rewrites or removes a rule, or changes stages, roles or artifacts,
+and carries `why`. To submit the first fix, write
+`{ line: Proposal, key: <proposal-key>, move: submit, input: { subject: { _tag: Fix, task: <task-key> }, risk, value } }`
 and run `work onboard submit <token> --on=<read> --file=fix.yaml`. The submitted draft goes to
-fresh review. If the owner sends it back, read the reason with
+fresh review. A `Direct` fix is accepted by that review when it holds; a `Risky` fix waits for
+the owner after the review. A review that finds the judgement wrong sends it back. If the
+review or the owner sends it back, read the reason with
 `work onboard show <token> <proposal-key>`, assess the task again, and submit a revised draft
-with `move: submit` and `input: { value }` on the same proposal. If the assessment changes the
-cause, the old draft is withdrawn.
+with `move: submit` and `input: { value, risk }` on the same proposal. If the assessment
+changes the cause, the old draft is withdrawn.
 
-## An owner-reviewed stage
+## A stage reviewed by a role
 
-When the stage's reviewer is `Owner`, a break is ordinary review feedback, not a raise: the
-owner reports `Breaks` with its evidence and the stage returns next or back by the normal
-review derivation (work guide live-work). AI staff cannot submit the owner's review. The
-owner's choices here — take as is, drop, accept a proposal — remain coordination decisions;
-they never substitute for the person's review facts.
+Every stage's reviewer is a role served by AI staff. A break is ordinary review feedback, not
+a raise: the reviewer reports `Breaks` with its evidence and the stage returns next or back by
+the normal review derivation (work guide live-work). The owner's choices here — take as is,
+drop, accept a proposal — remain coordination decisions; they never substitute for the
+reviewer's facts.
 
 ## The owner's choices
 
@@ -114,6 +119,7 @@ key: proposal:direction-fix
 move: submit
 input:
   subject: { _tag: Fix, task: task:example }
+  risk: { _tag: Risky, why: It rewrites a rule. }
   value:
     _tag: Direction
     name: Publish a region

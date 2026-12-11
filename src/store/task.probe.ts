@@ -28,7 +28,7 @@ export const acceptDirection = (journal: Journal, project: Project, value: Direc
   const proposalKey = ProposalKey.make('proposal:direction-' + project.read)
   const line = { line: 'Proposal', key: proposalKey } as const
   const drafted = yield* cliProposal(journal, current, { line: 'Proposal', key: proposalKey, move: 'open', input: { subject: { _tag: 'Onboarding' }, value, previous: previous ? { _tag: 'Version', version: previous } : { _tag: 'None' } } })
-  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })
+  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
   const proposal = submitted.state.proposals.get(proposalKey)
   if (!proposal) throw new Error('Missing direction to approve')
   // Onboarding directions wait for the owner directly; a later version still has its review.

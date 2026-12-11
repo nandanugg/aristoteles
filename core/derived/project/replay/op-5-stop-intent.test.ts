@@ -12,7 +12,7 @@ import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { Authority, CommitSubmission, submit } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import {
-  Direction, GuidanceText, Name, ProposalKey, Rationale, ReadPosition,
+  Direction, GuidanceText, ProposalKey, Rationale, ReadPosition,
   AiStaff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { digest } from '../../../services/project.ts'
@@ -69,7 +69,7 @@ const pendingFixReview = (journal: Journal) => Effect.gen(function* () {
     ...taskLine, move: 'assess', read: raised.read, input: { missed: 'Guidance', why },
   })).state
   const submitted = (yield* cliProposal(journal, assessed, {
-    ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, value: fixValue },
+    ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value: fixValue },
   }, { _tag: 'Staff', session })).state
   const proposal = submitted.proposals.get(proposalKey)
   const live = submitted.sessions.get(session.key)

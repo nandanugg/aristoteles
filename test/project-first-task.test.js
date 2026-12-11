@@ -213,7 +213,7 @@ exec sleep 90
       const line = { line: 'Proposal', key }
       put('draft.yaml', { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
       await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], live.token, key + ' open')
-      put('draft.yaml', { ...line, move: 'submit', input: { value } })
+      put('draft.yaml', { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
       const submitted = await apply(['onboard', 'submit', await basis(), '--file=draft.yaml'], live.token, key + ' submit')
       const phase = (await events()).find(({ number }) => number === submitted.number)?.line
       expect(phase).toBe('Proposal')
@@ -433,7 +433,7 @@ exec sleep 90
           ? { ...rule, text: 'Make the result clear and concise.' } : rule),
       })),
     }
-    put('fix.yaml', { line: 'Proposal', key: 'proposal:fix', move: 'submit', input: { subject: { _tag: 'Fix', task: raisedKey }, value: fixDraft } })
+    put('fix.yaml', { line: 'Proposal', key: 'proposal:fix', move: 'submit', input: { subject: { _tag: 'Fix', task: raisedKey }, risk: { _tag: 'Risky', why: 'It rewrites a rule.' }, value: fixDraft } })
     const beforeFixReview = new Set(readdirSync(captures))
     await apply(['onboard', 'submit', await basis(), '--file=fix.yaml'], live.token, 'submit fix')
     const fixReviewer = await fresh(beforeFixReview)

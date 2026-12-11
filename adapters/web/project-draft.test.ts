@@ -26,7 +26,7 @@ const seed = (path: string) => Effect.runPromise(Effect.scoped(Effect.gen(functi
   const drafted = yield* cliProposal(journal, project, {
     ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value },
   })
-  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value } })
+  const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
   const changed = submitted.state.proposals.get(key)
   if (!changed) return yield* Effect.die('no staffing draft')
   const assigned = yield* assignProposalReview(journal, changed, session, submitted.state.read)

@@ -58,7 +58,7 @@ module workProposalReviewCase {
     val served = current(state.session, 1, source._1)
     val fresh = belongs and served
     val accepted = fresh or not(liveGuard) or not(servedGuard)
-    val nextProposal = if (accepted) proposalFacts(state.proposal, 1, holds) else state.proposal
+    val nextProposal = if (accepted) proposalFacts(state.proposal, 1, holds, false) else state.proposal
     all {
       proposalPhase(state.proposal) == ProposalReview(NoPayload), state.child > 0,
       state' = { ...state, proposal: nextProposal, child: if (nextProposal == state.proposal) state.child else 0,

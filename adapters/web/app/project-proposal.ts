@@ -107,7 +107,7 @@ function ProposalCard({ proposal, project, read, submit, openDirection, stateWor
     if (busy || phase._tag !== 'Drafting') return
     setBusy(true)
     try {
-      const result = await submit({ read, line: 'Proposal', key: proposal.key, move: 'submit', input: { value } })
+      const result = await submit({ read, line: 'Proposal', key: proposal.key, move: 'submit', input: { value, risk: { _tag: 'None' } } })
       setFailure(Result.isFailure(result) ? result.failure : null)
     } finally { setBusy(false) }
   }

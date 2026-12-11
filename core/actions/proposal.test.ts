@@ -27,7 +27,7 @@ const choose = (line = first, choice: 'accept' | 'remove' = 'accept') =>
   ({ ...line, move: choice, input: {} })
 const missing = (code: string) => ({ _tag: 'Failure', failure: { code } })
 const ask = (key = first.key) => ({ line: 'Proposal', key, move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction } })
-const send = (line = first) => ({ ...line, move: 'submit', input: { value: direction } })
+const send = (line = first) => ({ ...line, move: 'submit', input: { value: direction, risk: { _tag: 'None' } } })
 
 test('a proposal pairs a contract value only with a contract subject', () => {
   const contract = Schema.decodeUnknownSync(ContractValue)({
@@ -204,7 +204,7 @@ test('departure retires the old child and releases the first proposal back into 
       run)
     expect(returned.state.proposals.get(first.key)?.phase._tag).toBe('Drafting')
     const revised = { ...direction, summary: Summary.make('Show the revised evidence') }
-    const resubmitted = yield* cliProposal(journal, returned.state, { ...send(), input: { value: revised } })
+    const resubmitted = yield* cliProposal(journal, returned.state, { ...send(), input: { value: revised, risk: { _tag: 'None' } } })
     expect(resubmitted.state.proposals.get(first.key)?.subject.value).toEqual(revised)
     expect(ownerProposals(resubmitted.state)).toEqual([])
   }))),
@@ -220,7 +220,7 @@ test('only the owner changes a responsibility, which takes effect after review a
     expect(yield* Effect.result(cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } }, staffAuthorityOf())))
       .toMatchObject(missing('WrongActor'))
     const draft = yield* cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
-    yield* cliProposal(journal, draft.state, { ...send(), input: { value } })
+    yield* cliProposal(journal, draft.state, { ...send(), input: { value, risk: { _tag: 'None' } } })
     const child = yield* launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     if (!child) throw new Error('Missing review')
     const proposal = child.state.proposals.get(first.key)
@@ -288,7 +288,7 @@ test('the page receives the committed review assignment dispatched by a submissi
     const draftStart = performance.now()
     const drafted = yield* cliProposal(journal, live.state, ask())
     yield* seen(draftStart)
-    const body: Submission = { read: drafted.state.read, ...first, move: 'submit', input: { value: direction } }
+    const body: Submission = { read: drafted.state.read, ...first, move: 'submit', input: { value: direction, risk: { _tag: 'None' } } }
     submitted = performance.now()
     const response = yield* projectSubmission(journal, new Request('http://localhost/project', {
       method: 'POST', body: JSON.stringify(body),
@@ -407,7 +407,7 @@ test('staffing stays effective while a replacement is reviewed, sent back, or re
     expect(staffingVersion(draft.state)?.value).toEqual(prior.value)
     const launch = launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     const review = (draft: Project) => Effect.gen(function* () {
-      yield* cliProposal(journal, draft, { ...send(), input: { value } })
+      yield* cliProposal(journal, draft, { ...send(), input: { value, risk: { _tag: 'None' } } })
       const assigned = yield* launch
       const phase = assigned?.state.proposals.get(first.key)?.phase
       if (!assigned || phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing review')
@@ -446,7 +446,7 @@ test('a settings proposal is the only way a setting changes and acceptance pins 
     expect(yield* Effect.result(cliProposal(journal, draft.state, { ...noop, move: 'open', input: {
       subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: settingsValue(1, 10),
     } }))).toMatchObject(missing('InvalidInput'))
-    const submitted = yield* cliProposal(journal, draft.state, { ...line, move: 'submit', input: { value } })
+    const submitted = yield* cliProposal(journal, draft.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
     const proposal = submitted.state.proposals.get(key)
     if (!proposal) throw new Error('Missing settings proposal')
     const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
@@ -465,7 +465,7 @@ test('a settings proposal is the only way a setting changes and acceptance pins 
     const secondDraft = yield* cliProposal(journal, accepted.state, { ...second, move: 'open', input: {
       subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: secondValue,
     } })
-    const secondSubmitted = yield* cliProposal(journal, secondDraft.state, { ...second, move: 'submit', input: { value: secondValue } })
+    const secondSubmitted = yield* cliProposal(journal, secondDraft.state, { ...second, move: 'submit', input: { value: secondValue, risk: { _tag: 'None' } } })
     const secondProposal = secondSubmitted.state.proposals.get(second.key)
     if (!secondProposal) throw new Error('Missing second settings proposal')
     const secondAssigned = yield* assignProposalReview(journal, secondProposal, session, secondSubmitted.state.read)
@@ -500,7 +500,7 @@ test('a moved-basis direction draft still refuses acceptance after resubmission'
         subject: { _tag: 'Onboarding' }, previous, value: directionValue,
       } })
     const submit = (state: Project, key: Of<typeof ProposalKey>, directionValue: typeof direction) =>
-      cliProposal(journal, state, { ...line(key), move: 'submit', input: { value: directionValue } })
+      cliProposal(journal, state, { ...line(key), move: 'submit', input: { value: directionValue, risk: { _tag: 'None' } } })
     const review = (state: Project, key: Of<typeof ProposalKey>, verdict: 'Holds' | 'Breaks') => Effect.gen(function* () {
       const proposal = state.proposals.get(key)
       if (!proposal) return yield* Effect.die('missing direction proposal')
