@@ -22,6 +22,8 @@ import {
   takeAsIsEligibility, type Budget, type Of, type Project,
 } from '../core/schema/project.ts'
 import { PROJECT_APPLICATION, PROJECT_FORMAT } from '../src/store/schema.ts'
+import { journalGuidance } from '../src/store/project.ts'
+import { foldWithHistory } from '../core/state/project.ts'
 import { openProjectJournal } from '../src/store/project.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
@@ -201,10 +203,11 @@ test('a spent run counts wall time as well as tokens', () =>
     ])).state
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
     const opened = events.find((event) => event.line === 'Task' && event.key === runKey && event.from === null)!
-    const soon = runBudgetStatus(project, project.tasks.get(runKey)!, events, opened.at)
+    const history = Result.getOrThrow(foldWithHistory(events, null, journalGuidance(journal).snapshot())).history
+    const soon = runBudgetStatus(project, project.tasks.get(runKey)!, events, opened.at, history)
     expect(soon.spent).toEqual({ _tag: 'Available' })
     const after = runBudgetStatus(project, project.tasks.get(runKey)!, events,
-      Schema.decodeUnknownSync(Schema.DateTimeUtcFromString)('2099-01-01T00:00:00.000Z'))
+      Schema.decodeUnknownSync(Schema.DateTimeUtcFromString)('2099-01-01T00:00:00.000Z'), history)
     expect(after.spent).toEqual({ _tag: 'Used' })
     expect(after.limit.minutes).toEqual({ _tag: 'Limited', max: 1 })
   })))))

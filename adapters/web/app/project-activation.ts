@@ -32,8 +32,10 @@ export const activationStep = (phase: ProjectPhase): string => {
 const phaseWords = (phase: ProjectPhase): string =>
   phase._tag === 'Active' ? 'Active · work NotStarted' : phase._tag
 
-const stepWords = (project: Project): string =>
-  project.phase._tag === 'Onboarding' && approvedProposals(project)
+const stepWords = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): string =>
+  project.phase._tag === 'Onboarding' && approvedProposals(project, guidance)
     ? 'Review the activation files and artifacts, then approve them.'
     : activationStep(project.phase)
 
@@ -85,9 +87,11 @@ const gateWords = (project: Project): readonly string[] => {
   ]
 }
 
-const approvedVersions = (project: Project, phase: ProjectPhase): readonly NonNullable<ReturnType<typeof approvedProposals>>[number][] =>
-  phase._tag === 'Onboarding' ? approvedProposals(project) ?? []
-    : approvedProposals(project, phase.approvedIn) ?? []
+const approvedVersions = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, phase: ProjectPhase,
+): readonly NonNullable<ReturnType<typeof approvedProposals>>[number][] =>
+  phase._tag === 'Onboarding' ? approvedProposals(project, guidance) ?? []
+    : approvedProposals(project, guidance, phase.approvedIn) ?? []
 
 const filesOf = (phase: ProjectPhase, reviewed: Of<typeof ApprovedFiles> | null): readonly ApprovedFile[] | null =>
   phase._tag === 'Onboarding' ? reviewed : phase.files
@@ -115,7 +119,8 @@ const hostWords = (project: Project): string => {
   }
 }
 
-function ActivationPanel({ project, submit, markerFiles }: {
+function ActivationPanel({ project, guidance, submit, markerFiles }: {
+  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly project: Project
   readonly submit: (submission: Submission) => Promise<Result.Result<Project, Refusal>>
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
@@ -154,18 +159,18 @@ function ActivationPanel({ project, submit, markerFiles }: {
     } finally { setBusy(false) }
   }
   const files = filesOf(activation, reviewed)
-  const versions = approvedVersions(project, activation)
+  const versions = approvedVersions(project, guidance, activation)
   const onboardingArtifacts = versions.flatMap(({ value }) => value._tag === 'Direction' ? value.artifacts : [])
   const chosen = reviewArtifacts ?? onboardingArtifacts.map(({ name }) => Name.make(name))
   const gate = activation._tag === 'Onboarding' ? gateWords(project) : []
-  const canReview = activation._tag === 'Onboarding' && approvedProposals(project) !== null
+  const canReview = activation._tag === 'Onboarding' && approvedProposals(project, guidance) !== null
   return html`<section aria-label="Activation" class="activation">
     <header class="activation-head">
       <h2>${icon(icons.power, 18)} Activation</h2>
       <span class="chip">${activation._tag}</span>
     </header>
     <p class="activation-step"><span>Phase · ${phaseWords(activation)}</span>
-      <span>Step · ${stepWords(project)}</span></p>
+      <span>Step · ${stepWords(project, guidance)}</span></p>
     ${activation._tag === 'Onboarding' && !canReview ? html`<div class="activation-gate">
       <p>Accept the onboarding proposals before activation.</p>
       ${gate.length ? html`<ul>${gate.map((words) => html`<li key=${words}>${words}</li>`)}</ul>` : null}

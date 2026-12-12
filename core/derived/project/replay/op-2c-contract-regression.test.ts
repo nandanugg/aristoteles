@@ -1,4 +1,5 @@
 import { dirname } from 'node:path'
+import { journalGuidance } from '../../../services/project.ts'
 import { chromium } from 'playwright'
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
@@ -150,7 +151,7 @@ test('B18 treats an unchanged promise as unchanged across contract versions and 
     expect(phase.outcomes.flatMap((outcome) =>
       'criterion' in outcome && outcome.criterion._tag === 'Contract' ? [outcome.criterion.text] : []))
       .toEqual([promises('v2')[1]!, promises('v3')[0]!])
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done)
   })))))
 
 // One part finishes under V1 and rechecks under V2; its sibling finishes under V2. The
@@ -186,7 +187,7 @@ test('the CLI wait lists the current criteria and labels earlier execution contr
     expect(taskReviewCriteria(state, parent).filter(({ _tag }) => _tag === 'Contract').map(({ text }) => text))
       .toEqual([...promises('v2')])
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
-    const { history } = Result.getOrThrow(foldWithHistory(events))
+    const { history } = Result.getOrThrow(foldWithHistory(events, null, journalGuidance(journal).snapshot()))
     const words = String(taskReviewWaitText(state, history, events, [parent], parentKey, state.read))
     const [current, earlier] = words.split('Earlier execution contracts (history):')
     expect(current).toContain('Criteria this review checks:')

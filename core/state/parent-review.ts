@@ -2,9 +2,9 @@ import { Result } from 'effect'
 import { completionBefore, resolveResult, type History } from './history.ts'
 export { resolveResult } from './history.ts'
 import {
-  EventNumber, FileContents, LineNumber, Quote, QuoteText, Rationale, carriedKeys, carriedResults, finishedParts, parentOf, quoteIn, refuse, sameObservation, settingsOf, taskMembership,
+  EventNumber, FileContents, LineNumber, Name, Quote, QuoteText, Rationale, carriedKeys, carriedResults, finishedParts, parentOf, quoteIn, refuse, sameObservation, settingsOf, taskMembership,
   type BreakingOutcome, type CollectedResults, type CompletedResult, type PromiseCitation, type Lines, type Of, type PartResult,
-  type Project, type Refusal, type ReturnReason, type StoredEvent, type Task, type Evidence, type TaskQuote, type WholeFile,
+  type Project, type ProposalValue, type Refusal, type ReturnReason, type StoredEvent, type Task, type Evidence, type TaskQuote, type WholeFile,
 } from '../schema/project.ts'
 
 const currentResult = (task: Task): Of<typeof PartResult> | undefined =>
@@ -466,7 +466,8 @@ export const reusable = (project: Project, history: History, parent: Task, later
   reuseReturn(project, history, parent, later) ? 'ReviewAgain' : 'Reuse'
 
 export const collectParts = (
-  project: Project, task: Task, read: Project['read'], closed: readonly Task['key'][] = [],
+  project: Project, task: Task, read: Project['read'], closed: readonly Task['key'][],
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
 ): Result.Result<Omit<Of<typeof CollectedResults>, '_tag' | 'reportedIn'>, Refusal> => {
   if (task.work._tag !== 'Parent' || task.phase._tag !== 'Split' || taskMembership(project, task) !== 'Current')
     return Result.fail(refuse('WrongMove', Rationale.make('Collect the results of a current split task.')))
@@ -494,7 +495,7 @@ export const collectParts = (
     feedback: task.phase.feedback._tag === 'Review'
       ? { _tag: 'Review', breaks: task.phase.feedback.breaks } : { _tag: 'None' },
     // The parent's review round starts with this collection; it keeps this value.
-    retryLimit: settingsOf(project).retryLimit,
+    retryLimit: settingsOf(project, guidance).retryLimit,
   })
 }
 
@@ -704,7 +705,7 @@ export const returnedParts = (
       const { feedback } = task.phase
       const parts = finishedParts(project, task)
       if (!parts) return Result.fail(refuse('WrongMove', Rationale.make('Wait for all current direct parts to finish.')))
-      const collection = collectParts(project, task, project.read)
+      const collection = collectParts(project, task, project.read, [], history.guidance)
       if (Result.isFailure(collection)) return Result.fail(collection.failure)
       const [evidence] = feedback.promises.map(({ evidence: cited }) => cited)
       if (!evidence) return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite the broken promise in the parent’s result.')))

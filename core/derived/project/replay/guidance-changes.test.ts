@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { dirname, join } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { Effect, Result, Schema } from 'effect'
@@ -75,11 +76,14 @@ const firstDone = (journal: Journal) => Effect.gen(function* () {
 })
 const latestAccepted = (project: Project): Of<typeof DirectionVersion> => {
   let found: Of<typeof DirectionVersion> | undefined
+  let latest = 0
   for (const proposal of project.proposals.values()) {
     const version = acceptedVersion(proposal)
     if (version?.value._tag !== 'Direction') continue
-    if (!found || version.acceptedIn > found.acceptedIn)
-      found = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
+    if (version.acceptedIn > latest) {
+      latest = version.acceptedIn
+      found = { number: version.number, value: version.value }
+    }
   }
   return found ?? project.tasks.get(taskKey)!.direction
 }
@@ -163,10 +167,10 @@ test('a changed rule reopens Done, carries the unaffected direction outcome and 
     const final = yield* reviewed(journal, child, taskKey, changedFacts(child, taskKey))
     expect(final.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
     expect(doneOutcomes(final.state).filter((outcome) => outcome._tag === 'Holds')).toHaveLength(2)
-    const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null))))
+    const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null)), journalGuidance(journal).snapshot()))
     expect(history.size).toBe(2)
     expect(history.get(done.event.number)?.result.outcomes).toEqual(before)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(final.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(final.state)
   })))), 30_000)
 
 test('removing a rule drops its outcome and a repeated acceptance does not reopen again', () => withJournal((path) =>
@@ -267,10 +271,10 @@ test('a superseding acceptance refuses the old report, replaces the basis and co
     const fresh = yield* assigned(journal, ready.state, taskKey)
     const final = yield* reviewed(journal, fresh, taskKey, changedFacts(fresh, taskKey))
     expect(final.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
-    const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null))))
+    const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null)), journalGuidance(journal).snapshot()))
     const basis = [...history.values()].filter(({ task }) => task === taskKey).at(-1)
     expect(basis?.result.outcomes).toHaveLength(2)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(final.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(final.state)
   })))), 30_000)
 
 // ---- Focused state tests ---------------------------------------------------
@@ -498,7 +502,7 @@ test('a parent that re-enters review attaches its own changed tier basis', () =>
     const parentReviewer = yield* assigned(journal, accepted, chain.root)
     const parentAgain = (yield* reviewed(journal, parentReviewer, chain.root, changedFacts(parentReviewer, chain.root, 'Holds', quoteFor('piece.txt')))).state
     expect(parentAgain.tasks.get(chain.root)?.phase._tag).toBe('Done')
-    expect(Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null)))).size).toBe(3)
+    expect(Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null)), journalGuidance(journal).snapshot())).size).toBe(3)
   })))), 30_000)
 
 test('a newly scoped standard reopens its Done part and returns the Done parent to Split', () => withJournal((path) =>
@@ -539,7 +543,7 @@ test('a newly scoped standard reopens its Done part and returns the Done parent 
     const parentReviewer = yield* assigned(journal, partAgain, chain.root)
     const parentAgain = (yield* reviewed(journal, parentReviewer, chain.root, currentFacts(parentReviewer, chain.root, 'Holds', quoteFor('piece.txt')))).state
     expect(parentAgain.tasks.get(chain.root)?.phase._tag).toBe('Done')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(parentAgain)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(parentAgain)
   })))), 30_000)
 
 test('an owner-accepted completion stays in the history after a recheck', () => withJournal((path) =>
@@ -566,7 +570,7 @@ test('an owner-accepted completion stays in the history after a recheck', () => 
     const fresh = yield* assigned(journal, accepted, taskKey)
     const final = (yield* reviewed(journal, fresh, taskKey, changedFacts(fresh, taskKey))).state
     expect(final.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Reviewed' } })
-    const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null))))
+    const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null)), journalGuidance(journal).snapshot()))
     expect(history.size).toBe(2)
     expect(history.get(firstEvent)?.result).toMatchObject({ doneIn: firstEvent, accepted: { _tag: 'Owner', why } })
   })))), 30_000)
@@ -809,7 +813,7 @@ for (const kind of kinds) test('guidance changes witness — ' + kind, () => wit
       })
       dispatchedList(trace.states.at(-1)!.state, state.tasks.get(taskKey)?.phase, kind)
     }
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))), 30_000)
 
 for (const kind of kinds) test('guidance reopen witness — ' + kind, () => withJournal((path) =>
@@ -858,7 +862,7 @@ for (const kind of kinds) test('guidance reopen witness — ' + kind, () => with
       // The mutant model reopens; the real guard keeps the task Done.
       expect(state.tasks.get(taskKey)?.phase._tag).toBe('Done')
     }
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))), 30_000)
 
 for (const kind of kinds) test('guidance outcomes witness — ' + kind, () => withJournal((path) =>
@@ -900,7 +904,7 @@ for (const kind of kinds) test('guidance outcomes witness — ' + kind, () => wi
       expect(basis.unaffected).toHaveLength(1)
       expect(finished).toBe(false)
     }
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))), 30_000)
 
 const versionOf = (tag: string) =>

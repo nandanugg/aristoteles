@@ -32,10 +32,10 @@ export const reviewTask = (
   const limit = reviewRetryLimit(phase)
   const recheck = phase.basis._tag === 'Recheck' ? phase.basis : undefined
   // A newer accepted version invalidates the old basis; late facts are never merged.
-  if (latestApplicable(project, task))
+  if (latestApplicable(project, history.guidance, task))
     return Result.fail(refuse('Stale', Rationale.make('The guidance changed after this review read the result.')))
   // A newer acceptance superseded this open recheck; its facts are stale, never merged.
-  if (recheck && supersedePlan(project, task, recheck))
+  if (recheck && supersedePlan(project, history.guidance, task, recheck))
     return Result.fail(refuse('Stale', Rationale.make('The guidance changed after this review read the result.')))
   // A parent may not review a collection whose direct result has left Done.
   if (result._tag === 'CollectedResults') {

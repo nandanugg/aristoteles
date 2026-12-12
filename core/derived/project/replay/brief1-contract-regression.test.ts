@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import { startChild } from '../../../actions/staff-session.ts'
@@ -159,7 +160,7 @@ test('B4/B8: each broken promise keeps its own text on the part’s Done.back', 
 
     expect(accepted.following.map(({ line: eventLine, from, move }) => [eventLine, from, move]))
       .toContainEqual(['Task', 'Raised', 'applyFix'])
-    expect(Result.getOrThrow(Result.flip(fold([accepted.event], review.state))))
+    expect(Result.getOrThrow(Result.flip(fold([accepted.event], review.state, journalGuidance(journal).snapshot()))))
       .toMatchObject({ code: 'WrongMove' })
     const parent = accepted.state.tasks.get(parentKey)!
     expect(parent.phase).toMatchObject({ _tag: 'Split', feedback: { _tag: 'BrokenPromise' } })
@@ -210,7 +211,7 @@ test('B11: accepting a changed contract rechecks every part pinned to the old ve
     // current promise is new to its proof.
     expect(rechecked.basis.removed).toEqual([])
     expect(project.tasks.get(TaskKey.make('task:recheck-second'))?.phase).toMatchObject({ _tag: 'Sent' })
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(project)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(project)
   })))))
 
 test('B3: an accepted contract still binds while a newer replacement drafts', () => withJournal((path) =>

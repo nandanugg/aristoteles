@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
@@ -10,7 +11,7 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
-import { Direction, EventNumber, Projection, ProposalKey, ReadPosition, StoredEvents, TaskKey, taskReviewCriteria, type Project } from '../../../schema/project.ts'
+import { Direction, EventNumber, Projection, ProposalKey, ProposalValue, ReadPosition, StoredEvents, TaskKey, taskReviewCriteria, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { readTrace } from './driver.ts'
@@ -141,10 +142,12 @@ const replayWitness = (setup: Setup, kind: 'success' | 'fault' | 'mutant') =>
     const journal = yield* open(path)
     const { before, committed: { event, following, state } } = yield* setup(journal)
     const events = (yield* journal.eventsAfter(ReadPosition.make(0))).filter((event) => event.number <= before.read)
-    const page = Result.getOrThrow(openPageProject(
-      Schema.encodeSync(Schema.Struct({ project: Projection, events: StoredEvents }))({ project: before, events }),
-      () => {},
-    ))
+    const page = Result.getOrThrow(openPageProject({
+      ...Schema.encodeSync(Schema.Struct({ project: Projection, events: StoredEvents }))({ project: before, events }),
+      guidance: [...journalGuidance(journal).snapshot()].map(([key, value]) => ({
+        key, value: Schema.encodeSync(ProposalValue)(value),
+      })),
+    }, () => {}))
     const observed = new Set()
     for (const step of trace.states.slice(1)) {
       if (!step.action) continue
@@ -159,7 +162,7 @@ const replayWitness = (setup: Setup, kind: 'success' | 'fault' | 'mutant') =>
       const batch = [event, ...sequence.map((move, index) => ({
         ...move, number: EventNumber.make(event.number + index + 1), read: ReadPosition.make(event.number + index),
       }))]
-      const replayed = fold(batch, before)
+      const replayed = fold(batch, before, journalGuidance(journal).snapshot())
       const browser = receiveProjectPayload(page, encode(batch))
       if (delivery === 'Full') {
         expect(Result.getOrThrow(replayed)).toEqual(state)

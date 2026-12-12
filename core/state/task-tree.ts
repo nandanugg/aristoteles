@@ -22,8 +22,7 @@ const factIdentity = (facts: readonly Of<typeof Fact>[], keep: (name: string) =>
 export const itemIdentityFacts = (facts: readonly Of<typeof Fact>[]): Of<typeof Rationale> =>
   factIdentity(facts, (name) => !RUN_CONTROL_FACTS.has(name))
 
-export const acceptedDirection = (project: Project, direction: Of<typeof DirectionVersion>, read: Of<typeof ReadPosition>) => {
-  if (direction.acceptedIn > read) return undefined
+export const acceptedDirection = (project: Project, direction: Of<typeof DirectionVersion>) => {
   const pick = projectPicks(project).get(versionKey({ kind: 'Direction', name: direction.value.name }))
   return pick?.number === direction.number ? direction : undefined
 }

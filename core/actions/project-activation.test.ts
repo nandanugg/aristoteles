@@ -17,7 +17,7 @@ import { ApprovedFiles, Direction, LaunchText, Name, ProposalKey, Rationale, Rea
 import { HostCredential, LaunchNonce } from '../services/project.ts'
 import { applyEvent } from '../state/project.ts'
 import { Authority } from './project.ts'
-import { readOpenProject } from './staff-session.ts'
+import { readOpenProject, readProjectWithHistory } from './staff-session.ts'
 
 const auth = Effect.provideService(Authority, { actor: Effect.succeed(ownerAuthority) })
 const reason = Rationale.make('The owner asked to restore the original.')
@@ -84,10 +84,11 @@ test('current ack, rejected edits and durable binding are checked against actual
       line: 'Project', from: 'Activating', move: 'next', input: { session: hostKey(1) },
       number: committed.event.number + 1, read: committed.event.number,
     }])
-    const sessionOnly = Result.getOrThrow(applyEvent(before, committed.event))
+    const { history } = yield* readProjectWithHistory(f.journal)
+    const sessionOnly = Result.getOrThrow(applyEvent(before, committed.event, history))
     expect(sessionOnly.phase).toEqual(before.phase)
     expect(sessionOnly.sessions.get(hostKey(1))?._tag).toBe('Live')
-    expect(Result.getOrThrow(applyEvent(sessionOnly, committed.following[0]!))).toEqual(committed.state)
+    expect(Result.getOrThrow(applyEvent(sessionOnly, committed.following[0]!, history))).toEqual(committed.state)
     const reopened = yield* open(path)
     const recovered = projectActivationOperations(f.directory, reopened, f.provider)
     expect(yield* recovered.reconcile).toBeNull()

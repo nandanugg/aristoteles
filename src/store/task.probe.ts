@@ -4,7 +4,7 @@ import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../../core/actions/task.ts'
 import { hostRole, staffedIn, staffingVersion,
-  ApprovedFiles, Direction, EventNumber, Name, ReadPosition, Rationale, TokenCount, VersionNumber, refuse, rolesOf, ProposalKey, StaffSessionKey, Submission, TaskDraft, TaskKey, staffOf,
+  ApprovedFiles, Direction, Name, ReadPosition, Rationale, TokenCount, VersionNumber, refuse, rolesOf, ProposalKey, StaffSessionKey, Submission, TaskDraft, TaskKey, staffOf,
   type Of, type Project,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
@@ -16,7 +16,7 @@ export const taskKey = TaskKey.make('task:sample')
 export const taskLine = { line: 'Task', key: taskKey } as const
 export const boundHost = session.key
 
-export const acceptDirection = (journal: Journal, project: Project, value: Direction, previous?: Of<typeof TaskDraft>['direction'] | { readonly number: Of<typeof VersionNumber>; readonly value: Direction; readonly acceptedIn: Of<typeof EventNumber> }) => Effect.gen(function* () {
+export const acceptDirection = (journal: Journal, project: Project, value: Direction, previous?: Of<typeof TaskDraft>['direction'] | { readonly number: Of<typeof VersionNumber>; readonly value: Direction }) => Effect.gen(function* () {
   const assigned = staffOf(project, hostRole(project).key)!
   const existing = [...project.sessions.values()].find((value) => value._tag === 'Live' && value.staff === assigned.key)
   const key = existing?.key ?? StaffSessionKey.make('session:direction-' + project.read)

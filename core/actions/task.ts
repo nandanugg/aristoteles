@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { Rationale, refuse, declaredNames, projectGuidance, versionKey, namedArtifacts, liveSession, activeWork, boundHostSession, staffOfSession, taskRole, taskLine, validateRunFacts, type CommandOutcome, type Of, type Refusal, type Project, type StoredEvent, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
+import { Rationale, refuse, declaredNames, guidanceKey, namedArtifacts, liveSession, activeWork, boundHostSession, staffOfSession, taskRole, taskLine, validateRunFacts, type CommandOutcome, type Of, type Refusal, type Project, type StoredEvent, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { Authority, recordObserved, submit } from './project.ts'
@@ -10,8 +10,7 @@ export const sendTask = (
 ): Effect.Effect<Committed, Refusal, Authority> => Effect.gen(function* () {
   // A task may name only facts its own pinned Direction declares. The Direction is the one
   // declaration; a new fact is a guidance change, never an unannounced task input.
-  const value = projectGuidance((yield* readProjectWithHistory(journal)).project)
-    .get(versionKey(input.direction))
+  const value = (yield* readProjectWithHistory(journal)).history.guidance.get(guidanceKey(input.direction))
   const direction = value?._tag === 'Direction' ? value : undefined
   if (!direction)
     return yield* Effect.fail(refuse('Stale', Rationale.make('The task direction is not in the shared guidance store.')))

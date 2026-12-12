@@ -51,7 +51,7 @@ test('the page serves an empty journal and accepts the opening', () => withJourn
     expect(existsSync(path)).toBe(true)
     const empty = await fetch(new URL('api/project/snapshot', server.url))
     expect(empty.status).toBe(200)
-    expect(await empty.json()).toEqual({ project: null, events: [] })
+    expect(await empty.json()).toEqual({ project: null, events: [], guidance: [] })
     const opened = await fetch(new URL('api/project/submissions', server.url), {
       method: 'POST',
       headers: { origin: server.url.origin, 'content-type': 'application/json' },
@@ -62,7 +62,7 @@ test('the page serves an empty journal and accepts the opening', () => withJourn
       }),
     })
     expect(opened.status).toBe(200)
-    expect(await opened.json()).toMatchObject([{ line: 'Project', from: null, move: 'open' }])
+    expect(await opened.json()).toMatchObject({ events: [{ line: 'Project', from: null, move: 'open' }], guidance: [] })
     const snapshot: { project: { phase: { _tag: string }, owner: { _tag: string } } | null } =
       await (await fetch(new URL('api/project/snapshot', server.url))).json()
     expect(snapshot.project).toMatchObject({ phase: { _tag: 'Onboarding' }, owner: { _tag: 'Human' } })
@@ -95,7 +95,7 @@ test('the shipped page accepts a staff report with its own credential', () => wi
       }),
     })
     expect(response.status).toBe(200)
-    expect(await response.json()).toMatchObject([{ line: 'Task', key: taskKey, from: 'Working', move: 'next' }])
+    expect(await response.json()).toMatchObject({ events: [{ line: 'Task', key: taskKey, from: 'Working', move: 'next' }] })
     const after = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
     const phase = after.tasks.get(taskKey)?.phase
     expect(phase?._tag === 'ReadyToReview' || phase?._tag === 'Reviewing').toBe(true)

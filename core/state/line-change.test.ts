@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { open, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { resultInput, taskKey, toWorking } from '../../src/store/task.probe.ts'
@@ -150,7 +151,7 @@ test('line guard refuses a cross-line write and a next that never advances', () 
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const { state: before } = yield* toWorking(journal)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(before)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(before)
     const committed = yield* staffInput(journal, resultInput(before.read))
     const { event } = committed
     const after = Result.getOrThrow(applyEvent(before, event))

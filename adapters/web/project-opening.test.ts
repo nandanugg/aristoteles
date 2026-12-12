@@ -13,7 +13,7 @@ test('the empty served page can open once for the owner', () => withJournal(asyn
   const server = await startTestServer(path, {}, 0)
   try {
     const snapshot = new URL('api/project/snapshot', server.url)
-    expect(await (await fetch(snapshot)).json()).toEqual({ project: null, events: [] })
+    expect(await (await fetch(snapshot)).json()).toEqual({ project: null, events: [], guidance: [] })
     // The page names the owner without identifying them.
     expect(await (await fetch(new URL('api/project/owner', server.url))).json()).toEqual({ owner: 'the owner' })
     const opening = { owner, roles: [host, pipeline], staff: Schema.encodeSync(AiStaff)(staff), subscription }

@@ -10,7 +10,7 @@ import { Result } from 'effect'
 import { FileContents } from '../../../core/schema/project.ts'
 import {
   Rationale, Name, factValueWords, proposalArtifactDiff, roleOf,
-  type Direction, type Of, type Project, type Proposal, type ProposalKey, type RoleKey,
+  type Direction, type Of, type Project, type Proposal, type ProposalKey, type ProposalValue, type RoleKey,
 } from '../../../core/schema/project.ts'
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
 import { taskProblemWords } from '../../../core/derived/project/owner-waits.ts'
@@ -245,8 +245,9 @@ function DirectionBody({ direction, project }: {
 export const directionBody = (props: Parameters<typeof DirectionBody>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${DirectionBody} ...${props} key=${key} />`
 
-function DirectionModal({ project, proposalKey, submit, onClose }: {
+function DirectionModal({ project, guidance, proposalKey, submit, onClose }: {
   readonly project: ScreenProps['project']
+  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly proposalKey: Of<typeof ProposalKey>
   readonly submit: ScreenProps['submit']
   readonly onClose: () => void
@@ -283,7 +284,7 @@ function DirectionModal({ project, proposalKey, submit, onClose }: {
   const body = html`${directionBody({ direction, project })}
     ${proposal.phase._tag === 'Accepted'
       ? html`<p class="muted">Version ${proposal.phase.number} · ${proposalBasisWords(proposal.basis)}</p>` : null}
-    ${artifactChanges(proposalArtifactDiff(project, proposal))}
+    ${artifactChanges(proposalArtifactDiff(project, guidance, proposal))}
     ${questions.length ? html`<section class="review-questions" aria-label="Questions">
       ${questions.map((question) => questionCard({
         key: question.changedIn, question, owner: { _tag: 'Proposal', key: proposal.key },
@@ -319,8 +320,8 @@ export const directionModal = (props: Parameters<typeof DirectionModal>[0], key?
 // oldest change first. A card opens the same modal the proposal cards use. Accepted fixes are
 // not cards: they are versions, and their place is the version history below the grid, with the
 // Pipeline's judgement and the reason the fix was made (D7).
-function DirectionsView({ project, openDirection }: Pick<ScreenProps, 'project' | 'openDirection'>) {
-  const accepted = new Set(acceptedDirections(project).map((version) => version.acceptedIn))
+function DirectionsView({ project, history, openDirection }: Pick<ScreenProps, 'project' | 'history' | 'openDirection'>) {
+  const accepted = new Set(acceptedDirections(project, history.guidance).map((version) => version.acceptedIn))
   const proposals = [...project.proposals.values()].filter((proposal) => {
     if (directionOf(proposal) === undefined) return false
     // A Direct fix is small: it appears only in the history, never as its own direction card.
@@ -331,7 +332,7 @@ function DirectionsView({ project, openDirection }: Pick<ScreenProps, 'project' 
   }).sort((left, right) =>
     Number(right.phase._tag === 'WaitingForOwner') - Number(left.phase._tag === 'WaitingForOwner') ||
     left.changedIn - right.changedIn)
-  const history = [...project.proposals.values()].flatMap((proposal) => {
+  const versions = [...project.proposals.values()].flatMap((proposal) => {
     const direction = directionOf(proposal)
     return direction !== undefined && proposal.phase._tag === 'Accepted'
       ? [{ proposal, direction, number: proposal.phase.number, acceptedIn: proposal.phase.acceptedIn }] : []
@@ -361,9 +362,9 @@ function DirectionsView({ project, openDirection }: Pick<ScreenProps, 'project' 
       </button>`
     })}
     </div>` : html`<p class="muted">No direction is accepted yet. The host drafts one during onboarding.</p>`}
-    ${history.length ? html`<section aria-label="Version history">
+    ${versions.length ? html`<section aria-label="Version history">
       <h2 class="section-title">Version history</h2>
-      <ol class="direction-history">${history.map(({ proposal, direction, number }) => {
+      <ol class="direction-history">${versions.map(({ proposal, direction, number }) => {
         const subject = proposal.subject
         const task = subject._tag === 'Fix' ? project.tasks.get(subject.task) : undefined
         const problem = task === undefined ? [] : taskProblemWords(task)

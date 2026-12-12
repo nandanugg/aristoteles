@@ -5,12 +5,12 @@ import { Direction } from './direction.ts'
 import { Risk } from './lines.ts'
 import { ReviewFacts, reviewing } from './review.ts'
 import { Responsibility, StaffingPlan } from './staff.ts'
-import { Version, versionKey } from './version.ts'
+import { Version, guidanceKey, versionKey } from './version.ts'
 import {
   EventNumber, FileContents, HostWait, Name, ProposalKey, RetryLimit, RoleKey, QuestionKey, Rationale, recordsByKey,
   RetryCount, StoredActor, TaskKey, VersionNumber, type Of,
 } from './values.ts'
-import { projectGuidance, projectPicks } from './project-maps.ts'
+import { projectPicks } from './project-maps.ts'
 import type { Project } from './records.ts'
 
 export const staffing = Schema.TaggedStruct('Staffing', StaffingPlan.fields)
@@ -52,7 +52,8 @@ export const proposalItem = (proposal: Proposal): { readonly kind: Version['kind
   switch (value._tag) {
     case 'Direction': return { kind: 'Direction', name: value.name }
     case 'Role': return { kind: 'Role', name: Name.make('role:' + proposal.key.slice('proposal:'.length)) }
-    case 'Responsibility': return { kind: 'Responsibility', name: Name.make(String(value.role)) }
+    // One item per role: a responsibility edit is the role item's next version.
+    case 'Responsibility': return { kind: 'Role', name: Name.make(String(value.role)) }
     case 'Staffing': return { kind: 'Staffing', name: Name.make('staffing') }
     case 'Settings': return { kind: 'Settings', name: Name.make('settings') }
     default: return undefined
@@ -71,23 +72,20 @@ export const proposalVersion = (proposal: Proposal): Version | undefined => {
 // minute host wait. An accepted Settings proposal is the only place a version is stored.
 export const DEFAULT_RETRY_LIMIT = RetryLimit.make(1)
 export const DEFAULT_HOST_WAIT = HostWait.make(10)
-export const settingsVersion = (project: Project): Readonly<{
+export const settingsVersion = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Readonly<{
   number: Of<typeof VersionNumber>; acceptedIn: Of<typeof EventNumber>; value: Settings
 }> | undefined => {
-  let latest: ReturnType<typeof settingsVersion>
-  for (const proposal of project.proposals.values()) {
-    const version = acceptedVersion(proposal)
-    if (version?.value._tag !== 'Settings') continue
-    if (!latest || version.acceptedIn > latest.acceptedIn) latest = { ...version, value: version.value }
-  }
   const picked = projectPicks(project).get(versionKey({ kind: 'Settings', name: Name.make('settings') }))
-  const shared = picked && projectGuidance(project).get(versionKey(picked))
-  if (picked && shared?._tag === 'Settings' &&
-      (!latest || picked.number > latest.number)) return { number: picked.number, acceptedIn: project.changedIn, value: shared }
-  return latest
+  const shared = picked && guidance.get(guidanceKey(picked))
+  return picked && shared?._tag === 'Settings'
+    ? { number: picked.number, acceptedIn: picked.acceptedIn, value: shared } : undefined
 }
-export const settingsOf = (project: Project): Settings => {
-  const version = settingsVersion(project)
+export const settingsOf = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Settings => {
+  const version = settingsVersion(project, guidance)
   return version?.value ?? { _tag: 'Settings', retryLimit: DEFAULT_RETRY_LIMIT, hostWait: DEFAULT_HOST_WAIT }
 }
 
@@ -179,22 +177,12 @@ export const acceptedVersions = (project: Project): readonly NonNullable<ReturnT
     return version ? [version] : []
   })
 
-// The accepted Directions still in force: a direction a later version supersedes is not.
-// A version is superseded when the same item has a newer accepted version or pick.
-export const acceptedDirections = (project: Project) => {
-  const accepted = [...project.proposals.values()].flatMap(({ phase, subject }) =>
-    phase._tag === 'Accepted' && subject.value._tag === 'Direction'
-      ? [{ number: phase.number, acceptedIn: phase.acceptedIn, value: subject.value }] : [],
-  )
-  const local = accepted.filter(({ number, value }) => {
-    const pick = projectPicks(project).get(versionKey({ kind: 'Direction', name: value.name }))
-    return !pick || pick.number <= number
-  })
-  const shared = [...projectPicks(project).values()].flatMap((version) => {
-    if (version.kind !== 'Direction') return []
-    const value = projectGuidance(project).get(versionKey(version))
-    return value?._tag === 'Direction' && !local.some(({ value: held }) => held.name === version.name)
-      ? [{ number: version.number, acceptedIn: project.changedIn, value }] : []
-  })
-  return [...local, ...shared]
-}
+// The accepted Directions still in force: the version each picked Direction item names.
+export const acceptedDirections = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => [...projectPicks(project).values()].flatMap((pick) => {
+  if (pick.kind !== 'Direction') return []
+  const value = guidance.get(guidanceKey(pick))
+  return value?._tag === 'Direction'
+    ? [{ number: pick.number, acceptedIn: pick.acceptedIn, value }] : []
+})

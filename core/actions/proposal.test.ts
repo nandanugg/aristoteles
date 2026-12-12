@@ -18,6 +18,7 @@ import { applyProposalMove } from '../state/proposal.ts'
 import { hostRole, boundHostSession, ContractValue, FileContents, Name, ProposalEvent, ProposalSubject, ProposalSubmission, ProposalValue, Rationale, TaskKey, Rule, guidanceFixReviewRule, proposalReviewDirection, proposalReviewRules, proposalReviewText, quoteIn, responsibilityOf, settingsOf, settingsVersion, staffingVersion, staffByKey, staffOfSession, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
 import { applyEvent, readPosition } from '../state/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
+import { journalGuidance } from '../services/project.ts'
 import { assignProposalReview } from './proposal.ts'
 import { observeSession, readOpenProject } from './staff-session.ts'
 
@@ -243,15 +244,17 @@ test('only the owner changes a responsibility, which takes effect after review a
       { _tag: 'Review', session, ...first, queuedIn: proposal.phase.assignment.queuedIn })
     expect(responsibilityOf(reviewed.state, hostRole(reviewed.state).key)).toEqual(previous)
     const accepted = yield* cliProposal(journal, reviewed.state, choose())
-    const proposalOnly = Result.getOrThrow(applyEvent(reviewed.state, accepted.event))
-    expect(String(responsibilityOf(proposalOnly, hostRole(proposalOnly).key)?.value.summary)).toBe('New owner wording')
+    const acceptedOnly = [accepted.event, ...accepted.following].reduce(
+      (state, event) => Result.getOrThrow(applyEvent(state, event)), reviewed.state)
+    expect(String(responsibilityOf(acceptedOnly, hostRole(acceptedOnly).key)?.value.summary)).toBe('New owner wording')
     expect(accepted.following).toMatchObject([
       { line: 'Project', from: 'Active', move: 'apply', input: { proposal: first.key } },
     ])
-    expect(Result.getOrThrow(applyEvent(proposalOnly, accepted.following[0]!))).toEqual(accepted.state)
+    expect(acceptedOnly).toEqual(accepted.state)
     const host = responsibilityOf(accepted.state, hostRole(accepted.state).key)!
     expect(host.value.summary).toBe(value.summary)
-    expect(Number(host.number)).toBe(1)
+    // One item per role: the edit is the role item's next version.
+    expect(Number(host.number)).toBe(2)
     expect(staffingVersion(accepted.state)?.value).toEqual(staffingVersion(staffed)?.value)
     expect(staffByKey(accepted.state, staff.key)?.roles).toContain(hostRole(accepted.state).key)
     const acceptedSession = accepted.state.sessions.get(session.key)
@@ -453,8 +456,8 @@ test('a settings proposal is the only way a setting changes and acceptance pins 
       subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
     } })
     // A draft changes nothing.
-    expect(settingsOf(draft.state)).toMatchObject({ retryLimit: 1, hostWait: 10 })
-    expect(settingsVersion(draft.state)).toBeUndefined()
+    expect(settingsOf(draft.state, journalGuidance(journal).snapshot())).toMatchObject({ retryLimit: 1, hostWait: 10 })
+    expect(settingsVersion(draft.state, journalGuidance(journal).snapshot())).toBeUndefined()
     // The built-in defaults are not a change.
     const noop = { line: 'Proposal', key: ProposalKey.make('proposal:settings-noop') } as const
     expect(yield* Effect.result(cliProposal(journal, draft.state, { ...noop, move: 'open', input: {
@@ -468,9 +471,9 @@ test('a settings proposal is the only way a setting changes and acceptance pins 
       input: { facts: evidence('Holds', 'Settings') } },
       { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
     // A reviewed proposal still changes nothing until the owner accepts it.
-    expect(settingsVersion(reviewed.state)).toBeUndefined()
+    expect(settingsVersion(reviewed.state, journalGuidance(journal).snapshot())).toBeUndefined()
     const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
-    expect(settingsVersion(accepted.state)).toMatchObject({
+    expect(settingsVersion(accepted.state, journalGuidance(journal).snapshot())).toMatchObject({
       number: 1, acceptedIn: expect.any(Number), value: { _tag: 'Settings', retryLimit: 2, hostWait: 5 },
     })
     // A later acceptance counts one version forward from the accepted one.
@@ -487,7 +490,7 @@ test('a settings proposal is the only way a setting changes and acceptance pins 
       input: { facts: evidence('Holds', 'Settings') } },
       { _tag: 'Review', session, ...second, queuedIn: secondProposal.changedIn })
     const secondAccepted = yield* cliProposal(journal, secondReviewed.state, { ...second, move: 'accept', input: {} })
-    expect(settingsVersion(secondAccepted.state)).toMatchObject({
+    expect(settingsVersion(secondAccepted.state, journalGuidance(journal).snapshot())).toMatchObject({
       number: 2, value: { retryLimit: 3, hostWait: 4 },
     })
   }))),

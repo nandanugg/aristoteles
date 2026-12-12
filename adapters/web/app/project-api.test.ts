@@ -23,7 +23,7 @@ test('an opening that is not a refusal keeps the journal message', async () => {
 })
 
 test('an empty journal still opens the page’s empty project', async () => {
-  const empty = serve(() => Response.json({ project: null, events: [] }))
+  const empty = serve(() => Response.json({ project: null, events: [], guidance: [] }))
   try {
     const result = await openProjectSnapshot(empty.url, noChange)
     if (Result.isFailure(result)) throw new Error('The empty snapshot must open.')

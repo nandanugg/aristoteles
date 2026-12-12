@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { create, host, open, ownerInput, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { direction } from '../../../../src/store/proposal.probe.ts'
@@ -45,5 +46,5 @@ test('B9: a dropped part accepts no new question', () =>
     expect(questionsFor(dropped.state, dropped.state.owner).map(({ question }) => question.key)).not.toContain(subject.key)
     expect(dropped.state.tasks.get(firstKey)?.questions.get(subject.key)).toBeUndefined()
     expect(yield* journal.eventsAfter(dropped.state.read)).toEqual([])
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(dropped.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(dropped.state)
   })))))

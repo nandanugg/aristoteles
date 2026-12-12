@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Effect } from 'effect'
 import { startChild } from '../../../actions/staff-session.ts'
@@ -93,7 +94,7 @@ const replay = (check: string, kind: Kind) => withJournal((path) =>
           const phase = began.state.tasks.get(key)?.phase
           if (phase?._tag !== 'Working') throw new Error('The attempt did not start')
           const pin = Number(phase.attempt.retryLimit)
-          expect(pin).toBe(Number(settingsOf(began.state).retryLimit))
+          expect(pin).toBe(Number(settingsOf(began.state, journalGuidance(journal).snapshot()).retryLimit))
           if (key === firstKey) firstPin = pin
           else secondPin = pin
           state = began.state
@@ -109,7 +110,7 @@ const replay = (check: string, kind: Kind) => withJournal((path) =>
           if (running?._tag !== 'Working') throw new Error('The first attempt stopped running')
           // The acceptance changes the project setting and leaves the running pin at 0.
           expect(Number(running.attempt.retryLimit)).toBe(firstPin)
-          expect(Number(settingsOf(accepted.state).retryLimit)).toBe(2)
+          expect(Number(settingsOf(accepted.state, journalGuidance(journal).snapshot()).retryLimit)).toBe(2)
           acceptedTwo = true
           state = accepted.state
           break
@@ -153,7 +154,7 @@ const replay = (check: string, kind: Kind) => withJournal((path) =>
     }
     return {
       firstPin, secondPin, firstRaised, secondReturned, acceptedTwo, modelReadCurrent,
-      modelRewrote, setting: Number(settingsOf(state).retryLimit),
+      modelRewrote, setting: Number(settingsOf(state, journalGuidance(journal).snapshot()).retryLimit),
     }
   })))
 )

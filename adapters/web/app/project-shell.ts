@@ -73,7 +73,7 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
   }
   const [theme, flipTheme] = useTheme()
   const [sound, flipSound] = useSound()
-  const waits = ownerWaits(project, project.owner)
+  const waits = ownerWaits(project, project.owner, [], undefined, history)
   useChime(waits, sound)
   useEffect(() => {
     const onHash = () => setScreen(screenOf(project))
@@ -148,9 +148,9 @@ function AppShell({ project, name, history, events, submit, markerFiles }: {
     </main>
     ${terminal ? terminalDialog({ project, sessionKey: terminal,
       onClose: () => setTerminal(null) }) : null}
-    ${direction ? directionModal({ project, proposalKey: direction.key,
+    ${direction ? directionModal({ project, guidance: history.guidance, proposalKey: direction.key,
       submit, onClose: () => setDirection(null) }) : null}
-    ${gear ? gearPanel({ project, events, submit, markerFiles,
+    ${gear ? gearPanel({ project, history, events, submit, markerFiles,
       theme, flipTheme, sound, flipSound,
       openDirection: (key: Parameters<ScreenProps['openDirection']>[0]) => { setGear(false); setDirection({ key }) },
       onClose: () => setGear(false) }) : null}

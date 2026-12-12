@@ -175,6 +175,7 @@ test('bare help and --help print the help with its guide, not another command’
 
 test('an interposed --on value leaves the command and its guide intact', async () => {
   const dir = project()
+  let other
   const ready = (db) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(db)
     const added = yield* create(journal)
@@ -187,12 +188,14 @@ test('an interposed --on value leaves the command and its guide intact', async (
     expect(started.code).toBe(0)
     expect(started.out).toContain('Committed event')
     expect(started.out).toContain('[guide live-work]')
-    const silentDb = join(dir, '.work', 'silent')
+    // A separate repository folder: this test is about the guide, not shared guidance.
+    other = project()
+    const silentDb = join(other, '.work', 'silent')
     const silentRead = await ready(silentDb)
-    const silent = run(['project', '--on', String(silentRead), 'start', '--noguide', '--project=silent'], dir,
+    const silent = run(['project', '--on', String(silentRead), 'start', '--noguide', '--project=silent'], other,
       { tty: true, env: { } })
     expect(silent.code).toBe(0)
     expect(silent.out).toContain('Committed event')
     expect(silent.out).not.toContain('[guide')
-  } finally { rmSync(dir, { recursive: true, force: true }) }
+  } finally { rmSync(dir, { recursive: true, force: true }); if (other) rmSync(other, { recursive: true, force: true }) }
 }, 20_000)

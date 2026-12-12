@@ -6,6 +6,7 @@
 // real task commands; the environment actions (markBasisNotDone, dropBasis) select the basis of
 // the refusal that follows them.
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
@@ -205,7 +206,7 @@ const drive = (journal: Journal, project: Project, action: string, env: Env, key
         const state = Result.getOrThrow(yield* opened([part(a, 'A')])).state
         const run = state.tasks.get(key)
         if (!run) throw new Error('Missing the run')
-        const collected = collectParts(state, run, state.read)
+        const collected = collectParts(state, run, state.read, [], journalGuidance(journal).snapshot())
         expect(Result.isFailure(collected)).toBe(true)
         return 7
       }

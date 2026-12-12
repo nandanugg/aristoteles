@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { Effect, Result } from 'effect'
 import { type VNode } from 'preact'
-import { observeSession, startChild } from '../../core/actions/staff-session.ts'
+import { readProjectWithHistory, observeSession, startChild } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../../core/actions/task.ts'
 import { open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { settingsValue } from '../../src/store/proposal.probe.ts'
@@ -61,8 +61,10 @@ test('an owner-sent unsettled drop reports what was found and shows its reason o
     const dropped = (yield* observeSession(journal, requested, session.key, 'Ended')).state
     const task = dropped.tasks.get(taskKey)!
     expect(taskNextWords(dropped, task)).toBe('you report what was found')
+    const { history } = yield* readProjectWithHistory(journal)
     const waits = waitsView({
       project: dropped,
+      history,
       submit: () => Promise.resolve(Result.fail(refuse('InvalidInput', Rationale.make('unused')))),
       openDirection: () => {}, go: () => {},
     })

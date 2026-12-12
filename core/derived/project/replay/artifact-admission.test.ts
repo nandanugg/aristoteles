@@ -196,11 +196,14 @@ type DirectionVersionValue = Of<typeof DirectionVersion>
 
 const latestAccepted = (project: Project): DirectionVersionValue => {
   let found: DirectionVersionValue | undefined
+  let latest = 0
   for (const proposal of project.proposals.values()) {
     const version = acceptedVersion(proposal)
     if (version?.value._tag !== 'Direction') continue
-    if (!found || version.acceptedIn > found.acceptedIn)
-      found = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
+    if (version.acceptedIn > latest) {
+      latest = version.acceptedIn
+      found = { number: version.number, value: version.value }
+    }
   }
   if (!found) throw new Error('Missing an accepted direction')
   return found

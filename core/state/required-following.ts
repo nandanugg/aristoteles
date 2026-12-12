@@ -1,8 +1,8 @@
 import { Result } from 'effect'
 import {
-  ActMove, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, newApprovedArtifacts, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership, versionKey, workSession,
+  ActMove, DirectionVersion, EventNumber, Name, ProposalValue, Rationale, ReadPosition, acceptedVersion, budgetSpent, guidanceKey, newApprovedArtifacts, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership, workSession,
   type Of, type Project, type Proposal, type ProposalKey, type StoredEvent, type Task, type TaskKey, type Timestamp, type Version,
-  projectGuidance } from '../schema/project.ts'
+} from '../schema/project.ts'
 import { addedBudget, runOpenedAt, runSpentTokens, type History } from './history.ts'
 import { reviewCohort, reviewCohortOf } from './host-review.ts'
 import { collectParts, reuseReturn } from './parent-review.ts'
@@ -66,7 +66,7 @@ export const ordinaryMove = (project: Project, move: Of<typeof ActMove>): MoveIn
 const collectionOf = (
   project: Project, history: History, parent: Of<typeof Task>, closed: readonly Of<typeof TaskKey>[] = [],
 ): readonly MoveInput[] => {
-  const collection = collectParts(project, parent, project.read, closed)
+  const collection = collectParts(project, parent, project.read, closed, history.guidance)
   if (Result.isFailure(collection)) return []
   if (parent.work._tag === 'Parent') {
     const returns: MoveInput[] = []
@@ -165,7 +165,8 @@ const withClosedParents = (project: Project, history: History, moves: readonly M
 // A recheck reopens every current Done task whose own tier gained, lost or rewrote a
 // criterion, then waits for its new Done before an ancestor collects the result again.
 const recheckFollowing = (
-  project: Project, accepted: Of<typeof ProposalKey> | undefined, version: Of<typeof DirectionVersion>,
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  accepted: Of<typeof ProposalKey> | undefined, version: Of<typeof DirectionVersion>,
   basis: Version,
 ): readonly MoveInput[] | undefined => {
   const reopened = affectedDone(project, accepted, version, basis)
@@ -199,7 +200,7 @@ const recheckFollowing = (
       const part = project.tasks.get(key)
       return reopening.has(key) || !part || (part.phase._tag !== 'Done' && part.phase._tag !== 'Dropped')
     })
-    if (!stale && !supersededRecheck(project, task) && !latestApplicable(project, task)) continue
+    if (!stale && !supersededRecheck(project, guidance, task) && !latestApplicable(project, guidance, task)) continue
     if (phase._tag === 'ReadyToReview') {
       moves.push({ line: 'Task', key: task.key, from: 'ReadyToReview', move: 'recheck', input: { _tag: 'Recheck' } })
       continue
@@ -211,7 +212,7 @@ const recheckFollowing = (
     // The acceptance stops the group's one fresh child (the app confirms the process stop)
     // and releases every member here, in this append; only the superseded member rechecks.
     // Other assigned work keeps the executor rule.
-    const superseded = phase.basis._tag === 'Recheck' && supersedePlan(project, task, phase.basis)
+    const superseded = phase.basis._tag === 'Recheck' && supersedePlan(project, guidance, task, phase.basis)
     const session = project.sessions.get(phase.assignment.actor.key)
     if (!superseded && session?._tag !== 'Ended') continue
     for (const member of reviewCohort(project, task.key)) {
@@ -231,10 +232,12 @@ const recheckFollowing = (
 
 // A direction's added artifacts join the approved set in the same transaction, before any
 // new work under that version. One source for both requiredFollowing and actions/project.
-export const directionApplyMove = (project: Project, proposal: Proposal): MoveInput | undefined => {
+export const directionApplyMove = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, proposal: Proposal,
+): MoveInput | undefined => {
   const { phase } = project
   if (phase._tag !== 'Active' && phase._tag !== 'Started') return undefined
-  return newApprovedArtifacts(project, proposal).length > 0
+  return newApprovedArtifacts(project, guidance, proposal).length > 0
     ? { line: 'Project', move: 'apply', input: { _tag: 'Proposal' as const, proposal: proposal.key }, from: phase._tag }
     : undefined
 }
@@ -248,10 +251,9 @@ const followingMovesFor = (
   if (event.line === 'Project' && event.move === 'apply' && event.input._tag === 'Version') {
     const version = event.input.version
     if (version.kind !== 'Direction') return undefined
-    const value = projectGuidance(project).get(versionKey(version))
+    const value = history.guidance.get(guidanceKey(version))
     if (value?._tag !== 'Direction') return undefined
-    return recheckFollowing(project, undefined,
-      { number: version.number, acceptedIn: event.number, value }, version)
+    return recheckFollowing(project, history.guidance, undefined, { number: version.number, value }, version)
   }
   if (event.line === 'Act') {
     const act = project.acts.get(event.key)
@@ -281,9 +283,9 @@ const followingMovesFor = (
       }
       if (phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' && phase.assignment.actor.key === event.key) {
         moves.push({ line: 'Task', key, from: 'Reviewing', move: 'release', input })
-        const superseded = phase.basis._tag === 'Recheck' && supersedePlan(project, task, phase.basis)
-        if (staleCollection(project, task) === 'Stale' || supersededRecheck(project, task) ||
-            latestApplicable(project, task) || superseded)
+        const superseded = phase.basis._tag === 'Recheck' && supersedePlan(project, history.guidance, task, phase.basis)
+        if (staleCollection(project, task) === 'Stale' || supersededRecheck(project, history.guidance, task) ||
+            latestApplicable(project, history.guidance, task) || superseded)
           moves.push({ line: 'Task', key, from: 'Reviewing', move: 'recheck', input: { _tag: 'Recheck' } })
       }
     }
@@ -345,7 +347,7 @@ const followingMovesFor = (
         if (part.phase._tag !== 'Done' || part.phase.result._tag !== 'Attempt') return []
         if (parentOf(project, part.key)?.key !== parentKey) return []
         const completed = completedResultOf(part)
-        if (!completed || !recheckPlan(project, part, completed)) return []
+        if (!completed || !recheckPlan(project, history.guidance, part, completed)) return []
         return [{ line: 'Task' as const, key: part.key, from: 'Done' as const, move: 'back' as const,
           input: { _tag: 'Recheck' as const } }]
       })
@@ -362,7 +364,7 @@ const followingMovesFor = (
         if (phase.basis._tag !== 'Recheck') continue
         if (parentOf(project, part.key)?.key !== parentKey) continue
         if (taskMembership(project, part) !== 'Current') continue
-        if (!supersedePlan(project, part, phase.basis)) continue
+        if (!supersedePlan(project, history.guidance, part, phase.basis)) continue
         if (phase._tag === 'ReadyToReview') {
           open.push({ line: 'Task', key: part.key, from: 'ReadyToReview', move: 'recheck', input: { _tag: 'Recheck' } })
           continue
@@ -406,14 +408,14 @@ const followingMovesFor = (
     const from = project.phase._tag
     if (version.value._tag !== 'Direction')
       moves.push({ line: 'Project', move: 'apply', input: { _tag: 'Proposal' as const, proposal: event.key }, from })
-    const applyDirection = directionApplyMove(project, proposal)
+    const applyDirection = directionApplyMove(project, history.guidance, proposal)
     if (applyDirection) moves.push(applyDirection)
     const fixed = proposal.subject._tag === 'Fix' ? project.tasks.get(proposal.subject.task) : undefined
     if (proposal.subject._tag === 'Fix')
       moves.push({ line: 'Task', key: proposal.subject.task, from: 'Raised', move: 'applyFix', input: { proposal: event.key } })
     if (version.value._tag === 'Direction' && proposal.basis._tag === 'Version') {
-      const direction = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
-      const rechecks = recheckFollowing(project, event.key, direction, proposal.basis.version)
+      const direction = { number: version.number, value: version.value }
+      const rechecks = recheckFollowing(project, history.guidance, event.key, direction, proposal.basis.version)
       if (rechecks) {
         moves.push(...rechecks)
         // A fix that leaves a reopened descendant makes the retained collection stale.
@@ -438,7 +440,7 @@ const followingMovesFor = (
         moves.push({ line: 'Task', key: fixed.key, from: 'ReadyToReview', move: 'next', input: { outcomes: [] } })
       }
     } else if (fixed?.work._tag === 'Parent' && version.value._tag === 'Direction' &&
-        !taskCommandRules(project, { ...fixed, direction: { number: version.number, acceptedIn: version.acceptedIn, value: version.value } })
+        !taskCommandRules(project, { ...fixed, direction: { number: version.number, value: version.value } })
           .some(({ verification }) => verification._tag === 'Command')) {
       moves.push({ line: 'Task', key: fixed.key, from: 'ReadyToReview', move: 'next', input: { outcomes: [] } })
     }

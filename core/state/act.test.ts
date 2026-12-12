@@ -3,6 +3,7 @@ import { Database } from 'bun:sqlite'
 import { dirname, join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { observeSession, readOpenProject, startChild } from '../actions/staff-session.ts'
+import { journalGuidance } from '../services/project.ts'
 import { Authority, submit } from '../actions/project.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
@@ -114,7 +115,7 @@ test('a direct relay applies the owner’s move and links the act to it', () => 
       move, words: 'Take it as is.', relayedBy: binding(state).key,
       askedIn: committed.event.number, phase: { _tag: 'Applied', in: committed.following[0]!.number },
     })
-    expect(fold(yield* journal.eventsAfter(ReadPosition.make(0)))).toEqual(Result.succeed(committed.state))
+    expect(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot())).toEqual(Result.succeed(committed.state))
   }))),
 ))
 
@@ -205,7 +206,7 @@ const waitingOnboarding = (
 })
 
 const folded = (journal: Journal, state: Project) => Effect.gen(function* () {
-  expect(fold(yield* journal.eventsAfter(ReadPosition.make(0)))).toEqual(Result.succeed(state))
+  expect(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot())).toEqual(Result.succeed(state))
 })
 
 test('a fix send back relays through the waiting owner phase', () => withJournal((path) =>
@@ -310,7 +311,7 @@ test('a relayed accept applies a project-wide direction on the owner’s yes', (
     expect(accepted.state.proposals.get(key)?.phase).toMatchObject({ _tag: 'Accepted', number: 1 })
     // A direction proposal needs no Project.apply; its acceptance is the guidance itself.
     expect(accepted.following.map(({ line, move }) => [line, move])).toEqual([['Proposal', 'accept']])
-    expect(acceptedDirections(accepted.state).map(({ value: versioned }) => String(versioned.name)))
+    expect(acceptedDirections(accepted.state, journalGuidance(journal).snapshot()).map(({ value: versioned }) => String(versioned.name)))
       .toContain('Project guidance')
     yield* folded(journal, accepted.state)
   }))),
@@ -333,7 +334,7 @@ test('a relayed accept applies a responsibility edit on the owner’s yes', () =
       ['Proposal', 'accept'], ['Project', 'apply'],
     ])
     const responsibility = responsibilityOf(accepted.state, host.key)
-    expect(Number(responsibility?.number)).toBe(1)
+    expect(Number(responsibility?.number)).toBe(2)
     expect(String(responsibility?.value.summary)).toBe('Guide the whole project')
     yield* folded(journal, accepted.state)
   }))),

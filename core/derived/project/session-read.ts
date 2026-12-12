@@ -31,7 +31,7 @@ export const sessionUpdates = (
         if (event.move === 'apply') {
           if (event.input._tag === 'Version') {
             const { version } = event.input
-            return version.kind !== 'Responsibility' || staff.roles.some((role) => String(role) === String(version.name))
+            return version.kind !== 'Role' || staff.roles.some((role) => String(role) === String(version.name))
           }
           const proposal = event.input._tag === 'Proposal' ? project.proposals.get(event.input.proposal) : undefined
           if (proposal?.phase._tag !== 'Accepted') return false

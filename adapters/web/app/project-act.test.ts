@@ -111,9 +111,10 @@ const project = { ...Schema.decodeUnknownSync(Project)({
   owner, roles: [hostRole, pipelineRole],
   openedIn: EventNumber.make(1),
   staffing: { _tag: 'Staffing', staff: [worker], subscriptions: [subscription] },
+  picks: [],
   proposals: [], sessions: [...sessions.values()], tasks: [], questions: [], acts: [],
   phase: { _tag: 'Onboarding' }, changedIn: EventNumber.make(4), read: ReadPosition.make(4),
-}), picks: new Map(), guidance: new Map() }
+}) }
 const declined = RelayedAct.make({
   key: RelayedActKey.make('act:drop'),
   move: {

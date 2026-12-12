@@ -1,12 +1,11 @@
-import { Schema } from 'effect'
 import { DirectionVersion as DirectionVersionSchema, type Artifact } from './direction.ts'
 import { proposalItem, proposalVersion, type Proposal, type ProposalValue } from './proposal.ts'
-import { projectGuidance, projectPicks } from './project-maps.ts'
+import { pickOf } from './project-maps.ts'
 import type { Project } from './records.ts'
 import type { ReviewCriterion } from './review.ts'
 import { taskReviewCriteria, taskStandards, type Task, type TaskOutcome } from './task.ts'
-import { Version, versionKey } from './version.ts'
-import { ProposalKey as ProposalKeyValue, type Of } from './values.ts'
+import { Version, guidanceKey } from './version.ts'
+import { Name, ProposalKey as ProposalKeyValue, type Of } from './values.ts'
 
 type DirectionVersion = Of<typeof DirectionVersionSchema>
 type ProposalKey = Of<typeof ProposalKeyValue>
@@ -15,17 +14,11 @@ type ProposalKey = Of<typeof ProposalKeyValue>
 // removed lists still carry both sides for the engine's recheck; a view shows this pair once.
 export type RewrittenCriterion = Readonly<{ was: ReviewCriterion; now: ReviewCriterion }>
 
-// The value a reference names: the shared snapshot first, then a proposal this journal
-// accepted before the store row is read.
-export const guidanceValue = (project: Project, version: Version): ProposalValue | undefined => {
-  // A journal acceptance carries the exact version it accepted; the snapshot's value is
-  // whichever version is latest, so the journal wins for an older reference.
-  for (const proposal of project.proposals.values()) {
-    const ref = proposalVersion(proposal)
-    if (ref && Schema.toEquivalence(Version)(ref, version)) return proposal.subject.value
-  }
-  return projectGuidance(project).get(versionKey(version))
-}
+// The value a reference names. The shared snapshot holds every committed version, so an
+// older reference resolves; a proposal value is only the request record.
+export const guidanceValue = (
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, version: Version,
+): ProposalValue | undefined => guidance.get(guidanceKey(version))
 
 export type GuidanceDiff = Readonly<{
   changed: readonly ReviewCriterion[]
@@ -37,14 +30,14 @@ export type GuidanceDiff = Readonly<{
 // Follow the project's pick for the direction item forward from the pinned version. The
 // shared store's latest value reaches the fold as the guidance snapshot.
 export const latestDirection = (
-  project: Project, version: DirectionVersion, _excluded?: ProposalKey,
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  version: DirectionVersion, _excluded?: ProposalKey,
 ): DirectionVersion => {
   const item = { kind: 'Direction' as const, name: version.value.name }
-  const pick = projectPicks(project).get(versionKey(item))
+  const pick = pickOf(project, item)
   if (!pick || pick.number <= version.number) return version
-  const value = projectGuidance(project).get(versionKey(pick))
-  return value?._tag === 'Direction'
-    ? { number: pick.number, acceptedIn: project.changedIn, value } : version
+  const value = guidance.get(guidanceKey(pick))
+  return value?._tag === 'Direction' ? { number: pick.number, value } : version
 }
 
 // A pinned version is in the accepted lineage when it names the same direction item and its
@@ -124,21 +117,25 @@ export const directionArtifactDiff = (before: readonly Artifact[], after: readon
 
 // What a direction proposal changes about its artifact set: the basis version's artifacts
 // against the value it proposes. Any other proposal changes no artifacts.
-export const proposalArtifactDiff = (project: Project, proposal: Proposal): ArtifactDiff => {
+export const proposalArtifactDiff = (
+  _project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, proposal: Proposal,
+): ArtifactDiff => {
   if (proposal.subject.value._tag !== 'Direction') return { added: [], removed: [], unchanged: [] }
   const item = proposalItem(proposal)
   const basis = proposal.basis._tag === 'Version' ? proposal.basis.version : item && proposalVersion(proposal)
-  const before = basis ? guidanceValue(project, basis) : undefined
+  const before = basis ? guidanceValue(guidance, basis) : undefined
   return directionArtifactDiff(before?._tag === 'Direction' ? before.artifacts : [], proposal.subject.value.artifacts)
 }
 
 // Artifact names a direction proposal adds beyond what the active/started project already approves.
 // One source for both requiredFollowing's Project.apply companion and project-activation's apply.
-export const newApprovedArtifacts = (project: Project, proposal: Proposal): readonly Artifact['name'][] => {
+export const newApprovedArtifacts = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, proposal: Proposal,
+): readonly Artifact['name'][] => {
   if (proposal.subject.value._tag !== 'Direction') return []
   const { phase } = project
   if (phase._tag !== 'Active' && phase._tag !== 'Started') return []
-  return proposalArtifactDiff(project, proposal).added
+  return proposalArtifactDiff(project, guidance, proposal).added
     .map(({ name }) => name)
     .filter((name) => !phase.artifacts.includes(name))
 }

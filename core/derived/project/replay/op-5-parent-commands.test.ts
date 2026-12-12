@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -149,7 +150,7 @@ const post = (server: Awaited<ReturnType<typeof startTestServer>>, bearer: strin
   })
 const viewOf = (path: string) => Effect.gen(function* () {
   const view = yield* Effect.scoped(Effect.flatMap(open(path, 'Read'), (read) => Effect.flatMap(
-    read.eventsAfter(ReadPosition.make(0)), (events) => Effect.succeed(fold(events)))))
+    read.eventsAfter(ReadPosition.make(0)), (events) => Effect.succeed(fold(events, null, journalGuidance(read).snapshot())))))
   if (Result.isFailure(view) || !view.success) throw new Error('Missing folded project')
   return view.success
 })

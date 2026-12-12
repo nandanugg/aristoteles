@@ -1,4 +1,5 @@
 import { acceptDirection, promptDirection, reportReview } from '../../../../src/store/task.probe.ts'
+import { journalGuidance } from '../../../services/project.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { expect, test } from 'bun:test'
 import { readdirSync } from 'node:fs'
@@ -83,7 +84,7 @@ for (const kind of kinds) test('task report race append seam — ' + kind, () =>
         const response = await Effect.runPromise(projectEvents(journal, readPosition(page.current())))
         expect(Result.getOrThrow(receiveProjectPayload(page, await response.json()))).toEqual(current)
         const committed = await Effect.runPromise(journal.eventsAfter(origin))
-        const state = Result.getOrThrow(fold(committed))
+        const state = Result.getOrThrow(fold(committed, null, journalGuidance(journal).snapshot()))
         expect(state).toEqual(current)
         if (!state) throw new Error('The replay has no opened project')
         const task = state.tasks.get(taskKey)
@@ -106,7 +107,7 @@ for (const kind of kinds) test('task report race append seam — ' + kind, () =>
     }))
     expect(completed.guardedFault).toBe(kind === 'mutant')
     const reopened = yield* open(path, 'Read')
-    const fresh = Result.getOrThrow(fold(yield* reopened.eventsAfter(origin)))
+    const fresh = Result.getOrThrow(fold(yield* reopened.eventsAfter(origin), null, journalGuidance(journal).snapshot()))
     expect(readPosition(fresh)).toBe(readPosition(current))
     expect(fresh).toEqual(page.current())
   }))),

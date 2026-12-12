@@ -1,4 +1,5 @@
 import { Database } from 'bun:sqlite'
+import { journalGuidance } from '../../../services/project.ts'
 import { expect, test } from 'bun:test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -120,11 +121,14 @@ const reviewGroup = (
 
 const latestAccepted = (project: Project): Of<typeof DirectionVersion> => {
   let found: Of<typeof DirectionVersion> | undefined
+  let latest = 0
   for (const proposal of project.proposals.values()) {
     const version = acceptedVersion(proposal)
     if (version?.value._tag !== 'Direction') continue
-    if (!found || version.acceptedIn > found.acceptedIn)
-      found = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
+    if (version.acceptedIn > latest) {
+      latest = version.acceptedIn
+      found = { number: version.number, value: version.value }
+    }
   }
   return found ?? project.tasks.get(taskKey)!.direction
 }
@@ -215,7 +219,7 @@ test('a grouped review reads each member’s own recorded observation', () => wi
     ])
     expect(done.tasks.get(first)?.phase._tag).toBe('Done')
     expect(done.tasks.get(second)?.phase._tag).toBe('Done')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done)
   })))), 30_000)
 
 // B15: a parent re-observes the collected whole at its own review moment. A part's older
@@ -261,7 +265,7 @@ test('a parent break cites this review’s observation and returns the named par
       .toEqual([[second, 'Done', 'back']])
     expect(returned.state.tasks.get(first)?.phase._tag).toBe('Done')
     expect(returned.state.tasks.get(second)?.phase._tag).not.toBe('Done')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(returned.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(returned.state)
   })))), 30_000)
 
 // Finding 2/B12: identical outputs are told apart by the part the break names, not by
@@ -523,7 +527,7 @@ test('a fileless result enters ordinary review and its command observations prov
     expect(seen).toMatchObject({ _tag: 'CommandOutput', stdout: '3' })
     const done = yield* reviewed(journal, yield* assigned(journal, ready, taskKey), taskKey, factsFor(ready, taskKey, seen))
     expect(done.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done.state)
   })))), 30_000)
 
 // Finding 1, CLI path: the trigger is the reported result, never the presence of `files`.

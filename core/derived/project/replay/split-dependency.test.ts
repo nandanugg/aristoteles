@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { Database } from 'bun:sqlite'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
@@ -88,14 +89,14 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('a meaning-base
       expectConsistent(project)
       const events = yield* projectEvents(journal, readPosition(page.current()))
       expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => events.json())))).toEqual(project)
-      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin)))).toEqual(project)
+      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin), null, journalGuidance(journal).snapshot()))).toEqual(project)
       if (blocked) break
       expect(revision).toBe(integer(step.state.read))
       const parent = project.tasks.get(taskKey)
       if (!parent) continue
       const parts = taskChildren(project, parent)
       expect(parts.map(({ phase }) => phase._tag)).toEqual(keys.map(() => 'Sent'))
-      expect(parts.every((task) => task.direction.acceptedIn === parent.direction.acceptedIn)).toBe(true)
+      expect(parts.every((task) => task.direction.number === parent.direction.number)).toBe(true)
       expect(parts.every((task) => !('stages' in task) && !('attachments' in task))).toBe(true)
     }
     expect(blocked).toBe(kind === 'mutant')
@@ -218,7 +219,7 @@ test('a replaced part drops its open question in the same append, and a new part
     // The dropped question stays in the journal and in the replaced task's history.
     const history = yield* journal.eventsAfter(origin)
     expect(history.filter(({ line, move }) => line === 'Question' && move === 'drop')).toHaveLength(1)
-    expect(Result.getOrThrow(fold(history))).toEqual(state)
+    expect(Result.getOrThrow(fold(history, null, journalGuidance(journal).snapshot()))).toEqual(state)
     // The new part needs the answer, so the sender asks again on that part.
     const again = yield* staffInput(journal, {
       line: 'Question', owner: { _tag: 'Task', key: 'task:revised-first' }, key: 'question:again',
@@ -255,7 +256,7 @@ test('a dropped task drops its open question in the same append', () =>
     }))).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
     const history = yield* journal.eventsAfter(origin)
     expect(history.slice(-2).map(({ line, move }) => [line, move])).toEqual([['Task', 'drop'], ['Question', 'drop']])
-    expect(Result.getOrThrow(fold(history))).toEqual(dropped.state)
+    expect(Result.getOrThrow(fold(history, null, journalGuidance(journal).snapshot()))).toEqual(dropped.state)
   })))))
 
 

@@ -258,7 +258,7 @@ test('a work role is added by an accepted proposal and needs staffing before a t
       input: { facts: evidence('Holds', 'Responsibility') } },
       { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
-    expect(Number(responsibilityOf(edited.state, roleKey)?.number)).toBe(1)
+    expect(Number(responsibilityOf(edited.state, roleKey)?.number)).toBe(2)
     expect(String(responsibilityOf(edited.state, roleKey)?.value.summary)).toBe('Write clearer results')
     expect([...edited.state.roles.keys()].map(String)).toEqual(['role:host', 'role:pipeline', 'role:writer'])
   }))),

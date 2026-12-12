@@ -35,7 +35,7 @@ const pinnedAttempt = (project: Project, task: Task, attempt: Of<typeof Attempt>
 // parts and carried results as one collection (or the collection its feedback already names),
 // a leaf keeps the result it reported with the feedback it carries.
 const parentBudgetRetained = (
-  project: Project, task: Task, before: Extract<TaskPhase, { _tag: 'Split' }>, number: Of<typeof EventNumber>,
+  project: Project, history: History, task: Task, before: Extract<TaskPhase, { _tag: 'Split' }>, number: Of<typeof EventNumber>,
 ): Extract<ParentTask['phase'], { _tag: 'Raised' }>['retained'] => {
   if (task.work._tag !== 'Parent') return { _tag: 'NoResult' }
   const done = task.work.partition.parts.flatMap(({ task: key }) => {
@@ -50,7 +50,7 @@ const parentBudgetRetained = (
     _tag: 'Retained',
     result: {
       _tag: 'CollectedResults', reportedIn: number, results: [first, ...results.slice(1)],
-      feedback: { _tag: 'None' }, retryLimit: settingsOf(project).retryLimit,
+      feedback: { _tag: 'None' }, retryLimit: settingsOf(project, history.guidance).retryLimit,
     },
     outcomes: [], feedback: { _tag: 'None' },
   }
@@ -132,14 +132,14 @@ export const reopenedParent = (task: Of<typeof Task>): Of<typeof Task> | undefin
 // An acceptance supersedes the group's open recheck when any member's basis is replaced.
 // Stopping the group's one child ends the assignment for every member (B19), so a member
 // whose own basis did not change may still return to the queue without a new acceptance.
-const groupSuperseded = (project: Project, task: Task): boolean => {
+const groupSuperseded = (project: Project, history: History, task: Task): boolean => {
   const phase = task.phase
   if (phase._tag !== 'Reviewing') return false
   const { queuedIn } = phase.assignment
   return [...project.tasks.values()].some((member) => {
     const open = member.phase
     return open._tag === 'Reviewing' && open.assignment.queuedIn === queuedIn &&
-      open.basis._tag === 'Recheck' && supersedePlan(project, member, open.basis) !== undefined
+      open.basis._tag === 'Recheck' && supersedePlan(project, history.guidance, member, open.basis) !== undefined
   })
 }
 
@@ -311,7 +311,7 @@ export const applyTaskMove = (
   }
   if (event.from === 'Split' && event.move === 'next') {
     if (actor._tag !== 'Human') return wrongActor()
-    return Result.flatMap(collectParts(project, task, read), (collection) => {
+    return Result.flatMap(collectParts(project, task, read, [], history.guidance), (collection) => {
       if (event.input.results.some((reference) => !resolveResult(project, history, reference)))
         return Result.fail(refuse('InvalidEvidence', Rationale.make('Resolve each collected result to its exact Done event.')))
       if (JSON.stringify(collection.results) !== JSON.stringify(event.input.results)) return stale()
@@ -327,8 +327,8 @@ export const applyTaskMove = (
       }
       const sameCollection = previous?.result._tag === 'CollectedResults' &&
         JSON.stringify(previous.result.results) === JSON.stringify(collection.results)
-      const plan = sameCollection && completed ? recheckPlan(project, task, completed) : undefined
-      const latest = latestApplicable(project, task)
+      const plan = sameCollection && completed ? recheckPlan(project, history.guidance, task, completed) : undefined
+      const latest = latestApplicable(project, history.guidance, task)
       const phase = {
         _tag: 'ReadyToReview' as const, result: { _tag: 'CollectedResults' as const, ...collection, reportedIn: number },
         basis: plan?.basis ?? { _tag: 'None' as const },
@@ -350,7 +350,7 @@ export const applyTaskMove = (
       return enterParent({
         _tag: 'Raised', attempt: before.lastAttempt,
         cause: { _tag: 'Budget', why: event.input.why }, found: { _tag: 'None' },
-        retained: parentBudgetRetained(project, task, before, event.number), fix: { _tag: 'Unassessed' },
+        retained: parentBudgetRetained(project, history, task, before, event.number), fix: { _tag: 'Unassessed' },
       })
     }
     if (before._tag === 'Raised' && raisedReason(before) !== 'TooBig' && raisedReason(before) !== 'WrongTask') return wrongMove()
@@ -411,7 +411,7 @@ export const applyTaskMove = (
         if (task.work._tag === 'Parent' && staleCollection(project, task) === 'Stale')
           return enterParent({ _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' } })
         const completed = completedResultOf(task)
-        const plan = completed && recheckPlan(project, task, completed)
+        const plan = completed && recheckPlan(project, history.guidance, task, completed)
         if (!completed || !plan) { return wrongMove() }
         const fields = { direction: plan.direction, retryCount: RetryCount.make(0) }
         if (task.work._tag === 'Parent') {
@@ -553,12 +553,12 @@ export const applyTaskMove = (
       if (where === 'Subagent' && subagentCapacity(project, staff).freeSubagents === 0) return noChild()
       const next = before.lastAttempt._tag === 'None' ? 1 : before.lastAttempt.number + 1
       if (!Schema.is(AttemptNumber)(next)) return wrongMove()
-      const latest = latestApplicable(project, task)
+      const latest = latestApplicable(project, history.guidance, task)
       // The attempt pins the project's accepted retry limit when it begins; a later acceptance
       // never moves it under this work.
       return enterLeaf({ _tag: 'Working', attempt: {
         number: next, actor, where, feedback: before.feedback,
-        contract: contractFor(project, task, read), retryLimit: settingsOf(project).retryLimit,
+        contract: contractFor(project, task, read), retryLimit: settingsOf(project, history.guidance).retryLimit,
         operations: [],
       }, previous: before.previous, lastAttempt: before.lastAttempt }, {
         ...(latest ? { direction: latest } : {}),
@@ -614,7 +614,7 @@ export const applyTaskMove = (
       // the result rather than on a separate observation move.
       const toObserve = attemptToObserve(project, task)
       if (toObserve !== undefined && event.input.found._tag === 'None') return missingFound(toObserve)
-      const latest = latestApplicable(project, task)
+      const latest = latestApplicable(project, history.guidance, task)
       const direction = (latest ?? task.direction).value
       const approved = project.phase._tag === 'Onboarding' ? [] : project.phase.artifacts
       const cited = event.input.found._tag === 'None' ? [] : event.input.found.evidence
@@ -655,8 +655,8 @@ export const applyTaskMove = (
         if (task.work._tag === 'Parent' && staleCollection(project, task) === 'Stale')
           return enterParent({ _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' } })
         const old = before.basis._tag === 'Recheck' ? before.basis : undefined
-        const plan = old && supersedePlan(project, task, old)
-        const latest = plan ? plan.direction : latestApplicable(project, task)
+        const plan = old && supersedePlan(project, history.guidance, task, old)
+        const latest = plan ? plan.direction : latestApplicable(project, history.guidance, task)
         if (!plan && !latest) return wrongMove()
         const basis = plan ? plan.basis : { _tag: 'None' as const }
         if (task.work._tag === 'Parent') {
@@ -688,8 +688,8 @@ export const applyTaskMove = (
         if (task.work._tag === 'Parent' && staleCollection(project, task) === 'Stale')
           return enterParent({ _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' } })
         const old = before.basis._tag === 'Recheck' ? before.basis : undefined
-        const plan = old && supersedePlan(project, task, old)
-        const latest = plan ? plan.direction : latestApplicable(project, task)
+        const plan = old && supersedePlan(project, history.guidance, task, old)
+        const latest = plan ? plan.direction : latestApplicable(project, history.guidance, task)
         if (!plan && !latest) return wrongMove()
         const basis = plan ? plan.basis : { _tag: 'None' as const }
         if (task.work._tag === 'Parent') {
@@ -712,7 +712,7 @@ export const applyTaskMove = (
         // An acceptance stops a superseded recheck's fresh child itself (the app confirms the
         // process stopped) and releases the review in the same append, so the staff session may
         // still be Live with its other work.
-        const superseded = before.basis._tag === 'Recheck' && supersedePlan(project, task, before.basis)
+        const superseded = before.basis._tag === 'Recheck' && supersedePlan(project, history.guidance, task, before.basis)
         // A session's end releases its reviews. A stopped group head ends the whole group's
         // assignment: the remaining members return to the queue at the group's place (B19).
         // A confirmed stop drops its group head in the previous append; the head's own
@@ -720,7 +720,7 @@ export const applyTaskMove = (
         const stoppedHead = [...project.tasks.values()].some((other) =>
           other.phase._tag === 'Dropped' && Number(other.changedIn) === Number(read))
         if (ended?._tag !== 'Ended' && !superseded) {
-          if (!groupSuperseded(project, task) && !stoppedHead) return wrongMove()
+          if (!groupSuperseded(project, history, task) && !stoppedHead) return wrongMove()
         } else if (ended?._tag === 'Ended' && ended.changedIn > read) return stale()
         return assign({ _tag: 'Waiting', queuedIn: assignment.queuedIn })
       }

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { projectReportCommand, waitOnProject } from '../../../../adapters/cli/commands/project.ts'
@@ -10,7 +11,7 @@ import { open, ownerInput, session, staffInput, withJournal } from '../../../../
 import { artifactQuote, resultInput, send, taskKey, taskLine, toWorking } from '../../../../src/store/task.probe.ts'
 import { Authority } from '../../../actions/project.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
-import { Projection, ReadPosition, StoredEvents, TaskKey, QuestionKey, EventNumber, taskDropRequest, type Project } from '../../../schema/project.ts'
+import { Projection, ProposalValue, ReadPosition, StoredEvents, TaskKey, QuestionKey, EventNumber, taskDropRequest, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { applyTaskMove } from '../../../state/task.ts'
@@ -81,7 +82,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('picked-up drop
     expect(yield* journal.eventsAfter(stopped.state.read)).toEqual([])
     const stream = yield* projectEvents(journal, working.read)
     expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => stream.json())))).toEqual(stopped.state)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(stopped.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(stopped.state)
   })))),
 )
 
@@ -139,7 +140,7 @@ test('a pending drop closed by the session end drops the task’s open question 
     expect(yield* Effect.result(ownerInput(journal, { ...subject, read: ended.state.read, move: 'answer',
       input: { answer: { _tag: 'ShortAnswer', text: 'Too late.' } } })))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(ended.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(ended.state)
   })))),
 )
 
@@ -185,13 +186,15 @@ test('confirmed session end closes a pending drop and restarts other work in the
     expect(ended.following).toMatchObject([{ key: taskKey, move: 'close' }, { key: other, move: 'restart' }])
     expect(ended.state.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
     expect(ended.state.tasks.get(other)?.phase._tag).toBe('Sent')
-    expect(Result.isFailure(fold([ended.event, ended.following[0]!], paused))).toBe(true)
-    expect(Result.getOrThrow(fold([ended.event, ...ended.following], paused))).toEqual(ended.state)
+    expect(Result.isFailure(fold([ended.event, ended.following[0]!], paused, journalGuidance(journal).snapshot()))).toBe(true)
+    expect(Result.getOrThrow(fold([ended.event, ...ended.following], paused, journalGuidance(journal).snapshot()))).toEqual(ended.state)
     const events = (yield* journal.eventsAfter(ReadPosition.make(0))).filter((event) => event.number <= paused.read)
-    const page = Result.getOrThrow(openPageProject(
-      Schema.encodeSync(Schema.Struct({ project: Projection, events: StoredEvents }))({ project: paused, events }),
-      () => {},
-    ))
+    const page = Result.getOrThrow(openPageProject({
+      ...Schema.encodeSync(Schema.Struct({ project: Projection, events: StoredEvents }))({ project: paused, events }),
+      guidance: [...journalGuidance(journal).snapshot()].map(([key, value]) => ({
+        key, value: Schema.encodeSync(ProposalValue)(value),
+      })),
+    }, () => {}))
     const payload = yield* projectEvents(journal, paused.read)
     expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => payload.json())))).toEqual(ended.state)
     expect(yield* readOpenProject(journal)).toEqual(ended.state)

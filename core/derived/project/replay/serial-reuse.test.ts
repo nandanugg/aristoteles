@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
@@ -21,7 +22,7 @@ import { readTrace, record } from './driver.ts'
 import { expectConsistent } from './derivation.probe.ts'
 
 const historyAt = (journal: Journal) =>
-  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events)))
+  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events, journalGuidance(journal).snapshot())))
 
 const first = TaskKey.make('task:serial-first')
 const second = TaskKey.make('task:serial-second')
@@ -196,7 +197,7 @@ test('an unrelated repair reuses the later serial result and the parent reviews 
     const evidence = { ...quote(3, 'C1repair'), source: { _tag: 'Part', ...collection.results[0] } }
     const closed = yield* reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence))
     expect(closed.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(closed.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(closed.state)
   })))))
 
 test('a repair that leaves the later text at its line reuses the later result', () =>
@@ -249,7 +250,7 @@ for (const repair of ['SameLine', 'ChangedFact'] as const) test('a repair that r
       { task: second, doneIn: fresh.event.number },
     ])
     expect(reusable(fresh.state, yield* historyAt(journal), fresh.state.tasks.get(taskKey)!, fresh.state.tasks.get(second)!)).toBe('Reuse')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(fresh.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(fresh.state)
   })))))
 
 test('an independent later part is reused when the earlier part repairs the same line', () =>
@@ -266,7 +267,7 @@ test('an independent later part is reused when the earlier part repairs the same
     const history = yield* historyAt(journal)
     const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
     expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('Reuse')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(repeated.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(repeated.state)
   })))))
 
 test('an ended later session falls back to Sent for the prerequisite recheck', () =>
@@ -341,7 +342,7 @@ test('a later parent part returns to Split and collects its own parts again', ()
     const history = yield* historyAt(journal)
     const decided = Result.getOrThrow(applyEvent(repeated.before, repeated.event, history))
     expect(reusable(decided, history, decided.tasks.get(taskKey)!, decided.tasks.get(second)!)).toBe('ReviewAgain')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(repeated.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(repeated.state)
   })))))
 
 test('a report with only empty file contents is refused before a review', () =>
@@ -388,7 +389,7 @@ test('a Done return waits in the queue after a break and resumes on pickup', () 
     const secondPhase = continued.state.tasks.get(second)!.phase
     if (secondPhase._tag !== 'Done' || secondPhase.result._tag !== 'Attempt') throw new Error('Expected the second result')
     expect(Number(secondPhase.result.attempt.number)).toBe(2)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(continued.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(continued.state)
   })))))
 
 const executorCheck = 'parentReturnsExecutor'
@@ -447,7 +448,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('return executo
         expect(laterPhase(final, second)).toMatchObject({ _tag: 'Working' })
       }
     }
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(final)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(final)
   })))))
 
 const variants = {
@@ -574,7 +575,7 @@ for (const check of ['serialReuse', 'serialReuseFacts'] as const) for (const kin
     expect(decisions).toBe(1)
     expect(blocked).toBe(kind === 'mutant')
     expectConsistent(state)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))))
 
 test('a past Done result resolves from the journal after a later Done and a page reload', () =>

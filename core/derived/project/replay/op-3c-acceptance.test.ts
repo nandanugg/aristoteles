@@ -1,4 +1,5 @@
 import { Database } from 'bun:sqlite'
+import { journalGuidance } from '../../../services/project.ts'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { expect, test } from 'bun:test'
@@ -257,7 +258,7 @@ test('a refused real HTTP acceptance stops nothing', () => withJournal((path) =>
       expect(observeBootstrap(directory, childRun)).toBe('live')
       expect(existsSync(join(runArea(directory, journal, path), childRun + '.json'))).toBe(true)
       expect(yield* journal.eventsAfter(before)).toEqual([])
-      const view = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))
+      const view = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))
       expect(view?.tasks.get(first)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
     } finally { server.stop(); kill() }
   })))), 60_000)
@@ -418,7 +419,7 @@ test('an acceptance whose append fails gives the stopped review a fresh child', 
       expect(runs.map(({ record }) => [record.line.key, record.queuedIn])).toEqual([[first, assigned.assignment.queuedIn]])
       expect(runs[0]!.key).not.toBe(childRun)
       expect(observeBootstrap(directory, runs[0]!.key)).toBe('live')
-      const view = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))
+      const view = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))
       expect(view?.tasks.get(first)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
       // Once the journal appends again, the same acceptance stops the restored child and lands.
       db.exec('DROP TRIGGER interrupted')

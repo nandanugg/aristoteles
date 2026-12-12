@@ -6,7 +6,7 @@ import { lineChange } from './line-change.ts'
 import { applyTaskMove } from './task.ts'
 import { applyProjectPhase } from './project-activation.ts'
 import { applyProposalMove } from './proposal.ts'
-import { guidanceValue , projectGuidance, projectPicks, withProjectMaps} from '../schema/project.ts'
+import { guidanceValue } from '../schema/project.ts'
 import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
@@ -57,19 +57,20 @@ const applyProjectMove = (project: Projection, event: ProjectEvent, history: His
     if (staff.subscription.key !== subscription.key)
       return Result.fail(refuse('InvalidInput', Rationale.make('Use the listed subscription for the initial staff.')))
     if (staff.subagents === 0) return Result.fail(refuse('StaffingMinimum', Rationale.make('The onboarding host needs a subagent.')))
-    return Result.succeed(withProjectMaps({
+    return Result.succeed({
       owner, roles,
       openedIn: number,
       staffing: { _tag: 'Staffing', staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) },
+      picks: [],
       proposals: new Map(), sessions: new Map(), tasks: new Map(), questions: new Map(), acts: new Map(),
       phase: { _tag: 'Onboarding' }, changedIn: number,
       read: ReadPosition.make(number),
-    }, new Map(), history.guidance))
+    })
   }
   return project ? applyProjectPhase(project, event, history) : wrongMove()
 }
 
-const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): Result.Result<Project, Refusal> => {
+const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, history: History): Result.Result<Project, Refusal> => {
   const { key, actor, number, read } = event
   const activation = activeWork(project)
   if (!activation) return wrongMove()
@@ -135,11 +136,11 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
   }
   const resolve = (draft: Omit<typeof event.input, '_tag'>): Result.Result<Pick<Task, 'name' | 'goal' | 'role' | 'direction' | 'facts' | 'reviewer'>, Refusal> => {
     const pinned = draft.direction
-    const value = guidanceValue(project, pinned)
+    const value = guidanceValue(history.guidance, pinned)
     if (!value || value._tag !== 'Direction') return Result.fail(refuse('Stale', Rationale.make(
       'That direction version is not in the shared guidance store.')))
-    const direction = { number: pinned.number, acceptedIn: EventNumber.make(Math.max(1, Number(read))), value }
-    if (!acceptedDirection(project, direction, read)) return Result.fail(refuse('Stale', Rationale.make(
+    const direction = { number: pinned.number, value }
+    if (!acceptedDirection(project, direction)) return Result.fail(refuse('Stale', Rationale.make(
       'That direction version is not the project’s current pick.')))
     return Result.succeed({ ...draft, direction })
   }
@@ -336,7 +337,7 @@ const applyStoredEvent = (
     if (event.line === 'Act') return applyActMove(state, event)
     if (event.line === 'Proposal') return applyProposalMove(state, event, history)
     if (event.line === 'Question') return applyQuestionMove(state, event)
-    if (event.from === null) return openTask(state, event)
+    if (event.from === null) return openTask(state, event, history)
     const task = state.tasks.get(event.key)
     if (!task) return wrongMove()
     return Result.map(applyTaskMove(state, task, event, history, dispatch), (changed) => {
@@ -357,14 +358,7 @@ const applyStoredEvent = (
 export const applyEvent = (
   state: Projection, event: StoredEvent, history: History = noHistory,
   dispatch?: Of<typeof EventNumber>,
-): Result.Result<Project, Refusal> => {
-  // A caller applying one event to a projection it already has keeps that projection's
-  // shared snapshot; the default history is otherwise empty.
-  const seeded = history === noHistory && state
-    ? Object.assign(new Map(history), { ...history, guidance: new Map(projectGuidance(state)) })
-    : history
-  return applyStoredEvent(state, event, seeded, dispatch)
-}
+): Result.Result<Project, Refusal> => applyStoredEvent(state, event, history, dispatch)
 
 // A Done result is a record held by value. The history hands out frozen copies so a
 // reader cannot change the same suffix by mutating a result it was given.
@@ -596,12 +590,8 @@ export const foldWithHistory = (
   events: readonly StoredEvent[], before: Projection = null,
   guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = noGuidance,
 ): Result.Result<Folded, Refusal> => {
-  const snapshot = guidance === noGuidance && before ? new Map(projectGuidance(before)) : guidance
-  const seeded = before
-    ? withProjectMaps(before, projectPicks(before), new Map([...projectGuidance(before), ...snapshot]))
-    : before
-  return foldJournal(events, seeded,
-    Object.assign(new Map(), noHistory, { guidance: snapshot }), new Map())
+  return foldJournal(events, before,
+    Object.assign(new Map(), noHistory, { guidance }), new Map())
 }
 
 // Extend a fold with later journal events. Only a fold's own result carries the Done
@@ -629,16 +619,14 @@ export const continueFoldedWithGuidance = (
     reported: history.reported, openedAt: history.openedAt, spent: history.spent, added: history.added,
     lastHeld: history.lastHeld, guidance,
   })
-  const state = before.state
-    ? withProjectMaps(before.state, projectPicks(before.state), new Map<Of<typeof Name>, ProposalValue>([...projectGuidance(before.state), ...guidance]))
-    : before.state
-  return foldJournal(events, state, seeded, heads)
+  return foldJournal(events, before.state, seeded, heads)
 }
 
 export const fold = (
   events: readonly StoredEvent[], before: Projection = null,
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = noGuidance,
 ): Result.Result<Projection, Refusal> =>
-  Result.map(foldWithHistory(events, before), ({ state }) => state)
+  Result.map(foldWithHistory(events, before, guidance), ({ state }) => state)
 
 // History comes from the same journal the fold reads, so a replay or reload can keep
 // every past Done result after the task has moved on.

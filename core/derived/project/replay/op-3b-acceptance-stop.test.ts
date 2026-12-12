@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { journalGuidance } from '../../../services/project.ts'
 import { dirname, join } from 'node:path'
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
@@ -177,6 +178,6 @@ test('a contract acceptance stops the assigned recheck child and releases it in 
           queuedIn: assigned.assignment.queuedIn }),
       }), Effect.provideService(CommitSubmission, runs.commitSubmission)))
       expect(late).toMatchObject({ _tag: 'Failure' })
-      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(accepted.state)
+      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(accepted.state)
     } finally { killPanes() }
   })))), 60_000)

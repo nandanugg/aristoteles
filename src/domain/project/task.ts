@@ -4,7 +4,7 @@ import { applicableContract, ContractPin, type ContractValue } from './contract.
 import { DirectionVersion, Fact, Rule, Stage, Standard } from './direction.ts'
 import { Evidence, Lines, PartResult, outcomeOf } from './evidence.ts'
 import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
-import { versionOf } from './version.ts'
+import { itemVersionOf } from './version.ts'
 import { Partition, TASK_DEPTH_CAP, parentOf, taskAdmission, taskDepth, taskMembership, type Admission } from './task-tree.ts'
 import { Fix } from './fix.ts'
 import { Question } from './question.ts'
@@ -241,9 +241,9 @@ const parent = {
 const taskFields = {
   key: TaskKey, name: Name, goal: Goal, role: RoleKey,
   reviewer: Stage.fields.reviewer,
-  responsibility: versionOf(Responsibility), direction: DirectionVersion,
+  responsibility: itemVersionOf(Responsibility), direction: DirectionVersion,
   // The reviewer's responsibility version. A task's reviewer is always an AI staff role.
-  reviewerResponsibility: versionOf(Responsibility),
+  reviewerResponsibility: itemVersionOf(Responsibility),
   facts: Schema.Array(Fact),
   questions: recordsByKey(Question, QuestionKey),
   retryCount: RetryCount, automaticRetry: Schema.Literals(['Available', 'Used']), changedIn: EventNumber,

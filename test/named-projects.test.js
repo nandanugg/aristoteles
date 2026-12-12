@@ -6,8 +6,8 @@ import { expect, test } from 'bun:test'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { Effect } from 'effect'
-import { EventNumber, HostWait, RetryLimit } from '../src/domain/project/values.ts'
+import { Effect, Schema } from 'effect'
+import { EventNumber, HostWait, Name, RetryLimit, Timestamp } from '../src/domain/project/values.ts'
 import { openGuidanceStore } from '../src/store/guidance.ts'
 import { host, owner, pipeline, staff, subscription } from '../src/store/project.probe.ts'
 import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
@@ -41,9 +41,10 @@ const seedGuidance = async (dir, item) => {
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const store = yield* openGuidanceStore(dir, 'Create')
     yield* store.append({
-      kind: 'Settings', name: item, acceptedAt: '2026-12-13T00:00:00.000Z',
+      kind: 'Settings', name: Name.make(item),
+      acceptedAt: Schema.decodeUnknownSync(Timestamp)('2026-12-13T00:00:00.000Z'),
       value: { _tag: 'Settings', retryLimit: RetryLimit.make(2), hostWait: HostWait.make(30) },
-      source: 'project:alpha', acceptedIn: EventNumber.make(1),
+      source: Name.make('project:alpha'), acceptedIn: EventNumber.make(1),
     })
   })))
 }

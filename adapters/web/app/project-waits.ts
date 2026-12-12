@@ -3,7 +3,7 @@ import { Result } from 'effect'
 import { ownerWaits, taskProblemWords, type OwnerWait } from '../../../core/derived/project/owner-waits.ts'
 import { waitKind, type WaitKind } from '../../../core/derived/project/wait-kind.ts'
 import {
-  raisedReason, roleOf, taskRole, type ProposalValue, type QuestionEvent, type Refusal, type Submission, type Task,
+  raisedReason, roleOf, taskRole, type Name, type Of, type ProposalValue, type QuestionEvent, type Refusal, type Submission, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { actCard } from './project-act.ts'
@@ -63,8 +63,9 @@ const questionOwnerWords = (
   }
 }
 
-function WaitRow({ project, wait, submit, go, openDirection }: {
+function WaitRow({ project, guidance, wait, submit, go, openDirection }: {
   readonly project: ScreenProps['project']
+  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly wait: OwnerWait
   readonly submit: ScreenProps['submit']
   readonly go: ScreenProps['go']
@@ -96,7 +97,7 @@ function WaitRow({ project, wait, submit, go, openDirection }: {
       ${badge}
       ${wait.subject.proposal.phase._tag === 'WaitingForOwner' ? null
         : html`<p class="decision">${proposalTitle(project, wait.subject.proposal.subject.value)}</p>`}
-      ${proposalCard({ proposal: wait.subject.proposal, project,
+      ${proposalCard({ proposal: wait.subject.proposal, project, guidance,
         read: project.read, submit, openDirection })}
     </li>`
   if (wait.subject._tag === 'Act')
@@ -130,8 +131,8 @@ export const waitRow = (props: Parameters<typeof WaitRow>[0], key?: string | num
 // One list of everything that needs the owner, derived from the engine's due steps and phases.
 // Nothing here is stored: a change in the journal changes the list. The engine's own due list
 // orders it, oldest change first, so the rows do not invent a second order.
-function WaitsView({ project, submit, go, openDirection }: Pick<ScreenProps, 'project' | 'submit' | 'go' | 'openDirection'>) {
-  const waits = ownerWaits(project, project.owner)
+function WaitsView({ project, history, submit, go, openDirection }: Pick<ScreenProps, 'project' | 'history' | 'submit' | 'go' | 'openDirection'>) {
+  const waits = ownerWaits(project, project.owner, [], undefined, history)
   return html`<section class="review-stage waits-screen" aria-label="Waits for you">
     <style>
       .waits-screen .waits-list { display: grid; gap: 12px; list-style: none; margin: 0; padding: 0; }
@@ -154,7 +155,7 @@ function WaitsView({ project, submit, go, openDirection }: Pick<ScreenProps, 'pr
       .waits-screen .relay-card .btn { width: auto; min-width: 96px; }
     </style>
     ${waits.length ? html`<ol class="waits-list">${waits.map((wait) => waitRow({
-      project, wait, submit, go, openDirection }, waitKey(wait)))}</ol>`
+      project, guidance: history.guidance, wait, submit, go, openDirection }, waitKey(wait)))}</ol>`
       : html`<p class="muted">Nothing waits for you.</p>`}
   </section>`
 }

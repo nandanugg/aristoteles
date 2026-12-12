@@ -1,4 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
+import { journalGuidance } from '../../../services/project.ts'
 import { dirname, join, resolve } from 'node:path'
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
@@ -169,7 +170,7 @@ test('the installed CLI refuses a head-only group report and files the full grou
       expect(full).toMatchObject({ code: 0 })
     })
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
-    const after = Result.getOrThrow(fold(events))!
+    const after = Result.getOrThrow(fold(events, null, journalGuidance(journal).snapshot()))!
     expect(after.tasks.get(ra1)?.phase._tag).toBe('Done')
     expect(after.tasks.get(ra2)?.phase._tag).toBe('Done')
     const reports = events.filter((event) => event.number > state.read && event.line === 'Task' &&
@@ -191,8 +192,8 @@ test('replay refuses a journal cut inside a grouped report', () =>
       event.key === ra1 && event.from === 'Reviewing' && event.move === 'next')
     expect(head).toBeGreaterThan(0)
     // The cut has the head's report and none of the peer's: not a project.
-    expect(fold(events.slice(0, head + 1))).toMatchObject({ _tag: 'Failure' })
-    expect(Result.getOrThrow(fold(events))).toEqual(reported)
+    expect(fold(events.slice(0, head + 1), null, journalGuidance(journal).snapshot())).toMatchObject({ _tag: 'Failure' })
+    expect(Result.getOrThrow(fold(events, null, journalGuidance(journal).snapshot()))).toEqual(reported)
   })))))
 
 test('the shared submission handler refuses a head-only group report', () =>
@@ -249,7 +250,7 @@ test('stopping the group head through the installed CLI returns the peer to the 
       const stopped = cli(['stopped', a, '--on=' + read, '--file=stopped.yaml'])
       expect(stopped).toMatchObject({ code: 0 })
     })
-    const after = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))!
+    const after = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))!
     expect(after.tasks.get(a)?.phase._tag).toBe('Dropped')
     // The peer is back in the queue at the group's place, not stranded as Assigned.
     expect(after.tasks.get(b)?.phase).toMatchObject({
@@ -302,7 +303,7 @@ test('the head reviewer’s stop drops the head and releases the peer', () =>
       actor: Effect.succeed({ _tag: 'Review' as const, session: live, ...line(a), queuedIn: token }),
     }))
     expect(response.status).toBe(200)
-    const after = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))!
+    const after = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))!
     expect(after.tasks.get(a)?.phase._tag).toBe('Dropped')
     expect(after.tasks.get(b)?.phase).toMatchObject({
       _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: token },

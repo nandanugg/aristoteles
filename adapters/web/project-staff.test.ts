@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { DateTime, Effect, Schema } from 'effect'
 import { toChildArray, type VNode } from 'preact'
-import { observeSession, startChild } from '../../core/actions/staff-session.ts'
+import { observeSession, readProjectWithHistory, startChild } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../../core/actions/task.ts'
 import { staffingRows } from '../../core/derived/project/staff-rows.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../core/state/host-review.ts'
@@ -134,11 +134,12 @@ const threadCards = (view: VNode): ReadonlyMap<string, string> => {
 // Sessions list offers the terminal, so the same session never shows the same control twice.
 test('the staff screen offers one terminal control for each session with a pane', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const { project } = yield* ready(path)
+    const { journal, project } = yield* ready(path)
+    const { history } = yield* readProjectWithHistory(journal)
     const open = [...project.sessions.values()].filter((item) =>
       (item._tag === 'Live' || item._tag === 'Paused') && item.address._tag === 'Pane')
     expect(open.length).toBeGreaterThan(0)
-    const controls = terminalControls(staffView({ project, events: [], openTerminal: () => {} }))
+    const controls = terminalControls(staffView({ project, history, events: [], openTerminal: () => {} }))
     expect([...controls.keys()].sort()).toEqual(open.map((item) => item.key).sort())
     expect(open.map((item) => controls.get(item.key))).toEqual(open.map(() => 1))
   })))))
@@ -146,6 +147,7 @@ test('the staff screen offers one terminal control for each session with a pane'
 test('a thread session shows its thread id and no terminal control', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, project } = yield* ready(path)
+    const { history: pageHistory } = yield* readProjectWithHistory(journal)
     const key = StaffSessionKey.make('session:' + '3'.repeat(32))
     const thread = Address.Thread.make('9f1e4b1c-2a3d-4e5f-8a9b-0c1d2e3f4a5b')
     const environment = Address.Environment.make('environment-1')
@@ -157,16 +159,16 @@ test('a thread session shows its thread id and no terminal control', () =>
     const task = TaskKey.make('task:thread-work')
     let state = (yield* send(journal, started.state.read, task, maker, host)).state
     state = (yield* staffInput(journal, { read: state.read, ...line(task), move: 'next', input: {} }, threadLive)).state
-    const working = staffView({ project: state, events: [], openTerminal: () => {} })
+    const working = staffView({ project: state, history: pageHistory, events: [], openTerminal: () => {} })
     expect(renderedText(working)).toContain('Current work · ')
     state = (yield* ownerInput(journal, { read: state.read, line: 'Task', key: task, move: 'drop',
       input: { why: Rationale.make('The owner ends the session.') } })).state
-    const immediate = staffView({ project: state, events: [], openTerminal: () => {} })
+    const immediate = staffView({ project: state, history: pageHistory, events: [], openTerminal: () => {} })
     expect(renderedText(immediate)).not.toContain("hasn't stopped")
     const history = yield* journal.eventsAfter(ReadPosition.make(0))
     const aged = history.map((event) => event.line === 'Task' && event.key === task && event.move === 'stop'
       ? { ...event, at: DateTime.makeUnsafe(event.at.epochMilliseconds - 11 * 60_000) } : event)
-    const view = staffView({ project: state, events: aged, openTerminal: () => {} })
+    const view = staffView({ project: state, history: pageHistory, events: aged, openTerminal: () => {} })
     expect(terminalControls(view).has(key)).toBe(false)
     expect(threadCards(view).get(key)).toBe(environment + '/' + thread)
     expect(renderedText(view)).toContain("hasn't stopped — stop it in T3 Code")
