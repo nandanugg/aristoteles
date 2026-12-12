@@ -24,7 +24,7 @@ export {
 } from '../../src/store/path.ts'
 export { journalGuidance } from '../../src/store/project.ts'
 export { guidancePath, GUIDANCE_APPLICATION, GUIDANCE_FORMAT, openGuidanceStore, sameGuidanceValue } from '../../src/store/guidance.ts'
-export { attachObservation } from '../../src/store/locks.ts'
+export { acquireLock, attachObservation, releaseLock, waitForLock } from '../../src/store/locks.ts'
 
 const runnerRefusal = () => refuse('Unavailable', Rationale.make('Run this from a T3 Code thread or a tmux pane.'))
 const environmentRefusal = () => refuse('Unavailable', Rationale.make(

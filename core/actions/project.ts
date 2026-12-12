@@ -5,7 +5,7 @@ import {
   EventNumber, Name, ReadPosition, Rationale, VersionNumber, hostSession, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot, Version,
   type Project, type ProjectName, type ProposalKey, type ProposalValue, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
   projectPicks, proposalItem, proposalVersion, guidanceKey } from '../schema/project.ts'
-import { dbPath, journalGuidance, openProjectJournal, projectName, workArea, type Committed, type GuidanceRow, type GuidanceStore, type Journal, type Write } from '../services/project.ts'
+import { acquireLock, dbPath, journalGuidance, lockPath, openProjectJournal, projectName, releaseLock, waitForLock, workArea, type Committed, type GuidanceRow, type GuidanceStore, type Journal, type Write } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { returnedParts } from '../state/parent-review.ts'
 import { reviewCohort } from '../state/host-review.ts'
@@ -530,6 +530,12 @@ const sourceProject = (source: Of<typeof Name>): Of<typeof ProjectName> | undefi
 const pendingNotice = (row: GuidanceRow, why: string): Of<typeof Rationale> =>
   Rationale.make(`The guidance store holds an unfinished ${row.kind}/${row.name} v${row.version} from ${row.source}; ${why}`)
 
+// The project's commit lock: one row in its own lock store. A project holds it from its first
+// guidance reservation through the mark Committed that follows its journal commit. A settlement
+// that cannot take it is looking at a project that is mid-commit, not at a crashed reservation.
+const COMMIT = 'commit'
+const commitLockOf = (dir: string, name: ProjectName): string => lockPath(dir, name)
+
 // One Pending row is settled from its source journal's events: Committed when the journal
 // holds the acceptance, deleted when it does not.
 const settlePendingRow = (
@@ -567,9 +573,46 @@ const settlePendingRow = (
   yield* store.commit(row, acceptedIn, event.at)
 })
 
+// A project's own row is settled under its own commit lock, from a journal read taken after
+// the lock: events read before it could miss an acceptance another process of this project
+// committed in between.
+const settleOwnRow = (
+  journal: Journal, store: GuidanceStore, source: Of<typeof Name>, notices: Of<typeof Rationale>[],
+): Effect.Effect<void> => Effect.gen(function* () {
+  const dir = fileURLToPath(journal.directory)
+  const path = commitLockOf(dir, journal.name)
+  const taken = yield* Effect.result(acquireLock(path, COMMIT, dir))
+  if (Result.isFailure(taken)) {
+    notices.push(Rationale.make(`The guidance store could not take this project's commit lock, so its rows were left pending: ${taken.failure.why}`))
+    return
+  }
+  // Held by this process's own submission, or by another: either way its row is in flight.
+  if (!taken.success) return
+  yield* Effect.ensuring(Effect.gen(function* () {
+    const read = yield* Effect.result(journal.eventsAfter(ReadPosition.make(0)))
+    if (Result.isFailure(read)) {
+      notices.push(Rationale.make(`The guidance store could not read this project's journal, so its rows were left pending: ${read.failure.why}`))
+      return
+    }
+    for (const row of store.pending())
+      if (row.source === source) {
+        const settled = yield* Effect.result(settlePendingRow(store, row, read.success))
+        if (Result.isFailure(settled)) notices.push(pendingNotice(row, `it was left pending: ${settled.failure.why}`))
+      }
+  }), releaseLock(path, COMMIT, dir))
+})
+
+const discardGoneSource = (
+  store: GuidanceStore, row: GuidanceRow, notices: Of<typeof Rationale>[],
+): Effect.Effect<void> => Effect.gen(function* () {
+  const discarded = yield* Effect.result(store.discard(row))
+  if (Result.isFailure(discarded)) notices.push(pendingNotice(row, `it could not be deleted: ${discarded.failure.why}`))
+})
+
 // A row left by another project's crash is settled here too, so a project that never
-// reopens cannot block the item's numbering. A missing journal is a deleted project; a
-// journal that is locked mid-commit (or otherwise unreadable) is left and reported.
+// reopens cannot block the item's numbering. The source's commit lock is tried without
+// waiting: a held lock means the row is in flight, so it is left untouched and unreported.
+// Only with the lock held is the source journal read and the row marked or deleted.
 const settleForeignRow = (
   journal: Journal, store: GuidanceStore, row: GuidanceRow, notices: Of<typeof Rationale>[],
 ): Effect.Effect<void> => Effect.gen(function* () {
@@ -579,11 +622,27 @@ const settleForeignRow = (
     notices.push(pendingNotice(row, 'its source project cannot be read from that source, so it was left pending.'))
     return
   }
+  // A source folder or journal that is gone has no commit to wait for.
   if (!existsSync(workArea(dir, name)) || !existsSync(dbPath(dir, name))) {
-    const discarded = yield* Effect.result(store.discard(row))
-    if (Result.isFailure(discarded)) notices.push(pendingNotice(row, `it could not be deleted: ${discarded.failure.why}`))
+    yield* discardGoneSource(store, row, notices)
     return
   }
+  const path = commitLockOf(dir, name)
+  const taken = yield* Effect.result(acquireLock(path, COMMIT, dir))
+  if (Result.isFailure(taken)) {
+    notices.push(pendingNotice(row, `its commit lock could not be taken, so it was left pending: ${taken.failure.why}`))
+    return
+  }
+  if (!taken.success) return
+  yield* Effect.ensuring(settleHeldSource(journal, store, row, name, notices), releaseLock(path, COMMIT, dir))
+})
+
+// The source journal, read while its commit lock is held: a Pending row whose acceptance the
+// journal does not hold cannot be committed by its owner while this settlement runs.
+const settleHeldSource = (
+  journal: Journal, store: GuidanceStore, row: GuidanceRow, name: ProjectName,
+  notices: Of<typeof Rationale>[],
+): Effect.Effect<void> => Effect.gen(function* () {
   const read = yield* Effect.result(Effect.scoped(Effect.gen(function* () {
     const source = yield* openProjectJournal(journal.directory, name, 'Read')
     return yield* source.eventsAfter(ReadPosition.make(0))
@@ -597,27 +656,24 @@ const settleForeignRow = (
   const sourceAt = String(row.source).slice(String(row.source).indexOf('@') + 1)
   const opened = read.success.find((event) => event.line === 'Project' && event.from === null)
   if (!opened || opened.at.toString() !== sourceAt) {
-    const discarded = yield* Effect.result(store.discard(row))
-    if (Result.isFailure(discarded)) notices.push(pendingNotice(row, `it could not be deleted: ${discarded.failure.why}`))
+    yield* discardGoneSource(store, row, notices)
     return
   }
   const settled = yield* Effect.result(settlePendingRow(store, row, read.success))
   if (Result.isFailure(settled)) notices.push(pendingNotice(row, `it was left pending: ${settled.failure.why}`))
 })
 
-// Every Pending row is settled before any read, whichever project left it: the project's own
-// journal supplies the events for its rows, and another project's journal is opened read-only.
+// Every Pending row is settled before any read, whichever project left it. Each source
+// project's commit lock is tried without waiting, and the source journal read under that
+// lock decides whether the row is marked Committed or deleted.
 const settlePendingGuidance = (
-  journal: Journal, events: readonly StoredEvent[], source: Of<typeof Name> | undefined,
-  notices: Of<typeof Rationale>[],
+  journal: Journal, source: Of<typeof Name> | undefined, notices: Of<typeof Rationale>[],
 ): Effect.Effect<void, Refusal> => Effect.gen(function* () {
   const store = journalGuidance(journal)
+  if (source !== undefined && store.pending().some((row) => row.source === source))
+    yield* settleOwnRow(journal, store, source, notices)
   for (const row of store.pending()) {
-    if (source !== undefined && row.source === source) {
-      const settled = yield* Effect.result(settlePendingRow(store, row, events))
-      if (Result.isFailure(settled)) notices.push(pendingNotice(row, `it was left pending: ${settled.failure.why}`))
-      continue
-    }
+    if (source !== undefined && row.source === source) continue
     yield* settleForeignRow(journal, store, row, notices)
   }
 })
@@ -630,7 +686,7 @@ export const syncGuidance = (journal: Journal): Effect.Effect<GuidanceSync, Refu
   const notices: Of<typeof Rationale>[] = []
   const events = yield* journal.eventsAfter(ReadPosition.make(0))
   const source = guidanceSource(journal, events)
-  yield* settlePendingGuidance(journal, events, source, notices)
+  yield* settlePendingGuidance(journal, source, notices)
   const folded = foldWithHistory(events, null, journalGuidance(journal).snapshot())
   if (Result.isFailure(folded)) return yield* Effect.fail(folded.failure)
   const start = folded.success.state
@@ -672,78 +728,86 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
       if (Result.isFailure(folded)) return yield* Effect.fail(folded.failure)
       return { ...folded.success, events }
     })
-    const loaded = yield* load
-    const source = guidanceSource(journal, loaded.events)
-    if (loaded.state && source === undefined) return yield* Effect.fail(
-      refuse('InvalidInput', Rationale.make('The project journal has no opening event.')))
-    // Activation records the opening roles and staffing as shared guidance versions and
-    // applies them in the same journal transaction.
-    const opening = request.line === 'Project' && request.move === 'next' && loaded.state?.phase._tag === 'Onboarding' && source
-      ? yield* appendOpeningGuidance(journal, loaded.state, source, (yield* DateTime.now))
-      : { versions: [], reserved: [] }
-    const build = (_project: Projection, _events: readonly StoredEvent[], history: History) =>
-      Result.map(moveFor(_project, request, authenticated, history), (move) => {
-        const moves = Array.isArray(move) ? move : [move]
-        if (!opening.versions.length) return moves
-        const [next, ...rest] = moves
-        // The activation event records the opening picks; its roles and staffing are already
-        // the project's own opening values, so no value is copied into the work journal.
-        return next && next.line === 'Project' && next.move === 'next'
-          ? [{ ...next, input: { ...next.input, picks: opening.versions } }, ...rest] : moves
-      })
-    // A sync is the engine's own read: a submission acts at the position it left. Without
-    // one, the caller's read is kept so stale submissions still refuse.
-    const read = synced === 'Synced' ? loaded.state?.read ?? request.read : request.read
-    // The acceptance this submission plans resolves from its own request value while the
-    // store row is not yet reserved; a later read still resolves only from the snapshot.
-    const plannedGuidance = new Map(journalGuidance(journal).snapshot())
-    if (loaded.state) {
-      const acting = (() => {
-        if (request.line === 'Proposal' && 'key' in request) return loaded.state.proposals.get(request.key)
-        if (request.line === 'Act' && 'key' in request) {
-          const act = loaded.state.acts.get(request.key)
-          return act?.move._tag === 'Accept' ? loaded.state.proposals.get(act.move.proposal) : undefined
-        }
-        return undefined
-      })()
-      if (acting && acting.phase._tag !== 'Accepted' && acting.phase._tag !== 'Removed' &&
-          acting.subject.value._tag !== 'Pick' && acting.subject.value._tag !== 'Contract') {
-        const item = proposalItem(acting)
-        const basis = acting.basis._tag === 'Version' ? acting.basis.version : undefined
-        if (item) {
-          const starts = basis !== undefined && (basis.kind !== item.kind || basis.name !== item.name)
-          const number = starts ? 1 : (basis?.number ?? 0) + 1
-          plannedGuidance.set(guidanceKey({ ...item, number: VersionNumber.make(number) }), acting.subject.value)
+    // This project's commit lock is held from its first guidance reservation until the rows
+    // it reserved are marked Committed. A settlement that cannot take it leaves those rows
+    // alone, so a reservation and the journal acceptance that settles it are never split.
+    const dir = fileURLToPath(journal.directory)
+    const commitLock = commitLockOf(dir, journal.name)
+    const submitted = yield* Effect.result(Effect.scoped(Effect.gen(function* () {
+      yield* waitForLock(commitLock, COMMIT, dir)
+      const loaded = yield* load
+      const source = guidanceSource(journal, loaded.events)
+      if (loaded.state && source === undefined) return yield* Effect.fail(
+        refuse('InvalidInput', Rationale.make('The project journal has no opening event.')))
+      // Activation records the opening roles and staffing as shared guidance versions and
+      // applies them in the same journal transaction.
+      const opening = request.line === 'Project' && request.move === 'next' && loaded.state?.phase._tag === 'Onboarding' && source
+        ? yield* appendOpeningGuidance(journal, loaded.state, source, (yield* DateTime.now))
+        : { versions: [], reserved: [] }
+      const build = (_project: Projection, _events: readonly StoredEvent[], history: History) =>
+        Result.map(moveFor(_project, request, authenticated, history), (move) => {
+          const moves = Array.isArray(move) ? move : [move]
+          if (!opening.versions.length) return moves
+          const [next, ...rest] = moves
+          // The activation event records the opening picks; its roles and staffing are already
+          // the project's own opening values, so no value is copied into the work journal.
+          return next && next.line === 'Project' && next.move === 'next'
+            ? [{ ...next, input: { ...next.input, picks: opening.versions } }, ...rest] : moves
+        })
+      // A sync is the engine's own read: a submission acts at the position it left. Without
+      // one, the caller's read is kept so stale submissions still refuse.
+      const read = synced === 'Synced' ? loaded.state?.read ?? request.read : request.read
+      // The acceptance this submission plans resolves from its own request value while the
+      // store row is not yet reserved; a later read still resolves only from the snapshot.
+      const plannedGuidance = new Map(journalGuidance(journal).snapshot())
+      if (loaded.state) {
+        const acting = (() => {
+          if (request.line === 'Proposal' && 'key' in request) return loaded.state.proposals.get(request.key)
+          if (request.line === 'Act' && 'key' in request) {
+            const act = loaded.state.acts.get(request.key)
+            return act?.move._tag === 'Accept' ? loaded.state.proposals.get(act.move.proposal) : undefined
+          }
+          return undefined
+        })()
+        if (acting && acting.phase._tag !== 'Accepted' && acting.phase._tag !== 'Removed' &&
+            acting.subject.value._tag !== 'Pick' && acting.subject.value._tag !== 'Contract') {
+          const item = proposalItem(acting)
+          const basis = acting.basis._tag === 'Version' ? acting.basis.version : undefined
+          if (item) {
+            const starts = basis !== undefined && (basis.kind !== item.kind || basis.name !== item.name)
+            const number = starts ? 1 : (basis?.number ?? 0) + 1
+            plannedGuidance.set(guidanceKey({ ...item, number: VersionNumber.make(number) }), acting.subject.value)
+          }
         }
       }
-    }
-    const preview = previewProjectMoves(journal, actor, read, build, head, plannedGuidance)
-      .pipe(Effect.tapError(() => discardGuidance(journal, opening.reserved)))
-    const commit = Effect.flatMap(preview, (planned) => {
-      return Effect.flatMap(load, ({ state, history }) => {
-        if (!state || !source) {
-          return commitProjectMoves(journal, actor, read, build, head)
-            .pipe(Effect.tapError(() => discardGuidance(journal, opening.reserved)))
-        }
-        return Effect.gen(function* () {
-          const accepted = yield* appendAcceptedGuidance(journal, state, history, planned, source)
-            .pipe(Effect.tapError(() => discardGuidance(journal, opening.reserved)))
-          const reserved = [...opening.reserved, ...accepted]
-          // The commit fold reads the versions this action just reserved: they are Pending in
-          // the store, but this journal's own acceptance and rechecks must resolve them.
-          const guidance = new Map(plannedGuidance)
-          for (const entry of reserved) guidance.set(guidanceKey(entry.version), entry.row.value)
-          const committed = yield* commitProjectMoves(journal, actor, read, build, head, guidance)
-            .pipe(Effect.tapError(() => discardGuidance(journal, reserved)))
-          // The journal is committed; a row the store could not mark stays Pending for the
-          // next sync to finish. commitGuidance reports each problem and never refuses this
-          // submission.
-          yield* commitGuidance(journal, reserved, committed)
-          return committed
+      const preview = previewProjectMoves(journal, actor, read, build, head, plannedGuidance)
+        .pipe(Effect.tapError(() => discardGuidance(journal, opening.reserved)))
+      const commit = Effect.flatMap(preview, (planned) => {
+        return Effect.flatMap(load, ({ state, history }) => {
+          if (!state || !source) {
+            return commitProjectMoves(journal, actor, read, build, head)
+              .pipe(Effect.tapError(() => discardGuidance(journal, opening.reserved)))
+          }
+          return Effect.gen(function* () {
+            const accepted = yield* appendAcceptedGuidance(journal, state, history, planned, source)
+              .pipe(Effect.tapError(() => discardGuidance(journal, opening.reserved)))
+            const reserved = [...opening.reserved, ...accepted]
+            // The commit fold reads the versions this action just reserved: they are Pending in
+            // the store, but this journal's own acceptance and rechecks must resolve them.
+            const guidance = new Map(plannedGuidance)
+            for (const entry of reserved) guidance.set(guidanceKey(entry.version), entry.row.value)
+            const committed = yield* commitProjectMoves(journal, actor, read, build, head, guidance)
+              .pipe(Effect.tapError(() => discardGuidance(journal, reserved)))
+            // The journal is committed; a row the store could not mark stays Pending for the
+            // next sync to finish. commitGuidance reports each problem and never refuses this
+            // submission.
+            yield* commitGuidance(journal, reserved, committed)
+            return committed
+          })
         })
       })
-    })
-    const submitted = yield* Effect.result((yield* CommitSubmission)(request, actor, commit, preview))
+      return yield* (yield* CommitSubmission)(request, actor, commit, preview)
+    })))
     if (Result.isFailure(submitted)) {
       // A spent run's start is refused, but the run still raises Budget for its owner.
       if (submitted.failure.code === 'WrongMove' && request.line === 'Task' && request.move === 'next' &&

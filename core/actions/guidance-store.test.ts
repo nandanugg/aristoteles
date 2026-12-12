@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from 'bun:test'
 import { rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { Effect, Result, Schema } from 'effect'
+import { Deferred, Effect, Fiber, Result, Schema } from 'effect'
 import { syncGuidance } from './project.ts'
 import { runProjectCli } from '../../adapters/cli/project.ts'
 import { readProject } from './staff-session.ts'
@@ -179,6 +179,53 @@ test("another project's sync settles a Pending row whose source journal committe
   expect(marked).toMatchObject({ status: 'Committed', acceptedIn: accepted.event.number })
   expect(Number(marked?.version)).toBe(1)
   expect(left).toEqual([])
+}))
+
+test("another project's sync leaves a row whose source is mid-commit", () => withJournal(async (pathA) => {
+  const directory = dirname(dirname(pathA))
+  const areaB = join(directory, '.work', 'b')
+  const reported: string[] = []
+  const spy = spyOn(process.stderr, 'write').mockImplementation(((chunk: string | Uint8Array) => {
+    reported.push(String(chunk))
+    return true
+  }) as typeof process.stderr.write)
+  const outcome = await Effect.runPromise(Effect.scoped(Effect.result(Effect.gen(function* () {
+    const a = yield* open(pathA)
+    const opened = yield* create(a)
+    const active = yield* activateTasks(a, opened.state)
+    const proposed = yield* proposeSettings(a, active, settingsValue(2, 5))
+    const reserved = yield* Deferred.make<void>()
+    const proceed = yield* Deferred.make<void>()
+    // A holds its commit lock from the reservation until the mark after its journal commit.
+    // The gated journal waits with a Pending row before the acceptance transaction runs.
+    const gated: Journal = {
+      ...a,
+      transact: (edit) => Effect.flatMap(Effect.sync(() => journalGuidance(a).pending().length > 0), (waiting) => waiting
+        ? Effect.andThen(Deferred.succeed(reserved, undefined),
+          Effect.andThen(Deferred.await(proceed), a.transact(edit)))
+        : a.transact(edit)),
+    }
+    const accepting = yield* Effect.forkScoped(Effect.result(acceptedSettings(gated, proposed.state, proposed.key)))
+    yield* Deferred.await(reserved)
+    const pending = journalGuidance(a).pending().filter((row) => row.kind === 'Settings')
+    const b = yield* open(areaB)
+    yield* syncGuidance(b)
+    const left = journalGuidance(b).pending().filter((row) => row.kind === 'Settings')
+    yield* Deferred.succeed(proceed, undefined)
+    const accepted = yield* Fiber.join(accepting)
+    const marked = journalGuidance(b).latest('Settings', Name.make('settings'))
+    return { accepted, pending, left, marked, after: journalGuidance(b).pending() }
+  })))).finally(() => spy.mockRestore())
+  if (Result.isFailure(outcome)) throw new Error(outcome.failure.why)
+  const { accepted, pending, left, marked, after } = outcome.success
+  // The row existed before B ran and B left it alone, saying nothing: A's lock was held.
+  expect(pending.map((row) => Number(row.version))).toEqual([1])
+  expect(left).toEqual(pending)
+  expect(reported.join('')).toBe('')
+  // A commits and marks the same row; the acceptance names the event its journal assigned.
+  if (Result.isFailure(accepted)) throw new Error(accepted.failure.why)
+  expect(marked).toMatchObject({ status: 'Committed', acceptedIn: accepted.success.event.number, version: 1 })
+  expect(after).toEqual([])
 }))
 
 test('a sync deletes a Pending row whose source project folder is gone', () => withJournal(async (path) => {
