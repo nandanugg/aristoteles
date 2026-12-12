@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { join } from 'node:path'
 import { Database } from 'bun:sqlite'
 import { Effect, Result } from 'effect'
 import { waitOnProject } from '../../adapters/cli/commands/project.ts'
@@ -104,7 +105,7 @@ test('confirmed crash restarts Working, keeps reviewed output and makes assigned
     yield* startChild(journal, yield* readOpenProject(journal), ongoing, session, 'Work')
     const before = yield* readOpenProject(journal)
     expect(Number(capacity(before, staff)?.usedSubagents)).toBe(2)
-    const db = yield* Effect.acquireRelease(Effect.sync(() => new Database(path)), (db) => Effect.sync(() => db.close()))
+    const db = yield* Effect.acquireRelease(Effect.sync(() => new Database(join(path, 'journal.db'))), (db) => Effect.sync(() => db.close()))
     db.exec(`CREATE TRIGGER fail_retirement BEFORE INSERT ON project_event
       WHEN json_extract(NEW.event, '$.move') = 'restart'
       BEGIN SELECT RAISE(ABORT, 'lost task restart'); END`)

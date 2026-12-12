@@ -16,7 +16,7 @@ import { cliQuestion, staffAuthorityOf } from '../../../src/store/question.probe
 import { startWork } from '../../../src/store/project-activation.probe.ts'
 import { acceptStaffing, settingsValue } from '../../../src/store/proposal.probe.ts'
 import {
-  acceptDirection, activateTasks, commandOutcomes, promptDirection, reportReview, resultInput, reviewAs, taskKey,
+  acceptDirection, activateTasks, commandOutcomes, promptDirection, reportReview, resultInput, reviewAs, send, taskKey,
   toWorking,
 } from '../../../src/store/task.probe.ts'
 
@@ -27,10 +27,13 @@ test('owner waits list uses the engine due steps, including an asked relay', () 
     const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state, promptDirection))).state
     const host = boundHostSession(active)
     expect(host?.key).toBe(session.key)
-    const relayed = yield* submit(journal, { read: active.read, line: 'Act', key: RelayedActKey.make('act:waits-test'),
-      move: 'relay', input: { words: Markdown.make('End the work.'), move: { _tag: 'End' } } }).pipe(Effect.provideService(Authority, {
-          actor: Effect.succeed({ _tag: 'Host', session: host! } as const),
-        }))
+    const sent = (yield* send(journal, active.read)).state
+    const relayed = yield* submit(journal, { read: sent.read, line: 'Act', key: RelayedActKey.make('act:waits-test'),
+      move: 'relay', input: { words: Markdown.make('Drop this task.'),
+        move: { _tag: 'Drop', task: taskKey, why: Rationale.make('The owner drops it.'), found: { _tag: 'None' } } } })
+      .pipe(Effect.provideService(Authority, {
+        actor: Effect.succeed({ _tag: 'Host', session: host! } as const),
+      }))
     const project = relayed.state as Project
     const steps = availableSteps(project, project.owner)
     const waits = ownerWaits(project, project.owner)

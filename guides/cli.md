@@ -19,7 +19,7 @@ work --version                 # package, code root, journal format, Bun version
 
 ```sh
 work doctor
-work start --detach
+work start --project=<name> --detach
 work stop
 work hook stopped <run>
 work status
@@ -36,8 +36,8 @@ work activation resume
 work activation relaunch
 work activation rollback
 work project start --on=<read>
-work project end --on=<read>
-work session start
+work project delete <name> [--confirm=<name>]
+work session start --project=<name>
 work session launch staff:host
 work session observe session:<32-hex>
 work session end session:<32-hex>
@@ -53,14 +53,14 @@ back is the owner's act too, and she may give it in the conversation for a draft
 her: the host relays her words as a `SendBack` Act, revises the same proposal, and resubmits it
 as the next version (work guide relay). Never open a second proposal to replace the one she
 asked to change. The owner's `project start` and `take-as-is` choices are direct relays: the
-host applies them at once. Her `project end` and `drop` choices are asks: they wait for her
+host applies them at once. Her `drop` and proposal `accept` choices are asks: they wait for her
 yes (work guide relay). The host may run `onboard open`, `check`, `session launch`, and the
 setup commands from its own shell. The owner never runs a setup or session command; launched
 staff agents run their own `session ack` and `session collect` in their panes.
 
 ## The page server
 
-`work start` serves the page in this terminal. `work start --detach` and `work session start`
+`work start` serves the page in this terminal. `work start --project=<name> --detach` and `work session start`
 start it outside the command's process tree: a transient `systemd --user` service when the host
 has one, otherwise a detached process. `work doctor` prints `page systemd --user (<unit>)` or
 `page plain detached (<reason>)`.
@@ -121,6 +121,8 @@ The `# schema:` comment is for the guide test; it is harmless YAML and may stay.
 | `found.yaml` | `work drop/stopped` | `work guide raised` (Found) |
 | `question.yaml` | `work question` | `work guide live-work` (Question) |
 | `answer.yaml` | `work answer` | `work guide live-work` (Answer) |
+| — | `work guidance list` | read the shared guidance items |
+| — | `work guidance show <kind>/<name>` | read one item's versions |
 | `act.yaml` | `work act relay` | `work guide relay` (RelayedActDraft) |
 | `contract.yaml` | `work onboard submit` | `work guide contract` (Contract proposal) |
 | `fix.yaml` | `work onboard submit` | `work guide raised` (Fix proposal) |
@@ -137,35 +139,9 @@ goal: Preserve billing order under load.
 role: role:engineer
 reviewer: { _tag: Role, key: role:reviewer }
 direction:
+  kind: Direction
+  name: Ship the billing fix
   number: 1
-  acceptedIn: 1
-  value:
-    _tag: Direction
-    name: Ship the billing fix
-    summary: Show the evidence
-    text: A direction with a scoped rule.
-    source: { _tag: Local }
-    facts: [repository, ticket, budget, concurrency]
-    stages:
-      - name: Build
-        role: role:engineer
-        reviewer: { _tag: Role, key: role:reviewer }
-        work: Build the billing fix.
-        where: { _tag: Project }
-    standards:
-      - _tag: Standard
-        name: Evidence
-        text: Report what the tests show.
-        scope: { _tag: Everywhere }
-        rules:
-          - _tag: Rule
-            name: Tests pass
-            text: Run the tests.
-            verification: { _tag: Command, text: bun test }
-            knownBreaks: []
-            examples:
-              holds: [{ _tag: MadeUp, text: All tests pass. }]
-              breaks: [{ _tag: MadeUp, text: One test fails. }]
 facts:
   - name: repository
     value: billing-service
@@ -294,6 +270,5 @@ A refusal prints `Code · explanation`. The common codes:
 | `NoCapacity` | No free subagent slot. | Wait, end a session, or ask for staffing. |
 | `StaffingMinimum` | A required role or assignment is missing. | Read `work guide staffing`. |
 | `Unavailable` | The subject cannot take the move now. | Re-read the subject's phase. |
-| `ProjectEnded` | The project has ended. | `work status`; no new work. |
 
 `work guide troubleshooting` expands these with the next step.

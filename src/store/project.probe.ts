@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Effect, Schema } from 'effect'
 import { acknowledgeSession, reserveSession } from '../../core/actions/staff-session.ts'
@@ -9,10 +9,10 @@ import { boundHostSession, staffedIn,
   LiveSession, Owner, ReadPosition, Role, Subscription, Rationale, refuse,
   type EventNumber, type Runner, type Refusal, type Project, type StaffKey, type StaffSessionKey,
   aiStaffByKey, type Of, type Projection, type StoredActor,
-  AiStaff } from '../../core/schema/project.ts'
-import { Env } from '../services/io.ts'
+  AiStaff, ProjectName } from '../../core/schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
 import { openProjectJournal } from './project.ts'
+import { startProjectServer } from '../../adapters/web/project-server.ts'
 
 export const role = (name: 'host' | 'pipeline' | 'maker') => Schema.decodeUnknownSync(Role)({
   key: 'role:' + name, _tag: name === 'host' ? 'Host' : name === 'pipeline' ? 'Pipeline' : 'Work',
@@ -47,7 +47,7 @@ export const staffInput = (journal: Journal, input: unknown, live = session) =>
   }))
 export const create = (journal: Journal, roles: readonly Of<typeof Role>[] = [], initialStaff = staff) => ownerInput(journal, { read: 0, line: 'Project', move: 'open', input: { owner, roles: [host, pipeline, ...roles], staff: Schema.encodeSync(AiStaff)(initialStaff), subscription } })
 export const startFixtureSession = (journal: Journal, state: Projection, live = session) => {
-  if (!state || state.phase._tag === 'Ended') throw new Error('Open the test project first')
+  if (!state) throw new Error('Open the test project first')
   const bound = boundHostSession(state)
   if (bound?.key === live.key) return Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => ({
     state, event: events.findLast((event) => event.line === 'Session' &&
@@ -58,16 +58,25 @@ export const startFixtureSession = (journal: Journal, state: Projection, live = 
   })
 }
 
-export const withJournal = async <A>(run: (path: string) => Promise<A>): Promise<A> => {
+// Each test gets its own folder with one named project area, exactly as a real folder does.
+// The callback receives the work area, so `dirname(area)` is the project folder every test
+// already treats as the workspace.
+export const withJournal = async <A>(run: (area: string) => Promise<A>): Promise<A> => {
   const directory = mkdtempSync(join(tmpdir(), 'project-journal-'))
   try {
-    return await run(join(directory, 'project.db'))
+    return await run(join(directory, '.work', 'test'))
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
 }
-export const open = (path: string, mode: 'Read' | 'Create' = 'Create', directory = pathToFileURL(dirname(path))) =>
-  openProjectJournal(directory, mode).pipe(Effect.provideService(Env, { vars: { ARISTOTELES_DB: path } }))
+export const open = (area: string, mode: 'Read' | 'Create' = 'Create', directory = pathToFileURL(dirname(dirname(area)))) =>
+  openProjectJournal(directory, ProjectName.make(basename(area)), mode)
+
+export const TEST_PROJECT = ProjectName.make('test')
+
+// A page for the project area a test received from `withJournal`.
+export const startTestServer = (area: string, vars: Readonly<Record<string, string | undefined>> = {}, port = 0) =>
+  startProjectServer(dirname(dirname(area)), ProjectName.make(basename(area)), vars, port)
 
 export const startSession = (
   journal: Journal, project: Project, session: {

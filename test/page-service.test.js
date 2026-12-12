@@ -100,16 +100,16 @@ exit 0
 test('a systemd page runs in a transient unit and stop stops that unit', async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'page-systemd-'))
   const dir = project()
-  const db = join(dir, 'journal.db')
+  const db = join(dir, '.work', 'test')
   const stub = join(scratch, 'bin')
   const log = join(scratch, 'calls.log')
-  const unit = pageUnit(dir, { ARISTOTELES_DB: db })
+  const unit = pageUnit(dir, 'test')
   stubs(stub, SYSTEMD_RUN, SYSTEMCTL)
   writeFileSync(log, '')
-  const env = plainEnv({ PATH: stub + ':' + process.env.PATH, ARISTOTELES_DB: db, WORK_NO_OPEN: '1',
+  const env = plainEnv({ PATH: stub + ':' + process.env.PATH, WORK_NO_OPEN: '1',
     PAGE_STUB_LOG: log, TMUX: '%7' })
   try {
-    expect(run(['onboard', 'open', '--file=project.yaml'], dir, env).code).toBe(0)
+    expect(run(['onboard', 'open', '--project=test', '--file=project.yaml'], dir, env).code).toBe(0)
     const doctor = run(['doctor'], dir, env)
     expect(doctor.code).toBe(0)
     expect(doctor.out).toContain('ok   page       systemd --user (' + unit + ')')
@@ -126,7 +126,6 @@ test('a systemd page runs in a transient unit and stop stops that unit', async (
     expect(called).toContain('call=--property=WorkingDirectory=' + dir)
     expect(called).toContain('call=--setenv=WORK_DIR=' + dir)
     expect(called).toContain('call=--setenv=WORK_NO_OPEN=1')
-    expect(called).toContain('call=--setenv=ARISTOTELES_DB=' + db)
     // The unit carries the page's launch environment: its tools and the tmux pane it serves.
     expect(called).toContain('call=--setenv=PATH=' + env.PATH)
     expect(called).toContain('call=--setenv=TMUX=%7')
@@ -146,13 +145,13 @@ test('a systemd page runs in a transient unit and stop stops that unit', async (
 test('a failing systemd user probe falls back to a plain detached page', async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'page-plain-'))
   const dir = project()
-  const db = join(dir, 'journal.db')
+  const db = join(dir, '.work', 'test')
   const stub = join(scratch, 'bin')
   stubs(stub, '#!/bin/sh\nexit 1\n', SYSTEMCTL)
-  const env = plainEnv({ PATH: stub + ':' + process.env.PATH, ARISTOTELES_DB: db, WORK_NO_OPEN: '1',
+  const env = plainEnv({ PATH: stub + ':' + process.env.PATH, WORK_NO_OPEN: '1',
     PAGE_STUB_LOG: join(scratch, 'calls.log') })
   try {
-    expect(run(['onboard', 'open', '--file=project.yaml'], dir, env).code).toBe(0)
+    expect(run(['onboard', 'open', '--project=test', '--file=project.yaml'], dir, env).code).toBe(0)
     const doctor = run(['doctor'], dir, env)
     expect(doctor.code).toBe(0)
     expect(doctor.out).toContain('ok   page       plain detached (systemd --user is not available)')
@@ -175,7 +174,7 @@ test('a host without systemd-run reports the plain page and does not probe', () 
   const empty = join(dir, 'empty')
   mkdirSync(empty)
   try {
-    expect(pageLaunchWords(dir, { PATH: empty })).toBe('plain detached (systemd-run is not on PATH)')
+    expect(pageLaunchWords(dir, 'test', { PATH: empty })).toBe('plain detached (systemd-run is not on PATH)')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -183,11 +182,11 @@ test('a page with no writable record folder is unavailable, not plain', () => {
   const dir = mkdtempSync(join(tmpdir(), 'page-no-record-'))
   const empty = join(dir, 'empty')
   mkdirSync(empty)
-  mkdirSync(join(dir, '.work'))
+  mkdirSync(join(dir, '.work', 'test'), { recursive: true })
   // A plain page cannot write its record when the folder's name is a file.
-  writeFileSync(join(dir, '.work', 'project-ui'), 'not a folder\n')
+  writeFileSync(join(dir, '.work', 'test', 'project-ui'), 'not a folder\n')
   try {
-    expect(pageLaunchWords(dir, { PATH: empty }))
+    expect(pageLaunchWords(dir, 'test', { PATH: empty }))
       .toBe('unavailable (systemd-run is not on PATH; the page record folder cannot be written)')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
@@ -195,18 +194,18 @@ test('a page with no writable record folder is unavailable, not plain', () => {
 test('a failed unit with the same name is reset before the start', async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'page-stale-'))
   const dir = project()
-  const db = join(dir, 'journal.db')
+  const db = join(dir, '.work', 'test')
   const stub = join(scratch, 'bin')
   const log = join(scratch, 'calls.log')
   const state = join(scratch, 'unit.state')
-  const unit = pageUnit(dir, { ARISTOTELES_DB: db })
+  const unit = pageUnit(dir, 'test')
   stubs(stub, SYSTEMD_RUN, SYSTEMCTL_STATE)
   writeFileSync(log, '')
   writeFileSync(state, 'failed')
-  const env = plainEnv({ PATH: stub + ':' + process.env.PATH, ARISTOTELES_DB: db, WORK_NO_OPEN: '1',
+  const env = plainEnv({ PATH: stub + ':' + process.env.PATH, WORK_NO_OPEN: '1',
     PAGE_STUB_LOG: log, PAGE_UNIT_STATE: state })
   try {
-    expect(run(['onboard', 'open', '--file=project.yaml'], dir, env).code).toBe(0)
+    expect(run(['onboard', 'open', '--project=test', '--file=project.yaml'], dir, env).code).toBe(0)
     const started = run(['start', '--detach'], dir, env)
     expect({ code: started.code, err: started.err }).toMatchObject({ code: 0, err: '' })
     trackPageServer(db, dir)
@@ -226,17 +225,17 @@ test('a failed unit with the same name is reset before the start', async () => {
 test('a unit that starts but never serves is stopped before the plain fallback', async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'page-unit-noop-'))
   const dir = project()
-  const db = join(dir, 'journal.db')
+  const db = join(dir, '.work', 'test')
   const stub = join(scratch, 'bin')
   const log = join(scratch, 'calls.log')
   const state = join(scratch, 'unit.state')
   stubs(stub, SYSTEMD_RUN_NOOP, SYSTEMCTL_STATE)
   writeFileSync(log, '')
   writeFileSync(state, 'inactive')
-  const env = plainEnv({ PATH: stub + ':' + process.env.PATH, ARISTOTELES_DB: db, WORK_NO_OPEN: '1',
+  const env = plainEnv({ PATH: stub + ':' + process.env.PATH, WORK_NO_OPEN: '1',
     PAGE_STUB_LOG: log, PAGE_UNIT_STATE: state })
   try {
-    expect(run(['onboard', 'open', '--file=project.yaml'], dir, env).code).toBe(0)
+    expect(run(['onboard', 'open', '--project=test', '--file=project.yaml'], dir, env).code).toBe(0)
     const started = run(['start', '--detach'], dir, env)
     expect({ code: started.code, err: started.err }).toMatchObject({ code: 0, err: '' })
     const url = /Project page (http:[^\s]+)/u.exec(started.out)?.[1]
@@ -245,7 +244,7 @@ test('a unit that starts but never serves is stopped before the plain fallback',
     trackPageServer(db, dir)
     // The accepted unit did not answer, so it was stopped before the plain page started.
     expect(readFileSync(log, 'utf8')).toContain('ctl=--user\nctl=stop\nctl=' +
-      pageUnit(dir, { ARISTOTELES_DB: db }))
+      pageUnit(dir, 'test'))
     expect(run(['stop'], dir, env).code).toBe(0)
   } finally {
     stopPageServer(db, dir)
@@ -257,21 +256,21 @@ test('a unit that starts but never serves is stopped before the plain fallback',
 test('stop reports a running unit with no record as stopped', () => {
   const scratch = mkdtempSync(join(tmpdir(), 'page-unit-stop-'))
   const dir = mkdtempSync(join(tmpdir(), 'page-unit-dir-'))
-  const db = join(dir, 'journal.db')
+  const db = join(dir, '.work', 'test')
   const stub = join(scratch, 'bin')
   const log = join(scratch, 'calls.log')
   const state = join(scratch, 'unit.state')
   stubs(stub, SYSTEMD_RUN_NOOP, SYSTEMCTL_STATE)
   writeFileSync(log, '')
   writeFileSync(state, 'active')
-  const env = plainEnv({ PATH: stub + ':' + process.env.PATH, ARISTOTELES_DB: db, PAGE_STUB_LOG: log,
+  const env = plainEnv({ PATH: stub + ':' + process.env.PATH, PAGE_STUB_LOG: log,
     PAGE_UNIT_STATE: state })
   try {
-    const stopped = run(['stop'], dir, env)
+    const stopped = run(['stop', '--project=test'], dir, env)
     expect({ code: stopped.code, err: stopped.err }).toMatchObject({ code: 0, err: '' })
     expect(stopped.out).toContain('Stopped the Project page.')
     expect(readFileSync(log, 'utf8')).toContain('ctl=--user\nctl=stop\nctl=' +
-      pageUnit(dir, { ARISTOTELES_DB: db }))
+      pageUnit(dir, 'test'))
   } finally {
     rmSync(dir, { recursive: true, force: true })
     rmSync(scratch, { recursive: true, force: true })
@@ -281,17 +280,17 @@ test('stop reports a running unit with no record as stopped', () => {
 test('an active unit is reported instead of starting a second page', async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'page-active-'))
   const dir = project()
-  const db = join(dir, 'journal.db')
+  const db = join(dir, '.work', 'test')
   const stub = join(scratch, 'bin')
   const log = join(scratch, 'calls.log')
   const state = join(scratch, 'unit.state')
   stubs(stub, SYSTEMD_RUN, SYSTEMCTL_STATE)
   writeFileSync(log, '')
   writeFileSync(state, 'active')
-  const env = plainEnv({ PATH: stub + ':' + process.env.PATH, ARISTOTELES_DB: db, WORK_NO_OPEN: '1',
+  const env = plainEnv({ PATH: stub + ':' + process.env.PATH, WORK_NO_OPEN: '1',
     PAGE_STUB_LOG: log, PAGE_UNIT_STATE: state })
   try {
-    expect(run(['onboard', 'open', '--file=project.yaml'], dir, env).code).toBe(0)
+    expect(run(['onboard', 'open', '--project=test', '--file=project.yaml'], dir, env).code).toBe(0)
     const started = run(['start', '--detach'], dir, env)
     expect(started.code).toBe(3)
     expect(started.err).toContain('is active, but it has no port record')
@@ -305,17 +304,17 @@ test('an active unit is reported instead of starting a second page', async () =>
 test('a failed systemd stop is reported and the page is stopped by pid too', async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'page-stop-fail-'))
   const dir = project()
-  const db = join(dir, 'journal.db')
+  const db = join(dir, '.work', 'test')
   const stub = join(scratch, 'bin')
   const log = join(scratch, 'calls.log')
   stubs(stub, SYSTEMD_RUN, SYSTEMCTL_FAIL)
   writeFileSync(log, '')
   try {
-    const plain = { ...process.env, ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
-    expect(run(['onboard', 'open', '--file=project.yaml'], dir, plain).code).toBe(0)
+    const plain = { ...process.env, WORK_NO_OPEN: '1' }
+    expect(run(['onboard', 'open', '--project=test', '--file=project.yaml'], dir, plain).code).toBe(0)
     expect(run(['start', '--detach'], dir, plain).code).toBe(0)
     const pid = trackPageServer(db, dir).pid
-    const env = { ...process.env, ARISTOTELES_DB: db, PATH: stub + ':' + process.env.PATH, PAGE_STUB_LOG: log }
+    const env = { ...process.env, PATH: stub + ':' + process.env.PATH, PAGE_STUB_LOG: log }
     const stopped = run(['stop'], dir, env)
     expect(stopped.code).toBe(3)
     expect(stopped.err).toContain('did not stop: the unit refused to stop')

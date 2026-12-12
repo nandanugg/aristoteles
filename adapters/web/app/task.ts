@@ -50,8 +50,9 @@ const OWES_WORDS: Readonly<Record<Party, string>> = {
 
 export const taskNextWords = (
   project: Project, task: Task, events: readonly StoredEvent[] = [], now?: Of<typeof Timestamp>,
+  history?: History,
 ): string => {
-  const step = availableSteps(project, project.owner, events, now).find((candidate) =>
+  const step = availableSteps(project, project.owner, events, now, history).find((candidate) =>
     candidate.subject._tag === 'Task' && candidate.subject.task.key === task.key)
   // A dropped task's Stop step is the sender's settle, not a live stop to confirm.
   if (step) return task.phase._tag === 'Dropped' && unsettledAttempt(task) !== undefined
@@ -503,7 +504,7 @@ function TaskPanel({ task, project, history, events, submit, embedded }: {
       </section>`]
     })}
     <p class="desc">${task.goal}</p>
-    <p class="for">for ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · next: ${taskNextWords(project, task, events ?? [], now)}
+    <p class="for">for ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · next: ${taskNextWords(project, task, events ?? [], now, history)}
       ${waitReasonChip({ project, task, events })}</p>
     ${(() => {
       const root = runRoot(project, task)

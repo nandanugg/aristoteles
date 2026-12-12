@@ -86,3 +86,9 @@ singleOwner	human intervention,duplicate	120	600
 runBasis	data loss,duplicate,out of order,partial execution	120	600
 operationLifecycle	network,timing,crash,partial execution	120	600
 runBudget	concurrency,timing,human intervention	120	600
+pickDerivation	config changes,human intervention	60	300
+sharedApply	config changes,corruption	60	300
+sharedBasisStale	config changes,out of order	60	300
+guidanceSync	config changes,out of order	60	300
+refusedCommit	crash,partial execution	60	300
+pendingSettle	crash,partial execution	60	300

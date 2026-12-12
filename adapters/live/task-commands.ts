@@ -5,7 +5,7 @@ import { Effect, Schema } from 'effect'
 import type { TaskCommands } from '../../core/effects/project-commands.ts'
 import { CommandOutput, Rationale, refuse } from '../../core/schema/project.ts'
 import { readCommandCapture, reserveCommandCapture, saveCommandCapture } from '../../core/services/project.ts'
-import { attachObservation } from '../../core/services/project.ts'
+import { attachObservation, lockPathOfDatabase } from '../../core/services/project.ts'
 import { Entry, safeEntry } from './markers.ts'
 
 const failure = () => refuse('Unavailable', Rationale.make('The command’s completion could not be confirmed.'))
@@ -54,7 +54,7 @@ const endObservation = async (group: number): Promise<boolean> => {
 // The reservation a run belongs to, by the exact command object the core hands to both. The
 // receipt and the command are the same object in the run path, so no identity is invented and
 // one observation is never attached to another command's guard.
-const guards = new WeakMap<object, string>()
+const guards = new WeakMap<object, { readonly name: string; readonly path: string }>()
 
 export const liveTaskCommands = (directory: string): TaskCommands => ({
   files: (files) => Effect.try({
@@ -76,7 +76,7 @@ export const liveTaskCommands = (directory: string): TaskCommands => ({
     // The guard is tied to the command this reservation will run; `run` reads it back by the
     // same command object.
     const command = receipt.rule.verification
-    guards.set(command, reservation.guard)
+    guards.set(command, { name: reservation.guard, path: lockPathOfDatabase(receipt.database) })
     return {
       _tag: 'Reserved' as const,
       release: Effect.ensuring(reservation.release, Effect.sync(() => { guards.delete(command) })),
@@ -115,7 +115,7 @@ export const liveTaskCommands = (directory: string): TaskCommands => ({
         }
         if (group === 0) throw new Error('Observation group did not start')
         // Attach before the command may write. A guard that is no longer ours refuses the run.
-        if (guard !== undefined && !(await Effect.runPromise(attachObservation(directory, guard, group))))
+        if (guard !== undefined && !(await Effect.runPromise(attachObservation(guard.path, guard.name, group))))
           throw new Error('Observation guard was not attached')
         signal.addEventListener('abort', () => {
           try { process.kill(-group, 'SIGKILL') } catch { /* the group already ended */ }

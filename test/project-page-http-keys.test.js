@@ -20,11 +20,11 @@ const gitOwner = (dir) => {
 test('the page draws and submits without crypto.randomUUID', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     const opened = yield* create(journal)
     const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state))).state
-    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startProjectServer(dir, 'test', {}, 0))
     const browser = yield* Effect.promise(() => chromium.launch())
     try {
       const page = yield* Effect.promise(() => browser.newPage())

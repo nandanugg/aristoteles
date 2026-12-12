@@ -35,7 +35,7 @@ const latestDirection = (project) => {
     phase._tag === 'Accepted' && subject.value._tag === 'Direction')
   if (accepted?.phase._tag !== 'Accepted' || accepted.subject.value._tag !== 'Direction')
     throw new Error('Missing an accepted direction')
-  return { number: accepted.phase.number, acceptedIn: accepted.phase.acceptedIn, value: accepted.subject.value }
+  return { kind: 'Direction', name: accepted.subject.value.name, number: accepted.phase.number }
 }
 
 // Open a task naming an artifact and report a write citing it.
@@ -86,9 +86,9 @@ test('a direction acceptance on the page adds artifacts without replacing them a
     const v2 = revised([declared.artifacts[0], { name: 'Ledger', summary: 'The ledger write', access: 'Write', count: 'One' }])
     const key = ProposalKey.make('proposal:artifacts-v2')
     const project = yield* waitingDirection(journal, started, key, v2)
-    expect(Bun.spawnSync(['git', 'init', '-q', dirname(path)]).exitCode).toBe(0)
-    expect(Bun.spawnSync(['git', '-C', dirname(path), 'config', 'user.name', owner.name]).exitCode).toBe(0)
-    const server = yield* Effect.promise(() => startProjectServer(dirname(path), { ARISTOTELES_DB: path }, 0))
+    expect(Bun.spawnSync(['git', 'init', '-q', dirname(dirname(path))]).exitCode).toBe(0)
+    expect(Bun.spawnSync(['git', '-C', dirname(dirname(path)), 'config', 'user.name', owner.name]).exitCode).toBe(0)
+    const server = yield* Effect.promise(() => startProjectServer(dirname(dirname(path)), 'test', {}, 0))
     let browser
     try {
       // The post-activation artifact approval is gone: the HTTP route refuses Project.next.

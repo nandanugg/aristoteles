@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { projectBriefCommand } from '../../../../adapters/cli/commands/project.ts'
 import { projectTaskWords } from '../../../../adapters/words/project.ts'
@@ -21,7 +22,7 @@ import { activateTasks, draftFor, promptDirection, reviewAs, taskKey } from '../
 // Brief 2b G4: returns carry the whole reason and the previous result, and their
 // evidence is read from the part the review returns to.
 const historyAt = (journal: Journal) =>
-  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events)))
+  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events, journalGuidance(journal).snapshot())))
 
 const first = TaskKey.make('task:serial-first')
 const second = TaskKey.make('task:serial-second')
@@ -152,7 +153,7 @@ test('B10: a returned result shows in the brief and wait words and survives pick
     expect(yield* brief(journal, second)).toContain('ONLYINPRIORRESULT')
 
     // A reload rebuilds the same Working state from the journal.
-    const replayed = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))
+    const replayed = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))
     if (!replayed) throw new Error('Expected the journal to rebuild the project')
     const reloaded = replayed.tasks.get(second)!
     if (reloaded.phase._tag !== 'Working') throw new Error('Expected the reloaded task to be working')
@@ -327,7 +328,7 @@ test('a single returned part keeps every broken promise in its event, feedback a
     })
     const workingBrief = projectTaskWords(picked.state, working, null, yield* historyAt(journal))
     expect(workingBrief).toContain(secondPromise)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(picked.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(picked.state)
   })))))
 
 test('a superseded quote is returned as the current owner’s text', () =>
@@ -358,5 +359,5 @@ test('a superseded quote is returned as the current owner’s text', () =>
     expect(brief).toContain('NEW-TEXT')
     expect(brief).not.toContain('OLD-TEXT')
     expect(returned.state.tasks.get(first)?.phase._tag).toBe('Done')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(returned.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(returned.state)
   })))))

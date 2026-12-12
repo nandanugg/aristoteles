@@ -1,4 +1,5 @@
 import { acceptDirection, promptDirection, reportReview } from '../../../../src/store/task.probe.ts'
+import { journalGuidance } from '../../../services/project.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { expect, test } from 'bun:test'
 import { readdirSync } from 'node:fs'
@@ -77,15 +78,15 @@ for (const kind of kinds) test('task report race append seam — ' + kind, () =>
         return 'Committed'
       },
       commands: async () => {
-        current = (await Effect.runPromise(runTaskCommands(journal, taskLine.key, liveTaskCommands(dirname(path))))).state
+        current = (await Effect.runPromise(runTaskCommands(journal, taskLine.key, liveTaskCommands(dirname(dirname(path)))))).state
       },
       observe: async () => {
         const response = await Effect.runPromise(projectEvents(journal, readPosition(page.current())))
         expect(Result.getOrThrow(receiveProjectPayload(page, await response.json()))).toEqual(current)
         const committed = await Effect.runPromise(journal.eventsAfter(origin))
-        const state = Result.getOrThrow(fold(committed))
+        const state = Result.getOrThrow(fold(committed, null, journalGuidance(journal).snapshot()))
         expect(state).toEqual(current)
-        if (!state || state.phase._tag === 'Ended') throw new Error('The replay has no opened project')
+        if (!state) throw new Error('The replay has no opened project')
         const task = state.tasks.get(taskKey)
         if (!task) throw new Error('The replay has no sent task')
         const phase = task.phase
@@ -106,7 +107,7 @@ for (const kind of kinds) test('task report race append seam — ' + kind, () =>
     }))
     expect(completed.guardedFault).toBe(kind === 'mutant')
     const reopened = yield* open(path, 'Read')
-    const fresh = Result.getOrThrow(fold(yield* reopened.eventsAfter(origin)))
+    const fresh = Result.getOrThrow(fold(yield* reopened.eventsAfter(origin), null, journalGuidance(journal).snapshot()))
     expect(readPosition(fresh)).toBe(readPosition(current))
     expect(fresh).toEqual(page.current())
   }))),
@@ -252,7 +253,7 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
       observe: () => Effect.sync(() => observation),
       child: () => Effect.void,
     }
-    const operations = staffSessionOperations(dirname(path), journal, provider)
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)
     const trace = readTrace(join(traces, 'staffReplacement-' + kind + '.itf.json.gz'), 'staffReplacement', kind)
     yield* Effect.promise(() => replayStaffReplacementObservations(trace, kind, {
       limited: async () => {

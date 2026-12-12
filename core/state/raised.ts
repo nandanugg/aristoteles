@@ -70,7 +70,9 @@ export const applyRaisedMove = (
       : proposal?.subject._tag === 'Contract' ? proposal.subject.parent === task.key : false
     if (!proposal || !linked) return wrong()
     if (fix._tag !== 'Assessed' || proposal.phase._tag !== 'Accepted' ||
-        proposal.changedIn <= task.changedIn || proposal.changedIn > read) return wrong()
+        proposal.changedIn <= task.changedIn || proposal.changedIn > read) {
+      return wrong()
+    }
     const version = acceptedVersion(proposal)
     if (!version) return wrong()
     if (version.value._tag === 'Contract') {
@@ -89,7 +91,7 @@ export const applyRaisedMove = (
       }, { retryCount: RetryCount.make(task.retryCount + 1) })
     }
     if (version.value._tag === 'Direction') {
-      if (proposal.changedIn !== Number(read)) return wrong()
+      if (proposal.changedIn !== Number(read)) { return wrong() }
       const direction = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
       if (isParentTask(task)) {
         if (retained._tag !== 'Retained' || retained.result._tag !== 'CollectedResults') return wrong()

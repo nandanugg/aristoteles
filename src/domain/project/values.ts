@@ -54,6 +54,11 @@ export const QuoteText = Words.pipe(Schema.brand('QuoteText'))
 export const CommandText = Words.pipe(Schema.brand('CommandText'))
 export const ContextValue = Words.pipe(Schema.brand('ContextValue'))
 export const GitCommit = Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u)).pipe(Schema.brand('GitCommit'))
+// The name of one project area in a folder: lowercase letters, digits and dashes, beginning
+// with a letter (billing-v2 yes; Billing V2 and 2nd-try no).
+export const ProjectName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,63}$/u))
+  .pipe(Schema.brand('ProjectName'))
+export type ProjectName = Of<typeof ProjectName>
 export const Name = Words.pipe(Schema.brand('Name'))
 export const Goal = Words.pipe(Schema.brand('Goal'))
 export const Summary = Words.pipe(Schema.brand('Summary'))
@@ -114,7 +119,7 @@ export const FileContents = Schema.String.check(Schema.makeFilter((value) => !va
 
 export const RefusalCode = Schema.Literals([
   'WrongMove', 'WrongActor', 'Stale', 'InvalidInput', 'RetiredSession',
-  'NoCapacity', 'StaffingMinimum', 'InvalidEvidence', 'Unavailable', 'ProjectEnded',
+  'NoCapacity', 'StaffingMinimum', 'InvalidEvidence', 'Unavailable',
 ])
 export const Refusal = Schema.TaggedStruct('Refusal', { code: RefusalCode, why: Rationale })
 export type Refusal = Of<typeof Refusal>

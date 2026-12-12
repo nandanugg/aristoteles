@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { waitOnProject } from '../../../../adapters/cli/commands/project.ts'
@@ -40,7 +41,7 @@ export type LeafWithCollectedResults = Checked<Pair<'Leaf', Extract<Phase<'Done'
 export type ParentWithAttempt = Checked<Pair<'Parent', Extract<Phase<'Done'>, { result: { _tag: 'Attempt' } }>>>
 
 const historyAt = (journal: Journal) =>
-  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events)))
+  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events, journalGuidance(journal).snapshot())))
 
 const direct = TaskKey.make('task:direct')
 const handoff = TaskKey.make('task:handoff')
@@ -217,7 +218,7 @@ test('parent review collects current inputs and preserves historical evidence ac
     expect(projectTaskWords(state, state.tasks.get(handoff)!, null, returnedHistory))
       .toContain(`reported at ${reportPosition}, Done at ${originalReference.doneIn}`)
     expect(state.tasks.get(direct)).toEqual(directDone)
-    expect(Result.isFailure(fold([returned.event], before))).toBe(true)
+    expect(Result.isFailure(fold([returned.event], before, journalGuidance(journal).snapshot()))).toBe(true)
 
     state = (yield* beginPart(journal, state, piece)).state
     expectConsistent(state)
@@ -266,7 +267,7 @@ test('parent review collects current inputs and preserves historical evidence ac
     expect(done.state.tasks.get(handoff)?.phase._tag).toBe('Done')
     expect(done.state.tasks.get(piece)?.phase._tag).toBe('Done')
     expect(taskMembership(done.state, done.state.tasks.get(piece)!)).toBe('Current')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done.state)
     const events = yield* projectEvents(journal, project.read)
     expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => events.json())))).toEqual(done.state)
     const latestSnapshot = yield* projectSnapshot(journal)
@@ -386,7 +387,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('uneven review 
     }
     expect(blocked).toBe(kind === 'mutant')
     expectConsistent(state)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))),
 )
 
@@ -419,7 +420,7 @@ for (const tier of ['Direction', 'Standard'] as const) test('direct work require
     const retry = yield* assigned(journal, reviewed.state, key)
     const completed = yield* submitFacts(retry, [higher, rule])
     expect(completed.state.tasks.get(key)?.phase).toMatchObject({ _tag: 'Done', outcomes: [higher, rule] })
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(completed.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(completed.state)
   })))),
 )
 
@@ -472,7 +473,7 @@ test('an unplaceable collected edit is refused instead of being dropped', () =>
     expect(refused.failure.why).toContain('Place every changed line')
     expect(yield* journal.eventsAfter(reviewer.read)).toEqual([])
     expect(reviewer.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Reviewing' })
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(reviewer)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(reviewer)
   })))))
 
 const collectEvent = (completion: Committed) => {  const event = completion.following[0]
@@ -553,7 +554,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('result collect
     }
     expect(blocked).toBe(kind === 'mutant')
     expectConsistent(state)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))),
 )
 
@@ -629,7 +630,7 @@ const replayFollowing = (
   ...journal,
   transact: (edit) => journal.transact((prior, number) => Result.flatMap(edit(prior, number), ({ event, following }) => {
     const retained = alter(following)
-    return Result.map(fold([event, ...retained], before), (state) => {
+    return Result.map(fold([event, ...retained], before, journalGuidance(journal).snapshot()), (state) => {
       if (!state) throw new Error('Expected a project projection')
       return { state, event, following: retained }
     })
@@ -687,9 +688,9 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('nested feedbac
         [taskKey, 'Reviewing', 'back'], [handoff, 'Done', 'back'], [piece, 'Done', 'back'],
       ])
       expect(yield* journal.eventsAfter(state.read)).toEqual(batch)
-      expect(Result.getOrThrow(fold(batch, state))).toEqual(committed.state)
+      expect(Result.getOrThrow(fold(batch, state, journalGuidance(journal).snapshot()))).toEqual(committed.state)
       const bypass = batch.map((event, index) => event.line === 'Task' && index === 1 ? { ...event, key: piece } : event)
-      expect(fold(bypass, state)).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+      expect(fold(bypass, state, journalGuidance(journal).snapshot())).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
       current = committed.state
       expect(current.tasks.get(taskKey)?.phase._tag).toBe('Split')
       expect(current.tasks.get(handoff)?.phase).toMatchObject({ _tag: 'Split', feedback: {
@@ -737,7 +738,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('nested feedbac
     }
     expect(observed.has('BlockedMutant')).toBe(kind === 'mutant')
     for (const sibling of [direct, otherPiece]) expect(current.tasks.get(sibling)).toEqual(state.tasks.get(sibling))
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(current)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(current)
     }))))
   }
 })
@@ -814,7 +815,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
         [handoff, 'Reviewing', 'back'], [otherPiece, 'Done', 'back'], [piece, 'Done', 'back'],
       ])
       expect(yield* journal.eventsAfter(before.read)).toEqual(written)
-      expect(fold(written.slice(1), Result.getOrThrow(applyEvent(before, event)))).toMatchObject({
+      expect(fold(written.slice(1), Result.getOrThrow(applyEvent(before, event)), journalGuidance(journal).snapshot())).toMatchObject({
         _tag: 'Failure', failure: { code: 'WrongMove' },
       })
       expect(returned.tasks.get(handoff)?.phase).toMatchObject({
@@ -849,7 +850,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
     expect(observed.has('BlockedMutant')).toBe(kind === 'mutant')
     for (const key of [taskKey, direct, spare]) expect(state.tasks.get(key)).toEqual(before.tasks.get(key))
     expectConsistent(state)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))),
 )
 
@@ -884,7 +885,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('parent finish 
       expect(fold([{
         ...taskLine(taskKey), from: 'Split', move: 'next', input: { results: [{ task: direct, doneIn: first.event.number }] },
         actor: { _tag: 'Human' }, at: first.event.at, number: EventNumber.make(first.state.read + 1), read: first.state.read,
-      }], first.state)).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
+      }], first.state, journalGuidance(journal).snapshot())).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
       return
     }
     const first = (yield* staffInput(journal, dropInput(split, direct))).state
@@ -903,7 +904,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('parent finish 
       const assignedParent = yield* assigned(journal, finished.state, taskKey)
       const closed = yield* review(journal, assignedParent, taskKey, facts(assignedParent, taskKey, 'finished.txt', 'Holds'))
       expect(closed.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
-      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(closed.state)
+      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(closed.state)
     } else {
       expect(attempt).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
       expect(yield* Effect.result(ownerInput(journal, dropInput(first, taskKey))))
@@ -925,7 +926,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('parent finish 
       } })
       const ended = yield* ownerInput(journal, dropInput(doneSecond.state, taskKey))
       expect(ended.state.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
-      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(ended.state)
+      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(ended.state)
     }
   })))),
 )
@@ -972,7 +973,7 @@ for (const path of ['confirm', 'end', 'report'] as const) test('assigned parent 
       }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(actor) }))
     expect(closed.following.map(({ move }) => move)).toEqual(path === 'end' ? ['close'] : [])
     expect(closed.state.tasks.get(taskKey)?.phase._tag).toBe('Dropped')
-    expect(Result.getOrThrow(fold([closed.event, ...closed.following], request.state))).toEqual(closed.state)
+    expect(Result.getOrThrow(fold([closed.event, ...closed.following], request.state, journalGuidance(journal).snapshot()))).toEqual(closed.state)
   })))),
 )
 
@@ -990,7 +991,7 @@ test('a requested drop counts for the parent only after the session end closes t
     expect(ended.state.tasks.get(taskKey)?.phase).toMatchObject({
       _tag: 'Reviewing', result: { results: [{ task: direct, doneIn: first.event.number }] },
     })
-    expect(Result.getOrThrow(fold([ended.event, ...ended.following], pending))).toEqual(ended.state)
+    expect(Result.getOrThrow(fold([ended.event, ...ended.following], pending, journalGuidance(journal).snapshot()))).toEqual(ended.state)
   })))),
 )
 

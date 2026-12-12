@@ -74,7 +74,7 @@ function BoardView({ project, history, events, submit, openDirection }: Pick<Scr
     const timer = setInterval(() => setNow(DateTime.makeUnsafe(Date.now())), 5_000)
     return () => clearInterval(timer)
   }, [])
-  const waits = ownerWaits(project, project.owner, events, now)
+  const waits = ownerWaits(project, project.owner, events, now, history)
   const roots = rootTasks(project)
   const replaced = [...project.tasks.values()].filter((task) => taskMembership(project, task) === 'Replaced')
   const answer = async (submission: Submission): Promise<Refusal | null> => {
@@ -116,8 +116,8 @@ function BoardView({ project, history, events, submit, openDirection }: Pick<Scr
         ${questionCard({ key: wait.subject.question.changedIn, question: wait.subject.question,
           owner: wait.subject.owner, project, read: project.read, submit: answer })}`
         : wait.subject._tag === 'Proposal' ? (wait.subject.proposal.subject._tag === 'Fix'
-          ? fixReview({ proposal: wait.subject.proposal, project, read: project.read, submit })
-          : proposalCard({ proposal: wait.subject.proposal, project, read: project.read, submit, openDirection }))
+          ? fixReview({ proposal: wait.subject.proposal, project, guidance: history.guidance, read: project.read, submit })
+          : proposalCard({ proposal: wait.subject.proposal, project, guidance: history.guidance, read: project.read, submit, openDirection }))
           : wait.subject._tag === 'Act' ? html`
             <div class="owed-head"><span class=${`chip kind-${waitKind(wait).toLowerCase()}`}>${kindWord(waitKind(wait))}</span></div>
             ${actCard({ act: wait.subject.act, project, read: project.read, submit })}`

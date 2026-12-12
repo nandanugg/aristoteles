@@ -2,21 +2,23 @@
 // The marker is not journaled: the page records the paused session through observeSession.
 import { constants, closeSync, lstatSync, mkdirSync, openSync, type Stats } from 'node:fs'
 import { join } from 'node:path'
+import type { ProjectName } from '../../core/schema/project.ts'
+import { WORK } from '../../core/services/project.ts'
 
 const RUN = /^[a-f0-9]{32}$/u
 const ENOENT = 'ENOENT'
 const missing = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && error.code === ENOENT
 
-export const stoppedMarker = (dir: string, run: string): string =>
-  join(dir, '.work', 'hooks', 'stopped', run)
+export const stoppedMarker = (dir: string, name: ProjectName, run: string): string =>
+  join(dir, WORK, name, 'hooks', 'stopped', run)
 
-// Every part of `.work/hooks/stopped` is a plain directory, never a symlink. The writer creates
-// a missing part; the page's reader only walks an existing path. Both sides share this rule, so
-// the reader cannot read or delete a marker the writer would refuse.
-const plainArea = (dir: string, create: boolean): string | null => {
+// Every part of `.work/<name>/hooks/stopped` is a plain directory, never a symlink. The writer
+// creates a missing part; the page's reader only walks an existing path. Both sides share this
+// rule, so the reader cannot read or delete a marker the writer would refuse.
+const plainArea = (dir: string, name: ProjectName, create: boolean): string | null => {
   let at = dir
-  for (const part of ['.work', 'hooks', 'stopped']) {
+  for (const part of [WORK, name, 'hooks', 'stopped']) {
     at = join(at, part)
     try {
       const found = lstatSync(at)
@@ -32,21 +34,21 @@ const plainArea = (dir: string, create: boolean): string | null => {
   }
   return at
 }
-const markerDirectory = (dir: string): string | null => plainArea(dir, true)
+const markerDirectory = (dir: string, name: ProjectName): string | null => plainArea(dir, name, true)
 // The reader side: a missing area is nothing to read, and a symlinked or non-directory part is
 // not followed.
-export const stoppedArea = (dir: string): string | null => plainArea(dir, false)
+export const stoppedArea = (dir: string, name: ProjectName): string | null => plainArea(dir, name, false)
 
 // A marker is a plain file: never a link, directory or FIFO. The writer refuses anything else,
 // and the page's reader ignores it, so both sides agree on what evidence is.
 export const isPlainMarker = (found: Stats): boolean => found.isFile() && !found.isSymbolicLink()
 
-export const stopHookCommand = (dir: string, run: string | undefined): 0 | 1 => {
+export const stopHookCommand = (dir: string, name: ProjectName, run: string | undefined): 0 | 1 => {
   if (run === undefined || !RUN.test(run)) {
     process.stderr.write('InvalidInput · Use `work hook stopped <run>` with the 32-hex run identity.\n')
     return 1
   }
-  const area = markerDirectory(dir)
+  const area = markerDirectory(dir, name)
   if (area === null) {
     process.stderr.write('InvalidInput · The stopped marker path is not a plain directory.\n')
     return 1
@@ -82,14 +84,14 @@ export const stopHookCommand = (dir: string, run: string | undefined): 0 | 1 => 
 const shellWord = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
 
 // A launched Claude Code pane reports the moment its agent stops at the prompt. The Stop hook
-// writes the run carried by ARISTOTELES_SESSION into <WORK_DIR>/.work/hooks/stopped/: the page
+// writes the run carried by ARISTOTELES_SESSION into <WORK_DIR>/.work/<name>/hooks/stopped/: the page
 // folds that file into the session's own observations (Paused), so it is evidence beside the
 // journal, not a project record.
 //
 // The write is the hardened `work hook stopped` command, not a second shell writer: that command
 // refuses a symlinked or non-directory marker path and a marker that is not a plain file, and it
 // creates the marker with O_NOFOLLOW. The automatic writer therefore cannot follow a hostile
-// checkout's `.work/hooks/stopped` link out of the project, and a repeated Stop leaves the marker
+// checkout's `.work/<name>/hooks/stopped` link out of the project, and a repeated Stop leaves the marker
 // as it was. The hook stays quiet and exits 0, so a refused write never interrupts the agent.
 const stoppedCommand = [
   's="${ARISTOTELES_SESSION:-$ARISTOTELES_BOOTSTRAP_SESSION}"',

@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { openPageProject } from '../../../../adapters/web/app/project-state.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  Direction, Projection, ReadPosition, StoredEvents, TaskKey, taskReviewCriteria,
+  Direction, Name, Projection, ProposalValue, ReadPosition, StoredEvents, TaskKey, taskReviewCriteria, type Of,
   type Project, type StoredEvent,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -109,10 +110,17 @@ const repairFirst = (journal: Journal, project: Project, key: typeof TaskKey.Typ
   finish(journal, project, key, file('B1\nFACT\nC1repair', 3), quote(1, 'B1'))
 
 const Snapshot = Schema.Struct({ project: Projection, events: StoredEvents })
-const wire = (project: Project, events: readonly StoredEvent[]) =>
-  Schema.encodeSync(Snapshot)({ project, events })
-const openBase = (project: Project, events: readonly StoredEvent[]) =>
-  Result.getOrThrow(openPageProject(wire(project, events), () => {}))
+const wire = (
+  project: Project, events: readonly StoredEvent[],
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => ({
+  ...Schema.encodeSync(Snapshot)({ project, events }),
+  guidance: [...guidance].map(([key, value]) => ({ key, value: Schema.encodeSync(ProposalValue)(value) })),
+})
+const openBase = (
+  project: Project, events: readonly StoredEvent[],
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => Result.getOrThrow(openPageProject(wire(project, events, guidance), () => {}))
 
 test('a consumer changing the page projection cannot change the fold of the same journal suffix', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -123,8 +131,8 @@ test('a consumer changing the page projection cannot change the fold of the same
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
     const prefix = events.filter((event) => event.number < repaired.event.number)
     const suffix = [repaired.event, ...repaired.following]
-    const clean = openBase(repaired.before!, prefix)
-    const tampered = openBase(repaired.before!, prefix)
+    const clean = openBase(repaired.before!, prefix, journalGuidance(journal).snapshot())
+    const tampered = openBase(repaired.before!, prefix, journalGuidance(journal).snapshot())
     // The exposed projection is a detached view: changing it changes nothing the fold reads.
     const shown = tampered.current()!
     expect(shown).not.toBe(tampered.current())
@@ -134,5 +142,5 @@ test('a consumer changing the page projection cannot change the fold of the same
     expect(Result.getOrThrow(clean.receive(suffix))).toEqual(repaired.state)
     expect(Result.getOrThrow(tampered.receive(suffix))).toEqual(repaired.state)
     expect(tampered.current()!.tasks.has(first)).toBe(true)
-    expect(Result.getOrThrow(fold(events))).toEqual(repaired.state)
+    expect(Result.getOrThrow(fold(events, null, journalGuidance(journal).snapshot()))).toEqual(repaired.state)
   })))))

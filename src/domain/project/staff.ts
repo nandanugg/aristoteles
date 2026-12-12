@@ -1,10 +1,11 @@
 import { Result, Schema } from 'effect'
 import { admittedRoles, roleOf, type AdmittedRole } from './roles.ts'
-import { versionOf, type Version } from './version.ts'
-import type { Proposal, ProposalValue } from './proposal.ts'
+import { versionKey, versionOf } from './version.ts'
+import type { ProposalValue } from './proposal.ts'
+import { projectPicks } from './project-maps.ts'
 import type { Project } from './records.ts'
 import {
-  AccountName, Address, DutyText, Human, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, ProviderName, Rationale,
+  AccountName, Address, DutyText, Human, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, ProviderName, Rationale, VersionNumber,
   SessionCount, StaffSessionKey, StaffKey, SubagentCount, SubscriptionKey, TokenCount, WindowMinutes, WindowShare,
   limitOf, recordsByKey, refuse, type Of, type Refusal, RoleKey,
 } from './values.ts'
@@ -100,36 +101,20 @@ export const StaffingPlan = Schema.Struct({
 export type StaffingPlan = Of<typeof StaffingPlan>
 
 
-// The accepted number and instant live on the phase; the accepted value lives once on the
-// subject. This module reads them directly so it does not import the proposal module at
-// runtime, which would close the proposal/staffing cycle.
-const acceptedVersion = (proposal: Proposal): Version<ProposalValue> | undefined =>
-  proposal.phase._tag === 'Accepted'
-    ? { number: proposal.phase.number, acceptedIn: proposal.phase.acceptedIn, value: proposal.subject.value }
-    : undefined
-
-// The accepted staffing versions stay in the proposal journal; the current plan is the latest
-// accepted one, or the plan the project opened with. No copy of the accepted version is kept.
-export const staffingVersion = (project: Project): Version<ProposalValue> | undefined => {
-  let latest: Version<ProposalValue> | undefined
-  for (const proposal of project.proposals.values()) {
-    const version = acceptedVersion(proposal)
-    if (version?.value._tag !== 'Staffing') continue
-    if (!latest || version.acceptedIn > latest.acceptedIn) latest = version
-  }
-  return latest
+// The staffing version this project follows: its pick plus the plan the pick projected onto
+// the project. The local pick event is the session's staffing basis.
+export const staffingVersion = (project: Project): Readonly<{
+  number: Of<typeof VersionNumber>; acceptedIn: Of<typeof EventNumber>; value: ProposalValue
+}> | undefined => {
+  const pick = projectPicks(project).get(versionKey({ kind: 'Staffing', name: Name.make('staffing') }))
+  return pick ? { number: pick.number, acceptedIn: pick.acceptedIn, value: project.staffing } : undefined
 }
 
-// The plan a session was launched under: the opening plan at `openedIn`, otherwise the
-// accepted staffing version whose acceptance number is the session's own basis.
-const staffingAt = (project: Project, basis: Of<typeof EventNumber>): StaffingPlan | undefined => {
-  if (basis === project.openedIn) return project.staffing
-  for (const proposal of project.proposals.values()) {
-    const version = acceptedVersion(proposal)
-    if (version?.value._tag === 'Staffing' && version.acceptedIn === basis) return version.value
-  }
-  return undefined
-}
+// The plan a session was launched under. The project keeps only the plan in force: a
+// staffing change ends every running session first, so each session's staff and subscription
+// resolve from that same projected plan. The value is the project's own projection of its
+// staffing pick, never a proposal value.
+const staffingAt = (project: Project): StaffingPlan => project.staffing
 
 export const staffingPlanOf = (project: Project): StaffingPlan => {
   const version = staffingVersion(project)
@@ -156,34 +141,28 @@ export const staffOf = (project: Project, role: Of<typeof RoleKey>): Staff | und
 
 export const aiStaffOf = staffOf
 
-// The staff record and subscription a session ran under, resolved from its own staffing
-// version so a later staffing change cannot rewrite what an old session was.
+// The staff record and subscription a session ran under, resolved by key from the plan in
+// force. A staffing change ends every running session before it lands; an ended session keeps
+// its own staff key, and a staff removed from the plan no longer resolves.
 export const staffOfSession = (project: Project, session: StaffSession): Staff | undefined =>
-  staffingAt(project, session.staffedIn)?.staff.get(session.staff)
+  staffingAt(project).staff.get(session.staff)
 
 export const subscriptionOfSession = (project: Project, session: StaffSession): Subscription | undefined => {
-  const plan = staffingAt(project, session.staffedIn)
-  const staff = plan?.staff.get(session.staff)
-  return staff && plan?.subscriptions.get(staff.subscription.key)
+  const plan = staffingAt(project)
+  const staff = plan.staff.get(session.staff)
+  return staff && plan.subscriptions.get(staff.subscription.key)
 }
 
-// The responsibility a role currently carries: its latest accepted responsibility edit, or
-// the version the role was created with. The role record keeps only that creation version.
-export const responsibilityOf = (project: Project, key: Of<typeof RoleKey>): Version<Responsibility> | undefined => {
+// The responsibility a role currently carries: the role item version it picked, or the
+// version the role was created with. A responsibility edit is a new Role item version.
+export const responsibilityOf = (project: Project, key: Of<typeof RoleKey>): Readonly<{
+  number: Of<typeof VersionNumber>; acceptedIn: Of<typeof EventNumber>; value: Responsibility
+}> | undefined => {
   const role = roleOf(project, key)
   if (!role) return undefined
-  let latest: Version<ProposalValue> | undefined
-  for (const proposal of project.proposals.values()) {
-    const version = acceptedVersion(proposal)
-    if (version?.value._tag !== 'Responsibility' || version.value.role !== key) continue
-    if (!latest || version.acceptedIn > latest.acceptedIn) latest = version
-  }
-  if (latest?.value._tag !== 'Responsibility') return role.responsibility
-  return {
-    number: latest.number,
-    acceptedIn: latest.acceptedIn,
-    value: { summary: latest.value.summary, introduction: latest.value.introduction, duties: latest.value.duties },
-  }
+  const pick = projectPicks(project).get(versionKey({ kind: 'Role', name: Name.make(String(key)) }))
+  return pick ? { number: pick.number, acceptedIn: pick.acceptedIn, value: role.responsibility.value }
+    : role.responsibility
 }
 
 export const liveSession = (project: Project, key: Of<typeof StaffSessionKey>): LiveSession | undefined => {

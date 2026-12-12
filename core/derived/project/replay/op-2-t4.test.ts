@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
 import { startChild } from '../../../actions/staff-session.ts'
@@ -16,7 +17,7 @@ import { activateTasks, draftFor, promptDirection, reviewAs, toWorking, taskKey 
 import { direction } from '../../../../src/store/proposal.probe.ts'
 
 const historyAt = (journal: Journal) =>
-  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events)))
+  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events, journalGuidance(journal).snapshot())))
 
 const first = TaskKey.make('task:t4-first')
 const second = TaskKey.make('task:t4-second')
@@ -151,7 +152,7 @@ test('finding 9: an unsourced nested citation returns the direct part and then i
     expect(returned.state.tasks.get(taskKey)?.phase._tag).toBe('Split')
     expect(returned.state.tasks.get(second)?.phase._tag).toBe('Split')
     expect(returned.state.tasks.get(piece)?.phase._tag).toBe('Sent')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(returned.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(returned.state)
   })))))
 
 test('finding 10: a sourced superseded quote returns the current line owner', () =>
@@ -172,7 +173,7 @@ test('finding 10: a sourced superseded quote returns the current line owner', ()
     expect(returned.state.tasks.get(first)?.phase._tag).toBe('Done')
     expect(returned.state.tasks.get(second)?.phase._tag).toBe('Sent')
     expect(returned.state.tasks.get(taskKey)?.phase._tag).toBe('Split')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(returned.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(returned.state)
   })))))
 
 test('B12: a prompt outcome accepts captured command output', () =>
@@ -207,5 +208,5 @@ test('B12: a prompt outcome accepts captured command output', () =>
     }
     const done = yield* reviewed(journal, reviewer, taskKey, facts)
     expect(done.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done.state)
   })))))

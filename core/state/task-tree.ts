@@ -1,12 +1,11 @@
 import { Result, Schema } from 'effect'
 import {
-  DirectionVersion, Fact, Part, partOf, Rationale, acceptedVersion, actorFor, childFacts, factValueWords,
+  DirectionVersion, Fact, Part, partOf, Rationale, actorFor, childFacts, factValueWords, versionKey,
   liveSession, parentOf, refuse, responsibilityOf, roleOf, sameActor, staffingVersion,
   senderOf, taskBasisRun, taskDepth, taskMembership, type Of, type PartDraft, type PartitionDraft, type Project,
   type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent,
-} from '../schema/project.ts'
+  projectPicks } from '../schema/project.ts'
 
-const versionsEqual = Schema.toEquivalence(DirectionVersion)
 const equalFacts = Schema.toEquivalence(Schema.Array(Fact))
 const invalid = (why: string) => Result.fail(refuse('InvalidInput', Rationale.make(why)))
 const stale = () => Result.fail(refuse('Stale', Rationale.make('Read the current task partition and its parts again.')))
@@ -23,17 +22,9 @@ const factIdentity = (facts: readonly Of<typeof Fact>[], keep: (name: string) =>
 export const itemIdentityFacts = (facts: readonly Of<typeof Fact>[]): Of<typeof Rationale> =>
   factIdentity(facts, (name) => !RUN_CONTROL_FACTS.has(name))
 
-export const acceptedDirection = (project: Project, direction: Of<typeof DirectionVersion>, read: Of<typeof ReadPosition>) => {
-  if (direction.acceptedIn > read) return undefined
-  for (const { phase, basis, subject } of project.proposals.values()) {
-    if (phase._tag === 'Accepted' && subject.value._tag === 'Direction' && basis._tag === 'Version' &&
-        basis.version.acceptedIn === direction.acceptedIn) return undefined
-  }
-  return [...project.proposals.values()].find((proposal) => {
-    const version = acceptedVersion(proposal)
-    if (version?.value._tag !== 'Direction') return false
-    return versionsEqual({ number: version.number, acceptedIn: version.acceptedIn, value: version.value }, direction)
-  })
+export const acceptedDirection = (project: Project, direction: Of<typeof DirectionVersion>) => {
+  const pick = projectPicks(project).get(versionKey({ kind: 'Direction', name: direction.value.name }))
+  return pick?.number === direction.number ? direction : undefined
 }
 
 export const checkSender = (

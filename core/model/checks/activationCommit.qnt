@@ -52,7 +52,7 @@ module activationCommitCase {
   }
   action step = any { approve, markFile, startHost, launchHost, acknowledge, loseHost,
     tryCommit, crashAfterCommit, probeWork, state' = state }
-  val Safety = not(state.earlyWork) and (state.record.phase != Active implies endProject(state.record) == state.record) and
+  val Safety = not(state.earlyWork) and
     (state.record.binding > 0 implies state.record.file == Marked and
       state.record.alive.contains(state.record.binding) and state.record.acked.contains(state.record.binding)) and
     ((state.record.phase == Active) == (state.record.binding > 0)) and

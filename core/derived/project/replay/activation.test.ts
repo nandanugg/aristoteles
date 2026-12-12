@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { projectActivationOperations } from '../../../../adapters/live/activation.ts'
 import { hostSessionCredentials } from '../../../../adapters/live/host-session.ts'
-import { readProjectSessionFile } from '../../../services/project.ts'
+import { nameOfDatabase, readProjectSessionFile } from '../../../services/project.ts'
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
 import { agree, approvedText, hostKey, newerText, readyActivation, startWork } from '../../../../src/store/project-activation.probe.ts'
@@ -24,7 +24,7 @@ const numberOf = (key?: Of<typeof StaffSessionKey>) => key === undefined ? 0 : N
 const sorted = (values: Iterable<number>) => [...values].sort((a, b) => a - b)
 const invalidCredential = HostCredential.make('host.' + '0'.repeat(64))
 const modelRecord = Schema.decodeUnknownSync(Schema.Struct({
-  phase: Schema.Literals(['Onboarding', 'Activating', 'Active', 'Started', 'RollingBack', 'Ended']),
+  phase: Schema.Literals(['Onboarding', 'Activating', 'Active', 'Started', 'RollingBack']),
   file: Schema.Literals(['Approved', 'Marked', 'Newer']),
   reserved: Schema.Number, alive: Schema.Array(Schema.Number), acked: Schema.Array(Schema.Number),
   binding: Schema.Number, pending: Schema.Number, top: Schema.Number,
@@ -95,8 +95,8 @@ for (const check of checks) for (const kind of kinds) test(check + ' — ' + kin
         delivered: sorted(delivered.keys()),
         // First use removes the collectible secret and keeps the verifier. Ending the session removes both.
         retired: sorted([...delivered.keys()].filter((launch) =>
-          readProjectSessionFile(f.directory, journal.directory, hostKey(launch), 'verifier') !== null &&
-          readProjectSessionFile(f.directory, journal.directory, hostKey(launch), 'secret') === null)),
+          readProjectSessionFile(f.directory, journal.directory, hostKey(launch), 'verifier', nameOfDatabase(journal.database)) !== null &&
+          readProjectSessionFile(f.directory, journal.directory, hostKey(launch), 'secret', nameOfDatabase(journal.database)) === null)),
       }
     }))
     const projection = (step: (typeof trace.states)[number]) => {

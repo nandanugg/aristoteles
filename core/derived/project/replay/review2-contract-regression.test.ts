@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import { startChild } from '../../../actions/staff-session.ts'
@@ -147,7 +148,7 @@ test('a contract recheck asks only for the current contract’s promises and com
       _tag: 'Present', version: { acceptedIn: old.acceptedIn },
     })
     expect(phase).not.toHaveProperty('reviewed')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done.state)
   })))))
 
 const facts = (criteria: readonly { readonly _tag: string }[], quote: {
@@ -208,7 +209,7 @@ test('a completed contract recheck leaves the parent’s criteria on the current
     const parentCriteria = taskReviewCriteria(state, parent)
     expect(parentCriteria.filter(({ _tag }) => _tag === 'Contract').map(({ text }) => text)).toEqual([...promises('v2')])
     expect(parentCriteria.some(({ _tag, text }) => _tag === 'Contract' && text.startsWith('v1:'))).toBe(false)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))))
 
 test('another accepted contract rechecks the completed part from its Done outcomes', () =>
@@ -235,5 +236,5 @@ test('another accepted contract rechecks the completed part from its Done outcom
     expect(phase.basis).not.toHaveProperty('contract')
     // The unreviewed sibling never carried V2, so no V3 recheck reaches it.
     expect(state.tasks.get(second)?.phase._tag).toBe('Sent')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))))

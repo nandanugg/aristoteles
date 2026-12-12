@@ -1,10 +1,11 @@
 import { DirectionVersion as DirectionVersionSchema, type Artifact } from './direction.ts'
-import { acceptedVersion, type Proposal, type ProposalValue } from './proposal.ts'
+import { proposalItem, proposalVersion, type Proposal, type ProposalValue } from './proposal.ts'
+import { pickOf } from './project-maps.ts'
 import type { Project } from './records.ts'
 import type { ReviewCriterion } from './review.ts'
 import { taskReviewCriteria, taskStandards, type Task, type TaskOutcome } from './task.ts'
-import type { Version } from './version.ts'
-import { ProposalKey as ProposalKeyValue, type Of } from './values.ts'
+import { Version, guidanceKey } from './version.ts'
+import { Name, ProposalKey as ProposalKeyValue, type Of } from './values.ts'
 
 type DirectionVersion = Of<typeof DirectionVersionSchema>
 type ProposalKey = Of<typeof ProposalKeyValue>
@@ -13,6 +14,12 @@ type ProposalKey = Of<typeof ProposalKeyValue>
 // removed lists still carry both sides for the engine's recheck; a view shows this pair once.
 export type RewrittenCriterion = Readonly<{ was: ReviewCriterion; now: ReviewCriterion }>
 
+// The value a reference names. The shared snapshot holds every committed version, so an
+// older reference resolves; a proposal value is only the request record.
+export const guidanceValue = (
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, version: Version,
+): ProposalValue | undefined => guidance.get(guidanceKey(version))
+
 export type GuidanceDiff = Readonly<{
   changed: readonly ReviewCriterion[]
   removed: readonly ReviewCriterion[]
@@ -20,54 +27,27 @@ export type GuidanceDiff = Readonly<{
   rewritten: readonly RewrittenCriterion[]
 }>
 
-const successors = (project: Project, version: DirectionVersion, excluded?: ProposalKey) =>
-  [...project.proposals.values()].filter(({ key, phase, basis, subject }) =>
-    key !== excluded && phase._tag === 'Accepted' && subject.value._tag === 'Direction' &&
-    basis._tag === 'Version' && basis.version.acceptedIn === version.acceptedIn)
-
-const asDirection = (version: Version<ProposalValue>): DirectionVersion | undefined => {
-  const { value } = version
-  return value._tag === 'Direction'
-    ? { number: version.number, acceptedIn: version.acceptedIn, value } : undefined
-}
-
-// Follow the accepted direction lineage forward from the pinned version.
+// Follow the project's pick for the direction item forward from the pinned version. The
+// shared store's latest value reaches the fold as the guidance snapshot.
 export const latestDirection = (
-  project: Project, version: DirectionVersion, excluded?: ProposalKey,
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  version: DirectionVersion, _excluded?: ProposalKey,
 ): DirectionVersion => {
-  let current = version
-  for (let step = 0; step <= project.proposals.size; step++) {
-    const [next] = successors(project, current, excluded)
-    if (next?.phase._tag !== 'Accepted') return current
-    const version = acceptedVersion(next)
-    const direction = version && asDirection(version)
-    if (!direction) return current
-    current = direction
-  }
-  return current
+  const item = { kind: 'Direction' as const, name: version.value.name }
+  const pick = pickOf(project, item)
+  if (!pick || pick.number <= version.number) return version
+  const value = guidance.get(guidanceKey(pick))
+  return value?._tag === 'Direction' ? { number: pick.number, value } : version
 }
 
-// A pinned version is in the accepted version's lineage when following accepted
-// successors from it reaches that proposal's basis.
+// A pinned version is in the accepted lineage when it names the same direction item and its
+// shared version number is not newer than the accepted one.
 export type Lineage = 'Inside' | 'Outside'
 
 export const directionInLineage = (
-  project: Project, pinned: DirectionVersion, acceptedIn: Of<typeof DirectionVersionSchema>['acceptedIn'],
-  excluded?: ProposalKey,
-): Lineage => {
-  if (pinned.acceptedIn === acceptedIn) return 'Inside'
-  let current = pinned
-  for (let step = 0; step <= project.proposals.size; step++) {
-    const [next] = successors(project, current, excluded)
-    if (next?.phase._tag !== 'Accepted') return 'Outside'
-    const version = acceptedVersion(next)
-    const direction = version && asDirection(version)
-    if (!direction) return 'Outside'
-    current = direction
-    if (current.acceptedIn === acceptedIn) return 'Inside'
-  }
-  return 'Outside'
-}
+  _project: Project, pinned: DirectionVersion, accepted: Version, _excluded?: ProposalKey,
+): Lineage => accepted.kind === 'Direction' && String(accepted.name) === String(pinned.value.name) &&
+  pinned.number <= accepted.number ? 'Inside' : 'Outside'
 
 // Full schema equivalence as a multiset: an ordinal move is not a change and equal
 // duplicates match one-to-one. When the caller knows each criterion's standard position, a
@@ -137,20 +117,25 @@ export const directionArtifactDiff = (before: readonly Artifact[], after: readon
 
 // What a direction proposal changes about its artifact set: the basis version's artifacts
 // against the value it proposes. Any other proposal changes no artifacts.
-export const proposalArtifactDiff = (proposal: Proposal): ArtifactDiff => {
+export const proposalArtifactDiff = (
+  _project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, proposal: Proposal,
+): ArtifactDiff => {
   if (proposal.subject.value._tag !== 'Direction') return { added: [], removed: [], unchanged: [] }
-  const before = proposal.basis._tag === 'Version' && proposal.basis.version.value._tag === 'Direction'
-    ? proposal.basis.version.value.artifacts : []
-  return directionArtifactDiff(before, proposal.subject.value.artifacts)
+  const item = proposalItem(proposal)
+  const basis = proposal.basis._tag === 'Version' ? proposal.basis.version : item && proposalVersion(proposal)
+  const before = basis ? guidanceValue(guidance, basis) : undefined
+  return directionArtifactDiff(before?._tag === 'Direction' ? before.artifacts : [], proposal.subject.value.artifacts)
 }
 
 // Artifact names a direction proposal adds beyond what the active/started project already approves.
 // One source for both requiredFollowing's Project.apply companion and project-activation's apply.
-export const newApprovedArtifacts = (project: Project, proposal: Proposal): readonly Artifact['name'][] => {
+export const newApprovedArtifacts = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, proposal: Proposal,
+): readonly Artifact['name'][] => {
   if (proposal.subject.value._tag !== 'Direction') return []
   const { phase } = project
   if (phase._tag !== 'Active' && phase._tag !== 'Started') return []
-  return proposalArtifactDiff(proposal).added
+  return proposalArtifactDiff(project, guidance, proposal).added
     .map(({ name }) => name)
     .filter((name) => !phase.artifacts.includes(name))
 }

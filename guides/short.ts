@@ -27,6 +27,8 @@ export const SHORT_GUIDES = {
   'pointer/SessionAck': 'Run work session ack {session} in this pane to read your introduction. Follow its work wait command with ARISTOTELES_TOKEN.',
   'pointer/ActiveWait': 'The project is active. Run work wait (with $ARISTOTELES_TOKEN in a staff or host runner) for the next step.',
   'pointer/PageDown': 'The Project page server is not running. Restart it with work start --detach.',
+  'pointer/DeleteHost': 'Only the bound host of {name} can delete it. Start or join it with work session start --project={name}.',
+  'pointer/DeleteConfirm': 'Run work project delete {name} --confirm={name} to delete it.',
   'pointer/SkillInstall': 'Unavailable · The /aristoteles skill could not be linked; run work skill install.',
   'pointer/InvalidInput': 'Use the arguments and flags shown by work help.',
   'pointer/OwnerShell': 'Use the project owner’s shell or a current project credential.',
@@ -41,7 +43,6 @@ export const SHORT_GUIDES = {
   'hint/NoCapacity': 'Wait for a free subagent slot or ask the owner to change staffing.',
   'hint/StaffingMinimum': 'Read `work guide staffing`.',
   'hint/Unavailable': 'Re-read the subject phase; the move is not available now.',
-  'hint/ProjectEnded': 'The project has ended; run work status.',
 } as const
 
 export type ShortGuideId = keyof typeof SHORT_GUIDES
@@ -51,7 +52,6 @@ export const REFUSAL_HINTS: Readonly<Record<string, ShortGuideId>> = {
   InvalidInput: 'hint/InvalidInput', InvalidEvidence: 'hint/InvalidEvidence',
   RetiredSession: 'hint/RetiredSession', NoCapacity: 'hint/NoCapacity',
   StaffingMinimum: 'hint/StaffingMinimum', Unavailable: 'hint/Unavailable',
-  ProjectEnded: 'hint/ProjectEnded',
 }
 export const refusalHint = (code: string): string | undefined => {
   const id = REFUSAL_HINTS[code]

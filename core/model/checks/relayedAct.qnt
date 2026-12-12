@@ -16,7 +16,7 @@
 // value so its one mutant certifies only move equality.
 
 module relayedActCase {
-  type Move = TakeAsIs | EndProject | Judged
+  type Move = TakeAsIs | Drop | Judged
   type Risk = Reversible | Wide
   type Status =
     | Idle
@@ -107,19 +107,19 @@ module relayedActCase {
     }
   }
 
-  // A ruled always-ask act: end the project.
+  // A ruled always-ask act: drop a task.
   action relayWide = {
     val after = if (not(state.available)) state.status
-      else if (askGuard) Asked({ risk: Wide, move: EndProject, basis: state.moveBasis })
-      else Applied({ risk: Wide, move: EndProject })
+      else if (askGuard) Asked({ risk: Wide, move: Drop, basis: state.moveBasis })
+      else Applied({ risk: Wide, move: Drop })
     all {
       state.status == Idle,
       state' = { ...state, status: after,
         asks: if (isAsked(after)) inc(state.asks, 1) else state.asks,
         confirmed: if (isApplied(after)) inc(state.confirmed, 1) else state.confirmed,
-        wideAskedMove: if (isAsked(after)) EndProject else state.wideAskedMove,
+        wideAskedMove: if (isAsked(after)) Drop else state.wideAskedMove,
         lastWideAskedMove: if (isApplied(after)) state.wideAskedMove else state.lastWideAskedMove,
-        lastWideAppliedMove: if (isApplied(after)) EndProject else state.lastWideAppliedMove,
+        lastWideAppliedMove: if (isApplied(after)) Drop else state.lastWideAppliedMove,
         wrong: state.wrong or isApplied(after),
         refused: state.refused or (not(state.available))
       }

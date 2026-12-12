@@ -38,9 +38,9 @@ test('a new staff takes a role and the staffing checker accepts the sent plan', 
     const staffed = yield* acceptStaffing(journal, created.state, plan)
     const directed = yield* acceptDirection(journal, staffed, promptDirection)
     const live = (yield* startFixtureSession(journal, directed)).state
-    Bun.spawnSync(['git', 'init', '-q', dirname(path)])
-    Bun.spawnSync(['git', '-C', dirname(path), 'config', 'user.name', owner.name])
-    const server = yield* Effect.promise(() => startProjectServer(dirname(path), { ARISTOTELES_DB: path }, 0))
+    Bun.spawnSync(['git', 'init', '-q', dirname(dirname(path))])
+    Bun.spawnSync(['git', '-C', dirname(dirname(path)), 'config', 'user.name', owner.name])
+    const server = yield* Effect.promise(() => startProjectServer(dirname(dirname(path)), 'test', {}, 0))
     let browser
     try {
       browser = yield* Effect.promise(() => openProjectPage(new URL('#onboarding', server.url).href))

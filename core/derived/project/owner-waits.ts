@@ -2,11 +2,12 @@
 // stored list; a journal change changes the list. The rows keep the engine's order: oldest
 // change first, exactly as the single next step's own due list.
 import { raisedReason,
-  approvedProposals, Rationale, unsettledAttempt,
+  Rationale, unsettledAttempt,
   type Assessment, type EventNumber, type LiveSession, type Of, type Owner, type Project,
   type RaiseReason, type StoredEvent, type Task, type Timestamp,
 } from '../../schema/project.ts'
 import { availableSteps, type AvailableStep } from './next-step.ts'
+import type { History } from '../../state/history.ts'
 
 const raisedReasonWord = (reason: Of<typeof RaiseReason>): string => {
   switch (reason) {
@@ -61,21 +62,28 @@ export type OwnerWait = Readonly<{
 
 // Activation becomes due when the last gating proposal was accepted, not when the project line
 // last changed: the row keeps the engine's oldest-first order against an older question or act.
-const activationDueIn = (
-  proposals: NonNullable<ReturnType<typeof approvedProposals>>,
-): Of<typeof EventNumber> =>
-  proposals.reduce((latest, { acceptedIn }) => acceptedIn > latest ? acceptedIn : latest, proposals[0]!.acceptedIn)
+// Activation is owed when every onboarding proposal is terminal and the project picked both
+// a direction and a staffing arrangement. Its due instant is the latest of those picks.
+const activationDueIn = (project: Project): Of<typeof EventNumber> | undefined => {
+  if (project.phase._tag !== 'Onboarding') return undefined
+  if ([...project.proposals.values()].some(({ phase }) => phase._tag !== 'Accepted' && phase._tag !== 'Removed'))
+    return undefined
+  const needed = project.picks.filter((pick) => pick.kind === 'Direction' || pick.kind === 'Staffing')
+  if (!needed.some((pick) => pick.kind === 'Direction') || !needed.some((pick) => pick.kind === 'Staffing'))
+    return undefined
+  return needed.reduce((latest, pick) => pick.acceptedIn > latest ? pick.acceptedIn : latest, needed[0]!.acceptedIn)
+}
 
 export const ownerWaits = (
   project: Project, authority: LiveSession | Of<typeof Owner>,
-  events: readonly StoredEvent[] = [], now?: Of<typeof Timestamp>,
+  events: readonly StoredEvent[] = [], now?: Of<typeof Timestamp>, history?: History,
 ): readonly OwnerWait[] => {
-  // Activation is the one project move the due-step list does not carry: it is owed only after
-  // every proposal is accepted, and it is read from the phase itself.
-  const approved = project.phase._tag === 'Onboarding' ? approvedProposals(project) : null
-  const activation: readonly OwnerWait[] = approved
-    ? [{ subject: { _tag: 'Project' }, for: 'Choose', changedIn: activationDueIn(approved) }] : []
-  const steps = availableSteps(project, authority, events, now).map((step) => ({
+  // Activation is the one project move the due-step list does not carry; it is read from the
+  // phase and the project's own picks.
+  const dueIn = activationDueIn(project)
+  const activation: readonly OwnerWait[] = dueIn === undefined
+    ? [] : [{ subject: { _tag: 'Project' }, for: 'Choose', changedIn: dueIn }]
+  const steps = availableSteps(project, authority, events, now, history).map((step) => ({
     subject: step.subject, for: step.for, changedIn: changedInOf(step),
   }))
   return [...activation, ...steps].sort((left, right) => left.changedIn - right.changedIn)

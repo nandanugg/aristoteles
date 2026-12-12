@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { openPageProject, receiveProjectPayload, replaceProjectSnapshot } from '../../../../adapters/web/app/project-state.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  Direction, Projection, ReadPosition, StoredEvents, TaskKey, taskReviewCriteria, type Project, type StoredEvent,
+  Direction, Name, Projection, ProposalValue, ReadPosition, StoredEvents, TaskKey, taskReviewCriteria, type Of, type Project, type StoredEvent,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { continueFolded, fold, foldWithHistory, type Folded } from '../../../state/project.ts'
@@ -110,10 +111,17 @@ const repairFirst = (journal: Journal, project: Project, key: typeof TaskKey.Typ
   finish(journal, project, key, file('B1\nFACT\nC1repair', 3), quote(1, 'B1'))
 
 const Snapshot = Schema.Struct({ project: Projection, events: StoredEvents })
-const wire = (project: Project, events: readonly StoredEvent[]) =>
-  Schema.encodeSync(Snapshot)({ project, events })
-const openBase = (project: Project, events: readonly StoredEvent[]) =>
-  Result.getOrThrow(openPageProject(wire(project, events), () => {}))
+const wire = (
+  project: Project, events: readonly StoredEvent[],
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => ({
+  ...Schema.encodeSync(Snapshot)({ project, events }),
+  guidance: [...guidance].map(([key, value]) => ({ key: String(key), value: Schema.encodeSync(ProposalValue)(value) })),
+})
+const openBase = (
+  project: Project, events: readonly StoredEvent[],
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => Result.getOrThrow(openPageProject(wire(project, events, guidance), () => {}))
 
 test('the same journal suffix folds the same whatever history a caller holds', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -127,15 +135,15 @@ test('the same journal suffix folds the same whatever history a caller holds', (
     const encodedSuffix = Schema.encodeSync(StoredEvents)(suffix)
 
     // The journal prefix, folded once, is the only base the suffix extends.
-    const base = Result.getOrThrow(foldWithHistory(prefix))
+    const base = Result.getOrThrow(foldWithHistory(prefix, null, journalGuidance(journal).snapshot()))
     expect(base.state).toEqual(repaired.before)
     expect(Result.getOrThrow(Result.map(continueFolded(suffix, base), ({ state }) => state)))
       .toEqual(repaired.state)
-    expect(Result.getOrThrow(fold(events))).toEqual(repaired.state)
+    expect(Result.getOrThrow(fold(events, null, journalGuidance(journal).snapshot()))).toEqual(repaired.state)
 
     // The page folds the same prefix. Its history is a fresh map of frozen results, so
     // neither replacing an entry nor mutating one in place reaches the same suffix.
-    const page = openBase(repaired.before!, prefix)
+    const page = openBase(repaired.before!, prefix, journalGuidance(journal).snapshot())
     const held = page.history()
     const exposed = held.get(prepared.firstReference.doneIn)!
     expect(exposed.result.doneIn).toBe(prepared.firstReference.doneIn)
@@ -148,8 +156,8 @@ test('the same journal suffix folds the same whatever history a caller holds', (
 
     // Two pages from the same snapshot and the same suffix project the same state even
     // after a caller mutates the history one of them returned.
-    const clean = openBase(repaired.before!, prefix)
-    const tampered = openBase(repaired.before!, prefix)
+    const clean = openBase(repaired.before!, prefix, journalGuidance(journal).snapshot())
+    const tampered = openBase(repaired.before!, prefix, journalGuidance(journal).snapshot())
     const returned = tampered.history().get(prepared.firstReference.doneIn)!
     expect(Reflect.set(returned, 'task', otherPiece)).toBe(false)
     expect(Result.getOrThrow(receiveProjectPayload(tampered, encodedSuffix)))
@@ -163,12 +171,13 @@ test('the same journal suffix folds the same whatever history a caller holds', (
     expect(replaceProjectSnapshot(clean, Schema.encodeSync(Projection)(repaired.state))).toMatchObject({
       _tag: 'Failure', failure: { code: 'InvalidInput' },
     })
-    expect(openBase(repaired.before!, prefix).replace(Result.getOrThrow(foldWithHistory([], repaired.before!))))
+    expect(openBase(repaired.before!, prefix, journalGuidance(journal).snapshot()).replace(Result.getOrThrow(foldWithHistory([], repaired.before!, journalGuidance(journal).snapshot()))))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
 
     // A history map a caller assembles is not a fold result; the fold refuses it.
     const forged = { state: repaired.before, history: Object.assign(new Map(held), {
       reported: new Map(), openedAt: new Map(), spent: new Map(), added: new Map(), lastHeld: new Map(),
+      guidance: new Map(),
     }) } as Folded
     expect(continueFolded(suffix, forged)).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
   })))))

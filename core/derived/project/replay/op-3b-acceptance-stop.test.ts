@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { journalGuidance } from '../../../services/project.ts'
 import { dirname, join } from 'node:path'
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
@@ -94,8 +95,8 @@ const finishPart = (journal: Journal, project: Project) => Effect.gen(function* 
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(child.state, { line: 'Task', key: first })) }))).state
 })
 // A run record and pane with the lifetime a fresh review child has.
-const launchRun = (dir: string, journal: Journal, path: string, key: string, record: object) => {
-  const area = join(dir, '.work', 'project-runs', digest(journal.directory.href + '\0' + path))
+const launchRun = (dir: string, _journal: Journal, _path: string, key: string, record: object) => {
+  const area = join(dir, '.work', 'test', 'project-runs')
   mkdirSync(area, { recursive: true })
   writeFileSync(join(area, key + '.json'), JSON.stringify(record))
   const socket = bootstrapSocket(dir)
@@ -110,7 +111,7 @@ const launchRun = (dir: string, journal: Journal, path: string, key: string, rec
 
 test('a contract acceptance stops the assigned recheck child and releases it in one flow', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* projectFor(journal)
     state = yield* openParent(journal, state)
@@ -142,7 +143,7 @@ test('a contract acceptance stops the assigned recheck child and releases it in 
       line: { _tag: 'Task', key: first },
     })
     try {
-      const runs = projectRuns(directory, path, journal)
+      const runs = projectRuns(directory, journal)
       const before = state.read
       const accepted = yield* submit(journal, {
         read: before, line: 'Proposal', key: pending.key, move: 'review',
@@ -177,6 +178,6 @@ test('a contract acceptance stops the assigned recheck child and releases it in 
           queuedIn: assigned.assignment.queuedIn }),
       }), Effect.provideService(CommitSubmission, runs.commitSubmission)))
       expect(late).toMatchObject({ _tag: 'Failure' })
-      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(accepted.state)
+      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(accepted.state)
     } finally { killPanes() }
   })))), 60_000)

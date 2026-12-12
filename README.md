@@ -177,11 +177,11 @@ models:
 
 The /aristoteles skill from `work skill install` is enough without this file.
 
-Open the printed loopback URL to inspect the Project page. The journal defaults
-to `<project>/.work/journal.db`; `ARISTOTELES_DB` is optional and may name
-another file. Keep the CLI, page, and local sessions on that same journal.
-`.work/assess` and `.work/drafts` are local project folders, not journal data: a
-fresh `ARISTOTELES_DB` does not isolate them.
+Open the printed loopback URL to inspect the Project page. Each project keeps its
+journal in `<project>/.work/<name>/journal.db`; name it with `--project=<name>` or
+start from a session bound to it. `.work/<name>/assess` and `.work/<name>/drafts`
+are that project's local folders, not journal data. Several projects in one folder
+each have their own journal, page unit, port and folders.
 
 ## Onboard and send work
 
@@ -244,7 +244,7 @@ work act withdraw <act-key> --on=<read> --why=<reason>
 
 `work act relay` applies a direct move at once as the owner’s act: an answer to
 an owner question, a fix send back, a raised brief correction, take as is, try
-again, or start work. It asks the owner first for `End`, `Drop`, and an `Accept`:
+again, or start work. It asks the owner first for `Drop` and an `Accept`:
 a task fix, staffing, a project-wide direction, a responsibility edit, or a new
 role. Every ask is recorded as asked; the owner accepts or declines on the page
 or with `work act accept`, `work act decline`, or `work act withdraw`. A relayed

@@ -11,7 +11,7 @@ import { hostRole,
   type ApprovedFile, type Of, type Pane, type Project, type Refusal, type Staff,
 } from '../../core/schema/project.ts'
 import {
-  LaunchNonce, projectLock, projectOriginals, removeProjectSession,
+  currentHost, LaunchNonce, nameOfDatabase, projectLock, projectOriginals, removeProjectSession,
   type Committed, type Journal,
 } from '../../core/services/project.ts'
 import { openHostSession, proveHostSession } from './host-session.ts'
@@ -45,7 +45,7 @@ export interface ProjectBootstrap {
   readonly stop: (key: Of<typeof StaffSessionKey>) => Effect.Effect<void, Refusal>
 }
 
-export const liveProjectBootstrap = (dir: string, db: string | undefined, project: URL): ProjectBootstrap => ({
+export const liveProjectBootstrap = (dir: string, project: URL): ProjectBootstrap => ({
   observe: (key) => protectedIO(() => {
     const observed = observeBootstrap(dir, projectLaunch(key))
     return observed === 'live' ? 'Running' : observed === 'ended' ? 'Ended' : 'Unknown'
@@ -54,7 +54,7 @@ export const liveProjectBootstrap = (dir: string, db: string | undefined, projec
     const current = bootstrapPane(dir, projectLaunch(key))
     return current ? { _tag: 'Pane', id: Address.Pane.make(current.pane) } as const : null
   }),
-  spawn: (key, nonce, staff) => protectedIO(() => spawnProjectBootstrap(dir, projectLaunch(key), nonce, db, staff, project)),
+  spawn: (key, nonce, staff) => protectedIO(() => spawnProjectBootstrap(dir, projectLaunch(key), nonce, staff, project)),
   stop: (key) => protectedIO(() => stopBootstrap(dir, projectLaunch(key))),
 })
 
@@ -91,7 +91,7 @@ export const projectActivationOperations = (
 ): ActivationOperations => {
   const locked = <A>(use: (project: Project) => Effect.Effect<A, Refusal>) =>
     Effect.scoped(Effect.gen(function* () {
-      yield* Effect.mapError(projectLock(dir), unavailable)
+      yield* Effect.mapError(projectLock(dir, nameOfDatabase(journal.database)), unavailable)
       return yield* Effect.flatMap(readOpenProject(journal), use)
     }))
   const candidate = (project: Project) => {
@@ -120,14 +120,15 @@ export const projectActivationOperations = (
     if (phase._tag !== 'RollingBack') return yield* Effect.fail(wrong())
     yield* protectedIO(() => {
       for (const file of phase.files) {
-        const outcome = restoreFile(dir, projectOriginals(journal.directory, phase.approvedIn), entry(file))
+        const name = nameOfDatabase(journal.database)
+        const outcome = restoreFile(dir, projectOriginals(name, journal.directory, phase.approvedIn), entry(file))
         if (outcome._tag === 'Unsafe' || outcome._tag === 'NoOriginal') throw new Error('Cannot restore the approved image')
       }
     })
   })
   const marker = (): string | null => {
     try {
-      const value = JSON.parse(readFileSync(join(dir, '.work', 'current-host'), 'utf8'))
+      const value = JSON.parse(readFileSync(currentHost(dir, nameOfDatabase(journal.database)), 'utf8'))
       return typeof value === 'object' && value !== null ? value.key : null
     } catch { return null }
   }
@@ -156,7 +157,8 @@ export const projectActivationOperations = (
         if (previous._tag === 'Live' && phase._tag === 'Active' && (yield* provider.observe(previous.key)) !== 'Ended')
           return yield* Effect.fail(wrong())
         yield* stop(previous.key)
-        yield* protectedIO(() => removeProjectSession(dir, journal.directory, previous.key))
+        yield* protectedIO(() => removeProjectSession(dir, journal.directory, previous.key,
+          nameOfDatabase(journal.database)))
         const retired = previous._tag === 'Starting'
           ? yield* cancelSession(journal, project, previous.key)
           : yield* Effect.gen(function* () {
@@ -179,7 +181,7 @@ export const projectActivationOperations = (
       yield* checkFiles(phase.files, 'Optional')
       yield* protectedIO(() => {
         for (const file of phase.files) {
-          const outcome = markFile(dir, projectOriginals(journal.directory, phase.approvedIn), entry(file))
+          const outcome = markFile(dir, projectOriginals(nameOfDatabase(journal.database), journal.directory, phase.approvedIn), entry(file))
           if (outcome._tag !== 'Written' && outcome._tag !== 'Done') throw new Error('Marking was interrupted')
         }
       })
@@ -216,7 +218,8 @@ export const projectActivationOperations = (
         let state = project
         if (launch?._tag === 'Starting') {
           yield* stop(launch.key)
-          yield* protectedIO(() => removeProjectSession(dir, journal.directory, launch.key))
+          yield* protectedIO(() => removeProjectSession(dir, journal.directory, launch.key,
+            nameOfDatabase(journal.database)))
           state = (yield* cancelSession(journal, project, launch.key)).state
         }
         return yield* observeActivation(journal, state, { line: 'Project', from: 'RollingBack', move: 'back', input: {} })
@@ -226,13 +229,14 @@ export const projectActivationOperations = (
       if (launch._tag === 'Starting') {
         if (phase.work._tag === 'NotStarted' && (yield* provider.observe(launch.key)) !== 'Ended') return null
         yield* stop(launch.key)
-        yield* protectedIO(() => removeProjectSession(dir, journal.directory, launch.key))
+        yield* protectedIO(() => removeProjectSession(dir, journal.directory, launch.key,
+          nameOfDatabase(journal.database)))
         return yield* cancelSession(journal, project, launch.key)
       }
       yield* protectedIO(() => {
         for (const previous of project.sessions.values()) {
           if (previous._tag === 'Ended' && previous.staff === aiStaffOf(project, hostRole(project).key)?.key && previous.startedIn > phase.approvedIn)
-            removeProjectSession(dir, journal.directory, previous.key)
+            removeProjectSession(dir, journal.directory, previous.key, nameOfDatabase(journal.database))
         }
       })
       return null

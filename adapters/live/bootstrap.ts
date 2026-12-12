@@ -97,7 +97,7 @@ const launchFailure = (what: string, command: string, stderr: string) =>
 
 // The host bootstrap uses the journal's launch identity and the approved staff template.
 export const spawnProjectBootstrap = (
-  dir: string, launch: string, nonce: string, db: string | undefined, staff: ProjectStaff, project: URL,
+  dir: string, launch: string, nonce: string, staff: ProjectStaff, project: URL,
 ): void => {
   const prompt = [
     launchOpening('host'),
@@ -109,7 +109,6 @@ export const spawnProjectBootstrap = (
   const args = [
     'new-session', '-d', '-s', bootstrapSession(launch), '-c', dir, '-e', `${NONCE_ENV}=${nonce}`,
     '-e', `${PROJECT_ENV}=${project.href}`, '-e', `${SESSION_ENV}=session:${launch}`, '-e', `WORK_DIR=${dir}`,
-    ...(db === undefined ? [] : ['-e', `ARISTOTELES_DB=${db}`]),
     '--', 'sh', '-c', command,
   ]
   const result = tmux(dir, args)
@@ -118,7 +117,7 @@ export const spawnProjectBootstrap = (
 
 // Staff sessions and fresh reviews use the same private tmux socket as the host.
 export const spawnProjectRun = (
-  dir: string, launch: string, db: string | undefined, staff: ProjectStaff, token: string, prompt: string, nonce?: string,
+  dir: string, launch: string, staff: ProjectStaff, token: string, prompt: string, nonce?: string,
 ): Of<typeof Address.Pane> => {
   const command = commandFor(staff, launch, prompt)
   preflight(dir, staff, command)
@@ -126,7 +125,6 @@ export const spawnProjectRun = (
     'new-session', '-d', '-P', '-F', '#{pane_id}', '-s', bootstrapSession(launch), '-c', dir,
     '-e', `ARISTOTELES_TOKEN=${token}`, '-e', `ARISTOTELES_SESSION=session:${launch}`, '-e', `WORK_DIR=${dir}`,
     ...(nonce ? ['-e', `${NONCE_ENV}=${nonce}`] : []),
-    ...(db === undefined ? [] : ['-e', `ARISTOTELES_DB=${db}`]),
     '--', 'sh', '-c', command,
   ]
   const result = tmux(dir, args)

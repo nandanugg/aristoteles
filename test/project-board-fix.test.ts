@@ -4,14 +4,13 @@
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect } from 'effect'
-import { open, session, staffInput, withJournal } from '../src/store/project.probe.ts'
+import { open, session, staffInput, withJournal, startTestServer } from '../src/store/project.probe.ts'
 import { cliProposal, evidence, settingsValue } from '../src/store/proposal.probe.ts'
 import { commandOutcomes, promptDirection, reportReview, resultInput, taskKey, taskLine, toWorking } from '../src/store/task.probe.ts'
 import { assignProposalReview } from '../core/actions/proposal.ts'
 import { startChild } from '../core/actions/staff-session.ts'
 import { Direction, ProposalKey, Rationale, type Project } from '../core/schema/project.ts'
 import type { Journal } from '../core/services/project.ts'
-import { startProjectServer } from '../adapters/web/project-server.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
 const proposalLine = { line: 'Proposal', key: ProposalKey.make('proposal:fix') } as const
@@ -35,7 +34,7 @@ const raiseAfterReview = (journal: Journal, project: Project) => Effect.gen(func
 test('the board fix card and modal say Risky once and show the diff, facts and moves', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
     expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
     const { state: working } = yield* toWorking(journal, promptDirection, settingsValue(0))
@@ -66,7 +65,7 @@ test('the board fix card and modal say Risky once and show the diff, facts and m
     }, { _tag: 'Review', session: live, ...proposalLine, queuedIn: draft.changedIn })).state
     expect(state.proposals.get(proposalLine.key)?.phase._tag).toBe('WaitingForOwner')
 
-    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     let browser
     try {
       browser = yield* Effect.promise(() => openProjectPage(server.url.href))

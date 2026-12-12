@@ -8,7 +8,7 @@ import { hostRole,
   ReadPosition, type EventNumber, type LiveSession, type StaffSession, type Of, type Project, type Refusal, type Runner,
   type StaffSessionKey, type Staff, type StaffKey, type TaskKey, type Usage,
 } from '../../core/schema/project.ts'
-import { projectLock, removeProjectSession } from '../../core/services/project.ts'
+import { nameOfDatabase, projectLock, removeProjectSession } from '../../core/services/project.ts'
 import type { Committed, Journal } from '../../core/services/project.ts'
 
 export interface Sessions {
@@ -46,7 +46,7 @@ export const staffSessionOperations = (
 ): StaffSessionOperations => {
   const locked = <A>(run: (project: Project) => Effect.Effect<A, Refusal>) =>
     Effect.scoped(Effect.gen(function* () {
-      yield* Effect.mapError(projectLock(directory), () =>
+      yield* Effect.mapError(projectLock(directory, nameOfDatabase(journal.database)), () =>
         refuse('Unavailable', Rationale.make('Could not acquire the project session lock.')))
       const project = yield* readOpenProject(journal)
       yield* provider.reconcile(project)
@@ -67,7 +67,7 @@ export const staffSessionOperations = (
   // An explicit report (the owner's `--tokens` override) wins; otherwise ask the injected
   // reader. A reader that throws is NotReported, exactly like an unreadable store.
   const forget = (key: Of<typeof StaffSessionKey>) => {
-    try { removeProjectSession(directory, journal.directory, key) } catch {}
+    try { removeProjectSession(directory, journal.directory, key, nameOfDatabase(journal.database)) } catch {}
   }
   const measured = (project: Project, session: Exclude<StaffSession, { _tag: 'Ended' }>): Effect.Effect<Usage, Refusal> =>
     Effect.gen(function* () {

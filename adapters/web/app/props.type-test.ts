@@ -25,7 +25,7 @@ declare const direction: Parameters<typeof directionBody>[0]['direction']
 
 // Positive: every required field is present.
 questionCard({ key: EventNumber.make(1), question, owner, project, read, submit: answer })
-staffView({ project, events, openTerminal: () => {} })
+staffView({ project, history, events, openTerminal: () => {} })
 taskTree({ task, project, history, events, submit, embedded: false })
 directionBody({ direction, project })
 

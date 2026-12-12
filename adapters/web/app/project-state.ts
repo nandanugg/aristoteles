@@ -1,11 +1,12 @@
 import { DateTime, Result, Schema } from 'effect'
 import {
-  Projection, Refusal, StoredEvents, Rationale, refuse, type StoredEvent,
+  Name, Projection, ProposalValue, Refusal, type Of, StoredEvents, Rationale, refuse, type StoredEvent,
 } from '../../../core/schema/project.ts'
 import type { History } from '../../../core/state/history.ts'
-import { continueFolded, continuingBatch, foldWithHistory, readPosition, type Folded } from '../../../core/state/project.ts'
+import { continueFolded, continueFoldedWithGuidance, continuingBatch, foldWithHistory, readPosition, type Folded } from '../../../core/state/project.ts'
 
-const Snapshot = Schema.Struct({ project: Projection, events: StoredEvents })
+const GuidanceEntries = Schema.Array(Schema.Struct({ key: Name, value: ProposalValue }))
+const Snapshot = Schema.Struct({ project: Projection, events: StoredEvents, guidance: GuidanceEntries })
 const snapshotOf = Schema.decodeUnknownResult(Snapshot, { onExcessProperty: 'error' })
 const decodeEvents = Schema.decodeUnknownResult(StoredEvents, { onExcessProperty: 'error' })
 const invalidPayload = () => refuse('InvalidInput', Rationale.make('The page received an invalid project payload.'))
@@ -47,7 +48,7 @@ const eventsFrom = new WeakMap<Folded, readonly StoredEvent[]>()
 const decodedBase = (payload: unknown): Folded | undefined => {
   const decoded = snapshotOf(payload)
   if (Result.isFailure(decoded)) return undefined
-  const folded = foldWithHistory(decoded.success.events)
+  const folded = foldWithHistory(decoded.success.events, null, new Map(decoded.success.guidance.map(({ key, value }) => [key, value])))
   if (Result.isFailure(folded)) return undefined
   snapshotBases.add(folded.success)
   eventsFrom.set(folded.success, decoded.success.events)
@@ -59,7 +60,7 @@ export interface PageProject {
   readonly history: () => History
   readonly events: () => readonly StoredEvent[]
   readonly replace: (fresh: Folded) => Result.Result<Projection, Refusal>
-  readonly receive: (events: readonly StoredEvent[]) => Result.Result<Projection, Refusal>
+  readonly receive: (events: readonly StoredEvent[], guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>) => Result.Result<Projection, Refusal>
 }
 
 export const openPageProject = (
@@ -82,12 +83,15 @@ export const openPageProject = (
     }
     return Result.succeed(view(folded.state))
   }
-  const receive = (events: readonly StoredEvent[]): Result.Result<Projection, Refusal> => {
+  const receive = (
+    events: readonly StoredEvent[], guidance?: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  ): Result.Result<Projection, Refusal> => {
     const after = readPosition(folded.state)
     const fresh = continuingBatch(after, events)
     if (Result.isFailure(fresh)) return Result.fail(fresh.failure)
     if (fresh.success.length === 0) return Result.succeed(view(folded.state))
-    const next = continueFolded(fresh.success, folded)
+    const next = guidance ? continueFoldedWithGuidance(fresh.success, folded, guidance)
+      : continueFolded(fresh.success, folded)
     if (Result.isSuccess(next)) {
       folded = next.success
       seen = [...seen, ...fresh.success]
@@ -100,7 +104,20 @@ export const openPageProject = (
   })
 }
 
+const EventBatch = Schema.Struct({
+  events: StoredEvents,
+  guidance: GuidanceEntries,
+})
+const decodeBatch = Schema.decodeUnknownResult(EventBatch, { onExcessProperty: 'error' })
+
+// A batch is the journal events beside the shared-store values they may apply. A bare
+// array is the older shape and folds against the page's current snapshot.
 export const receiveProjectPayload = (page: PageProject, payload: unknown): Result.Result<Projection, Refusal> => {
+  const batch = decodeBatch(payload)
+  if (Result.isSuccess(batch)) return page.receive(batch.success.events,
+    new Map(batch.success.guidance.map(({ key, value }) => [key, value])))
+  // A bare event array continues the page's own folded snapshot; the opening snapshot still
+  // requires its guidance map.
   const events = decodeEvents(payload)
   return Result.isFailure(events) ? Result.fail(invalidPayload()) : page.receive(events.success)
 }

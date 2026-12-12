@@ -1,7 +1,7 @@
 import { DateTime, Effect, Result, Schema } from 'effect'
 import { mayAssignTaskReview } from '../derived/project/review.ts'
 import { Rationale, EventNumber, ReadPosition, StoredEvent, refuse, staffedIn, type LiveSession, type Project, type Refusal, type TaskKey, type Of, type TaskReviewFacts } from '../schema/project.ts'
-import type { Committed, Journal, Write } from '../services/project.ts'
+import { journalGuidance, type Committed, type Journal, type Write } from '../services/project.ts'
 import { hostTaskGroups } from '../state/host-review.ts'
 import { continueFolded, foldWithHistory, readPosition } from '../state/project.ts'
 import { Authority, commitProjectMove, submit } from './project.ts'
@@ -48,7 +48,7 @@ export const assignTaskReviewGroup = (
   journal: Journal, project: Project, keys: readonly Of<typeof TaskKey>[], session: LiveSession,
 ): Effect.Effect<Committed, Refusal> => Effect.gen(function* () {
   const at = yield* DateTime.now
-  const edit: Write = (events, number) => Result.flatMap(foldWithHistory(events), (journalFold) => {
+  const edit: Write = (events, number) => Result.flatMap(foldWithHistory(events, null, journalGuidance(journal).snapshot()), (journalFold) => {
     const { state } = journalFold
     if (!state) return Result.fail(refuse('WrongMove', Rationale.make('That task is unavailable.')))
     if (project.read > readPosition(state))

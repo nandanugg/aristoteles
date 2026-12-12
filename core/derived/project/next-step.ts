@@ -7,6 +7,7 @@ import { lastSessionAct } from './session-read.ts'
 import { mayAssignTaskReview } from './review.ts'
 import { questionRetirement } from '../../state/required-following.ts'
 import { runBudgetStatus } from './usage.ts'
+import type { History } from '../../state/history.ts'
 
 export type Selection =
   | { readonly _tag: 'Awaiting' }
@@ -25,7 +26,6 @@ const currentSession = (project: Project, authority: LiveSession): LiveSession |
 }
 
 export const questionsFor = (project: Project, authority: LiveSession | Of<typeof Owner>) => {
-  if (project.phase._tag === 'Ended') return []
   const current = authority._tag === 'Live' ? currentSession(project, authority) : undefined
   const actor = authority._tag === 'Human' ? { _tag: 'Human' } as const : current && actorFor(project, { _tag: 'Session', key: current.key })
   if (!actor) return []
@@ -64,9 +64,8 @@ export type AvailableStep = Extract<Selection, { _tag: 'Available' }>
 // single next step takes its head from: the owner's list is not a second model.
 export const availableSteps = (
   project: Project, authority: LiveSession | Of<typeof Owner>,
-  events: readonly StoredEvent[] = [], now?: Of<typeof Timestamp>,
+  events: readonly StoredEvent[] = [], now?: Of<typeof Timestamp>, history?: History,
 ): readonly AvailableStep[] => {
-  if (project.phase._tag === 'Ended') return []
   const current = authority._tag === 'Live' ? currentSession(project, authority) : undefined
   const stopped = pendingStop(project, current)
   const owes = (task: Task): boolean => {
@@ -81,7 +80,7 @@ export const availableSteps = (
           const root = runRoot(project, task)
           const limit = runConcurrency(root)
           if (limit !== undefined && activeRunCount(project, root) >= limit) return false
-          if (events.length > 0 && runBudgetStatus(project, task, events, now).spent._tag === 'Used') return false
+          if (events.length > 0 && runBudgetStatus(project, task, events, now, history).spent._tag === 'Used') return false
         }
         return taskStart(project, task).mayStart === 'Ready' &&
           staffOf(project, taskRole(task))?.key === current.staff
@@ -135,7 +134,7 @@ export const availableSteps = (
             raisedReason(task.phase) === 'Budget')) ||
         (parentOf(project, task.key) === undefined &&
           (task.phase._tag === 'Sent' || task.phase._tag === 'Working' || task.phase._tag === 'Split') &&
-          runBudgetStatus(project, task, events, now).spent._tag === 'Used')))
+          runBudgetStatus(project, task, events, now, history).spent._tag === 'Used')))
       due.push({ _tag: 'Available', subject, for: 'Choose', read: project.read })
     else if (settling) due.push({ _tag: 'Available', subject, for: 'Stop', read: project.read })
     else if (owes(task)) due.push({ _tag: 'Available', subject, for: 'Report', read: project.read })
@@ -164,7 +163,6 @@ export const availableSteps = (
 export const nextStep = (
   project: Project, authority: LiveSession | Of<typeof Owner>, events: readonly StoredEvent[], on?: Of<typeof ReadPosition>,
 ): Selection => {
-  if (project.phase._tag === 'Ended') return { _tag: 'Awaiting' }
   const current = authority._tag === 'Live' ? currentSession(project, authority) : undefined
   if (current && (on === undefined || on < current.startedIn) && !lastSessionAct(current, events))
     return { _tag: 'Introduction', subject: project, read: project.read }

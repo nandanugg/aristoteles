@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { join, resolve } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { openPageProject, receiveProjectPayload, replaceProjectSnapshot } from '../../../../adapters/web/app/project-state.ts'
@@ -7,7 +8,7 @@ import { open, ownerInput, session, staffInput, withJournal } from '../../../../
 import { artifactQuote, resultInput, send, taskLine, toWorking } from '../../../../src/store/task.probe.ts'
 import { observeSession } from '../../../actions/staff-session.ts'
 import type { Journal } from '../../../services/project.ts'
-import { Projection, QuestionKey, ReadPosition, StoredEvents, TaskKey, type Project, type StoredEvent } from '../../../schema/project.ts'
+import { Name, Projection, ProposalValue, QuestionKey, ReadPosition, StoredEvents, TaskKey, type Of, type Project, type StoredEvent } from '../../../schema/project.ts'
 import { continuingBatch, fold, foldWithHistory, readPosition } from '../../../state/project.ts'
 import { integer, readTrace, record, registeredChecks } from './driver.ts'
 import { picked } from './itf.probe.ts'
@@ -29,17 +30,31 @@ const modelRevision = () => {
 // The page receives the same JSON the server writes: a snapshot is the folded project
 // beside the whole journal, and an event batch is the encoded stored events. The
 // deterministic test below checks this mirror against the server's own snapshot JSON.
-const Snapshot = Schema.Struct({ project: Projection, events: StoredEvents })
+const Snapshot = Schema.Struct({ project: Projection, events: StoredEvents, guidance: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Unknown })) })
 const encodeSnapshot = Schema.encodeSync(Snapshot)
+// The server carries the shared guidance snapshot beside the journal, and the page folds
+// with it; the witness keeps the server's own JSON whole.
 const snapshotPayload = (journal: Journal) =>
   Effect.flatMap(projectSnapshot(journal), (response) =>
-    Effect.promise(() => response.json() as Promise<ReturnType<typeof encodeSnapshot>>))
+    Effect.promise(async () => {
+      return (await response.json()) as ReturnType<typeof encodeSnapshot>
+    }))
 const eventsPayload = (journal: Journal, after: number) =>
   Effect.flatMap(projectEvents(journal, ReadPosition.make(after)), (response) =>
-    Effect.promise(() => response.json() as Promise<readonly unknown[]>))
-const snapshotAt = (events: readonly StoredEvent[], read: number) => {
+    Effect.promise(async () => {
+      const body = await response.json() as { events?: readonly unknown[] } | readonly unknown[]
+      if (Array.isArray(body)) return body
+      return (body as { events?: readonly unknown[] }).events ?? []
+    }))
+const snapshotAt = (
+  events: readonly StoredEvent[], read: number,
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+) => {
   const kept = events.filter(({ number }) => number <= read)
-  return encodeSnapshot({ project: Result.getOrThrow(foldWithHistory(kept)).state, events: kept })
+  return encodeSnapshot({
+    project: Result.getOrThrow(foldWithHistory(kept, null, guidance)).state, events: kept,
+    guidance: [...guidance].map(([key, value]) => ({ key, value: Schema.encodeSync(ProposalValue)(value) })),
+  })
 }
 const drop = (journal: Journal, state: Project) => ownerInput(journal, {
   ...taskLine, read: state.read, move: 'drop',
@@ -95,11 +110,11 @@ test('an incomplete multi-line batch is refused whole and recovered from the sna
     const endedSnapshot = yield* snapshotPayload(journal)
     const batchPayload = yield* eventsPayload(journal, resumed.read)
     expect(batchPayload).toHaveLength(3)
-    expect(batchPayload.map((event) => Number((event as { number: unknown }).number)))
+    expect(batchPayload.map((event: unknown) => Number((event as { number: unknown }).number)))
       .toEqual(batch.map(({ number }) => Number(number)))
     // The local mirror the witness replay uses is the server's own snapshot JSON.
-    expect(snapshotAt(events, resumed.read)).toEqual(resumedSnapshot)
-    expect(snapshotAt(events, before)).toEqual(endedSnapshot)
+    expect(snapshotAt(events, resumed.read, journalGuidance(journal).snapshot())).toEqual(resumedSnapshot)
+    expect(snapshotAt(events, before, journalGuidance(journal).snapshot())).toEqual(endedSnapshot)
     const page = Result.getOrThrow(openPageProject(resumedSnapshot, () => {}))
     const shown = page.current()
     if (!shown) throw new Error('Expected the resumed Project')
@@ -130,7 +145,7 @@ test('an incomplete multi-line batch is refused whole and recovered from the sna
     expect(Result.isSuccess(complete)).toBe(true)
     expect(page.current()).toEqual(ended.state)
     expect(page.events()).toEqual(events.filter(({ number }) => number <= before))
-    expect(Result.getOrThrow(fold(events))).toEqual(ended.state)
+    expect(Result.getOrThrow(fold(events, null, journalGuidance(journal).snapshot()))).toEqual(ended.state)
 
     // An older snapshot is refused; an equal snapshot reinstalls the same facts.
     const older = replaceProjectSnapshot(page, resumedSnapshot)
@@ -140,7 +155,7 @@ test('an incomplete multi-line batch is refused whole and recovered from the sna
     expect(page.current()).toEqual(ended.state)
 
     // An unopened page accepts an unopened snapshot as a no-op.
-    const unopenedPayload = encodeSnapshot({ project: null, events: [] })
+    const unopenedPayload = encodeSnapshot({ project: null, events: [], guidance: [] })
     const unopened = Result.getOrThrow(openPageProject(unopenedPayload, () => {}))
     expect(Result.getOrThrow(replaceProjectSnapshot(unopened, unopenedPayload))).toBeNull()
     expect(unopened.current()).toBeNull()
@@ -180,7 +195,7 @@ for (const kind of kinds) test('page catch-up witness — ' + kind, () => withJo
       expect(integer(picked(trace.states[2]!.picks.read)!)).toBeGreaterThan(0)
     }
     if (kind === 'fault') expect(actions).toEqual(['init', 'gap', 'replace'])
-    const page = Result.getOrThrow(openPageProject(snapshotAt(events, 0), () => {}))
+    const page = Result.getOrThrow(openPageProject(snapshotAt(events, 0, journalGuidance(journal).snapshot()), () => {}))
     let blocked = false
     for (const step of trace.states.slice(1)) {
       const model = record(step.state)
@@ -194,7 +209,7 @@ for (const kind of kinds) test('page catch-up witness — ' + kind, () => withJo
       } else if (step.action === 'replace') {
         const read = integer(picked(step.picks.read)!)
         const readBefore = readPosition(page.current())
-        const replaced = replaceProjectSnapshot(page, snapshotAt(events, read))
+        const replaced = replaceProjectSnapshot(page, snapshotAt(events, read, journalGuidance(journal).snapshot()))
         if (read < readBefore) {
           // The mutant installs a delayed older snapshot; the page keeps the newer facts.
           expect(replaced).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })

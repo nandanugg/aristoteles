@@ -4,7 +4,7 @@
 // claim that remains checked here is that a person can never serve a workflow role and AI
 // staff can never make the owner's coordination act.
 //
-// The acts run in order (accept, settings, start, relay, budget, end) so every witness reaches
+// The acts run in order (accept, settings, start, relay, budget) so every witness reaches
 // all of them. `ownerOnly` is the authorization guard this check's mutant certifies: without
 // it AI staff performs a coordination act and Safety fails. `aiOnly` is the staffing guard:
 // no person can be staffed; its mutant is `singleOwnerStaffingMutant`.
@@ -12,14 +12,13 @@ module singleOwnerCase {
   const aiOnly: bool
   const ownerOnly: bool
   type Actor = Owner | Staff
-  type Act = Accept | Settings | Start | Relay | Budget | End
+  type Act = Accept | Settings | Start | Relay | Budget
   pure def actAt(n: int): Act =
     if (n == 0) Accept
     else if (n == 1) Settings
     else if (n == 2) Start
     else if (n == 3) Relay
-    else if (n == 4) Budget
-    else End
+    else Budget
   var state: {
     staffed: Actor, done: int, actors: Set[Actor], refused: Set[int],
   }
@@ -30,21 +29,21 @@ module singleOwnerCase {
   action staff = {
     nondet person = Set(Owner, Staff).oneOf()
     all {
-      state.done < 6,
+      state.done < 5,
       state.staffed == Owner,
       state' = if (aiOnly) { ...state, refused: state.refused.union(Set(3)) }
         else { ...state, staffed: person },
     }
   }
   // The owner makes the next coordination act: proposal accept, settings change,
-  // start, wide relay, budget decision, end.
+  // start, wide relay, budget decision.
   action ownerAct = all {
-    state.done < 6,
+    state.done < 5,
     state' = { ...state, done: state.done + 1, actors: state.actors.union(Set(Owner)) },
   }
   // AI staff cannot take the owner's coordination act.
   action otherAct = all {
-    state.done < 6,
+    state.done < 5,
     state' = if (ownerOnly) { ...state, refused: state.refused.union(Set(2)) }
       else { ...state, done: state.done + 1, actors: state.actors.union(Set(Staff)) },
   }
@@ -53,11 +52,11 @@ module singleOwnerCase {
   val Safety = state.staffed == Owner and state.actors.forall(actor => actor == Owner)
   // The owner completed every coordination act, no refusal.
   val Success = all {
-    state.staffed == Owner, state.done == 6, state.actors == Set(Owner), state.refused.size() == 0,
+    state.staffed == Owner, state.done == 5, state.actors == Set(Owner), state.refused.size() == 0,
   }
   // AI staff and a person in staffing were refused; the owner finished.
   val Fault = all {
-    Set(2, 3).subseteq(state.refused), state.done == 6, state.staffed == Owner,
+    Set(2, 3).subseteq(state.refused), state.done == 5, state.staffed == Owner,
     state.actors == Set(Owner),
   }
 }

@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { ApprovedArtifacts, ApprovedFiles } from './activation.ts'
 import { PartDraft, PartitionDraft } from './task-tree.ts'
 import { Assessment } from './fix.ts'
@@ -10,8 +10,9 @@ import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol, Risk } from './lines.ts'
 import { Attempt, CommandOutcomes, Feedback, FoundField, Operation, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
 import { PartResult, Evidence } from './evidence.ts'
-import { Budget, DirectionVersion, Fact, Stage } from './direction.ts'
+import { Budget, Fact, Stage } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
+import { Version } from './version.ts'
 import { actLine } from './act.ts'
 import { AiStaff, Owner, Roles, Runner, Subscription, Usage } from './staff.ts'
 import {
@@ -23,7 +24,7 @@ const configuration = Schema.Struct({ owner: Owner, roles: Roles, staff: AiStaff
 export const TaskDraft = Schema.Struct({
   name: Name, goal: Goal, role: RoleKey,
   reviewer: Stage.fields.reviewer,
-  direction: DirectionVersion,
+  direction: Version,
   facts: Schema.Array(Fact).check(Schema.makeFilter((facts) => new Set(facts.map(({ name }) => name)).size === facts.length)),
 })
 export const TaskDraftWithPartition = Schema.Struct({
@@ -61,12 +62,20 @@ const resumption = Schema.Struct({
 // A manual report corrects the measured usage of a paused or ended session; it never moves
 // the session and never stops its process.
 const reported = Schema.Struct({ usage: Usage })
-const acceptedProposal = Schema.Struct({ proposal: ProposalKey })
+const acceptedProposal = Schema.Union([
+  Schema.TaggedStruct('Proposal', { proposal: ProposalKey }),
+  Schema.TaggedStruct('Version', { version: Version }),
+])
 const why = Schema.Struct({ why: Rationale })
 // Dropping a started task reports what its attempt left with the observation evidence
 // that proves it; that finding settles it.
 const taskDrop = Schema.Struct({ why: Rationale, found: FoundField })
-export const activationFiles = Schema.Struct({ files: ApprovedFiles, artifacts: ApprovedArtifacts })
+export const activationFiles = Schema.Struct({
+  files: ApprovedFiles, artifacts: ApprovedArtifacts,
+  // The store versions the opening roles and staffing were written as; the project picks
+  // them at activation without copying their values into the work journal.
+  picks: Schema.Array(Version).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+})
 // A project proposal names the project or the task it fixes; a contract proposal names
 // its parent. The decoded input must pair each subject with a value of its allowed kind.
 const proposalOpening = Schema.Struct({
@@ -135,14 +144,11 @@ export const projectLine = line({
   } },
   Active: { from: Schema.Literal('Active'), owes: 'None', moves: {
     apply: { to: ['Active'], input: acceptedProposal, owes: 'Engine' },
-    end: { to: ['Ended'], input: empty, owes: 'Owner', submission: { move: 'end', input: empty } },
     start: { to: ['Started'], input: empty, owes: 'Owner', submission: { move: 'start', input: empty } },
   } },
   Started: { from: Schema.Literal('Started'), owes: 'None', moves: {
     apply: { to: ['Started'], input: acceptedProposal, owes: 'Engine' },
-    end: { to: ['Ended'], input: empty, owes: 'Owner', submission: { move: 'end', input: empty } },
   } },
-  Ended: { from: Schema.Literal('Ended'), owes: 'None', moves: {} },
 })
 export const taskLine = line({
   null: { from: Schema.Null, owes: 'Host', moves: {
@@ -296,18 +302,14 @@ export const ProjectEvent = Schema.Union([
   projectProtocol.event('Active', 'apply'),
   projectProtocol.event('Activating', 'back'),
   projectProtocol.event('RollingBack', 'back'),
-  projectProtocol.event('Active', 'end'),
   projectProtocol.event('Active', 'start'),
   projectProtocol.event('Started', 'apply'),
-  projectProtocol.event('Started', 'end'),
 ])
 export type ProjectEvent = Of<typeof ProjectEvent>
 const projectRequests = [
   projectProtocol.request('null', projectLine.null.moves.open),
   projectProtocol.request('Onboarding', projectLine.Onboarding.moves.next),
-  projectProtocol.request('Active', projectLine.Active.moves.end),
   projectProtocol.request('Active', projectLine.Active.moves.start),
-  projectProtocol.request('Started', projectLine.Started.moves.end),
 ]
 const taskProtocol = protocol({ line: Schema.Literal('Task'), key: TaskKey }, taskLine)
 export const TaskEvent = Schema.Union([

@@ -1,5 +1,5 @@
 // The activation card: the phase and step the engine is in, the onboarding proposals that gate
-// activation, the checked Project next/start/end submissions, and the approved files. The server
+// activation, the checked Project next/start submissions, and the approved files. The server
 // owns the rollback and the resume; the page only shows those states.
 import { html } from 'htm/preact'
 import { useEffect, useState } from 'preact/hooks'
@@ -8,7 +8,7 @@ import {
   ApprovedFiles, Markdown, Name, Rationale, Refusal, Submission, approvedProposals, boundHostSession, hostRole, hostSession,
   aiStaffOf, projectLine, roleOf, staffingVersion,
   type ApprovedFile, type ApprovedArtifacts, type Of, type Project, type ProjectPhase, type Proposal,
-  type ProposalValue, type Version,
+  type ProposalValue,
 } from '../../../core/schema/project.ts'
 import { icons, icon } from './icons.ts'
 import { inline } from './markdown.ts'
@@ -18,7 +18,6 @@ import { inline } from './markdown.ts'
 // The line's own moves, so a card cannot offer a Project submission the table does not carry.
 const NEXT = projectLine.Onboarding.moves.next.submission
 const START = projectLine.Active.moves.start.submission
-const END = projectLine.Started.moves.end.submission
 
 export const activationStep = (phase: ProjectPhase): string => {
   switch (phase._tag) {
@@ -27,15 +26,16 @@ export const activationStep = (phase: ProjectPhase): string => {
     case 'RollingBack': return 'The server restores the approved files and returns the project to onboarding.'
     case 'Active': return 'Setup is active; work has not started.'
     case 'Started': return 'Work is open.'
-    case 'Ended': return 'The project ended.'
   }
 }
 
 const phaseWords = (phase: ProjectPhase): string =>
   phase._tag === 'Active' ? 'Active · work NotStarted' : phase._tag
 
-const stepWords = (project: Project): string =>
-  project.phase._tag === 'Onboarding' && approvedProposals(project)
+const stepWords = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): string =>
+  project.phase._tag === 'Onboarding' && approvedProposals(project, guidance)
     ? 'Review the activation files and artifacts, then approve them.'
     : activationStep(project.phase)
 
@@ -45,7 +45,8 @@ const valueTitle = (project: Project, value: ProposalValue): string =>
       : value._tag === 'Contract' ? 'Contract'
         : value._tag === 'Settings' ? 'Project settings'
           : value._tag === 'Role' ? `${value.name} role`
-            : `${roleOf(project, value.role)?.name ?? value.role} responsibility`
+            : value._tag === 'Pick' ? 'Guidance picks'
+              : `${roleOf(project, value.role)?.name ?? value.role} responsibility`
 
 const proposalTitle = (project: Project, proposal: Proposal): string =>
   valueTitle(project, proposal.subject.value)
@@ -86,13 +87,17 @@ const gateWords = (project: Project): readonly string[] => {
   ]
 }
 
-const approvedVersions = (project: Project, phase: ProjectPhase): readonly Version<ProposalValue>[] =>
-  phase._tag === 'Onboarding' ? approvedProposals(project) ?? []
-    : phase._tag === 'Ended' ? [] : approvedProposals(project, phase.approvedIn) ?? []
+// The engine's approved set, or null when onboarding is still open or a picked value is
+// missing from the shared store. Null must stay visible: an empty list would show a project
+// with missing guidance as one that approved nothing.
+export const approvedVersions = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, phase: ProjectPhase,
+): readonly NonNullable<ReturnType<typeof approvedProposals>>[number][] | null =>
+  phase._tag === 'Onboarding' ? approvedProposals(project, guidance)
+    : approvedProposals(project, guidance, phase.approvedIn)
 
 const filesOf = (phase: ProjectPhase, reviewed: Of<typeof ApprovedFiles> | null): readonly ApprovedFile[] | null =>
-  phase._tag === 'Onboarding' ? reviewed
-    : phase._tag === 'Ended' ? null : phase.files
+  phase._tag === 'Onboarding' ? reviewed : phase.files
 
 // The engine's own two legal start bases (core/state/project-activation.ts): a bound live host
 // session, or a host session that ended after the activation was approved. The page shows Start
@@ -117,10 +122,8 @@ const hostWords = (project: Project): string => {
   }
 }
 
-const allSessionsEnded = (project: Project): boolean =>
-  [...project.sessions.values()].every((session) => session._tag === 'Ended')
-
-function ActivationPanel({ project, submit, markerFiles }: {
+function ActivationPanel({ project, guidance, submit, markerFiles }: {
+  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly project: Project
   readonly submit: (submission: Submission) => Promise<Result.Result<Project, Refusal>>
   readonly markerFiles: () => Promise<Of<typeof ApprovedFiles>>
@@ -159,25 +162,31 @@ function ActivationPanel({ project, submit, markerFiles }: {
     } finally { setBusy(false) }
   }
   const files = filesOf(activation, reviewed)
-  const versions = approvedVersions(project, activation)
-  const onboardingArtifacts = versions.flatMap(({ value }) => value._tag === 'Direction' ? value.artifacts : [])
+  const versions = approvedVersions(project, guidance, activation)
+  const approved = versions ?? []
+  const onboardingArtifacts = approved.flatMap(({ value }) => value._tag === 'Direction' ? value.artifacts : [])
   const chosen = reviewArtifacts ?? onboardingArtifacts.map(({ name }) => Name.make(name))
+  // A project with picks but no approved set means guidance it follows is missing from the
+  // store; a fresh onboarding has no picks, where an empty set is the normal open gate.
+  const missingGuidance = versions === null && project.picks.length > 0
   const gate = activation._tag === 'Onboarding' ? gateWords(project) : []
-  const canReview = activation._tag === 'Onboarding' && approvedProposals(project) !== null
+  const canReview = activation._tag === 'Onboarding' && approvedProposals(project, guidance) !== null
   return html`<section aria-label="Activation" class="activation">
     <header class="activation-head">
       <h2>${icon(icons.power, 18)} Activation</h2>
       <span class="chip">${activation._tag}</span>
     </header>
     <p class="activation-step"><span>Phase · ${phaseWords(activation)}</span>
-      <span>Step · ${stepWords(project)}</span></p>
+      <span>Step · ${stepWords(project, guidance)}</span></p>
     ${activation._tag === 'Onboarding' && !canReview ? html`<div class="activation-gate">
       <p>Accept the onboarding proposals before activation.</p>
       ${gate.length ? html`<ul>${gate.map((words) => html`<li key=${words}>${words}</li>`)}</ul>` : null}
     </div>` : null}
-    ${versions.length ? html`<div class="activation-proposals" aria-label="Accepted proposals">
+    ${missingGuidance ? html`<p role="alert">The shared guidance this project follows is missing from
+      the store. Restore it, then refresh.</p>` : null}
+    ${approved.length ? html`<div class="activation-proposals" aria-label="Accepted proposals">
       <h3 class="section-title">Accepted proposals</h3>
-      <ul>${versions.map((version) => html`<li key=${version.number + ':' + version.acceptedIn}>
+      <ul>${approved.map((version) => html`<li key=${version.number + ':' + version.acceptedIn}>
         <strong>${valueTitle(project, version.value)}</strong>
         <span class="muted">v${version.number} · accepted in ${version.acceptedIn}</span>
         <div>${valueDetail(version.value)}</div>
@@ -205,7 +214,7 @@ function ActivationPanel({ project, submit, markerFiles }: {
         </div>
         <button class="btn" disabled=${busy} onClick=${reviewFiles}>Review again</button>
         <button class="btn primary" disabled=${busy} onClick=${() =>
-          void send({ read, line: 'Project', move: NEXT.move, input: { files: reviewed!, artifacts: chosen } })}>Approve and activate</button>`
+          void send({ read, line: 'Project', move: NEXT.move, input: { files: reviewed!, artifacts: chosen, picks: [] } })}>Approve and activate</button>`
         : html`<button class="btn primary" disabled=${busy} onClick=${reviewFiles}>Review activation files</button>`}
     </div>` : null}
     ${activation._tag === 'Activating' ? html`<p>Setup files are approved. Waiting for the host to acknowledge
@@ -221,19 +230,10 @@ function ActivationPanel({ project, submit, markerFiles }: {
         ? html`<button class="btn primary" disabled=${busy} onClick=${() =>
           void send({ read, line: 'Project', move: START.move, input: {} })}>Start work</button>`
         : html`<p class="muted">Waiting for a live host session before work can start.</p>`}
-      <button class="btn" disabled=${busy || !allSessionsEnded(project)} onClick=${() =>
-        void send({ read, line: 'Project', move: END.move, input: {} })}>End project</button>
-      ${allSessionsEnded(project) ? null
-        : html`<p class="muted">End every staff session before ending the project.</p>`}
     </div>` : null}
     ${activation._tag === 'Started' ? html`<div class="activation-actions">
       <p>${hostWords(project)}</p>
-      <button class="btn" disabled=${busy || !allSessionsEnded(project)} onClick=${() =>
-        void send({ read, line: 'Project', move: END.move, input: {} })}>End project</button>
-      ${allSessionsEnded(project) ? null
-        : html`<p class="muted">End every staff session before ending the project.</p>`}
     </div>` : null}
-    ${activation._tag === 'Ended' ? html`<p>Project ended in event ${activation.endedIn}.</p>` : null}
     ${failure ? html`<p role="alert">${failure}</p>` : null}
   </section>`
 }

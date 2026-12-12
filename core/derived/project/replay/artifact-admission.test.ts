@@ -196,11 +196,14 @@ type DirectionVersionValue = Of<typeof DirectionVersion>
 
 const latestAccepted = (project: Project): DirectionVersionValue => {
   let found: DirectionVersionValue | undefined
+  let latest = 0
   for (const proposal of project.proposals.values()) {
     const version = acceptedVersion(proposal)
     if (version?.value._tag !== 'Direction') continue
-    if (!found || version.acceptedIn > found.acceptedIn)
-      found = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
+    if (version.acceptedIn > latest) {
+      latest = version.acceptedIn
+      found = { number: version.number, value: version.value }
+    }
   }
   if (!found) throw new Error('Missing an accepted direction')
   return found
@@ -285,8 +288,8 @@ test('Project.next is refused after activation, and a direction acceptance adds 
     expect(phase.artifacts).toContain(Name.make('Report'))
     expect(phase.artifacts).toContain(Name.make('Ledger'))
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
-    expect(events.some((event) => event.line === 'Project' && event.move === 'apply' &&
-      accepted.proposals.get(event.input.proposal)?.subject.value._tag === 'Direction')).toBe(true)
+    expect(events.some((event) => event.line === 'Project' && event.move === 'apply' && 'proposal' in event.input &&
+      accepted.proposals.get(event.input.proposal!)?.subject.value._tag === 'Direction')).toBe(true)
     // A write naming the newly approved artifact is admitted.
     const { key, project } = yield* nameArtifact(journal, accepted, 'Ledger')
     const reported = yield* reportArtifact(journal, project, key, 'Ledger')

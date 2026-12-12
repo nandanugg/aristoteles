@@ -1,15 +1,14 @@
 import { Database } from 'bun:sqlite'
+import { journalGuidance } from '../../../services/project.ts'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { runProjectCli } from '../../../../adapters/cli/project.ts'
 import { bootstrapSocket, observeBootstrap } from '../../../../adapters/live/bootstrap.ts'
-import { startProjectServer } from '../../../../adapters/web/project-server.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
-  create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal,
-} from '../../../../src/store/project.probe.ts'
+  create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
 import { Authority, submit } from '../../../actions/project.ts'
@@ -140,8 +139,8 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>,
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(child.state, { line: 'Task', key })) }))).state
 })
 // A run record and pane with the lifetime a fresh review child has.
-const launchRun = (dir: string, journal: Journal, path: string, key: string, record: object) => {
-  const area = join(dir, '.work', 'project-runs', digest(journal.directory.href + '\0' + path))
+const launchRun = (dir: string, _journal: Journal, _path: string, key: string, record: object) => {
+  const area = join(dir, '.work', 'test', 'project-runs')
   mkdirSync(area, { recursive: true })
   writeFileSync(join(area, key + '.json'), JSON.stringify(record))
   const socket = bootstrapSocket(dir)
@@ -153,14 +152,14 @@ const launchRun = (dir: string, journal: Journal, path: string, key: string, rec
   }
   return () => mux('kill-server')
 }
-const runArea = (dir: string, journal: Journal, path: string) =>
-  join(dir, '.work', 'project-runs', digest(journal.directory.href + '\0' + path))
+const runArea = (dir: string, _journal: Journal, _path: string) =>
+  join(dir, '.work', 'test', 'project-runs')
 const token = (run: string) => 'run.' + run + '.' + '8'.repeat(64)
 const reviewRun = (run: string, queuedIn: Of<typeof EventNumber>, line: object) => ({
   _tag: 'Review', session: { _tag: 'Session', key: session.key }, verifier: digest(token(run)), queuedIn, line,
 })
 
-const acceptThroughHttp = (server: Awaited<ReturnType<typeof startProjectServer>>, token: string,
+const acceptThroughHttp = (server: Awaited<ReturnType<typeof startTestServer>>, token: string,
   body: Readonly<Record<string, unknown>>) => fetch(new URL('api/project/submissions', server.url), {
   method: 'POST',
   headers: { origin: server.url.origin, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
@@ -170,8 +169,8 @@ const acceptThroughHttp = (server: Awaited<ReturnType<typeof startProjectServer>
 const acceptanceInput = (read: number, proposal: Of<typeof ProposalKey>) => ({
   read, line: 'Proposal', key: proposal, move: 'review', input: { facts: evidence('Holds', 'Contract') },
 })
-const stopArea = (dir: string, journal: Journal, path: string) =>
-  join(dir, '.work', 'project-stops', digest(journal.directory.href + '\0' + path))
+const stopArea = (dir: string, _journal: Journal, _path: string) =>
+  join(dir, '.work', 'test', 'project-stops')
 const runRecords = (dir: string, journal: Journal, path: string) => readdirSync(runArea(dir, journal, path)).flatMap((name) => {
   const key = /^([a-f0-9]{32})\.json$/u.exec(name)?.[1]
   return key === undefined ? [] : [{ key, record: JSON.parse(readFileSync(join(runArea(dir, journal, path), name), 'utf8')) as {
@@ -187,11 +186,11 @@ const until = (journal: Journal, pick: (project: Project) => boolean) => Effect.
   }
   throw new Error('Timed out waiting for the shipped poll')
 })
-const cli = (dir: string, path: string, token: string, args: readonly string[]) => {
+const cli = (dir: string, _path: string, token: string, args: readonly string[]) => {
   const printed: string[] = []
   return Effect.runPromise(Effect.promise(() => runProjectCli(args, {
     cwd: dir, isTTY: true,
-    env: { ...process.env, ARISTOTELES_DB: path, ARISTOTELES_TOKEN: token },
+    env: { ...process.env, ARISTOTELES_TOKEN: token },
     out: (text) => printed.push(text), err: (text) => printed.push(text),
   }))).then((status) => ({ status, printed: printed.join('\n') }))
 }
@@ -216,7 +215,7 @@ const reviewFacts = (project: Project, key: Of<typeof TaskKey>) => {
     findings: [],
   }
 }
-const reviewThroughHttp = (server: Awaited<ReturnType<typeof startProjectServer>>, token: string,
+const reviewThroughHttp = (server: Awaited<ReturnType<typeof startTestServer>>, token: string,
   read: number, key: Of<typeof TaskKey>, facts: unknown) => fetch(new URL('api/project/submissions', server.url), {
   method: 'POST',
   headers: { origin: server.url.origin, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
@@ -225,7 +224,7 @@ const reviewThroughHttp = (server: Awaited<ReturnType<typeof startProjectServer>
 
 test('a refused real HTTP acceptance stops nothing', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* projectFor(journal)
     state = yield* openParent(journal, state)
@@ -248,7 +247,7 @@ test('a refused real HTTP acceptance stops nothing', () => withJournal((path) =>
     const proposalRun = '9'.repeat(32)
     launchRun(directory, journal, path, proposalRun, reviewRun(proposalRun, pending.phase.assignment.queuedIn,
       { _tag: 'Proposal', key: pending.key }))
-    const server = yield* Effect.promise(() => startProjectServer(directory, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     try {
       const before = state.read
       const refused = yield* Effect.promise(() =>
@@ -259,14 +258,14 @@ test('a refused real HTTP acceptance stops nothing', () => withJournal((path) =>
       expect(observeBootstrap(directory, childRun)).toBe('live')
       expect(existsSync(join(runArea(directory, journal, path), childRun + '.json'))).toBe(true)
       expect(yield* journal.eventsAfter(before)).toEqual([])
-      const view = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))
+      const view = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))
       expect(view?.tasks.get(first)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
     } finally { server.stop(); kill() }
   })))), 60_000)
 
 test('a valid real HTTP acceptance stops the recheck child and releases it in one flow', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* projectFor(journal)
     state = yield* openParent(journal, state)
@@ -289,7 +288,7 @@ test('a valid real HTTP acceptance stops the recheck child and releases it in on
     const proposalRun = '9'.repeat(32)
     launchRun(directory, journal, path, proposalRun, reviewRun(proposalRun, pending.phase.assignment.queuedIn,
       { _tag: 'Proposal', key: pending.key }))
-    const server = yield* Effect.promise(() => startProjectServer(directory, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     try {
       const before = state.read
       const accepted = yield* Effect.promise(() =>
@@ -315,7 +314,7 @@ test('a valid real HTTP acceptance stops the recheck child and releases it in on
 
 test('a grouped real HTTP acceptance releases every member and rechecks only the superseded', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* groupProjectFor(journal)
     const live = state.sessions.get(session.key)
@@ -349,7 +348,7 @@ test('a grouped real HTTP acceptance releases every member and rechecks only the
     const proposalRun = '9'.repeat(32)
     launchRun(directory, journal, path, proposalRun, reviewRun(proposalRun, pending.phase.assignment.queuedIn,
       { _tag: 'Proposal', key: pending.key }))
-    const server = yield* Effect.promise(() => startProjectServer(directory, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     try {
       const before = state.read
       const accepted = yield* Effect.promise(() =>
@@ -375,7 +374,7 @@ test('a grouped real HTTP acceptance releases every member and rechecks only the
 
 test('an acceptance whose append fails gives the stopped review a fresh child', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* shellProjectFor(journal)
     state = yield* openParent(journal, state)
@@ -398,8 +397,8 @@ test('an acceptance whose append fails gives the stopped review a fresh child', 
     const proposalRun = '9'.repeat(32)
     launchRun(directory, journal, path, proposalRun, reviewRun(proposalRun, pending.phase.assignment.queuedIn,
       { _tag: 'Proposal', key: pending.key }))
-    const server = yield* Effect.promise(() => startProjectServer(directory, { ARISTOTELES_DB: path }, 0))
-    const db = new Database(path)
+    const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
+    const db = new Database(join(path, 'journal.db'))
     try {
       const before = state.read
       db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
@@ -420,7 +419,7 @@ test('an acceptance whose append fails gives the stopped review a fresh child', 
       expect(runs.map(({ record }) => [record.line.key, record.queuedIn])).toEqual([[first, assigned.assignment.queuedIn]])
       expect(runs[0]!.key).not.toBe(childRun)
       expect(observeBootstrap(directory, runs[0]!.key)).toBe('live')
-      const view = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))
+      const view = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))
       expect(view?.tasks.get(first)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
       // Once the journal appends again, the same acceptance stops the restored child and lands.
       db.exec('DROP TRIGGER interrupted')
@@ -441,7 +440,7 @@ test('an acceptance whose append fails gives the stopped review a fresh child', 
 // Done through the shipped routes.
 test('a prompt-only replacement recheck is dispatched by wait and reviewed to Done', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* shellProjectFor(journal)
     state = yield* openParent(journal, state)
@@ -468,7 +467,7 @@ test('a prompt-only replacement recheck is dispatched by wait and reviewed to Do
     const proposalRun = '9'.repeat(32)
     launchRun(directory, journal, path, proposalRun, reviewRun(proposalRun, pending.phase.assignment.queuedIn,
       { _tag: 'Proposal', key: pending.key }))
-    const server = yield* Effect.promise(() => startProjectServer(directory, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     try {
       const accepted = yield* Effect.promise(() =>
         acceptThroughHttp(server, token(proposalRun), acceptanceInput(state.read, pending.key)))
@@ -509,7 +508,7 @@ test('a prompt-only replacement recheck is dispatched by wait and reviewed to Do
 // detects the Assigned review without a child and gives the same assignment a fresh one.
 test('a restarted server replaces the child an interrupted acceptance left behind', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* shellProjectFor(journal)
     state = yield* openParent(journal, state)
@@ -532,7 +531,7 @@ test('a restarted server replaces the child an interrupted acceptance left behin
     const proposalRun = '9'.repeat(32)
     launchRun(directory, journal, path, proposalRun, reviewRun(proposalRun, pending.phase.assignment.queuedIn,
       { _tag: 'Proposal', key: pending.key }))
-    const db = new Database(path)
+    const db = new Database(join(path, 'journal.db'))
     // The durable state at the crash boundary: the review child is stopped and its run record
     // is gone, while the journal still holds the assignment. The acceptance then writes its
     // stop intent, cannot append, and the interrupted process cannot restore a child.
@@ -540,7 +539,7 @@ test('a restarted server replaces the child an interrupted acceptance left behin
     expect(mux('kill-session', '-t', '=boot-' + childRun).exitCode).toBe(0)
     unlinkSync(join(runArea(directory, journal, path), childRun + '.json'))
     chmodSync(runArea(directory, journal, path), 0o500)
-    const server = yield* Effect.promise(() => startProjectServer(directory, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     try {
       db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
       const failed = yield* Effect.promise(() =>
@@ -555,7 +554,7 @@ test('a restarted server replaces the child an interrupted acceptance left behin
       db.close()
       server.stop()
     }
-    const restarted = yield* Effect.promise(() => startProjectServer(directory, { ARISTOTELES_DB: path }, 0))
+    const restarted = yield* Effect.promise(() => startTestServer(path, {}, 0))
     try {
       const replacement = yield* Effect.gen(function* () {
         for (let index = 0; index < 80; index++) {

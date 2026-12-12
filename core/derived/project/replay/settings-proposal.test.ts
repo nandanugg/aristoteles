@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Effect, Result } from 'effect'
 import { commitProjectMove } from '../../../actions/project.ts'
@@ -36,7 +37,7 @@ for (const kind of kinds) test('settings proposal witness — ' + kind, () => wi
           const proposed = yield* proposeSettings(journal, state, settingsValue(0, 5))
           expect(proposed.state.proposals.get(proposed.key)?.phase._tag).toBe('WaitingForOwner')
           // A reviewed proposal alone changes nothing.
-          expect(Number(settingsOf(proposed.state).retryLimit)).toBe(1)
+          expect(Number(settingsOf(proposed.state, journalGuidance(journal).snapshot()).retryLimit)).toBe(1)
           acceptedKey = proposed.key
           state = proposed.state
           break
@@ -45,7 +46,7 @@ for (const kind of kinds) test('settings proposal witness — ' + kind, () => wi
           if (acceptedKey === undefined) throw new Error('Accept without a proposal')
           const line = { line: 'Proposal', key: acceptedKey } as const
           const accepted = yield* cliProposal(journal, state, { ...line, move: 'accept', input: {} })
-          expect(settingsOf(accepted.state)).toMatchObject({ retryLimit: 0 })
+          expect(settingsOf(accepted.state, journalGuidance(journal).snapshot())).toMatchObject({ retryLimit: 0 })
           acceptedKey = undefined
           state = accepted.state
           break
@@ -66,7 +67,7 @@ for (const kind of kinds) test('settings proposal witness — ' + kind, () => wi
           // ...and a proposal that is not accepted cannot be applied to the project directly.
           const applied = yield* Effect.result(commitProjectMove(journal, { _tag: 'Human' }, state.read, () =>
             Result.succeed({ line: 'Project' as const, from: state.phase._tag === 'Started' ? 'Started' as const : 'Active' as const, move: 'apply' as const,
-              input: { proposal: hiddenKey } })))
+              input: { _tag: 'Proposal' as const, proposal: hiddenKey } })))
           expect(Result.isFailure(applied) && applied.failure.code).toBe('Stale')
           break
         }
@@ -74,7 +75,7 @@ for (const kind of kinds) test('settings proposal witness — ' + kind, () => wi
       }
     }
     // The hidden change is refused in production whatever the model allows.
-    expect(settingsVersion(state) ? 'Version' : 'None').toBe(kind === 'success' ? 'Version' : 'None')
-    if (kind === 'success') expect(Number(settingsOf(state).retryLimit)).toBe(0)
+    expect(settingsVersion(state, journalGuidance(journal).snapshot()) ? 'Version' : 'None').toBe(kind === 'success' ? 'Version' : 'None')
+    if (kind === 'success') expect(Number(settingsOf(state, journalGuidance(journal).snapshot()).retryLimit)).toBe(0)
   }))),
 ), 30_000)

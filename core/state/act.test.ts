@@ -1,14 +1,15 @@
 import { expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { observeSession, readOpenProject, startChild } from '../actions/staff-session.ts'
+import { journalGuidance } from '../services/project.ts'
 import { Authority, submit } from '../actions/project.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
   ActMove, Direction, FoundField, Goal, Markdown, ModelName, Name, ProposalKey, QuestionKey, Rationale, ReadPosition,
-  Partition, ProposalValue, RelayedActKey, responsibilityOf, Risk, RoleKey, ShortAnswer, StaffingPlan, staffingPlanOf, staffingVersion, TaskKey, actLine, boundHostSession, moveProblem,
+  Partition, ProposalValue, RelayedActKey, responsibilityOf, Risk, RoleKey, ShortAnswer, StaffingPlan, staffingPlanOf, staffingVersion, TaskKey, actLine, boundHostSession,
   type Of, type Project,
 } from '../schema/project.ts'
 import type { Journal } from '../services/project.ts'
@@ -114,7 +115,7 @@ test('a direct relay applies the owner’s move and links the act to it', () => 
       move, words: 'Take it as is.', relayedBy: binding(state).key,
       askedIn: committed.event.number, phase: { _tag: 'Applied', in: committed.following[0]!.number },
     })
-    expect(fold(yield* journal.eventsAfter(ReadPosition.make(0)))).toEqual(Result.succeed(committed.state))
+    expect(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot())).toEqual(Result.succeed(committed.state))
   }))),
 ))
 
@@ -205,7 +206,7 @@ const waitingOnboarding = (
 })
 
 const folded = (journal: Journal, state: Project) => Effect.gen(function* () {
-  expect(fold(yield* journal.eventsAfter(ReadPosition.make(0)))).toEqual(Result.succeed(state))
+  expect(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot())).toEqual(Result.succeed(state))
 })
 
 test('a fix send back relays through the waiting owner phase', () => withJournal((path) =>
@@ -310,7 +311,7 @@ test('a relayed accept applies a project-wide direction on the owner’s yes', (
     expect(accepted.state.proposals.get(key)?.phase).toMatchObject({ _tag: 'Accepted', number: 1 })
     // A direction proposal needs no Project.apply; its acceptance is the guidance itself.
     expect(accepted.following.map(({ line, move }) => [line, move])).toEqual([['Proposal', 'accept']])
-    expect(acceptedDirections(accepted.state).map(({ value: versioned }) => String(versioned.name)))
+    expect(acceptedDirections(accepted.state, journalGuidance(journal).snapshot()).map(({ value: versioned }) => String(versioned.name)))
       .toContain('Project guidance')
     yield* folded(journal, accepted.state)
   }))),
@@ -537,19 +538,6 @@ test('an ask to split a Working task is refused at relay with the phase reason',
   }))),
 ))
 
-test('End is refused as a move outside Active and remains askable in Active', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const created = yield* create(journal)
-    expect(created.state.phase._tag).toBe('Onboarding')
-    expect(boundHostSession(created.state)).toBeUndefined()
-    expect(String(moveProblem(created.state, { _tag: 'End' }))).toContain('Onboarding')
-    const active = yield* activateTasks(journal, created.state)
-    expect(moveProblem(active, { _tag: 'End' })).toBeUndefined()
-    expect(binding(active).key).toBeDefined()
-  }))),
-))
-
 test('the owner may back a raised task the sender sent', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
@@ -598,23 +586,6 @@ test('a judged split is asked and applies only on the owner’s yes', () => with
     expect(accepted.following.map(({ line, move }) => [line, move])).toEqual([['Task', 'split'], ['Task', 'open'], ['Task', 'open']])
     expect(accepted.state.tasks.get(taskKey)?.phase._tag).toBe('Split')
     expect(accepted.state.tasks.has(TaskKey.make('task:part-a'))).toBe(true)
-  }))),
-))
-
-test('end is asked, refuses the yes until every session ends, and accepts afterwards', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const created = yield* create(journal)
-    const active = yield* activateTasks(journal, created.state)
-    const asked = yield* relay(journal, active, actKey('end'), { _tag: 'End' })
-    expect(asked.state.phase._tag).toBe('Active')
-    const refused = yield* Effect.result(accept(journal, asked.state.read, actKey('end')))
-    expect(code(refused)).toBe('WrongMove')
-    const host = binding(asked.state)
-    const ended = (yield* observeSession(journal, asked.state, host.key, 'Ended')).state
-    const accepted = yield* accept(journal, ended.read, actKey('end'))
-    expect(accepted.state.phase._tag).toBe('Ended')
-    expect(accepted.state.acts.get(actKey('end'))?.phase).toMatchObject({ _tag: 'Applied' })
   }))),
 ))
 
@@ -695,7 +666,7 @@ test('a failed move append leaves no act', () => withJournal((path) =>
     const journal = yield* open(path)
     const state = yield* raiseAfterReview(journal, (yield* working(journal)).state)
     const write = (sql: string) => Effect.sync(() => {
-      const db = new Database(path)
+      const db = new Database(join(path, 'journal.db'))
       try { db.exec(sql) } finally { db.close() }
     })
     yield* write(`CREATE TRIGGER fail_act_move BEFORE INSERT ON project_event WHEN NEW.number = ${state.read + 2}
@@ -720,14 +691,7 @@ test('the CLI relays a direct move and the owner accepts a risky one', () => wit
     const relayed = yield* projectActCommand(journal, 'relay', undefined, active.read,
       Bun.YAML.stringify({ key: actKey('cli-start'), words: 'Start now.', move: { _tag: 'Start' } })).pipe(asHost)
     expect(relayed.state.phase).toMatchObject({ _tag: 'Started' })
-    const askedState = relayed.state
-    const asked = yield* projectActCommand(journal, 'relay', undefined, askedState.read,
-      Bun.YAML.stringify({ key: actKey('cli-end'), words: 'End it.', move: { _tag: 'End' } })).pipe(asHost)
-    const ended = (yield* observeSession(journal, asked.state, binding(asked.state).key, 'Ended')).state
-    const owner = Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' } } as const) })
-    const accepted = yield* projectActCommand(journal, 'accept', actKey('cli-end'), ended.read).pipe(owner)
-    expect(accepted.state.phase._tag).toBe('Ended')
-    expect(accepted.state.acts.get(actKey('cli-start'))?.phase).toMatchObject({ _tag: 'Applied' })
+    expect(relayed.state.acts.get(actKey('cli-start'))?.phase).toMatchObject({ _tag: 'Applied' })
   }))),
 ))
 
@@ -739,7 +703,7 @@ test('the shipped CLI accepts an asked act from the owner terminal', () => withJ
     const out: string[] = []
     const err: string[] = []
     const status = yield* Effect.promise(() => runProjectCli(['act', 'accept', actKey('cli-owner'), '--on=' + asked.state.read], {
-      cwd: dirname(path), env: { ARISTOTELES_DB: path }, isTTY: true,
+      cwd: dirname(dirname(path)), env: {  }, isTTY: true,
       out: (line) => out.push(line), err: (line) => err.push(line),
     }))
     expect(status).toBe(0)

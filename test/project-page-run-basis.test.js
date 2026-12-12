@@ -56,7 +56,7 @@ const chainB = TaskKey.make('task:chain-b')
 
 const cli = (args, dir, path) => {
   const result = Bun.spawnSync([process.execPath, bin, ...args], {
-    cwd: dir, env: { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: path }, timeout: 60_000,
+    cwd: dir, env: { ...process.env, WORK_DIR: dir}, timeout: 60_000,
   })
   return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() }
 }
@@ -152,7 +152,7 @@ const basisDone = (dir, path, journal) => Effect.gen(function* () {
 })
 
 const openPage = (dir, path, project) => Effect.gen(function* () {
-  const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+  const server = yield* Effect.promise(() => startProjectServer(dir, 'test', {}, 0))
   const browser = yield* Effect.promise(() => openProjectPage(server.url.href))
   yield* Effect.promise(() => browser.read(Number(project.read)))
   return { server, browser }
@@ -165,7 +165,7 @@ const gitOwner = (dir) => {
 
 test('a change set generates one part and carries the unchanged basis result to the page', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     const journal = yield* open(path)
     let project = yield* basisDone(dir, path, journal)
@@ -240,7 +240,7 @@ test('a change set generates one part and carries the unchanged basis result to 
 
 test('a carried item chains through runs and a re-split drops its old carry', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     const journal = yield* open(path)
     let project = yield* basisDone(dir, path, journal)
@@ -295,7 +295,7 @@ test('a carried item chains through runs and a re-split drops its old carry', ()
 
 test('an empty change set carries every item and collects at once', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     const journal = yield* open(path)
     let project = yield* basisDone(dir, path, journal)
@@ -335,7 +335,7 @@ test('an empty change set carries every item and collects at once', () =>
 
 test('a missing, old, duplicated, carried-and-changed and non-Done change set is refused', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     const journal = yield* open(path)
     let project = yield* basisDone(dir, path, journal)

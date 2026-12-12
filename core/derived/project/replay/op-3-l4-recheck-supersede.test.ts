@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
@@ -58,11 +59,14 @@ const reviewed = (journal: Journal, project: Project, key: Of<typeof TaskKey>, f
 }
 const latestAccepted = (project: Project): Of<typeof DirectionVersion> => {
   let found: Of<typeof DirectionVersion> | undefined
+  let latest = 0
   for (const proposal of project.proposals.values()) {
     const version = acceptedVersion(proposal)
     if (version?.value._tag !== 'Direction') continue
-    if (!found || version.acceptedIn > found.acceptedIn)
-      found = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
+    if (version.acceptedIn > latest) {
+      latest = version.acceptedIn
+      found = { number: version.number, value: version.value }
+    }
   }
   return found ?? project.tasks.get(taskKey)!.direction
 }
@@ -165,7 +169,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const)
           }
           default: throw new Error('Unexpected recheck supersede action: ' + step.action)
         }
-        expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(state)
+        expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(state)
       }
       if (kind === 'success') {
         expect(finished).toBe(true)
@@ -213,5 +217,5 @@ test('an acceptance releases the assigned recheck on the newest basis in its own
     state = yield* assigned(journal, ready.state, taskKey)
     state = (yield* reviewed(journal, state, taskKey, changedFacts(state, taskKey))).state
     expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Reviewed' } })
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))), 30_000)

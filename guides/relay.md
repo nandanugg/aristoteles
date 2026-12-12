@@ -3,7 +3,7 @@
 The bound host relays the owner's instruction as an **Act**. The Act records the owner's words
 and one exact move; the move's bucket decides whether it applies at once or waits for the
 owner's yes. A move is one of the ruled line moves with its checked input: an answer, a send
-back, a task correction, a start, an end, a drop, an accept, or a split.
+back, a task correction, a start, a drop, an accept, or a split.
 
 ```sh
 work act relay "$ARISTOTELES_TOKEN" --on=<read> --file=act.yaml
@@ -17,7 +17,7 @@ work act withdraw <act-key> --on=<read> --why=<reason>
 - **Direct** — applies at once as the owner's act: an answer to an owner question, a send back
   of a proposal waiting for the owner, a raised brief correction, take as is, try again, or
   start work.
-- **Ask** — recorded as asked until the owner accepts or declines: `End`, `Drop`, and `Accept`
+- **Ask** — recorded as asked until the owner accepts or declines: `Drop` and `Accept`
   (a task fix, staffing, a project-wide direction, a responsibility edit, or a new role).
 - **Judged** — `Split` carries the host's risk judgement. The host says `Direct` or `Risky`
   with a reason; a risky split waits for the owner's yes.
@@ -116,16 +116,6 @@ key: act:start
 words: The owner says start work.
 move:
   _tag: Start
-```
-
-### End
-
-```yaml
-# schema: RelayedActDraft
-key: act:end
-words: The owner says end the project.
-move:
-  _tag: End
 ```
 
 ### Drop

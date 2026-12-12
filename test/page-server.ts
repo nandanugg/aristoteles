@@ -5,16 +5,21 @@
 // that leaves one tracked.
 import { afterEach } from 'bun:test'
 import { existsSync, readdirSync, readFileSync, unlinkSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { pageUnit } from '../adapters/live/project-page.ts'
+import type { ProjectName } from '../core/schema/project.ts'
 
 type PageRecord = Readonly<{ pid: number; port: number }>
-type Tracked = PageRecord & { readonly dir: string }
+type Tracked = { readonly dir: string; readonly pids: readonly number[] }
 
 const tracked = new Map<string, Tracked>()
-const folderOf = (db: string) => join(dirname(db), 'project-ui')
+// A caller may name the project's journal (`.work/<name>/journal.db`) or its area folder; the
+// named layout keeps the page record and port in the area's own `project-ui` folder.
+const areaOf = (db: string) => basename(db) === 'journal.db' ? dirname(db) : db
+const folderOf = (area: string) => join(area, 'project-ui')
+const nameOf = (area: string) => basename(area) as ProjectName
 const recordFiles = (db: string): string[] => {
-  const folder = folderOf(db)
+  const folder = folderOf(areaOf(db))
   return existsSync(folder)
     ? readdirSync(folder).filter((name) => name.endsWith('.json')).map((name) => join(folder, name))
     : []
@@ -34,31 +39,35 @@ const waitDead = (pid: number) => {
   for (let i = 0; i < 40 && alive(pid); i += 1) Bun.sleepSync(50)
   return !alive(pid)
 }
-const stopUnit = (dir: string, db: string) => {
+const stopUnit = (dir: string, area: string) => {
   const systemctl = Bun.which('systemctl')
   if (systemctl === null) return
-  Bun.spawnSync([systemctl, '--user', 'stop', pageUnit(dir, { ARISTOTELES_DB: db })],
+  Bun.spawnSync([systemctl, '--user', 'stop', pageUnit(dir, nameOf(area))],
     { stdout: 'ignore', stderr: 'ignore' })
 }
 
-// Call after the page answered its start, while its record still exists.
+// Call after the page answered its start, while its record still exists. Pass the project's
+// journal (`.../journal.db`) or its area folder, and the project directory that names the unit.
 export const trackPageServer = (db: string, dir: string): PageRecord => {
-  const records = recordFiles(db).map(readRecord).filter((record): record is PageRecord => record !== null)
+  const area = areaOf(db)
+  const records = recordFiles(area).map(readRecord).filter((record): record is PageRecord => record !== null)
   const record = records.at(-1)
-  if (!record) throw new Error('No Project page record in ' + folderOf(db) + ' to track')
-  tracked.set(db, { ...record, dir })
+  if (!record) throw new Error('No Project page record in ' + folderOf(area) + ' to track')
+  const saved = tracked.get(area)
+  tracked.set(area, { dir, pids: [...(saved?.pids ?? []), record.pid] })
   return record
 }
 
 // The guarantee: the recorded unit and pid, and any record written since the start, are stopped
 // before the test removes its folder. A process that survives SIGKILL fails the test.
 export const stopPageServer = (db: string, dir?: string): void => {
-  const saved = tracked.get(db)
+  const area = areaOf(db)
+  const saved = tracked.get(area)
   const projectDir = dir ?? saved?.dir
-  if (projectDir !== undefined) stopUnit(projectDir, db)
+  if (projectDir !== undefined) stopUnit(projectDir, area)
   const pids = new Set<number>()
-  if (saved) pids.add(saved.pid)
-  for (const file of recordFiles(db)) {
+  if (saved) for (const pid of saved.pids) pids.add(pid)
+  for (const file of recordFiles(area)) {
     const record = readRecord(file)
     if (record) pids.add(record.pid)
     try { unlinkSync(file) } catch {}
@@ -71,7 +80,7 @@ export const stopPageServer = (db: string, dir?: string): void => {
       if (!waitDead(pid)) throw new Error('Project page process ' + pid + ' is still alive after SIGKILL')
     }
   }
-  tracked.delete(db)
+  tracked.delete(area)
 }
 
 export const watchPageServers = (): void => {

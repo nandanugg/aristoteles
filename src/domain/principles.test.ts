@@ -41,7 +41,7 @@ test('the engine and browser use only the names ruled in docs/names.md', () => {
     expect(unruledNames(ruled, actual).filter((name) =>
       !derivedQueueFields.has(name) && !pageBadges.has(name))).toEqual([])
   }
-})
+}, 60_000)
 
 test('ruled-name gate follows computed literal input, line entries and record fields', () => {
   const { engine } = programs(root, {

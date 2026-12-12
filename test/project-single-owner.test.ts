@@ -82,29 +82,26 @@ test('activation next belongs to the owner', () => withJournal((path) =>
     expect(approved.state.phase._tag).toBe('Activating')
   })))))
 
-test('start and end belong to the owner', () => withJournal((path) =>
+test('start belongs to the owner', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const project = yield* ownerProject(journal)
     for (const actor of [staffAuthorityOf(session), hostIn(project)])
       expect(code(yield* Effect.result(submit(journal,
         { read: project.read, line: 'Project', move: 'start', input: {} }).pipe(as(actor))))).toBe('WrongActor')
-    let started = (yield* startWork(journal, project)).state
-    for (const actor of [staffAuthorityOf(session), hostIn(started)])
-      expect(code(yield* Effect.result(submit(journal,
-        { read: started.read, line: 'Project', move: 'end', input: {} }).pipe(as(actor))))).toBe('WrongActor')
-    for (const item of [...started.sessions.values()])
-      if (item._tag !== 'Ended') started = (yield* observeSession(journal, started, item.key, 'Ended')).state
-    const ended = yield* ownerInput(journal, { read: started.read, line: 'Project', move: 'end', input: {} })
-    expect(ended.state.phase._tag).toBe('Ended')
+    const started = (yield* startWork(journal, project)).state
+    expect(started.phase._tag).toBe('Started')
   })))))
 
 test('a wide relay decision belongs to the owner', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* ownerProject(journal)
+    const proposed = yield* proposeSettings(journal, project, settingsValue(4, 8), ProposalKey.make('proposal:relay'))
+    project = proposed.state
     const relay = (key: Of<typeof RelayedActKey>) => submit(journal, { read: project.read, line: 'Act', key,
-      move: 'relay', input: { words: Markdown.make('End the work.'), move: { _tag: 'End' } } }).pipe(as(hostIn(project)))
+      move: 'relay', input: { words: Markdown.make('Accept the settings change.'),
+        move: { _tag: 'Accept', proposal: proposed.key } } }).pipe(as(hostIn(project)))
     let key = RelayedActKey.make('act:decline')
     project = (yield* relay(key)).state
     for (const actor of [staffAuthorityOf(session), hostIn(project)])
@@ -117,11 +114,9 @@ test('a wide relay decision belongs to the owner', () => withJournal((path) =>
     for (const actor of [staffAuthorityOf(session), hostIn(project)])
       expect(code(yield* Effect.result(submit(journal, { read: project.read, line: 'Act', key, move: 'accept',
         input: {} }).pipe(as(actor))))).toBe('WrongActor')
-    for (const item of [...project.sessions.values()])
-      if (item._tag !== 'Ended') project = (yield* observeSession(journal, project, item.key, 'Ended')).state
     project = (yield* submit(journal, { read: project.read, line: 'Act', key, move: 'accept',
       input: {} }).pipe(as(ownerAuthority))).state
-    expect(project.phase._tag).toBe('Ended')
+    expect(project.proposals.get(proposed.key)?.phase._tag).toBe('Accepted')
   })))))
 
 test('a task coordination move belongs to the owner', () => withJournal((path) =>

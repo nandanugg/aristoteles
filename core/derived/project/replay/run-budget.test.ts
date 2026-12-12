@@ -6,6 +6,7 @@
 // wall time crossing while parts are Sent raises the root instead of stalling. The mutant
 // drops the guard that refuses a start on a spent run, so the engine's refusal proves it.
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Clock, Effect, Result, Schema } from 'effect'
 import { create, host, open, ownerInput, staffInput, startFixtureSession, withJournal } from '../../../../src/store/project.probe.ts'
@@ -243,7 +244,7 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
     case 'ReportSplit': {
       yield* reportTotal(journal, project, Number(next.reported))
       const events = yield* journal.eventsAfter(0 as never)
-      const folded = foldWithHistory(events)
+      const folded = foldWithHistory(events, null, journalGuidance(journal).snapshot())
       if (folded._tag === 'Failure') throw new Error('The journal did not fold')
       expect(runSpentTokens(folded.success.history, runKey)).toEqual(TokenCount.make(Number(next.shareA)))
       expect(runSpentTokens(folded.success.history, secondKey)).toEqual(TokenCount.make(Number(next.shareB)))
@@ -403,7 +404,7 @@ test('a session report charges only the run holding its task', () => withJournal
     expect(Result.isSuccess(picked)).toBe(true)
     const reported = yield* reportTotal(journal, yield* readOpenProject(journal), 100)
     const events = yield* journal.eventsAfter(0 as never)
-    const history = foldWithHistory(events)
+    const history = foldWithHistory(events, null, journalGuidance(journal).snapshot())
     if (history._tag === 'Failure') throw new Error('The journal did not fold')
     expect(runSpentTokens(history.success.history, runKey)).toEqual(TokenCount.make(100))
     expect(runSpentTokens(history.success.history, secondKey)).toEqual(TokenCount.make(0))
@@ -421,7 +422,7 @@ test('the run’s wall time starts at its opening event', () => withJournal((pat
     const root = project.tasks.get(runKey)!
     expect('at' in root).toBe(false)
     const events = yield* journal.eventsAfter(0 as never)
-    const folded = foldWithHistory(events)
+    const folded = foldWithHistory(events, null, journalGuidance(journal).snapshot())
     if (folded._tag === 'Failure') throw new Error('The journal did not fold')
     const opened = events.find((event) => event.line === 'Task' && event.key === runKey && event.from === null)
     expect(runOpenedAt(folded.success.history, runKey)).toEqual(opened?.at)

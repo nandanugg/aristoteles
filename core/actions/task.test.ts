@@ -17,6 +17,7 @@ import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe
 import { acceptDirection, activateTasks, boundHost, draftFor, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { runTaskCommands } from '../effects/project-commands.ts'
 import { Direction, Fact, Goal, Name, ProposalKey, ReadPosition, responsibilityOf, RoleKey, StaffSessionKey, Summary, TaskKey, taskRole, taskStandards, type Project } from '../schema/project.ts'
+import { journalGuidance } from '../services/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
 import { readOpenProject } from './staff-session.ts'
@@ -58,14 +59,14 @@ test('the host sends a checked brief only after work starts and its basis stays 
     expect(sent.event.input).not.toHaveProperty('attachments')
     expect(sent.event.input).toMatchObject({ _tag: 'Brief', role: host.key })
     const task = sent.state.tasks.get(draft.key)!
-    expect(task.direction.acceptedIn).toBe(draft.direction.acceptedIn)
+    expect(task.direction.number).toBe(draft.direction.number)
     expect(task).not.toHaveProperty('stages')
     expect(task).not.toHaveProperty('attachments')
     expect(task).not.toHaveProperty('omitted')
     expect(taskRole(task)).toBe(host.key)
-    expect(task.responsibility).toEqual(host.responsibility)
+    expect(task.responsibility).toMatchObject({ number: host.responsibility.number, value: host.responsibility.value })
     expect(task.reviewer).toEqual({ _tag: 'Role', key: pipeline.key })
-    expect(task.reviewerResponsibility).toEqual(pipeline.responsibility)
+    expect(task.reviewerResponsibility).toMatchObject({ number: pipeline.responsibility.number, value: pipeline.responsibility.value })
     const line = { line: 'Proposal', key: ProposalKey.make('proposal:new-worker-responsibility') } as const
     const value = { _tag: 'Responsibility', role: host.key, ...host.responsibility.value,
       summary: Summary.make('A newer role summary') }
@@ -80,7 +81,7 @@ test('the host sends a checked brief only after work starts and its basis stays 
     }, { _tag: 'Review', ...line, session: reviewHost, queuedIn: edits.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
     expect(responsibilityOf(edited.state, host.key)?.value.summary).toBe(value.summary)
-    expect(edited.state.tasks.get(draft.key)?.responsibility).toEqual(host.responsibility)
+    expect(edited.state.tasks.get(draft.key)?.responsibility).toMatchObject({ number: host.responsibility.number, value: host.responsibility.value })
     const revised = yield* acceptDirection(journal, edited.state, {
       ...task.direction.value,
       stages: [{ ...task.direction.value.stages[0], work: Goal.make('A changed assignment.') }],
@@ -96,8 +97,8 @@ test('the host sends a checked brief only after work starts and its basis stays 
       .toContain('A changed assignment.')
     expect(sessionUpdates(edited.state, reviewHost, events, edited.state.read)).toEqual([])
     expect(revised.tasks.get(draft.key)).toEqual(task)
-    const directions = acceptedDirections(revised)
-    expect(directions.map(({ acceptedIn }) => acceptedIn)).not.toContain(task.direction.acceptedIn)
+    const directions = acceptedDirections(revised, journalGuidance(journal).snapshot())
+    expect(directions.map(({ number }) => number)).not.toContain(task.direction.number)
     expect(directions.flatMap(({ value }) => value.stages.map(({ work }) => work))).toContain(Goal.make('A changed assignment.'))
     expect(yield* Effect.result(sendDraft(journal, revised, { ...draft, key: TaskKey.make('task:new') })))
       .toMatchObject(refused('Stale'))
@@ -308,12 +309,12 @@ test('competing starts admit one attempt and a whole-file report uses the checke
 
 test('a lost command append reuses the exact captured output from disk', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, withCommand("printf 'invoked\\n' >> call-count; printf 'quote: \"yes\"'; printf 'broken' >&2; exit 4"))
     const ready = yield* staffInput(journal, resultInput(working.state.read))
-    const db = new Database(path)
+    const db = new Database(join(path, 'journal.db'))
     try {
       db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
       expect(yield* Effect.result(runTaskCommands(journal, taskLine.key, liveTaskCommands(directory)))).toMatchObject(refused('Unavailable'))
@@ -334,7 +335,7 @@ test('a lost command append reuses the exact captured output from disk', () => w
 // unconfirmed and there is no separate recovery entry.
 test('a review command whose reply was lost is simply run again', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, withCommand("printf 'observed\\n' >> rerun-count"))
@@ -358,7 +359,7 @@ test('a review command whose reply was lost is simply run again', () => withJour
 
 test('HTTP records a result before running its pinned command and journals a success', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, withCommand('cat output'))
@@ -369,7 +370,7 @@ test('HTTP records a result before running its pinned command and journals a suc
     const response = yield* projectSubmission(journal, body(resultInput(working.state.read)), undefined, undefined, run)
       .pipe(auth(staffAuthorityOf(session)))
     expect(response.status).toBe(200)
-    expect(yield* Effect.promise(() => response.json())).toEqual([expect.objectContaining({ from: 'Working', move: 'next' })])
+    expect(yield* Effect.promise(() => response.json())).toEqual({ events: [expect.objectContaining({ from: 'Working', move: 'next' })], guidance: expect.any(Array) })
     yield* Deferred.await(appended).pipe(Effect.timeout('5 seconds'))
     const project = yield* readOpenProject(journal)
     expect(project.tasks.get(taskKey)?.phase).toMatchObject({
@@ -381,7 +382,7 @@ test('HTTP records a result before running its pinned command and journals a suc
 
 test('the task panel marks changed lines and shows only committed command outcomes', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const contents = 'old\nShe said "hello".\n'
     writeFileSync(join(directory, 'notes.md'), contents)
     const journal = yield* open(path)

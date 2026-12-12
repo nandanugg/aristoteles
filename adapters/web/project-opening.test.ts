@@ -2,19 +2,18 @@ import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Schema } from 'effect'
 import { AiStaff } from '../../core/schema/project.ts'
-import { host, owner, pipeline, staff, subscription, withJournal } from '../../src/store/project.probe.ts'
-import { startProjectServer } from './project-server.ts'
+import { host, owner, pipeline, staff, subscription, withJournal, startTestServer } from '../../src/store/project.probe.ts'
 
 // The empty served page opens once, for the name-less owner, and the opening carries the one
 // staff that serves every role. This is the page's W1 start: no journal, the owner as Human,
 // Host and Pipeline, and a staff whose roles cover both.
 test('the empty served page can open once for the owner', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
-  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  const server = await startTestServer(path, {}, 0)
   try {
     const snapshot = new URL('api/project/snapshot', server.url)
-    expect(await (await fetch(snapshot)).json()).toEqual({ project: null, events: [] })
+    expect(await (await fetch(snapshot)).json()).toEqual({ project: null, events: [], guidance: [] })
     // The page names the owner without identifying them.
     expect(await (await fetch(new URL('api/project/owner', server.url))).json()).toEqual({ owner: 'the owner' })
     const opening = { owner, roles: [host, pipeline], staff: Schema.encodeSync(AiStaff)(staff), subscription }

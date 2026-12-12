@@ -83,9 +83,10 @@ export const artifactChanges = (diff: ReturnType<typeof proposalArtifactDiff>) =
 // against the guidance the project has now. A Risky fix always waits here; a Direct fix arrives
 // only when its acceptance was refused, and carries that reason. The fix moves are the proposal
 // line's own; the page never invents an action.
-function FixReview({ proposal, project, read, submit }: {
+function FixReview({ proposal, project, guidance, read, submit }: {
   readonly proposal: ProjectProposal
   readonly project: Project
+  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly read: Of<typeof ReadPosition>
   readonly submit: (submission: Submission) => Promise<ProposalReply>
 }) {
@@ -107,7 +108,7 @@ function FixReview({ proposal, project, read, submit }: {
           outcomes: reviewed.facts.outcomes.filter(({ criterion }) =>
             JSON.stringify(criterion) !== JSON.stringify(guidanceFixReviewRule)) }
       : reviewed.facts
-  const before = task === undefined ? undefined : latestDirection(project, task.direction, proposal.key)
+  const before = task === undefined ? undefined : latestDirection(project, guidance, task.direction, proposal.key)
   const change = task === undefined || before === undefined || subject.value._tag !== 'Direction'
     ? undefined : guidanceDiff(project, task, before, { ...before, value: subject.value })
   const actions = proposalMoves(project, proposal)
@@ -169,7 +170,7 @@ function FixReview({ proposal, project, read, submit }: {
           <section aria-label="Why this fix"><h4>Why this fix</h4>
             ${taskProblemWords(task).map((words, at) => html`<p key=${at}>${words}</p>`)}</section>` : null}
         ${changeBody}
-        ${artifactChanges(proposalArtifactDiff(proposal))}
+        ${artifactChanges(proposalArtifactDiff(project, guidance, proposal))}
         ${reviewedFacts ? reviewFactsView({ facts: reviewedFacts }) : null}
         ${refused ? html`<p role="alert">Review refused: ${refused.why}</p>
           ${risk._tag === 'Direct' ? html`<section aria-label="Refused review facts">
@@ -190,9 +191,10 @@ function FixReview({ proposal, project, read, submit }: {
 export const fixReview = (props: Parameters<typeof FixReview>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${FixReview} ...${props} key=${key} />`
 
-function ProposalCard({ proposal, project, read, submit, openDirection, stateWords }: {
+function ProposalCard({ proposal, project, guidance, read, submit, openDirection, stateWords }: {
   readonly proposal: ProjectProposal
   readonly project: Project
+  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly read: Of<typeof ReadPosition>
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly openDirection: (key: Of<typeof ProposalKey>) => void
@@ -240,10 +242,12 @@ function ProposalCard({ proposal, project, read, submit, openDirection, stateWor
           <li>Retry limit · ${value.retryLimit}</li>
           <li>Host wait · ${value.hostWait} minutes</li></ul>`
           : value._tag === 'Direction' ? html`<p>${value.summary}</p>
-            ${artifactChanges(proposalArtifactDiff(proposal))}
+            ${artifactChanges(proposalArtifactDiff(project, guidance, proposal))}
             <button class="btn" type="button"
               onClick=${() => openDirection(proposal.key)}>Read direction</button>`
-            : html`<p>${value.summary}</p><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}
+            : value._tag === 'Pick' ? html`<ul aria-label="Picked guidance">
+              ${value.picked.map((version) => html`<li>${version.kind} · ${version.name} · version ${version.number}</li>`)}</ul>`
+              : html`<p>${value.summary}</p><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}
     ${phase._tag === 'WaitingForOwner' ? html`
       <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
         ${may('accept') ? html`<button class="btn primary" disabled=${busy}

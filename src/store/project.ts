@@ -4,18 +4,18 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Effect, Result, Schema, type Scope } from 'effect'
 import { StoredEvent } from '../domain/project/events.ts'
-import { EventNumber, Rationale, ReadPosition, refuse, type Of, type Refusal } from '../domain/project/values.ts'
+import { EventNumber, ProjectName, Rationale, ReadPosition, refuse, type Of, type Refusal } from '../domain/project/values.ts'
 import { continuingBatch } from '../../core/state/project.ts'
-import { Env } from '../services/io.ts'
 import type { Journal } from '../services/project.ts'
-import { dbPath, legacyDbPath } from './path.ts'
+import { dbPath, flatJournal, legacyDbPath, workArea, workRoot } from './path.ts'
+import { guidancePath, openGuidanceStore } from './guidance.ts'
+import type { GuidanceStore } from './guidance.ts'
 import { PROJECT_APPLICATION, PROJECT_EVENTS, PROJECT_FORMAT } from './schema.ts'
 
 const eventJson = Schema.fromJsonString(StoredEvent)
 const decode = Schema.decodeUnknownSync(eventJson, { onExcessProperty: 'error' })
 const encode = Schema.encodeSync(eventJson)
 const zero = ReadPosition.make(0)
-const defaultPath = (dir: string) => dbPath(dir, {})
 
 class JournalError extends Error {
   constructor(readonly refusal: Refusal) {
@@ -41,8 +41,8 @@ const plain = (path: string) => new JournalError(refuse('InvalidInput', Rational
 const plainArea = (path: string) => new JournalError(refuse('InvalidInput', Rationale.make(
   `${path} is not a plain directory. The project's .work area must be a real directory.`,
 )))
-const ignoredJournal = (old: string, path: string) => new JournalError(refuse('InvalidInput', Rationale.make(
-  `The old journal at ${old} was ignored. The project journal ${path} does not exist yet; open the project to create it.`,
+const flatLayout = (path: string) => new JournalError(refuse('InvalidInput', Rationale.make(
+  `${path} is the old flat work layout. Start fresh with \`work session start --project=<name>\`.`,
 )))
 // The default path has nowhere fresh to fall back to: the old file itself blocks the project.
 const oldDefault = (path: string) => new JournalError(refuse('InvalidInput', Rationale.make(
@@ -103,36 +103,37 @@ const notice = (key: string, line: string): void => {
 const ignored = (path: string): void => notice(`ignored:${path}`, `${path} (old format, ignored)`)
 
 type Choice =
-  | { readonly _tag: 'Open'; readonly path: string; readonly ignored: string | null }
+  | { readonly _tag: 'Open'; readonly path: string }
   | { readonly _tag: 'Refuse'; readonly refusal: Refusal }
 
-// An explicitly configured store that is an older or unreadable journal of ours is ignored
-// rather than migrated; the project starts its fresh default journal. The default path gets the
-// same notice but cannot fall back: the old file blocks the project until it is moved away. A
-// newer journal is refused (falling back would silently split a team journal), and so is a
-// planted link. A foreign file is still refused when it is opened.
-const choose = (dir: string, env: Readonly<Record<string, string | undefined>>): Choice => {
-  const configured = dbPath(dir, env)
-  const fallback = defaultPath(dir)
-  const state = found(configured)
+// One folder may hold several named projects, so a journal is chosen by its project name. The
+// flat `.work/journal.db` of the one-project layout has no name to bind to and is refused with
+// the command that starts a named area. A newer journal is refused (falling back would silently
+// split a team journal), and so is a planted link. A foreign file is refused when it is opened.
+const choose = (dir: string, name: ProjectName): Choice => {
+  const flat = flatJournal(dir)
+  if (found(flat) !== 'Missing') return { _tag: 'Refuse', refusal: flatLayout(flat).refusal }
+  const path = dbPath(dir, name)
+  const state = found(path)
   if (state === 'Old' || state === 'Unreadable') {
-    ignored(configured)
-    if (configured !== fallback) return { _tag: 'Open', path: fallback, ignored: configured }
-    return { _tag: 'Refuse', refusal: oldDefault(configured).refusal }
+    ignored(path)
+    return { _tag: 'Refuse', refusal: oldDefault(path).refusal }
   }
-  if (state === 'Newer') return { _tag: 'Refuse', refusal: newer(configured).refusal }
-  if (state === 'Symlink') return { _tag: 'Refuse', refusal: symbolic(configured).refusal }
-  return { _tag: 'Open', path: configured, ignored: null }
+  if (state === 'Newer') return { _tag: 'Refuse', refusal: newer(path).refusal }
+  if (state === 'Symlink') return { _tag: 'Refuse', refusal: symbolic(path).refusal }
+  return { _tag: 'Open', path }
 }
 
 // Plain `work` opens onboarding only when the journal is absent or current but not opened yet.
 // A journal of an older or unreadable format is refused with its own reason, so the person is
-// not told that the folder has no project while an old file sits at the default path.
+// not told that the folder has no project while an old file sits at the project path.
 export const projectJournalMissing = (
-  dir: string, env: Readonly<Record<string, string | undefined>>,
+  dir: string, name: ProjectName,
 ): boolean => {
-  const choice = choose(dir, env)
-  return choice._tag === 'Open' && found(choice.path) === 'Missing'
+  try {
+    const choice = choose(dir, name)
+    return choice._tag === 'Open' && found(choice.path) === 'Missing'
+  } catch { return false }
 }
 
 const plainParent = (path: string): void => {
@@ -168,12 +169,12 @@ const probe = (path: string, readonly: boolean): void => {
   }
 }
 
-const connection = (path: string, ignoredPath: string | null, mode: 'Read' | 'Write' | 'Create'): Database => {
+const connection = (path: string, mode: 'Read' | 'Write' | 'Create'): Database => {
   if (mode === 'Create') {
     plainParent(path)
     createPrivate(path)
   } else {
-    if (!existsSync(path)) throw ignoredPath === null ? foreign() : ignoredJournal(ignoredPath, path)
+    if (!existsSync(path)) throw foreign()
     const stats = lstatSync(path)
     if (stats.isSymbolicLink()) throw symbolic(path)
     if (!stats.isFile()) throw plain(path)
@@ -194,7 +195,11 @@ const prepare = (db: Database, mode: 'Read' | 'Write' | 'Create'): void => {
   db.exec(`PRAGMA user_version = ${PROJECT_FORMAT}`)
 }
 
-const journal = (db: Database, directory: URL, database: URL): Journal => {
+export const journalGuidance = (journal: Journal): GuidanceStore => journal.guidance
+
+const journal = (
+  db: Database, directory: URL, database: URL, name: ProjectName, guidance: GuidanceStore,
+): Journal => {
   const partition = directory.href
   const select = db.query<{ number: number; event: string }, [string, number]>(
     'SELECT number, event FROM project_event WHERE project = ? AND number > ? ORDER BY number',
@@ -224,7 +229,7 @@ const journal = (db: Database, directory: URL, database: URL): Journal => {
     return continued.success
   }
   return {
-    directory, database,
+    directory, database, name, guidance,
     eventsAfter: (after) => sql(() => db.transaction(() => eventsAfter(after))()),
     transact: (edit) => sql(() => db.transaction(() => {
       const events = eventsAfter(zero)
@@ -257,55 +262,68 @@ const legacyHolds = (path: string, project: string): boolean => {
   } catch { return false }
 }
 
+// A symlinked work root or project area would carry every write somewhere else; both must be
+// real directories before a journal is chosen or created.
+const plainRoots = (dir: string, name: ProjectName): void => {
+  for (const at of [workRoot(dir), workArea(dir, name)]) {
+    let found
+    try { found = lstatSync(at) } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') continue
+      throw error
+    }
+    if (found.isSymbolicLink() || !found.isDirectory()) throw plainArea(at)
+  }
+}
+
 const openJournal = (
-  dir: string, project: URL, env: Readonly<Record<string, string | undefined>>, mode: 'Read' | 'Write' | 'Create',
+  dir: string, name: ProjectName, project: URL, env: Readonly<Record<string, string | undefined>>, mode: 'Read' | 'Write' | 'Create',
 ): Effect.Effect<Journal, Refusal, Scope.Scope> => Effect.gen(function* () {
-  const choice = choose(dir, env)
+  yield* sql(() => plainRoots(dir, name))
+  const choice = choose(dir, name)
   if (choice._tag === 'Refuse') return yield* Effect.fail(choice.refusal)
   const path = choice.path
-  // The old home store is never used. Report it when the project's own default is in use and it
+  // The old home store is never used. Report it when the project's own journal is in use and it
   // holds this project's history, so an upgrade does not start empty by surprise; leave it alone.
-  if (path === defaultPath(dir)) {
-    const legacy = legacyDbPath(env)
-    if (legacy !== path) {
-      const state = found(legacy)
-      if (state === 'Current') {
-        if (legacyHolds(legacy, project.href)) {
-          notice(`legacy:${legacy}`, `${legacy} (current format, not used; the journal is now ${path})`)
-        }
-      } else if (state !== 'Missing') {
-        ignored(legacy)
-      }
+  const legacy = legacyDbPath(env)
+  const state = found(legacy)
+  if (state === 'Current') {
+    if (legacyHolds(legacy, project.href)) {
+      notice(`legacy:${legacy}`, `${legacy} (current format, not used; the journal is now ${path})`)
     }
-  }
-  const state = found(path)
-  if (state === 'Symlink') return yield* Effect.fail(symbolic(path).refusal)
-  if (state === 'Newer') return yield* Effect.fail(newer(path).refusal)
-  if (state === 'Old' || state === 'Unreadable') {
-    ignored(path)
-    return yield* Effect.fail(oldDefault(path).refusal)
+  } else if (state !== 'Missing') {
+    ignored(legacy)
   }
   const db = yield* Effect.acquireRelease(
-    sql(() => connection(path, choice.ignored, mode)),
+    sql(() => connection(path, mode)),
     (connection) => Effect.sync(() => connection.close()),
   )
+  // The journal's own format is checked before its guidance store: an old or foreign journal
+  // names that problem, not a store it would never read.
   yield* sql(() => {
     db.exec('PRAGMA busy_timeout = 5000')
     if (mode === 'Create') db.transaction(() => prepare(db, mode)).immediate()
     else prepare(db, mode)
   })
-  return yield* sql(() => journal(db, project, pathToFileURL(path)))
+  // The journal carries the shared store it belongs to. A missing store is refused, never
+  // read as empty: guidance in force would silently disappear.
+  const storePath = guidancePath(dir)
+  if (!existsSync(storePath) && mode !== 'Create')
+    return yield* Effect.fail(refuse('InvalidInput', Rationale.make(
+      `${storePath} does not exist. Start the project with \`work session start --project=${name}\` to create its shared guidance store.`)))
+  const guidance = yield* openGuidanceStore(dir,
+    mode === 'Create' ? (existsSync(storePath) ? 'Write' : 'Create') : mode === 'Read' ? 'Read' : 'Write')
+  return yield* sql(() => journal(db, project, pathToFileURL(path), name, guidance))
 })
 
 export const openProjectJournal = (
-  directory: URL, mode: 'Read' | 'Write' | 'Create',
-): Effect.Effect<Journal, Refusal, Env | Scope.Scope> => Effect.gen(function* () {
-  return yield* openJournal(fileURLToPath(directory), directory, (yield* Env).vars, mode)
-})
+  directory: URL, name: ProjectName, mode: 'Read' | 'Write' | 'Create',
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Effect.Effect<Journal, Refusal, Scope.Scope> =>
+  openJournal(fileURLToPath(directory), name, directory, env, mode)
 
 // `work start` serves the page before the project is opened: create the project's journal at the
 // current format with no project row, or open the current one when the project already exists.
 export const openEmptyProjectJournal = (
-  dir: string, env: Readonly<Record<string, string | undefined>>,
+  dir: string, name: ProjectName, env: Readonly<Record<string, string | undefined>> = process.env,
 ): Effect.Effect<Journal, Refusal, Scope.Scope> =>
-  openJournal(dir, pathToFileURL(resolve(dir)), env, 'Create')
+  openJournal(dir, name, pathToFileURL(resolve(dir)), env, 'Create')

@@ -187,7 +187,7 @@ describe('the staffing view’s usage derivation', () => {
         child: () => Effect.void,
       }
       let reads = 0
-      const operations = staffSessionOperations(dirname(path), journal, provider, undefined,
+      const operations = staffSessionOperations(dirname(dirname(path)), journal, provider, undefined,
         () => ({ _tag: 'Reported', tokens: TokenCount.make(reads++ === 0 ? 640 : 700) }))
       const paused = yield* operations.observe(session.key)
       expect(paused?.state.sessions.get(session.key)).toMatchObject({

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
 import { observeSession, startChild } from '../../../actions/staff-session.ts'
@@ -115,7 +116,7 @@ for (const availability of ['Paused', 'Ended'] as const) test('a review break re
     expect(returned.state.tasks.get(second)?.phase).toMatchObject(availability === 'Paused'
       ? { _tag: 'Working', attempt: { number: 1, actor: { key: opened.worker.key } } }
       : { _tag: 'Sent', feedback: { _tag: 'Review' } })
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin)))).toEqual(returned.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin), null, journalGuidance(journal).snapshot()))).toEqual(returned.state)
   })))))
 
 // Finding 7: a returned Done part never double-holds a one-slot staff, and its pickup checks capacity.
@@ -140,7 +141,7 @@ test('a Done return queues and pickup checks the one free slot', () =>
     const refused = yield* Effect.result(startChild(journal, live, second, live.sessions.get(workerKey) as typeof opened.worker, 'Work'))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'NoCapacity' } })
     expect(live.tasks.get(second)?.phase).toMatchObject({ _tag: 'Sent' })
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin)))).toEqual(live)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin), null, journalGuidance(journal).snapshot()))).toEqual(live)
   })))))
 
 // Finding 3: only an accepted contract binds; a newer draft does not suspend it.
@@ -207,5 +208,5 @@ test('an accepted contract admits a Parallel start while a newer version drafts'
     expect(taskAdmission(project, project.tasks.get(part)!)).toBe('Ready')
     const started = yield* begin(journal, project, part)
     expect(started.state.tasks.get(part)?.phase).toMatchObject({ _tag: 'Working' })
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin)))).toEqual(started.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin), null, journalGuidance(journal).snapshot()))).toEqual(started.state)
   })))))

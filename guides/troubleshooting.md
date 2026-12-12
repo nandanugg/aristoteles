@@ -31,7 +31,6 @@ project's files to guess an input shape.
   `work guide staffing` and the current accepted planning.
 - **`Unavailable`** — the command is valid but the subject cannot do it now, for example a
   task that is not raised or a question that is already answered.
-- **`ProjectEnded`** — the project has ended. Read `work status`; there is no work to start.
 - **`InvalidInput · The file is not a format 57 project journal`** — the database file belongs
   to another format or another application. Use a fresh file or the current project's journal.
   Do not edit the database by hand.
@@ -70,7 +69,7 @@ project's files to guess an input shape.
 - `REPLACE` values in the opening file are placeholders. `work onboard check` fails while one
   remains and names the field.
 - The page must be on the same journal as the host and staff. If the page shows a different
-  project, check `ARISTOTELES_DB` and the working directory.
+  project, check `--project=<name>` and the working directory.
 - A launched pane that exits immediately usually has a wrong launch template. The command
   prints the template; read `work guide staffing` for the ready templates.
 - The pasted AI is the host. Run `work` in its own pane; it binds that pane and prints the host

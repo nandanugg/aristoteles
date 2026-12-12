@@ -8,7 +8,7 @@ import { Effect } from 'effect'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { Address, ReadPosition, StaffSessionKey, staffedIn } from '../../core/schema/project.ts'
 import { digest } from '../../core/services/project.ts'
-import { open, session, startSession, withJournal } from '../../src/store/project.probe.ts'
+import { open, session, startSession, startTestServer, TEST_PROJECT, withJournal } from '../../src/store/project.probe.ts'
 import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.probe.ts'
 import { promptDirection, toWorking } from '../../src/store/task.probe.ts'
 import { bootstrapPane, bootstrapSocket } from '../live/bootstrap.ts'
@@ -74,17 +74,17 @@ const waitForMissing = async (file: string) => {
 // The Stop hook writes its run beside the project; the page's watcher folds that file into the
 // session's own observation line. One paused session, one Session event, no parallel record.
 test('the Claude stop hook file is the session Paused observation', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   await seedWork(path)
   ownerUnderGit(dir)
   const run = session.key.slice('session:'.length)
   expect(tmux(dir, 'new-session', '-d', '-s', 'boot-' + run, 'sleep 60').exitCode).toBe(0)
-  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  const server = await startTestServer(path, {}, 0)
   try {
     const before = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
     const hook = runStopHook(dir)
     expect(hook.exitCode).toBe(0)
-    expect(existsSync(join(stoppedDirectory(dir), run))).toBe(true)
+    expect(existsSync(join(stoppedDirectory(dir, TEST_PROJECT), run))).toBe(true)
     expect(await waitForSession(server, session.key, 'Paused')).toBe(true)
 
     const appended = await appendedAfter(path, before.read)
@@ -101,12 +101,12 @@ test('the Claude stop hook file is the session Paused observation', () => withJo
 // The hook file holds the pause only while the agent is idle. Output after the hook clears it,
 // and the page's ordinary liveness observation takes the same session back to Live.
 test('window output after the stop hook releases the session to Live', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   await seedWork(path)
   ownerUnderGit(dir)
   const run = session.key.slice('session:'.length)
   expect(tmux(dir, 'new-session', '-d', '-s', 'boot-' + run, 'cat').exitCode).toBe(0)
-  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  const server = await startTestServer(path, {}, 0)
   try {
     const before = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
     expect(runStopHook(dir).exitCode).toBe(0)
@@ -117,7 +117,7 @@ test('window output after the stop hook releases the session to Live', () => wit
     await Bun.sleep(1100)
     expect(tmux(dir, 'send-keys', '-t', pane!.pane, 'resume', 'Enter').exitCode).toBe(0)
     expect(await waitForSession(server, session.key, 'Live')).toBe(true)
-    expect(existsSync(join(stoppedDirectory(dir), run))).toBe(false)
+    expect(existsSync(join(stoppedDirectory(dir, TEST_PROJECT), run))).toBe(false)
 
     const appended = await appendedAfter(path, before.read)
     expect(appended).toHaveLength(2)
@@ -134,11 +134,11 @@ test('window output after the stop hook releases the session to Live', () => wit
 }))
 
 test('a fresh review child run names the session it pauses', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   const area = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     yield* toWorking(journal, promptDirection)
-    return projectRunArea(dir, path, journal)
+    return projectRunArea(dir, TEST_PROJECT)
   })))
   const run = session.key.slice('session:'.length)
   expect(tmux(dir, 'new-session', '-d', '-s', 'boot-' + run, 'sleep 60').exitCode).toBe(0)
@@ -149,13 +149,13 @@ test('a fresh review child run names the session it pauses', () => withJournal(a
     writeFileSync(join(runs, child + '.json'), JSON.stringify({
       _tag: 'Staff', session: { _tag: 'Session', key: session.key }, verifier: digest('token'), proof: digest('proof'),
     }))
-    const marker = join(stoppedDirectory(dir), child)
+    const marker = join(stoppedDirectory(dir, TEST_PROJECT), child)
     mkdirSync(dirname(marker), { recursive: true })
     writeFileSync(marker, session.key)
 
     const paused = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       const journal = yield* open(path)
-      return yield* watchStopped(dir, path, journal, yield* readOpenProject(journal))
+      return yield* watchStopped(dir, TEST_PROJECT, journal, yield* readOpenProject(journal))
     })))
     expect(paused.has(session.key)).toBe(true)
     const after = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
@@ -168,17 +168,17 @@ test('a fresh review child run names the session it pauses', () => withJournal(a
 
 // 4B's producer writes an empty marker; the page reads names only, so the body cannot matter.
 test('an empty 4B stop marker pauses its session and stays as evidence', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   await seedWork(path)
   const run = session.key.slice('session:'.length)
   expect(tmux(dir, 'new-session', '-d', '-s', 'boot-' + run, 'sleep 60').exitCode).toBe(0)
   try {
-    const marker = join(stoppedDirectory(dir), run)
+    const marker = join(stoppedDirectory(dir, TEST_PROJECT), run)
     mkdirSync(dirname(marker), { recursive: true })
     writeFileSync(marker, '')
     const paused = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       const journal = yield* open(path)
-      return yield* watchStopped(dir, path, journal, yield* readOpenProject(journal))
+      return yield* watchStopped(dir, TEST_PROJECT, journal, yield* readOpenProject(journal))
     })))
     expect(paused.has(session.key)).toBe(true)
     const after = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
@@ -192,7 +192,7 @@ test('an empty 4B stop marker pauses its session and stays as evidence', () => w
 
 // A review child names the session it belongs to; another live staff session keeps working.
 test('a stopped child pauses its own session and leaves another staff session live', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   const other = StaffSessionKey.make('session:' + '2'.repeat(32))
   const area = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
@@ -208,7 +208,7 @@ test('a stopped child pauses its own session and leaves another staff session li
       key: other, staff: secondStaff, address: { _tag: 'Pane', id: Address.Pane.make('%3') },
       staffedIn: staffedIn(first.state),
     })
-    return projectRunArea(dir, path, journal)
+    return projectRunArea(dir, TEST_PROJECT)
   })))
   for (const key of [session.key, other])
     expect(tmux(dir, 'new-session', '-d', '-s', 'boot-' + key.slice('session:'.length), 'sleep 60').exitCode).toBe(0)
@@ -219,13 +219,13 @@ test('a stopped child pauses its own session and leaves another staff session li
     writeFileSync(join(runs, child + '.json'), JSON.stringify({
       _tag: 'Staff', session: { _tag: 'Session', key: session.key }, verifier: digest('token'), proof: digest('proof'),
     }))
-    const marker = join(stoppedDirectory(dir), child)
+    const marker = join(stoppedDirectory(dir, TEST_PROJECT), child)
     mkdirSync(dirname(marker), { recursive: true })
     writeFileSync(marker, '')
     const before = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
     const paused = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       const journal = yield* open(path)
-      return yield* watchStopped(dir, path, journal, yield* readOpenProject(journal))
+      return yield* watchStopped(dir, TEST_PROJECT, journal, yield* readOpenProject(journal))
     })))
     expect([...paused]).toEqual([session.key])
     const after = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
@@ -240,18 +240,18 @@ test('a stopped child pauses its own session and leaves another staff session li
 // A dead pane is the ordinary observation's End; the stop marker is removed, not folded into a
 // Paused line first.
 test('an ended session removes its stop marker without a Paused observation', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   await seedWork(path)
   ownerUnderGit(dir)
   const run = session.key.slice('session:'.length)
   expect(tmux(dir, 'new-session', '-d', '-s', 'boot-' + run, 'sleep 60').exitCode).toBe(0)
-  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  const server = await startTestServer(path, {}, 0)
   try {
     expect(await waitForSession(server, session.key, 'Live')).toBe(true)
     const before = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(Effect.flatMap(readOpenProject))))
     expect(tmux(dir, 'kill-session', '-t', 'boot-' + run).exitCode).toBe(0)
     expect(await waitForSession(server, session.key, 'Ended')).toBe(true)
-    const marker = join(stoppedDirectory(dir), run)
+    const marker = join(stoppedDirectory(dir, TEST_PROJECT), run)
     mkdirSync(dirname(marker), { recursive: true })
     writeFileSync(marker, '')
     expect(await waitForMissing(marker)).toBe(true)
@@ -270,7 +270,7 @@ test('an ended session removes its stop marker without a Paused observation', ()
 // W9-7: the reader applies the writer's directory rule. A file where the marker directory
 // belongs is not a crash, and the ordinary observation still ends a dead pane.
 test('a file at the stopped path does not stop the watcher', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   await seedWork(path)
   ownerUnderGit(dir)
   const run = session.key.slice('session:'.length)
@@ -282,10 +282,10 @@ test('a file at the stopped path does not stop the watcher', () => withJournal(a
   try {
     const paused = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
       const journal = yield* open(path)
-      return yield* watchStopped(dir, path, journal, yield* readOpenProject(journal))
+      return yield* watchStopped(dir, TEST_PROJECT, journal, yield* readOpenProject(journal))
     })))
     expect(paused.size).toBe(0)
-    const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+    const server = await startTestServer(path, {}, 0)
     try {
       expect(await waitForSession(server, session.key, 'Live')).toBe(true)
       expect(tmux(dir, 'kill-session', '-t', 'boot-' + run).exitCode).toBe(0)
@@ -302,7 +302,7 @@ test('a file at the stopped path does not stop the watcher', () => withJournal(a
 // W9-8: a symlinked stopped directory is not followed. An outside marker can neither pause the
 // session nor be deleted through the link when the session ends.
 test('a symlinked stopped directory is neither read nor deleted through', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   await seedWork(path)
   ownerUnderGit(dir)
   const run = session.key.slice('session:'.length)
@@ -313,7 +313,7 @@ test('a symlinked stopped directory is neither read nor deleted through', () => 
   const hooks = join(dir, '.work', 'hooks')
   mkdirSync(hooks, { recursive: true })
   symlinkSync(outside, join(hooks, 'stopped'))
-  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  const server = await startTestServer(path, {}, 0)
   try {
     expect(await waitForSession(server, session.key, 'Live')).toBe(true)
     await Bun.sleep(600)
@@ -334,15 +334,15 @@ test('a symlinked stopped directory is neither read nor deleted through', () => 
 // W9-9: a directory or symlink named like a run is not the writer's marker; the reader ignores
 // it and leaves it in place.
 test('directory and symlink markers are not folded to Paused', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   await seedWork(path)
   const run = session.key.slice('session:'.length)
   expect(tmux(dir, 'new-session', '-d', '-s', 'boot-' + run, 'sleep 60').exitCode).toBe(0)
-  const area = stoppedDirectory(dir)
+  const area = stoppedDirectory(dir, TEST_PROJECT)
   mkdirSync(area, { recursive: true })
   const read = () => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const paused = yield* watchStopped(dir, path, journal, yield* readOpenProject(journal))
+    const paused = yield* watchStopped(dir, TEST_PROJECT, journal, yield* readOpenProject(journal))
     const project = yield* readOpenProject(journal)
     return { paused, project }
   })))
@@ -388,7 +388,7 @@ test('only a Claude Code launch takes the Stop hook settings', () => {
 
 // N1: the writer that runs on every Stop gets the same refusal as the manual command.
 test('the automatic stop hook keeps its marker inside the project', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   const outside = mkdtempSync(join(tmpdir(), 'stop-hook-out-'))
   try {
     const hooks = join(dir, '.work', 'hooks')
@@ -407,10 +407,10 @@ test('the automatic stop hook keeps its marker inside the project', () => withJo
 }))
 
 test('the automatic stop hook refuses a marker symlink, a directory and a FIFO', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   const outside = mkdtempSync(join(tmpdir(), 'stop-hook-out-'))
   const run = session.key.slice('session:'.length)
-  const area = stoppedDirectory(dir)
+  const area = stoppedDirectory(dir, TEST_PROJECT)
   mkdirSync(area, { recursive: true })
   const marker = join(area, run)
   try {
@@ -436,9 +436,10 @@ test('the automatic stop hook refuses a marker symlink, a directory and a FIFO',
 }))
 
 test('the automatic stop hook writes one empty, private marker and repeats quietly', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
+  await seedWork(path)
   const run = session.key.slice('session:'.length)
-  const marker = join(stoppedDirectory(dir), run)
+  const marker = join(stoppedDirectory(dir, TEST_PROJECT), run)
   expect(runStopHook(dir).exitCode).toBe(0)
   expect(existsSync(marker)).toBe(true)
   expect(readFileSync(marker, 'utf8')).toBe('')

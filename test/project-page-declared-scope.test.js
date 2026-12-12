@@ -44,14 +44,14 @@ const waitingDirection = (journal, project, key) => Effect.gen(function* () {
 test('the direction dialog shows the declared facts and artifact set', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     const activeProject = yield* active(journal)
     const key = 'proposal:declared-scope'
     const project = yield* waitingDirection(journal, activeProject, key)
     expect(project.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
 
-    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startProjectServer(dir, 'test', {}, 0))
     let browser
     try {
       browser = yield* Effect.promise(() => openProjectPage(new URL('#onboarding', server.url).href))

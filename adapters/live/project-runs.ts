@@ -10,7 +10,8 @@ import {
   pendingContract, pendingFix, refuse, aiStaffOf, runnerId, staffOfSession, staffedIn, subscriptionOfSession, type Of, Runner as EngineRunner, type Project, type Refusal, type Staff, type StaffSession, type StoredEvent,
 } from '../../core/schema/project.ts'
 import {
-  currentRunner, dbPath, digest, HostCredential, LaunchNonce, LaunchVerifier, projectLock, ProjectCredential,
+  currentHost, currentRunner, digest, HostCredential, LaunchNonce, LaunchVerifier, nameOfDatabase, projectLock,
+  ProjectCredential, runArea, runAreaRelative, stopArea,
 } from '../../core/services/project.ts'
 import type { Journal } from '../../core/services/project.ts'
 import { reviewCohort } from '../../core/state/host-review.ts'
@@ -22,6 +23,7 @@ import { runnerFor, runners } from './runner.ts'
 import { staffSessionOperations, type Sessions } from './staff-session.ts'
 import { readSessionUsage } from './usage-store.ts'
 import { guideText } from '../../guides/registry.ts'
+import type { ProjectName } from '../../core/schema/project.ts'
 
 const sessionFields = Schema.TaggedStruct('Session', { key: StaffSessionKey })
 const Run = Schema.Union([
@@ -47,8 +49,8 @@ const encodeStop = Schema.encodeSync(StopIntent)
 // session, so the pane itself is the observation.
 const HostMarker = Schema.Struct({ key: StaffSessionKey, address: EngineRunner })
 const decodeHostMarker = Schema.decodeUnknownSync(HostMarker)
-const currentHost = (dir: string) => {
-  try { return decodeHostMarker(JSON.parse(readFileSync(join(dir, '.work', 'current-host'), 'utf8'))) }
+const readCurrentHost = (dir: string, name: ProjectName) => {
+  try { return decodeHostMarker(JSON.parse(readFileSync(currentHost(dir, name), 'utf8'))) }
   catch { return null }
 }
 type StoppedReview = Readonly<{
@@ -152,37 +154,27 @@ export const newStaffSession = () => StaffSessionKey.make('session:' + newKey())
 
 // One relative path and one decoder for a launch's run record: the reconciler and the page's
 // stop watcher read a run through the same schema.
-const runArea = (dir: string, db: string | undefined, journal: Journal) => {
-  const database = dbPath(dir, { ARISTOTELES_DB: db })
-  return {
-    database,
-    relative: FilePath.make(join('.work', 'project-runs', digest(journal.directory.href + '\0' + database))),
-  }
-}
-
-export const projectRunArea = (dir: string, db: string | undefined, journal: Journal): Of<typeof FilePath> =>
-  runArea(dir, db, journal).relative
+export const projectRunArea = (_dir: string, name: ProjectName): Of<typeof FilePath> =>
+  FilePath.make(runAreaRelative(name))
 
 const decodeRun = (file: string): Of<typeof Run> => decode(JSON.parse(readFileSync(file, 'utf8')))
 
 export const readProjectRun = (
-  dir: string, db: string | undefined, journal: Journal, run: string,
-): Of<typeof Run> => decodeRun(join(dir, runArea(dir, db, journal).relative, run + '.json'))
+  dir: string, name: ProjectName, run: string,
+): Of<typeof Run> => decodeRun(join(runArea(dir, name), run + '.json'))
 
 export const projectRuns = (
-  dir: string, db: string | undefined, journal: Journal,
+  dir: string, journal: Journal,
   env: Readonly<Record<string, string | undefined>> = process.env,
   refusals?: Readonly<{
     notStopped: (address: Extract<Of<typeof EngineRunner>, { _tag: 'Thread' }>) => Of<typeof Rationale>
     unrecorded: (address: Extract<Of<typeof EngineRunner>, { _tag: 'Thread' }>) => Of<typeof Rationale>
   }>,
 ) => {
-  const { database, relative } = runArea(dir, db, journal)
-  const area = join(dir, relative)
+  const name = nameOfDatabase(journal.database)
+  const area = runArea(dir, name)
   const file = (key: string) => join(area, key + '.json')
-  const context = {
-    dir: pathToFileURL(dir), db: db === undefined ? undefined : pathToFileURL(db), area: pathToFileURL(area),
-  } as const
+  const context = { dir: pathToFileURL(dir), area: pathToFileURL(area) } as const
   const named = (key: string) => Name.make(key)
   // The project's runner is the latest host session that recorded an address. Before
   // activation there is none, so the command's own runner is the same B70 pick; with neither,
@@ -216,7 +208,7 @@ export const projectRuns = (
     if (runner._tag === 'Pane') {
       // The host's own run has no bootstrap pane; `session start` recorded the pane the
       // person already runs in. Observe that pane, not the private bootstrap socket.
-      const host = currentHost(fileURLToPath(context.dir))
+      const host = readCurrentHost(fileURLToPath(context.dir), name)
       if (host?.key === 'session:' + key && host.address._tag === 'Pane' && session?._tag === 'Live') {
         const observed = paneObserved(host.address.id)
         return observed === 'live' ? 'Running' : observed === 'ended' ? 'Ended' : 'Unknown'
@@ -261,7 +253,7 @@ export const projectRuns = (
   // Stop intents live beside the run records, not inside them: an interrupted acceptance
   // writes one before it stops anything, and a restart reads it even when the run area is
   // unwritable.
-  const stops = join(dir, '.work', 'project-stops', digest(journal.directory.href + '\0' + database))
+  const stops = stopArea(dir, name)
   const stopFile = (key: string) => join(stops, 'stop-' + key + '.json')
   const read = (key: string) => decodeRun(file(key))
   const stopKeys = () => existsSync(stops)
@@ -537,7 +529,7 @@ export const projectRuns = (
     // token authenticates as Host for a staff that serves the Host role.
     startCurrent: (staff: Staff, key: Of<typeof StaffSessionKey>, address: Of<typeof EngineRunner>) =>
       Effect.scoped(Effect.gen(function* () {
-        yield* projectLock(dir)
+        yield* projectLock(dir, name)
         const project = yield* readOpenProject(journal)
         const reserved = yield* reserveSession(journal, project, key, staff, staffedIn(project))
         const acked = yield* acknowledgeSession(journal, reserved.state, key, address)
@@ -548,7 +540,7 @@ export const projectRuns = (
           writeFileSync(file(suffix(key)), JSON.stringify(encode({
             _tag: 'Staff', session: { _tag: 'Session', key }, verifier, proof: verifier,
           })), { flag: 'wx', mode: 0o600 })
-          writeFileSync(join(dir, '.work', 'current-host'), JSON.stringify({ key, address }), { mode: 0o600 })
+          writeFileSync(currentHost(dir, name), JSON.stringify({ key, address }), { mode: 0o600 })
         } catch (error) { throw error }
         return { token: Schema.decodeUnknownSync(ProjectCredential)(token), state: acked.state, key }
       })),
@@ -564,7 +556,7 @@ export const projectRuns = (
       // Every submission validates its exact moves under the lock before any side effect. The
       // preview is the append the commit folds, so a refused move stops nothing and a direct or
       // relayed submission is read alike (C3/C4).
-      yield* projectLock(dir)
+      yield* projectLock(dir, name)
       const project = yield* readOpenProject(journal)
       const planned = yield* preview
       // A removal with no child record to stop needs no intent: nothing holds the review. A
@@ -610,7 +602,7 @@ export const projectRuns = (
       return yield* Effect.fail(committed.failure)
     }))) satisfies typeof CommitSubmission.Service,
     acknowledge: (key: Of<typeof StaffSessionKey>, nonce: Of<typeof LaunchNonce>) => Effect.scoped(Effect.gen(function* () {
-      yield* projectLock(dir)
+      yield* projectLock(dir, name)
       const project = yield* readOpenProject(journal)
       const starting = project.sessions.get(key)
       if (starting?._tag !== 'Starting') return yield* Effect.fail(retired())
@@ -627,14 +619,14 @@ export const projectRuns = (
       const project = yield* readOpenProject(journal)
       const binding = boundHostSession(project)
       if (Schema.is(HostCredential)(token) && binding) {
-        const credentials = hostSessionCredentials(dir, journal, liveProjectBootstrap(dir, db, journal.directory), env)
+        const credentials = hostSessionCredentials(dir, journal, liveProjectBootstrap(dir, journal.directory), env)
         return yield* credentials.authenticate(binding.key, token)
       }
       const key = /^run\.([a-f0-9]{32})\.[a-f0-9]{64}$/u.exec(token)?.[1]
       if (!key) return yield* Effect.fail(retired())
       const run = yield* Effect.mapError(perform(() => read(key)), retired)
       const address = yield* Effect.result(currentRunner(env))
-      const hostMarker = currentHost(dir)
+      const hostMarker = readCurrentHost(dir, name)
       const markedRun = hostMarker?.key === 'session:' + key && Schema.is(EngineRunner)(hostMarker.address) &&
         Result.isSuccess(address) && sameRunner(hostMarker.address, address.success)
       const markedHost = hostMarker?.key === run.session.key

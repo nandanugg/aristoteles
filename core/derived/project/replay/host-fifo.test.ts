@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { dirname, join, resolve } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
@@ -143,7 +144,7 @@ test('a ready review cannot jump the host queue', () =>
     expectConsistent(state)
     expect(state.tasks.get(second)?.phase).toMatchObject({ _tag: 'Reviewing', assignment: { _tag: 'Assigned' } })
     expectConsistent(state)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))),
 )
 
@@ -216,7 +217,7 @@ test('one fresh review serves a waiting group and every member gets its own fact
     expect(state.tasks.get(ra1)?.phase._tag).toBe('Done')
     expect(state.tasks.get(ra2)?.phase._tag).toBe('Done')
     expectConsistent(state)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))),
 )
 
@@ -240,7 +241,7 @@ test('a group review lands a break only on its own member', () =>
     expect(state.tasks.get(ra2)?.phase).toMatchObject({ _tag: 'Working', attempt: { feedback: { _tag: 'Review' } } })
     expect(state.tasks.get(ra1)?.phase._tag).toBe('Done')
     expectConsistent(state)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))),
 )
 
@@ -263,8 +264,8 @@ test('replay refuses a journal cut inside a grouped dispatch and no lone assign 
     const dispatched = yield* startChild(journal, state, ra1, live, 'Review')
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
     const cut = events.slice(0, events.findIndex(({ number }) => number === dispatched.event.number) + 1)
-    expect(Result.isFailure(fold(cut))).toBe(true)
-    expect(Result.getOrThrow(fold(events))).toEqual(dispatched.state)
+    expect(Result.isFailure(fold(cut, null, journalGuidance(journal).snapshot()))).toBe(true)
+    expect(Result.getOrThrow(fold(events, null, journalGuidance(journal).snapshot()))).toEqual(dispatched.state)
   })))))
 
 test('hosted dispatch refuses a FIFO jump before launching a provider child', () =>
@@ -283,7 +284,7 @@ test('hosted dispatch refuses a FIFO jump before launching a provider child', ()
       observe: () => Effect.succeed('Running'),
       child: () => Effect.sync(() => { launches++ }),
     }
-    const operations = staffSessionOperations(dirname(path), journal, provider)
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)
     const refused = yield* Effect.result(operations.child(live.key, ra1, 'Review', staffedIn(state)))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
     if (Result.isFailure(refused)) expect(String(refused.failure.why)).toBe(queueWait)
@@ -316,7 +317,7 @@ test('the CLI files a full review group and wait prints every member', () =>
     expect(decoded.map(({ task }) => task)).toEqual([ra1, ra2])
     expect(yield* reviewMembers(ra1, facts(state, ra1))).toMatchObject([{ task: ra1 }])
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
-    const { history } = Result.getOrThrow(foldWithHistory(events))
+    const { history } = Result.getOrThrow(foldWithHistory(events, null, journalGuidance(journal).snapshot()))
     const words = taskReviewWaitText(state, history, events,
       [state.tasks.get(ra1)!, state.tasks.get(ra2)!], ra1, state.read)
     expect(words).toContain('Member ' + ra1)
@@ -332,7 +333,7 @@ test('the CLI files a full review group and wait prints every member', () =>
     expect(after.tasks.get(ra1)?.phase._tag).toBe('Done')
     expect(after.tasks.get(ra2)?.phase._tag).toBe('Done')
     expectConsistent(after)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(after)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(after)
   })))))
 
 test('the grouped report traces file each member fact under its own task', () => {
@@ -393,7 +394,7 @@ test('a released review returns at its original queue entry', () =>
       _tag: 'Reviewing', assignment: { _tag: 'Assigned', actor: { key: replacement.key } },
     })
     expectConsistent(state)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))),
 )
 
@@ -643,7 +644,7 @@ test('the scheduler and the replay derive the same host FIFO on the same journal
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
     // The replay folds the journal from its start; the live state is what the scheduler
     // dispatched. Both read the same waiting entries, so both name the same FIFO.
-    const replayed = Result.getOrThrow(fold(events))!
+    const replayed = Result.getOrThrow(fold(events, null, journalGuidance(journal).snapshot()))!
     expect(hostTaskQueue(replayed).map(({ key }) => key)).toEqual(hostTaskQueue(state).map(({ key }) => key))
     expect(nextHostReview(replayed)?.key).toBe(nextHostReview(state)?.key)
     // Each assignment in the journal took the head of the queue derived at that prefix.
@@ -652,7 +653,7 @@ test('the scheduler and the replay derive the same host FIFO on the same journal
       if (event.line !== 'Task' || event.from !== 'Reviewing' || event.move !== 'assign') continue
       // The group's head takes the queue; the rest of its members follow in the same append.
       if (event.key !== ra2)
-        expect(nextHostReview(Result.getOrThrow(fold(events.slice(0, index)))!)?.key).toBe(event.key)
+        expect(nextHostReview(Result.getOrThrow(fold(events.slice(0, index), null, journalGuidance(journal).snapshot()))!)?.key).toBe(event.key)
       assigned.push(event.key)
     }
     // One grouped dispatch places both members ahead of the unrelated review.
@@ -693,7 +694,7 @@ test('a released group returns to the queue at the group’s place', () =>
       assignment: { queuedIn: unrelated.assignment.queuedIn },
     })
     expect(nextHostReview(released.state)?.key).toBe(ra1)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(released.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(released.state)
   })))))
 
 // A requested stop on a non-head member is acknowledged with the group credential; a
@@ -747,5 +748,5 @@ test('a non-head group member stops under the group credential', () =>
     const done = yield* readOpenProject(journal)
     expect(done.tasks.get(a)?.phase._tag).toBe('Done')
     expect(done.tasks.get(b)?.phase._tag).toBe('Dropped')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done)
   })))))

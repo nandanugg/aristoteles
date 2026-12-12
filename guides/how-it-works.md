@@ -2,9 +2,9 @@
 
 ## One journal
 
-Aristoteles writes every change to one append-only SQLite journal. The default is
-`<project>/.work/journal.db`; set `ARISTOTELES_DB` before opening the project to use another
-file. The CLI, the page, and every local session must read and write the same journal.
+Aristoteles writes every change to one append-only SQLite journal per named project in
+`<project>/.work/<name>/journal.db`. A bound session or `--project=<name>` names it; one project
+in a folder is implicit. The CLI, the page, and every session of that project share it.
 
 Each committed event has a number. A reader holds a **read position**: the last event it has
 seen. A command names the position it read with `--on=<read>`. If the journal moved past that
@@ -12,8 +12,8 @@ position, the command is **Stale** and changes nothing; run `work wait` again an
 read. A command that is ahead of the journal is also refused.
 
 The page and `work status` show the current projection and its read basis. The journal is the
-source of truth; `.work/assess` and `.work/drafts` are local working folders, not journal data.
-A fresh `ARISTOTELES_DB` does not isolate those folders.
+source of truth; `.work/<name>/assess` and `.work/<name>/drafts` are local working folders, not
+journal data. Another project in the same folder has its own area and is untouched.
 
 ## Deliverables and artifacts
 
@@ -239,7 +239,7 @@ The move's bucket decides what happens:
 - **Direct** — applies at once as the owner's act: an answer to an owner question, a send back
   of a proposal waiting for the owner, a raised brief correction, take as is, try again, or
   start work.
-- **Ask** — recorded as asked until the owner accepts or declines: `End`, `Drop`, and `Accept`
+- **Ask** — recorded as asked until the owner accepts or declines: `Drop` and `Accept`
   (a task fix, staffing, a project-wide direction, a responsibility edit, or a new role).
 - **Judged** — `Split` carries the host's risk judgement; the host says whether it applies at
   once or waits for the owner's yes.

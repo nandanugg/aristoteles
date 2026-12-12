@@ -32,10 +32,10 @@ export const reviewTask = (
   const limit = reviewRetryLimit(phase)
   const recheck = phase.basis._tag === 'Recheck' ? phase.basis : undefined
   // A newer accepted version invalidates the old basis; late facts are never merged.
-  if (latestApplicable(project, task))
+  if (latestApplicable(project, history.guidance, task))
     return Result.fail(refuse('Stale', Rationale.make('The guidance changed after this review read the result.')))
   // A newer acceptance superseded this open recheck; its facts are stale, never merged.
-  if (recheck && supersedePlan(project, task, recheck))
+  if (recheck && supersedePlan(project, history.guidance, task, recheck))
     return Result.fail(refuse('Stale', Rationale.make('The guidance changed after this review read the result.')))
   // A parent may not review a collection whose direct result has left Done.
   if (result._tag === 'CollectedResults') {
@@ -96,8 +96,7 @@ export const reviewTask = (
       facts.findings.some(({ evidence }) => !supported(evidence, false))) {
     return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite a passage in the result or its captured command output.')))
   }
-  const approved = project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended'
-    ? [] : project.phase.artifacts
+  const approved = project.phase._tag === 'Onboarding' ? [] : project.phase.artifacts
   // A recheck of a write result is held to the same artifact validity as the write: its
   // artifact must still be declared Write and approved under the newer direction, without
   // forcing command-only rechecks to re-cite Artifact evidence in prompt outcomes.

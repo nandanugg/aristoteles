@@ -7,7 +7,7 @@ import { approvedProposals } from '../../core/schema/project.ts'
 import {
   ProposalKey, Refusal, settingsOf, settingsVersion, type Of, type Project, type Submission,
 } from '../../core/schema/project.ts'
-import type { Journal } from '../../core/services/project.ts'
+import { journalGuidance, type Journal } from '../../core/services/project.ts'
 import { create, open, session, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, evidence, settingsValue } from '../../src/store/proposal.probe.ts'
 import { activateTasks } from '../../src/store/task.probe.ts'
@@ -63,8 +63,8 @@ test('the page opens and submits a settings proposal; nothing changes before the
     expect(reviewed.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
     expect(reviewed.proposals.get(key)?.subject.value).toMatchObject({ _tag: 'Settings', retryLimit: 2, hostWait: 5 })
     // A submitted proposal still changes nothing until the owner accepts it.
-    expect(settingsVersion(reviewed)).toBeUndefined()
-    expect(Number(settingsOf(reviewed).retryLimit)).toBe(1)
+    expect(settingsVersion(reviewed, journalGuidance(journal).snapshot())).toBeUndefined()
+    expect(Number(settingsOf(reviewed, journalGuidance(journal).snapshot()).retryLimit)).toBe(1)
   }))),
 ))
 
@@ -116,15 +116,15 @@ test('the gear re-bases an equal-value settings draft and acceptance stores the 
     const laterAccepted = yield* cliProposal(journal, laterReview.state, { ...line(laterKey), move: 'accept', input: {} })
     const versionTwo = acceptedVersion(laterAccepted.state, laterKey)
     const blocked = laterAccepted.state
-    expect(settingsOf(blocked)).toMatchObject({ retryLimit: 3, hostWait: 5 })
+    expect(settingsOf(blocked, journalGuidance(journal).snapshot())).toMatchObject({ retryLimit: 3, hostWait: 5 })
     const pending = settingsDraft(blocked)
     expect(pending?.key).toBe(draftKey)
     expect(pending?.subject.value).toMatchObject({ _tag: 'Settings', retryLimit: 3, hostWait: 5 })
     // The draft's basis is still version 1, not the version 2 that made its value current.
     expect(pending?.basis).toMatchObject({ _tag: 'Version', version: {
-      number: versionOne.number, acceptedIn: versionOne.acceptedIn,
+      kind: 'Settings', name: 'settings', number: versionOne.number,
     } })
-    expect(approvedProposals(blocked)).toBeNull()
+    expect(approvedProposals(blocked, journalGuidance(journal).snapshot())).toBeNull()
     // The gear's edit re-bases the draft on version 2 and reaches Reviewing.
     const failure = yield* Effect.promise(() => settingsSubmit(blocked, form('4', '5'), pageSubmit(journal)))
     expect(failure).toBeNull()
@@ -132,7 +132,7 @@ test('the gear re-bases an equal-value settings draft and acceptance stores the 
     expect(sent.proposals.get(draftKey)?.phase._tag).toBe('Reviewing')
     expect(sent.proposals.get(draftKey)?.subject.value).toMatchObject({ retryLimit: 4, hostWait: 5 })
     expect(sent.proposals.get(draftKey)?.basis).toMatchObject({ _tag: 'Version', version: {
-      number: versionTwo.number, acceptedIn: versionTwo.acceptedIn,
+      kind: 'Settings', name: 'settings', number: versionTwo.number,
     } })
     const settingsLines = [...sent.proposals.values()].filter(({ subject }) => subject.value._tag === 'Settings')
     expect(settingsLines.map(({ key }) => String(key)))
@@ -149,11 +149,11 @@ test('the gear re-bases an equal-value settings draft and acceptance stores the 
     const accepted = yield* postProject(journal, { read: waiting.read, ...line(draftKey), move: 'accept', input: {} })
     expect(Result.isSuccess(accepted)).toBe(true)
     const applied = yield* readOpenProject(journal)
-    expect(settingsVersion(applied)).toMatchObject({
+    expect(settingsVersion(applied, journalGuidance(journal).snapshot())).toMatchObject({
       number: 3, value: { _tag: 'Settings', retryLimit: 4, hostWait: 5 },
     })
-    expect(settingsOf(applied)).toMatchObject({ retryLimit: 4, hostWait: 5 })
-    expect(approvedProposals(applied)).not.toBeNull()
+    expect(settingsOf(applied, journalGuidance(journal).snapshot())).toMatchObject({ retryLimit: 4, hostWait: 5 })
+    expect(approvedProposals(applied, journalGuidance(journal).snapshot())).not.toBeNull()
   }))),
 ))
 
@@ -187,7 +187,7 @@ test('the gear edits a settings draft the host sent back and activation is no lo
     expect(draft?.proposer._tag).toBe('Human')
     expect(draft?.subject.value).toMatchObject({ _tag: 'Settings', retryLimit: 2, hostWait: 5 })
     // The open draft blocks activation until its line is accepted.
-    expect(approvedProposals(blocked)).toBeNull()
+    expect(approvedProposals(blocked, journalGuidance(journal).snapshot())).toBeNull()
     // The gear's form edits the draft to a different value, not a second proposal.
     const failure = yield* Effect.promise(() => settingsSubmit(blocked, form('3', '5'), pageSubmit(journal)))
     expect(failure).toBeNull()
@@ -196,7 +196,7 @@ test('the gear edits a settings draft the host sent back and activation is no lo
     expect(settingsLines.map(({ key }) => String(key))).toEqual([String(key)])
     expect(sent.proposals.get(key)?.phase._tag).toBe('Reviewing')
     expect(sent.proposals.get(key)?.subject.value).toMatchObject({ _tag: 'Settings', retryLimit: 3, hostWait: 5 })
-    expect(Number(settingsOf(sent).retryLimit)).toBe(1)
+    expect(Number(settingsOf(sent, journalGuidance(journal).snapshot()).retryLimit)).toBe(1)
     // The host passes the edited draft; the owner accepts it on the page and the line applies.
     const edited = sent.proposals.get(key)
     if (edited?.phase._tag !== 'Reviewing') return yield* Effect.die('the edited draft must be reviewing')
@@ -209,10 +209,10 @@ test('the gear edits a settings draft the host sent back and activation is no lo
     const accepted = yield* postProject(journal, { read: waiting.read, ...line, move: 'accept', input: {} })
     expect(Result.isSuccess(accepted)).toBe(true)
     const done = yield* readOpenProject(journal)
-    expect(settingsVersion(done)).toBeDefined()
-    expect(settingsOf(done)).toMatchObject({ retryLimit: 3, hostWait: 5 })
+    expect(settingsVersion(done, journalGuidance(journal).snapshot())).toBeDefined()
+    expect(settingsOf(done, journalGuidance(journal).snapshot())).toMatchObject({ retryLimit: 3, hostWait: 5 })
     // Every proposal is accepted, so onboarding activation is no longer blocked.
-    expect(approvedProposals(done)).not.toBeNull()
+    expect(approvedProposals(done, journalGuidance(journal).snapshot())).not.toBeNull()
   }))),
 ))
 
@@ -235,7 +235,7 @@ test('the owner removes a staff-proposed settings draft and the gear form is usa
     expect(blocked.proposals.get(key)?.phase._tag).toBe('Drafting')
     expect(blocked.proposals.get(key)?.proposer._tag).toBe('Session')
     expect(settingsDraft(blocked)?.key).toBe(key)
-    expect(approvedProposals(blocked)).toBeNull()
+    expect(approvedProposals(blocked, journalGuidance(journal).snapshot())).toBeNull()
     // A staff actor cannot remove the draft.
     const refused = yield* Effect.result(cliProposal(journal, blocked,
       { ...line, move: 'remove', input: {} }, staffAuth))
@@ -247,7 +247,7 @@ test('the owner removes a staff-proposed settings draft and the gear form is usa
     const removed = yield* readOpenProject(journal)
     expect(removed.proposals.get(key)?.phase._tag).toBe('Removed')
     expect(settingsDraft(removed)).toBeUndefined()
-    expect(approvedProposals(removed)).not.toBeNull()
+    expect(approvedProposals(removed, journalGuidance(journal).snapshot())).not.toBeNull()
     // The form is usable again: it opens a new Settings proposal.
     const again = yield* Effect.promise(() => settingsSubmit(removed, form('2', '5'), pageSubmit(journal)))
     expect(again).toBeNull()

@@ -72,7 +72,6 @@ standards carry what differs.
    collects its parts; dependent parts start under an accepted contract. A recurring run keeps
    its basis, carries unchanged items, and respects its budget. The host relays the owner's
    acts. Settings and usage stay visible to the owner and staff.
-8. **End.** The owner ends the project on the page. The journal keeps the history.
 
 ## Start with the guides
 

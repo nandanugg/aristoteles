@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
@@ -170,7 +171,7 @@ const replayWitness = (kind: 'success' | 'fault' | 'mutant') => withJournal((pat
       expectConsistent(project)
       const events = yield* projectEvents(journal, readPosition(page.current()))
       expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => events.json())))).toEqual(project)
-      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin)))).toEqual(project)
+      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin), null, journalGuidance(journal).snapshot()))).toEqual(project)
       const parts = partitionOf(project)
       expect<unknown>(parts.map((entry) => project.tasks.get(entry.task)?.phase._tag))
         .toEqual([phases.get('First'), phases.get('Second')])
@@ -364,7 +365,7 @@ test('a broken promise raises ContractWrong and the accepted replacement returns
     // The contract replacement declares and requires its Raised -> Split applyFix edge.
     expect(accepted.following.map(({ line: eventLine, from, move }) => [eventLine, from, move]))
       .toContainEqual(['Task', 'Raised', 'applyFix'])
-    expect(Result.getOrThrow(Result.flip(fold([accepted.event], review.state))))
+    expect(Result.getOrThrow(Result.flip(fold([accepted.event], review.state, journalGuidance(journal).snapshot()))))
       .toMatchObject({ code: 'WrongMove' })
     const parent = accepted.state.tasks.get(parentKey)!
     expect(parent.phase).toMatchObject({ _tag: 'Split', feedback: { _tag: 'BrokenPromise', promises: [{ text: broken }] } })
@@ -513,6 +514,6 @@ test('an assigned contract review is removed when the parent becomes terminal', 
       ['Proposal', 'remove', {}])
     expect(dropped.state.tasks.get(parentKey)?.phase._tag).toBe('Dropped')
     expect(dropped.state.proposals.get(line.key)?.phase._tag).toBe('Removed')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(dropped.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(dropped.state)
   })))))
 

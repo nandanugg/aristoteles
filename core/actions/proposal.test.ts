@@ -18,6 +18,7 @@ import { applyProposalMove } from '../state/proposal.ts'
 import { hostRole, boundHostSession, ContractValue, FileContents, Name, ProposalEvent, ProposalSubject, ProposalSubmission, ProposalValue, Rationale, TaskKey, Rule, guidanceFixReviewRule, proposalReviewDirection, proposalReviewRules, proposalReviewText, quoteIn, responsibilityOf, settingsOf, settingsVersion, staffingVersion, staffByKey, staffOfSession, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
 import { applyEvent, readPosition } from '../state/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
+import { journalGuidance } from '../services/project.ts'
 import { assignProposalReview } from './proposal.ts'
 import { observeSession, readOpenProject } from './staff-session.ts'
 
@@ -117,7 +118,7 @@ test('proposal queue launches the host’s fresh child and retains the reviewed 
       reconcile: () => Effect.void,
       open: (proposal, session, _staff, review) => Effect.sync(() => { launched.push({ _tag: 'Review', session, line: 'Proposal', key: proposal.key, queuedIn: review }) }),
     }
-    const launch = launchNextReview(dirname(path), journal, provider)
+    const launch = launchNextReview(dirname(dirname(path)), journal, provider)
     const assignment = yield* launch
     if (!assignment) throw new Error('Review was not started')
     expect(assignment.event).toMatchObject(first)
@@ -131,7 +132,7 @@ test('proposal queue launches the host’s fresh child and retains the reviewed 
     expect(yield* Effect.result(cliProposal(journal, submitted.state, choose()))).toMatchObject(missing('Stale'))
     const committed = yield* cliProposal(journal, reviewed.state, choose())
     const acceptedProposal = committed.state.proposals.get(first.key)
-    expect(acceptedProposal?.phase).toMatchObject({ _tag: 'Accepted', number: 1 })
+    expect(acceptedProposal?.phase).toMatchObject({ _tag: 'Accepted', number: 2 })
     expect(acceptedProposal?.phase).not.toHaveProperty('version')
     expect(acceptedProposal?.subject.value).toEqual(direction)
     const reopened = yield* open(path, 'Read')
@@ -147,7 +148,7 @@ test('proposal findings have evidence from the pending draft', () => withJournal
     const live = yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
     const drafted = yield* cliProposal(journal, live.state, ask())
     const submitted = yield* cliProposal(journal, drafted.state, send())
-    const child = yield* launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
+    const child = yield* launchNextReview(dirname(dirname(path)), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     if (!child) throw new Error('Missing assignment')
     const phase = child.state.proposals.get(first.key)?.phase
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing fresh child')
@@ -193,7 +194,7 @@ test('departure retires the old child and releases the first proposal back into 
     yield* cliProposal(journal, drafted.state, send())
     let child: Extract<AuthenticatedActor, { _tag: 'Review' }> | null = null
     const provider: Reviews = { reconcile: () => Effect.void, open: (proposal, session, _staff, review) => Effect.sync(() => { child = { _tag: 'Review', session, line: 'Proposal', key: proposal.key, queuedIn: review } }) }
-    const launch = launchNextReview(dirname(path), journal, provider)
+    const launch = launchNextReview(dirname(dirname(path)), journal, provider)
     const old = yield* launch
     const oldRun = child as Extract<AuthenticatedActor, { _tag: 'Review' }> | null
     if (!old || !oldRun) throw new Error('Missing first review')
@@ -235,7 +236,7 @@ test('only the owner changes a responsibility, which takes effect after review a
       .toMatchObject(missing('WrongActor'))
     const draft = yield* cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
     yield* cliProposal(journal, draft.state, { ...send(), input: { value, risk: { _tag: 'None' } } })
-    const child = yield* launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
+    const child = yield* launchNextReview(dirname(dirname(path)), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     if (!child) throw new Error('Missing review')
     const proposal = child.state.proposals.get(first.key)
     if (proposal?.phase._tag !== 'Reviewing' || proposal.phase.assignment._tag !== 'Assigned') throw new Error('No assigned child')
@@ -243,14 +244,16 @@ test('only the owner changes a responsibility, which takes effect after review a
       { _tag: 'Review', session, ...first, queuedIn: proposal.phase.assignment.queuedIn })
     expect(responsibilityOf(reviewed.state, hostRole(reviewed.state).key)).toEqual(previous)
     const accepted = yield* cliProposal(journal, reviewed.state, choose())
-    const proposalOnly = Result.getOrThrow(applyEvent(reviewed.state, accepted.event))
-    expect(String(responsibilityOf(proposalOnly, hostRole(proposalOnly).key)?.value.summary)).toBe('New owner wording')
+    const acceptedOnly = [accepted.event, ...accepted.following].reduce(
+      (state, event) => Result.getOrThrow(applyEvent(state, event)), reviewed.state)
+    expect(String(responsibilityOf(acceptedOnly, hostRole(acceptedOnly).key)?.value.summary)).toBe('New owner wording')
     expect(accepted.following).toMatchObject([
       { line: 'Project', from: 'Active', move: 'apply', input: { proposal: first.key } },
     ])
-    expect(Result.getOrThrow(applyEvent(proposalOnly, accepted.following[0]!))).toEqual(accepted.state)
+    expect(acceptedOnly).toEqual(accepted.state)
     const host = responsibilityOf(accepted.state, hostRole(accepted.state).key)!
     expect(host.value.summary).toBe(value.summary)
+    // One item per role: the edit is the role item's next version.
     expect(Number(host.number)).toBe(2)
     expect(staffingVersion(accepted.state)?.value).toEqual(staffingVersion(staffed)?.value)
     expect(staffByKey(accepted.state, staff.key)?.roles).toContain(hostRole(accepted.state).key)
@@ -281,7 +284,7 @@ test('the page receives the committed review assignment dispatched by a submissi
       ready = performance.now()
       yield* Deferred.succeed(childReady, undefined)
     }) }
-    const launch = launchNextReview(dirname(path), journal, provider)
+    const launch = launchNextReview(dirname(dirname(path)), journal, provider)
     const catchUp = () => Effect.gen(function* () {
       const response = yield* projectEvents(journal, readPosition(page.current()))
       const text = yield* Effect.promise(() => response.text())
@@ -341,7 +344,7 @@ test('the page receives the committed review assignment dispatched by a submissi
 test('the browser moves from the owner-ready direction to work under its bound host', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'AGENTS.md'), approvedText)
     const staffed = yield* sharedStaffing(journal)
     const live = yield* startFixtureSession(journal, staffed)
@@ -359,7 +362,7 @@ test('the browser moves from the owner-ready direction to work under its bound h
     const submitted = yield* cliProposal(journal, drafted.state, send(), staffAuthorityOf())
     const proposal = submitted.state.proposals.get(first.key)
     if (proposal?.phase._tag !== 'WaitingForOwner') throw new Error('Missing owner-ready direction')
-    const launch = launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
+    const launch = launchNextReview(dirname(dirname(path)), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     const built = yield* Effect.promise(() => Bun.build({
       entrypoints: [resolve(import.meta.dir, '../../test/browser/project-onboarding.page.ts')], target: 'browser',
     }))
@@ -419,7 +422,7 @@ test('staffing stays effective while a replacement is reviewed, sent back, or re
     const value = { ...Schema.encodeSync(StaffingPlan)(initialStaffing(1)), _tag: 'Staffing' }
     const draft = yield* cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
     expect(staffingVersion(draft.state)?.value).toEqual(prior.value)
-    const launch = launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
+    const launch = launchNextReview(dirname(dirname(path)), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     const review = (draft: Project) => Effect.gen(function* () {
       yield* cliProposal(journal, draft, { ...send(), input: { value, risk: { _tag: 'None' } } })
       const assigned = yield* launch
@@ -453,8 +456,8 @@ test('a settings proposal is the only way a setting changes and acceptance pins 
       subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
     } })
     // A draft changes nothing.
-    expect(settingsOf(draft.state)).toMatchObject({ retryLimit: 1, hostWait: 10 })
-    expect(settingsVersion(draft.state)).toBeUndefined()
+    expect(settingsOf(draft.state, journalGuidance(journal).snapshot())).toMatchObject({ retryLimit: 1, hostWait: 10 })
+    expect(settingsVersion(draft.state, journalGuidance(journal).snapshot())).toBeUndefined()
     // The built-in defaults are not a change.
     const noop = { line: 'Proposal', key: ProposalKey.make('proposal:settings-noop') } as const
     expect(yield* Effect.result(cliProposal(journal, draft.state, { ...noop, move: 'open', input: {
@@ -468,9 +471,9 @@ test('a settings proposal is the only way a setting changes and acceptance pins 
       input: { facts: evidence('Holds', 'Settings') } },
       { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
     // A reviewed proposal still changes nothing until the owner accepts it.
-    expect(settingsVersion(reviewed.state)).toBeUndefined()
+    expect(settingsVersion(reviewed.state, journalGuidance(journal).snapshot())).toBeUndefined()
     const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
-    expect(settingsVersion(accepted.state)).toMatchObject({
+    expect(settingsVersion(accepted.state, journalGuidance(journal).snapshot())).toMatchObject({
       number: 1, acceptedIn: expect.any(Number), value: { _tag: 'Settings', retryLimit: 2, hostWait: 5 },
     })
     // A later acceptance counts one version forward from the accepted one.
@@ -487,7 +490,7 @@ test('a settings proposal is the only way a setting changes and acceptance pins 
       input: { facts: evidence('Holds', 'Settings') } },
       { _tag: 'Review', session, ...second, queuedIn: secondProposal.changedIn })
     const secondAccepted = yield* cliProposal(journal, secondReviewed.state, { ...second, move: 'accept', input: {} })
-    expect(settingsVersion(secondAccepted.state)).toMatchObject({
+    expect(settingsVersion(secondAccepted.state, journalGuidance(journal).snapshot())).toMatchObject({
       number: 2, value: { retryLimit: 3, hostWait: 4 },
     })
   }))),
@@ -509,7 +512,7 @@ test('a moved-basis direction draft still refuses acceptance after resubmission'
     }
     const value = (name: string) => ({ ...direction, name: Name.make(name) })
     const openProposal = (state: Project, key: Of<typeof ProposalKey>, directionValue: typeof direction,
-      previous: { readonly _tag: 'None' } | { readonly _tag: 'Version'; readonly version: Version<ProposalValue> }) =>
+      previous: { readonly _tag: 'None' } | { readonly _tag: 'Version'; readonly version: Of<typeof Version> }) =>
       cliProposal(journal, state, { ...line(key), move: 'open', input: {
         subject: { _tag: 'Onboarding' }, previous, value: directionValue,
       } })
@@ -531,7 +534,7 @@ test('a moved-basis direction draft still refuses acceptance after resubmission'
     const firstPhase = firstAccept.state.proposals.get(keys.first)?.phase
     if (firstPhase?._tag !== 'Accepted') return yield* Effect.die('the first direction must be accepted')
     const previous = { _tag: 'Version' as const, version: {
-      number: firstPhase.number, acceptedIn: firstPhase.acceptedIn, value: firstValue,
+      kind: 'Direction' as const, name: Name.make(String(firstValue.name)), number: firstPhase.number,
     } }
     // The draft is sent back while another direction based on the same version is accepted.
     const draftValue = value('Draft direction')

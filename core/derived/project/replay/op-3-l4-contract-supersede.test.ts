@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import { startChild } from '../../../actions/staff-session.ts'
@@ -102,7 +103,7 @@ test('accepting V3 while the V2 recheck is ReadyToReview supersedes it once', ()
     expect(phase.result._tag).toBe('Attempt')
     if (phase.result._tag !== 'Attempt') throw new Error('Expected the same result')
     expect(Number(phase.result.attempt.number)).toBe(1)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))))
 
 test('accepting V3 while the V2 recheck is Reviewing Waiting supersedes it', () => withJournal((path) =>

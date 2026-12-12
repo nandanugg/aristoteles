@@ -150,11 +150,6 @@ export const acceptEffectLines = (
   return [Markdown.make(`Accept proposal ${proposal.key} · ${tag}`)]
 }
 
-export const endEffectLines = (): readonly Of<typeof Markdown>[] => [
-  Markdown.make('End the project owned by the owner.'),
-  Markdown.make('Every session must end before the project closes.'),
-]
-
 export const actEffectLines = (project: Project, move: Of<typeof ActMove>): readonly Of<typeof Markdown>[] => {
   switch (move._tag) {
     case 'Answer': return answerEffectLines(project, move)
@@ -163,7 +158,6 @@ export const actEffectLines = (project: Project, move: Of<typeof ActMove>): read
     case 'TakeAsIs': return [Markdown.make(`Take ${taskLabel(project, move.task)} as is: ${move.why}`)]
     case 'TryAgain': return [Markdown.make(`Try ${taskLabel(project, move.task)} again.`)]
     case 'Start': return [Markdown.make('Start the project work.')]
-    case 'End': return endEffectLines()
     case 'Drop': return dropEffectLines(taskLabel(project, move.task), move)
     case 'Accept': return acceptEffectLines(project, move)
     case 'Split':

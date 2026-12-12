@@ -1,4 +1,5 @@
 import { Database } from 'bun:sqlite'
+import { journalGuidance } from '../../../services/project.ts'
 import { expect, test } from 'bun:test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -7,7 +8,6 @@ import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
-import { startProjectServer } from '../../../../adapters/web/project-server.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import { projectReportCommand } from '../../../../adapters/cli/commands/project.ts'
 import { runProjectCli } from '../../../../adapters/cli/project.ts'
@@ -18,7 +18,7 @@ import {
 import { digest, type Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
 import {
@@ -121,11 +121,14 @@ const reviewGroup = (
 
 const latestAccepted = (project: Project): Of<typeof DirectionVersion> => {
   let found: Of<typeof DirectionVersion> | undefined
+  let latest = 0
   for (const proposal of project.proposals.values()) {
     const version = acceptedVersion(proposal)
     if (version?.value._tag !== 'Direction') continue
-    if (!found || version.acceptedIn > found.acceptedIn)
-      found = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
+    if (version.acceptedIn > latest) {
+      latest = version.acceptedIn
+      found = { number: version.number, value: version.value }
+    }
   }
   return found ?? project.tasks.get(taskKey)!.direction
 }
@@ -216,7 +219,7 @@ test('a grouped review reads each member’s own recorded observation', () => wi
     ])
     expect(done.tasks.get(first)?.phase._tag).toBe('Done')
     expect(done.tasks.get(second)?.phase._tag).toBe('Done')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done)
   })))), 30_000)
 
 // B15: a parent re-observes the collected whole at its own review moment. A part's older
@@ -262,7 +265,7 @@ test('a parent break cites this review’s observation and returns the named par
       .toEqual([[second, 'Done', 'back']])
     expect(returned.state.tasks.get(first)?.phase._tag).toBe('Done')
     expect(returned.state.tasks.get(second)?.phase._tag).not.toBe('Done')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(returned.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(returned.state)
   })))), 30_000)
 
 // Finding 2/B12: identical outputs are told apart by the part the break names, not by
@@ -341,7 +344,7 @@ test('a parent break cites only this review’s capture', () => withJournal((pat
 // accepts this review's own observation only when it repeats the named part's review bytes.
 // A real tmux-backed review credential, no injected authority.
 test('the shipped review route takes only the parent review’s own capture', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   const prepared = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* openNested(journal, markerDirection())
@@ -358,7 +361,7 @@ test('the shipped review route takes only the parent review’s own capture', ()
     // first part's marker so the fresh capture is bound to that part (C7).
     writeFileSync(join(dir, 'marker'), '3')
     const status = yield* Effect.promise(() => runProjectCli(['wait', '--noguide'], {
-      cwd: dir, isTTY: true, env: { ...process.env, ARISTOTELES_DB: path },
+      cwd: dir, isTTY: true, env: { ...process.env },
       out: () => {}, err: () => {},
     }))
     expect(status).toBe(0)
@@ -381,7 +384,7 @@ test('the shipped review route takes only the parent review’s own capture', ()
   })))
   const runKey = session.key.slice('session:'.length)
   const token = 'run.' + runKey + '.' + '3'.repeat(64)
-  const area = join(dir, '.work', 'project-runs', digest(prepared.directory + '\0' + path))
+  const area = join(dir, '.work', 'test', 'project-runs')
   mkdirSync(area, { recursive: true })
   writeFileSync(join(area, runKey + '.json'), JSON.stringify({
     _tag: 'Review', session: { _tag: 'Session', key: session.key }, verifier: digest(token),
@@ -389,7 +392,7 @@ test('the shipped review route takes only the parent review’s own capture', ()
   }))
   const mux = (...args: string[]) => Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
   expect(mux('new-session', '-d', '-s', 'boot-' + runKey, 'sleep 60').exitCode).toBe(0)
-  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  const server = await startTestServer(path, {}, 0)
   const post = (facts: unknown) => fetch(new URL('api/project/submissions', server.url), {
     method: 'POST',
     headers: { origin: server.url.origin, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
@@ -419,7 +422,7 @@ test('the shipped review route takes only the parent review’s own capture', ()
 // artifact after the observation is the app's, B12).
 test('a command outcome is the receipt of its moment, never a fresh claim', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     writeFileSync(join(directory, 'marker'), '3')
     const journal = yield* open(path)
@@ -448,7 +451,7 @@ test('a command outcome is the receipt of its moment, never a fresh claim', () =
 // observation is a receipt of its moment and is not listed as an unaffected outcome.
 test('a recheck keeps file outcomes and re-observes command outcomes', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     writeFileSync(join(directory, 'marker'), '3')
     const journal = yield* open(path)
@@ -510,7 +513,7 @@ test('a later serial result that did not read the repaired image is returned for
 // be omitted; the file check applies only to an image that was reported.
 test('a fileless result enters ordinary review and its command observations prove it', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'marker'), '3')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, markerDirection())
@@ -524,13 +527,13 @@ test('a fileless result enters ordinary review and its command observations prov
     expect(seen).toMatchObject({ _tag: 'CommandOutput', stdout: '3' })
     const done = yield* reviewed(journal, yield* assigned(journal, ready, taskKey), taskKey, factsFor(ready, taskKey, seen))
     expect(done.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done.state)
   })))), 30_000)
 
 // Finding 1, CLI path: the trigger is the reported result, never the presence of `files`.
 test('work report without a files field triggers its command rules', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'marker'), '3')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, markerDirection())
@@ -547,7 +550,7 @@ test('work report without a files field triggers its command rules', () => withJ
 // changed is Stale, not a pass.
 test('a reused capture is refused when the workspace image changed', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'marker'), '3')
     writeFileSync(join(directory, 'plan.txt'), '7\n8')
     const journal = yield* open(path)
@@ -555,7 +558,7 @@ test('a reused capture is refused when the workspace image changed', () => withJ
     const commands = liveTaskCommands(directory)
     const reported = (yield* staffInput(journal, { ...line(taskKey), read: working.state.read, move: 'next',
       input: { attempt: 1, summary: 'Checked the artifact', files: [image('7\n8', 1, 'plan.txt')] } })).state
-    const db = new Database(path)
+    const db = new Database(join(path, 'journal.db'))
     try {
       db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
       expect(yield* Effect.result(runTaskCommands(journal, taskKey, commands)))

@@ -7,7 +7,7 @@ import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { heldTasks } from '../../core/derived/project/session-read.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, type ActMove, type ContractText, type ContractValue, type Evidence, type PreviousResult, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, type ActMove, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
@@ -301,7 +301,6 @@ export const actMoveWords = (move: Of<typeof ActMove>): string => {
     case 'TakeAsIs': return `Take task ${move.task} as is`
     case 'TryAgain': return `Try task ${move.task} again`
     case 'Start': return 'Start project work'
-    case 'End': return 'End the project'
     case 'Drop': return `Drop task ${move.task}`
     case 'Accept': return `Accept proposal ${move.proposal}`
     case 'Split': return `Split task ${move.task} into ${move.partition.parts.length} parts`
@@ -352,7 +351,8 @@ export const projectQuestionWords = (
 const encodeDirection = Schema.encodeSync(DirectionVersion)
 
 export const projectIntroductionWords = (
-  project: Project, session: LiveSession, read: Of<typeof ReadPosition>,
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  session: LiveSession, read: Of<typeof ReadPosition>,
 ): Of<typeof Introduction> => {
   const staff = staffOfSession(project, session)
   if (!staff) return Introduction.make('The session’s staffing version is missing.')
@@ -363,7 +363,7 @@ export const projectIntroductionWords = (
     const { summary, introduction, duties } = responsibility.value
     return [`Role ${role.name}`, summary, introduction, ...duties.map((duty) => `- ${duty}`)]
   })
-  const directions = acceptedDirections(project)
+  const directions = acceptedDirections(project, guidance)
   return Introduction.make([
     `Session introduction for ${staff.name}`,
     ...roles,
@@ -414,7 +414,8 @@ export const sessionWorkWords = (project: Project, session: StaffSession): Of<ty
 // A Thread that still holds a requested stop has not answered it after the host wait. The
 // stop's recorded event time is the clock; the owner settles it in T3 Code.
 export const threadNotStopped = (
-  project: Project, session: StaffSession, events: readonly StoredEvent[], now: number,
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  session: StaffSession, events: readonly StoredEvent[], now: number,
 ): Of<typeof Markdown> | null => {
   if (session._tag !== 'Live' && session._tag !== 'Paused') return null
   const staff = staffOfSession(project, session)
@@ -424,7 +425,7 @@ export const threadNotStopped = (
   const requested = events.findLast((event) => event.line === 'Task' && event.key === task.key &&
     event.from === 'Working' && event.move === 'stop')
   if (requested === undefined) return null
-  const wait = Number(settingsOf(project).hostWait) * 60_000
+  const wait = Number(settingsOf(project, guidance).hostWait) * 60_000
   if (now - requested.at.epochMilliseconds <= wait) return null
   return staff ? threadNotStoppedWords(staff) : null
 }
@@ -435,7 +436,11 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
     switch (event.line) {
       case 'Project': {
         if (event.move === 'apply') {
-          const proposal = project.proposals.get(event.input.proposal)
+          if (event.input._tag === 'Version') {
+            const { version } = event.input
+            return `Applied shared guidance ${version.kind}/${version.name} version ${version.number}`
+          }
+          const proposal = event.input._tag === 'Proposal' ? project.proposals.get(event.input.proposal) : undefined
           if (proposal?.phase._tag === 'Accepted') {
             const { value } = proposal.subject
             const { number } = proposal.phase

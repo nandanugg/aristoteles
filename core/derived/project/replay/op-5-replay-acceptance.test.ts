@@ -153,8 +153,8 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
     line: 'Task', key, read: child.state.read, move: 'review', input: { facts: { outcomes: [], findings: [] } },
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(child.state, { line: 'Task', key })) }))).state
 })
-const launchRun = (dir: string, journal: Journal, path: string, key: string, record: object) => {
-  const area = join(dir, '.work', 'project-runs', digest(journal.directory.href + '\0' + path))
+const launchRun = (dir: string, _journal: Journal, _path: string, key: string, record: object) => {
+  const area = join(dir, '.work', 'test', 'project-runs')
   mkdirSync(area, { recursive: true })
   writeFileSync(join(area, key + '.json'), JSON.stringify(record))
   const socket = bootstrapSocket(dir)
@@ -166,10 +166,10 @@ const launchRun = (dir: string, journal: Journal, path: string, key: string, rec
   }
   return { mux, area }
 }
-const runArea = (dir: string, journal: Journal, path: string) =>
-  join(dir, '.work', 'project-runs', digest(journal.directory.href + '\0' + path))
-const stopArea = (dir: string, journal: Journal, path: string) =>
-  join(dir, '.work', 'project-stops', digest(journal.directory.href + '\0' + path))
+const runArea = (dir: string, _journal: Journal, _path: string) =>
+  join(dir, '.work', 'test', 'project-runs')
+const stopArea = (dir: string, _journal: Journal, _path: string) =>
+  join(dir, '.work', 'test', 'project-stops')
 const token = (run: string) => 'run.' + run + '.' + '8'.repeat(64)
 const reviewRun = (run: string, queuedIn: number, line: object) => ({
   _tag: 'Review', session: { _tag: 'Session', key: session.key }, verifier: digest(token(run)), queuedIn, line,
@@ -217,7 +217,7 @@ const reviewFacts = (project: Project, key: Of<typeof TaskKey>) => {
 
 test('acceptanceRestart replaces one child, appends nothing, and retries acceptance on V3', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* shellProjectFor(journal)
     state = yield* openParent(journal, state)
@@ -239,7 +239,7 @@ test('acceptanceRestart replaces one child, appends nothing, and retries accepta
     const proposalRun = '9'.repeat(32)
     launchRun(directory, journal, path, proposalRun, reviewRun(proposalRun, pending.phase.assignment.queuedIn,
       { _tag: 'Proposal', key: pending.key }))
-    const db = new Database(path)
+    const db = new Database(join(path, 'journal.db'))
     try {
       // The stop is confirmed and its record removed; the process then dies before the append.
       launched.mux('kill-session', '-t', '=boot-' + childRun)
@@ -249,7 +249,7 @@ test('acceptanceRestart replaces one child, appends nothing, and retries accepta
       const before = state.read
       const actor = { _tag: 'Review' as const, session, line: 'Proposal' as const, key: pending.key,
         queuedIn: pending.phase.assignment.queuedIn }
-      const failed = yield* Effect.result(submitThrough(journal, projectRuns(directory, path, journal), {
+      const failed = yield* Effect.result(submitThrough(journal, projectRuns(directory, journal), {
         read: before, line: 'Proposal', key: pending.key, move: 'review',
         input: { facts: evidence('Holds', 'Contract') },
       }, actor))
@@ -259,7 +259,7 @@ test('acceptanceRestart replaces one child, appends nothing, and retries accepta
       // A restart replaces exactly one child and appends no release and no back.
       db.exec('DROP TRIGGER interrupted')
       chmodSync(launched.area, 0o700)
-      yield* projectRuns(directory, path, journal).review
+      yield* projectRuns(directory, journal).review
       expect(readdirSync(stopArea(directory, journal, path))).toEqual([])
       const replacement = yield* untilLiveTaskRun(directory, journal, path, assigned.assignment.queuedIn)
       expect(replacement).toHaveLength(1)
@@ -270,11 +270,11 @@ test('acceptanceRestart replaces one child, appends nothing, and retries accepta
         _tag: 'Reviewing', assignment: { _tag: 'Assigned', queuedIn: assigned.assignment.queuedIn },
       })
       // A second reconcile opens no second child and appends nothing.
-      yield* projectRuns(directory, path, journal).review
+      yield* projectRuns(directory, journal).review
       expect(liveTaskRuns(directory, journal, path, assigned.assignment.queuedIn)).toHaveLength(1)
       expect(yield* journal.eventsAfter(before)).toEqual([])
       // The retried acceptance commits once, releases once, and never appends a recheck before it.
-      const accepted = yield* submitThrough(journal, projectRuns(directory, path, journal), {
+      const accepted = yield* submitThrough(journal, projectRuns(directory, journal), {
         read: before, line: 'Proposal', key: pending.key, move: 'review',
         input: { facts: evidence('Holds', 'Contract') },
       }, actor)
@@ -313,7 +313,7 @@ test('acceptanceRestart replaces one child, appends nothing, and retries accepta
 // stopped on restart, its review stays Waiting, and no event is appended.
 test('durableLaunch stops an orphan child and keeps its review Waiting', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* shellProjectFor(journal)
     // One root task goes to a waiting review through the real work path.
@@ -333,7 +333,7 @@ test('durableLaunch stops an orphan child and keeps its review Waiting', () => w
       waiting.assignment.queuedIn + 1, { _tag: 'Task', key: parentKey }))
     try {
       const before = yield* readOpenProject(journal)
-      yield* projectRuns(directory, path, journal).review
+      yield* projectRuns(directory, journal).review
       expect(observeBootstrap(directory, orphanRun)).not.toBe('live')
       expect(existsSync(join(launched.area, orphanRun + '.json'))).toBe(false)
       expect(yield* journal.eventsAfter(before.read)).toEqual([])
@@ -349,7 +349,7 @@ test('durableLaunch stops an orphan child and keeps its review Waiting', () => w
 // released and reopened by the next poll, exactly once.
 test('durableLaunch gives an assigned proposal review exactly one child on the next poll', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const journal = yield* open(path)
     const fixture = yield* pendingFixReview(journal)
     const state = fixture.state
@@ -360,7 +360,7 @@ test('durableLaunch gives an assigned proposal review exactly one child on the n
     const before = state.read
     // The assignment committed but its child never launched.
     expect(runRecords(directory, journal, path)).toEqual([])
-    yield* projectRuns(directory, path, journal).review
+    yield* projectRuns(directory, journal).review
     const live = runRecords(directory, journal, path).filter(({ key, record }) =>
       record._tag === 'Review' && record.line._tag === 'Proposal' &&
       record.line.key === fixProposal && record.queuedIn === queuedIn && observeBootstrap(directory, key) === 'live')
@@ -368,7 +368,7 @@ test('durableLaunch gives an assigned proposal review exactly one child on the n
     const appended = (yield* journal.eventsAfter(before)).map((event) => [event.line, event.move])
     expect(appended).toEqual([['Proposal', 'release'], ['Proposal', 'assign']])
     // A second poll finds the live child and appends nothing.
-    yield* projectRuns(directory, path, journal).review
+    yield* projectRuns(directory, journal).review
     expect(runRecords(directory, journal, path).filter(({ record }) =>
       record._tag === 'Review' && record.queuedIn === queuedIn)).toHaveLength(1)
     expect(yield* journal.eventsAfter((yield* readOpenProject(journal)).read)).toEqual([])
@@ -379,7 +379,7 @@ test('durableLaunch gives an assigned proposal review exactly one child on the n
 // poll, exactly once.
 test('durableLaunch gives an assigned contract proposal review exactly one child on the next poll', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* shellProjectFor(journal)
     state = yield* openParent(journal, state)
@@ -392,7 +392,7 @@ test('durableLaunch gives an assigned contract proposal review exactly one child
     const before = state.read
     // The assignment committed but its child never launched.
     expect(runRecords(directory, journal, path)).toEqual([])
-    yield* projectRuns(directory, path, journal).review
+    yield* projectRuns(directory, journal).review
     const live = runRecords(directory, journal, path).filter(({ key, record }) =>
       record._tag === 'Review' && record.line._tag === 'Proposal' && record.line.key === contractKey &&
       record.queuedIn === queuedIn && observeBootstrap(directory, key) === 'live')
@@ -400,7 +400,7 @@ test('durableLaunch gives an assigned contract proposal review exactly one child
     const appended = (yield* journal.eventsAfter(before)).map((event) => [event.line, event.move])
     expect(appended).toEqual([['Proposal', 'release'], ['Proposal', 'assign']])
     // A second poll finds the live child and appends nothing.
-    yield* projectRuns(directory, path, journal).review
+    yield* projectRuns(directory, journal).review
     expect(runRecords(directory, journal, path).filter(({ record }) =>
       record._tag === 'Review' && record.line._tag === 'Proposal' &&
       record.line.key === contractKey && record.queuedIn === queuedIn)).toHaveLength(1)
@@ -411,7 +411,7 @@ test('durableLaunch gives an assigned contract proposal review exactly one child
 // exactly one child by the next poll, so `work wait` never strands an Assigned review.
 test('durableLaunch gives an assigned task review exactly one child on the next poll', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* shellProjectFor(journal)
     state = (yield* send(journal, state.read)).state
@@ -432,7 +432,7 @@ test('durableLaunch gives an assigned task review exactly one child on the next 
     const queuedIn = phase.assignment.queuedIn
     const before = assigned.read
     expect(runRecords(directory, journal, path)).toEqual([])
-    yield* projectRuns(directory, path, journal).review
+    yield* projectRuns(directory, journal).review
     const live = runRecords(directory, journal, path).filter(({ key, record }) =>
       record._tag === 'Review' && record.line._tag === 'Task' && record.line.key === parentKey &&
       record.queuedIn === queuedIn && observeBootstrap(directory, key) === 'live')
@@ -442,7 +442,7 @@ test('durableLaunch gives an assigned task review exactly one child on the next 
     expect(reopened.read).toBe(before)
     expect(reopened.tasks.get(parentKey)?.phase).toEqual(phase)
     // A second poll finds the live child and opens no second one.
-    yield* projectRuns(directory, path, journal).review
+    yield* projectRuns(directory, journal).review
     expect(runRecords(directory, journal, path).filter(({ record }) =>
       record._tag === 'Review' && record.line._tag === 'Task' &&
       record.line.key === parentKey && record.queuedIn === queuedIn)).toHaveLength(1)

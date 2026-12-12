@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
 import { observeSession, startChild } from '../../../actions/staff-session.ts'
@@ -17,7 +18,7 @@ import { activateTasks, draftFor, promptDirection, reviewAs, send, taskKey } fro
 
 // The Codex Brief-1 probes, inverted: each test now asserts the fixed behaviour.
 const historyAt = (journal: Journal) =>
-  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events)))
+  Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events, journalGuidance(journal).snapshot())))
 
 const first = TaskKey.make('task:serial-first')
 const second = TaskKey.make('task:serial-second')
@@ -150,14 +151,14 @@ test('B2: the same journal suffix projects the same result from the fold it buil
     const repaired = yield* finish(journal, prepared.state, first, file('A1\nFACT\nC1repair', 3), quote(3, 'C1repair'))
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
     const prefix = events.filter((event) => event.number < repaired.event.number)
-    const folded = Result.getOrThrow(foldWithHistory(prefix))
+    const folded = Result.getOrThrow(foldWithHistory(prefix, null, journalGuidance(journal).snapshot()))
     const suffix = [repaired.event, ...repaired.following]
     const correct = Result.getOrThrow(continueFolded(suffix, folded)).state
     expect(correct).toEqual(repaired.state)
     // A base assembled outside the fold is refused, so a caller's Done map cannot steer the suffix.
     const tampered = { state: folded.state, history: Object.assign(new Map(folded.history), {
       reported: folded.history.reported, openedAt: folded.history.openedAt, spent: folded.history.spent, added: folded.history.added,
-      lastHeld: folded.history.lastHeld,
+      lastHeld: folded.history.lastHeld, guidance: folded.history.guidance,
     }) }
     expect(continueFolded(suffix, tampered)).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
   })))))
@@ -216,7 +217,7 @@ test('B6: two Independent writers that change one line differently are refused i
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(reviewer.read)).toEqual([])
     expect(reviewer.tasks.get(taskKey)?.phase._tag).toBe('Reviewing')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(reviewer)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(reviewer)
   })))))
 
 for (const [label, earlier, later, image] of [
@@ -271,7 +272,7 @@ test('B9: dropping a parent drops a current Done part’s open question in the s
       line: 'Question', key: QuestionKey.make('question:child'), from: 'Open', move: 'drop',
     }])
     expect(drop.state.tasks.get(first)?.questions.get(QuestionKey.make('question:child'))?.state._tag).toBe('Dropped')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(drop.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(drop.state)
   })))))
 
 test('B5: a Done return joins the queue and a full staff refuses the pickup', () =>
@@ -318,5 +319,5 @@ test('B8: an unsourced quote owned by a nested serial part returns the direct pa
     expect(returned.state.tasks.get(taskKey)?.phase._tag).toBe('Split')
     expect(returned.state.tasks.get(second)?.phase._tag).toBe('Split')
     expect(returned.state.tasks.get(piece)?.phase._tag).toBe('Sent')
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(returned.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(returned.state)
   })))))

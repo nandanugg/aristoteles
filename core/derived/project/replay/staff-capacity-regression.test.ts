@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { dirname } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { staffSessionOperations, type Sessions } from '../../../../adapters/live/staff-session.ts'
@@ -56,7 +57,7 @@ test('two separate first work attempts fill both slots, and the third is refused
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'NoCapacity' } })
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
     expectConsistent(state)
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))))
 
 test('the live work-child port refuses the third first attempt before launching it', () =>
@@ -72,7 +73,7 @@ test('the live work-child port refuses the third first attempt before launching 
       observe: () => Effect.succeed('Running'),
       child: () => Effect.sync(() => { launches++ }),
     }
-    const operations = staffSessionOperations(dirname(path), journal, provider)
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)
     for (const key of keys.slice(0, 2)) {
       const started = yield* operations.child(live.key, key, 'Work', staffedIn(state))
       state = started.state

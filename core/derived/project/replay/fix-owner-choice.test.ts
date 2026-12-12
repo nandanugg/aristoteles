@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { Database } from 'bun:sqlite'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
@@ -172,7 +173,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
       }
       const events = yield* projectEvents(journal, ReadPosition.make(page.current()?.read ?? 0))
       expect(Result.getOrThrow(receiveProjectPayload(page, yield* Effect.promise(() => events.json())))).toEqual(state)
-      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin)))).toEqual(state)
+      expect(Result.getOrThrow(fold(yield* journal.eventsAfter(origin), null, journalGuidance(journal).snapshot()))).toEqual(state)
       if (blocked) break
       const task = state.tasks.get(taskKey)
       expect(task?.phase._tag).toBe(step.state.phase === 'SentAgain' ? 'Sent' : 'Raised')
@@ -249,7 +250,7 @@ test('task closure and pending fix withdrawal share one append', () =>
     }, byPipeline)
     const reviewed = yield* reviewFix(journal, submitted)
     const write = (sql: string) => Effect.sync(() => {
-      const db = new Database(path)
+      const db = new Database(join(path, 'journal.db'))
       try { db.exec(sql) } finally { db.close() }
     })
     yield* write(`CREATE TRIGGER fail_withdrawal BEFORE INSERT ON project_event WHEN NEW.number = ${reviewed.read + 2}
@@ -279,7 +280,7 @@ for (const retained of [false, true]) test('page take as is requires an actual f
     expect(response.status).toBe(retained ? 200 : 409)
     const events = yield* journal.eventsAfter(state.read)
     expect(events).toHaveLength(retained ? 1 : 0)
-    const current = Result.getOrThrow(fold(events, state))
+    const current = Result.getOrThrow(fold(events, state, journalGuidance(journal).snapshot()))
     expect(current?.tasks.get(taskKey)?.phase).toMatchObject(retained
       ? { _tag: 'Done', accepted: { _tag: 'Owner', why }, result: { summary: 'Result' } }
       : { _tag: 'Raised', retained: { _tag: 'NoResult' } })

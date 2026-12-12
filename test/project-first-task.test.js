@@ -28,33 +28,34 @@ const quote = (word) => "'" + word.replaceAll("'", "'\\''") + "'"
 
 test('shipped work refuses an older SQLite format before writing', () => {
   const dir = mkdtempSync(join(tmpdir(), 'project-format-'))
-  const db = join(dir, 'old.db')
+  const db = join(dir, '.work', 'test')
   try {
     git(dir, 'init', '-q')
     git(dir, 'config', 'user.name', owner.name)
-    const database = new Database(db)
+    mkdirSync(db, { recursive: true })
+    const database = new Database(join(db, 'journal.db'))
     database.exec("PRAGMA user_version=28; CREATE TABLE previous(value TEXT); INSERT INTO previous VALUES ('kept')")
     database.close()
-    const original = readFileSync(db)
+    const original = readFileSync(join(db, 'journal.db'))
     const yaml = join(dir, 'project.yaml')
     writeFileSync(yaml, Bun.YAML.stringify({ owner, roles: [host, pipeline], staff }))
-    for (const args of [['status'], ['start'], ['onboard', 'open', '--file=' + yaml]]) {
+    for (const args of [['status'], ['start'], ['onboard', 'open', '--project=test', '--file=' + yaml]]) {
       const result = Bun.spawnSync([process.execPath, bin, ...args], {
-        cwd: dir, env: { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: db, WORK_NO_OPEN: '1' },
+        cwd: dir, env: { ...process.env, WORK_DIR: dir, WORK_NO_OPEN: '1' },
       })
       expect(result.exitCode).toBe(1)
       expect(result.stdout.toString() + result.stderr.toString()).toContain(`not a format ${PROJECT_FORMAT} project journal`)
-      expect(readFileSync(db).equals(original)).toBe(true)
+      expect(readFileSync(join(db, 'journal.db')).equals(original)).toBe(true)
     }
-    expect(existsSync(join(dir, '.work'))).toBe(false)
-    expect(existsSync(join(dir, 'project-ui'))).toBe(false)
+    expect(existsSync(join(dir, '.work', 'test', 'project-ui'))).toBe(false)
+    expect(existsSync(join(dir, '.work', 'test', 'project-ui'))).toBe(false)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }, 30_000)
 
 test('the bundled CLI and served page complete the local first task and refuse stale input', async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'project-first-task-'))
   const dir = join(scratch, 'repo')
-  const db = join(scratch, 'project.db')
+  const db = join(dir, '.work', 'test')
   const captures = join(scratch, 'launches')
   const path = join(scratch, 'bin')
   mkdirSync(dir)
@@ -91,8 +92,7 @@ else
 fi
 exec sleep 90
 `, { mode: 0o700 })
-  const env = { ...process.env, PATH: path + ':' + process.env.PATH, WORK_DIR: dir,
-    ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
+  const env = { ...process.env, PATH: path + ':' + process.env.PATH, WORK_DIR: dir, WORK_NO_OPEN: '1' }
   for (const key of ['TMUX', 'TMUX_PANE', 'ARISTOTELES_SESSION', 'ARISTOTELES_TOKEN']) delete env[key]
   const call = async (args, options = {}) => {
     const childEnv = { ...env, ...(options.token ? { ARISTOTELES_TOKEN: options.token } : {}) }
@@ -103,7 +103,7 @@ exec sleep 90
     // that process, so they read the pane the fake launch recorded.
     try { childEnv.TMUX_PANE = readFileSync(join(captures, 'host.pane'), 'utf8').trim() } catch {}
     try {
-      const marker = JSON.parse(readFileSync(join(dir, '.work', 'current-host'), 'utf8'))
+      const marker = JSON.parse(readFileSync(join(dir, '.work', 'test', 'current-host'), 'utf8'))
       if (marker?.address?._tag === 'Pane') childEnv.TMUX_PANE = marker.address.id
       if (marker?.address?._tag === 'Thread') childEnv.T3CODE_THREAD_ID = marker.address.id
     } catch {}
@@ -133,16 +133,19 @@ exec sleep 90
     put('project.yaml', { owner, roles: [host, pipeline], staff: local, subscription })
     await ok(['skill', 'install'])
     expect(existsSync(join(dir, '.claude/skills/aristoteles/SKILL.md'))).toBe(true)
-    await ok(['onboard', 'open', '--file=project.yaml'])
+    await ok(['onboard', 'open', '--project=test', '--file=project.yaml'])
     const web = await ok(['start', '--detach'])
     const url = new URL(/Project page (http:[^\s]+)/u.exec(web)?.[1])
-    const record = readdirSync(join(scratch, 'project-ui')).find((name) => name.endsWith('.json'))
-    const webRecord = join(scratch, 'project-ui', record)
+    const record = readdirSync(join(dir, '.work', 'test', 'project-ui')).find((name) => name.endsWith('.json'))
+    const webRecord = join(dir, '.work', 'test', 'project-ui', record)
     webPid = JSON.parse(readFileSync(webRecord, 'utf8')).pid
     trackPageServer(db, dir)
     const state = async () => (await (await fetch(new URL('api/project/snapshot', url))).json()).project
     const basis = async () => '--on=' + (await state()).read
-    const events = async () => (await fetch(new URL('api/project/events?after=0', url))).json()
+    const events = async () => {
+      const body = await (await fetch(new URL('api/project/events?after=0', url))).json()
+      return Array.isArray(body) ? body : body.events
+    }
     const submit = (body, route = 'api/project/submissions') => fetch(new URL(route, url), {
       method: 'POST', headers: { origin: url.origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
     })
@@ -325,11 +328,12 @@ exec sleep 90
     const project = await state()
     const acceptedProposal = project.proposals.find(({ key }) => key === 'proposal:direction')
     const accepted = {
+      kind: 'Direction',
+      name: acceptedProposal.subject.value.name,
       number: acceptedProposal.phase.number,
-      acceptedIn: acceptedProposal.phase.acceptedIn,
-      value: acceptedProposal.subject.value,
     }
-    const prompt = accepted.value.standards[0].rules[1]
+    const acceptedValue = acceptedProposal.subject.value
+    const prompt = acceptedValue.standards[0].rules[1]
     writeFileSync(join(dir, 'sample.md'), 'Local first result\n')
     const task = async (key, name) => {
       put('task.yaml', { key, name, goal: 'Write the local result', role: pipeline.key, reviewer: { _tag: 'Role', key: project.roles.find(({ _tag }) => _tag === 'Pipeline').key },
@@ -344,7 +348,7 @@ exec sleep 90
       return apply(['report', key, await basis(), '--file=report.yaml'], live.token, label)
     }
     const workBrief = await ok(['wait'], live)
-    for (const rule of accepted.value.standards[0].rules) expect(workBrief).toContain(rule.text)
+    for (const rule of acceptedValue.standards[0].rules) expect(workBrief).toContain(rule.text)
     const beforeCrash = await report(key, {}, 'begin')
     const finish = async (attempt, result, outcome, work = { key, name, returned: true }) => {
       const { key, name, returned: expectingReturn = true, found } = work
@@ -358,7 +362,7 @@ exec sleep 90
       await apply(['wait'], live.token, 'assign task review')
       const child = await fresh(before)
       expect(await ok(['wait'], { token: child.token })).toContain('Clear wording')
-      const { name: directionName, text } = accepted.value
+      const { name: directionName, text } = acceptedValue
       put('facts.yaml', { outcomes: [
         { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionName, text }, evidence: taskEvidence(result) },
         { _tag: outcome, criterion: prompt, evidence: taskEvidence(result) },

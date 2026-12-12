@@ -1,7 +1,7 @@
 // The singleOwner witness: one accountable owner makes every coordination decision, and
 // staffing is AI staff only. Each trace action is driven against the real engine: a
 // coordination act is a real owner move (proposal accept, settings change, start, wide relay,
-// budget decision, end), a person trying to serve a workflow role is refused by the staffing
+// budget decision), a person trying to serve a workflow role is refused by the staffing
 // schema, and an AI staff's coordination act is refused. The mutant lets a person into
 // staffing; the schema's refusal is the disagreement it proves.
 import { expect, test } from 'bun:test'
@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit, type AuthenticatedActor } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
-import { readOpenProject, observeSession } from '../../../actions/staff-session.ts'
+import { readOpenProject } from '../../../actions/staff-session.ts'
 import {
   acceptStaffing, cliProposal, evidence, proposeSettings, settingsValue,
 } from '../../../../src/store/proposal.probe.ts'
@@ -31,7 +31,7 @@ import { expectConsistent } from './derivation.probe.ts'
 
 const check = 'singleOwner'
 const kinds = ['success', 'fault', 'mutant'] as const
-const actOrder = ['Accept', 'Settings', 'Start', 'Relay', 'Budget', 'End'] as const
+const actOrder = ['Accept', 'Settings', 'Start', 'Relay', 'Budget'] as const
 
 const maker = role('maker')
 const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key, pipeline.key, maker.key], subagents: 2 })
@@ -137,17 +137,9 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
           actors.add(actor)
           return true
         }
-        case 'Start':
-        case 'End': {
-          // Ending the project is the engine's move once every session is Ended.
-          if (act === 'End' && actor === 'Owner') {
-            for (const item of [...project.sessions.values()]) {
-              if (item._tag === 'Ended') continue
-              project = (yield* observeSession(journal, project, item.key, 'Ended')).state
-            }
-          }
+        case 'Start': {
           const took = yield* Effect.result(submit(journal,
-            { read: project.read, line: 'Project', move: act === 'Start' ? 'start' : 'end', input: {} }).pipe(as(authority)))
+            { read: project.read, line: 'Project', move: 'start', input: {} }).pipe(as(authority)))
           if (Result.isFailure(took)) { refusal(took.failure.code); return false }
           project = took.success.state
           done += 1
@@ -157,9 +149,13 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
         case 'Relay': {
           let key = pendingAct.get(act)
           if (key === undefined) {
+            const proposed = yield* proposeSettings(journal, project,
+              settingsValue(3, 6), ProposalKey.make('proposal:single-owner-relay-' + stepIndex))
+            project = proposed.state
             key = RelayedActKey.make('act:single-owner-' + stepIndex)
             const relayed = yield* submit(journal, { read: project.read, line: 'Act', key, move: 'relay',
-              input: { words: Markdown.make('End the work.'), move: { _tag: 'End' } } }).pipe(as(hostActor(project)))
+              input: { words: Markdown.make('Accept the settings change.'),
+                move: { _tag: 'Accept', proposal: proposed.key } } }).pipe(as(hostActor(project)))
             project = relayed.state
             pendingAct.set(act, key)
           }
@@ -210,23 +206,21 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
         default: throw new Error('Unknown single owner witness action: ' + step.action)
       }
       if (mutantRefused) break
-      const ended = project.phase._tag === 'Ended'
-      if (!ended) project = yield* readOpenProject(journal)
+      project = yield* readOpenProject(journal)
       expectConsistent(project)
       const expected = model(step)
       expect(staffed).toBe(expected.staffed)
       expect(done).toBe(expected.done)
       expect([...actors].sort()).toEqual(['Owner'])
       expect([...refused].sort((a, b) => a - b)).toEqual([...expected.refused].sort((a, b) => a - b))
-      if (ended) break
     }
     if (kind === 'success') {
-      expect(done).toBe(6)
+      expect(done).toBe(5)
       expect(refused.size).toBe(0)
     }
     if (kind === 'fault') {
       expect([...refused].sort()).toEqual([2, 3])
-      expect(done).toBe(6)
+      expect(done).toBe(5)
     }
     if (kind === 'mutant') expect(mutantRefused).toBe(true)
   })))))

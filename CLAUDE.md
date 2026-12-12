@@ -53,7 +53,7 @@ proposal's Reviewing `next` as `review`.
 
 | Line | States | Moves |
 | --- | --- | --- |
-| Project | Onboarding, Activating, RollingBack, Active, Started, Ended | `open`, `next`, `apply`, `back`, `start`, `end` |
+| Project | Onboarding, Activating, RollingBack, Active, Started | `open`, `next`, `apply`, `back`, `start` |
 | Task | Sent, Working, ReadyToReview, Reviewing, Done, Split, Raised, Requested, Dropped | `open`, `next`, `split`, `drop`, `stop`, `raise`, `track`, `restart`, `recheck`, `assign`, `release`, `back`, `joinParts`, `redistribute`, `assess`, `tryAgain`, `applyFix`, `addBudget`, `takeAsIs`, `stopped`, `close` |
 | Session | Starting, Live, Paused, Ended | `open`, `next`, `cancel`, `report` |
 | Question | Open, Answered, Dropped | `open`, `answer`, `drop` |
@@ -89,14 +89,14 @@ proposal's Reviewing `next` as `review`.
 ## Sessions and the runner
 
 A session's address is a tmux `Pane` or a T3 Code `Thread`. One project runs every session on
-one runner, derived from the host session's address tag; `work session start` picks the runner
+one runner, derived from the host session's address tag; `work session start --project=<name>` picks the runner
 from where it runs (`T3CODE_THREAD_ID`, else `TMUX_PANE`) and refuses with
 "Run this from a T3 Code thread or a tmux pane." The seam is `adapters/live/runner.ts`: one
 mapped record with `Pane` and `Thread` jobs for spawn, observe, stop and cleanup. The T3 Code
 calls are pinned in `adapters/live/t3-contract.ts`; `t3` resolves from
 `~/.t3/runtime/service-state.json`, the newest `~/.t3/runtime/versions/<v>/t3`, then PATH.
 A T3 staff thread gets its token, session and nonce in a private chmod-600 launch file under
-`.work/project-runs`, named by its first prompt. A thread's end is the existing cooperative
+`.work/<name>/project-runs`, named by its first prompt. A thread's end is the existing cooperative
 stop: `Working.stop` asks, the staff confirms `stopped`, and aristoteles records Ended after
 `t3 thread show --json` reports `activeRunId` null, `pendingRequestCount` 0 and settled. Usage
 for a thread comes from `~/.t3/userdata/statev2.sqlite` and the native Claude transcript or
@@ -116,7 +116,10 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
 - `core/model/`: the Quint models (`lines.qnt`, `people.qnt`, `activation.qnt`), the checks
   (`core/model/checks/` and `core/model/checks/registry.tsv`) and the runners (`spec.sh`, `tlc.sh`,
   `run-checks.sh`). See `core/model/README.md`.
-- `src/store/`: the SQLite journal, locks and the store format (`schema.ts`).
+- `src/store/`: the SQLite journal, locks, the shared guidance store (`guidance.ts`,
+  `.aristoteles/guidance.db`, `GUIDANCE_FORMAT`) and the journal format (`schema.ts`).
+  `src/domain/project/version.ts` is the reference-only `Version`; Project picks and the
+  store snapshot live beside the projection, never in the journal as copies.
 - `adapters/cli/`: the `work` commands. `adapters/web/`: the HTTP server and the Project page
   (`adapters/web/app/`). `adapters/live/`: the runner seam (`runner.ts`, `t3-contract.ts`), tmux
   sessions and T3 Code threads, launches, markers and usage reading.
@@ -164,6 +167,9 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
 - `bun run spec:check`, `bun run spec:tlc` and `sh core/model/run-checks.sh`: the models, their
   checks and mutants; a check over its expected seconds fails the run.
 - `bun run spec:conformance`: the model witnesses replayed against the journal.
+- `work guidance list` and `work guidance show <kind>/<name>`: read the shared guidance store.
+  A project picks versions in onboarding; an accepted change appends the next store version
+  and a sync before a submission read follows the latest.
 
 ## Keep this guide current
 

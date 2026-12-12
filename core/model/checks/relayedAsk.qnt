@@ -1,6 +1,6 @@
 // A wide act is never applied at relay time: it is asked to the owner first.
 //
-// `askGuard` makes the host open an owner ask for a wide move (end the project or
+// `askGuard` makes the host open an owner ask for a wide move (a task drop or
 // the host's own wide judgment). Without it the move applies in the host's session
 // with no owner confirmation, so an unasked wide act is recorded as done.
 //

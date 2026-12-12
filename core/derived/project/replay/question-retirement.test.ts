@@ -1,6 +1,7 @@
 // B9: one retirement rule for questions. A dropped task accepts no new question, and dropping a
 // parent drops a Done child's open question in the same append.
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result } from 'effect'
 import { Authority, submit } from '../../../actions/project.ts'
 import { startChild } from '../../../actions/staff-session.ts'
@@ -97,5 +98,5 @@ test('B9: dropping a waiting parent drops a Done child\'s open question in the s
     expect(dropped.state.tasks.get(firstKey)?.questions.get(subject.key)?.state).toMatchObject({ _tag: 'Dropped', why })
     expect(questionsFor(dropped.state, dropped.state.owner)).toEqual([])
     expect(questionsFor(dropped.state, session)).toEqual([])
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(dropped.state)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(dropped.state)
   })))))

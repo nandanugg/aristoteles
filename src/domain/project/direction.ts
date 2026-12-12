@@ -1,4 +1,4 @@
-import { versionOf } from './version.ts'
+import { itemVersionOf } from './version.ts'
 import { Effect, Schema } from 'effect'
 import { Command, Lines, Quote } from './evidence.ts'
 import {
@@ -90,7 +90,7 @@ export const Direction = Schema.TaggedStruct('Direction', {
 export type Direction = Of<typeof Direction>
 // The names a task may use and a Standard may scope by: declared facts and declared artifacts.
 export const declaredNames = (direction: Direction): ReadonlySet<Of<typeof Name>> => declaredNameSet(direction)
-export const DirectionVersion = versionOf(Direction)
+export const DirectionVersion = itemVersionOf(Direction)
 
 // Every artifact the accepted directions declare, one entry per name. The first declaration
 // keeps its metadata, so the same list reads the same on the page and in the fold.

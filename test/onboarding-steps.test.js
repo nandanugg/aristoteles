@@ -31,15 +31,15 @@ test('the owner walks Directions to Staffing through the locked steps', () =>
     const opened = yield* startFixtureSession(journal, (yield* create(journal)).state)
     const directed = yield* waiting(journal, opened.state, 'proposal:direction', direction)
     const project = yield* waiting(journal, directed, 'proposal:checker', role)
-    Bun.spawnSync(['git', 'init', '-q', dirname(path)])
-    Bun.spawnSync(['git', '-C', dirname(path), 'config', 'user.name', owner.name])
-    const server = yield* Effect.promise(() => startProjectServer(dirname(path), { ARISTOTELES_DB: path }, 0))
+    Bun.spawnSync(['git', 'init', '-q', dirname(dirname(path))])
+    Bun.spawnSync(['git', '-C', dirname(dirname(path)), 'config', 'user.name', owner.name])
+    const server = yield* Effect.promise(() => startProjectServer(dirname(dirname(path)), 'test', {}, 0))
     let browser
     try {
       browser = yield* Effect.promise(() => openProjectPage(server.url.href))
       const page = browser.page
       yield* Effect.promise(() => browser.read(Number(project.read)))
-      const name = basename(dirname(path))
+      const name = basename(path)
       yield* Effect.promise(() => page.getByRole('heading', { name: 'Set up ' + name, exact: true }).waitFor())
       yield* Effect.promise(() => page.getByText(name + ' / Onboarding', { exact: true }).waitFor())
 

@@ -59,7 +59,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
     try {
       expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
       expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
-      const db = join(dir, '.work', 'journal.db')
+      const db = join(dir, '.work', 'test')
       mkdirSync(join(dir, '.work'), { recursive: true })
 
       const opening = block(onboarding, 'Opening')
@@ -67,10 +67,10 @@ test('a fake host onboards using only work guide topics and their examples', () 
       opening.staff.model = 'test-model'
       opening.staff.launch = 'sleep 1'
       writeFileSync(join(dir, 'project.yaml'), Bun.YAML.stringify(opening))
-      const env = { ARISTOTELES_DB: db }
+      const env = { }
       const checked = run(['onboard', 'check', '--file=project.yaml', '--noguide'], dir, env)
       expect({ code: checked.exitCode, err: checked.stderr.toString() }).toMatchObject({ code: 0 })
-      const opened = run(['onboard', 'open', '--file=project.yaml', '--noguide'], dir, env)
+      const opened = run(['onboard', 'open', '--project=test', '--file=project.yaml', '--noguide'], dir, env)
       expect({ code: opened.exitCode, err: opened.stderr.toString() }).toMatchObject({ code: 0 })
 
       // The pasted host runs plain work in its own pane. That is the only setup command the
@@ -81,7 +81,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
         .stdout.toString().trim()
       const socket = Bun.spawnSync(['tmux', '-L', socketName, 'list-panes', '-F', '#{socket_path}', '-t', 'host'])
         .stdout.toString().split('\n')[0]
-      const self = run(['session', 'start', '--noguide'], dir, { ...env, TMUX: socket, TMUX_PANE: pane })
+      const self = run(['session', 'start', '--project=test', '--noguide'], dir, { ...env, TMUX: socket, TMUX_PANE: pane })
       expect({ code: self.exitCode, err: self.stderr.toString() }).toMatchObject({ code: 0 })
       trackPageServer(db, dir)
       expect(self.stdout.toString()).toContain('Host session session:')
@@ -138,9 +138,9 @@ test('a fake host onboards using only work guide topics and their examples', () 
         role: 'role:builder',
         reviewer: { _tag: 'Role', key: 'role:reviewer' },
         direction: {
+          kind: 'Direction',
+          name: acceptedDirection.subject.value.name,
           number: acceptedDirection.phase.number,
-          acceptedIn: acceptedDirection.phase.acceptedIn,
-          value: acceptedDirection.subject.value,
         },
         facts: [
           { name: 'item', value: 'pricing-region' },
@@ -155,7 +155,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
       expect(sent.stdout.toString()).toContain('Committed event')
       Bun.spawnSync(['tmux', '-L', socketName, 'kill-server'])
     } finally {
-      stopPageServer(join(dir, '.work', 'journal.db'), dir)
+      stopPageServer(join(dir, '.work', 'test'), dir)
       rmSync(dir, { recursive: true, force: true })
     }
   }))), 60_000)

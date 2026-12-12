@@ -29,7 +29,11 @@ export const sessionUpdates = (
     switch (event.line) {
       case 'Project': {
         if (event.move === 'apply') {
-          const proposal = project.proposals.get(event.input.proposal)
+          if (event.input._tag === 'Version') {
+            const { version } = event.input
+            return version.kind !== 'Role' || staff.roles.some((role) => String(role) === String(version.name))
+          }
+          const proposal = event.input._tag === 'Proposal' ? project.proposals.get(event.input.proposal) : undefined
           if (proposal?.phase._tag !== 'Accepted') return false
           const value = proposal.subject.value
           return value._tag === 'Responsibility' ? staff.roles.includes(value.role)

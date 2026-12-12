@@ -41,8 +41,9 @@ function SessionControl({ session, openTerminal }: {
   }
 }
 
-function SessionList({ project, events, openTerminal }: {
+function SessionList({ project, history, events, openTerminal }: {
   readonly project: Project
+  readonly history: ScreenProps['history']
   readonly events: readonly StoredEvent[]
   readonly openTerminal: ScreenProps['openTerminal']
 }) {
@@ -54,7 +55,7 @@ function SessionList({ project, events, openTerminal }: {
     const work = thread && (session._tag === 'Live' || session._tag === 'Paused')
       ? sessionWorkWords(project, session) : null
     const stopping = thread && (session._tag === 'Live' || session._tag === 'Paused')
-      ? threadNotStopped(project, session, events, Date.now()) : null
+      ? threadNotStopped(project, history.guidance, session, events, Date.now()) : null
     return html`<li key=${session.key}>
       <div><strong>${staff?.name ?? session.staff}</strong><span class="muted"> · ${(staff?.roles ?? []).map((key) => project.roles.get(key)?.name ?? key).join(', ')}</span></div>
       ${sessionStatus({ session })}
@@ -242,7 +243,7 @@ export const reviewGroupCards = (props: Parameters<typeof ReviewGroupCards>[0], 
 
 // Every project role once, its staff and subscription estimate, its session, the host's review
 // queue and task groups, every session the journal holds, and the plan's subscriptions.
-function StaffView({ project, events, openTerminal }: Pick<ScreenProps, 'project' | 'events' | 'openTerminal'>) {
+function StaffView({ project, history, events, openTerminal }: Pick<ScreenProps, 'project' | 'history' | 'events' | 'openTerminal'>) {
   const rows = staffingRows(project, events)
   const subscriptions = subscriptionsOf(project)
   const host = aiStaffOf(project, hostRole(project).key)
@@ -254,7 +255,7 @@ function StaffView({ project, events, openTerminal }: Pick<ScreenProps, 'project
       <section aria-label="Sessions">
         <h2 class="col-title">Sessions</h2>
         <article class="card"><div class="card-body">
-          ${sessionList({ project, events, openTerminal })}
+          ${sessionList({ project, history, events, openTerminal })}
         </div></article>
       </section>
       <section aria-label="Review queue">

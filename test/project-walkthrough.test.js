@@ -31,7 +31,7 @@ const plainQuote = (text) => ({ _tag: 'Quote', file: 'sample.md', lines: { first
 test('the page walks the whole onboarding and task flow with fake agents', async () => {
   const scratch = mkdtempSync(join(tmpdir(), 'project-walkthrough-'))
   const dir = join(scratch, 'repo')
-  const db = join(scratch, 'project.db')
+  const db = join(dir, '.work', 'test')
   const captures = join(scratch, 'launches')
   const path = join(scratch, 'bin')
   mkdirSync(dir)
@@ -71,8 +71,7 @@ fi
 exec sleep 900
 `, { mode: 0o700 })
   expect(statSync(launch).mode & 0o777).toBe(0o700)
-  const env = { ...process.env, PATH: path + ':' + process.env.PATH, WORK_DIR: dir,
-    ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
+  const env = { ...process.env, PATH: path + ':' + process.env.PATH, WORK_DIR: dir, WORK_NO_OPEN: '1' }
   for (const key of ['TMUX', 'TMUX_PANE', 'ARISTOTELES_SESSION', 'ARISTOTELES_TOKEN']) delete env[key]
   const call = async (args, token) => {
     const childEnv = { ...env, ...(token ? { ARISTOTELES_TOKEN: token } : {}) }
@@ -80,7 +79,7 @@ exec sleep 900
     // outside that process, so it reads the pane the fake launch recorded.
     try { childEnv.TMUX_PANE = readFileSync(join(captures, 'host.pane'), 'utf8').trim() } catch {}
     try {
-      const marker = JSON.parse(readFileSync(join(dir, '.work', 'current-host'), 'utf8'))
+      const marker = JSON.parse(readFileSync(join(dir, '.work', 'test', 'current-host'), 'utf8'))
       if (marker?.address?._tag === 'Pane') childEnv.TMUX_PANE = marker.address.id
       if (marker?.address?._tag === 'Thread') childEnv.T3CODE_THREAD_ID = marker.address.id
     } catch {}
@@ -129,11 +128,11 @@ exec sleep 900
       subscription: { key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed',
         usageWindow: 300, sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } },
     })
-    await ok(['onboard', 'open', '--file=project.yaml'])
+    await ok(['onboard', 'open', '--project=test', '--file=project.yaml'])
     const web = await ok(['start', '--detach'])
     const url = new URL(/Project page (http:[^\s]+)/u.exec(web)?.[1])
-    const record = readdirSync(join(scratch, 'project-ui')).find((name) => name.endsWith('.json'))
-    const webRecord = join(scratch, 'project-ui', record)
+    const record = readdirSync(join(dir, '.work', 'test', 'project-ui')).find((name) => name.endsWith('.json'))
+    const webRecord = join(dir, '.work', 'test', 'project-ui', record)
     webPid = JSON.parse(readFileSync(webRecord, 'utf8')).pid
     trackPageServer(db, dir)
     const state = async () => (await (await fetch(new URL('api/project/snapshot', url))).json()).project
@@ -417,9 +416,9 @@ exec sleep 900
     await browser.step('W14 direction-accept', async () => {
       const { version } = await acceptOnPage('proposal:direction')
       const acceptedProposal = (await state()).proposals.find((proposal) => proposal.key === 'proposal:direction')
-      accepted = { number: acceptedProposal.phase.number, acceptedIn: acceptedProposal.phase.acceptedIn,
-        value: acceptedProposal.subject.value }
-      promptRule = accepted.value.standards[0].rules[1]
+      accepted = { kind: 'Direction', name: acceptedProposal.subject.value.name,
+        number: acceptedProposal.phase.number }
+      promptRule = acceptedProposal.subject.value.standards[0].rules[1]
       expect(version).toBe(accepted.number)
     })
 
@@ -504,7 +503,7 @@ exec sleep 900
       await page.keyboard.press('Escape')
       await browser.read((await state()).read)
       const { version } = await acceptOnPage(proposal.key)
-      expect(version).toBeGreaterThan(1)
+      expect(version).toBe(1)
       await page.getByRole('tab', { name: 'Roles', exact: true }).click()
       await page.locator('section[aria-label="Roles"] button.review-card')
         .filter({ hasText: pipelineRole.name }).first().click()
@@ -1115,7 +1114,7 @@ exec sleep 900
       const settingsText = await dialog.locator('section[aria-label="Project settings"]').innerText()
       for (const words of ['Built-in defaults', 'Retry limit', 'Host wait']) expect(settingsText).toContain(words)
       const rolesText = await dialog.locator('section[aria-label="Roles"]').innerText()
-      for (const words of ['Pipeline', 'responsibility v2', 'Checker', 'responsibility v1']) expect(rolesText).toContain(words)
+      for (const words of ['Pipeline', 'responsibility v1', 'Checker', 'responsibility v1']) expect(rolesText).toContain(words)
       const subscriptionsText = await dialog.locator('section[aria-label="Subscriptions"]').innerText()
       expect(subscriptionsText).toContain('local fixed')
       expect(subscriptionsText).toContain('No estimate')

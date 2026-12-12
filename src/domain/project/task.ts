@@ -1,17 +1,17 @@
 import { hostRole } from './roles.ts'
 import { Effect, Schema } from 'effect'
-import { applicableContract, ContractValue } from './contract.ts'
+import { applicableContract, ContractPin, type ContractValue } from './contract.ts'
 import { DirectionVersion, Fact, Rule, Stage, Standard } from './direction.ts'
 import { Evidence, Lines, PartResult, outcomeOf } from './evidence.ts'
 import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
-import { versionOf, type Version } from './version.ts'
+import { itemVersionOf } from './version.ts'
 import { Partition, TASK_DEPTH_CAP, parentOf, taskAdmission, taskDepth, taskMembership, type Admission } from './task-tree.ts'
 import { Fix } from './fix.ts'
 import { Question } from './question.ts'
 import type { Project } from './records.ts'
 import { Responsibility, aiStaffOf } from './staff.ts'
 import {
-  AttemptNumber, ContractText, EventNumber, FileContents, FilePath, Goal, Name,
+  AttemptNumber, ContractText, EventNumber, FileContents, FilePath, Goal, Name, VersionNumber,
   QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, RoleKey, ShortAnswer,
   StaffSessionKey, StoredActor, Summary, TaskKey, recordsByKey, type Of,
 } from './values.ts'
@@ -96,10 +96,6 @@ export const Feedback = <Result extends Schema.Struct.Fields, Tag extends 'Revie
 ])
 export const ReviewFeedback = Schema.Union([Schema.TaggedStruct('None', {}), Feedback({}, 'Review')])
 export type ReviewFeedback = Of<typeof ReviewFeedback>
-export const ContractPin = Schema.Union([
-  Schema.TaggedStruct('None', {}),
-  Schema.TaggedStruct('Present', { version: versionOf(ContractValue) }),
-])
 // A long-running external effect the agent reports: a publish, PR, deploy, or checker run.
 // Every status change is its own `track` event, so the journal holds the whole sequence. A
 // retry is a new operation whose `previous` names the failed operation it replaces.
@@ -245,9 +241,9 @@ const parent = {
 const taskFields = {
   key: TaskKey, name: Name, goal: Goal, role: RoleKey,
   reviewer: Stage.fields.reviewer,
-  responsibility: versionOf(Responsibility), direction: DirectionVersion,
+  responsibility: itemVersionOf(Responsibility), direction: DirectionVersion,
   // The reviewer's responsibility version. A task's reviewer is always an AI staff role.
-  reviewerResponsibility: versionOf(Responsibility),
+  reviewerResponsibility: itemVersionOf(Responsibility),
   facts: Schema.Array(Fact),
   questions: recordsByKey(Question, QuestionKey),
   retryCount: RetryCount, automaticRetry: Schema.Literals(['Available', 'Used']), changedIn: EventNumber,
@@ -456,7 +452,10 @@ export const taskRules = (task: Task): readonly Of<typeof Rule>[] => taskStandar
 
 // The exact contract each current direct part started under. A part's result keeps
 // its start basis, so a later contract version never rewrites an earlier review.
-export type PinnedContract = Readonly<{ part: Task; contract: Version<ContractValue> }>
+export type PinnedContract = Readonly<{
+  part: Task
+  contract: Readonly<{ number: Of<typeof VersionNumber>; value: ContractValue; acceptedIn: Of<typeof EventNumber> }>
+}>
 export const pinnedContracts = (project: Project, task: Task): readonly PinnedContract[] => {
   if (task.work._tag !== 'Parent') return []
   const seen = new Set<number>()

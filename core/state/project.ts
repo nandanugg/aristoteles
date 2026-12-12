@@ -1,17 +1,18 @@
 import { companionKind, questionRetirement, requiredFollowing, ordinaryMove, type MoveInput } from './required-following.ts'
-import { meterEvent, noHistory, type Completed, type History } from './history.ts'
+import { meterEvent, noGuidance, noHistory, type Completed, type History } from './history.ts'
 import { returnedParts } from './parent-review.ts'
 import { acceptedDirection, changedPartition, childDraft, validatePartition } from './task-tree.ts'
 import { lineChange } from './line-change.ts'
 import { applyTaskMove } from './task.ts'
 import { applyProjectPhase } from './project-activation.ts'
 import { applyProposalMove } from './proposal.ts'
+import { guidanceValue } from '../schema/project.ts'
 import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
 import { hostRole,
-  EventNumber, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, namedArtifacts, activeWork, validateRunFacts, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, aiStaffByKey, aiStaffOf, staffOf,
-  type LiveSession, type Of, type PartitionDraft, type Project, type ProjectEvent, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
+  EventNumber, Name, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, namedArtifacts, activeWork, validateRunFacts, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, aiStaffByKey, aiStaffOf, staffOf,
+  type LiveSession, type Of, type PartitionDraft, type Project, type ProjectEvent, type ProposalValue, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
 export const readPosition = (state: Projection): typeof ReadPosition.Type =>
@@ -40,7 +41,7 @@ const wrongActor = () => Result.fail(refuse('WrongActor', Rationale.make('The ev
 const retired = () => Result.fail(refuse('RetiredSession', Rationale.make('Use the current live staff session. Run work wait to see what is due.')))
 const stale = () => Result.fail(refuse('Stale', Rationale.make('The addressed record changed after it was read.')))
 
-const applyProjectMove = (project: Projection, event: ProjectEvent): Result.Result<Project, Refusal> => {
+const applyProjectMove = (project: Projection, event: ProjectEvent, history: History): Result.Result<Project, Refusal> => {
   const { actor, number, read } = event
   if (event.from === null) {
     if (actor._tag !== 'Human') return wrongActor()
@@ -60,15 +61,16 @@ const applyProjectMove = (project: Projection, event: ProjectEvent): Result.Resu
       owner, roles,
       openedIn: number,
       staffing: { _tag: 'Staffing', staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) },
+      picks: [],
       proposals: new Map(), sessions: new Map(), tasks: new Map(), questions: new Map(), acts: new Map(),
       phase: { _tag: 'Onboarding' }, changedIn: number,
       read: ReadPosition.make(number),
     })
   }
-  return project ? applyProjectPhase(project, event) : wrongMove()
+  return project ? applyProjectPhase(project, event, history) : wrongMove()
 }
 
-const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): Result.Result<Project, Refusal> => {
+const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, history: History): Result.Result<Project, Refusal> => {
   const { key, actor, number, read } = event
   const activation = activeWork(project)
   if (!activation) return wrongMove()
@@ -132,17 +134,26 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>): 
     if (!part || !Schema.toEquivalence(Part)(part, partOf(event.input))) return wrongMove()
     return save(childDraft(parent, event.input), sent, sentPhase)
   }
+  const resolve = (draft: Omit<typeof event.input, '_tag'>): Result.Result<Pick<Task, 'name' | 'goal' | 'role' | 'direction' | 'facts' | 'reviewer'>, Refusal> => {
+    const pinned = draft.direction
+    const value = guidanceValue(history.guidance, pinned)
+    if (!value || value._tag !== 'Direction') return Result.fail(refuse('Stale', Rationale.make(
+      'That direction version is not in the shared guidance store.')))
+    const direction = { number: pinned.number, value }
+    if (!acceptedDirection(project, direction)) return Result.fail(refuse('Stale', Rationale.make(
+      'That direction version is not the project’s current pick.')))
+    return Result.succeed({ ...draft, direction })
+  }
   if (event.input._tag === 'Partition') {
     if (actor._tag !== 'Human') return wrongActor()
     const { _tag, partition, ...draft } = event.input
-    if (!acceptedDirection(project, draft.direction, read)) return stale()
-    return save(draft, { _tag: 'Parent', partition, previous: [], acceptedIn: number },
-      { _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' } }, partition)
+    return Result.flatMap(resolve(draft), (checked) => save(checked,
+      { _tag: 'Parent', partition, previous: [], acceptedIn: number },
+      { _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' } }, partition))
   }
   if (actor._tag !== 'Session' || actor.key !== boundHostSession(project)?.key) return retired()
   const { _tag, ...draft } = event.input
-  if (!acceptedDirection(project, draft.direction, read)) return stale()
-  return save(draft, sent, sentPhase)
+  return Result.flatMap(resolve(draft), (checked) => save(checked, sent, sentPhase))
 }
 
 const applySessionMove = (project: Project, event: SessionEvent): Result.Result<Project, Refusal> => {
@@ -314,22 +325,19 @@ const applyStoredEvent = (
   if (!Schema.is(StoredEvent)(event) || event.number !== readPosition(state) + 1) {
     return Result.fail(refuse('InvalidInput', Rationale.make('Apply stored events once and in journal order.')))
   }
-  if (state?.phase._tag === 'Ended') {
-    return Result.fail(refuse('ProjectEnded', Rationale.make('This project has ended.')))
-  }
   if (event.actor._tag === 'Session') {
     const session = state && liveSession(state, event.actor.key)
     if (!session) return retired()
     if (session.changedIn > event.read)
       return Result.fail(refuse('Stale', Rationale.make('The session changed. Run work wait before trying again.')))
   }
-  const updated = event.line === 'Project' ? applyProjectMove(state, event) : ((): Result.Result<Project, Refusal> => {
+  const updated = event.line === 'Project' ? applyProjectMove(state, event, history) : ((): Result.Result<Project, Refusal> => {
     if (!state) return wrongMove()
     if (event.line === 'Session') return applySessionMove(state, event)
     if (event.line === 'Act') return applyActMove(state, event)
-    if (event.line === 'Proposal') return applyProposalMove(state, event)
+    if (event.line === 'Proposal') return applyProposalMove(state, event, history)
     if (event.line === 'Question') return applyQuestionMove(state, event)
-    if (event.from === null) return openTask(state, event)
+    if (event.from === null) return openTask(state, event, history)
     const task = state.tasks.get(event.key)
     if (!task) return wrongMove()
     return Result.map(applyTaskMove(state, task, event, history, dispatch), (changed) => {
@@ -389,6 +397,7 @@ export const withCompletion = (history: History, project: Project, event: Stored
     spent: meter?.spent ?? history.spent,
     added: meter?.added ?? history.added,
     lastHeld: meter?.lastHeld ?? history.lastHeld,
+    guidance: history.guidance,
   })
 }
 
@@ -413,7 +422,7 @@ const headsFrom = new WeakMap<Folded, ReadonlyMap<string, Of<typeof TaskKey>>>()
 const sealed = (state: Projection, history: History, heads: ReadonlyMap<string, Of<typeof TaskKey>>): Folded => {
   const folded = { state, history: Object.assign(new Map(history), {
     reported: history.reported, openedAt: history.openedAt, spent: history.spent, added: history.added,
-    lastHeld: history.lastHeld,
+    lastHeld: history.lastHeld, guidance: history.guidance,
   }) }
   foldedFrom.set(folded, history)
   headsFrom.set(folded, new Map(heads))
@@ -579,7 +588,11 @@ const foldJournal = (
 // One pass over the journal keeps its Done results as history.
 export const foldWithHistory = (
   events: readonly StoredEvent[], before: Projection = null,
-): Result.Result<Folded, Refusal> => foldJournal(events, before, noHistory, new Map())
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = noGuidance,
+): Result.Result<Folded, Refusal> => {
+  return foldJournal(events, before,
+    Object.assign(new Map(), noHistory, { guidance }), new Map())
+}
 
 // Extend a fold with later journal events. Only a fold's own result carries the Done
 // history the suffix resolves against; a supplied history map is refused.
@@ -593,12 +606,29 @@ export const continueFolded = (
     : foldJournal(events, before.state, history, heads)
 }
 
+// Continue a fold with a newer shared-store snapshot. The page receives events and the
+// store's current values together; the events alone cannot resolve a shared apply.
+export const continueFoldedWithGuidance = (
+  events: readonly StoredEvent[], before: Folded, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+): Result.Result<Folded, Refusal> => {
+  const history = foldedFrom.get(before)
+  const heads = headsFrom.get(before)
+  if (history === undefined || heads === undefined)
+    return Result.fail(refuse('InvalidInput', Rationale.make('Continue the fold from the journal result it built.')))
+  const seeded = Object.assign(new Map(history), {
+    reported: history.reported, openedAt: history.openedAt, spent: history.spent, added: history.added,
+    lastHeld: history.lastHeld, guidance,
+  })
+  return foldJournal(events, before.state, seeded, heads)
+}
+
 export const fold = (
   events: readonly StoredEvent[], before: Projection = null,
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = noGuidance,
 ): Result.Result<Projection, Refusal> =>
-  Result.map(foldWithHistory(events, before), ({ state }) => state)
+  Result.map(foldWithHistory(events, before, guidance), ({ state }) => state)
 
 // History comes from the same journal the fold reads, so a replay or reload can keep
 // every past Done result after the task has moved on.
-export const historyOf = (events: readonly StoredEvent[]): Result.Result<History, Refusal> =>
-  Result.map(foldWithHistory(events), ({ history }) => history)
+export const historyOf = (events: readonly StoredEvent[], guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = noGuidance): Result.Result<History, Refusal> =>
+  Result.map(foldWithHistory(events, null, guidance), ({ history }) => history)

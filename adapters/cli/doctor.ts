@@ -2,7 +2,8 @@
 import { Database } from 'bun:sqlite'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { dbPath, PROJECT_APPLICATION, PROJECT_FORMAT } from '../../core/services/project.ts'
+import { dbPath, guidancePath, GUIDANCE_APPLICATION, GUIDANCE_FORMAT, PROJECT_APPLICATION, PROJECT_FORMAT } from '../../core/services/project.ts'
+import { ProjectName } from '../../core/schema/project.ts'
 import { pageEnvironmentValue, pageLaunchWords } from '../live/project-page.ts'
 import { resolveT3, t3Doctor } from '../live/t3-contract.ts'
 
@@ -26,8 +27,25 @@ const atLeast = (version: string, minimum: string): boolean => {
   }
   return true
 }
-const journal = (dir: string, env: Readonly<Record<string, string | undefined>>) => {
-  const path = dbPath(dir, env)
+const guidance = (dir: string) => {
+  const path = guidancePath(dir)
+  if (!existsSync(path)) return { ok: true, text: `${path} (not created yet)` }
+  try {
+    const db = new Database(path, { readonly: true })
+    try {
+      const { user_version } = db.query<{ user_version: number }, []>('PRAGMA user_version').get()!
+      const { application_id } = db.query<{ application_id: number }, []>('PRAGMA application_id').get()!
+      return user_version === GUIDANCE_FORMAT && application_id === GUIDANCE_APPLICATION
+        ? { ok: true, text: `${path} (format ${GUIDANCE_FORMAT})` }
+        : { ok: false, text: `${path} (format ${user_version}, expected ${GUIDANCE_FORMAT})` }
+    } finally { db.close() }
+  } catch {
+    return { ok: false, text: `${path} (not readable as a guidance store)` }
+  }
+}
+const journal = (dir: string, name: ProjectName | null) => {
+  if (name === null) return { ok: true, text: 'no project in this folder yet' }
+  const path = dbPath(dir, name)
   if (!existsSync(path) || statSync(path).size === 0) return { ok: true, text: `${path} (not opened yet)` }
   try {
     const db = new Database(path, { readonly: true })
@@ -49,7 +67,9 @@ export const versionCommand = (): string => [
   `bun ${Bun.version}`,
 ].join('\n')
 
-export const doctorCommand = (dir: string, env: Readonly<Record<string, string | undefined>>): number => {
+export const doctorCommand = (
+  dir: string, name: ProjectName | null, env: Readonly<Record<string, string | undefined>>,
+): number => {
   const checks: Array<{ readonly name: string; readonly ok: boolean; readonly text: string }> = []
   checks.push({ name: 'bun', ok: atLeast(Bun.version, '1.4.3'), text: `${Bun.version} (needs 1.4.3 or later)` })
   for (const tool of ['git', 'tmux'] as const) {
@@ -63,7 +83,7 @@ export const doctorCommand = (dir: string, env: Readonly<Record<string, string |
   checks.push({ name: 't3', ok: t3Line.startsWith('ok '), text: t3Line.replace(/^(?:ok|FAIL) /u, '') })
   // The page launch is probed once here and never by `work start`: systemd decides whether a
   // transient user service or the plain detached process serves the page.
-  const pageWords = pageLaunchWords(dir, env)
+  const pageWords = pageLaunchWords(dir, name ?? ProjectName.make('project'), env)
   const noBus = (env.XDG_RUNTIME_DIR ?? process.env.XDG_RUNTIME_DIR) === undefined
   const pageText = pageWords + (pageWords.startsWith('plain detached') && noBus
     ? '; no user bus (XDG_RUNTIME_DIR is unset); a plain page stops at logout unless lingering is on'
@@ -83,8 +103,10 @@ export const doctorCommand = (dir: string, env: Readonly<Record<string, string |
   const missing = REQUIRED.filter((path) => !existsSync(join(ROOT, path)))
   checks.push({ name: 'code root', ok: missing.length === 0,
     text: missing.length ? `${ROOT} (missing ${missing.join(', ')})` : ROOT })
-  const store = journal(dir, env)
+  const store = journal(dir, name)
   checks.push({ name: 'journal', ok: store.ok, text: store.text })
+  const shared = guidance(dir)
+  checks.push({ name: 'guidance', ok: shared.ok, text: shared.text })
   for (const check of checks) process.stdout.write(`${check.ok ? 'ok  ' : 'FAIL'} ${check.name.padEnd(10)} ${check.text}\n`)
   return checks.every(({ ok }) => ok) ? 0 : 1
 }

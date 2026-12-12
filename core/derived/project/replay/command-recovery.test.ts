@@ -76,7 +76,7 @@ test('command recovery is registered with its witness fixtures', () => {
 
 for (const kind of kinds) test('command recovery witness — ' + kind, () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const commands = liveTaskCommands(directory)
@@ -132,7 +132,7 @@ for (const kind of kinds) test('command recovery witness — ' + kind, () => wit
 // use the shipped effect and the real journal receipt store; no authority is injected.
 test('a second scheduler does not start a command under a live run guard', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, mixedDirection('printf "ran\\n" >> runs'))
@@ -166,7 +166,7 @@ test('a second scheduler does not start a command under a live run guard', () =>
 // then run again (B20) once the observation group has ended.
 test('a runner death releases the command run guard', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const root = join(import.meta.dir, '../../../..')
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)

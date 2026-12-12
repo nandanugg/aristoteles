@@ -1,6 +1,6 @@
 import { dirname } from 'node:path'
+import { journalGuidance } from '../../../services/project.ts'
 import { chromium } from 'playwright'
-import { startProjectServer } from '../../../../adapters/web/project-server.ts'
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { recordTaskCommands } from '../../../actions/task.ts'
@@ -17,7 +17,7 @@ import {
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold, foldWithHistory } from '../../../state/project.ts'
-import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, host, open, ownerInput, session, staffInput, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { taskReviewWaitText } from '../../../../adapters/cli/project.ts'
 
 // Codex review 4 · Brief 2C findings 4 and 5. B18's diff matches promise content, so an
@@ -151,7 +151,7 @@ test('B18 treats an unchanged promise as unchanged across contract versions and 
     expect(phase.outcomes.flatMap((outcome) =>
       'criterion' in outcome && outcome.criterion._tag === 'Contract' ? [outcome.criterion.text] : []))
       .toEqual([promises('v2')[1]!, promises('v3')[0]!])
-    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))).toEqual(done)
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done)
   })))))
 
 // One part finishes under V1 and rechecks under V2; its sibling finishes under V2. The
@@ -187,7 +187,7 @@ test('the CLI wait lists the current criteria and labels earlier execution contr
     expect(taskReviewCriteria(state, parent).filter(({ _tag }) => _tag === 'Contract').map(({ text }) => text))
       .toEqual([...promises('v2')])
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
-    const { history } = Result.getOrThrow(foldWithHistory(events))
+    const { history } = Result.getOrThrow(foldWithHistory(events, null, journalGuidance(journal).snapshot()))
     const words = String(taskReviewWaitText(state, history, events, [parent], parentKey, state.read))
     const [current, earlier] = words.split('Earlier execution contracts (history):')
     expect(current).toContain('Criteria this review checks:')
@@ -207,10 +207,10 @@ test('the served Project page shows the current contract as checked and the old 
       expect(oldPromise).not.toBe(currentPromise)
       return { oldPromise, currentPromise }
     })))
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
     expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
-    const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+    const server = await startTestServer(path, {}, 0)
     const browser = await chromium.launch({ headless: true })
     try {
       const page = await browser.newPage()

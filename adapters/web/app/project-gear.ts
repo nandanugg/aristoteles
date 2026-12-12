@@ -118,8 +118,9 @@ function Subscriptions({ project, events }: {
 export const subscriptions = (props: Parameters<typeof Subscriptions>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${Subscriptions} ...${props} key=${key} />`
 
-function SettingsTab({ project, events, submit, markerFiles, theme, flipTheme, sound, flipSound }: {
+function SettingsTab({ project, history, events, submit, markerFiles, theme, flipTheme, sound, flipSound }: {
   readonly project: Project
+  readonly history: ScreenProps['history']
   readonly events: readonly StoredEvent[]
   readonly submit: ScreenProps['submit']
   readonly markerFiles: ScreenProps['markerFiles']
@@ -131,9 +132,9 @@ function SettingsTab({ project, events, submit, markerFiles, theme, flipTheme, s
   return html`<div>
     ${preferences({ theme, flipTheme, sound, flipSound })}
     <section class="gear-section">
-      ${activationPanel({ project, submit, markerFiles })}
+      ${activationPanel({ project, guidance: history.guidance, submit, markerFiles })}
     </section>
-    ${gearSettings({ project, submit })}
+    ${gearSettings({ project, guidance: history.guidance, submit })}
     ${gearRoles({ project })}
     ${subscriptions({ project, events })}
   </div>`
@@ -210,12 +211,13 @@ const pendingWords = (phase: ProjectProposal['phase']): string => {
   }
 }
 
-function Settings({ project, submit }: {
+function Settings({ project, guidance, submit }: {
   readonly project: Project
+  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly submit: ScreenProps['submit']
 }) {
-  const current = settingsOf(project)
-  const accepted = settingsVersion(project)
+  const current = settingsOf(project, guidance)
+  const accepted = settingsVersion(project, guidance)
   const pending = pendingSettings(project)
   const draft = settingsDraft(project)
   // Editing the draft starts from the draft's own value, not from the accepted one.
@@ -274,11 +276,12 @@ const proposalAt = (project: Project, acceptedIn: Of<typeof EventNumber>) =>
   [...project.proposals.values()].find(({ phase }) =>
     phase._tag === 'Accepted' && phase.acceptedIn === acceptedIn)
 
-function Directions({ project, openDirection }: {
+function Directions({ project, guidance, openDirection }: {
   readonly project: Project
+  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly openDirection: ScreenProps['openDirection']
 }) {
-  const directions = acceptedDirections(project)
+  const directions = acceptedDirections(project, guidance)
   return html`<section class="gear-section" aria-label="Current directions">
     <h3 class="section-title">${icon(icons.review, 14)} Directions</h3>
     ${directions.length ? html`<ul class="gear-list">${directions.map((version) => {
@@ -341,8 +344,9 @@ function AgentItem({ project, row }: {
 export const agentItem = (props: Parameters<typeof AgentItem>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${AgentItem} ...${props} key=${key} />`
 
-function Gear({ project, events, submit, markerFiles, theme, flipTheme, sound, flipSound, openDirection, onClose }: {
+function Gear({ project, history, events, submit, markerFiles, theme, flipTheme, sound, flipSound, openDirection, onClose }: {
   readonly project: ScreenProps['project']
+  readonly history: ScreenProps['history']
   readonly events: readonly StoredEvent[]
   readonly submit: ScreenProps['submit']
   readonly markerFiles: ScreenProps['markerFiles']
@@ -363,16 +367,16 @@ function Gear({ project, events, submit, markerFiles, theme, flipTheme, sound, f
       <div class="kv"><span class="k">Phase</span><span class="v">${phaseWords(project.phase)}</span></div>
       <div class="kv"><span class="k">Read</span><span class="v">${project.read}</span></div>
       <div class="kv"><span class="k">Staffing</span><span class="v">${staffingVersion(project) ? 'Accepted · version ' + staffingVersion(project)!.number : 'Opening plan'}</span></div>
-      <div class="kv"><span class="k">Settings</span><span class="v">${settingsVersion(project)?.number ?? 'defaults'}</span></div>
+      <div class="kv"><span class="k">Settings</span><span class="v">${settingsVersion(project, history.guidance)?.number ?? 'defaults'}</span></div>
     </div>
     <div class="tabs" role="tablist" aria-label="Settings sections">
       ${TABS.map(({ id, label, mark }) => html`<button class="tab" role="tab" key=${id}
         aria-selected=${tab === id} onClick=${() => setTab(id)}>${mark}${label}</button>`)}
     </div>
     <div class="gear-body">
-      ${tab === 'settings' ? settingsTab({ project, events, submit,
+      ${tab === 'settings' ? settingsTab({ project, history, events, submit,
         markerFiles, theme, flipTheme, sound, flipSound })
-        : tab === 'directions' ? gearDirections({ project, openDirection })
+        : tab === 'directions' ? gearDirections({ project, guidance: history.guidance, openDirection })
           : agents({ project, events })}
     </div>`
   return modal({

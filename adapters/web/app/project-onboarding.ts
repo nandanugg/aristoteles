@@ -30,9 +30,9 @@ const roleLabel = (role: Role): string => role._tag === 'Host' ? 'Host'
   : role._tag === 'Pipeline' ? 'Pipeline role' : role.name
 // The old principle tags: each accepted standard whose scope names this role (or everyone),
 // with the standard's own text as the hover question.
-const principlesFor = (project: Project, role: Role) => {
+const principlesFor = (project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, role: Role) => {
   const seen = new Set<string>()
-  return acceptedDirections(project).flatMap((version) => version.value._tag !== 'Direction' ? [] :
+  return acceptedDirections(project, guidance).flatMap((version) => version.value._tag !== 'Direction' ? [] :
     version.value.standards.flatMap((standard) => {
       const scope = standard.scope
       const applies = scope._tag === 'Everywhere' ||
@@ -64,15 +64,16 @@ const questionCards = (project: Project, proposal: Proposal, submit: (submission
 
 // A relayed act belongs on the card of the record it changes: its move's line and key name
 // that record. A proposal modal shows the asks that accept or send back this proposal; the
-// activation step shows the project's own start and end asks.
+// activation step shows the project's own start ask.
 const proposalActs = (project: Project, proposal: Proposal) =>
   [...project.acts.values()].filter((act) =>
     (act.move._tag === 'Accept' || act.move._tag === 'SendBack') && act.move.proposal === proposal.key ||
     act.move._tag === 'Answer' && act.move.owner._tag === 'Proposal' && act.move.owner.key === proposal.key)
 
-function ProposalModal({ proposalKey, project, submit, onClose }: {
+function ProposalModal({ proposalKey, project, guidance, submit, onClose }: {
   readonly proposalKey: Of<typeof ProposalKey>
   readonly project: Project
+  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly onClose: () => void
 }) {
@@ -81,7 +82,7 @@ function ProposalModal({ proposalKey, project, submit, onClose }: {
   return modal({
     title: Name.make(proposalTitle(project, proposal.subject.value)), kind: Name.make('wide'), headingAside: null, onClose,
     children: html`<div class="review-detail">
-      ${proposalCard({ proposal, project, read: project.read, submit, openDirection: () => {}, stateWords: proposalStateWords })}
+      ${proposalCard({ proposal, project, guidance, read: project.read, submit, openDirection: () => {}, stateWords: proposalStateWords })}
       ${questionCards(project, proposal, submit).length ? html`<section class="review-questions" aria-label="Questions">
         ${questionCards(project, proposal, submit)}</section>` : null}
       ${proposalActs(project, proposal).map((act) => actCard({
@@ -138,8 +139,9 @@ const heldBy = (project: Project, role: Role) => onboardingProposals(project, 'R
     : value._tag === 'Role' && 'role:' + proposal.key.slice('proposal:'.length) === role.key
 })
 
-function RoleStep({ project, onRole, onNewRole, onAccept, onNext, settled }: {
+function RoleStep({ project, guidance, onRole, onNewRole, onAccept, onNext, settled }: {
   readonly project: Project
+  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly onRole: (role: Role) => void
   readonly onNewRole: (proposal: Proposal) => void
   readonly onAccept: () => void
@@ -167,8 +169,8 @@ function RoleStep({ project, onRole, onNewRole, onAccept, onNext, settled }: {
             ${role._tag === 'Work' ? null : html`<span class="muted">Built in</span>`}</span>
           <strong>${roleLabel(role)}</strong><span class="review-description">${responsibility.summary}</span>
           ${staff ? html`<span class="muted">Allowed subagents · ${staff.subagents}</span>` : null}
-          ${principlesFor(project, role).length ? html`<div class="review-tags">
-            ${principlesFor(project, role).map((principle) => html`<span class="chip" key=${principle.name}
+          ${principlesFor(project, guidance, role).length ? html`<div class="review-tags">
+            ${principlesFor(project, guidance, role).map((principle) => html`<span class="chip" key=${principle.name}
               title=${principle.text}>${principle.name}</span>`)}</div>` : null}
           ${revising ? html`<div class="review-progress" role="progressbar" aria-label="Revising role"></div>` : null}
         </button>`
@@ -199,9 +201,10 @@ function RoleStep({ project, onRole, onNewRole, onAccept, onNext, settled }: {
 // The role modal renders the Role record and its responsibility version, its questions, the
 // directions that name it, and the existing responsibility proposal form. The owner edits a
 // role by sending a Responsibility proposal, never by changing the record.
-function RoleModal({ role, project, submit, openDirection, onClose }: {
+function RoleModal({ role, project, guidance, submit, openDirection, onClose }: {
   readonly role: Role
   readonly project: Project
+  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly submit: (submission: Submission) => Promise<ProposalReply>
   readonly openDirection: (key: Of<typeof ProposalKey>) => void
   readonly onClose: () => void
@@ -214,7 +217,7 @@ function RoleModal({ role, project, submit, openDirection, onClose }: {
   const questions = related.flatMap((proposal) =>
     [...proposal.questions.values()].filter((question) => question.state._tag === 'Open')
       .map((question) => ({ question, proposal })))
-  const directions = acceptedDirections(project).flatMap((version) => {
+  const directions = acceptedDirections(project, guidance).flatMap((version) => {
     const value = version.value
     if (value._tag !== 'Direction') return []
     const names = value.stages.some((stage) => stage.role === role.key) ||
@@ -233,8 +236,8 @@ function RoleModal({ role, project, submit, openDirection, onClose }: {
       <p class="muted">${responsibility.introduction}</p>
       <ul>${responsibility.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>
       ${staffOf(project, role.key) ? html`<p class="muted">Allowed subagents · ${staffOf(project, role.key)!.subagents}</p>` : null}
-      ${principlesFor(project, role).length ? html`<div class="review-tags">
-        ${principlesFor(project, role).map((principle) => html`<details class="principle-tag" key=${principle.name}>
+      ${principlesFor(project, guidance, role).length ? html`<div class="review-tags">
+        ${principlesFor(project, guidance, role).map((principle) => html`<details class="principle-tag" key=${principle.name}>
           <summary class="chip" title=${principle.text}>${principle.name}</summary>
           <p>${principle.text}</p></details>`)}</div>` : null}
       ${related.some(({ phase }) => phase._tag === 'Drafting' || phase._tag === 'Reviewing')
@@ -450,8 +453,8 @@ export const proposalModal = (props: Parameters<typeof ProposalModal>[0], key?: 
 export const acceptanceModal = (props: Parameters<typeof AcceptanceModal>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${AcceptanceModal} ...${props} key=${key} />`
 
-function OnboardingView({ project, submit, markerFiles, openDirection }: Pick<ScreenProps,
-  'project' | 'submit' | 'markerFiles' | 'openDirection'>): ReturnType<typeof html> {
+function OnboardingView({ project, history, submit, markerFiles, openDirection }: Pick<ScreenProps,
+  'project' | 'history' | 'submit' | 'markerFiles' | 'openDirection'>): ReturnType<typeof html> {
   const steps = onboardingSteps(project)
   const [chosen, setChosen] = useState<Step>('Direction')
   const [role, setRole] = useState<Role | null>(null)
@@ -463,7 +466,7 @@ function OnboardingView({ project, submit, markerFiles, openDirection }: Pick<Sc
   const projectQuestions = questionsFor(project, project.owner)
     .filter(({ owner }) => owner._tag === 'Project')
   const projectActs = active === 'Activation'
-    ? [...project.acts.values()].filter(({ move }) => move._tag === 'Start' || move._tag === 'End')
+    ? [...project.acts.values()].filter(({ move }) => move._tag === 'Start')
     : []
   const tab = (step: Step) => html`<button class="tab" role="tab" aria-selected=${active === step}
     disabled=${!steps.open.includes(step)} onClick=${() => go(step)}>${stepTitle(step)}</button>`
@@ -483,19 +486,19 @@ function OnboardingView({ project, submit, markerFiles, openDirection }: Pick<Sc
       </div>
       ${active === 'Direction' ? directionStep({ project, settled: steps.settled.includes('Direction'),
         onDirection: openDirection, onAccept: () => setAccepting('Direction'), onNext: () => go('Role') })
-        : active === 'Role' ? roleStep({ project, settled: steps.settled.includes('Role'),
+        : active === 'Role' ? roleStep({ project, guidance: history.guidance, settled: steps.settled.includes('Role'),
           onRole: setRole, onNewRole: (proposal: Proposal) => setProposalKey(proposal.key),
           onAccept: () => setAccepting('Role'), onNext: () => go('Staffing') })
           : active === 'Staffing' ? staffingStep({ project, submit, onAccept: () => setAccepting('Staffing') })
             : html`<div class="review-stage">
-              ${activationPanel({ project, submit, markerFiles })}
+              ${activationPanel({ project, guidance: history.guidance, submit, markerFiles })}
               ${projectActs.map((act) => actCard({ act, project, read: project.read, submit }, act.key))}
             </div>`}
     </section>
-    ${role ? roleModal({ role, project, submit,
+    ${role ? roleModal({ role, project, guidance: history.guidance, submit,
       openDirection: (key: Of<typeof ProposalKey>) => { setRole(null); openDirection(key) },
       onClose: () => setRole(null) }, role.key) : null}
-    ${proposalKey ? proposalModal({ proposalKey, project, submit,
+    ${proposalKey ? proposalModal({ proposalKey, project, guidance: history.guidance, submit,
       onClose: () => setProposalKey(null) }, proposalKey) : null}
     ${accepting ? acceptanceModal({ step: accepting, project, submit,
       onDone: () => { if (accepting !== 'Staffing')

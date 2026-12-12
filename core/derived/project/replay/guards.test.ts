@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
@@ -225,7 +226,7 @@ test('a parent guidance fix reaches ReadyToReview and a breaking review returns 
     expect(accepted.state.tasks.get(piece)?.phase).toMatchObject({ _tag: 'Reviewing', basis: { _tag: 'Recheck' } })
     const fixed = accepted.state.tasks.get(chain.root)?.direction
     expect(fixed?.value).toEqual(acceptedDirection)
-    const truncated = fold([accepted.event, accepted.following[0]!], reviewed)
+    const truncated = fold([accepted.event, accepted.following[0]!], reviewed, journalGuidance(journal).snapshot())
     expect(truncated).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
 
     const pieceReviewer = yield* startChild(journal, accepted.state, piece, session, 'Review')
@@ -249,7 +250,7 @@ test('a parent guidance fix reaches ReadyToReview and a breaking review returns 
     expect(resumed.phase.feedback).toMatchObject({ _tag: 'Review',
       breaks: [{ _tag: 'Breaks', criterion: { _tag: 'Direction', name: criterion.name, text: criterion.text } }],
     })
-    const replay = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0))))
+    const replay = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))
     expect(replay).toEqual(returned.state)
   })))))
 

@@ -3,7 +3,7 @@ import {
   guidanceDiff, latestDirection, namedArtifacts, outcomesFor, ProposalKey, parentOf, taskCriteria, taskDepth,
   taskMembership,
   type AcceptedContract, type CompletedResult, type Of, type Project, type RecheckBasis, type ReviewCriterion,
-  type Task, type TaskOutcome, type Artifact, type Version,
+  type Task, type TaskOutcome, type Artifact, type Version, type Name, type ProposalValue,
 } from '../schema/project.ts'
 
 type DirectionValue = Of<typeof DirectionVersion>
@@ -26,7 +26,7 @@ const isPromptCriterion = (criterion: ReviewCriterion): boolean =>
 // A task's work depends on the artifacts it names. An artifact a newer direction removed (or
 // rewrote) makes that work as affected as a changed criterion.
 const removedArtifactUsed = (
-  task: Task, before: Version<Of<typeof Direction>>, after: Version<Of<typeof Direction>>,
+  task: Task, before: DirectionValue, after: DirectionValue,
 ): boolean => {
   const removed = directionArtifactDiff(before.value.artifacts, after.value.artifacts).removed
   return namedArtifacts(before.value, task.facts)
@@ -79,13 +79,17 @@ const applicableCriteria = (
 // Done outcomes can carry. The three lists are computed once, here; the reviewer only checks
 // the changed and new ones. Nothing is compared by position, so duplicates count by
 // multiplicity.
-export const recheckPlan = (project: Project, task: Task, completed: CompletedResult): RecheckPlan | undefined => {
-  const latest = latestDirection(project, task.direction)
+export const recheckPlan = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  task: Task, completed: CompletedResult,
+): RecheckPlan | undefined => {
+  const latest = latestDirection(project, guidance, task.direction)
   const current = applicableCriteria(project, task, latest)
   const dropped = directionArtifactDiff(task.direction.value.artifacts, latest.value.artifacts).removed
   const diff = checkList(completed.outcomes, current, latest.value.artifacts, dropped)
-  if (diff.changed.length === 0 && diff.removed.length === 0 && !removedArtifactUsed(task, task.direction, latest))
+  if (diff.changed.length === 0 && diff.removed.length === 0 && !removedArtifactUsed(task, task.direction, latest)) {
     return undefined
+  }
   return {
     direction: latest,
     basis: {
@@ -109,11 +113,12 @@ export type Acceptance =
 // A newer acceptance replaces an open recheck's basis. Outcomes the new basis drops do not
 // carry over, and an acceptance that changes nothing applicable leaves the old basis alone.
 export const supersedePlan = (
-  project: Project, task: Task, old: RecheckBasis, accepted?: Acceptance,
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
+  task: Task, old: RecheckBasis, accepted?: Acceptance,
 ): RecheckPlan | undefined => {
   const latest = accepted?._tag === 'Direction'
-    ? { ...latestDirection(project, task.direction), value: accepted.direction }
-    : latestDirection(project, task.direction)
+    ? { ...latestDirection(project, guidance, task.direction), value: accepted.direction }
+    : latestDirection(project, guidance, task.direction)
   // The criteria come from the accepted guidance and contract only, so a contract-only
   // acceptance supersedes too, and an acceptance that changes nothing applicable does not.
   const current = applicableCriteria(project, task, latest, accepted?._tag === 'Contract' ? accepted.contract : undefined)
@@ -132,7 +137,7 @@ export const supersedePlan = (
   }
 }
 
-const sameAccepted = (left: DirectionValue, right: DirectionValue) => left.acceptedIn === right.acceptedIn
+const sameAccepted = (left: DirectionValue, right: DirectionValue) => left.number === right.number
 
 const uniqueByKey = (tasks: readonly Task[]) =>
   tasks.filter((task, index) => tasks.findIndex((other) => other.key === task.key) === index)
@@ -146,11 +151,11 @@ const depthOf = (project: Project, task: Task): number => {
 // whose own tier gained, lost or rewrote a criterion. Done ancestors whose collected result
 // holds one of them are stale too.
 export const affectedDone = (
-  project: Project, accepted: Proposal, version: DirectionValue, basisAcceptedIn: DirectionValue['acceptedIn'],
+  project: Project, accepted: Proposal | undefined, version: DirectionValue, basis: Version,
 ): readonly Task[] => {
   const direct = [...project.tasks.values()].filter((task) =>
     taskMembership(project, task) === 'Current' && task.phase._tag === 'Done' &&
-    directionInLineage(project, task.direction, basisAcceptedIn, accepted) === 'Inside' &&
+    directionInLineage(project, task.direction, basis, accepted) === 'Inside' &&
     (() => {
       const diff = guidanceDiff(project, task, task.direction, version)
       return diff.changed.length > 0 || diff.removed.length > 0 ||
@@ -170,9 +175,11 @@ export const affectedDone = (
 
 // A task still producing its result adopts the latest accepted guidance when its own
 // tier changed. It gets an ordinary full review because its completed result changed too.
-export const latestApplicable = (project: Project, task: Task): DirectionValue | undefined => {
-  const latest = latestDirection(project, task.direction)
-  if (latest.acceptedIn === task.direction.acceptedIn) return undefined
+export const latestApplicable = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, task: Task,
+): DirectionValue | undefined => {
+  const latest = latestDirection(project, guidance, task.direction)
+  if (latest.number === task.direction.number) return undefined
   const diff = guidanceDiff(project, task, task.direction, latest)
   return diff.changed.length === 0 && diff.removed.length === 0 &&
     !removedArtifactUsed(task, task.direction, latest) ? undefined : latest
@@ -191,11 +198,13 @@ export const staleCollection = (project: Project, task: Task): Collection => {
 }
 
 // A recheck task is on a superseded basis when its pinned version reaches a newer accepted value.
-export const supersededRecheck = (project: Project, task: Task): RecheckBasis | undefined => {
+export const supersededRecheck = (
+  project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, task: Task,
+): RecheckBasis | undefined => {
   const phase = task.phase
   if (phase._tag !== 'ReadyToReview' && phase._tag !== 'Reviewing') return undefined
   if (phase.basis._tag !== 'Recheck') return undefined
-  const latest = latestDirection(project, phase.basis.direction)
+  const latest = latestDirection(project, guidance, phase.basis.direction)
   if (sameAccepted(latest, phase.basis.direction)) return undefined
   const diff = guidanceDiff(project, task, phase.basis.direction, latest)
   return diff.changed.length === 0 && diff.removed.length === 0 &&

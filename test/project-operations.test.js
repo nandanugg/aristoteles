@@ -263,10 +263,10 @@ test('the page shows the operation list and the failures by kind', () =>
     const begun = (yield* staffInput(journal, { read: sent.read, line: 'Task', key: secondKey,
       move: 'next', input: {} })).state
     const state = yield* failOperation(journal, begun, secondKey, 'Publish', 'release-9')
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
     expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
-    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startProjectServer(dir, 'test', {}, 0))
     let browser
     try {
       browser = yield* Effect.promise(() => openProjectPage(server.url.href))

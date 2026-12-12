@@ -1,17 +1,17 @@
+import { Database } from 'bun:sqlite'
 import { readFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
-import { Cause, Effect, Exit, Schema } from 'effect'
-import { Authority, CommitSubmission } from '../../core/actions/project.ts'
+import { Cause, Effect, Exit, Result, Schema, type Scope } from 'effect'
+import { Authority, CommitSubmission, syncGuidance } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
-import { ReadPosition, Refusal, Rationale, Owner, StaffSessionKey, refuse, type Of } from '../../core/schema/project.ts'
+import { ProjectName, ReadPosition, Refusal, Rationale, Owner, StaffSessionKey, refuse, type Of } from '../../core/schema/project.ts'
 import { ProjectCredential } from '../../core/services/project.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
-import { projectLock, withProjectEnv } from '../../core/services/project.ts'
-import { openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
-import { basename } from 'node:path'
+import { projectLock } from '../../core/services/project.ts'
+import { guidancePath, GUIDANCE_APPLICATION, GUIDANCE_FORMAT, openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
 import { activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation } from '../live/activation.ts'
 import { projectRuns } from '../live/project-runs.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
@@ -135,46 +135,73 @@ const pageOwner = (journal: Parameters<typeof activationOwner>[0]) =>
 // the provider. Its own fold checks that the journal is still empty; reading an open project
 // here would refuse the first move.
 const pageCommit = (
-  dir: string, existing: typeof CommitSubmission.Service,
+  dir: string, name: ProjectName, existing: typeof CommitSubmission.Service,
 ): typeof CommitSubmission.Service => (request, actor, commit, preview) => {
   if (request.line !== 'Project' || request.move !== 'open') return existing(request, actor, commit, preview)
   return Effect.scoped(Effect.gen(function* () {
-    yield* projectLock(dir)
+    yield* projectLock(dir, name)
     return yield* commit
   }))
 }
 
-export const startProjectServer = async (dir: string, vars: Readonly<Record<string, string | undefined>>, port: number) => {
+let guidanceProblem: string | undefined
+
+const withGuidanceStatus = (response: Response): Response => {
+  if (!guidanceProblem) return response
+  const headers = new Headers(response.headers)
+  headers.set('x-project-status', encodeURIComponent(guidanceProblem))
+  return new Response(response.body, { status: response.status, headers })
+}
+
+const guidanceHealth = (dir: string): { readonly format: number; readonly ok: boolean } => {
+  const path = guidancePath(dir)
+  try {
+    const db = new Database(path, { readonly: true })
+    try {
+      const { user_version } = db.query<{ user_version: number }, []>('PRAGMA user_version').get()!
+      const { application_id } = db.query<{ application_id: number }, []>('PRAGMA application_id').get()!
+      return { format: user_version, ok: user_version === GUIDANCE_FORMAT && application_id === GUIDANCE_APPLICATION }
+    } finally { db.close() }
+  } catch { return { format: 0, ok: false } }
+}
+
+export const startProjectServer = async (
+  dir: string, name: ProjectName, vars: Readonly<Record<string, string | undefined>>, port: number,
+) => {
   const key = projectDirectoryAt(dir)
-  const provideEnv = withProjectEnv(vars)
-  const run = <A, E>(effect: Effect.Effect<A, E, Effect.Services<ReturnType<typeof openProjectJournal>>>) =>
-    Effect.runPromiseExit(Effect.scoped(provideEnv(effect)))
+  const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) => Effect.runPromiseExit(Effect.scoped(effect))
   // `work start` also serves a directory before a project exists: Create makes the journal,
   // and an empty journal folds to no project, which the page shows as its opening. A journal
   // of another format is refused here, before the page is served.
-  const opened = await Effect.runPromise(Effect.scoped(Effect.result(provideEnv(
-    Effect.flatMap(openProjectJournal(key, 'Create'), (journal) => journal.eventsAfter(ReadPosition.make(0))),
-  ))))
+  const opened = await Effect.runPromise(Effect.scoped(Effect.result(
+    Effect.flatMap(openProjectJournal(key, name, 'Create', vars), (journal) => journal.eventsAfter(ReadPosition.make(0))),
+  )))
   if (opened._tag === 'Failure') throw new Error(opened.failure.why)
   const built = await Bun.build({ entrypoints: [join(import.meta.dir, 'app', 'project-main.ts')], target: 'browser' })
   const script = built.outputs[0]
   if (!built.success || !script) throw new Error('Could not build the Project page.')
-  const db = vars.ARISTOTELES_DB
   const commands = liveTaskCommands(dir)
   const launch = Effect.scoped(Effect.gen(function* () {
-    const journal = yield* openProjectJournal(key, 'Write')
-    yield* resumeProjectActivation(journal, projectActivationOperations(dir, journal, liveProjectBootstrap(dir, db, key)), 'resume')
+    const journal = yield* openProjectJournal(key, name, 'Write', vars)
+    yield* resumeProjectActivation(journal, projectActivationOperations(dir, journal, liveProjectBootstrap(dir, key)), 'resume')
   }))
-  const reviews = Effect.scoped(Effect.flatMap(openProjectJournal(key, 'Write'), (journal) => projectRuns(dir, db, journal, vars).review))
+  const reviews = Effect.scoped(Effect.flatMap(openProjectJournal(key, name, 'Write', vars),
+    (journal) => projectRuns(dir, journal, vars).review))
   const watched = Effect.gen(function* () {
-    const journal = yield* openProjectJournal(key, 'Write')
+    const journal = yield* openProjectJournal(key, name, 'Write', vars)
+    // A newer shared guidance version lands before this tick reads the project; a failure is
+    // kept for /health so the page can name it instead of silently serving stale guidance.
+    const synced = yield* Effect.result(syncGuidance(journal))
+    guidanceProblem = Result.isFailure(synced)
+      ? `${synced.failure.code} · ${synced.failure.why}`
+      : synced.success.notices[0] === undefined ? undefined : String(synced.success.notices[0])
     const project = yield* readOpenProject(journal)
-    const operations = projectRuns(dir, db, journal, vars)
+    const operations = projectRuns(dir, journal, vars)
     yield* Effect.result(runReadyTaskCommands(journal, commands))
     // One bad marker path must not skip the ordinary observations or the review pass: a failed
     // stop read is logged and the tick goes on without a paused set. `Exit` also isolates a
     // thrown error, which `Effect.result` would let escape as a defect.
-    const stopped = yield* Effect.exit(watchStopped(dir, db, journal, project))
+    const stopped = yield* Effect.exit(watchStopped(dir, name, journal, project))
     if (Exit.isFailure(stopped)) console.error('The stop watcher failed:', Cause.pretty(stopped.cause))
     const paused = Exit.isSuccess(stopped) ? stopped.value : new Set<Of<typeof StaffSessionKey>>()
     for (const session of project.sessions.values()) {
@@ -200,7 +227,7 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
       if (url.pathname === '/api/project/terminal' &&
           (request.method !== 'POST' || !ownOrigin(request, requestPort))) return foreignPage()
       switch (url.pathname) {
-        case '/health': return Response.json({ dir, name: basename(dir), format: PROJECT_FORMAT })
+        case '/health': return Response.json({ dir, name, format: PROJECT_FORMAT, guidance: guidanceHealth(dir), status: guidanceProblem ?? 'ok' })
         case '/': return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', ...frameless } })
         case '/app.js': return new Response(script, { headers: { 'content-type': 'text/javascript; charset=utf-8', ...frameless } })
         default: {
@@ -213,38 +240,37 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
       const terminal = url.pathname === '/api/project/terminal'
       if (request.method !== 'GET' && !write && !terminal) return invalid()
       const task = Effect.gen(function* () {
-        const journal = yield* openProjectJournal(key, write ? 'Write' : 'Read')
+        const journal = yield* openProjectJournal(key, name, write ? 'Write' : 'Read', vars)
         const token = bearer(request)
         const actor = token === undefined
           ? pageOwner(journal)
           : Effect.flatMap(Effect.try({
             try: () => Schema.decodeUnknownSync(ProjectCredential)(token),
             catch: () => refuse('RetiredSession', Rationale.make('Use a current project credential.')),
-          }), (credential) => projectRuns(dir, db, journal, vars).authenticate(credential))
+          }), (credential) => projectRuns(dir, journal, vars).authenticate(credential))
         const provide = Effect.provideService(Authority, { actor })
         yield* actor
         switch (url.pathname) {
-          case '/api/project/snapshot': return yield* projectSnapshot(journal)
+          case '/api/project/snapshot': return withGuidanceStatus(yield* projectSnapshot(journal))
           case '/api/project/owner': return Response.json({ owner: 'the owner' })
           case '/api/project/terminal': return yield* Effect.flatMap(readProject(journal), (project) => terminalRequest(dir, url, request, project))
           case '/api/project/events': {
             const text = url.searchParams.get('after')
             const after = Number(text)
             if (text === null || !/^\d+$/u.test(text) || !Schema.is(ReadPosition)(after)) return invalid()
-            return yield* projectEvents(journal, after)
+            return withGuidanceStatus(yield* projectEvents(journal, after))
           }
           case '/api/project/activation-files': return yield* projectActivationApproval(journal, dir).pipe(provide)
           case '/api/project/submissions': {
             if (!write) return invalid()
-            const submission = projectSubmission(journal, request,
-              reviews.pipe(provideEnv), launch.pipe(provideEnv),
-              (taskKey) => Effect.scoped(Effect.flatMap(openProjectJournal(key, 'Write'), (current) => runTaskCommands(current, taskKey, commands)))
-                .pipe(provideEnv)).pipe(provide)
+            const submission = projectSubmission(journal, request, reviews, launch,
+              (taskKey) => Effect.scoped(Effect.flatMap(openProjectJournal(key, name, 'Write', vars),
+                (current) => runTaskCommands(current, taskKey, commands)))).pipe(provide)
             // The opening is the one move before a project exists: its commit is a plain append
             // under the project lock. Every later submission goes through the live commit
             // (its review-stop preflight).
-            return yield* submission.pipe(
-              Effect.provideService(CommitSubmission, pageCommit(dir, projectRuns(dir, db, journal, vars).commitSubmission)))
+            return withGuidanceStatus(yield* submission.pipe(
+              Effect.provideService(CommitSubmission, pageCommit(dir, name, projectRuns(dir, journal, vars).commitSubmission))))
           }
           default: return new Response(null, { status: 404 })
         }

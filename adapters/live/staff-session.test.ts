@@ -27,8 +27,8 @@ test('concurrent launches use one lifetime, and unknown observations leave it li
       observe: () => Effect.sync(() => observed),
       child: () => Effect.void,
     }
-    const first = staffSessionOperations(dirname(path), journal, provider)
-    const other = staffSessionOperations(dirname(path), journal, provider)
+    const first = staffSessionOperations(dirname(dirname(path)), journal, provider)
+    const other = staffSessionOperations(dirname(dirname(path)), journal, provider)
     const key = StaffSessionKey.make('session:actual')
     const second = StaffSessionKey.make('session:duplicate')
     const outcomes = yield* Effect.all([
@@ -54,7 +54,7 @@ test('an observation reads usage automatically, and an explicit total wins as th
     const other = StaffSessionKey.make('session:override')
     let fact: 'Running' | 'Paused' | 'Ended' = 'Running'
     const read: Of<typeof StaffSessionKey>[] = []
-    const operations = staffSessionOperations(dirname(path), journal, {
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, {
       reconcile: () => Effect.void,
       launch: () => Effect.sync(() => { fact = 'Running'; return pane }),
       stop: () => Effect.sync(() => { fact = 'Ended' }),
@@ -101,7 +101,7 @@ test('a failed spawn keeps its reservation until retirement is confirmed', () =>
       observe: () => Effect.sync(() => canStop ? 'Ended' : 'Running'),
       child: () => Effect.void,
     }
-    const operations = staffSessionOperations(dirname(path), journal, provider)
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)
     expect(yield* Effect.result(operations.launch(staff.key, failed, staffedIn(project))))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'Unavailable' } })
     expect((yield* readOpenProject(journal)).sessions.get(failed)?._tag).toBe('Starting')
@@ -128,7 +128,7 @@ test('a paused assignment can move only after the owner confirms the old process
     const key = StaffSessionKey.make('session:limited')
     let observation: 'Running' | 'Paused' | 'Ended' = 'Running'
     let stops = 0
-    const operations = staffSessionOperations(dirname(path), journal, {
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, {
       reconcile: () => Effect.void,
       launch: () => Effect.succeed(pane),
       stop: () => Effect.sync(() => { stops += 1 }),
@@ -176,7 +176,7 @@ test('the live adapter serializes child starts across roles assigned to one staf
       observe: () => Effect.succeed('Running'),
       child: () => Effect.sync(() => { started += 1 }),
     }
-    const operations = staffSessionOperations(dirname(path), journal, provider)
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)
     const key = boundHost
     const host = { _tag: 'Task', key: TaskKey.make('task:host') } as const
     const pipeline = { _tag: 'Task', key: TaskKey.make('task:pipeline') } as const
@@ -219,7 +219,7 @@ test('a child launched against a replaced plan is reconciled and can try again o
         }
       }),
     }
-    const operations = staffSessionOperations(dirname(path), journal, provider)
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)
     const key = boundHost
     yield* send(journal, (yield* readOpenProject(journal)).read, task.key)
     expect(yield* Effect.result(operations.child(key, task.key, 'Work', staffedIn(project))))
@@ -251,7 +251,7 @@ test('a thread acknowledged after its Starting session changed reports the link'
       observe: () => Effect.succeed('Ended'),
       child: () => Effect.void,
     }
-    const operations = staffSessionOperations(dirname(path), journal, provider, undefined, undefined, {
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, provider, undefined, undefined, {
       notStopped: threadNotStoppedRefusal, unrecorded: threadStartedUnrecordedRefusal,
     })
     const failed = yield* Effect.result(operations.launch(staff.key, key, staffedIn(project)))

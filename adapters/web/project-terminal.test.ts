@@ -3,10 +3,9 @@ import { dirname } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { Address, ReadPosition, staffedIn, type Project } from '../../core/schema/project.ts'
-import { open, create, session, startSession, withJournal } from '../../src/store/project.probe.ts'
+import { open, create, session, startSession, withJournal, startTestServer } from '../../src/store/project.probe.ts'
 import { bootstrapSocket } from '../live/bootstrap.ts'
 import { TerminalCells, TerminalInput, TerminalTransport } from '../../core/schema/terminal.ts'
-import { startProjectServer } from './project-server.ts'
 import { terminalRequest } from './project-terminal.ts'
 
 const mux = (dir: string, ...args: string[]) =>
@@ -55,7 +54,7 @@ const ownerUnderGit = (dir: string) => {
 }
 
 test('the checked terminal transport reads, types and navigates without journaling', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   const pane = booted(dir)
   const project = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
@@ -178,7 +177,7 @@ test('the checked terminal transport reads, types and navigates without journali
 // The page the server serves is the only client: its POST carries the page Origin, and the
 // owner's typing reaches the real pane. The terminal route opens no write journal.
 test('the served page reads and types into a staff pane without journaling', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   ownerUnderGit(dir)
   const pane = booted(dir)
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
@@ -189,7 +188,7 @@ test('the served page reads and types into a staff pane without journaling', () 
       staffedIn: staffedIn(opened.state),
     })
   })))
-  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  const server = await startTestServer(path, {}, 0)
   try {
     expect((await fetch(server.url)).status).toBe(200)
     const terminal = new URL('api/project/terminal', server.url)

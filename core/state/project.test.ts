@@ -1,11 +1,12 @@
 import { expect, test } from 'bun:test'
+import { journalGuidance } from '../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { openPageProject, receiveProjectPayload } from '../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../adapters/web/project.ts'
 import { create, open, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
 import { commandOutcomes, promptDirection, reportReview, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { startChild } from '../actions/staff-session.ts'
-import { EventNumber, ProposalKey, Projection, ReadPosition, StaffSessionKey, StoredEvent, StoredEvents, Submission, TaskKey } from '../schema/project.ts'
+import { EventNumber, ProposalKey, ProposalValue, Projection, ReadPosition, StaffSessionKey, StoredEvent, StoredEvents, Submission, TaskKey } from '../schema/project.ts'
 import { applyEvent, fold, readPosition } from './project.ts'
 
 const initial = ReadPosition.make(0)
@@ -18,7 +19,7 @@ test('stored rows round-trip and the codec enforces line, move and read position
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const empty = yield* projectSnapshot(journal)
-    expect(yield* Effect.promise(() => empty.json())).toEqual({ project: null, events: [] })
+    expect(yield* Effect.promise(() => empty.json())).toEqual({ project: null, events: [], guidance: [] })
     const { event } = yield* create(journal)
     const row = encode(event)
     expect(decode(JSON.parse(JSON.stringify(row)))).toEqual(event)
@@ -128,10 +129,14 @@ test('the page deduplicates notifications and catches up via the canonical snaps
     page.receive([result.event, review.event])
     expect(changes).toEqual([review.state])
     const all = yield* reopened.eventsAfter(initial)
-    expect(Result.getOrThrow(fold(all))).toEqual(page.current())
-    const saved = Schema.encodeSync(Schema.Struct({ project: Projection, events: StoredEvents }))(
-      { project: page.current(), events: all },
-    )
+    expect(Result.getOrThrow(fold(all, null, journalGuidance(journal).snapshot()))).toEqual(page.current())
+    const saved = Schema.encodeSync(Schema.Struct({
+      project: Projection, events: StoredEvents,
+      guidance: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Unknown })),
+    }))({
+      project: page.current(), events: all,
+      guidance: [...journalGuidance(journal).snapshot()].map(([key, value]) => ({ key, value: Schema.encodeSync(ProposalValue)(value) })),
+    })
     expect(Result.getOrThrow(openPageProject(saved, () => {})).current()).toEqual(review.state)
     expect(() => Schema.decodeUnknownSync(Submission, { onExcessProperty: 'error' })({
       ...(resultInput(after)), actor: { _tag: 'Staff', key: 'staff:worker' },

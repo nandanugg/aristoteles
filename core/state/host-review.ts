@@ -23,7 +23,7 @@ const assigned = (task: Task): boolean =>
 // fixed principles, a parent its standards under its direction, a leaf its rules under its
 // standards.
 const guidanceParent = (project: Project, task: Task): string => {
-  const direction = 'direction ' + task.direction.acceptedIn
+  const direction = 'direction ' + task.direction.value.name + ' ' + task.direction.number
   const depth = taskDepth(project, task)
   if (depth === 1) return 'principle'
   if (depth === 2) return direction
