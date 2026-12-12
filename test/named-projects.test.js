@@ -1,10 +1,14 @@
 // Named work areas: two projects in one folder keep separate journals, pages and ports; a
 // bound host command needs no flag; an unbound command with several projects lists them; and
-// delete previews, refuses a wrong confirmation, and removes only its own folder.
+// delete previews, refuses a wrong confirmation, and removes only its own folder. The shared
+// guidance store is the folder's, so listing and showing it needs no project at all.
 import { expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { Effect } from 'effect'
+import { EventNumber, HostWait, RetryLimit } from '../src/domain/project/values.ts'
+import { openGuidanceStore } from '../src/store/guidance.ts'
 import { host, owner, pipeline, staff, subscription } from '../src/store/project.probe.ts'
 
 const bin = resolve(import.meta.dir, '../bin/work.js')
@@ -29,6 +33,38 @@ const open = (dir, name) => {
   const opened = run(dir, ['onboard', 'open', '--project=' + name, '--file=project.yaml'], { TMUX_PANE: '%1' })
   expect({ name, code: opened.code, err: opened.err }).toMatchObject({ name, code: 0, err: '' })
 }
+// One shared store per folder, seeded with one accepted Settings item.
+const seedGuidance = async (dir, item) => {
+  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const store = yield* openGuidanceStore(dir, 'Create')
+    yield* store.append({
+      kind: 'Settings', name: item, acceptedAt: '2026-12-13T00:00:00.000Z',
+      value: { _tag: 'Settings', retryLimit: RetryLimit.make(2), hostWait: HostWait.make(30) },
+      source: 'project:alpha', acceptedIn: EventNumber.make(1),
+    })
+  })))
+}
+const guidanceShow = (dir, args) => {
+  const shown = run(dir, ['guidance', 'show', 'Settings/settings', ...args, '--noguide'])
+  expect({ code: shown.code, err: shown.err }).toMatchObject({ code: 0, err: '' })
+  return JSON.parse(shown.out)
+}
+
+test('guidance list and show read the folder store with no project', async () => {
+  const dir = folder()
+  try {
+    expect(run(dir, ['guidance', 'list', '--noguide']))
+      .toMatchObject({ code: 0, out: 'No shared guidance yet.\n' })
+    expect(existsSync(join(dir, '.aristoteles', 'guidance.db'))).toBe(false)
+    await seedGuidance(dir, 'settings')
+    const list = run(dir, ['guidance', 'list', '--noguide'])
+    expect({ code: list.code, err: list.err }).toMatchObject({ code: 0, err: '' })
+    expect(list.out).toContain('Settings/settings v1  Settings')
+    expect(guidanceShow(dir, [])).toMatchObject({ kind: 'Settings', name: 'settings', version: 1 })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test('two named projects keep separate journals and pages, and a bound host needs no flag', async () => {
   const dir = folder()
@@ -39,6 +75,20 @@ test('two named projects keep separate journals and pages, and a bound host need
     open(dir, 'beta')
     expect(existsSync(join(dir, '.work', 'alpha', 'journal.db'))).toBe(true)
     expect(existsSync(join(dir, '.work', 'beta', 'journal.db'))).toBe(true)
+
+    // The shared guidance store is the folder's: two projects read one store with no flag,
+    // and --project does not change which store is read or what it holds.
+    await seedGuidance(dir, 'settings')
+    const store = join(dir, '.aristoteles', 'guidance.db')
+    const before = readFileSync(store)
+    const noFlag = run(dir, ['guidance', 'list', '--noguide'])
+    expect({ code: noFlag.code, err: noFlag.err }).toMatchObject({ code: 0, err: '' })
+    expect(noFlag.out).toContain('Settings/settings v1  Settings')
+    const unnamed = guidanceShow(dir, [])
+    expect(guidanceShow(dir, ['--project=alpha'])).toMatchObject(unnamed)
+    expect(guidanceShow(dir, ['--project=beta'])).toMatchObject(unnamed)
+    expect(run(dir, ['guidance', 'list', '--project=alpha', '--noguide']).out).toBe(noFlag.out)
+    expect(readFileSync(store).equals(before)).toBe(true)
 
     // Unbound in a folder with two projects: refused, and both names are listed.
     const ambiguous = run(dir, ['status'])

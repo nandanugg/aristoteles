@@ -896,11 +896,13 @@ export const runProjectCli = async (argv: readonly string[], io: {
     io.out(commandHelp(argv.includes('--noguide')).join('\n'))
     return 0
   }
-  // Checking an opening file and printing its rules read no project; every other command
+  // Checking an opening file and printing its rules read no project; the guidance store belongs
+  // to the folder, so listing and showing it needs no project either. Every other command
   // resolves the one project it acts on.
   const readsNoJournal = (parsedCommand[0] === 'onboard' &&
     (parsedCommand[1] === 'check' || parsedCommand[1] === 'rules')) ||
-    (parsedCommand[0] === 'skill' && parsedCommand[1] === 'install')
+    (parsedCommand[0] === 'skill' && parsedCommand[1] === 'install') ||
+    (parsedCommand[0] === 'guidance' && (parsedCommand[1] === 'list' || parsedCommand[1] === 'show'))
   const result = await Effect.runPromiseExit(Effect.scoped(Effect.flatMap(
     readsNoJournal ? Effect.succeed(ProjectName.make('unused'))
       : resolveProjectFromArgv(io.cwd, io.env, argv),
