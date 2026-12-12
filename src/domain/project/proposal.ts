@@ -38,7 +38,9 @@ export type ProposalValue = Of<typeof ProposalValue>
 
 // An accepted proposal's version is its acceptance number and instant plus the value it was
 // accepted with. That value lives once, on the subject; the version reads it from there.
-// This is the proposal's own accepted value, not the reference-only guidance Version.
+// This is the proposal's own accepted value, not the reference-only guidance Version: only
+// the accept event being folded and Contract/Fix values may read it. Guidance in force
+// (Direction, Role, Staffing, Settings) is read from History.guidance.
 export const acceptedVersion = (proposal: Proposal): Readonly<{
   number: Of<typeof VersionNumber>; acceptedIn: Of<typeof EventNumber>; value: ProposalValue
 }> | undefined =>
@@ -168,14 +170,6 @@ export const Proposal = Schema.Struct({
   changedIn: EventNumber,
 })
 export type Proposal = Of<typeof Proposal>
-
-// Every accepted version the journal still holds. A current configuration value is derived as
-// the latest accepted version of its kind; no accepted version is copied onto the project.
-export const acceptedVersions = (project: Project): readonly NonNullable<ReturnType<typeof acceptedVersion>>[] =>
-  [...project.proposals.values()].flatMap((proposal) => {
-    const version = acceptedVersion(proposal)
-    return version ? [version] : []
-  })
 
 // The accepted Directions still in force: the version each picked Direction item names.
 export const acceptedDirections = (
