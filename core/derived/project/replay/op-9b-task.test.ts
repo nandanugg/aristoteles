@@ -100,10 +100,15 @@ const reviewRecord = (
   verifier: digest(runToken(runKey)),
   queuedIn, line: { _tag: 'Task', key: task },
 })
-const bootMany = (dir: string, keys: readonly string[]) => {
-  const mux = (...args: string[]) => Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
+const muxFor = (dir: string) => (...args: string[]) =>
+  Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
+const addBoot = (dir: string, keys: readonly string[]) => {
+  const mux = muxFor(dir)
   for (const key of keys) expect(mux('new-session', '-d', '-s', 'boot-' + key, 'sleep 60').exitCode).toBe(0)
-  return () => { mux('kill-server') }
+}
+const bootMany = (dir: string, keys: readonly string[]) => {
+  addBoot(dir, keys)
+  return () => { muxFor(dir)('kill-server') }
 }
 const boot = (dir: string, runKey: string) => bootMany(dir, [runKey])
 const cli = (dir: string, db: string, token: string | undefined, args: readonly string[]) => {
@@ -205,38 +210,43 @@ test('a parent review drop is shown as a request, through HTTP and the session w
     const dir = dirname(path)
     expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
     expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
-    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    // The host is genuinely live before the server's watcher starts: its run record and its
+    // bootstrap pane exist first, so no observation can end the session the drop waits on.
+    const hostRunKey = runRecord(journal, path, bound.key)
+    const stopBoot = boot(dir, hostRunKey)
     try {
-      const origin = server.url.origin
-      const response = yield* Effect.promise(() => fetch(new URL('/api/project/submissions', server.url), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', host: server.url.host, origin },
-        body: JSON.stringify({
-          read: project.read, line: 'Task', key: parentKey, move: 'drop',
-          input: { why: 'The parent review is no longer needed.' },
-        }),
-      }))
-      expect(response.status).toBe(200)
-    } finally { server.stop() }
+      const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+      try {
+        const origin = server.url.origin
+        const response = yield* Effect.promise(() => fetch(new URL('/api/project/submissions', server.url), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', host: server.url.host, origin },
+          body: JSON.stringify({
+            read: project.read, line: 'Task', key: parentKey, move: 'drop',
+            input: { why: 'The parent review is no longer needed.' },
+          }),
+        }))
+        expect(response.status).toBe(200)
+      } finally { server.stop() }
 
-    project = yield* readOpenProject(journal)
-    expect(project.tasks.get(parentKey)?.phase).toMatchObject({ _tag: 'Requested', work: { _tag: 'Review' } })
-    const events = yield* journal.eventsAfter(before)
-    const drop = events.find((event) => event.line === 'Task' && event.key === parentKey && event.move === 'drop')
-    if (drop === undefined) throw new Error('Missing the parent drop event')
-    const live = project.sessions.get(session.key)
-    if (live?._tag !== 'Live') throw new Error('Expected the bound session')
-    const words = String(sessionUpdateWords(project, live, drop))
-    expect(words).toContain('drop requested')
-    expect(words).not.toContain('drop recorded')
+      project = yield* readOpenProject(journal)
+      expect(project.tasks.get(parentKey)?.phase).toMatchObject({ _tag: 'Requested', work: { _tag: 'Review' } })
+      const events = yield* journal.eventsAfter(before)
+      const drop = events.find((event) => event.line === 'Task' && event.key === parentKey && event.move === 'drop')
+      if (drop === undefined) throw new Error('Missing the parent drop event')
+      const live = project.sessions.get(session.key)
+      if (live?._tag !== 'Live') throw new Error('Expected the bound session')
+      const words = String(sessionUpdateWords(project, live, drop))
+      expect(words).toContain('drop requested')
+      expect(words).not.toContain('drop recorded')
 
-    // The reviewer's stop lands in the same batch the staff wait reads: the drop event is now
-    // rendered from the final Dropped phase, but it still entered Requested.
-    const reviewRunKey = '9'.repeat(32)
-    reviewRecord(journal, path, reviewRunKey, live.key, queuedIn, parentKey)
-    writeFileSync(join(dir, 'found.yaml'), Bun.YAML.stringify(finding('Finished')))
-    const stopBoot = bootMany(dir, [runRecord(journal, path, live.key), reviewRunKey])
-    try {
+      // The reviewer's stop lands in the same batch the staff wait reads: the drop event is now
+      // rendered from the final Dropped phase, but it still entered Requested. Its run joins the
+      // same tmux server, leaving the host pane live.
+      const reviewRunKey = '9'.repeat(32)
+      reviewRecord(journal, path, reviewRunKey, live.key, queuedIn, parentKey)
+      writeFileSync(join(dir, 'found.yaml'), Bun.YAML.stringify(finding('Finished')))
+      addBoot(dir, [reviewRunKey])
       const stopped = yield* Effect.promise(() => cli(dir, path, runToken(reviewRunKey), [
         'stopped', parentKey, '--on=' + project.read, '--file=found.yaml',
       ]))
