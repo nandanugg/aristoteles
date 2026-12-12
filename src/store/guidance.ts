@@ -238,24 +238,17 @@ const store = (db: Database): GuidanceStore => {
       throw new GuidanceError(invalid(`A ${input.kind} item needs a ${input.kind} value.`))
   }
 
-  // The version a reservation may take: the next free number, or the reservation retried for
-  // the same pending row after a crash. A Committed row at the planned number is only reused
-  // by the exact acceptance that wrote it.
+  // The next version number. A retry after a crash starts by settling the Pending row (the
+  // sync deletes it when its journal has no acceptance), so a reservation never reuses one.
   const reservedAt = (
     input: GuidanceReserve, planned: Of<typeof VersionNumber> | undefined,
-  ): { readonly at: Of<typeof VersionNumber>; readonly held?: GuidanceRow } => {
+  ): { readonly at: Of<typeof VersionNumber> } => {
     const current = latestAny(input.kind, input.name)
     const at = planned ?? VersionNumber.make(Number(current?.version ?? 0) + 1)
     if (!Schema.is(VersionNumber)(at))
       throw new GuidanceError(failure('The guidance store has no version numbers left.'))
     if (at !== Number(current?.version ?? 0) + 1)
       throw new GuidanceError(stale('The guidance item has a newer version. Read the store and base the change on it.'))
-    const existing = selectVersion.get(input.kind, input.name, at)
-    if (existing) {
-      const held = row(existing)
-      if (held.source === input.source && sameGuidanceValue(held.value, input.value)) return { at, held }
-      throw new GuidanceError(stale('That guidance version is reserved by another acceptance.'))
-    }
     return { at }
   }
 
@@ -264,12 +257,7 @@ const store = (db: Database): GuidanceStore => {
   ): Effect.Effect<GuidanceRow, Refusal> => sql(() =>
     db.transaction(() => {
       checkValue(input)
-      const { at, held } = reservedAt(input, planned)
-      if (held) {
-        if (held.status !== 'Pending')
-          throw new GuidanceError(stale('That guidance version is already committed.'))
-        return held
-      }
+      const { at } = reservedAt(input, planned)
       insert.run(input.kind, input.name, at, encodeValue(input.value), input.source, null,
         Schema.encodeSync(Timestamp)(input.acceptedAt), 'Pending')
       const written = selectVersion.get(input.kind, input.name, at)
@@ -318,19 +306,7 @@ const store = (db: Database): GuidanceStore => {
         if (sameGuidanceValue(held.value, input.value)) return held
         throw new GuidanceError(stale('That acceptance already recorded another value.'))
       }
-      const { at, held } = reservedAt(input, undefined)
-      if (held) {
-        if (held.status === 'Committed') {
-          const same = held.source === input.source && held.acceptedIn === input.acceptedIn &&
-            sameGuidanceValue(held.value, input.value)
-          if (same) return held
-          throw new GuidanceError(stale('That guidance version already records another acceptance.'))
-        }
-        mark.run(input.acceptedIn, Schema.encodeSync(Timestamp)(input.acceptedAt), input.kind, input.name, at, input.source)
-        const written = selectVersion.get(input.kind, input.name, at)
-        if (!written) throw new GuidanceError(failure('The guidance version was not committed.'))
-        return row(written)
-      }
+      const { at } = reservedAt(input, undefined)
       insert.run(input.kind, input.name, at, encodeValue(input.value), input.source,
         input.acceptedIn, Schema.encodeSync(Timestamp)(input.acceptedAt), 'Committed')
       const written = selectVersion.get(input.kind, input.name, at)

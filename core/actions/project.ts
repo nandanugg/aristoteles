@@ -1,9 +1,11 @@
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
   EventNumber, Name, ReadPosition, Rationale, VersionNumber, hostSession, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot, Version,
-  type Project, type ProposalKey, type ProposalValue, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
+  type Project, type ProjectName, type ProposalKey, type ProposalValue, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
   projectPicks, proposalItem, proposalVersion, guidanceKey } from '../schema/project.ts'
-import { journalGuidance, type Committed, type Journal, type Write } from '../services/project.ts'
+import { dbPath, journalGuidance, openProjectJournal, projectName, workArea, type Committed, type GuidanceRow, type GuidanceStore, type Journal, type Write } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { returnedParts } from '../state/parent-review.ts'
 import { reviewCohort } from '../state/host-review.ts'
@@ -515,56 +517,108 @@ export type GuidanceSync = Readonly<{
   readonly notices: readonly Of<typeof Rationale>[]
 }>
 
-const GUIDANCE_PENDING_MS = 5000
-
 const pendingVersion = (row: { readonly kind: Of<typeof Version>['kind']; readonly name: string; readonly version: Of<typeof Version>['number'] }): Of<typeof Version> =>
   ({ kind: row.kind, name: Name.make(String(row.name)), number: row.version })
 
-// A reservation left by a crash is settled before any read: this project's row is Committed
-// when its acceptance is in the journal and deleted otherwise; another project's older row is
-// reported and never applied.
+// The project life a row's source names: the project's name before the `open` instant.
+const sourceProject = (source: Of<typeof Name>): Of<typeof ProjectName> | undefined => {
+  const text = String(source)
+  const at = text.indexOf('@')
+  return at > 0 ? projectName(text.slice(0, at)) ?? undefined : undefined
+}
+
+const pendingNotice = (row: GuidanceRow, why: string): Of<typeof Rationale> =>
+  Rationale.make(`The guidance store holds an unfinished ${row.kind}/${row.name} v${row.version} from ${row.source}; ${why}`)
+
+// One Pending row is settled from its source journal's events: Committed when the journal
+// holds the acceptance, deleted when it does not.
+const settlePendingRow = (
+  store: GuidanceStore, row: GuidanceRow, events: readonly StoredEvent[],
+): Effect.Effect<void, Refusal> => Effect.gen(function* () {
+  const version = pendingVersion(row)
+  // The source journal's own apply of this version needs its value while the row is still
+  // Pending: read for this fold only, never published as guidance in force. A batch may have
+  // reserved several rows from the same project life, so seed all of that source's rows.
+  const guidance = new Map(store.snapshot())
+  for (const candidate of store.pending())
+    if (candidate.source === row.source) guidance.set(guidanceKey(pendingVersion(candidate)), candidate.value)
+  const folded = foldWithHistory(events, null, guidance)
+  if (Result.isFailure(folded)) return yield* Effect.fail(folded.failure)
+  const project = folded.success.state
+  const opening = events.find((event) => event.line === 'Project' && event.from === 'Onboarding' && event.move === 'next')
+  const activated = opening?.line === 'Project' && opening.from === 'Onboarding' && opening.move === 'next' &&
+    opening.input.picks.some((pick) => pick.kind === version.kind && pick.name === version.name && pick.number === version.number)
+  const proposal = project ? [...project.proposals.values()].find((candidate) => {
+    const accepted = proposalVersion(candidate)
+    return accepted !== undefined && accepted.kind === version.kind &&
+      accepted.name === version.name && accepted.number === version.number
+  }) : undefined
+  const acceptedIn = activated && opening ? opening.number
+    : proposal?.phase._tag === 'Accepted' ? proposal.phase.acceptedIn : undefined
+  if (acceptedIn === undefined) {
+    yield* store.discard(row)
+    return
+  }
+  const event = events.find((candidate) => candidate.number === acceptedIn)
+  if (!event) {
+    yield* store.discard(row)
+    return
+  }
+  yield* store.commit(row, acceptedIn, event.at)
+})
+
+// A row left by another project's crash is settled here too, so a project that never
+// reopens cannot block the item's numbering. A missing journal is a deleted project; a
+// journal that is locked mid-commit (or otherwise unreadable) is left and reported.
+const settleForeignRow = (
+  journal: Journal, store: GuidanceStore, row: GuidanceRow, notices: Of<typeof Rationale>[],
+): Effect.Effect<void> => Effect.gen(function* () {
+  const dir = fileURLToPath(journal.directory)
+  const name = sourceProject(row.source)
+  if (name === undefined) {
+    notices.push(pendingNotice(row, 'its source project cannot be read from that source, so it was left pending.'))
+    return
+  }
+  if (!existsSync(workArea(dir, name)) || !existsSync(dbPath(dir, name))) {
+    const discarded = yield* Effect.result(store.discard(row))
+    if (Result.isFailure(discarded)) notices.push(pendingNotice(row, `it could not be deleted: ${discarded.failure.why}`))
+    return
+  }
+  const read = yield* Effect.result(Effect.scoped(Effect.gen(function* () {
+    const source = yield* openProjectJournal(journal.directory, name, 'Read')
+    return yield* source.eventsAfter(ReadPosition.make(0))
+  })))
+  if (Result.isFailure(read)) {
+    notices.push(pendingNotice(row, `its journal is locked mid-commit or unreadable, so it was left pending: ${read.failure.why}`))
+    return
+  }
+  // The source names one project life: `open at` must still be this journal's opening. A
+  // reused project name is another life, so the old row's journal is gone.
+  const sourceAt = String(row.source).slice(String(row.source).indexOf('@') + 1)
+  const opened = read.success.find((event) => event.line === 'Project' && event.from === null)
+  if (!opened || opened.at.toString() !== sourceAt) {
+    const discarded = yield* Effect.result(store.discard(row))
+    if (Result.isFailure(discarded)) notices.push(pendingNotice(row, `it could not be deleted: ${discarded.failure.why}`))
+    return
+  }
+  const settled = yield* Effect.result(settlePendingRow(store, row, read.success))
+  if (Result.isFailure(settled)) notices.push(pendingNotice(row, `it was left pending: ${settled.failure.why}`))
+})
+
+// Every Pending row is settled before any read, whichever project left it: the project's own
+// journal supplies the events for its rows, and another project's journal is opened read-only.
 const settlePendingGuidance = (
   journal: Journal, events: readonly StoredEvent[], source: Of<typeof Name> | undefined,
   notices: Of<typeof Rationale>[],
 ): Effect.Effect<void, Refusal> => Effect.gen(function* () {
   const store = journalGuidance(journal)
-  const pending = store.pending()
-  if (!pending.length) return
-  const own = source === undefined ? [] : pending.filter((row) => row.source === source)
-  if (own.length) {
-    const guidance = new Map(store.snapshot())
-    for (const row of own) guidance.set(guidanceKey(pendingVersion(row)), row.value)
-    const folded = foldWithHistory(events, null, guidance)
-    if (Result.isFailure(folded)) return yield* Effect.fail(folded.failure)
-    const project = folded.success.state
-    const opening = events.find((event) => event.line === 'Project' && event.from === 'Onboarding' && event.move === 'next')
-    for (const row of own) {
-      const version = pendingVersion(row)
-      const activated = opening?.line === 'Project' && opening.from === 'Onboarding' && opening.move === 'next' &&
-        opening.input.picks.some((pick) => pick.kind === version.kind && pick.name === version.name && pick.number === version.number)
-      const proposal = project ? [...project.proposals.values()].find((candidate) => {
-        const accepted = proposalVersion(candidate)
-        return accepted !== undefined && accepted.kind === version.kind &&
-          accepted.name === version.name && accepted.number === version.number
-      }) : undefined
-      const acceptedIn = activated && opening ? opening.number
-        : proposal?.phase._tag === 'Accepted' ? proposal.phase.acceptedIn : undefined
-      if (acceptedIn === undefined) {
-        yield* store.discard(row)
-        continue
-      }
-      const event = events.find((candidate) => candidate.number === acceptedIn)
-      if (!event) {
-        yield* store.discard(row)
-        continue
-      }
-      yield* store.commit(row, acceptedIn, event.at)
+  for (const row of store.pending()) {
+    if (source !== undefined && row.source === source) {
+      const settled = yield* Effect.result(settlePendingRow(store, row, events))
+      if (Result.isFailure(settled)) notices.push(pendingNotice(row, `it was left pending: ${settled.failure.why}`))
+      continue
     }
-  }
-  for (const row of pending) {
-    if (source !== undefined && row.source === source) continue
-    if (Date.now() - row.acceptedAt.epochMilliseconds <= GUIDANCE_PENDING_MS) continue
-    notices.push(Rationale.make(`The guidance store holds an unfinished ${row.kind}/${row.name} v${row.version} from ${row.source}. It was not applied.`))
+    yield* settleForeignRow(journal, store, row, notices)
   }
 })
 

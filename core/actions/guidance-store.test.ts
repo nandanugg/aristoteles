@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import { rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
@@ -8,13 +8,26 @@ import { readProject } from './staff-session.ts'
 import {
   activateTasks, promptDirection,
 } from '../../src/store/task.probe.ts'
-import { cliProposal } from '../../src/store/proposal.probe.ts'
+import { cliProposal, proposeSettings, settingsValue } from '../../src/store/proposal.probe.ts'
 import { create, open, withJournal } from '../../src/store/project.probe.ts'
-import { journalGuidance } from '../services/project.ts'
+import { journalGuidance, type Journal } from '../services/project.ts'
 import {
-  Direction, EventNumber, HostWait, Name, RetryLimit, ProposalKey, ReadPosition, Timestamp, versionKey, projectPicks,
+  Direction, EventNumber, HostWait, Name, Rationale, RetryLimit, ProposalKey, ReadPosition, Timestamp, refuse, versionKey, projectPicks,
   type Project, type Version,
 } from '../schema/project.ts'
+
+// A journal whose guidance store cannot mark a row Committed: the journal commit itself
+// still succeeds, exactly as a failing store after a real commit does.
+const failingCommit = (journal: Journal): Journal => ({
+  ...journal,
+  guidance: {
+    ...journal.guidance,
+    commit: () => Effect.fail(refuse('Unavailable', Rationale.make('The guidance store is unavailable.'))),
+  },
+})
+
+const acceptedSettings = (journal: Journal, project: Project, key: ReturnType<typeof ProposalKey.make>) =>
+  cliProposal(journal, project, { line: 'Proposal', key, move: 'accept', input: {} })
 
 const acceptedDirection = (project: Project): Version => {
   const proposal = [...project.proposals.values()].findLast(({ phase, subject }) =>
@@ -123,4 +136,66 @@ test('work guidance list and show read the shared store', () => withJournal(asyn
   expect(show.status).toBe(0)
   expect(show.out).toContain('"version":1')
   expect(show.out).toContain('"retryLimit":3')
+}))
+
+test('a submit reports a guidance row the store could not mark Committed', () => withJournal(async (path) => {
+  const reported: string[] = []
+  const spy = spyOn(process.stderr, 'write').mockImplementation(((chunk: string | Uint8Array) => {
+    reported.push(String(chunk))
+    return true
+  }) as typeof process.stderr.write)
+  const outcome = await Effect.runPromise(Effect.scoped(Effect.result(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const active = yield* activateTasks(journal, opened.state)
+    const proposed = yield* proposeSettings(journal, active, settingsValue(2, 5))
+    yield* acceptedSettings(failingCommit(journal), proposed.state, proposed.key)
+    return journalGuidance(journal).pending()
+  })))).finally(() => spy.mockRestore())
+  if (Result.isFailure(outcome)) throw new Error(outcome.failure.why)
+  expect(reported.join('')).toContain('Settings/settings v1 stays pending')
+  expect(outcome.success.filter((row) => row.kind === 'Settings').map((row) => Number(row.version))).toContain(1)
+}))
+
+test("another project's sync settles a Pending row whose source journal committed", () => withJournal(async (pathA) => {
+  const directory = dirname(dirname(pathA))
+  const areaB = join(directory, '.work', 'b')
+  const quiet = spyOn(process.stderr, 'write').mockImplementation((() => true) as typeof process.stderr.write)
+  const outcome = await Effect.runPromise(Effect.scoped(Effect.result(Effect.gen(function* () {
+    const a = yield* open(pathA)
+    const opened = yield* create(a)
+    const active = yield* activateTasks(a, opened.state)
+    const proposed = yield* proposeSettings(a, active, settingsValue(2, 5))
+    const accepted = yield* acceptedSettings(failingCommit(a), proposed.state, proposed.key)
+    const pending = journalGuidance(a).pending().filter((row) => row.kind === 'Settings')
+    const b = yield* open(areaB)
+    yield* syncGuidance(b)
+    const marked = journalGuidance(b).latest('Settings', Name.make('settings'))
+    return { accepted, pending, marked, left: journalGuidance(b).pending() }
+  })))).finally(() => quiet.mockRestore())
+  if (Result.isFailure(outcome)) throw new Error(outcome.failure.why)
+  const { accepted, pending, marked, left } = outcome.success
+  expect(pending.map((row) => Number(row.version))).toEqual([1])
+  expect(marked).toMatchObject({ status: 'Committed', acceptedIn: accepted.event.number })
+  expect(Number(marked?.version)).toBe(1)
+  expect(left).toEqual([])
+}))
+
+test('a sync deletes a Pending row whose source project folder is gone', () => withJournal(async (path) => {
+  const outcome = await Effect.runPromise(Effect.scoped(Effect.result(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const store = journalGuidance(journal)
+    yield* store.reserve({
+      kind: 'Settings', name: Name.make('settings'), value: settingsValue(2, 5),
+      source: Name.make('gone@2026-12-13T00:00:00.000Z'),
+      acceptedAt: Schema.decodeUnknownSync(Timestamp)('2026-12-13T00:00:00.000Z'),
+    })
+    expect(store.pending()).toHaveLength(1)
+    yield* syncGuidance(journal)
+    return { pending: store.pending(), latest: store.latestAny('Settings', Name.make('settings')) }
+  }))))
+  if (Result.isFailure(outcome)) throw new Error(outcome.failure.why)
+  const { pending, latest } = outcome.success
+  expect(pending).toEqual([])
+  expect(latest).toBeUndefined()
 }))
