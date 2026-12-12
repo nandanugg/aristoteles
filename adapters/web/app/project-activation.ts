@@ -87,11 +87,14 @@ const gateWords = (project: Project): readonly string[] => {
   ]
 }
 
-const approvedVersions = (
+// The engine's approved set, or null when onboarding is still open or a picked value is
+// missing from the shared store. Null must stay visible: an empty list would show a project
+// with missing guidance as one that approved nothing.
+export const approvedVersions = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, phase: ProjectPhase,
-): readonly NonNullable<ReturnType<typeof approvedProposals>>[number][] =>
-  phase._tag === 'Onboarding' ? approvedProposals(project, guidance) ?? []
-    : approvedProposals(project, guidance, phase.approvedIn) ?? []
+): readonly NonNullable<ReturnType<typeof approvedProposals>>[number][] | null =>
+  phase._tag === 'Onboarding' ? approvedProposals(project, guidance)
+    : approvedProposals(project, guidance, phase.approvedIn)
 
 const filesOf = (phase: ProjectPhase, reviewed: Of<typeof ApprovedFiles> | null): readonly ApprovedFile[] | null =>
   phase._tag === 'Onboarding' ? reviewed : phase.files
@@ -160,8 +163,12 @@ function ActivationPanel({ project, guidance, submit, markerFiles }: {
   }
   const files = filesOf(activation, reviewed)
   const versions = approvedVersions(project, guidance, activation)
-  const onboardingArtifacts = versions.flatMap(({ value }) => value._tag === 'Direction' ? value.artifacts : [])
+  const approved = versions ?? []
+  const onboardingArtifacts = approved.flatMap(({ value }) => value._tag === 'Direction' ? value.artifacts : [])
   const chosen = reviewArtifacts ?? onboardingArtifacts.map(({ name }) => Name.make(name))
+  // A project with picks but no approved set means guidance it follows is missing from the
+  // store; a fresh onboarding has no picks, where an empty set is the normal open gate.
+  const missingGuidance = versions === null && project.picks.length > 0
   const gate = activation._tag === 'Onboarding' ? gateWords(project) : []
   const canReview = activation._tag === 'Onboarding' && approvedProposals(project, guidance) !== null
   return html`<section aria-label="Activation" class="activation">
@@ -175,9 +182,11 @@ function ActivationPanel({ project, guidance, submit, markerFiles }: {
       <p>Accept the onboarding proposals before activation.</p>
       ${gate.length ? html`<ul>${gate.map((words) => html`<li key=${words}>${words}</li>`)}</ul>` : null}
     </div>` : null}
-    ${versions.length ? html`<div class="activation-proposals" aria-label="Accepted proposals">
+    ${missingGuidance ? html`<p role="alert">The shared guidance this project follows is missing from
+      the store. Restore it, then refresh.</p>` : null}
+    ${approved.length ? html`<div class="activation-proposals" aria-label="Accepted proposals">
       <h3 class="section-title">Accepted proposals</h3>
-      <ul>${versions.map((version) => html`<li key=${version.number + ':' + version.acceptedIn}>
+      <ul>${approved.map((version) => html`<li key=${version.number + ':' + version.acceptedIn}>
         <strong>${valueTitle(project, version.value)}</strong>
         <span class="muted">v${version.number} · accepted in ${version.acceptedIn}</span>
         <div>${valueDetail(version.value)}</div>
