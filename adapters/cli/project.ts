@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { DateTime, Effect, Exit, Schema } from 'effect'
+import { DateTime, Effect, Exit, Result, Schema } from 'effect'
 import { Authority, CommitSubmission, submit, syncGuidance, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
 import { onboardingProposals, onboardingSteps } from '../../core/derived/project/onboarding-step.ts'
@@ -193,7 +193,8 @@ const startingWords = (
   const events = (yield* journal.eventsAfter(ReadPosition.make(0))).filter(({ number }) => number <= project.read)
   const after = sessionRead(session, events)
   const updates = sessionUpdates(project, session, events, after).map((event) => sessionUpdateWords(project, session, event))
-  return [...updates, projectIntroductionWords(project, session, project.read)]
+  const { history } = yield* readProjectWithHistory(journal)
+  return [...updates, projectIntroductionWords(project, history.guidance, session, project.read)]
 })
 
 const sessionPhaseWords = (phase: string | undefined): string =>
@@ -472,7 +473,11 @@ const projectCommand = (
   const startRequest = command === 'session' && act === 'start' && !subject && known([])
   // A fresh host start creates the journal at the current format; any other command opens it.
   const journal = yield* openProjectJournal(directory, name, startRequest ? 'Create' : 'Write', env)
-  if (startRequest) yield* Effect.ignore(syncGuidance(journal))
+  if (startRequest) {
+    const synced = yield* Effect.result(syncGuidance(journal))
+    if (Result.isFailure(synced)) io.err(`Guidance sync: ${synced.failure.code} · ${synced.failure.why}`)
+    else for (const notice of synced.success.notices) io.err(`Guidance: ${String(notice)}`)
+  }
   const runs = projectRuns(io.cwd, journal, env, {
     notStopped: threadNotStoppedRefusal, unrecorded: threadStartedUnrecordedRefusal,
   })
@@ -567,7 +572,8 @@ const projectCommand = (
       const key = newStaffSession()
       const result = yield* runs.sessions.launch(staff, key, staffedIn(project))
       // The wait for the launched pane's words keeps the host wait the wait began under.
-      const deadline = Date.now() + Number(settingsOf(project).hostWait) * 60_000
+      const { history } = yield* readProjectWithHistory(journal)
+      const deadline = Date.now() + Number(settingsOf(project, history.guidance).hostWait) * 60_000
       let phase: string | undefined
       for (;;) {
         const view = yield* readProject(journal)
@@ -611,8 +617,8 @@ const projectCommand = (
     // Resume any review whose command run was interrupted, not only its reporter.
     yield* Effect.result(runReadyTaskCommands(journal, projectCommands))
     if (by._tag === 'Human') {
-      const { project: view, events } = yield* readProjectWithHistory(journal)
-      const waits = ownerWaits(view, view.owner, events, yield* DateTime.now)
+      const { project: view, events, history } = yield* readProjectWithHistory(journal)
+      const waits = ownerWaits(view, view.owner, events, yield* DateTime.now, history)
       // A run spent on its budget waits for the owner's addition — whether already Raised or
       // crossed while idle — shown as the exact command like every other due owner step.
       const budget = waits.flatMap((wait) =>
@@ -675,7 +681,7 @@ const projectCommand = (
     const after = sessionRead(session, events, on)
     const updates = sessionUpdates(view, session, events, after).map((event) => sessionUpdateWords(view, session, event))
     const follow = continuation(view.read)
-    if (step._tag === 'Introduction') return [...updates, projectIntroductionWords(step.subject, session, step.read)]
+    if (step._tag === 'Introduction') return [...updates, projectIntroductionWords(step.subject, history.guidance, session, step.read)]
     if (step._tag !== 'Available') {
       // Nothing due for this session still names every task it owes or serves and why, so a
       // journal-derived held task is never silent; the page shows the same reasons per row.

@@ -2,7 +2,7 @@
 import { Database } from 'bun:sqlite'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { dbPath, PROJECT_APPLICATION, PROJECT_FORMAT } from '../../core/services/project.ts'
+import { dbPath, guidancePath, GUIDANCE_APPLICATION, GUIDANCE_FORMAT, PROJECT_APPLICATION, PROJECT_FORMAT } from '../../core/services/project.ts'
 import { ProjectName } from '../../core/schema/project.ts'
 import { pageEnvironmentValue, pageLaunchWords } from '../live/project-page.ts'
 import { resolveT3, t3Doctor } from '../live/t3-contract.ts'
@@ -26,6 +26,22 @@ const atLeast = (version: string, minimum: string): boolean => {
     if (a !== b) return a > b
   }
   return true
+}
+const guidance = (dir: string) => {
+  const path = guidancePath(dir)
+  if (!existsSync(path)) return { ok: true, text: `${path} (not created yet)` }
+  try {
+    const db = new Database(path, { readonly: true })
+    try {
+      const { user_version } = db.query<{ user_version: number }, []>('PRAGMA user_version').get()!
+      const { application_id } = db.query<{ application_id: number }, []>('PRAGMA application_id').get()!
+      return user_version === GUIDANCE_FORMAT && application_id === GUIDANCE_APPLICATION
+        ? { ok: true, text: `${path} (format ${GUIDANCE_FORMAT})` }
+        : { ok: false, text: `${path} (format ${user_version}, expected ${GUIDANCE_FORMAT})` }
+    } finally { db.close() }
+  } catch {
+    return { ok: false, text: `${path} (not readable as a guidance store)` }
+  }
 }
 const journal = (dir: string, name: ProjectName | null) => {
   if (name === null) return { ok: true, text: 'no project in this folder yet' }
@@ -89,6 +105,8 @@ export const doctorCommand = (
     text: missing.length ? `${ROOT} (missing ${missing.join(', ')})` : ROOT })
   const store = journal(dir, name)
   checks.push({ name: 'journal', ok: store.ok, text: store.text })
+  const shared = guidance(dir)
+  checks.push({ name: 'guidance', ok: shared.ok, text: shared.text })
   for (const check of checks) process.stdout.write(`${check.ok ? 'ok  ' : 'FAIL'} ${check.name.padEnd(10)} ${check.text}\n`)
   return checks.every(({ ok }) => ok) ? 0 : 1
 }

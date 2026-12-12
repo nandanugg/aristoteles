@@ -1,8 +1,9 @@
+import { Database } from 'bun:sqlite'
 import { readFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
-import { Cause, Effect, Exit, Schema, type Scope } from 'effect'
+import { Cause, Effect, Exit, Result, Schema, type Scope } from 'effect'
 import { Authority, CommitSubmission, syncGuidance } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
@@ -10,7 +11,7 @@ import { ProjectName, ReadPosition, Refusal, Rationale, Owner, StaffSessionKey, 
 import { ProjectCredential } from '../../core/services/project.ts'
 import { readProject } from '../../core/actions/staff-session.ts'
 import { projectLock } from '../../core/services/project.ts'
-import { openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
+import { guidancePath, GUIDANCE_APPLICATION, GUIDANCE_FORMAT, openProjectJournal, PROJECT_FORMAT } from '../../core/services/project.ts'
 import { activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation } from '../live/activation.ts'
 import { projectRuns } from '../live/project-runs.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
@@ -143,6 +144,27 @@ const pageCommit = (
   }))
 }
 
+let guidanceProblem: string | undefined
+
+const withGuidanceStatus = (response: Response): Response => {
+  if (!guidanceProblem) return response
+  const headers = new Headers(response.headers)
+  headers.set('x-project-status', encodeURIComponent(guidanceProblem))
+  return new Response(response.body, { status: response.status, headers })
+}
+
+const guidanceHealth = (dir: string): { readonly format: number; readonly ok: boolean } => {
+  const path = guidancePath(dir)
+  try {
+    const db = new Database(path, { readonly: true })
+    try {
+      const { user_version } = db.query<{ user_version: number }, []>('PRAGMA user_version').get()!
+      const { application_id } = db.query<{ application_id: number }, []>('PRAGMA application_id').get()!
+      return { format: user_version, ok: user_version === GUIDANCE_FORMAT && application_id === GUIDANCE_APPLICATION }
+    } finally { db.close() }
+  } catch { return { format: 0, ok: false } }
+}
+
 export const startProjectServer = async (
   dir: string, name: ProjectName, vars: Readonly<Record<string, string | undefined>>, port: number,
 ) => {
@@ -167,8 +189,12 @@ export const startProjectServer = async (
     (journal) => projectRuns(dir, journal, vars).review))
   const watched = Effect.gen(function* () {
     const journal = yield* openProjectJournal(key, name, 'Write', vars)
-    // A newer shared guidance version lands before this tick reads the project.
-    yield* Effect.ignore(syncGuidance(journal))
+    // A newer shared guidance version lands before this tick reads the project; a failure is
+    // kept for /health so the page can name it instead of silently serving stale guidance.
+    const synced = yield* Effect.result(syncGuidance(journal))
+    guidanceProblem = Result.isFailure(synced)
+      ? `${synced.failure.code} · ${synced.failure.why}`
+      : synced.success.notices[0] === undefined ? undefined : String(synced.success.notices[0])
     const project = yield* readOpenProject(journal)
     const operations = projectRuns(dir, journal, vars)
     yield* Effect.result(runReadyTaskCommands(journal, commands))
@@ -201,7 +227,7 @@ export const startProjectServer = async (
       if (url.pathname === '/api/project/terminal' &&
           (request.method !== 'POST' || !ownOrigin(request, requestPort))) return foreignPage()
       switch (url.pathname) {
-        case '/health': return Response.json({ dir, name, format: PROJECT_FORMAT })
+        case '/health': return Response.json({ dir, name, format: PROJECT_FORMAT, guidance: guidanceHealth(dir), status: guidanceProblem ?? 'ok' })
         case '/': return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', ...frameless } })
         case '/app.js': return new Response(script, { headers: { 'content-type': 'text/javascript; charset=utf-8', ...frameless } })
         default: {
@@ -225,14 +251,14 @@ export const startProjectServer = async (
         const provide = Effect.provideService(Authority, { actor })
         yield* actor
         switch (url.pathname) {
-          case '/api/project/snapshot': return yield* projectSnapshot(journal)
+          case '/api/project/snapshot': return withGuidanceStatus(yield* projectSnapshot(journal))
           case '/api/project/owner': return Response.json({ owner: 'the owner' })
           case '/api/project/terminal': return yield* Effect.flatMap(readProject(journal), (project) => terminalRequest(dir, url, request, project))
           case '/api/project/events': {
             const text = url.searchParams.get('after')
             const after = Number(text)
             if (text === null || !/^\d+$/u.test(text) || !Schema.is(ReadPosition)(after)) return invalid()
-            return yield* projectEvents(journal, after)
+            return withGuidanceStatus(yield* projectEvents(journal, after))
           }
           case '/api/project/activation-files': return yield* projectActivationApproval(journal, dir).pipe(provide)
           case '/api/project/submissions': {
@@ -243,8 +269,8 @@ export const startProjectServer = async (
             // The opening is the one move before a project exists: its commit is a plain append
             // under the project lock. Every later submission goes through the live commit
             // (its review-stop preflight).
-            return yield* submission.pipe(
-              Effect.provideService(CommitSubmission, pageCommit(dir, name, projectRuns(dir, journal, vars).commitSubmission)))
+            return withGuidanceStatus(yield* submission.pipe(
+              Effect.provideService(CommitSubmission, pageCommit(dir, name, projectRuns(dir, journal, vars).commitSubmission))))
           }
           default: return new Response(null, { status: 404 })
         }

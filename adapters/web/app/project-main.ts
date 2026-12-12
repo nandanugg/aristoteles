@@ -15,8 +15,9 @@ const refusalText = document.querySelector<HTMLElement>('[data-page-refusal-text
 const refusalDismiss = document.querySelector<HTMLButtonElement>('[data-page-refusal-dismiss]')
 let connectionProblem = ''
 let renderProblem = ''
+let guidanceProblem = ''
 const showStatus = () => {
-  if (status) status.textContent = renderProblem || connectionProblem
+  if (status) status.textContent = renderProblem || guidanceProblem || connectionProblem
 }
 const dismissRefusal = () => {
   if (refusal) refusal.hidden = true
@@ -34,8 +35,12 @@ let projectName = 'the project'
 // The server names the directory; the page title and crumb use that name, not the owner's.
 const loadName = async () => {
   try {
-    const health = await (await fetch(new URL('/health', location.origin))).json() as { readonly name?: unknown }
+    const health = await (await fetch(new URL('/health', location.origin))).json() as {
+      readonly name?: unknown; readonly status?: unknown
+    }
     if (typeof health.name === 'string' && health.name.trim()) projectName = health.name.trim()
+    guidanceProblem = typeof health.status === 'string' && health.status !== 'ok' ? health.status : ''
+    showStatus()
   } catch {
     // A health read that fails leaves the neutral name; the page still draws.
   }
@@ -90,6 +95,8 @@ if (Result.isFailure(opened)) {
       const changes = url('events')
       changes.searchParams.set('after', String(readPosition(page.current())))
       const update = await fetch(changes)
+      const problem = update.headers.get('x-project-status')
+      guidanceProblem = problem ? decodeURIComponent(problem) : ''
       if (!update.ok || Result.isFailure(receiveProjectPayload(page, await update.json()))) {
         const fresh = await fetch(snapshot)
         if (!fresh.ok || Result.isFailure(replaceProjectSnapshot(page, await fresh.json()))) throw new Error('Project unavailable')
