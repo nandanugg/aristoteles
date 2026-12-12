@@ -249,7 +249,7 @@ test('task closure and pending fix withdrawal share one append', () =>
     }, byPipeline)
     const reviewed = yield* reviewFix(journal, submitted)
     const write = (sql: string) => Effect.sync(() => {
-      const db = new Database(path)
+      const db = new Database(join(path, 'journal.db'))
       try { db.exec(sql) } finally { db.close() }
     })
     yield* write(`CREATE TRIGGER fail_withdrawal BEFORE INSERT ON project_event WHEN NEW.number = ${reviewed.read + 2}

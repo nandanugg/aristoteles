@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { observeSession, readOpenProject, startChild } from '../actions/staff-session.ts'
 import { Authority, submit } from '../actions/project.ts'
@@ -665,7 +665,7 @@ test('a failed move append leaves no act', () => withJournal((path) =>
     const journal = yield* open(path)
     const state = yield* raiseAfterReview(journal, (yield* working(journal)).state)
     const write = (sql: string) => Effect.sync(() => {
-      const db = new Database(path)
+      const db = new Database(join(path, 'journal.db'))
       try { db.exec(sql) } finally { db.close() }
     })
     yield* write(`CREATE TRIGGER fail_act_move BEFORE INSERT ON project_event WHEN NEW.number = ${state.read + 2}
@@ -702,7 +702,7 @@ test('the shipped CLI accepts an asked act from the owner terminal', () => withJ
     const out: string[] = []
     const err: string[] = []
     const status = yield* Effect.promise(() => runProjectCli(['act', 'accept', actKey('cli-owner'), '--on=' + asked.state.read], {
-      cwd: dirname(path), env: { ARISTOTELES_DB: path }, isTTY: true,
+      cwd: dirname(dirname(path)), env: {  }, isTTY: true,
       out: (line) => out.push(line), err: (line) => err.push(line),
     }))
     expect(status).toBe(0)

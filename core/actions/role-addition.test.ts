@@ -90,8 +90,8 @@ test('onboarding drafts may name live role proposals and activation admits them'
     const wrote = yield* accepts(journal, directed.state, writerKey)
     const published = yield* accepts(journal, wrote.state, publisherProposal)
     const staffed = yield* accepts(journal, published.state, staffingKey)
-    writeFileSync(join(dirname(path), 'AGENTS.md'), '# Project\n')
-    const files = yield* projectActivationFiles(dirname(path))
+    writeFileSync(join(dirname(dirname(path)), 'AGENTS.md'), '# Project\n')
+    const files = yield* projectActivationFiles(dirname(dirname(path)))
     const activating = yield* agree(journal, staffed.state, files)
     expect(activating.state.phase._tag).toBe('Activating')
     expect([...activating.state.roles.keys()]).toEqual(expect.arrayContaining(['role:writer', 'role:publisher']))
@@ -128,8 +128,8 @@ test('activation refuses a direction role whose Role proposal was removed', () =
     const removed = yield* cliProposal(journal, staffed.state, {
       line: 'Proposal', key: publisherProposal, move: 'remove', input: {},
     })
-    writeFileSync(join(dirname(path), 'AGENTS.md'), '# Project\n')
-    const files = yield* projectActivationFiles(dirname(path))
+    writeFileSync(join(dirname(dirname(path)), 'AGENTS.md'), '# Project\n')
+    const files = yield* projectActivationFiles(dirname(dirname(path)))
     const refused = yield* Effect.result(agree(journal, removed.state, files))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
     if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('role:publisher')
@@ -159,8 +159,8 @@ test('activation uses only in-force directions, so a new direction recovers a re
       ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing',
     })
     const staffed = yield* accepts(journal, draftedStaffing.state, staffingKey)
-    writeFileSync(join(dirname(path), 'AGENTS.md'), '# Project\n')
-    const files = yield* projectActivationFiles(dirname(path))
+    writeFileSync(join(dirname(dirname(path)), 'AGENTS.md'), '# Project\n')
+    const files = yield* projectActivationFiles(dirname(dirname(path)))
     const refused = yield* Effect.result(agree(journal, staffed.state, files))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
     if (Result.isFailure(refused)) expect(String(refused.failure.why)).toContain('role:x was removed')

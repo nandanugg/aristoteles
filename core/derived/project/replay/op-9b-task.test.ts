@@ -8,7 +8,6 @@ import { dirname, join } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { runProjectCli } from '../../../../adapters/cli/project.ts'
 import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
-import { startProjectServer } from '../../../../adapters/web/project-server.ts'
 import { sessionUpdateWords } from '../../../../adapters/words/project.ts'
 import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { Authority, submit } from '../../../actions/project.ts'
@@ -21,8 +20,7 @@ import { digest } from '../../../services/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { direction } from '../../../../src/store/proposal.probe.ts'
 import {
-  create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, withJournal,
-} from '../../../../src/store/project.probe.ts'
+  create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
   activateTasks, artifactQuote, draftFor, resultInput, reviewAs, taskKey, toWorking,
@@ -76,8 +74,8 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
 // One bootstrap pane serves both the run and the session, as the adapter requires.
 const runToken = (runKey: string) => 'run.' + runKey + '.' + '5'.repeat(64)
 const tokenFor = (key: Of<typeof StaffSessionKey>) => runToken(key.slice('session:'.length))
-const runArea = (journal: Journal, path: string) =>
-  join(dirname(path), '.work', 'project-runs', digest(journal.directory.href + '\0' + path))
+const runArea = (_journal: Journal, path: string) =>
+  join(dirname(dirname(path)), '.work', 'test', 'project-runs')
 const writeRun = (journal: Journal, path: string, runKey: string, record: unknown) => {
   const area = runArea(journal, path)
   mkdirSync(area, { recursive: true })
@@ -106,11 +104,11 @@ const bootMany = (dir: string, keys: readonly string[]) => {
   return () => { mux('kill-server') }
 }
 const boot = (dir: string, runKey: string) => bootMany(dir, [runKey])
-const cli = (dir: string, db: string, token: string | undefined, args: readonly string[]) => {
+const cli = (dir: string, _db: string, token: string | undefined, args: readonly string[]) => {
   const printed: string[] = []
   return Effect.runPromise(Effect.promise(() => runProjectCli(args, {
     cwd: dir, isTTY: true,
-    env: { ...process.env, ARISTOTELES_DB: db, ...(token === undefined ? {} : { ARISTOTELES_TOKEN: token }) },
+    env: { ...process.env, ...(token === undefined ? {} : { ARISTOTELES_TOKEN: token }) },
     out: (text) => printed.push(text), err: (text) => printed.push(text),
   }))).then((status) => ({ status, printed: printed.join('\n') }))
 }
@@ -150,7 +148,7 @@ test('a Sent part that inherits an unsettled attempt must report it to be droppe
     expect(attemptToDrop(project, project.tasks.get(left)!)).toBe(AttemptNumber.make(1))
     expect(attemptToDrop(project, project.tasks.get(right)!)).toBe(AttemptNumber.make(1))
 
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     const stopBoot = boot(dir, runRecord(journal, path, live.key))
     try {
       const refused = yield* Effect.promise(() => cli(dir, path, tokenFor(live.key), [
@@ -202,10 +200,10 @@ test('a parent review drop is shown as a request, through HTTP and the session w
     const queuedIn = Number(assigned.assignment.queuedIn)
     const before = project.read
 
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
     expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
-    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     try {
       const origin = server.url.origin
       const response = yield* Effect.promise(() => fetch(new URL('/api/project/submissions', server.url), {
@@ -314,7 +312,7 @@ test('a raised task that already reported its attempt drops without a second fin
     })
     expect(attemptToDrop(project, project.tasks.get(task)!)).toBeUndefined()
 
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     const stopBoot = boot(dir, runRecord(journal, path, replacementKey))
     try {
       const dropped = yield* Effect.promise(() => cli(dir, path, tokenFor(replacementKey), [

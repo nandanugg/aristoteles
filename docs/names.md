@@ -93,3 +93,4 @@ table above only.
 | Live session | `LiveSession` = the `Live` session record with its `Runner` address |
 | Wait reason | `WaitReason` = `Ready | Replaced | Predecessor { task } | Contract { parent } | ReviewQueue | Capacity { staff } | Paused { staff } | NoSession { staff } | Budget | Unsettled { task, attempt }`; admission answers are its `Ready`, `Predecessor`, `Contract` and `Replaced` tags |
 | Owner-wait badge | `WaitKind` = `System | Guidance | Relay | Question | Proposal | Activation` |
+| Project name | `ProjectName` = lowercase letters, digits and dashes, beginning with a letter, at most 64 characters (`billing-v2` yes; `Billing V2` and `2nd-try` no) |

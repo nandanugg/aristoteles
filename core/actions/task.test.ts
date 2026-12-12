@@ -308,12 +308,12 @@ test('competing starts admit one attempt and a whole-file report uses the checke
 
 test('a lost command append reuses the exact captured output from disk', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, withCommand("printf 'invoked\\n' >> call-count; printf 'quote: \"yes\"'; printf 'broken' >&2; exit 4"))
     const ready = yield* staffInput(journal, resultInput(working.state.read))
-    const db = new Database(path)
+    const db = new Database(join(path, 'journal.db'))
     try {
       db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
       expect(yield* Effect.result(runTaskCommands(journal, taskLine.key, liveTaskCommands(directory)))).toMatchObject(refused('Unavailable'))
@@ -334,7 +334,7 @@ test('a lost command append reuses the exact captured output from disk', () => w
 // unconfirmed and there is no separate recovery entry.
 test('a review command whose reply was lost is simply run again', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, withCommand("printf 'observed\\n' >> rerun-count"))
@@ -358,7 +358,7 @@ test('a review command whose reply was lost is simply run again', () => withJour
 
 test('HTTP records a result before running its pinned command and journals a success', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, withCommand('cat output'))
@@ -381,7 +381,7 @@ test('HTTP records a result before running its pinned command and journals a suc
 
 test('the task panel marks changed lines and shows only committed command outcomes', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const contents = 'old\nShe said "hello".\n'
     writeFileSync(join(directory, 'notes.md'), contents)
     const journal = yield* open(path)

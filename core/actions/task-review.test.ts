@@ -198,7 +198,7 @@ test('two schedulers open only one fresh child and the waiting phase survives a 
         if (calls === 1) return yield* Effect.fail(refuse('Unavailable', Rationale.make('The fresh child failed to open.')))
       }),
     }
-    const tryChild = (store: typeof journal) => staffSessionOperations(dirname(path), store, provider)
+    const tryChild = (store: typeof journal) => staffSessionOperations(dirname(dirname(path)), store, provider)
       .child(session.key, taskLine.key, 'Review', staffedIn(entered))
     expect(yield* Effect.result(tryChild(journal))).toMatchObject(refused('Unavailable'))
     expect(cleaned).toBe(true)

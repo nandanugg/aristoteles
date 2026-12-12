@@ -317,7 +317,7 @@ const recordedOutcome = (project: Project, key: Of<typeof TaskKey>) => {
 
 test('a recheck re-observes every command rule and drops removed outcomes', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const initial = commandDirection("printf 'A\\n' >> call-count", "printf 'B\\n' >> call-count")
@@ -346,7 +346,7 @@ test('a recheck re-observes every command rule and drops removed outcomes', () =
 
 test('a prompt rule before a command does not shift the command’s receipt identity', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const initial = mixedDirection("printf 'C\\n' >> mixed-count")
@@ -371,7 +371,7 @@ test('a prompt rule before a command does not shift the command’s receipt iden
 
 test('an unchanged prompt whose evidence must be re-observed is listed and required on the recheck', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     writeFileSync(join(directory, 'marker'), '3')
     const journal = yield* open(path)
@@ -417,7 +417,7 @@ test('an unchanged prompt whose evidence must be re-observed is listed and requi
 
 test('a changed command after a prompt rule runs in a fresh slot instead of refusing', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const initial = mixedDirection("printf 'C\\n' >> changed-count")

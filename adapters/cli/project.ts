@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { DateTime, Effect, Exit, Schema } from 'effect'
 import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
@@ -7,9 +8,9 @@ import { onboardingProposals, onboardingSteps } from '../../core/derived/project
 import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
+  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
-import { currentRunner, dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
+import { currentHost, currentRunner, dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, projectLock, workArea, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
 import type { History } from '../../core/state/history.ts'
 import {
@@ -18,6 +19,7 @@ import {
 import { hostSessionCredentials } from '../live/host-session.ts'
 import { bootstrapPane, NONCE_ENV, observeBootstrap, PROJECT_ENV } from '../live/bootstrap.ts'
 import { installSkill } from '../live/skill-install.ts'
+import { pageAlive, pageRecordUrl, pageServerUrl, readPageRecord, stopPageUnit } from '../live/project-page.ts'
 import { missingTools, missingToolsLine, type HostTool } from '../live/tools.ts'
 import { newStaffSession, projectRuns } from '../live/project-runs.ts'
 import { commandHelp, guideLines } from './guide.ts'
@@ -28,6 +30,7 @@ import {
   projectSendCommand, projectTrackCommand, projectActCommand, projectUsageWords, waitOnProject, waitOnTaskReview,
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
+import { resolveProjectFromArgv } from './work-project.ts'
 import { contractBasisWords, pageServerDownWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords, TaskBriefText, taskCriterionWords, threadNotStoppedRefusal, threadStartedUnrecordedRefusal } from '../words/project.ts'
 
 // Raw argv stays at the CLI boundary. Each command checks its flags before decoding input.
@@ -38,8 +41,11 @@ const parseArgs = (argv: readonly string[]) => {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!
     const match = /^--([a-z-]+)(?:=(.*))?$/su.exec(arg)
-    if (arg === '--on' && /^\d+$/u.test(argv[i + 1] ?? '')) flags.push(['on', argv[++i]!])
-    else if (match) flags.push([match[1]!, match[2] ?? true])
+    if (arg === '--on' && /^\d+$/.test(argv[i + 1] ?? '')) flags.push(['on', argv[++i]!])
+    else if (match?.[1] === 'project') {
+      // The project flag is read before the command parser; it is never a command input.
+      if (match[2] === undefined) i++
+    } else if (match) flags.push([match[1]!, match[2] ?? true])
     else if (arg.startsWith('--')) malformed = true
     else positional.push(arg)
   }
@@ -236,9 +242,9 @@ const hostOpening = () => ({
 
 // Open the host's own project when the page or the host session is the first thing to run.
 const openHostProject = (
-  io: Parameters<typeof runProjectCli>[1], existing?: Journal,
+  io: Parameters<typeof runProjectCli>[1], name: ProjectName, existing?: Journal,
 ) => Effect.gen(function* () {
-  const journal = existing ?? (yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Create'))
+  const journal = existing ?? (yield* openProjectJournal(projectDirectoryAt(io.cwd), name, 'Create', io.env))
   const input = hostOpening()
   const actor = { _tag: 'Human', actor: { _tag: 'Human' } } as const
   return yield* submit(journal, { read: 0, line: 'Project', move: 'open', input }).pipe(
@@ -264,13 +270,89 @@ const onboardingStepWords = (project: Project): string => {
     ? 'Next: Directions — accept the waiting directions' : 'Next: Directions — the host is drafting the directions'
 }
 
-const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typeof runProjectCli>[1]) => Effect.gen(function* () {
+
+const HostMarker = Schema.Struct({ key: StaffSessionKey, address: Runner })
+type HostMarker = Of<typeof HostMarker>
+const notHost = (name: ProjectName) => refuse('WrongActor', Rationale.make(
+  guideText('pointer/DeleteHost', { name })))
+const wrongConfirm = (name: ProjectName) => refuse('InvalidInput', Rationale.make(
+  `--confirm must name this project exactly: --confirm=${name}. Nothing was stopped or removed.`))
+const markerOf = (dir: string, name: ProjectName) => {
+  try { return Schema.decodeUnknownSync(HostMarker)(JSON.parse(readFileSync(currentHost(dir, name), 'utf8'))) }
+  catch { return null }
+}
+const requireHost = (
+  io: Parameters<typeof runProjectCli>[1], name: ProjectName, project: Project,
+): Effect.Effect<void, Refusal> => Effect.gen(function* () {
+  const marker = markerOf(io.cwd, name)
+  if (marker === null) return yield* Effect.fail(notHost(name))
+  const session = project.sessions.get(marker.key)
+  if (!session || session._tag === 'Ended') return yield* Effect.fail(notHost(name))
+  const runner = yield* currentRunner(io.env)
+  if (marker.address._tag !== runner._tag || runnerId(marker.address) !== runnerId(runner))
+    return yield* Effect.fail(notHost(name))
+})
+const pageWords = (dir: string, name: ProjectName, env: Readonly<Record<string, string | undefined>>): Effect.Effect<string> =>
+  Effect.promise(async () => {
+    const record = readPageRecord(fileURLToPath(pageRecordUrl(dir, name)))
+    const url = await pageServerUrl(dir, name, env)
+    if (url !== null) return `page ${url.href}`
+    return record === null ? 'page not running' : `page not running (recorded port ${record.port})`
+  })
+const sessionsOf = (project: Project) =>
+  [...project.sessions.values()].filter((session) => session._tag !== 'Ended')
+
+const deleteProjectCommand = (
+  io: Parameters<typeof runProjectCli>[1], name: ProjectName, confirm: ProjectName | undefined,
+): Effect.Effect<readonly string[], Refusal> => Effect.scoped(Effect.gen(function* () {
+  const journal = yield* openProjectJournal(pathToFileURL(io.cwd), name, 'Write', io.env)
+  const project = yield* readProject(journal)
+  const live = sessionsOf(project)
+  if (confirm === undefined) return [
+    `Project ${name}`,
+    `  path: ${workArea(io.cwd, name)}`,
+    live.length === 0 ? '  sessions: none open' : `  sessions: ${live.map((session) => `${session.key} (${session._tag})`).join(', ')}`,
+    `  ${yield* pageWords(io.cwd, name, io.env)}`,
+    'This stops those sessions and the page, then removes only this folder.',
+    guideText('pointer/DeleteConfirm', { name }),
+  ]
+  if (confirm !== name) return yield* Effect.fail(wrongConfirm(name))
+  yield* requireHost(io, name, project)
+  const marker = markerOf(io.cwd, name)
+  const runs = projectRuns(io.cwd, journal, io.env, {
+    notStopped: threadNotStoppedRefusal, unrecorded: threadStartedUnrecordedRefusal,
+  })
+  for (const session of live) {
+    // The asking host is this session: it ends with its folder, not by stopping its own process
+    // from inside the command that removes the folder.
+    if (marker !== null && session.key === marker.key) continue
+    yield* runs.sessions.end(session.key)
+  }
+  yield* Effect.sync(() => { stopPageUnit(io.cwd, name, io.env) })
+  const record = readPageRecord(fileURLToPath(pageRecordUrl(io.cwd, name)))
+  if (record !== null && pageAlive(record.pid)) {
+    yield* Effect.sync(() => { process.kill(record.pid, 'SIGTERM') })
+    for (let index = 0; index < 40 && pageAlive(record.pid); index++)
+      yield* Effect.promise(() => Bun.sleep(50))
+    if (pageAlive(record.pid)) return yield* Effect.fail(refuse('Unavailable', Rationale.make(
+      'The Project page did not stop; nothing was removed.')))
+  }
+  const path = workArea(io.cwd, name)
+  yield* projectLock(io.cwd, name)
+  yield* Effect.sync(() => rmSync(path, { recursive: true, force: true }))
+  return [`Deleted ${path}. Other projects in this folder are untouched.`]
+}))
+
+
+const projectCommand = (
+  parsed: ReturnType<typeof parseArgs>, io: Parameters<typeof runProjectCli>[1], name: ProjectName,
+) => Effect.gen(function* () {
   const env = io.env
   // The page server launches reviewers during work. The start path's own record and health
   // check decide the one line `work wait` shows when it is down.
   const pageServerDown = () => Effect.promise(async () => {
     const { pageServerUrl } = await import('../live/project-page.ts')
-    return (await pageServerUrl(io.cwd, env)) === null
+    return (await pageServerUrl(io.cwd, name, env)) === null
   })
   const explicit = parsed.positional.filter((word) => word.startsWith('run.') || word.startsWith('host.'))
   const token = explicit[0] ?? env.ARISTOTELES_TOKEN
@@ -323,9 +405,9 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     if (subject || !known(['file'])) return yield* Effect.fail(invalid())
     if (!ownerShell()) return yield* Effect.fail(ownerProblem())
     // An existing store must already be this format before any opening file is decoded or written.
-    if (existsSync(dbPath(io.cwd, env))) yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Read')
+    if (existsSync(dbPath(io.cwd, name))) yield* openProjectJournal(projectDirectoryAt(io.cwd), name, 'Read', env)
     const { input } = yield* openingFile()
-    const journal = yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Create')
+    const journal = yield* openProjectJournal(projectDirectoryAt(io.cwd), name, 'Create', env)
     const actor = { _tag: 'Human', actor: { _tag: 'Human' } } as const
     const result = yield* submit(journal, { read: 0, line: 'Project', move: 'open', input }).pipe(
       Effect.provideService(Authority, { actor: Effect.succeed(actor) }),
@@ -340,8 +422,8 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     yield* requireTools(['tmux'])
     const pane = bootstrapPane(io.cwd, subject.slice(8))
     if (!pane || pane.pane !== env.TMUX_PANE || pane.socket !== env.TMUX?.split(',')[0]) return yield* Effect.fail(denied())
-    const journal = yield* openProjectJournal(directory, 'Write')
-    const provider = liveProjectBootstrap(io.cwd, env.ARISTOTELES_DB, journal.directory)
+    const journal = yield* openProjectJournal(directory, name, 'Write', env)
+    const provider = liveProjectBootstrap(io.cwd, journal.directory)
     if (act === 'collect') return [yield* collectProjectHost(hostSessionCredentials(io.cwd, journal, provider, env), subject, env[NONCE_ENV])]
     const operations = projectActivationOperations(io.cwd, journal, provider)
     const result = yield* acknowledgeProjectHost(operations, subject, env[NONCE_ENV])
@@ -354,9 +436,9 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     yield* requireTools(['tmux'])
     const pane = bootstrapPane(io.cwd, subject.slice(8))
     if (!pane || pane.pane !== env.TMUX_PANE || pane.socket !== env.TMUX?.split(',')[0]) return yield* Effect.fail(denied())
-    const journal = yield* openProjectJournal(directory, 'Write')
+    const journal = yield* openProjectJournal(directory, name, 'Write', env)
     const nonce = yield* decode(LaunchNonce, env[NONCE_ENV])
-    const result = yield* projectRuns(io.cwd, env.ARISTOTELES_DB, journal).acknowledge(subject, nonce)
+    const result = yield* projectRuns(io.cwd, journal, env).acknowledge(subject, nonce)
     return [...commitWords(result), ...(yield* startingWords(journal, result.state, subject))]
   }
 
@@ -364,8 +446,8 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   if (!allowed.includes(command)) return yield* Effect.fail(invalid())
   const startRequest = command === 'session' && act === 'start' && !subject && known([])
   // A fresh host start creates the journal at the current format; any other command opens it.
-  const journal = yield* openProjectJournal(directory, startRequest ? 'Create' : 'Write')
-  const runs = projectRuns(io.cwd, env.ARISTOTELES_DB, journal, env, {
+  const journal = yield* openProjectJournal(directory, name, startRequest ? 'Create' : 'Write', env)
+  const runs = projectRuns(io.cwd, journal, env, {
     notStopped: threadNotStoppedRefusal, unrecorded: threadStartedUnrecordedRefusal,
   })
   const actor: Effect.Effect<AuthenticatedActor, Refusal> = token ? Effect.flatMap(decode(ProjectCredential, token), runs.authenticate)
@@ -376,7 +458,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   const requireOwner = Effect.flatMap(actor, (by) => by._tag === 'Human' ? Effect.void : Effect.fail(denied()))
   let loaded = yield* Effect.result(readProject(journal))
   if (loaded._tag === 'Failure' && startRequest) {
-    yield* openHostProject(io, journal)
+    yield* openHostProject(io, name, journal)
     loaded = yield* Effect.result(readProject(journal))
   }
   const project = loaded._tag === 'Success' ? loaded.success : yield* Effect.fail(loaded.failure)
@@ -398,7 +480,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     const latest = [...project.sessions.values()].findLast((session) => session.staff === host.key)
     const existing = latest ? project.sessions.get(latest.key) : undefined
     if (existing?._tag === 'Live') return ['The host session is already live.']
-    const started = yield* projectRuns(io.cwd, env.ARISTOTELES_DB, journal, env)
+    const started = yield* projectRuns(io.cwd, journal, env)
       .startCurrent(host, newStaffSession(), address)
     return ['Host session ' + started.key, 'ARISTOTELES_TOKEN=' + started.token,
       'This is the host session. Keep the token private; run work again for the onboarding step.']
@@ -494,7 +576,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     yield* requireOwner
     yield* requireTools(['tmux'])
     yield* resumeProjectActivation(journal,
-      projectActivationOperations(io.cwd, journal, liveProjectBootstrap(io.cwd, env.ARISTOTELES_DB, journal.directory)), act)
+      projectActivationOperations(io.cwd, journal, liveProjectBootstrap(io.cwd, journal.directory)), act)
     return ['Activation updated.']
   }
   if (command === 'wait' && !act && !subject && known(['on'])) {
@@ -635,6 +717,12 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     return commitWords(yield* projectAddBudgetCommand(journal, key, yield* read(), { tokens, minutes }).pipe(asActor))
   }
 
+  if (command === 'project' && act === 'delete' && subject && !parsed.one('file') &&
+      parsed.flags.every(([key]) => key === 'confirm')) {
+    const target = yield* decode(ProjectName, subject)
+    const confirm = parsed.one('confirm')
+    return yield* deleteProjectCommand(io, target, confirm === undefined ? undefined : yield* decode(ProjectName, confirm))
+  }
   if (!known(['on', 'file', 'why'])) return yield* Effect.fail(invalid())
   const basis = yield* read()
   const write = (input: Submission) => submit(journal, input).pipe(asActor)
@@ -775,15 +863,23 @@ export const runProjectCli = async (argv: readonly string[], io: {
   readonly err: (line: string) => void
   readonly isTTY: boolean
 }): Promise<0 | 1 | 3> => {
-  const args = argv.filter((word) => word !== '--noguide')
+  const args = argv.filter((word) => word !== '--noguide' && !word.startsWith('--project'))
   const parsed = parseArgs(args)
   const parsedCommand = commandWords(parsed)
   if (parsedCommand[0] === 'help') {
     io.out(commandHelp(argv.includes('--noguide')).join('\n'))
     return 0
   }
-  const result = await Effect.runPromiseExit(Effect.scoped(projectCommand(parsed, io)).pipe(
-    withProjectEnv(io.env),
+  // Checking an opening file and printing its rules read no project; every other command
+  // resolves the one project it acts on.
+  const readsNoJournal = (parsedCommand[0] === 'onboard' &&
+    (parsedCommand[1] === 'check' || parsedCommand[1] === 'rules')) ||
+    (parsedCommand[0] === 'skill' && parsedCommand[1] === 'install')
+  const result = await Effect.runPromiseExit(Effect.scoped(Effect.flatMap(
+    readsNoJournal ? Effect.succeed(ProjectName.make('unused'))
+      : resolveProjectFromArgv(io.cwd, io.env, argv),
+    (name) => projectCommand(parsed, io, name),
+  )).pipe(
     Effect.catch((failure) => Effect.sync(() => {
       const hint = refusalHint(failure.code)
       io.err(`${failure.code} · ${failure.why}${hint === undefined ? '' : `\n${hint}`}`)
@@ -810,7 +906,9 @@ const onboardingStep = (project: Project): string => {
 // onboarding and active projects already have their own state on the page and in the journal.
 export const plainWorkCommand = async (
   io: Parameters<typeof runProjectCli>[1], noguide: boolean,
-  startPage: (dir: string, env: Parameters<typeof runProjectCli>[1]['env']) => Promise<0 | 1 | 3>,
+  startPage: (
+    dir: string, name: ProjectName, env: Parameters<typeof runProjectCli>[1]['env'],
+  ) => Promise<0 | 1 | 3>,
 ): Promise<0 | 1 | 3> => {
   try {
     io.out(installSkill(io.cwd))
@@ -820,34 +918,40 @@ export const plainWorkCommand = async (
   const guide = (command: readonly string[]) => {
     if (!noguide) io.out(guideLines([], command).join('\n'))
   }
+  const resolved = await Effect.runPromise(Effect.result(resolveProjectFromArgv(io.cwd, io.env, [])))
+  if (resolved._tag === 'Failure') {
+    io.err(`${resolved.failure.code} · ${resolved.failure.why}`)
+    return 1
+  }
+  const name = resolved.success
   // The page server launches reviewers during work; plain `work` says when it is down.
   const pageServerDown = async () => {
     const { pageServerUrl } = await import('../live/project-page.ts')
-    return (await pageServerUrl(io.cwd, io.env)) === null
+    return (await pageServerUrl(io.cwd, name, io.env)) === null
   }
   const loaded = await Effect.runPromise(Effect.scoped(Effect.result(Effect.gen(function* () {
-    const journal = yield* openProjectJournal(projectDirectoryAt(io.cwd), 'Read')
+    const journal = yield* openProjectJournal(projectDirectoryAt(io.cwd), name, 'Read', io.env)
     const project = yield* readProject(journal)
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
     return { project, events }
-  }).pipe(withProjectEnv(io.env)))))
+  }))))
   if (loaded._tag === 'Failure') {
     // A current journal with no project row is the opening state; so is a missing journal. Any
     // other refusal (an old file at the default path, a newer journal, a foreign file) names
     // itself instead of sending the person to onboarding over a store that cannot open.
     const { code, why } = loaded.failure
-    if (code !== 'WrongMove' && !projectJournalMissing(io.cwd, io.env)) {
+    if (code !== 'WrongMove' && !projectJournalMissing(io.cwd, name)) {
       io.err(`${code} · ${why}`)
       return 1
     }
     // The host opens the project here, with its own staff card and the default Host and
     // Pipeline roles; the owner's first page is Set up -> Directions.
-    const opened = await Effect.runPromise(Effect.scoped(Effect.result(openHostProject(io)).pipe(withProjectEnv(io.env))))
+    const opened = await Effect.runPromise(Effect.scoped(Effect.result(openHostProject(io, name))))
     if (opened._tag === 'Failure') {
       io.err(`${opened.failure.code} · ${opened.failure.why}`)
       return 1
     }
-    const started = await startPage(io.cwd, io.env)
+    const started = await startPage(io.cwd, name, io.env)
     if (started === 0) {
       io.out('The host opened the project. The page shows Set up -> Directions; the owner accepts, sends back, and activates there.')
       guide(['onboard', 'status'])

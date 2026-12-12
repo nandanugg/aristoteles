@@ -24,7 +24,7 @@ const until = async (read, description) => {
 const projectPage = async (name) => {
   const scratch = mkdtempSync(join(tmpdir(), 'project-page-' + name + '-'))
   const dir = join(scratch, 'repo')
-  const db = join(scratch, 'project.db')
+  const db = join(dir, '.work', 'test')
   const captures = join(scratch, 'launches')
   const path = join(scratch, 'bin')
   mkdirSync(dir)
@@ -44,7 +44,7 @@ printf '%s' "$ARISTOTELES_TOKEN" > ${quote(captures)}/"$key.token"
 exec sleep 90
 `, { mode: 0o700 })
   const env = { ...process.env, PATH: path + ':' + process.env.PATH,
-    WORK_DIR: dir, ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
+    WORK_DIR: dir, WORK_NO_OPEN: '1' }
   for (const key of ['TMUX', 'TMUX_PANE', 'ARISTOTELES_SESSION', 'ARISTOTELES_TOKEN']) delete env[key]
   // Before activation the runner is the starting process's own address.
   env.TMUX_PANE = '%1'
@@ -73,7 +73,7 @@ exec sleep 90
       expect(Bun.spawnSync(['git', 'init', '-q'], { cwd: dir }).exitCode).toBe(0)
       expect(Bun.spawnSync(['git', 'config', 'user.name', owner.name], { cwd: dir }).exitCode).toBe(0)
       put('project.yaml', { owner, roles: [host, pipeline], staff: local, subscription })
-      await ok(['onboard', 'open', '--file=project.yaml'])
+      await ok(['onboard', 'open', '--project=test', '--file=project.yaml'])
       const started = await ok(['start', '--detach'])
       trackPageServer(db, dir)
       const address = /Project page (http:[^\s]+)/u.exec(started)?.[1]

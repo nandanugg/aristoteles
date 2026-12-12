@@ -184,7 +184,7 @@ const commandDirection = (text: string): Direction => Schema.decodeUnknownSync(D
 // its capture settles the next run.
 test('a held command guard is refused, and the released receipt runs once', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'marker'), '3')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, commandDirection('cat marker'))

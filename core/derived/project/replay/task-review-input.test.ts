@@ -34,7 +34,7 @@ const reviewDirection = Schema.decodeUnknownSync(Direction)({
 for (const kind of kinds) test('review evidence uses the pinned result and command — ' + kind, () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const trace = readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     let state = (yield* toWorking(journal, reviewDirection)).state

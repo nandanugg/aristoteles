@@ -21,9 +21,9 @@ const declared = Schema.decodeUnknownSync(Direction)({
 test('the owner approves a subset of declared artifacts on the activation panel', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const f = yield* readyActivation(path, declared)
-    expect(Bun.spawnSync(['git', 'init', '-q', dirname(path)]).exitCode).toBe(0)
-    expect(Bun.spawnSync(['git', '-C', dirname(path), 'config', 'user.name', owner.name]).exitCode).toBe(0)
-    const server = yield* Effect.promise(() => startProjectServer(dirname(path), { ARISTOTELES_DB: path }, 0))
+    expect(Bun.spawnSync(['git', 'init', '-q', dirname(dirname(path))]).exitCode).toBe(0)
+    expect(Bun.spawnSync(['git', '-C', dirname(dirname(path)), 'config', 'user.name', owner.name]).exitCode).toBe(0)
+    const server = yield* Effect.promise(() => startProjectServer(dirname(dirname(path)), 'test', {}, 0))
     let browser
     let sent
     try {

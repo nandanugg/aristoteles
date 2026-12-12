@@ -9,7 +9,6 @@ import { dirname, join } from 'node:path'
 import { runProjectCli } from '../../../../adapters/cli/project.ts'
 import { projectActCommand } from '../../../../adapters/cli/commands/project.ts'
 import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
-import { startProjectServer } from '../../../../adapters/web/project-server.ts'
 import { Authority } from '../../../actions/project.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
 import { ordinaryMove } from '../../../state/required-following.ts'
@@ -19,8 +18,7 @@ import {
   unsettledAttempt, type LiveSession, type Of, type Project,
 } from '../../../schema/project.ts'
 import {
-  create, host, open, ownerInput, session, staff, staffInput, startSession, withJournal,
-} from '../../../../src/store/project.probe.ts'
+  create, host, open, ownerInput, session, staff, staffInput, startSession, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { activateTasks, artifactQuote, draftFor, send } from '../../../../src/store/task.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { digest } from '../../../services/project.ts'
@@ -57,10 +55,10 @@ const relayDrop = (
 
 // The served page authenticates the owner through the directory's Git configuration.
 const ownerAccept = (path: string, project: Project, key: Of<typeof RelayedActKey>) => Effect.gen(function* () {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
-  const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+  const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
   try {
     const response = yield* Effect.promise(() => fetch(new URL('/api/project/submissions', server.url), {
       method: 'POST',
@@ -172,22 +170,22 @@ test('a shipped CLI settle lets a Serial Finished successor start', () => withJo
     // The part's sender is the parent role's staff, so its own live session reports the
     // finding through the shipped CLI; the successor then starts from Sent.
     const token = 'run.' + replacementKey.slice('session:'.length) + '.' + '8'.repeat(64)
-    const area = join(dirname(path), '.work', 'project-runs', digest(journal.directory.href + '\0' + path))
+    const area = join(dirname(dirname(path)), '.work', 'test', 'project-runs')
     mkdirSync(area, { recursive: true })
     writeFileSync(join(area, replacementKey.slice('session:'.length) + '.json'), JSON.stringify({
       _tag: 'Staff', session: { _tag: 'Session', key: replacementKey },
       verifier: digest(token), proof: digest('test'),
     }))
-    const mux = (...args: string[]) => Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dirname(path)), ...args])
+    const mux = (...args: string[]) => Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dirname(dirname(path))), ...args])
     expect(mux('new-session', '-d', '-s', 'boot-' + replacementKey.slice('session:'.length), 'sleep 60').exitCode).toBe(0)
     try {
-      const foundFile = join(dirname(path), 'found.yaml')
+      const foundFile = join(dirname(dirname(path)), 'found.yaml')
       writeFileSync(foundFile, Bun.YAML.stringify({ _tag: 'Finished', evidence: [artifactQuote] }))
       const out: string[] = []
       const status = yield* Effect.promise(() => runProjectCli(
         ['drop', token, first, '--on=' + project.read, '--file=' + foundFile, '--noguide'],
         {
-          cwd: dirname(path), env: { ...process.env, ARISTOTELES_DB: path, ARISTOTELES_TOKEN: token },
+          cwd: dirname(dirname(path)), env: { ...process.env, ARISTOTELES_TOKEN: token },
           isTTY: true, out: (line) => out.push(line), err: (line) => out.push(line),
         },
       ))

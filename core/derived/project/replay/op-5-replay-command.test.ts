@@ -89,7 +89,7 @@ for (const kind of kinds) test('command capture witness — ' + kind, () => with
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const check = 'commandCapture'
     const trace = traceOf(check, kind)
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const commands = liveTaskCommands(directory)
@@ -228,7 +228,7 @@ for (const kind of kinds) test('command ordering witness — ' + kind, () => wit
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const check = 'commandOrdering'
     const trace = traceOf(check, kind)
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const commands = liveTaskCommands(directory)

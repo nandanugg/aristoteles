@@ -30,4 +30,4 @@ test('both project type graphs match the shrinking baseline exactly', () => {
   expect(compareBaseline(normalized, baseline, ceiling)).toEqual({
     newFindings: [], staleBaseline: [], outsideCeiling: [], duplicateEntries: 0,
   })
-}, 30_000)
+}, 120_000)

@@ -5,14 +5,16 @@
 // that leaves one tracked.
 import { afterEach } from 'bun:test'
 import { existsSync, readdirSync, readFileSync, unlinkSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, join } from 'node:path'
 import { pageUnit } from '../adapters/live/project-page.ts'
+import type { ProjectName } from '../core/schema/project.ts'
 
 type PageRecord = Readonly<{ pid: number; port: number }>
 type Tracked = PageRecord & { readonly dir: string }
 
 const tracked = new Map<string, Tracked>()
-const folderOf = (db: string) => join(dirname(db), 'project-ui')
+const folderOf = (area: string) => join(area, 'project-ui')
+const nameOf = (area: string) => basename(area) as ProjectName
 const recordFiles = (db: string): string[] => {
   const folder = folderOf(db)
   return existsSync(folder)
@@ -34,10 +36,10 @@ const waitDead = (pid: number) => {
   for (let i = 0; i < 40 && alive(pid); i += 1) Bun.sleepSync(50)
   return !alive(pid)
 }
-const stopUnit = (dir: string, db: string) => {
+const stopUnit = (dir: string, area: string) => {
   const systemctl = Bun.which('systemctl')
   if (systemctl === null) return
-  Bun.spawnSync([systemctl, '--user', 'stop', pageUnit(dir, { ARISTOTELES_DB: db })],
+  Bun.spawnSync([systemctl, '--user', 'stop', pageUnit(dir, nameOf(area))],
     { stdout: 'ignore', stderr: 'ignore' })
 }
 

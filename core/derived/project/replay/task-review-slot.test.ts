@@ -63,7 +63,7 @@ for (const kind of kinds) test('task review slots — ' + kind, () => withJourna
           order: { _tag: 'Independent' }, why: 'This part fits one attempt.' }] },
     } })).state
     const opened = new Map<number, ReturnType<typeof reviewAs>>()
-    const operations = staffSessionOperations(dirname(path), journal, {
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, {
       reconcile: () => Effect.void,
       stop: () => Effect.void,
       launch: () => Effect.succeed(session.address._tag === 'Pane' ? session.address : null),

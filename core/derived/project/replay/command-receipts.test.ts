@@ -93,7 +93,7 @@ const commandRuleOf = (project: Project, task: Task) => {
 // are re-observed rather than aliased by position or reused from an earlier review.
 test('a second recheck re-observes unchanged command rules by identity', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const commands = liveTaskCommands(directory)
@@ -132,12 +132,12 @@ test('a second recheck re-observes unchanged command rules by identity', () => w
 // drives the queued result to review.
 test('the engine resumes a captured command after the receipt area is lost', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, mixedDirection("printf 'resumed\\n' >> engine-count"))
     const ready = yield* staffInput(journal, resultInput(working.state.read))
-    const db = new Database(path)
+    const db = new Database(join(path, 'journal.db'))
     try {
       db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
       expect(yield* Effect.result(runTaskCommands(journal, taskKey, liveTaskCommands(directory))))
@@ -160,7 +160,7 @@ test('the engine resumes a captured command after the receipt area is lost', () 
 // unconfirmed state and there is no reconciliation entry: the runner observes again.
 test('a review command whose reply was lost is simply run again', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, mixedDirection("printf 'issued\\n' >> rerun-count"))
@@ -193,7 +193,7 @@ test('a review command whose reply was lost is simply run again', () => withJour
 // external command for the old basis.
 test('a command reserved before a basis replacement is not started', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const commands = liveTaskCommands(directory)
@@ -228,13 +228,13 @@ test('a command reserved before a basis replacement is not started', () => withJ
 // resumes a captured run whose reporter died before the review append.
 test('work wait resumes a captured command whose reporter died', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'output'), '7')
     const journal = yield* open(path)
     const working = yield* toWorking(journal, mixedDirection('cat output'))
     const reported = (yield* staffInput(journal, resultInput(working.state.read))).state
     const commands = liveTaskCommands(directory)
-    const db = new Database(path)
+    const db = new Database(join(path, 'journal.db'))
     try {
       db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
       expect(yield* Effect.result(runTaskCommands(journal, taskKey, commands)))
@@ -243,7 +243,7 @@ test('work wait resumes a captured command whose reporter died', () => withJourn
       expect(yield* journal.eventsAfter(reported.read)).toEqual([])
       const printed: string[] = []
       const status = yield* Effect.promise(() => runProjectCli(['wait'], {
-        cwd: directory, isTTY: true, env: { ...process.env, ARISTOTELES_DB: path },
+        cwd: directory, isTTY: true, env: { ...process.env },
         out: (text) => printed.push(text), err: (text) => printed.push(text),
       }))
       expect(status).toBe(0)

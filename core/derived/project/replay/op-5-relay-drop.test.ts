@@ -110,8 +110,8 @@ const raisedRoot = (journal: Journal, project: Project) => Effect.gen(function* 
 const hostAuthority = (path: string, journal: Journal, project: Project) => Effect.gen(function* () {
   const binding = boundHostSession(project)
   if (!binding) throw new Error('Expected the bound host session')
-  const nonce = yield* openHostSession(dirname(path), journal, binding.key)
-  const credentials = hostSessionCredentials(dirname(path), journal, {
+  const nonce = yield* openHostSession(dirname(dirname(path)), journal, binding.key)
+  const credentials = hostSessionCredentials(dirname(dirname(path)), journal, {
     observe: () => Effect.succeed('Running' as const),
   })
   if (binding.address._tag !== 'Pane') throw new Error('Expected a pane host session')
@@ -136,7 +136,7 @@ const acceptFromOwner = (path: string, key: Of<typeof RelayedActKey>, read: Of<t
   const out: string[] = []
   const err: string[] = []
   return Effect.promise(() => runProjectCli(['act', 'accept', key, '--on=' + read], {
-    cwd: dirname(path), env: { ARISTOTELES_DB: path }, isTTY: true,
+    cwd: dirname(dirname(path)), env: {  }, isTTY: true,
     out: (line) => out.push(line), err: (line) => err.push(line),
   })).pipe(Effect.map((status) => ({ status, out: out.join('\n'), err: err.join('\n') })))
 }

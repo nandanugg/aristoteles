@@ -130,7 +130,7 @@ test('a T3 runner spawns with a private launch file, observes Running, Paused an
   process.env.T3_STUB_THREAD = 'thread-1'
   process.env.T3_STUB_SHOW = join(home, 'show.json')
   const runner = address('host-thread', 'environment-1')
-  const operations = runnerFor(runner, { dir: pathToFileURL(dir), db: undefined, area: pathToFileURL(area) })
+  const operations = runnerFor(runner, { dir: pathToFileURL(dir), area: pathToFileURL(area) })
   expect(String(runnerId(runner))).toBe('environment-1/host-thread')
 
   const launched = operations.spawn({
@@ -164,19 +164,19 @@ test('a T3 runner spawns with a private launch file, observes Running, Paused an
 test('session start in a T3 thread binds the host as that Thread', async () => {
   const home = root()
   const project = join(home, 'project')
-  const db = join(project, 'project.db')
+  const db = join(project, '.work', 'test')
   mkdirSync(project)
   environmentId(home)
-  const env = { T3CODE_HOME: home, T3CODE_THREAD_ID: 'host-thread', ARISTOTELES_DB: db }
+  const env = { T3CODE_HOME: home, T3CODE_THREAD_ID: 'host-thread' }
   const out: string[] = []
   const err: string[] = []
-  const status = await runProjectCli(['session', 'start', '--noguide'], {
+  const status = await runProjectCli(['session', 'start', '--project=test', '--noguide'], {
     cwd: project, env, isTTY: false, out: (line) => out.push(line), err: (line) => err.push(line)
   })
   expect(err).toEqual([])
   expect(status).toBe(0)
   expect(out[0]).toStartWith('Host session ')
-  const view = await Effect.runPromise(Effect.scoped(open(db, 'Read').pipe(Effect.flatMap(readProject))))
+  const view = await Effect.runPromise(Effect.scoped(open(db, 'Read', pathToFileURL(project)).pipe(Effect.flatMap(readProject))))
   const host = [...view.sessions.values()].find((session) => session._tag === 'Live')
   expect(host?.address).toMatchObject({ _tag: 'Thread', thread: 'host-thread', environment: 'environment-1' })
 })
@@ -186,7 +186,7 @@ test('a staff thread spawns, a stop request waits, and an idle thread is not end
   stub(home)
   environmentId(home)
   const project = join(home, 'project')
-  const db = join(project, 'project.db')
+  const db = join(project, '.work', 'test')
   mkdirSync(project)
   process.env.T3CODE_HOME = home
   process.env.T3_STUB_LOG = join(home, 'log')
@@ -199,13 +199,13 @@ test('a staff thread spawns, a stop request waits, and an idle thread is not end
   const key = StaffSessionKey.make('session:' + 'e'.repeat(32))
   const other = [...initialStaffing().staff.keys()][1]!
   const steps = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(db)
+    const journal = yield* open(db, 'Create', pathToFileURL(project))
     const staffed = yield* sharedStaffing(journal)
     yield* startSession(journal, staffed, {
       key: hostKey, staff: [...initialStaffing().staff.keys()][0]!, address: hostAddress, staffedIn: staffedIn(staffed),
     })
     const host = yield* readProject(journal)
-    const runs = projectRuns(project, undefined, journal, { T3CODE_HOME: home })
+    const runs = projectRuns(project, journal, { T3CODE_HOME: home })
     const live = yield* runs.sessions.launch(other, key, staffedIn(host))
     const waiting = yield* Effect.result(runs.sessions.end(key))
     const before = yield* readProject(journal)
@@ -238,7 +238,7 @@ test('the real cooperative stop ends a thread and closes its Requested work', as
   stub(home)
   environmentId(home)
   const project = join(home, 'project')
-  const db = join(project, 'project.db')
+  const db = join(project, '.work', 'test')
   mkdirSync(project)
   process.env.T3CODE_HOME = home
   process.env.T3_STUB_LOG = join(home, 'log')
@@ -276,7 +276,7 @@ test('the real cooperative stop ends a thread and closes its Requested work', as
     const stopped = yield* staffInput(fixture.journal, { read: requested.state.read, line: 'Task', key: task, move: 'stopped',
       input: { _tag: 'Work', attempt: 1, found: { _tag: 'NotStarted',
         evidence: [{ _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: 'no change', source: { _tag: 'None' } }] } } }, live)
-    const runs = projectRuns(project, db, fixture.journal, { T3CODE_HOME: home })
+    const runs = projectRuns(project, fixture.journal, { T3CODE_HOME: home })
     const ended = yield* runs.sessions.observe(threadKey)
     return { ended, stopped, task }
   })))
@@ -285,7 +285,7 @@ test('the real cooperative stop ends a thread and closes its Requested work', as
   const out: string[] = []
   const err: string[] = []
   const status = await runProjectCli(['status', '--noguide'], {
-    cwd: project, env: { T3CODE_HOME: home, T3CODE_THREAD_ID: 'worker-thread', ARISTOTELES_DB: db },
+    cwd: project, env: { T3CODE_HOME: home, T3CODE_THREAD_ID: 'worker-thread' },
     isTTY: false, out: (line) => out.push(line), err: (line) => err.push(line),
   })
   expect(status).toBe(1)
@@ -296,14 +296,14 @@ test('a thread start that never starts cancels its Starting session and keeps th
   const home = root()
   environmentId(home)
   const project = join(home, 'project')
-  const db = join(project, 'project.db')
+  const db = join(project, '.work', 'test')
   mkdirSync(project)
   process.env.T3CODE_HOME = home
   const previousPath = process.env.PATH
   process.env.PATH = ''
   try {
     const outcome = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-      const journal = yield* open(db)
+      const journal = yield* open(db, 'Create', pathToFileURL(project))
       const staffed = yield* sharedStaffing(journal)
       const hostKey = StaffSessionKey.make('session:' + 'd'.repeat(32))
       yield* startSession(journal, staffed, {
@@ -312,7 +312,7 @@ test('a thread start that never starts cancels its Starting session and keeps th
       })
       const other = [...initialStaffing().staff.keys()][1]!
       const key = StaffSessionKey.make('session:' + 'e'.repeat(32))
-      const runs = projectRuns(project, undefined, journal, { T3CODE_HOME: home })
+      const runs = projectRuns(project, journal, { T3CODE_HOME: home })
       const failed = yield* Effect.result(runs.sessions.launch(other, key, staffedIn(staffed)))
       return { failed, view: yield* readProject(journal), key }
     })))
@@ -327,7 +327,7 @@ test('a thread start that exits non-zero cancels its Starting session and keeps 
   stub(home)
   environmentId(home)
   const project = join(home, 'project')
-  const db = join(project, 'project.db')
+  const db = join(project, '.work', 'test')
   mkdirSync(project)
   process.env.T3CODE_HOME = home
   process.env.T3_STUB_LOG = join(home, 'log')
@@ -335,7 +335,7 @@ test('a thread start that exits non-zero cancels its Starting session and keeps 
   process.env.T3_STUB_SHOW = join(home, 'show.json')
   process.env.T3_STUB_FAIL = '1'
   const outcome = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(db)
+    const journal = yield* open(db, 'Create', pathToFileURL(project))
     const staffed = yield* sharedStaffing(journal)
     const hostKey = StaffSessionKey.make('session:' + 'd'.repeat(32))
     yield* startSession(journal, staffed, {
@@ -344,7 +344,7 @@ test('a thread start that exits non-zero cancels its Starting session and keeps 
     })
     const other = [...initialStaffing().staff.keys()][1]!
     const key = StaffSessionKey.make('session:' + 'e'.repeat(32))
-    const runs = projectRuns(project, undefined, journal, { T3CODE_HOME: home })
+    const runs = projectRuns(project, journal, { T3CODE_HOME: home })
     const failed = yield* Effect.result(runs.sessions.launch(other, key, staffedIn(staffed)))
     return { failed, view: yield* readProject(journal), key }
   })))

@@ -1,6 +1,5 @@
 import { dirname } from 'node:path'
 import { chromium } from 'playwright'
-import { startProjectServer } from '../../../../adapters/web/project-server.ts'
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { recordTaskCommands } from '../../../actions/task.ts'
@@ -17,7 +16,7 @@ import {
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold, foldWithHistory } from '../../../state/project.ts'
-import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, host, open, ownerInput, session, staffInput, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { taskReviewWaitText } from '../../../../adapters/cli/project.ts'
 
 // Codex review 4 · Brief 2C findings 4 and 5. B18's diff matches promise content, so an
@@ -207,10 +206,10 @@ test('the served Project page shows the current contract as checked and the old 
       expect(oldPromise).not.toBe(currentPromise)
       return { oldPromise, currentPromise }
     })))
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
     expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
-    const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+    const server = await startTestServer(path, {}, 0)
     const browser = await chromium.launch({ headless: true })
     try {
       const page = await browser.newPage()

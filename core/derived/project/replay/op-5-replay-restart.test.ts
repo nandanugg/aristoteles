@@ -19,7 +19,7 @@ import {
   taskReviewCriteria, type LiveSession, type Project, type Of,
   AiStaff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
-import { projectOriginals } from '../../../services/project.ts'
+import { nameOfDatabase, projectOriginals } from '../../../services/project.ts'
 import { activateTasks, draftFor, promptDirection, send } from '../../../../src/store/task.probe.ts'
 import { hostTaskGroups as groups } from '../../../state/host-review.ts'
 
@@ -51,7 +51,7 @@ test('rollbackRestart resumes the remaining restores and keeps the person’s ed
     yield* operations.rollback(Rationale.make('The owner canceled activation.'))
     const rolling = yield* readOpenProject(journal)
     if (rolling.phase._tag !== 'RollingBack') throw new Error('Expected the rollback phase')
-    const originals = projectOriginals(journal.directory, rolling.phase.approvedIn)
+    const originals = projectOriginals(nameOfDatabase(journal.database), journal.directory, rolling.phase.approvedIn)
     // The crash boundary: the first per-file restore landed, the rest did not.
     const firstFile = rolling.phase.files[0]!
     const restored = restoreFile(directory, originals, firstFile)

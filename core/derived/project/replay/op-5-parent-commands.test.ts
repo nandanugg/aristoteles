@@ -15,11 +15,9 @@ import { fold } from '../../../state/project.ts'
 import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
 import { projectTaskWords } from '../../../../adapters/words/project.ts'
 import { liveTaskCommands } from '../../../../adapters/live/task-commands.ts'
-import { startProjectServer } from '../../../../adapters/web/project-server.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
-  create, host, open, ownerInput, session, staff, staffInput, subscription, withJournal,
-} from '../../../../src/store/project.probe.ts'
+  create, host, open, ownerInput, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs } from '../../../../src/store/task.probe.ts'
 
@@ -124,8 +122,8 @@ const boot = (dir: string, runKey: string) => {
   return () => mux('kill-server')
 }
 const token = (run: string) => 'run.' + run + '.' + '8'.repeat(64)
-const runArea = (dir: string, journal: Journal, path: string) =>
-  join(dir, '.work', 'project-runs', digest(journal.directory.href + '\0' + path))
+const runArea = (dir: string, _journal: Journal, _path: string) =>
+  join(dir, '.work', 'test', 'project-runs')
 const writeRun = (dir: string, journal: Journal, path: string, key: string, record: object) => {
   const area = runArea(dir, journal, path)
   mkdirSync(area, { recursive: true })
@@ -143,7 +141,7 @@ const reviewRun = (run: string, queuedIn: Of<typeof EventNumber>, key: Key) => (
   _tag: 'Review', session: { _tag: 'Session', key: session.key }, verifier: digest(token(run)),
   queuedIn, line: { _tag: 'Task', key },
 })
-const post = (server: Awaited<ReturnType<typeof startProjectServer>>, bearer: string, body: unknown) =>
+const post = (server: Awaited<ReturnType<typeof startTestServer>>, bearer: string, body: unknown) =>
   fetch(new URL('api/project/submissions', server.url), {
     method: 'POST',
     headers: { origin: server.url.origin, authorization: 'Bearer ' + bearer, 'content-type': 'application/json' },
@@ -171,7 +169,7 @@ const observeParent = (journal: Journal, dir: string, path: string, state: Proje
   // The staff credential authenticates only while its own bootstrap pane is live.
   const kill = boot(dir, staffKey)
   const waited = Bun.spawnSync([process.execPath, work, 'wait', token(staffKey), '--on=' + state.read, '--noguide'], {
-    cwd: dir, env: { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: path, ARISTOTELES_TOKEN: token(staffKey) },
+    cwd: dir, env: { ...process.env, WORK_DIR: dir, ARISTOTELES_TOKEN: token(staffKey) },
     timeout: 60_000,
   })
   expect(waited.exitCode).toBe(0)
@@ -196,7 +194,7 @@ test('a collected command outcome names the part that captured it', () => withJo
 
 test('a parent Holds citing its own command capture needs no part name', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* partsDone(journal)
     expect(state.tasks.get(parent)?.phase).toMatchObject({ _tag: 'ReadyToReview' })
@@ -210,7 +208,7 @@ test('a parent Holds citing its own command capture needs no part name', () => w
       const reviewKey = '7'.repeat(32)
       writeRun(dir, journal, path, reviewKey, reviewRun(reviewKey, seen.queuedIn, parent))
       boot(dir, reviewKey)
-      const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+      const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
       try {
         // The capture belongs to this review and names no part; a claim that holds returns
         // nothing to a part, so the part name is not required.
@@ -227,7 +225,7 @@ test('a parent Holds citing its own command capture needs no part name', () => w
 
 test('a parent whose own command fails raises with that capture instead of 400', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* partsDone(journal)
     expect(state.tasks.get(parent)?.phase).toMatchObject({ _tag: 'ReadyToReview' })
@@ -242,7 +240,7 @@ test('a parent whose own command fails raises with that capture instead of 400',
       const reviewKey = '6'.repeat(32)
       writeRun(dir, journal, path, reviewKey, reviewRun(reviewKey, seen.queuedIn, parent))
       boot(dir, reviewKey)
-      const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+      const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
       try {
         // The reviewer's prompt criterion holds on a part's result; the engine's own failing
         // capture is the break. It is the parent's observation, so the review raises.
@@ -262,7 +260,7 @@ test('a parent whose own command fails raises with that capture instead of 400',
 
 test('unnamed, forged and wrong-part command citations are still refused', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* partsDone(journal)
     writeFileSync(join(dir, 'marker'), '7')
@@ -279,7 +277,7 @@ test('unnamed, forged and wrong-part command citations are still refused', () =>
       const reviewKey = '5'.repeat(32)
       writeRun(dir, journal, path, reviewKey, reviewRun(reviewKey, seen.queuedIn, parent))
       boot(dir, reviewKey)
-      const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+      const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
       const before = state.read
       try {
         const refusals = [
@@ -312,7 +310,7 @@ test('unnamed, forged and wrong-part command citations are still refused', () =>
 
 test('a named part break of the parent’s own capture still routes', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* partsDone(journal)
     // The parent re-observes the same marker its parts observed: the fresh capture repeats the
@@ -325,7 +323,7 @@ test('a named part break of the parent’s own capture still routes', () => with
       const reviewKey = '6'.repeat(32)
       writeRun(dir, journal, path, reviewKey, reviewRun(reviewKey, seen.queuedIn, parent))
       boot(dir, reviewKey)
-      const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+      const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
       try {
         const facts = factsFor(state, parent, {
           ...own, source: { _tag: 'Part', task: first, doneIn: state.tasks.get(first)!.changedIn },
@@ -346,7 +344,7 @@ test('a named part break of the parent’s own capture still routes', () => with
 // the same output with its exact Done reference.
 test('a parent capture relabelled with a sibling’s Done reference returns no part', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* partsDone(journal)
     // The parts observed the marker while it held; the parent observes a value no part saw.
@@ -360,7 +358,7 @@ test('a parent capture relabelled with a sibling’s Done reference returns no p
       const reviewKey = '4'.repeat(32)
       writeRun(dir, journal, path, reviewKey, reviewRun(reviewKey, seen.queuedIn, parent))
       boot(dir, reviewKey)
-      const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+      const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
       const before = state.read
       try {
         const facts = factsFor(state, parent, {
@@ -391,7 +389,7 @@ test('a parent capture relabelled with a sibling’s Done reference returns no p
 // raises as its own breach (C1) and the sibling stays Done.
 test('a parent’s failing own capture raises instead of returning a named part', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     const journal = yield* open(path)
     let state = yield* partsDone(journal)
     writeFileSync(join(dir, 'marker'), 'bad')
@@ -404,7 +402,7 @@ test('a parent’s failing own capture raises instead of returning a named part'
       const reviewKey = '3'.repeat(32)
       writeRun(dir, journal, path, reviewKey, reviewRun(reviewKey, seen.queuedIn, parent))
       boot(dir, reviewKey)
-      const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+      const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
       const before = state.read
       try {
         const facts = factsFor(state, parent, {

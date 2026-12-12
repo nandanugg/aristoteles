@@ -6,6 +6,7 @@ import { CommandOutcome } from '../domain/project/task.ts'
 import { Name, Rationale, refuse, type Of, type Refusal } from '../domain/project/values.ts'
 import type { CommandCapture, CommandRecord } from '../services/project.ts'
 import { acquireLock, releaseLock } from '../store/locks.ts'
+import { lockPathOfDatabase } from '../store/path.ts'
 
 const io = <A>(operation: () => A): Effect.Effect<A, Refusal> => Effect.try({
   try: operation,
@@ -58,7 +59,8 @@ export const readCommandCapture = (directory: string, receipt: CommandRecord): E
 // no live guard or observation is a lost reply to run again.
 const guardFailure = () => refuse('Unavailable', Rationale.make('The command run guard could not be acquired'))
 const guardName = (identity: string) => 'command:' + identity
-const releaseGuard = (directory: string, identity: string) => releaseLock(directory, guardName(identity))
+const releaseGuard = (receipt: CommandRecord, identity: string) =>
+  releaseLock(lockPathOfDatabase(receipt.database), guardName(identity))
 
 export type CommandReservation =
   | { readonly _tag: 'Reserved'; readonly release: Effect.Effect<void>; readonly guard: Of<typeof Name> }
@@ -68,7 +70,8 @@ export const reserveCommandCapture = (directory: string, receipt: CommandRecord)
   const identity = identityOf(receipt)
   // Acquire the live guard before touching the durable receipt. A held guard is another
   // runner's execution, not a lost reply, and is never reused.
-  const guard = yield* Effect.mapError(acquireLock(directory, guardName(identity)), guardFailure)
+  const guard = yield* Effect.mapError(
+    acquireLock(lockPathOfDatabase(receipt.database), guardName(identity)), guardFailure)
   if (!guard) return { _tag: 'Exists' } as const
   const prepared = yield* Effect.result(io(() => {
     const db = store(receipt.database, true)
@@ -84,11 +87,11 @@ export const reserveCommandCapture = (directory: string, receipt: CommandRecord)
     } finally { db.close() }
   }))
   if (Result.isFailure(prepared)) {
-    yield* releaseGuard(directory, identity)
+    yield* releaseGuard(receipt, identity)
     return yield* Effect.fail(prepared.failure)
   }
   if (prepared.success !== null) {
-    yield* releaseGuard(directory, identity)
+    yield* releaseGuard(receipt, identity)
     return { _tag: 'Exists' } as const
   }
   return {
@@ -100,7 +103,7 @@ export const reserveCommandCapture = (directory: string, receipt: CommandRecord)
     // itself is not released while its observation group can still write.
     release: Effect.ensuring(
       releaseCommandCapture(directory, receipt).pipe(Effect.catch(() => Effect.void)),
-      releaseGuard(directory, identity),
+      releaseGuard(receipt, identity),
     ),
   }
 })

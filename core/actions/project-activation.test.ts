@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite'
 import { dirname, join } from 'node:path'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { Effect, Result, Schema } from 'effect'
-import { readProjectSessionFile } from '../services/project.ts'
+import { nameOfDatabase, readProjectSessionFile } from '../services/project.ts'
 import { hostSessionCredentials } from '../../adapters/live/host-session.ts'
 import { runProjectCli } from '../../adapters/cli/project.ts'
 import { bootstrapPane, NONCE_ENV, PROJECT_ENV } from '../../adapters/live/bootstrap.ts'
@@ -27,8 +27,8 @@ test('activation requires accepted proposals and pins a checked inventory of fil
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const { state } = yield* create(journal)
-    writeFileSync(join(dirname(path), 'AGENTS.md'), approvedText)
-    const files = yield* projectActivationFiles(dirname(path))
+    writeFileSync(join(dirname(dirname(path)), 'AGENTS.md'), approvedText)
+    const files = yield* projectActivationFiles(dirname(dirname(path)))
     expect(yield* Effect.result(agree(journal, state, files))).toMatchObject(refused('WrongMove'))
     expect(yield* Effect.result(startWork(journal, state))).toMatchObject(refused('WrongMove'))
     expect(yield* journal.eventsAfter(state.read)).toEqual([])
@@ -69,7 +69,7 @@ test('current ack, rejected edits and durable binding are checked against actual
     writeFileSync(f.file, marked)
     const before = yield* readOpenProject(f.journal)
     const acknowledge = f.operations.acknowledge(hostKey(1), f.nonces.get(hostKey(1))!)
-    const db = yield* Effect.acquireRelease(Effect.sync(() => new Database(path)), (db) => Effect.sync(() => db.close()))
+    const db = yield* Effect.acquireRelease(Effect.sync(() => new Database(join(path, 'journal.db'))), (db) => Effect.sync(() => db.close()))
     db.exec(`CREATE TRIGGER fail_project_next BEFORE INSERT ON project_event
       WHEN json_extract(NEW.event, '$.line') = 'Project' AND json_extract(NEW.event, '$.from') = 'Activating'
       BEGIN SELECT RAISE(ABORT, 'lost activation write'); END`)
@@ -163,8 +163,8 @@ test('rollback is repeatable, preserves later edits and keeps accepted proposals
 
 test('activation opens a real marked tmux host and retires credential delivery on use', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const f = yield* readyProject(path, { ...staff, launch: LaunchText.make('sleep 30 # {session}') }, projectDirectoryAt(dirname(path)))
-    const provider = liveProjectBootstrap(f.directory, path, f.journal.directory)
+    const f = yield* readyProject(path, { ...staff, launch: LaunchText.make('sleep 30 # {session}') }, projectDirectoryAt(dirname(dirname(path))))
+    const provider = liveProjectBootstrap(f.directory, f.journal.directory)
     const operations = projectActivationOperations(f.directory, f.journal, provider)
     const credentials = hostSessionCredentials(f.directory, f.journal, provider)
     yield* agree(f.journal, f.project, f.files)
@@ -175,7 +175,7 @@ test('activation opens a real marked tmux host and retires credential delivery o
     expect(yield* provider.observe(key)).toBe('Running')
     const current = yield* readOpenProject(f.journal)
     if (current.phase._tag !== 'Activating') throw new Error('Expected prepared launch')
-    const nonce = readProjectSessionFile(f.directory, f.journal.directory, key, 'nonce')
+    const nonce = readProjectSessionFile(f.directory, f.journal.directory, key, 'nonce', nameOfDatabase(f.journal.database))
     if (nonce === null) throw new Error('Expected private session nonce')
     const pane = bootstrapPane(f.directory, key.slice(8))
     if (!pane) throw new Error('Expected running tmux pane')
@@ -185,7 +185,7 @@ test('activation opens a real marked tmux host and retires credential delivery o
       const status = await runProjectCli(['session', action, key, '--noguide'], {
         cwd: f.directory, isTTY: false, out: (text) => { out.push(text) }, err: (text) => { err.push(text) },
         env: {
-          ARISTOTELES_DB: path, [PROJECT_ENV]: f.journal.directory.href, [NONCE_ENV]: nonce,
+          [PROJECT_ENV]: f.journal.directory.href, [NONCE_ENV]: nonce,
           TMUX_PANE: from, TMUX: pane.socket + ',0,0',
         },
       })
@@ -217,8 +217,8 @@ test('activation opens a real marked tmux host and retires credential delivery o
       if (savedPane === undefined) delete process.env.TMUX_PANE
       else process.env.TMUX_PANE = savedPane
     }
-    expect(readProjectSessionFile(f.directory, f.journal.directory, key, 'secret')).toBeNull()
-    const verifier = readProjectSessionFile(f.directory, f.journal.directory, key, 'verifier')
+    expect(readProjectSessionFile(f.directory, f.journal.directory, key, 'secret', nameOfDatabase(f.journal.database))).toBeNull()
+    const verifier = readProjectSessionFile(f.directory, f.journal.directory, key, 'verifier', nameOfDatabase(f.journal.database))
     if (!verifier) throw new Error('Expected private session verifier')
     const retired = yield* cli('collect')
     expect(retired.status).toBe(1)

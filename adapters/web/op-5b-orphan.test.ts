@@ -5,7 +5,7 @@ import { Effect, Schema } from 'effect'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { Direction, ReadPosition } from '../../core/schema/project.ts'
 import { digest } from '../../core/services/project.ts'
-import { open, session, withJournal } from '../../src/store/project.probe.ts'
+import { open, session, withJournal, startTestServer } from '../../src/store/project.probe.ts'
 import { promptDirection, taskKey, toWorking } from '../../src/store/task.probe.ts'
 import { bootstrapSocket } from '../live/bootstrap.ts'
 import { startProjectServer } from './project-server.ts'
@@ -23,9 +23,9 @@ const withCommand = (text: string): Direction => Schema.decodeUnknownSync(Direct
   })),
 })
 // The run record the live adapter reads: the token a staff session holds.
-const runRecord = (dir: string, path: string, token: string, directory: string) => {
+const runRecord = (dir: string, _path: string, token: string, _directory: string) => {
   const runKey = session.key.slice('session:'.length)
-  const area = join(dir, '.work', 'project-runs', digest(directory + '\0' + path))
+  const area = join(dir, '.work', 'test', 'project-runs')
   mkdirSync(area, { recursive: true })
   writeFileSync(join(area, runKey + '.json'), JSON.stringify({
     _tag: 'Staff', session: { _tag: 'Session', key: session.key }, verifier: digest(token), proof: digest('test'),
@@ -55,7 +55,7 @@ const reportFile = (dir: string) =>
 // The old observation group must be ended before its guard is reused: the page's rerun never
 // overlaps it, and exactly one result is appended.
 test('a killed runner never leaves a second live observation beside the page\'s rerun', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
   writeFileSync(join(dir, 'output'), '7')
@@ -81,7 +81,7 @@ test('a killed runner never leaves a second live observation beside the page\'s 
   }
   const runner = Bun.spawn([process.execPath, work, 'report', token, taskKey, '--on=' + read,
     '--file=report.yaml', '--noguide'], {
-    cwd: dir, env: { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: path }, stdout: 'pipe', stderr: 'pipe',
+    cwd: dir, env: { ...process.env, WORK_DIR: dir }, stdout: 'pipe', stderr: 'pipe',
   })
   try {
     for (let index = 0; index < 400 && pids().length < 1; index++) await Bun.sleep(20)
@@ -90,7 +90,7 @@ test('a killed runner never leaves a second live observation beside the page\'s 
     expect(alive(killed)).toBe(true)
     runner.kill('SIGKILL')
     await runner.exited
-    const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+    const server = await startTestServer(path, {}, 0)
     try {
       // The page's poll reruns the lost reply, but only after the killed runner's whole
       // observation group has ended: never two live observations at once.

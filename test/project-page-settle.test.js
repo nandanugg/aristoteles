@@ -36,7 +36,7 @@ const gitOwner = (dir) => {
 test('a child Sent, Raised or Dropped task names its sender and refuses the owner', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     let project = yield* active(journal)
 
@@ -70,7 +70,7 @@ test('a child Sent, Raised or Dropped task names its sender and refuses the owne
     expect(project.tasks.get(second)?.phase).toMatchObject({ _tag: 'Sent' })
     expect(project.tasks.get(third)?.phase).toMatchObject({ _tag: 'Raised' })
 
-    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startProjectServer(dir, 'test', {}, 0))
     try {
       yield* Effect.promise(async () => {
         const browser = await openProjectPage(server.url.href)
@@ -127,7 +127,7 @@ test('a child Sent, Raised or Dropped task names its sender and refuses the owne
 test('a root Dropped task shows Report the finding and the owner settles it', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     let project = yield* active(journal)
     const key = TaskKey.make('task:root-settle')
@@ -145,7 +145,7 @@ test('a root Dropped task shows Report the finding and the owner settles it', ()
       _tag: 'Dropped', found: { _tag: 'None' }, lastAttempt: { _tag: 'Attempted', number: 1 },
     })
 
-    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startProjectServer(dir, 'test', {}, 0))
     try {
       yield* Effect.promise(async () => {
         const browser = await openProjectPage(server.url.href)

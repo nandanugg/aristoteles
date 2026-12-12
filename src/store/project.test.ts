@@ -2,18 +2,21 @@ import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { Effect } from 'effect'
 import { ReadPosition } from '../../core/schema/project.ts'
 import { readPosition } from '../../core/state/project.ts'
+import { ProjectName } from '../domain/project/values.ts'
 import { openEmptyProjectJournal, projectJournalMissing } from './project.ts'
 import { create, host, open, owner, ownerInput, pipeline, staff, staffInput, subscription, withJournal } from './project.probe.ts'
 import { promptDirection, resultInput, toWorking } from './task.probe.ts'
 import { PROJECT_APPLICATION, PROJECT_EVENTS, PROJECT_FORMAT } from './schema.ts'
 
 const start = ReadPosition.make(0)
+const journalPath = (area: string) => join(area, 'journal.db')
 const query = (path: string, action: (db: Database) => void) => {
-  const db = new Database(path)
+  mkdirSync(path, { recursive: true })
+  const db = new Database(journalPath(path))
   try { action(db) } finally { db.close() }
 }
 
@@ -21,7 +24,7 @@ test('a missing journal stays missing in read mode and fresh creation uses the c
   expect(await Effect.runPromise(Effect.scoped(Effect.result(open(path, 'Read'))))).toMatchObject({
     _tag: 'Failure', failure: { code: 'InvalidInput' },
   })
-  expect(existsSync(path)).toBe(false)
+  expect(existsSync(journalPath(path))).toBe(false)
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     expect(yield* journal.eventsAfter(start)).toEqual([])
@@ -53,47 +56,45 @@ test.each([
   ['regular file', ''],
 ])('refuses a foreign journal before modifying it: %s', (_name, sql) => withJournal(async (path) => {
   if (sql) query(path, (db) => db.exec(sql))
-  else writeFileSync(path, 'regular file contents')
-  const before = readFileSync(path)
+  else {
+    mkdirSync(path, { recursive: true })
+    writeFileSync(journalPath(path), 'regular file contents')
+  }
+  const before = readFileSync(journalPath(path))
   const outcome = await Effect.runPromise(Effect.scoped(Effect.result(open(path))))
   expect(outcome).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
-  expect(readFileSync(path)).toEqual(before)
+  expect(readFileSync(journalPath(path))).toEqual(before)
 }))
 
-test('an old-format configured journal is left untouched and a fresh default opens', () => withJournal(async (path) => {
+test('an old-format named journal is refused by name and left untouched', () => withJournal(async (path) => {
   query(path, (db) => db.exec(
     `${PROJECT_EVENTS} PRAGMA application_id = ${PROJECT_APPLICATION}; PRAGMA user_version = ${PROJECT_FORMAT - 1}`,
   ))
-  const before = readFileSync(path)
-  await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    expect(yield* journal.eventsAfter(start)).toEqual([])
-  })))
-  const fresh = join(dirname(path), '.work', 'journal.db')
-  expect(existsSync(fresh)).toBe(true)
-  expect(readFileSync(path)).toEqual(before)
-  query(fresh, (db) => {
-    expect(db.query('PRAGMA user_version').get()).toEqual({ user_version: PROJECT_FORMAT })
-    expect(db.query('PRAGMA application_id').get()).toEqual({ application_id: PROJECT_APPLICATION })
-    expect(db.query('SELECT count(*) AS rows FROM project_event').get()).toEqual({ rows: 0 })
-  })
+  const before = readFileSync(journalPath(path))
+  const outcome = await Effect.runPromise(Effect.scoped(Effect.result(open(path, 'Read'))))
+  expect(outcome).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+  if (outcome._tag === 'Failure') expect(outcome.failure.why).toContain('old format journal')
+  expect(readFileSync(journalPath(path))).toEqual(before)
 }))
 
-test('the default old journal is a refusal, not a missing project', async () => {
+test('the old flat work layout is refused with the named start command', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'project-default-'))
   try {
-    const env = { HOME: join(dir, 'home') }
-    expect(projectJournalMissing(dir, env)).toBe(true)
+    const name = ProjectName.make('test')
     const path = join(dir, '.work', 'journal.db')
     mkdirSync(join(dir, '.work'))
-    query(path, (db) => db.exec(
-      `${PROJECT_EVENTS} PRAGMA application_id = ${PROJECT_APPLICATION}; PRAGMA user_version = ${PROJECT_FORMAT - 1}`,
-    ))
+    const legacy = new Database(path)
+    try {
+      legacy.exec(`${PROJECT_EVENTS} PRAGMA application_id = ${PROJECT_APPLICATION}; PRAGMA user_version = ${PROJECT_FORMAT - 1}`)
+    } finally { legacy.close() }
     const before = readFileSync(path)
-    expect(projectJournalMissing(dir, env)).toBe(false)
-    const outcome = await Effect.runPromise(Effect.scoped(Effect.result(openEmptyProjectJournal(dir, env))))
+    expect(projectJournalMissing(dir, name)).toBe(false)
+    const outcome = await Effect.runPromise(Effect.scoped(Effect.result(openEmptyProjectJournal(dir, name))))
     expect(outcome).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
-    if (outcome._tag === 'Failure') expect(outcome.failure.why).toContain(`${path} is an old format journal`)
+    if (outcome._tag === 'Failure') {
+      expect(outcome.failure.why).toContain('old flat work layout')
+      expect(outcome.failure.why).toContain('work session start --project=<name>')
+    }
     expect(readFileSync(path)).toEqual(before)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

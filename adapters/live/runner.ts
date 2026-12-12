@@ -39,7 +39,7 @@ const threadOf = (value: unknown, recorded: Extract<Runner, { _tag: 'Thread' }> 
 }
 const t3Launch = (
   runner: Extract<Runner, { _tag: 'Thread' }>,
-  area: URL, dir: URL, db: URL | undefined, key: Of<typeof Name>,
+  area: URL, dir: URL, key: Of<typeof Name>,
   input: Readonly<{
     staff: Staff
     prompt: Of<typeof LaunchText>
@@ -57,7 +57,6 @@ const t3Launch = (
     ARISTOTELES_TOKEN: input.token,
     ARISTOTELES_SESSION: input.session,
     WORK_DIR: fileURLToPath(dir),
-    ...(db === undefined ? {} : { ARISTOTELES_DB: fileURLToPath(db) }),
     ...(input.nonce === undefined ? {} : { ARISTOTELES_LAUNCH_NONCE: input.nonce }),
   }
   writePrivate(path, material)
@@ -77,7 +76,7 @@ const t3Launch = (
 export const runners: {
   [K in Runner['_tag']]: (
     r: Extract<Runner, { _tag: K }>,
-    context: Readonly<{ dir: URL; db: URL | undefined; area: URL }>,
+    context: Readonly<{ dir: URL; area: URL }>,
   ) => Readonly<{
     address: (key: Of<typeof Name>, recorded: Extract<Runner, { _tag: K }> | null) => Extract<Runner, { _tag: K }> | null
     spawn: (input: Readonly<{
@@ -109,8 +108,7 @@ export const runners: {
     spawn: (input) => ({
       _tag: 'Pane',
       id: spawnProjectRun(fileURLToPath(context.dir), suffix(input.key),
-        context.db === undefined ? undefined : fileURLToPath(context.db), input.staff, input.token, input.prompt,
-        input.nonce),
+        input.staff, input.token, input.prompt, input.nonce),
     }),
     observe: (key) => {
       const observed = observeBootstrap(fileURLToPath(context.dir), suffix(key))
@@ -130,7 +128,7 @@ export const runners: {
       threadOf(readPrivate(launchFile(context.area, key)), recorded)
     return {
       address: stored,
-      spawn: (input) => t3Launch(r, context.area, context.dir, context.db, input.key, input),
+      spawn: (input) => t3Launch(r, context.area, context.dir, input.key, input),
       observe: (_key, address, session, project, events, ended) => {
         // A Starting T3 session has no recorded address and cannot accept a command; a
         // thread that never answered is Ended, so the Starting session is cancelled.
@@ -162,5 +160,5 @@ export const runners: {
 
 export const runnerFor = <K extends Runner['_tag']>(
   runner: Extract<Runner, { _tag: K }>,
-  context: Readonly<{ dir: URL; db: URL | undefined; area: URL }>,
+  context: Readonly<{ dir: URL; area: URL }>,
 ) => runners[runner._tag](runner as never, context)

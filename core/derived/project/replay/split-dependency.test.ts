@@ -138,7 +138,7 @@ test('the partition transaction rolls back on child append failure and refuses a
     const journal = yield* open(path)
     let project = yield* projectFor(journal, 5)
     const initial = plan(part('left'), part('right'))
-    const db = new Database(path)
+    const db = new Database(join(path, 'journal.db'))
     try {
       db.exec(`CREATE TRIGGER fail_child BEFORE INSERT ON project_event WHEN NEW.number = ${project.read + 2}
         BEGIN SELECT RAISE(ABORT, 'interrupted split test'); END`)

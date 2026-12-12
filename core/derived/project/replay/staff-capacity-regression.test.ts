@@ -72,7 +72,7 @@ test('the live work-child port refuses the third first attempt before launching 
       observe: () => Effect.succeed('Running'),
       child: () => Effect.sync(() => { launches++ }),
     }
-    const operations = staffSessionOperations(dirname(path), journal, provider)
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)
     for (const key of keys.slice(0, 2)) {
       const started = yield* operations.child(live.key, key, 'Work', staffedIn(state))
       state = started.state

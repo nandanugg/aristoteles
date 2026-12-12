@@ -7,13 +7,15 @@ import type { Journal } from '../../core/services/project.ts'
 import { bootstrapPane } from '../live/bootstrap.ts'
 import { readProjectRun } from '../live/project-runs.ts'
 import { isPlainMarker, stoppedArea } from '../live/stop-hook.ts'
+import { hooks } from '../../core/services/project.ts'
+import type { ProjectName } from '../../core/schema/project.ts'
 import { readSessionUsage } from '../live/usage-store.ts'
 
 const RUN = /^[a-f0-9]{32}$/u
 
 // The Stop hook's file: a run name, written beside the project. It is evidence for the page's
 // watcher, not a project state of its own.
-export const stoppedDirectory = (dir: string): string => join(dir, '.work', 'hooks', 'stopped')
+export const stoppedDirectory = (dir: string, name: ProjectName): string => join(hooks(dir, name), 'stopped')
 
 // A staff run carries its session in the run name; a fresh review child carries its own run and
 // names the session it belongs to in its run record.
@@ -50,24 +52,24 @@ const remove = (file: string) => {
 // agent is idle; window output after the hook means a resumed turn, so the file is cleared and
 // the ordinary liveness observation can take the session back to Live.
 export const watchStopped = (
-  dir: string, db: string | undefined, journal: Journal, project: Project,
+  dir: string, name: ProjectName, journal: Journal, project: Project,
 ): Effect.Effect<ReadonlySet<Of<typeof StaffSessionKey>>> => Effect.gen(function* () {
   const paused = new Set<Of<typeof StaffSessionKey>>()
   // The page applies the writer's rule: a symlinked or non-directory stopped path is not read,
   // so an outside marker can neither pause a session nor be deleted through the link.
-  const directory = stoppedArea(dir)
+  const directory = stoppedArea(dir, name)
   if (directory === null) return paused
   let names: readonly string[]
   try { names = readdirSync(directory) } catch { return paused }
-  for (const name of names) {
-    const run = RUN.exec(name)?.[0]
+  for (const entry of names) {
+    const run = RUN.exec(entry)?.[0]
     if (run === undefined) continue
-    const file = join(directory, name)
+    const file = join(directory, entry)
     // A directory, FIFO or symlink named like a run is not evidence the writer produced; it is
     // ignored, not read and not removed.
     const marker = (() => { try { return lstatSync(file) } catch { return undefined } })()
     if (marker === undefined || !isPlainMarker(marker)) continue
-    const key = sessionOf(project, run, () => readProjectRun(dir, db, journal, run))
+    const key = sessionOf(project, run, () => readProjectRun(dir, name, run))
     const session = key === undefined ? undefined : project.sessions.get(key)
     if (key === undefined || session === undefined || session._tag === 'Ended') {
       remove(file)

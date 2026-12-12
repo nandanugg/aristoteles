@@ -8,7 +8,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
-import { create, host, open, ownerInput, session, staffInput, startFixtureSession, withJournal } from '../src/store/project.probe.ts'
+import { create, host, open, ownerInput, session, staffInput, startFixtureSession, withJournal, startTestServer } from '../src/store/project.probe.ts'
 import { startWork } from '../src/store/project-activation.probe.ts'
 import { activateTasks, draftFor, reportSessionUsage, reviewAs } from '../src/store/task.probe.ts'
 import { direction } from '../src/store/proposal.probe.ts'
@@ -18,13 +18,11 @@ import { readOpenProject, startChild } from '../core/actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../core/actions/task.ts'
 import { runBudgetStatus } from '../core/derived/project/usage.ts'
 import {
-  addBudgetInput, BudgetMinutes, Direction, ReadPosition, TaskKey, TokenCount, parentOf, runBudgetFact, runConcurrency,
+  addBudgetInput, BudgetMinutes, Direction, ProjectName, ReadPosition, TaskKey, TokenCount, parentOf, runBudgetFact, runConcurrency,
   takeAsIsEligibility, type Budget, type Of, type Project,
 } from '../core/schema/project.ts'
 import { PROJECT_APPLICATION, PROJECT_FORMAT } from '../src/store/schema.ts'
 import { openProjectJournal } from '../src/store/project.ts'
-import { Env } from '../src/services/io.ts'
-import { startProjectServer } from '../adapters/web/project-server.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
 const bin = resolve(import.meta.dir, '../bin/work.js')
@@ -34,7 +32,7 @@ const cli = (args: readonly string[], dir: string, path: string, tty = false) =>
     ? ['script', '-qec', [process.execPath, bin, ...args].map(quote).join(' '), '/dev/null']
     : [process.execPath, bin, ...args]
   const result = Bun.spawnSync(command, {
-    cwd: dir, env: { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: path }, timeout: 60_000,
+    cwd: dir, env: { ...process.env, WORK_DIR: dir }, timeout: 60_000,
   })
   return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() }
 }
@@ -175,7 +173,7 @@ test('a run refuses a pickup past its concurrency', () =>
 test('a run refuses a pickup past its tokens, then the owner extends it from the CLI', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     const raised = yield* spentRun(journal, budget(5))
     expect(raised.tasks.get(runKey)?.phase._tag).toBe('Raised')
@@ -214,10 +212,10 @@ test('a spent run counts wall time as well as tokens', () =>
 test('the page extends a budget with one unlimited dimension and refuses both unlimited', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     const raised = yield* spentRun(journal, budget(5))
-    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     try {
       const post = (value: unknown) => fetch(new URL('/api/project/submissions', server.url), {
         method: 'POST',
@@ -276,8 +274,8 @@ test('a run fact is checked when the run opens', () =>
 
 test('an old format journal is refused', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const dir = dirname(path)
-    const old = join(dir, '.work', 'journal.db')
+    const dir = dirname(dirname(path))
+    const old = join(dir, '.work', 'test', 'journal.db')
     mkdirSync(dirname(old), { recursive: true })
     const db = new Database(old)
     try {
@@ -285,8 +283,8 @@ test('an old format journal is refused', () =>
         PRAGMA application_id = ${PROJECT_APPLICATION};
         PRAGMA user_version = ${PROJECT_FORMAT - 1};`)
     } finally { db.close() }
-    const refused = yield* Effect.result(openProjectJournal(pathToFileURL(dir), 'Read').pipe(
-      Effect.provideService(Env, { vars: {} }), Effect.scoped))
+    const refused = yield* Effect.result(openProjectJournal(
+      pathToFileURL(dir), ProjectName.make('test'), 'Read').pipe(Effect.scoped))
     expect(Result.isFailure(refused)).toBe(true)
     if (Result.isFailure(refused)) {
       expect(refused.failure.code).toBe('InvalidInput')
@@ -298,7 +296,7 @@ test('an old format journal is refused', () =>
 // opening event and every later event are shifted back together by `minutes`: no later
 // event is left stamped `now`.
 const backdateRunOpen = (path: string, key: Of<typeof TaskKey>, minutes: number) => {
-  const db = new Database(path)
+  const db = new Database(join(path, 'journal.db'))
   try {
     let shiftFrom: number | undefined
     for (const row of db.query<{ number: number; event: string }, []>('SELECT number, event FROM project_event ORDER BY number').all()) {
@@ -319,7 +317,7 @@ const backdateRunOpen = (path: string, key: Of<typeof TaskKey>, minutes: number)
 test('a spent run raises Budget when wall time crosses while parts are Sent', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     let project = yield* active(journal)
     project = Result.getOrThrow(yield* openRun(journal, project, [
@@ -350,7 +348,7 @@ test('a spent run raises Budget when wall time crosses while parts are Sent', ()
 test('a spent minutes run never stalls when idle: work wait shows add-budget without any refused pickup', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     let project = yield* active(journal)
     project = Result.getOrThrow(yield* openRun(journal, project, [
@@ -374,7 +372,7 @@ test('a spent minutes run never stalls when idle: work wait shows add-budget wit
 test('a spent minutes run raises automatically when another run writes an event', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     const secondRun = TaskKey.make('task:run-other')
     const otherItem = TaskKey.make('task:other-item')
@@ -401,7 +399,7 @@ test('a spent minutes run raises automatically when another run writes an event'
 test('the page shows the add-budget form on an idle, spent Sent root using the current clock', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     const leafKey = TaskKey.make('task:idle-sent-root')
     let project = yield* active(journal)
@@ -413,7 +411,7 @@ test('the page shows the add-budget form on an idle, spent Sent root using the c
       facts: [{ name: 'budget', value: budget(undefined, 1) }],
     } as never).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host' as const, session: live }) }))).state
     expect(project.tasks.get(leafKey)?.phase._tag).toBe('Sent')
-    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     let browser
     try {
       browser = yield* Effect.promise(() => openProjectPage(server.url.href))
@@ -473,7 +471,7 @@ test('the page shows the add-budget form on an idle, spent Sent root using the c
 test('the board shows one owner wait at a time and settles to the next', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     let project = yield* spentRunWithPart(journal)
     yield* cliQuestion(journal, ownerAuthority, 'question', 'owner', project.read, Bun.YAML.stringify({
@@ -481,7 +479,7 @@ test('the board shows one owner wait at a time and settles to the next', () =>
       expects: shortAnswer, owner: { _tag: 'Project' },
     }))
     project = yield* readOpenProject(journal)
-    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     let browser
     try {
       browser = yield* Effect.promise(() => openProjectPage(server.url.href))
@@ -528,13 +526,13 @@ test('the board shows one owner wait at a time and settles to the next', () =>
 test('the board budget raise offers Take as is only with a retained result', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const dir = dirname(path)
+    const dir = dirname(dirname(path))
     gitOwner(dir)
     const project = yield* spentRun(journal)
     const phase = project.tasks.get(runKey)?.phase
     if (phase?._tag !== 'Raised') throw new Error('Expected the spent run raise')
     expect(takeAsIsEligibility(phase)).toBe('WrongMove')
-    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     let browser
     try {
       browser = yield* Effect.promise(() => openProjectPage(server.url.href))

@@ -18,12 +18,12 @@ const project = () => {
   mkdirSync(dir)
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
-  return { scratch, dir, db: join(scratch, 'project.db') }
+  return { scratch, dir, db: join(dir, '.work', 'test') }
 }
 // The AI's own shell has no token and no terminal; a staff pane has the token its launch wrote.
 const run = (args, { dir, db, env = {}, tty = false } = {}) => {
   const command = tty ? terminal(args) : [process.execPath, bin, ...args]
-  const childEnv = { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: db, ...env }
+  const childEnv = { ...process.env, WORK_DIR: dir, ...env }
   for (const name of ['ARISTOTELES_TOKEN', 'ARISTOTELES_SESSION', 'TMUX', 'TMUX_PANE', 'TMUX_SOCKET'])
     if (!(name in env)) delete childEnv[name]
   const result = Bun.spawnSync(command, { cwd: dir, env: childEnv })

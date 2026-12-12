@@ -181,16 +181,16 @@ test('an interposed --on value leaves the command and its guide intact', async (
     return (yield* activateTasks(journal, added.state)).read
   })))
   try {
-    const guided = join(dir, 'guided.db')
+    const guided = join(dir, '.work', 'guided')
     const read = await ready(guided)
-    const started = run(['project', '--on', String(read), 'start'], dir, { tty: true, env: { ARISTOTELES_DB: guided } })
+    const started = run(['project', '--on', String(read), 'start', '--project=guided'], dir, { tty: true, env: { } })
     expect(started.code).toBe(0)
     expect(started.out).toContain('Committed event')
     expect(started.out).toContain('[guide live-work]')
-    const silentDb = join(dir, 'silent.db')
+    const silentDb = join(dir, '.work', 'silent')
     const silentRead = await ready(silentDb)
-    const silent = run(['project', '--on', String(silentRead), 'start', '--noguide'], dir,
-      { tty: true, env: { ARISTOTELES_DB: silentDb } })
+    const silent = run(['project', '--on', String(silentRead), 'start', '--noguide', '--project=silent'], dir,
+      { tty: true, env: { } })
     expect(silent.code).toBe(0)
     expect(silent.out).toContain('Committed event')
     expect(silent.out).not.toContain('[guide')

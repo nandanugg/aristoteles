@@ -117,7 +117,7 @@ test('proposal queue launches the host’s fresh child and retains the reviewed 
       reconcile: () => Effect.void,
       open: (proposal, session, _staff, review) => Effect.sync(() => { launched.push({ _tag: 'Review', session, line: 'Proposal', key: proposal.key, queuedIn: review }) }),
     }
-    const launch = launchNextReview(dirname(path), journal, provider)
+    const launch = launchNextReview(dirname(dirname(path)), journal, provider)
     const assignment = yield* launch
     if (!assignment) throw new Error('Review was not started')
     expect(assignment.event).toMatchObject(first)
@@ -147,7 +147,7 @@ test('proposal findings have evidence from the pending draft', () => withJournal
     const live = yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
     const drafted = yield* cliProposal(journal, live.state, ask())
     const submitted = yield* cliProposal(journal, drafted.state, send())
-    const child = yield* launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
+    const child = yield* launchNextReview(dirname(dirname(path)), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     if (!child) throw new Error('Missing assignment')
     const phase = child.state.proposals.get(first.key)?.phase
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned') throw new Error('Missing fresh child')
@@ -193,7 +193,7 @@ test('departure retires the old child and releases the first proposal back into 
     yield* cliProposal(journal, drafted.state, send())
     let child: Extract<AuthenticatedActor, { _tag: 'Review' }> | null = null
     const provider: Reviews = { reconcile: () => Effect.void, open: (proposal, session, _staff, review) => Effect.sync(() => { child = { _tag: 'Review', session, line: 'Proposal', key: proposal.key, queuedIn: review } }) }
-    const launch = launchNextReview(dirname(path), journal, provider)
+    const launch = launchNextReview(dirname(dirname(path)), journal, provider)
     const old = yield* launch
     const oldRun = child as Extract<AuthenticatedActor, { _tag: 'Review' }> | null
     if (!old || !oldRun) throw new Error('Missing first review')
@@ -235,7 +235,7 @@ test('only the owner changes a responsibility, which takes effect after review a
       .toMatchObject(missing('WrongActor'))
     const draft = yield* cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
     yield* cliProposal(journal, draft.state, { ...send(), input: { value, risk: { _tag: 'None' } } })
-    const child = yield* launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
+    const child = yield* launchNextReview(dirname(dirname(path)), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     if (!child) throw new Error('Missing review')
     const proposal = child.state.proposals.get(first.key)
     if (proposal?.phase._tag !== 'Reviewing' || proposal.phase.assignment._tag !== 'Assigned') throw new Error('No assigned child')
@@ -281,7 +281,7 @@ test('the page receives the committed review assignment dispatched by a submissi
       ready = performance.now()
       yield* Deferred.succeed(childReady, undefined)
     }) }
-    const launch = launchNextReview(dirname(path), journal, provider)
+    const launch = launchNextReview(dirname(dirname(path)), journal, provider)
     const catchUp = () => Effect.gen(function* () {
       const response = yield* projectEvents(journal, readPosition(page.current()))
       const text = yield* Effect.promise(() => response.text())
@@ -341,7 +341,7 @@ test('the page receives the committed review assignment dispatched by a submissi
 test('the browser moves from the owner-ready direction to work under its bound host', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     writeFileSync(join(directory, 'AGENTS.md'), approvedText)
     const staffed = yield* sharedStaffing(journal)
     const live = yield* startFixtureSession(journal, staffed)
@@ -359,7 +359,7 @@ test('the browser moves from the owner-ready direction to work under its bound h
     const submitted = yield* cliProposal(journal, drafted.state, send(), staffAuthorityOf())
     const proposal = submitted.state.proposals.get(first.key)
     if (proposal?.phase._tag !== 'WaitingForOwner') throw new Error('Missing owner-ready direction')
-    const launch = launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
+    const launch = launchNextReview(dirname(dirname(path)), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     const built = yield* Effect.promise(() => Bun.build({
       entrypoints: [resolve(import.meta.dir, '../../test/browser/project-onboarding.page.ts')], target: 'browser',
     }))
@@ -419,7 +419,7 @@ test('staffing stays effective while a replacement is reviewed, sent back, or re
     const value = { ...Schema.encodeSync(StaffingPlan)(initialStaffing(1)), _tag: 'Staffing' }
     const draft = yield* cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
     expect(staffingVersion(draft.state)?.value).toEqual(prior.value)
-    const launch = launchNextReview(dirname(path), journal, { reconcile: () => Effect.void, open: () => Effect.void })
+    const launch = launchNextReview(dirname(dirname(path)), journal, { reconcile: () => Effect.void, open: () => Effect.void })
     const review = (draft: Project) => Effect.gen(function* () {
       yield* cliProposal(journal, draft, { ...send(), input: { value, risk: { _tag: 'None' } } })
       const assigned = yield* launch

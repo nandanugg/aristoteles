@@ -43,7 +43,7 @@ test('an onboarding proposal reaches the owner with review None and no fresh chi
     expect(submitted.state.proposals.get(key)?.phase).toMatchObject({
       _tag: 'WaitingForOwner', review: { _tag: 'None' },
     })
-    expect(yield* launchNextReview(dirname(path), journal, {
+    expect(yield* launchNextReview(dirname(dirname(path)), journal, {
       reconcile: () => Effect.void, open: () => Effect.void,
     })).toBeNull()
     // The owner sends it back; the next submit still waits direct with no review facts.
@@ -72,7 +72,7 @@ for (const kind of kinds) test('work proposal review — ' + kind, () => withJou
     let lifetime = 1
     const project = () => Effect.runPromise(readOpenProject(journal))
     const provider: Reviews = { reconcile: () => Effect.void, open: () => Effect.void }
-    const launch = launchNextReview(dirname(path), journal, provider)
+    const launch = launchNextReview(dirname(dirname(path)), journal, provider)
     yield* Effect.promise(() => replayWorkProposalReview(trace, kind, {
       submit: async () => {
         const view = await project()

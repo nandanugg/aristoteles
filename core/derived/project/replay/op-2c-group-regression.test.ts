@@ -110,13 +110,13 @@ const groupReview = (
 
 // The real installed dispatcher: one review credential bound to the head and the group token,
 // with the run and pane lifetime the live adapter checks.
-const realCli = (path: string, journal: Journal, live: LiveSession, task: Of<typeof TaskKey>, position: number,
+const realCli = (path: string, _journal: Journal, live: LiveSession, task: Of<typeof TaskKey>, position: number,
   use: (cli: (args: string[]) => { code: number; out: string; err: string }) => void) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   const socket = bootstrapSocket(dir)
   const reviewRun = '2'.repeat(32)
   const token = 'run.' + reviewRun + '.' + '3'.repeat(64)
-  const area = join(dir, '.work', 'project-runs', digest(journal.directory.href + '\0' + path))
+  const area = join(dir, '.work', 'test', 'project-runs')
   mkdirSync(area, { recursive: true })
   writeFileSync(join(area, reviewRun + '.json'), JSON.stringify({
     _tag: 'Review', session: { _tag: 'Session', key: live.key }, verifier: digest(token), queuedIn: position,
@@ -129,7 +129,7 @@ const realCli = (path: string, journal: Journal, live: LiveSession, task: Of<typ
     const cli = (args: string[]) => {
       const result = Bun.spawnSync([process.execPath, resolve(import.meta.dir, '../../../../bin/work.js'),
         args[0]!, token, ...args.slice(1)], {
-        cwd: dir, env: { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: path },
+        cwd: dir, env: { ...process.env, WORK_DIR: dir },
       })
       return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() }
     }
@@ -152,8 +152,8 @@ const workingGroup = (path: string) => Effect.gen(function* () {
 test('the installed CLI refuses a head-only group report and files the full group', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, live, state, ra1, ra2, token } = yield* workingGroup(path)
-    writeFileSync(join(dirname(path), 'head-only.yaml'), Bun.YAML.stringify(facts(state, ra1)))
-    writeFileSync(join(dirname(path), 'full.yaml'), Bun.YAML.stringify({ members: [
+    writeFileSync(join(dirname(dirname(path)), 'head-only.yaml'), Bun.YAML.stringify(facts(state, ra1)))
+    writeFileSync(join(dirname(dirname(path)), 'full.yaml'), Bun.YAML.stringify({ members: [
       { task: ra1, facts: facts(state, ra1) }, { task: ra2, facts: facts(state, ra2) },
     ] }))
     realCli(path, journal, live, ra1, token, (cli) => {
@@ -237,7 +237,7 @@ const stopHead = (path: string) => Effect.gen(function* () {
 test('stopping the group head through the installed CLI returns the peer to the queue in the same append', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const { journal, live, state, a, b, token, read } = yield* stopHead(path)
-    writeFileSync(join(dirname(path), 'stopped.yaml'), Bun.YAML.stringify({
+    writeFileSync(join(dirname(dirname(path)), 'stopped.yaml'), Bun.YAML.stringify({
       _tag: 'NotStarted',
       evidence: [{ _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }],
     }))

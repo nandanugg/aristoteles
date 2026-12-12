@@ -3,14 +3,14 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { Schema } from 'effect'
 import { AiStaff } from '../../core/schema/project.ts'
-import { startProjectServer, ownHost, ownOrigin, networkAddresses } from './project-server.ts'
-import { host, owner, pipeline, staff, subscription, withJournal } from '../../src/store/project.probe.ts'
+import { host, owner, pipeline, staff, subscription, withJournal, startTestServer } from '../../src/store/project.probe.ts'
+import { networkAddresses, ownHost, ownOrigin } from './project-server.ts'
 
 test('the served project accepts this machine and rejects foreign host and page origins', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   mkdirSync(dir, { recursive: true })
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
-  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  const server = await startTestServer(path, {}, 0)
   try {
     const port = Number(server.url.port)
     const page = await fetch(server.url)
@@ -70,9 +70,9 @@ test('the served project accepts this machine and rejects foreign host and page 
 
 // The empty served page opens once, for the name-less owner.
 test('the empty served page opens once for the owner', () => withJournal(async (path) => {
-  const dir = dirname(path)
+  const dir = dirname(dirname(path))
   expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
-  const server = await startProjectServer(dir, { ARISTOTELES_DB: path }, 0)
+  const server = await startTestServer(path, {}, 0)
   try {
     const snapshot = new URL('api/project/snapshot', server.url)
     expect(await (await fetch(snapshot)).json()).toEqual({ project: null, events: [] })

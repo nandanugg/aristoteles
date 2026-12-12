@@ -1,15 +1,14 @@
-// The project's private lock store. A lock is one row in .work/locks.db naming the process that
-// owns it: the machine, its boot and the process start time, so a waiter can tell a dead owner
-// (gone, a zombie, or a reused pid) from a live one without trusting a bare pid. The row is
-// acquired inside an immediate transaction and released by the effect that acquired it.
+// The project's private lock store. A lock is one row in the project area's locks.db naming the
+// process that owns it: the machine, its boot and the process start time, so a waiter can tell a
+// dead owner (gone, a zombie, or a reused pid) from a live one without trusting a bare pid. The
+// row is acquired inside an immediate transaction and released by the effect that acquired it.
 import { Database } from 'bun:sqlite'
 import { randomBytes } from 'node:crypto'
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { Effect, Result, Schema, type Scope } from 'effect'
 import { Rationale, Refusal, refuse } from '../domain/project/values.ts'
-import { lockPath } from './path.ts'
 
 const text = (path: string): string | null => {
   try {
@@ -141,18 +140,22 @@ const prepare = (db: Database): void => {
   }
 }
 
-const store = (dir: string): Database => {
-  const path = lockPath(dir)
+const store = (path: string): Database => {
   const area = dirname(path)
-  try {
-    mkdirSync(area, { recursive: true, mode: 0o700 })
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && (error.code === 'EEXIST' || error.code === 'ENOTDIR')) {
-      throw plainArea(area)
+  // The work root and the project's area are both real directories; a symlinked root would
+  // move every project's lock store outside the checkout.
+  for (const at of [dirname(area), area]) {
+    try {
+      mkdirSync(at, { recursive: true, mode: 0o700 })
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && (error.code === 'EEXIST' || error.code === 'ENOTDIR')) {
+        throw plainArea(at)
+      }
+      throw error
     }
-    throw error
+    const found = lstatSync(at)
+    if (!found.isDirectory() || found.isSymbolicLink()) throw plainArea(at)
   }
-  if (!lstatSync(area).isDirectory()) throw plainArea(area)
   let fd: number
   try {
     fd = openSync(path, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW, 0o600)
@@ -236,15 +239,16 @@ export const lockOwner = (): { readonly host: string; readonly boot: string; rea
 // not the acquisition that took the lock and does not remove its row.
 interface Holding { readonly token: string; readonly from: string }
 const heldByProcess = new Map<string, Holding>()
-const keyOf = (dir: string, name: string): string => `${lockPath(dir)}\0${name}`
-const fromOf = (dir: string): string => resolve(dir)
+const keyOf = (path: string, name: string): string => `${path}\0${name}`
+// The caller's spelling of the project folder. A release through a symlinked alias is not the
+// acquisition that took the lock, even though both names reach the same store.
+const fromOf = (path: string, from?: string): string => resolve(from ?? dirname(dirname(path)))
 const newToken = (): string => randomBytes(16).toString('hex')
 
-export const acquireLock = (dir: string, name: string): Effect.Effect<boolean, Refusal> => io(() => {
-  const path = lockPath(dir)
-  const key = keyOf(dir, name)
-  reconcile(dir, name, key)
-  const db = store(dir)
+export const acquireLock = (path: string, name: string, from?: string): Effect.Effect<boolean, Refusal> => io(() => {
+  const key = keyOf(path, name)
+  reconcile(path, name, key)
+  const db = store(path)
   const token = newToken()
   try {
     ownMarker(path, token)
@@ -266,7 +270,7 @@ export const acquireLock = (dir: string, name: string): Effect.Effect<boolean, R
         .run(name, process.pid, MACHINE, BOOT, OWN_START, token, Date.now())
       return true
     }).immediate()
-    if (acquired) heldByProcess.set(key, { token, from: fromOf(dir) })
+    if (acquired) heldByProcess.set(key, { token, from: fromOf(path, from) })
     else dropMarkerQuietly(path, token)
     return acquired
   } catch (error) {
@@ -279,13 +283,13 @@ export const acquireLock = (dir: string, name: string): Effect.Effect<boolean, R
 // group on the guard before the command may write. From then on the guard belongs to the whole
 // observation, not only to the process that started it. A pid that does not lead its own group
 // is refused, so an unrelated process group can never hold the row.
-export const attachObservation = (dir: string, name: string, pid: number): Effect.Effect<boolean, Refusal> => io(() => {
+export const attachObservation = (path: string, name: string, pid: number): Effect.Effect<boolean, Refusal> => io(() => {
   const info = processInfo(pid)
   // Without procfs the group itself is still the check; a published session leader is trusted
   // only while that group exists.
   if (info ? info.group !== pid : !groupAlive(pid)) return false
   const started = info?.started ?? 0
-  const db = store(dir)
+  const db = store(path)
   try {
     return db.transaction((): boolean => {
       const row = db.query<Row, [string]>(`SELECT ${COLUMNS} FROM project_lock WHERE name = ?`).get(name)
@@ -301,8 +305,8 @@ export const attachObservation = (dir: string, name: string, pid: number): Effec
 type Removal = 'Removed' | 'Observing' | 'Other'
 // Only this acquisition's row: a name retaken by another acquisition (another token) is not
 // ours to remove.
-const removeOwn = (dir: string, name: string, token: string): Removal => {
-  const db = store(dir)
+const removeOwn = (path: string, name: string, token: string): Removal => {
+  const db = store(path)
   try {
     return db.transaction((): Removal => {
       const row = db.query<Row, [string, string]>(`SELECT ${COLUMNS} FROM project_lock WHERE name = ? AND token = ?`).get(name, token)
@@ -320,12 +324,12 @@ const removeOwn = (dir: string, name: string, token: string): Removal => {
 // process may have reclaimed the vacant row by then; deleting by this exact token then finds
 // nothing and the retry is done.
 const unreleased = new Map<string, Holding>()
-const reconcile = (dir: string, name: string, key: string): void => {
+const reconcile = (path: string, name: string, key: string): void => {
   const pending = unreleased.get(key)
   if (!pending) return
   try {
-    dropMarker(lockPath(dir), pending.token)
-    removeOwn(dir, name, pending.token)
+    dropMarker(path, pending.token)
+    removeOwn(path, name, pending.token)
     unreleased.delete(key)
   } catch { /* still failing; a vacant row is reclaimable by any process meanwhile */ }
 }
@@ -342,16 +346,19 @@ const releaseFailed = (path: string, name: string, error: unknown): void => {
 // then reclaimed by the next acquire of this process instead of blocking it forever. A row whose
 // observation group still lives is not released at all: it is waited out, and if the group
 // outlives the wait the row is left behind for the observation's own death to free.
-export const releaseLock = (dir: string, name: string): Effect.Effect<void> =>
+export const releaseLock = (path: string, name: string, from?: string): Effect.Effect<void> =>
   Effect.suspend(() => {
-    const key = keyOf(dir, name)
+    const key = keyOf(path, name)
     const holding = heldByProcess.get(key)
-    if (!holding || holding.from !== fromOf(dir)) return Effect.void
+    if (!holding || holding.from !== fromOf(path, from)) return Effect.void
+    // A deleted work area has no store and no row to release; recreating the folder here would
+    // undo the delete.
+    if (!existsSync(path)) { heldByProcess.delete(key); return Effect.void }
     const attempt = (left: number, waited: number): Effect.Effect<void> => Effect.gen(function* () {
       const removed = yield* Effect.result(Effect.try({
         try: () => {
-          dropMarker(lockPath(dir), holding.token)
-          return removeOwn(dir, name, holding.token)
+          dropMarker(path, holding.token)
+          return removeOwn(path, name, holding.token)
         },
         catch: (error) => error,
       }))
@@ -359,7 +366,7 @@ export const releaseLock = (dir: string, name: string): Effect.Effect<void> =>
         if (left === 0) {
           heldByProcess.delete(key)
           unreleased.set(key, holding)
-          releaseFailed(lockPath(dir), name, removed.failure)
+          releaseFailed(path, name, removed.failure)
           return
         }
         yield* Effect.sleep(`${10 * (RELEASE_ATTEMPTS - left + 1)} millis`)
@@ -375,7 +382,7 @@ export const releaseLock = (dir: string, name: string): Effect.Effect<void> =>
         // is safe: the next acquire of this process sees its own row, and the observation check
         // still refuses it while that group lives.
         heldByProcess.delete(key)
-        releaseFailed(lockPath(dir), name, new Error('the command observation is still running'))
+        releaseFailed(path, name, new Error('the command observation is still running'))
         return
       }
       yield* Effect.sleep('10 millis')
@@ -386,10 +393,10 @@ export const releaseLock = (dir: string, name: string): Effect.Effect<void> =>
 
 // Wait for the lock, then hold it for the scope. Another live owner is waited out (the wait is
 // interruptible); a dead one is replaced by the liveness check inside acquireLock.
-export const waitForLock = (dir: string, name: string): Effect.Effect<void, Refusal, Scope.Scope> =>
+export const waitForLock = (path: string, name: string, from?: string): Effect.Effect<void, Refusal, Scope.Scope> =>
   Effect.acquireRelease(Effect.gen(function* () {
     for (;;) {
-      if (yield* acquireLock(dir, name)) return
+      if (yield* acquireLock(path, name, from)) return
       yield* Effect.sleep(25)
     }
-  }), () => releaseLock(dir, name), { interruptible: true })
+  }), () => releaseLock(path, name, from), { interruptible: true })

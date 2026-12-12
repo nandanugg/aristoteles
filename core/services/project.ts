@@ -12,18 +12,17 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { Effect, Option, Schema } from 'effect'
-import { Env } from '../../src/services/io.ts'
+import { Effect, Schema } from 'effect'
 import { activationLock } from '../../src/files/activation.ts'
 import { LaunchVerifier } from '../../src/files/credentials.ts'
-import { Address, Rationale, Runner, refuse, type Of, type Refusal } from '../schema/project.ts'
+import { Address, ProjectName, Rationale, Runner, refuse, type Of, type Refusal } from '../schema/project.ts'
 
 export { PROJECT_APPLICATION, PROJECT_FORMAT } from '../../src/store/schema.ts'
-export { dbPath } from '../../src/store/path.ts'
+export {
+  assess, currentHost, dbPath, drafts, flatJournal, hooks, lockPath, lockPathOfDatabase, nameOfDatabase,
+  onboarding, pageFolder, projectName, projectNames, runArea, runAreaRelative, stopArea, workArea, workRoot, WORK,
+} from '../../src/store/path.ts'
 export { attachObservation } from '../../src/store/locks.ts'
-
-export const withProjectEnv = (vars: Readonly<Record<string, string | undefined>>) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideService(effect, Env, { vars })
 
 const runnerRefusal = () => refuse('Unavailable', Rationale.make('Run this from a T3 Code thread or a tmux pane.'))
 const environmentRefusal = () => refuse('Unavailable', Rationale.make(
@@ -43,8 +42,7 @@ const environmentAt = (env: Readonly<Record<string, string | undefined>>): strin
 export const currentRunner = (
   env?: Readonly<Record<string, string | undefined>>,
 ): Effect.Effect<Of<typeof Runner>, Refusal> => Effect.gen(function* () {
-  const service = yield* Effect.serviceOption(Env)
-  const provided = env ?? { ...process.env, ...(Option.isSome(service) ? service.value.vars : {}) }
+  const provided = env ?? process.env
   const thread = provided.T3CODE_THREAD_ID
   if (thread !== undefined) {
     if (!Schema.is(Address.Thread)(thread)) return yield* Effect.fail(runnerRefusal())
@@ -58,7 +56,7 @@ export const currentRunner = (
   return { _tag: 'Pane', id: pane } as const
 })
 
-export const projectLock = (directory: string) => Effect.mapError(activationLock(directory), () =>
+export const projectLock = (directory: string, name: ProjectName) => Effect.mapError(activationLock(directory, name), () =>
   refuse('Unavailable', Rationale.make('The project lock could not be acquired.')))
 
 export const digest = (text: string) => LaunchVerifier.make(createHash('sha256').update(text).digest('hex'))

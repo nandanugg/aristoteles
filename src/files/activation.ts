@@ -6,13 +6,14 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { Effect, Schema } from 'effect'
-import { FilePath, Rationale, Refusal, refuse, type EventNumber, type Of, type StaffSessionKey } from '../domain/project/values.ts'
+import { FilePath, ProjectName, Rationale, Refusal, refuse, type EventNumber, type Of, type StaffSessionKey } from '../domain/project/values.ts'
 import { HostCredential, LaunchNonce, LaunchVerifier } from './credentials.ts'
 import { waitForLock } from '../store/locks.ts'
+import { WORK, lockPath, workArea } from '../store/path.ts'
 
 const partition = (directory: URL) => createHash('sha256').update(directory.href).digest('hex')
-const AREA = '.work/onboarding/activation'
-const SESSIONS = '.work/project-sessions'
+const AREA = 'activation'
+const SESSIONS = 'project-sessions'
 const activationKey = () => randomUUID().replaceAll('-', '')
 const unsafe = (message: string) =>
   refuse('Unavailable', Rationale.make(message))
@@ -75,44 +76,48 @@ const writePrivate = (area: string, name: string, text: string) => {
 // The project's private lock row, taken before the journal exists: a live owner holds it, and a
 // dead owner's row is released by the store's liveness check. The effect's finalizer releases it.
 const ACTIVATION = 'activation'
-export const activationLock = (dir: string) =>
+export const activationLock = (dir: string, name: ProjectName) =>
   Effect.gen(function* () {
     // The activation area is owner-only, whether or not a launch ever reaches it.
-    yield* activationIO(() => { plainDirectory(dir, AREA.split('/'), true) })
-    yield* Effect.mapError(waitForLock(dir, ACTIVATION), () => unsafe('could not acquire the activation lock'))
+    yield* activationIO(() => { plainDirectory(dir, [WORK, name, 'onboarding', AREA], true) })
+    yield* Effect.mapError(waitForLock(lockPath(dir, name), ACTIVATION, dir), () => unsafe('could not acquire the activation lock'))
   })
 
-const projectSessionArea = (dir: string, project: URL, key: Of<typeof StaffSessionKey>, create: boolean) => {
+const projectSessionArea = (
+  dir: string, name: ProjectName, project: URL, key: Of<typeof StaffSessionKey>, create: boolean,
+) => {
   const suffix = key.slice('session:'.length)
   if (!/^session:[a-f0-9]{32}$/u.test(key)) throw unsafe('Invalid session key')
-  return plainDirectory(dir, [...SESSIONS.split('/'), partition(project), suffix], create)
+  return plainDirectory(workArea(dir, name), [...SESSIONS.split('/'), partition(project), suffix], create)
 }
 
 const privateSessionFiles = { nonce: LaunchNonce, secret: HostCredential, verifier: LaunchVerifier }
 export const writeProjectSessionFile = <Name extends keyof typeof privateSessionFiles>(
   dir: string, project: URL, key: Of<typeof StaffSessionKey>, name: Name, value: Of<(typeof privateSessionFiles)[Name]>,
-): void => writePrivate(projectSessionArea(dir, project, key, true)!, name, value)
+  area: ProjectName,
+): void => writePrivate(projectSessionArea(dir, area, project, key, true)!, name, value)
 
 export const readProjectSessionFile = (
   dir: string, project: URL, key: Of<typeof StaffSessionKey>, name: keyof typeof privateSessionFiles,
+  work: ProjectName,
 ) => {
-  const area = projectSessionArea(dir, project, key, false)
+  const area = projectSessionArea(dir, work, project, key, false)
   const value = area === null ? null : readPrivate(join(area, name))
   return value === null ? null : Schema.decodeUnknownSync(privateSessionFiles[name])(value)
 }
 
-export const retireProjectSessionSecret = (dir: string, project: URL, key: Of<typeof StaffSessionKey>): void => {
-  const area = projectSessionArea(dir, project, key, false)
+export const retireProjectSessionSecret = (dir: string, project: URL, key: Of<typeof StaffSessionKey>, name: ProjectName): void => {
+  const area = projectSessionArea(dir, name, project, key, false)
   if (area === null) return
   rmSync(join(area, 'secret'), { force: true })
   const fd = openSync(area, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
   try { fsyncSync(fd) } finally { closeSync(fd) }
 }
 
-export const removeProjectSession = (dir: string, project: URL, key: Of<typeof StaffSessionKey>): void => {
-  const area = projectSessionArea(dir, project, key, false)
+export const removeProjectSession = (dir: string, project: URL, key: Of<typeof StaffSessionKey>, name: ProjectName): void => {
+  const area = projectSessionArea(dir, name, project, key, false)
   if (area !== null) rmSync(area, { recursive: true, force: true })
 }
 
-export const projectOriginals = (project: URL, generation: Of<typeof EventNumber>) =>
-  FilePath.make(`${AREA}/project/${partition(project)}/${generation}/originals`)
+export const projectOriginals = (name: ProjectName, project: URL, generation: Of<typeof EventNumber>) =>
+  FilePath.make(`${WORK}/${name}/${AREA}/project/${partition(project)}/${generation}/originals`)

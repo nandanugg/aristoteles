@@ -27,7 +27,7 @@ export const startWork = (journal: Journal, project: Project) => ownerInput(jour
 export const readyProject = (
   path: string, host = staff, projectDirectory?: Journal['directory'], value: Direction = direction,
 ) => Effect.gen(function* () {
-  const directory = dirname(path)
+  const directory = dirname(dirname(path))
   const file = join(directory, 'AGENTS.md')
   writeFileSync(file, approvedText)
   const journal = yield* open(path, 'Create', projectDirectory)

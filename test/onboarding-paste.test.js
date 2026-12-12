@@ -20,13 +20,13 @@ test('the 3-line paste prompt opens the project and serves the setup page', asyn
 
   const scratch = mkdtempSync(join(tmpdir(), 'onboarding-paste-'))
   const dir = join(scratch, 'repo')
-  const db = join(scratch, 'project.db')
+  const db = join(dir, '.work', 'test')
   mkdirSync(dir)
   writeFileSync(join(dir, 'AGENTS.md'), 'Review the local output.\n')
   writeFileSync(join(dir, 'aristoteles.yaml'), 'models:\n  local:\n    skills: .claude/skills\n')
   expect(Bun.spawnSync(['git', 'init', '-q'], { cwd: dir }).exitCode).toBe(0)
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
-  const env = { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: db, WORK_NO_OPEN: '1' }
+  const env = { ...process.env, WORK_DIR: dir, WORK_NO_OPEN: '1' }
   for (const key of ['TMUX', 'TMUX_PANE', 'ARISTOTELES_SESSION', 'ARISTOTELES_TOKEN']) delete env[key]
   const run = (args, extra = {}) => {
     const child = Bun.spawn([process.execPath, bin, ...args], {
@@ -42,13 +42,13 @@ test('the 3-line paste prompt opens the project and serves the setup page', asyn
     const pane = Bun.spawnSync(['tmux', '-L', socket, 'list-panes', '-F', '#{pane_id}', '-t', 'host']).stdout.toString().trim()
     const socketPath = Bun.spawnSync(['tmux', '-L', socket, 'list-panes', '-F', '#{socket_path}', '-t', 'host'])
       .stdout.toString().split('\n')[0]
-    const started = await run(['session', 'start', '--noguide'], { TMUX: socketPath, TMUX_PANE: pane })
+    const started = await run(['session', 'start', '--project=test', '--noguide'], { TMUX: socketPath, TMUX_PANE: pane })
     expect({ code: started.code, err: started.err }).toMatchObject({ code: 0, err: '' })
     trackPageServer(db, dir)
     expect(started.out).toContain('Host session session:')
     const url = new URL(/Project page (http:[^\s]+)/u.exec(started.out)?.[1])
     const health = await (await fetch(new URL('/health', url))).json()
-    expect(health).toMatchObject({ dir, name: 'repo' })
+    expect(health).toMatchObject({ dir, name: 'test' })
     const snapshot = await (await fetch(new URL('/api/project/snapshot', url))).json()
     const project = snapshot.project
     expect(project.phase).toEqual({ _tag: 'Onboarding' })
@@ -65,7 +65,7 @@ test('the 3-line paste prompt opens the project and serves the setup page', asyn
     expect(project.sessions).toHaveLength(1)
     browser = await openProjectPage(url.href)
     await browser.read(Number(project.read))
-    await browser.page.getByRole('heading', { name: 'Set up repo', exact: true }).waitFor()
+    await browser.page.getByRole('heading', { name: 'Set up test', exact: true }).waitFor()
     for (const name of ['Directions', 'Roles', 'Staffing', 'Activation'])
       await browser.page.getByRole('tab', { name, exact: true }).waitFor()
     expect(await (await run(['stop', '--noguide'])).code).toBe(0)

@@ -38,8 +38,8 @@ describe('bin/work.js', () => {
   test('the words of the sources; a new bundle after a change; none if a build fails', async () => {
     const code = copy()
     const dir = mkdtempSync(join(tmpdir(), 'work-project-'))
-    const db = join(dir, '.work', 'aristoteles.db')
-    const env = { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: db }
+    const db = join(dir, '.work', 'test')
+    const env = { ...process.env, WORK_DIR: dir}
     for (const key of ['TMUX', 'TMUX_PANE', 'TMUX_SOCKET']) delete env[key]
     const run = (entry, ...argv) => {
       const r = Bun.spawnSync(['bun', join(code, entry), ...argv], { env, cwd: dir })
@@ -94,7 +94,7 @@ describe('bin/work.js', () => {
   test('work skill install from the bundle links the SKILL.md of the code, never the cache', () => {
     const code = copy()
     const dir = mkdtempSync(join(tmpdir(), 'work-project-'))
-    const env = { ...process.env, WORK_DIR: dir, ARISTOTELES_DB: join(dir, '.work', 'aristoteles.db') }
+    const env = { ...process.env, WORK_DIR: dir }
     for (const key of ['TMUX', 'TMUX_PANE', 'TMUX_SOCKET']) delete env[key]
     const r = Bun.spawnSync(['bun', join(code, 'bin', 'work.js'), 'skill', 'install'], { env, cwd: dir })
     expect(r.exitCode).toBe(0)

@@ -15,7 +15,7 @@ const folder = () => mkdtempSync(join(tmpdir(), 'locks-'))
 const rootUser = typeof process.getuid === 'function' && process.getuid() === 0
 const owner = lockOwner()
 const rows = (dir) => {
-  const path = lockPath(dir)
+  const path = lockPath(dir, 'test')
   if (!existsSync(path)) return []
   const db = new Database(path, { readonly: true })
   try {
@@ -25,9 +25,9 @@ const rows = (dir) => {
   } finally { db.close() }
 }
 const seed = async (dir, name, pid, started = 0, host = owner.host, boot = owner.boot) => {
-  await Effect.runPromise(acquireLock(dir, 'seed'))
-  await Effect.runPromise(releaseLock(dir, 'seed'))
-  const db = new Database(lockPath(dir))
+  await Effect.runPromise(acquireLock(lockPath(dir, 'test'), 'seed'))
+  await Effect.runPromise(releaseLock(lockPath(dir, 'test'), 'seed'))
+  const db = new Database(lockPath(dir, 'test'))
   try {
     db.query(`INSERT OR REPLACE INTO project_lock (name, pid, host, boot, started, token, acquired)
       VALUES (?, ?, ?, ?, ?, ?, ?)`)
@@ -63,7 +63,7 @@ const holdActivation = (dir) => hold(`
   import { Effect } from 'effect'
   import { activationLock } from ${JSON.stringify(join(root, 'src/files/activation.ts'))}
   await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    yield* activationLock(process.argv[1])
+    yield* activationLock(process.argv[1], 'test')
     console.log('HELD')
     yield* Effect.sleep(60000)
   })))
@@ -75,9 +75,9 @@ test('the activation lock blocks a live owner and releases a dead one', async ()
   try {
     expect(await until(child.stdout, 'HELD')).toContain('HELD')
     expect(rows(dir)).toEqual([{ name: 'activation', pid: child.pid, host: owner.host }])
-    expect(statSync(lockPath(dir)).mode & 0o777).toBe(0o600)
+    expect(statSync(lockPath(dir, 'test')).mode & 0o777).toBe(0o600)
     const blocked = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-      const waited = yield* activationLock(dir).pipe(Effect.timeoutOption('300 millis'))
+      const waited = yield* activationLock(dir, 'test').pipe(Effect.timeoutOption('300 millis'))
       return Option.isNone(waited)
     })))
     expect(blocked).toBe(true)
@@ -85,7 +85,7 @@ test('the activation lock blocks a live owner and releases a dead one', async ()
     expect(rows(dir)).toEqual([{ name: 'activation', pid: child.pid, host: owner.host }])
     await kill(child)
     const acquired = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-      const waited = yield* activationLock(dir).pipe(Effect.timeoutOption('5 seconds'))
+      const waited = yield* activationLock(dir, 'test').pipe(Effect.timeoutOption('5 seconds'))
       return { taken: Option.isSome(waited), rows: rows(dir) }
     })))
     expect(acquired.taken).toBe(true)
@@ -100,7 +100,7 @@ test('the activation lock blocks a live owner and releases a dead one', async ()
 
 const receiptFor = (dir) => ({
   directory: pathToFileURL(dir),
-  database: pathToFileURL(join(dir, 'journal.db')),
+  database: pathToFileURL(join(dir, '.work', 'test', 'journal.db')),
   reportedIn: 1,
   slot: 0,
   rule: { name: 'A', text: 'The command passes.', verification: { _tag: 'Command', text: 'true' } },
@@ -161,6 +161,7 @@ test('an observation group keeps the command guard after its runner dies', async
   import { existsSync, readFileSync } from 'node:fs'
   import { reserveCommandCapture } from ${JSON.stringify(join(root, 'src/files/project-commands.ts'))}
   import { attachObservation } from ${JSON.stringify(join(root, 'src/store/locks.ts'))}
+  import { lockPath } from ${JSON.stringify(join(root, 'src/store/path.ts'))}
   const [dir, raw] = process.argv.slice(1)
   const receipt = JSON.parse(raw)
   receipt.database = new URL(receipt.database)
@@ -172,7 +173,7 @@ test('an observation group keeps the command guard after its runner dies', async
     { stdout: 'ignore', stderr: 'ignore' })
   for (let index = 0; index < 400 && !existsSync(groupFile); index++) await Bun.sleep(5)
   const group = Number(readFileSync(groupFile, 'utf8').trim())
-  const attached = await Effect.runPromise(attachObservation(dir, reserved.guard, group))
+  const attached = await Effect.runPromise(attachObservation(lockPath(dir, 'test'), reserved.guard, group))
   console.log((attached ? 'HELD ' : 'UNATTACHED ') + group)
   await new Promise((resolve) => setTimeout(resolve, 60000))
 `, [dir, encode(receipt)])
@@ -225,7 +226,7 @@ time.sleep(60)
     expect(procState(zombie)).toBe('Z')
     await seed(dir, 'activation', zombie)
     const acquired = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-      const waited = yield* activationLock(dir).pipe(Effect.timeoutOption('2 seconds'))
+      const waited = yield* activationLock(dir, 'test').pipe(Effect.timeoutOption('2 seconds'))
       return { taken: Option.isSome(waited), rows: rows(dir) }
     })))
     expect(acquired.taken).toBe(true)
@@ -244,7 +245,7 @@ test.skipIf(!procfs)('a live pid with a stale start time is not the lock owner',
     expect(started).toBeGreaterThan(0)
     await seed(dir, 'activation', child.pid, started + 1)
     const acquired = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-      const waited = yield* activationLock(dir).pipe(Effect.timeoutOption('2 seconds'))
+      const waited = yield* activationLock(dir, 'test').pipe(Effect.timeoutOption('2 seconds'))
       return { taken: Option.isSome(waited), rows: rows(dir) }
     })))
     expect(acquired.taken).toBe(true)
@@ -258,32 +259,33 @@ test.skipIf(!procfs)('a live pid with a stale start time is not the lock owner',
 test.skipIf(rootUser)('a failed release is reported and the leaked own row is reclaimed', async () => {
   const dir = folder()
   try {
-    expect(await Effect.runPromise(acquireLock(dir, 'activation'))).toBe(true)
-    chmodSync(lockPath(dir), 0o400)
+    expect(await Effect.runPromise(acquireLock(lockPath(dir, 'test'), 'activation'))).toBe(true)
+    chmodSync(lockPath(dir, 'test'), 0o400)
     const warnings = []
     const spy = spyOn(process.stderr, 'write').mockImplementation((chunk) => {
       warnings.push(String(chunk))
       return true
     })
     try {
-      await Effect.runPromise(releaseLock(dir, 'activation'))
+      await Effect.runPromise(releaseLock(lockPath(dir, 'test'), 'activation'))
     } finally { spy.mockRestore() }
     expect(warnings.join('')).toContain('could not be released')
     expect(rows(dir)).toEqual([{ name: 'activation', pid: process.pid, host: owner.host }])
-    chmodSync(lockPath(dir), 0o600)
+    chmodSync(lockPath(dir, 'test'), 0o600)
     // The leaked row belongs to this process but to no live effect: the next acquire reclaims it.
-    expect(await Effect.runPromise(acquireLock(dir, 'activation'))).toBe(true)
-    await Effect.runPromise(releaseLock(dir, 'activation'))
+    expect(await Effect.runPromise(acquireLock(lockPath(dir, 'test'), 'activation'))).toBe(true)
+    await Effect.runPromise(releaseLock(lockPath(dir, 'test'), 'activation'))
     expect(rows(dir)).toEqual([])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 const act = (dir, choice) => Effect.runPromise(
-  choice === 'take' ? acquireLock(dir, 'activation') : releaseLock(dir, 'activation'),
+  choice === 'take' ? acquireLock(lockPath(dir, 'test'), 'activation', dir) : releaseLock(lockPath(dir, 'test'), 'activation', dir),
 )
 const probeScript = (body) => `
   import { Effect } from 'effect'
   import { acquireLock, releaseLock } from ${JSON.stringify(join(root, 'src/store/locks.ts'))}
+  import { lockPath } from ${JSON.stringify(join(root, 'src/store/path.ts'))}
   const dir = Bun.argv.at(-1)
   const name = 'activation'
   ${body}
@@ -308,7 +310,7 @@ test('a symlinked folder alias is the same lock and does not release the real ac
     // Releasing through the alias is not the acquisition that took the row.
     await act(alias, 'release')
     expect(rows(dir)).toEqual([{ name: 'activation', pid: process.pid, host: owner.host }])
-    const other = hold(probeScript(`console.log(String(await Effect.runPromise(acquireLock(dir, name))));`), [dir])
+    const other = hold(probeScript(`console.log(String(await Effect.runPromise(acquireLock(lockPath(dir, 'test'), name))));`), [dir])
     expect((await until(other.stdout, '\n')).trim()).toBe('false')
     expect(await other.exited).toBe(0)
     expect(rows(dir)).toEqual([{ name: 'activation', pid: process.pid, host: owner.host }])
@@ -321,21 +323,21 @@ test('a symlinked folder alias is the same lock and does not release the real ac
 
 test.skipIf(rootUser)('a failed release leaves a vacant scope another process can acquire', async () => {
   const dir = folder()
-  const db = lockPath(dir)
+  const db = lockPath(dir, 'test')
   const running = hold(probeScript(`
     const next = Bun.stdin.stream().getReader()
-    console.log('acquired ' + String(await Effect.runPromise(acquireLock(dir, name))))
+    console.log('acquired ' + String(await Effect.runPromise(acquireLock(lockPath(dir, 'test'), name))))
     await next.read()
-    await Effect.runPromise(releaseLock(dir, name))
+    await Effect.runPromise(releaseLock(lockPath(dir, 'test'), name))
     console.log('released')
     await next.read()
   `), [dir])
   const reader = running.stdout.getReader()
   const acquireElsewhere = async () => {
     const other = hold(probeScript(`
-      const got = await Effect.runPromise(acquireLock(dir, name))
+      const got = await Effect.runPromise(acquireLock(lockPath(dir, 'test'), name))
       console.log(String(got))
-      if (got) await Effect.runPromise(releaseLock(dir, name))
+      if (got) await Effect.runPromise(releaseLock(lockPath(dir, 'test'), name))
     `), [dir])
     const result = await new Response(other.stdout).text()
     expect(await other.exited).toBe(0)
@@ -372,19 +374,19 @@ test('a symlinked .work area or lock store is refused before anything is written
   const outside = folder()
   try {
     symlinkSync(outside, join(dir, '.work'))
-    expect(await Effect.runPromise(Effect.result(acquireLock(dir, 'activation'))))
+    expect(await Effect.runPromise(Effect.result(acquireLock(lockPath(dir, 'test'), 'activation'))))
       .toMatchObject({ _tag: 'Failure' })
     expect(existsSync(join(outside, 'locks.db'))).toBe(false)
     rmSync(join(dir, '.work'))
-    mkdirSync(join(dir, '.work'), { mode: 0o700 })
+    mkdirSync(join(dir, '.work', 'test'), { recursive: true, mode: 0o700 })
     const link = join(outside, 'locks.db')
-    symlinkSync(link, lockPath(dir))
-    expect(await Effect.runPromise(Effect.result(acquireLock(dir, 'activation'))))
+    symlinkSync(link, lockPath(dir, 'test'))
+    expect(await Effect.runPromise(Effect.result(acquireLock(lockPath(dir, 'test'), 'activation'))))
       .toMatchObject({ _tag: 'Failure' })
     expect(existsSync(link)).toBe(false)
-    rmSync(lockPath(dir))
-    symlinkSync(join(outside, 'missing.db'), lockPath(dir))
-    expect(await Effect.runPromise(Effect.result(acquireLock(dir, 'activation'))))
+    rmSync(lockPath(dir, 'test'))
+    symlinkSync(join(outside, 'missing.db'), lockPath(dir, 'test'))
+    expect(await Effect.runPromise(Effect.result(acquireLock(lockPath(dir, 'test'), 'activation'))))
       .toMatchObject({ _tag: 'Failure' })
     expect(existsSync(join(outside, 'missing.db'))).toBe(false)
   } finally {
@@ -394,7 +396,7 @@ test('a symlinked .work area or lock store is refused before anything is written
 })
 
 const waitActivation = async (dir, duration) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-  const waited = yield* activationLock(dir).pipe(Effect.timeoutOption(duration))
+  const waited = yield* activationLock(dir, 'test').pipe(Effect.timeoutOption(duration))
   return { taken: Option.isSome(waited), rows: rows(dir) }
 })))
 

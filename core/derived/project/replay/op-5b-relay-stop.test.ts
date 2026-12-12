@@ -2,10 +2,9 @@ import { expect, test } from 'bun:test'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { Effect, Schema } from 'effect'
-import { startProjectServer } from '../../../../adapters/web/project-server.ts'
 import { bootstrapSocket, observeBootstrap } from '../../../../adapters/live/bootstrap.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { create, open, session, staff, staffInput, subscription, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, open, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { acceptSettings, acceptStaffing, cliProposal, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { Authority, submit } from '../../../actions/project.ts'
@@ -81,10 +80,10 @@ const token = (run: string) => 'run.' + run + '.' + '8'.repeat(64)
 const reviewRecord = (run: string, queuedIn: number, line: object) => ({
   _tag: 'Review', session: { _tag: 'Session', key: session.key }, verifier: digest(token(run)), queuedIn, line,
 })
-const runArea = (dir: string, journal: Journal, path: string) =>
-  join(dir, '.work', 'project-runs', digest(journal.directory.href + '\0' + path))
-const stopArea = (dir: string, journal: Journal, path: string) =>
-  join(dir, '.work', 'project-stops', digest(journal.directory.href + '\0' + path))
+const runArea = (dir: string, _journal: Journal, _path: string) =>
+  join(dir, '.work', 'test', 'project-runs')
+const stopArea = (dir: string, _journal: Journal, _path: string) =>
+  join(dir, '.work', 'test', 'project-stops')
 const boot = (dir: string, key: string) => {
   const mux = (...args: string[]) => Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
   const started = mux('new-session', '-d', '-s', 'boot-' + key, 'sleep 90')
@@ -103,7 +102,7 @@ const relayDrop = (journal: Journal, read: number) => Effect.gen(function* () {
 
 test('the owner HTTP yes on a relayed drop stops the fix review before it appends', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const directory = dirname(path)
+    const directory = dirname(dirname(path))
     const journal = yield* open(path)
     const { state, queuedIn } = yield* pendingFixReview(journal)
     const relayed = yield* relayDrop(journal, Number(state.read))
@@ -140,11 +139,11 @@ test('the owner HTTP yes on a relayed drop stops the fix review before it append
     ].join('\n'), { mode: 0o700 })
     const saved = process.env.PATH
     process.env.PATH = shim + ':' + saved
-    process.env.REVIEW_DB = path
+    process.env.REVIEW_DB = join(path, 'journal.db')
     process.env.REVIEW_TMUX = real
     process.env.REVIEW_SEEN = seen
     process.env.REVIEW_STOP = stopArea(directory, journal, path)
-    const server = yield* Effect.promise(() => startProjectServer(directory, { ARISTOTELES_DB: path }, 0))
+    const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
     try {
       expect(observeBootstrap(directory, child)).toBe('live')
       const response = yield* Effect.promise(() => fetch(new URL('/api/project/submissions', server.url), {

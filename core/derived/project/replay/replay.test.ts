@@ -77,7 +77,7 @@ for (const kind of kinds) test('task report race append seam — ' + kind, () =>
         return 'Committed'
       },
       commands: async () => {
-        current = (await Effect.runPromise(runTaskCommands(journal, taskLine.key, liveTaskCommands(dirname(path))))).state
+        current = (await Effect.runPromise(runTaskCommands(journal, taskLine.key, liveTaskCommands(dirname(dirname(path)))))).state
       },
       observe: async () => {
         const response = await Effect.runPromise(projectEvents(journal, readPosition(page.current())))
@@ -252,7 +252,7 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
       observe: () => Effect.sync(() => observation),
       child: () => Effect.void,
     }
-    const operations = staffSessionOperations(dirname(path), journal, provider)
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)
     const trace = readTrace(join(traces, 'staffReplacement-' + kind + '.itf.json.gz'), 'staffReplacement', kind)
     yield* Effect.promise(() => replayStaffReplacementObservations(trace, kind, {
       limited: async () => {

@@ -283,7 +283,7 @@ test('hosted dispatch refuses a FIFO jump before launching a provider child', ()
       observe: () => Effect.succeed('Running'),
       child: () => Effect.sync(() => { launches++ }),
     }
-    const operations = staffSessionOperations(dirname(path), journal, provider)
+    const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)
     const refused = yield* Effect.result(operations.child(live.key, ra1, 'Review', staffedIn(state)))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
     if (Result.isFailure(refused)) expect(String(refused.failure.why)).toBe(queueWait)
