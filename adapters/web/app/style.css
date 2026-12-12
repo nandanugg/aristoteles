@@ -523,7 +523,6 @@ button { font: inherit; color: inherit; }
   flex-direction: column;
   gap: 8px;
 }
-.item.end { border-color: var(--accept); background: var(--accept-tint); }
 .item.question { border-color: var(--blue-line); background: var(--blue-tint); }
 .item-options { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
 .item-options .btn { text-align: left; min-height: 36px; padding: 6px 12px; white-space: normal; }
@@ -1245,7 +1244,7 @@ button.card { text-align: left; width: 100%; padding: 0; cursor: pointer; }
 .chip.kind-relay { background: var(--blue-tint); color: var(--blue); }
 .chip.kind-question { background: var(--work-tint); color: var(--text); }
 .chip.kind-proposal { background: var(--accept-tint); color: var(--accept); }
-.chip.kind-activation, .chip.kind-end { background: var(--reject-tint); color: var(--reject); }
+.chip.kind-activation { background: var(--reject-tint); color: var(--reject); }
 .example-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
 .example-pair blockquote { margin: 4px 0 0; }
 .fit-tag.holds { background: var(--accept-tint); color: var(--accept); }

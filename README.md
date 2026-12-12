@@ -244,7 +244,7 @@ work act withdraw <act-key> --on=<read> --why=<reason>
 
 `work act relay` applies a direct move at once as the owner’s act: an answer to
 an owner question, a fix send back, a raised brief correction, take as is, try
-again, or start work. It asks the owner first for `End`, `Drop`, and an `Accept`:
+again, or start work. It asks the owner first for `Drop` and an `Accept`:
 a task fix, staffing, a project-wide direction, a responsibility edit, or a new
 role. Every ask is recorded as asked; the owner accepts or declines on the page
 or with `work act accept`, `work act decline`, or `work act withdraw`. A relayed

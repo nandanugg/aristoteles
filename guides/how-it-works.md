@@ -239,7 +239,7 @@ The move's bucket decides what happens:
 - **Direct** — applies at once as the owner's act: an answer to an owner question, a send back
   of a proposal waiting for the owner, a raised brief correction, take as is, try again, or
   start work.
-- **Ask** — recorded as asked until the owner accepts or declines: `End`, `Drop`, and `Accept`
+- **Ask** — recorded as asked until the owner accepts or declines: `Drop` and `Accept`
   (a task fix, staffing, a project-wide direction, a responsibility edit, or a new role).
 - **Judged** — `Split` carries the host's risk judgement; the host says whether it applies at
   once or waits for the owner's yes.

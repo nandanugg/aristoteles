@@ -64,7 +64,7 @@ const questionCards = (project: Project, proposal: Proposal, submit: (submission
 
 // A relayed act belongs on the card of the record it changes: its move's line and key name
 // that record. A proposal modal shows the asks that accept or send back this proposal; the
-// activation step shows the project's own start and end asks.
+// activation step shows the project's own start ask.
 const proposalActs = (project: Project, proposal: Proposal) =>
   [...project.acts.values()].filter((act) =>
     (act.move._tag === 'Accept' || act.move._tag === 'SendBack') && act.move.proposal === proposal.key ||

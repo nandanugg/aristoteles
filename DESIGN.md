@@ -41,7 +41,7 @@ staffing plan. Sessions keep the assignments they started with.
   sessions release both after the provider confirms the process has stopped. To
   move a paused staff assignment, the owner first runs `work session end <session>`.
 - The Project moves through Onboarding, Activating, Active and Started. A rollback
-  returns it to Onboarding. A project has no end; deleting it removes its work.
+  returns it to Onboarding. A project has no end.
   Activation pins the approved instruction inventory and binds one acknowledged
   host. The host binding comes from the live staff session. The owner starts
   work on the activation line. Recovery reconciles launch
