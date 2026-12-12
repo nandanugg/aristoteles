@@ -1,15 +1,15 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { DateTime, Effect, Exit, Schema } from 'effect'
-import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '../../core/actions/project.ts'
+import { Authority, CommitSubmission, submit, syncGuidance, type AuthenticatedActor } from '../../core/actions/project.ts'
 import { sessionRead, sessionUpdates } from '../../core/derived/project/session-read.ts'
 import { onboardingProposals, onboardingSteps } from '../../core/derived/project/onboarding-step.ts'
 import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
+  Assessment, BudgetMinutes, EventNumber, Found, GuidanceKind, Name, Projection, Proposal, ProposalKey, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, aiStaffByKey, aiStaffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
-import { currentRunner, dbPath, LaunchNonce, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
+import { currentRunner, dbPath, guidancePath, LaunchNonce, openGuidanceStore, openProjectJournal, ProjectCredential, projectJournalMissing, withProjectEnv, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
 import type { History } from '../../core/state/history.ts'
 import {
@@ -310,6 +310,31 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     return { name, input, configuration }
   })
 
+  if (command === 'guidance') {
+    if (act === 'list' && subject === undefined && known([])) {
+      const path = guidancePath(io.cwd)
+      if (!existsSync(path)) return ['No shared guidance yet.']
+      const entries = yield* Effect.scoped(Effect.map(openGuidanceStore(io.cwd, 'Read'), (store) => store.list()))
+      return entries.length
+        ? entries.map((entry) => `${entry.kind}/${entry.name} v${entry.version}  ${entry.value._tag}`)
+        : ['No shared guidance yet.']
+    }
+    if (act === 'show' && subject !== undefined && known([])) {
+      const [kind, ...name] = subject.split('/')
+      if (!kind || name.length === 0 || !Schema.is(GuidanceKind)(kind)) return yield* Effect.fail(invalid())
+      const path = guidancePath(io.cwd)
+      if (!existsSync(path)) return ['No shared guidance yet.']
+      const entries = yield* Effect.scoped(Effect.map(openGuidanceStore(io.cwd, 'Read'), (store) =>
+        store.list().filter((entry) => entry.kind === kind && entry.name === name.join('/'))))
+      if (!entries.length) return [`No guidance item ${subject}.`]
+      return entries.map((entry) => JSON.stringify({
+        kind: entry.kind, name: entry.name, version: entry.version,
+        source: entry.source, acceptedIn: entry.acceptedIn, value: entry.value,
+      }))
+    }
+    return yield* Effect.fail(invalid())
+  }
+
   if (command === 'onboard' && act === 'rules' && !subject && known([]))
     return [JSON.stringify(proposalReviewDirection, null, 2)]
 
@@ -365,6 +390,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
   const startRequest = command === 'session' && act === 'start' && !subject && known([])
   // A fresh host start creates the journal at the current format; any other command opens it.
   const journal = yield* openProjectJournal(directory, startRequest ? 'Create' : 'Write')
+  if (startRequest) yield* Effect.ignore(syncGuidance(journal))
   const runs = projectRuns(io.cwd, env.ARISTOTELES_DB, journal, env, {
     notStopped: threadNotStoppedRefusal, unrecorded: threadStartedUnrecordedRefusal,
   })
