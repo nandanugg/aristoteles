@@ -242,7 +242,7 @@ const heldByProcess = new Map<string, Holding>()
 const keyOf = (path: string, name: string): string => `${path}\0${name}`
 // The caller's spelling of the project folder. A release through a symlinked alias is not the
 // acquisition that took the lock, even though both names reach the same store.
-const fromOf = (path: string, from?: string): string => resolve(from ?? dirname(dirname(path)))
+const fromOf = (path: string, from?: string): string => resolve(from ?? dirname(dirname(dirname(path))))
 const newToken = (): string => randomBytes(16).toString('hex')
 
 export const acquireLock = (path: string, name: string, from?: string): Effect.Effect<boolean, Refusal> => io(() => {
