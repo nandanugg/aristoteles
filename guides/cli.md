@@ -19,7 +19,7 @@ work --version                 # package, code root, journal format, Bun version
 
 ```sh
 work doctor
-work start --detach
+work start --project=<name> --detach
 work stop
 work hook stopped <run>
 work status
@@ -36,7 +36,8 @@ work activation resume
 work activation relaunch
 work activation rollback
 work project start --on=<read>
-work session start
+work project delete <name> [--confirm=<name>]
+work session start --project=<name>
 work session launch staff:host
 work session observe session:<32-hex>
 work session end session:<32-hex>
@@ -59,7 +60,7 @@ staff agents run their own `session ack` and `session collect` in their panes.
 
 ## The page server
 
-`work start` serves the page in this terminal. `work start --detach` and `work session start`
+`work start` serves the page in this terminal. `work start --project=<name> --detach` and `work session start`
 start it outside the command's process tree: a transient `systemd --user` service when the host
 has one, otherwise a detached process. `work doctor` prints `page systemd --user (<unit>)` or
 `page plain detached (<reason>)`.

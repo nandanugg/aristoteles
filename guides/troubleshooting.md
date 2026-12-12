@@ -69,7 +69,7 @@ project's files to guess an input shape.
 - `REPLACE` values in the opening file are placeholders. `work onboard check` fails while one
   remains and names the field.
 - The page must be on the same journal as the host and staff. If the page shows a different
-  project, check `ARISTOTELES_DB` and the working directory.
+  project, check `--project=<name>` and the working directory.
 - A launched pane that exits immediately usually has a wrong launch template. The command
   prints the template; read `work guide staffing` for the ready templates.
 - The pasted AI is the host. Run `work` in its own pane; it binds that pane and prints the host

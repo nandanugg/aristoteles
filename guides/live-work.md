@@ -2,9 +2,10 @@
 
 ## One journal, one read basis
 
-Run `work` from the project directory. Keep the CLI, the page, and every local session on the
-same fresh journal; set `ARISTOTELES_DB` before opening the project when you need an isolated
-run. `.work/assess` and `.work/drafts` are project folders, not journal data.
+Run `work` from the project directory. Each project's journal lives in
+`.work/<name>/journal.db`; `--project=<name>` names it when the folder holds several, and a
+bound session names it implicitly. `.work/<name>/assess` and `.work/<name>/drafts` are that
+project's folders, not journal data.
 
 The owner never runs a setup or session command. The host runs `work` in its own runner — a
 tmux pane or a T3 Code thread — to bind itself; launched staff agents run their runner's

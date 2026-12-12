@@ -177,11 +177,11 @@ models:
 
 The /aristoteles skill from `work skill install` is enough without this file.
 
-Open the printed loopback URL to inspect the Project page. The journal defaults
-to `<project>/.work/journal.db`; `ARISTOTELES_DB` is optional and may name
-another file. Keep the CLI, page, and local sessions on that same journal.
-`.work/assess` and `.work/drafts` are local project folders, not journal data: a
-fresh `ARISTOTELES_DB` does not isolate them.
+Open the printed loopback URL to inspect the Project page. Each project keeps its
+journal in `<project>/.work/<name>/journal.db`; name it with `--project=<name>` or
+start from a session bound to it. `.work/<name>/assess` and `.work/<name>/drafts`
+are that project's local folders, not journal data. Several projects in one folder
+each have their own journal, page unit, port and folders.
 
 ## Onboard and send work
 

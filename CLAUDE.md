@@ -89,14 +89,14 @@ proposal's Reviewing `next` as `review`.
 ## Sessions and the runner
 
 A session's address is a tmux `Pane` or a T3 Code `Thread`. One project runs every session on
-one runner, derived from the host session's address tag; `work session start` picks the runner
+one runner, derived from the host session's address tag; `work session start --project=<name>` picks the runner
 from where it runs (`T3CODE_THREAD_ID`, else `TMUX_PANE`) and refuses with
 "Run this from a T3 Code thread or a tmux pane." The seam is `adapters/live/runner.ts`: one
 mapped record with `Pane` and `Thread` jobs for spawn, observe, stop and cleanup. The T3 Code
 calls are pinned in `adapters/live/t3-contract.ts`; `t3` resolves from
 `~/.t3/runtime/service-state.json`, the newest `~/.t3/runtime/versions/<v>/t3`, then PATH.
 A T3 staff thread gets its token, session and nonce in a private chmod-600 launch file under
-`.work/project-runs`, named by its first prompt. A thread's end is the existing cooperative
+`.work/<name>/project-runs`, named by its first prompt. A thread's end is the existing cooperative
 stop: `Working.stop` asks, the staff confirms `stopped`, and aristoteles records Ended after
 `t3 thread show --json` reports `activeRunId` null, `pendingRequestCount` 0 and settled. Usage
 for a thread comes from `~/.t3/userdata/statev2.sqlite` and the native Claude transcript or

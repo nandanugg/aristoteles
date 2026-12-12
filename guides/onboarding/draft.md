@@ -3,7 +3,7 @@
 ## Open the project
 
 The host opens the project from its own runner: a tmux pane, or a T3 Code thread on the VPS.
-Plain `work` or `work session start` opens a
+Plain `work session start --project=<name>` opens a
 fresh project with the host's own staff card and the default Host and Pipeline roles, then
 starts the page. The first page the owner sees is Set up -> Directions; she never fills an
 opening form. The host's own staff card is `staff:host`, named `Host staff`, serving both
@@ -16,10 +16,10 @@ with `work onboard open --file=project.yaml`; `work session start` in the host r
 without writing the journal, and it fails while any `REPLACE` value remains, naming the
 fields.
 
-The host runs setup from its own shell; no TTY is required. The host runs `work session start` in its own runner once. The owner's choices — proposals,
+The host runs setup from its own shell; no TTY is required. The host runs `work session start --project=<name>` in its own runner once. The owner's choices — proposals,
 staffing, activation, and the artifact set — are made on the page, or told to the host in the
 conversation and relayed as her checked act; there is no owner terminal and no copy-paste
-block. The owner never runs a setup or session command. The journal defaults to `<project>/.work/journal.db`; `ARISTOTELES_DB` is optional.
+block. The owner never runs a setup or session command. The journal lives in `<project>/.work/<name>/journal.db`.
 
 ```sh
 cd <the project directory>
@@ -162,11 +162,11 @@ stage reviewer.
 
 ## The page and activation
 
-Run `work session start` in the host runner; the journal defaults to
-`<project>/.work/journal.db`, and `ARISTOTELES_DB` is optional. The page is a project dashboard,
-not a terminal. Share the printed local page address with the owner.
+Run `work session start --project=<name>` in the host runner; the journal lives in
+`<project>/.work/<name>/journal.db`. The page is a project dashboard, not a terminal. Share the
+printed local page address with the owner.
 
-`work session start` in the pasted AI's own runner (a tmux pane or a T3 Code thread)
+`work session start --project=<name>` in the pasted AI's own runner (a tmux pane or a T3 Code thread)
 reserves that address as the host session and
 prints its token; there is no second host launch. The host uses that token for setup. The owner reviews the
 instruction-file inventory and the artifact set the accepted directions declare, then approves
