@@ -846,9 +846,8 @@ exec sleep 900
       await browser.go('waits', screen.waits)
       await browser.visit('Waits for you', screen.waits)
       const waits = await waitsText()
-      expect(waits).toContain('guidance problem')
-      expect(waits).toContain('Finished import')
-      expect(waits).toContain('the result missed the rule again')
+      expect(waits).toContain('The result missed the rule again · Finished import')
+      expect(waits).not.toContain('guidance problem')
       await browser.go('board', screen.board)
     }, { timeout: 15000 })
 
@@ -938,7 +937,12 @@ exec sleep 900
       await act.getByRole('button', { name: 'Yes', exact: true }).waitFor()
       await act.getByRole('button', { name: 'No', exact: true }).waitFor()
       await browser.go('board', screen.board)
-      await page.locator('[id="act:relay-drop"]').getByText('Relayed owner act', { exact: true }).waitFor()
+      // D9: the older raise is the one card; the relay waits behind it, not in the list.
+      await screen.board.getByText('1 of 2 waiting', { exact: true }).waitFor()
+      const turn = page.locator('section[aria-label="Your turn"]')
+      expect(await turn.locator('.turn-list > li').count()).toBe(1)
+      await turn.getByText('The result missed the rule again · Relay the result', { exact: true }).waitFor()
+      expect(await page.locator('[id="act:relay-drop"]').count()).toBe(0)
       await browser.go('waits', screen.waits)
     }, { timeout: 15000 })
 
@@ -1030,9 +1034,8 @@ exec sleep 900
       const text = await waitsText()
       expect(text).toContain('on the project')
       expect(text).toContain('question')
-      expect(text).toContain('system problem')
-      expect(text).toContain('Waits evidence')
-      expect(text).toContain('something interfered with the work')
+      expect(text).toContain('Something interfered with the work · Waits evidence')
+      expect(text).not.toContain('system problem')
       const badge = await page.evaluate(() => {
         const button = [...document.querySelectorAll('nav[aria-label="Project"] button')]
           .find((one) => one.textContent?.includes('Waits for you'))

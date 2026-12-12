@@ -116,9 +116,8 @@ function FixReview({ proposal, project, read, submit }: {
     } finally { setBusy(false) }
   }
   const judgement = risk._tag === 'Risky'
-    ? `Risky · ${risk.why}`
-    : refused === undefined ? 'Direct · the review held it as a small addition.'
-      : `Direct · Review refused: ${refused.why}`
+    ? `Guidance fix · Risky — ${risk.why}`
+    : `Guidance fix · Direct — ${refused === undefined ? 'the review held it as a small addition.' : `Review refused: ${refused.why}`}`
   const changeBody = task === undefined ? null
     : subject.value._tag !== 'Direction' ? (subject.value._tag === 'Staffing'
       ? staffingView({ plan: subject.value, project })
@@ -134,22 +133,20 @@ function FixReview({ proposal, project, read, submit }: {
           ${change.removed.length ? html`<ul>${change.removed.map((criterion, index) =>
             html`<li key=${index}>${taskCriterionWords(project, task, criterion)} · ${criterion.text}</li>`)}</ul>`
             : html`<p class="muted">No rule is removed.</p>`}
-          <p class="muted">${change.unaffected.length} unchanged criteria keep.</p>
+          <p class="muted">${change.unaffected.length} other ${change.unaffected.length === 1 ? 'rule' : 'rules'} unchanged.</p>
         </section>`
   return html`<div class="owed turn-fix">
     <div class="owed-words">
-      <div class="owed-head"><span class="chip kind-guidance">Guidance fix</span>
-        <span class=${`chip risk-${risk._tag.toLowerCase()}`}>${risk._tag}</span></div>
       <p class="decision">${judgement}</p>
-      <p class="muted">on ${task?.name ?? subject.task}</p>
-      ${task ? taskProblemWords(task).map((words, at) =>
+      <p class="muted" title=${task?.key ?? subject.task}>on ${task?.name ?? 'the raised task'}</p>
+      ${task ? taskProblemWords(task).slice(1).map((words, at) =>
         html`<p key=${at} class="muted">${words}</p>`) : null}
     </div>
     <div class="wait-acts"><button class="btn primary" onClick=${() => setOpen(true)}>Review the fix</button></div>
     ${open ? modal({
       title: Name.make('Guidance fix'), kind: Name.make('wide'), headingAside: null, onClose: () => setOpen(false),
-      children: html`<p><span class=${`chip risk-${risk._tag.toLowerCase()}`}>${risk._tag}</span> ${judgement}</p>
-        ${task ? html`<p><strong>${task.name}</strong> · ${task.key}</p>
+      children: html`<p class="decision">${judgement}</p>
+        ${task ? html`<p title=${task.key}><strong>${task.name}</strong></p>
           <section aria-label="Why this fix"><h4>Why this fix</h4>
             ${taskProblemWords(task).map((words, at) => html`<p key=${at}>${words}</p>`)}</section>` : null}
         ${changeBody}

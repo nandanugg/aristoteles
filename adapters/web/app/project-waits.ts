@@ -3,7 +3,7 @@ import { Result } from 'effect'
 import { ownerWaits, taskProblemWords, type OwnerWait } from '../../../core/derived/project/owner-waits.ts'
 import { waitKind, type WaitKind } from '../../../core/derived/project/wait-kind.ts'
 import {
-  roleOf, taskRole, type ProposalValue, type QuestionEvent, type Refusal, type Submission, type Task,
+  raisedReason, roleOf, taskRole, type ProposalValue, type QuestionEvent, type Refusal, type Submission, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { actCard } from './project-act.ts'
@@ -16,6 +16,19 @@ export const kindWord = (kind: WaitKind) => kind === 'System' ? 'system problem'
       : kind === 'Question' ? 'question'
         : kind === 'Proposal' ? 'proposal'
           : kind === 'Activation' ? 'activation' : 'end of project'
+
+// A raise is labelled by its own reason, never by the wait kind's grouping. Budget is the
+// owner's ruled short label; every other raise reads the same first problem line the engine
+// prints, then the task's name. The name replaces the raw key everywhere the page shows it.
+const sentence = (words: string): string => words === '' ? words : words[0]!.toUpperCase() + words.slice(1)
+export const raiseLabel = (task: Task): string | null => {
+  const phase = task.phase
+  if (phase._tag !== 'Raised') return null
+  const problem = taskProblemWords(task)[0]
+  return raisedReason(phase) === 'Budget'
+    ? `Budget spent · ${task.name}`
+    : `${problem ? sentence(String(problem)) : 'Raised'} · ${task.name}`
+}
 
 // A row's key is the domain record it shows, not its place in the list.
 export const waitKey = (wait: OwnerWait): string =>
@@ -92,6 +105,8 @@ function WaitRow({ project, wait, submit, go, openDirection }: {
       ${actCard({ act: wait.subject.act, project, read: project.read, submit })}
     </li>`
   const { task } = wait.subject
+  const label = raiseLabel(task)
+  const problems = taskProblemWords(task).slice(label ? 1 : 0)
   const openTask = (subject: Task) => {
     go('board')
     // The board renders the task by its domain key; move it into view after the screen paints.
@@ -99,9 +114,10 @@ function WaitRow({ project, wait, submit, go, openDirection }: {
       document.getElementById(subject.key)?.scrollIntoView({ block: 'start' })))
   }
   return html`<li class="owed">
-    <div class="owed-words">${badge}
-      <p class="decision">${task.name}</p>
-      ${taskProblemWords(task).map((words, at) => html`<p key=${at} class=${at === 0 ? '' : 'muted'}>${words}</p>`)}
+    <div class="owed-words">
+      ${label ? html`<p class="decision" title=${task.key}>${label}</p>`
+        : html`${badge}<p class="decision" title=${task.key}>${task.name}</p>`}
+      ${problems.map((words, at) => html`<p key=${at} class=${at === 0 && !label ? '' : 'muted'}>${words}</p>`)}
       <p class="muted">${roleOf(project, taskRole(task))?.name ?? taskRole(task)}</p>
     </div>
     <div class="wait-acts"><button class="btn primary" onClick=${() => openTask(task)}>

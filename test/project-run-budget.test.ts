@@ -13,6 +13,7 @@ import { startWork } from '../src/store/project-activation.probe.ts'
 import { activateTasks, draftFor, reportSessionUsage, reviewAs } from '../src/store/task.probe.ts'
 import { direction } from '../src/store/proposal.probe.ts'
 import { Authority, submit } from '../core/actions/project.ts'
+import { cliQuestion, ownerAuthority, shortAnswer } from '../src/store/question.probe.ts'
 import { readOpenProject, startChild } from '../core/actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../core/actions/task.ts'
 import { runBudgetStatus } from '../core/derived/project/usage.ts'
@@ -123,6 +124,22 @@ const spentRun = (journal: Parameters<typeof create>[0], limit: Budget = budget(
   const picked = yield* pickup(journal, project, itemA)
   project = Result.getOrThrow(picked).state
   // Report 5 tokens while the session holds itemA -> credits runKey and auto-raises Budget!
+  yield* reportSessionUsage(journal, TokenCount.make(5))
+  project = yield* readOpenProject(journal)
+  expect(project.tasks.get(runKey)?.phase._tag).toBe('Raised')
+  return project
+})
+
+// The same raise after one part finished: the run keeps that result, so the owner may take
+// the collection as is beside adding budget or dropping the run.
+const spentRunWithPart = (journal: Parameters<typeof create>[0], limit: Budget = budget(5, 100)) => Effect.gen(function* () {
+  let project = yield* active(journal)
+  project = Result.getOrThrow(yield* openRun(journal, project, [
+    { name: 'budget', value: limit }, { name: 'concurrency', value: '1' },
+  ])).state
+  project = Result.getOrThrow(yield* pickup(journal, project, itemA)).state
+  project = yield* finishWorking(journal, project, itemA, 'A')
+  project = Result.getOrThrow(yield* pickup(journal, project, itemB)).state
   yield* reportSessionUsage(journal, TokenCount.make(5))
   project = yield* readOpenProject(journal)
   expect(project.tasks.get(runKey)?.phase._tag).toBe('Raised')
@@ -409,6 +426,10 @@ test('the page shows the add-budget form on an idle, spent Sent root using the c
       expect(yield* Effect.promise(() => turn.getByLabel('Minutes to add').count())).toBe(0)
       // Advance the browser clock past the 1-minute limit with NO journal event written.
       yield* Effect.promise(() => browser.page.clock.fastForward(120_000))
+      yield* Effect.promise(() => turn.getByRole('button', { name: 'Add budget', exact: true }).waitFor())
+      // The card offers the owner's choice first; the fields open only after the choice.
+      expect(yield* Effect.promise(() => turn.getByLabel('Minutes to add').count())).toBe(0)
+      yield* Effect.promise(() => turn.getByRole('button', { name: 'Add budget', exact: true }).click())
       const input = turn.getByLabel('Minutes to add')
       yield* Effect.promise(() => input.waitFor())
       // The row is Your turn; open the task for its next-step words and budget meter.
@@ -441,6 +462,61 @@ test('the page shows the add-budget form on an idle, spent Sent root using the c
       }
       expect(updated.read).toBeGreaterThan(project.read)
       expect(updated.tasks.get(leafKey)?.phase._tag).toBe('Sent')
+    } finally {
+      if (browser) yield* Effect.promise(() => browser.close())
+      server.stop()
+    }
+  })))))
+
+// D9: one card at a time. The oldest wait is the budget raise, labelled by its reason; the
+// question behind it appears only after the budget is settled, with no counter at one.
+test('the board shows one owner wait at a time and settles to the next', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const dir = dirname(path)
+    gitOwner(dir)
+    let project = yield* spentRunWithPart(journal)
+    yield* cliQuestion(journal, ownerAuthority, 'question', 'owner', project.read, Bun.YAML.stringify({
+      key: 'question:after-budget', text: 'Which rule applies after the budget?',
+      expects: shortAnswer, owner: { _tag: 'Project' },
+    }))
+    project = yield* readOpenProject(journal)
+    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    let browser
+    try {
+      browser = yield* Effect.promise(() => openProjectPage(server.url.href))
+      yield* Effect.promise(() => browser.read(Number(project.read)))
+      yield* Effect.promise(() => browser.page.evaluate(() => { location.hash = '#board' }))
+      const turn = browser.page.locator('section[aria-label="Your turn"]')
+      yield* Effect.promise(() => turn.getByText('1 of 2 waiting', { exact: true }).waitFor())
+      expect(yield* Effect.promise(() => turn.locator('.turn-list > li').count())).toBe(1)
+      const first = yield* Effect.promise(() => turn.innerText())
+      expect(first).toContain('Budget spent · Metered run')
+      expect(first).not.toContain('system problem')
+      for (const action of ['Add budget', 'Take as is', 'Drop'])
+        expect(yield* Effect.promise(() => turn.getByRole('button', { name: action, exact: true }).count())).toBe(1)
+      expect(first).not.toContain(runKey)
+      expect(yield* Effect.promise(() => turn.getByRole('form', {
+        name: 'Which rule applies after the budget?' }).count())).toBe(0)
+      yield* Effect.promise(() => turn.getByRole('button', { name: 'Add budget', exact: true }).click())
+      const tokens = turn.getByLabel('Tokens to add')
+      yield* Effect.promise(() => tokens.waitFor())
+      yield* Effect.promise(() => tokens.fill('10'))
+      const basis = Number(project.read)
+      yield* Effect.promise(() => turn.getByRole('button', { name: 'Add budget', exact: true }).click())
+      let latest = yield* readOpenProject(journal)
+      const deadline = Date.now() + 5000
+      while (latest.read === basis && Date.now() < deadline) {
+        yield* Effect.promise(() => Bun.sleep(25))
+        latest = yield* readOpenProject(journal)
+      }
+      expect(latest.read).toBeGreaterThan(basis)
+      yield* Effect.promise(() => browser.read(Number(latest.read)))
+      const question = turn.getByRole('form', { name: 'Which rule applies after the budget?' })
+      yield* Effect.promise(() => question.waitFor())
+      expect(yield* Effect.promise(() => turn.getByText('1 of 2 waiting', { exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => turn.getByText('1 of 1 waiting', { exact: true }).count())).toBe(0)
+      expect(yield* Effect.promise(() => turn.locator('.turn-list > li').count())).toBe(1)
     } finally {
       if (browser) yield* Effect.promise(() => browser.close())
       server.stop()

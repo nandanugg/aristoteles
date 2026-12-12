@@ -408,6 +408,9 @@ test('a moving-artifact reassessment leaves the policy with the app and keeps th
       expect(takeAsIsEligibility({ ...phase, cause })).toBe(expected)
       expect(takeAsIsEligibility({ ...phase, cause, retained: { _tag: 'NoResult' } })).toBe('WrongMove')
     }
+    expect(takeAsIsEligibility({
+      ...phase, cause: { _tag: 'Budget' as const, why: Rationale.make('The run spent its budget.') },
+    })).toBe('Allowed')
     const { state: assessed } = yield* assess(journal, raised.read, 'Guidance')
     const { state: submitted } = yield* cliProposal(journal, assessed, {
       ...proposalLine, move: 'submit', input: { subject: { _tag: 'Fix', task: taskKey }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value: fixDirection(1) },

@@ -31,7 +31,7 @@ export const assessmentEligibility = ({ cause, retained }: Extract<TaskPhase, { 
 }
 
 export const takeAsIsEligibility = ({ cause, retained }: Extract<TaskPhase, { _tag: 'Raised' }>) => {
-  const reason = cause._tag === 'Work' ? cause.reason : 'TooBig'
+  const reason = cause._tag === 'Work' ? cause.reason : cause._tag === 'Budget' ? 'Budget' : 'TooBig'
   return retained._tag === 'Retained' &&
     (reason === 'Tries' || reason === 'Misses' || reason === 'NoRule' || reason === 'ContractWrong' || reason === 'Budget')
     ? 'Allowed' : 'WrongMove'

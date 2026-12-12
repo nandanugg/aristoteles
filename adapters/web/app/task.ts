@@ -329,16 +329,18 @@ export const addBudgetForm = (props: Parameters<typeof AddBudgetForm>[0], key?: 
 // The owner's controls on a task, in one place: take as is, add budget, drop, or the one
 // finding that settles an owner's drop. The task card and the board's your-turn row draw the
 // same checked forms; neither invents a move the task line does not owe.
-function TaskControls({ project, task, history, events, now, submit }: {
+function TaskControls({ project, task, history, events, now, submit, compact }: {
   readonly project: Project
   readonly task: Task
   readonly history: History
   readonly events: readonly StoredEvent[]
   readonly now: Of<typeof Timestamp>
   readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
+  readonly compact: boolean
 }) {
   const { phase } = task
   const [failure, setFailure] = useState<Refusal | null>(null)
+  const [chosen, setChosen] = useState<'budget' | 'takeAsIs' | 'drop' | null>(null)
   if (submit === null) return null
   const choose = async (move: 'takeAsIs' | 'drop', why: string, found?: Of<typeof Found>) => {
     const line = { line: 'Task' as const, key: task.key, read: project.read }
@@ -378,13 +380,41 @@ function TaskControls({ project, task, history, events, now, submit }: {
   const senderStaff = sender?._tag === 'Staff' ? staffByKey(project, sender.key) : undefined
   const senderAction = phase._tag === 'Dropped' ? 'report the finding'
     : drop === 'Request' ? 'request the drop' : 'drop this task'
+  const mayTakeAsIs = raised !== undefined && takeAsIsEligibility(raised) === 'Allowed'
+  const mayAddBudget = budgetLimit !== undefined &&
+    ((raised !== undefined && raisedReason(raised) === 'Budget') || spentUnraised)
+  const mayDrop = drop !== 'Unavailable' && ownerMayAct
+  // The board's card offers the owner's choices as one row. A choice opens only its own
+  // fields; the task detail keeps every form open beside the record it changes.
+  if (compact) {
+    const form = chosen === 'budget' && budgetLimit !== undefined
+      ? addBudgetForm({ project, task, limit: budgetLimit, submit })
+      : chosen === 'takeAsIs' && mayTakeAsIs
+        ? reviewInput({ label: 'Why accept the finished result?', action: 'Take as is',
+          onSubmit: (why: string) => choose('takeAsIs', why) })
+        : chosen === 'drop' && mayDrop
+          ? dropInput({ requiresFound: dropRequiresFinding(project, task),
+            requireWhy: phase._tag !== 'Dropped',
+            action: phase._tag === 'Dropped' ? 'Report the finding'
+              : drop === 'Request' ? 'Request drop' : 'Drop task',
+            onSubmit: (why: string, found?: Of<typeof Found>) => choose('drop', why, found) })
+          : null
+    return html`<div class="task-controls compact">
+      ${chosen === null ? html`<div class="raise-choices" role="group" aria-label="Your choice">
+        ${mayAddBudget ? html`<button type="button" class="btn" onClick=${() => setChosen('budget')}>Add budget</button>` : null}
+        ${mayTakeAsIs ? html`<button type="button" class="btn" onClick=${() => setChosen('takeAsIs')}>Take as is</button>` : null}
+        ${mayDrop ? html`<button type="button" class="btn" onClick=${() => setChosen('drop')}>Drop</button>` : null}
+      </div>` : form}
+      ${failure ? html`<p role="alert">${failure.why}</p>` : null}
+    </div>`
+  }
   return html`<div class="task-controls">
-    ${raised && takeAsIsEligibility(raised) === 'Allowed' ? html`
+    ${mayTakeAsIs ? html`
       ${reviewInput({ label: 'Why accept the finished result?', action: 'Take as is', onSubmit: (why: string) => choose('takeAsIs', why) })}
     ` : null}
-    ${budgetLimit && (raised && raisedReason(raised) === 'Budget' || spentUnraised)
+    ${mayAddBudget && budgetLimit !== undefined
       ? addBudgetForm({ project, task, limit: budgetLimit, submit }) : null}
-    ${drop !== 'Unavailable' && ownerMayAct ? html`
+    ${mayDrop ? html`
       ${dropInput({ requiresFound: dropRequiresFinding(project, task),
         requireWhy: phase._tag !== 'Dropped',
         action: phase._tag === 'Dropped' ? 'Report the finding'
@@ -639,7 +669,7 @@ function TaskPanel({ task, project, history, events, submit, embedded }: {
     ${pending ? html`<p role="status">${pending.reason._tag === 'Budget'
       ? `Stop requested · run budget spent · ${pending.why}`
       : `Stop requested · dropped by sender · ${pending.why}`}</p>` : null}
-    ${submit ? taskControls({ project, task, history, events, now, submit }) : null}
+    ${submit ? taskControls({ project, task, history, events, now, submit, compact: false }) : null}
     ${phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? html`<p>Taken as is · ${phase.accepted.why}</p>` : null}
     ${phase._tag === 'Dropped' ? html`<p>${phase.why}</p>
       ${phase.found._tag === 'None' ? null : html`<p>Found: ${phase.found._tag}</p>

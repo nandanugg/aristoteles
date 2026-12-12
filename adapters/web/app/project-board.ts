@@ -13,7 +13,7 @@ import { actCard } from './project-act.ts'
 import { fixReview, proposalCard } from './project-proposal.ts'
 import { questionCard } from './project-question.ts'
 import { taskControls, taskPanel, taskStateWords } from './task.ts'
-import { kindWord, waitKey } from './project-waits.ts'
+import { kindWord, raiseLabel, waitKey } from './project-waits.ts'
 import { waitReasonWords } from '../../words/project.ts'
 
 // The staff who holds the task, with the role it serves. The row says both, so a name is always
@@ -90,16 +90,18 @@ function BoardView({ project, history, events, submit, openDirection }: Pick<Scr
   const taskWaits = (wait: OwnerWait) => {
     const task = wait.subject._tag === 'Task' ? wait.subject.task : undefined
     if (task === undefined) return null
+    const label = raiseLabel(task)
     return html`<div class="turn-task">
       <div class="owed-words">
-        <div class="owed-head">
-          <span class=${`chip kind-${waitKind(wait).toLowerCase()}`}>${kindWord(waitKind(wait))}</span>
-        </div>
-        <p class="decision">${task.name}</p>
+        ${label ? html`<p class="decision" title=${task.key}>${label}</p>`
+          : html`<div class="owed-head">
+            <span class=${`chip kind-${waitKind(wait).toLowerCase()}`}>${kindWord(waitKind(wait))}</span>
+            <p class="decision" title=${task.key}>${task.name}</p>
+          </div>`}
         <p class="muted">${task.goal}</p>
       </div>
       <div class="wait-acts">
-        ${taskControls({ project, task, history, events, now, submit })}
+        ${taskControls({ project, task, history, events, now, submit, compact: true })}
         <button class="btn" onClick=${() => show(task.key)}>Open the task</button>
       </div>
     </div>`
@@ -136,6 +138,8 @@ function BoardView({ project, history, events, submit, openDirection }: Pick<Scr
       .board-page .turn-list .owed-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
       .board-page .turn-list .owed-words p { margin: 0; }
       .board-page .turn-list .owed-words .decision { font-weight: 600; }
+      .board-page .turn-count { margin: 0 0 8px; font-size: 13px; }
+      .board-page .raise-choices { display: flex; gap: 8px; flex-wrap: wrap; }
       .board-page .board-work { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
       .board-page .task-list, .board-page .task-list ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
       .board-page .task-list ol { margin: 8px 0 0 18px; padding-left: 14px; border-left: 1px dashed var(--line-strong); }
@@ -154,8 +158,9 @@ function BoardView({ project, history, events, submit, openDirection }: Pick<Scr
     </style>
     <section class="board-turn" aria-label="Your turn">
       <h2 class="col-title">Your turn</h2>
-      ${waits.length ? html`<ol class="turn-list">${waits.map((wait) => row(wait))}</ol>`
-        : html`<p class="muted">Nothing waits on you.</p>`}
+      ${waits[0] === undefined ? html`<p class="muted">Nothing waits on you.</p>`
+        : html`${waits.length > 1 ? html`<p class="turn-count">1 of ${waits.length} waiting</p>` : null}
+          <ol class="turn-list">${row(waits[0])}</ol>`}
     </section>
     <section class="board-work" aria-label="The work">
       <h2 class="col-title">The work</h2>
