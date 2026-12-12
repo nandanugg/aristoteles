@@ -10,6 +10,9 @@ import { Effect } from 'effect'
 import { EventNumber, HostWait, RetryLimit } from '../src/domain/project/values.ts'
 import { openGuidanceStore } from '../src/store/guidance.ts'
 import { host, owner, pipeline, staff, subscription } from '../src/store/project.probe.ts'
+import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
+
+watchPageServers()
 
 const bin = resolve(import.meta.dir, '../bin/work.js')
 const folder = () => mkdtempSync(join(tmpdir(), 'named-projects-'))
@@ -68,6 +71,8 @@ test('guidance list and show read the folder store with no project', async () =>
 
 test('two named projects keep separate journals and pages, and a bound host needs no flag', async () => {
   const dir = folder()
+  const alphaDb = join(dir, '.work', 'alpha', 'journal.db')
+  const betaDb = join(dir, '.work', 'beta', 'journal.db')
   try {
     expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
     expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
@@ -100,6 +105,7 @@ test('two named projects keep separate journals and pages, and a bound host need
     // Binding is derived from the runner the host started in; no flag is needed after it.
     const bound = run(dir, ['session', 'start', '--project=alpha', '--noguide'], { TMUX_PANE: '%7' })
     expect({ code: bound.code, err: bound.err }).toMatchObject({ code: 0, err: '' })
+    trackPageServer(alphaDb, dir)
     const withoutFlag = run(dir, ['status'], { TMUX_PANE: '%7' })
     const explicit = run(dir, ['status', '--project=alpha'])
     expect(withoutFlag.code).toBe(0)
@@ -109,6 +115,8 @@ test('two named projects keep separate journals and pages, and a bound host need
     const beta = run(dir, ['start', '--detach', '--project=beta'])
     expect({ code: alpha.code, err: alpha.err }).toMatchObject({ code: 0, err: '' })
     expect({ code: beta.code, err: beta.err }).toMatchObject({ code: 0, err: '' })
+    trackPageServer(alphaDb, dir)
+    trackPageServer(betaDb, dir)
     const alphaUrl = new URL(/Project page (http:[^\s]+)/u.exec(alpha.out)?.[1])
     const betaUrl = new URL(/Project page (http:[^\s]+)/u.exec(beta.out)?.[1])
     expect(alphaUrl.port).not.toBe(betaUrl.port)
@@ -119,6 +127,31 @@ test('two named projects keep separate journals and pages, and a bound host need
   } finally {
     run(dir, ['stop', '--project=alpha'])
     run(dir, ['stop', '--project=beta'])
+    stopPageServer(alphaDb, dir)
+    stopPageServer(betaDb, dir)
+    rmSync(dir, { recursive: true, force: true })
+  }
+}, 60_000)
+
+test('a named project page is tracked by its journal and stopped with its pid dead', async () => {
+  const dir = folder()
+  const alphaDb = join(dir, '.work', 'alpha', 'journal.db')
+  try {
+    expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
+    expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
+    open(dir, 'alpha')
+    const started = run(dir, ['start', '--detach', '--project=alpha'])
+    expect({ code: started.code, err: started.err }).toMatchObject({ code: 0, err: '' })
+    const record = trackPageServer(alphaDb, dir)
+    const url = new URL(/Project page (http:[^\s]+)/u.exec(started.out)?.[1])
+    expect((await fetch(new URL('health', url))).status).toBe(200)
+    stopPageServer(alphaDb, dir)
+    expect(() => process.kill(record.pid, 0)).toThrow()
+    let live = true
+    try { await fetch(new URL('health', url), { signal: AbortSignal.timeout(300) }) } catch { live = false }
+    expect(live).toBe(false)
+  } finally {
+    stopPageServer(alphaDb, dir)
     rmSync(dir, { recursive: true, force: true })
   }
 }, 60_000)

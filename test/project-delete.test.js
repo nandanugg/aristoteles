@@ -4,6 +4,9 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { host, owner, pipeline, staff, subscription } from '../src/store/project.probe.ts'
+import { stopPageServer, trackPageServer, watchPageServers } from './page-server.ts'
+
+watchPageServers()
 
 const bin = resolve(import.meta.dir, '../bin/work.js')
 const folder = () => mkdtempSync(join(tmpdir(), 'named-projects-'))
@@ -24,6 +27,7 @@ const open = (dir, name) => {
 
 test('delete previews, refuses a wrong confirmation, and removes only its own folder', () => {
   const dir = folder()
+  const alphaDb = join(dir, '.work', 'alpha', 'journal.db')
   try {
     expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
     expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
@@ -34,6 +38,7 @@ test('delete previews, refuses a wrong confirmation, and removes only its own fo
 
     const bound = run(dir, ['session', 'start', '--project=alpha', '--noguide'], { TMUX_PANE: '%9' })
     expect({ code: bound.code, err: bound.err }).toMatchObject({ code: 0, err: '' })
+    trackPageServer(alphaDb, dir)
     const before = run(dir, ['project', 'delete', 'alpha'], { TMUX_PANE: '%9' })
     expect(before.code).toBe(0)
     expect(before.out).toContain(join(dir, '.work', 'alpha'))
@@ -55,6 +60,7 @@ test('delete previews, refuses a wrong confirmation, and removes only its own fo
     expect(other.out).not.toContain('No project is open')
   } finally {
     run(dir, ['stop', '--project=beta'])
+    stopPageServer(alphaDb, dir)
     rmSync(dir, { recursive: true, force: true })
   }
 }, 60_000)
