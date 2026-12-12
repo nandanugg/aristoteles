@@ -63,10 +63,8 @@ export interface GuidanceStore {
   // The latest Committed version, and the latest row of either status for a reservation.
   readonly latest: (kind: Version['kind'], name: Of<typeof Name>) => GuidanceRow | undefined
   readonly latestAny: (kind: Version['kind'], name: Of<typeof Name>) => GuidanceRow | undefined
-  // Every Committed version keyed (kind, name, number), plus a view that includes this
-  // action's own Pending rows for the journal fold that will commit them.
+  // Every Committed version keyed (kind, name, number).
   readonly snapshot: () => ReadonlyMap<Of<typeof Name>, ProposalValue>
-  readonly pendingSnapshot: () => ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly list: () => readonly GuidanceRow[]
   readonly pending: () => readonly GuidanceRow[]
   readonly append: (input: GuidanceAppend) => Effect.Effect<GuidanceRow, Refusal>
@@ -229,7 +227,6 @@ const store = (db: Database): GuidanceStore => {
     return map
   }
   const snapshot = (): ReadonlyMap<Of<typeof Name>, ProposalValue> => snapshotOf(all())
-  const pendingSnapshot = (): ReadonlyMap<Of<typeof Name>, ProposalValue> => snapshotOf([...all(), ...pending()])
 
   const checkValue = (input: { kind: Version['kind']; value: ProposalValue }): void => {
     if (input.value._tag === 'Contract' || input.value._tag === 'Pick')
@@ -326,7 +323,7 @@ const store = (db: Database): GuidanceStore => {
     }).immediate()
   })
 
-  return { latest, latestAny, snapshot, pendingSnapshot, list, pending, append, reserve, reserveAt, commit, discard }
+  return { latest, latestAny, snapshot, list, pending, append, reserve, reserveAt, commit, discard }
 }
 
 export const openGuidanceStore = (
