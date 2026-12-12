@@ -8,9 +8,15 @@ import { applyEvent, withCompletion } from '../state/project.ts'
 import type { History } from '../state/history.ts'
 import { sameGuidanceValue } from '../services/project.ts'
 
-// The shared store records which project accepted a version, so one project's retry is
-// idempotent and two projects never collide on the same event number.
-export const guidanceSource = (journal: Journal): Of<typeof Name> => Name.make(journal.directory.href)
+// The shared store records which project life accepted a version: its name plus the instant
+// its `open` event recorded. Event numbers restart with each journal, so the folder (shared
+// by every project there) and the bare name (reused after a delete) cannot identify one.
+export const guidanceSource = (
+  journal: Journal, events: readonly StoredEvent[],
+): Of<typeof Name> | undefined => {
+  const opened = events.find((event) => event.line === 'Project' && event.from === null)
+  return opened ? Name.make(`${journal.name}@${opened.at.toString()}`) : undefined
+}
 
 const valueOfProposal = (proposal: Proposal) => proposal.subject.value
 
@@ -23,6 +29,7 @@ const versionFor = (proposal: Proposal): Of<typeof Version> | undefined => {
 
 export const appendAcceptedGuidance = (
   journal: Journal, project: Project, history: History, events: readonly StoredEvent[],
+  source: Of<typeof Name>,
 ): Effect.Effect<void, Refusal> => Effect.gen(function* () {
   let state = project
   let next = history
@@ -45,7 +52,7 @@ export const appendAcceptedGuidance = (
         'This guidance item is already in the shared store. Pick it instead of drafting it again.')))
     yield* journalGuidance(journal).append({
       kind: version.kind, name: version.name, value,
-      source: guidanceSource(journal), acceptedIn: event.number,
+      source, acceptedIn: event.number,
       acceptedAt: event.at.toString(), version: version.number,
     })
   }
@@ -54,7 +61,8 @@ export const appendAcceptedGuidance = (
 // Opening roles and staffing are guidance in force: activation records them as store items
 // and applies the versions it finds or appends in the same journal transaction.
 export const appendOpeningGuidance = (
-  journal: Journal, project: Project, at: Of<typeof Timestamp>, acceptedIn: Of<typeof EventNumber>,
+  journal: Journal, project: Project, source: Of<typeof Name>,
+  at: Of<typeof Timestamp>, acceptedIn: Of<typeof EventNumber>,
 ): Effect.Effect<readonly Of<typeof Version>[], Refusal> => Effect.gen(function* () {
   const store: GuidanceStore = journalGuidance(journal)
   const versions: Of<typeof Version>[] = []
@@ -66,7 +74,7 @@ export const appendOpeningGuidance = (
         return
       }
       const written = yield* store.append({
-        kind, name: String(name), value, source: guidanceSource(journal),
+        kind, name: String(name), value, source,
         acceptedIn, acceptedAt: at.toString(),
       })
       versions.push({ kind, name: Name.make(String(name)), number: written.version })

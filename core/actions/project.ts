@@ -12,7 +12,7 @@ import { reviewTask } from '../state/task-review.ts'
 import { applyEvent, continueFolded, foldWithHistory, readPosition, withCompletion } from '../state/project.ts'
 import { relayingHostSession } from '../state/act.ts'
 import { addedBudget, runOpenedAt, runSpentTokens } from '../state/history.ts'
-import { appendAcceptedGuidance, appendOpeningGuidance } from './guidance.ts'
+import { appendAcceptedGuidance, appendOpeningGuidance, guidanceSource } from './guidance.ts'
 import { guideText } from '../../guides/short.ts'
 
 export type AuthenticatedActor =
@@ -550,13 +550,16 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
       const events = yield* journal.eventsAfter(ReadPosition.make(0))
       const folded = foldWithHistory(events, null, journalGuidance(journal).snapshot())
       if (Result.isFailure(folded)) return yield* Effect.fail(folded.failure)
-      return folded.success
+      return { ...folded.success, events }
     })
     const loaded = yield* load
+    const source = guidanceSource(journal, loaded.events)
+    if (loaded.state && source === undefined) return yield* Effect.fail(
+      refuse('InvalidInput', Rationale.make('The project journal has no opening event.')))
     // Activation records the opening roles and staffing as shared guidance versions and
     // applies them in the same journal transaction.
-    const opening = request.line === 'Project' && request.move === 'next' && loaded.state?.phase._tag === 'Onboarding'
-      ? yield* appendOpeningGuidance(journal, loaded.state, (yield* DateTime.now), EventNumber.make(Number(loaded.state.read) + 1))
+    const opening = request.line === 'Project' && request.move === 'next' && loaded.state?.phase._tag === 'Onboarding' && source
+      ? yield* appendOpeningGuidance(journal, loaded.state, source, (yield* DateTime.now), EventNumber.make(Number(loaded.state.read) + 1))
       : []
     const build = (_project: Projection, _events: readonly StoredEvent[], history: History) =>
       Result.map(moveFor(_project, request, authenticated, history), (move) => {
@@ -573,8 +576,8 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
     const read = synced === 'Synced' ? loaded.state?.read ?? request.read : request.read
     const preview = previewProjectMoves(journal, actor, read, build, head)
     const commit = Effect.flatMap(preview, (planned) => {
-      return Effect.flatMap(load, ({ state, history }) => state
-        ? Effect.flatMap(appendAcceptedGuidance(journal, state, history, planned), () =>
+      return Effect.flatMap(load, ({ state, history }) => state && source
+        ? Effect.flatMap(appendAcceptedGuidance(journal, state, history, planned, source), () =>
           commitProjectMoves(journal, actor, read, build, head))
         : commitProjectMoves(journal, actor, read, build, head))
     })

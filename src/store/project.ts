@@ -199,7 +199,7 @@ const guidanceStores = new Map<string, GuidanceStore>()
 export const journalGuidance = (journal: Journal): GuidanceStore =>
   guidanceStores.get(journal.directory.href) ?? emptyGuidanceStore('')
 
-const journal = (db: Database, directory: URL, database: URL): Journal => {
+const journal = (db: Database, directory: URL, database: URL, name: ProjectName): Journal => {
   const partition = directory.href
   const select = db.query<{ number: number; event: string }, [string, number]>(
     'SELECT number, event FROM project_event WHERE project = ? AND number > ? ORDER BY number',
@@ -229,7 +229,7 @@ const journal = (db: Database, directory: URL, database: URL): Journal => {
     return continued.success
   }
   return {
-    directory, database,
+    directory, database, name,
     eventsAfter: (after) => sql(() => db.transaction(() => eventsAfter(after))()),
     transact: (edit) => sql(() => db.transaction(() => {
       const events = eventsAfter(zero)
@@ -310,7 +310,7 @@ const openJournal = (
     if (mode === 'Create') db.transaction(() => prepare(db, mode)).immediate()
     else prepare(db, mode)
   })
-  return yield* sql(() => journal(db, project, pathToFileURL(path)))
+  return yield* sql(() => journal(db, project, pathToFileURL(path), name))
 })
 
 export const openProjectJournal = (
