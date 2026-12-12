@@ -140,7 +140,7 @@ const acceptedEvent = (
 
 // Mark each reserved row Committed with the event number the journal commit actually
 // assigned. A failure leaves the row Pending for the next sync to settle; the journal has
-// already committed, so it is reported rather than refusing the submission.
+// already committed, so each problem is reported here rather than refusing the submission.
 export const commitGuidance = (
   journal: Journal, reserved: readonly ReservedGuidance[], committed: Committed,
 ): Effect.Effect<readonly Of<typeof Rationale>[]> => Effect.gen(function* () {
@@ -156,6 +156,7 @@ export const commitGuidance = (
     if (Result.isFailure(marked))
       problems.push(Rationale.make(`The guidance row ${entry.version.kind}/${entry.version.name} v${entry.version.number} stays pending: ${marked.failure.why}`))
   }
+  for (const problem of problems) process.stderr.write(`Guidance: ${String(problem)}\n`)
   return problems
 })
 

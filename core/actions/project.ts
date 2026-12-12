@@ -682,7 +682,8 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
           const committed = yield* commitProjectMoves(journal, actor, read, build, head, guidance)
             .pipe(Effect.tapError(() => discardGuidance(journal, reserved)))
           // The journal is committed; a row the store could not mark stays Pending for the
-          // next sync to finish, and the submission still reports its own success.
+          // next sync to finish. commitGuidance reports each problem and never refuses this
+          // submission.
           yield* commitGuidance(journal, reserved, committed)
           return committed
         })
