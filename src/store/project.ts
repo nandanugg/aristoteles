@@ -8,7 +8,7 @@ import { EventNumber, ProjectName, Rationale, ReadPosition, refuse, type Of, typ
 import { continuingBatch } from '../../core/state/project.ts'
 import type { Journal } from '../services/project.ts'
 import { dbPath, flatJournal, legacyDbPath, workArea, workRoot } from './path.ts'
-import { emptyGuidanceStore, guidancePath, openGuidanceStore } from './guidance.ts'
+import { guidancePath, openGuidanceStore } from './guidance.ts'
 import type { GuidanceStore } from './guidance.ts'
 import { PROJECT_APPLICATION, PROJECT_EVENTS, PROJECT_FORMAT } from './schema.ts'
 
@@ -195,11 +195,11 @@ const prepare = (db: Database, mode: 'Read' | 'Write' | 'Create'): void => {
   db.exec(`PRAGMA user_version = ${PROJECT_FORMAT}`)
 }
 
-const guidanceStores = new Map<string, GuidanceStore>()
-export const journalGuidance = (journal: Journal): GuidanceStore =>
-  guidanceStores.get(journal.directory.href) ?? emptyGuidanceStore('')
+export const journalGuidance = (journal: Journal): GuidanceStore => journal.guidance
 
-const journal = (db: Database, directory: URL, database: URL, name: ProjectName): Journal => {
+const journal = (
+  db: Database, directory: URL, database: URL, name: ProjectName, guidance: GuidanceStore,
+): Journal => {
   const partition = directory.href
   const select = db.query<{ number: number; event: string }, [string, number]>(
     'SELECT number, event FROM project_event WHERE project = ? AND number > ? ORDER BY number',
@@ -229,7 +229,7 @@ const journal = (db: Database, directory: URL, database: URL, name: ProjectName)
     return continued.success
   }
   return {
-    directory, database, name,
+    directory, database, name, guidance,
     eventsAfter: (after) => sql(() => db.transaction(() => eventsAfter(after))()),
     transact: (edit) => sql(() => db.transaction(() => {
       const events = eventsAfter(zero)
@@ -297,20 +297,22 @@ const openJournal = (
     sql(() => connection(path, mode)),
     (connection) => Effect.sync(() => connection.close()),
   )
-  const storePath = guidancePath(dir)
-  const guidance = existsSync(storePath)
-    ? yield* openGuidanceStore(dir, mode === 'Read' ? 'Read' : 'Write')
-    : mode === 'Read' ? emptyGuidanceStore(storePath)
-      : yield* openGuidanceStore(dir, 'Create')
-  const storeKey = pathToFileURL(resolve(dir)).href
-  guidanceStores.set(storeKey, guidance)
-  yield* Effect.addFinalizer(() => Effect.sync(() => { guidanceStores.delete(storeKey) }))
+  // The journal's own format is checked before its guidance store: an old or foreign journal
+  // names that problem, not a store it would never read.
   yield* sql(() => {
     db.exec('PRAGMA busy_timeout = 5000')
     if (mode === 'Create') db.transaction(() => prepare(db, mode)).immediate()
     else prepare(db, mode)
   })
-  return yield* sql(() => journal(db, project, pathToFileURL(path), name))
+  // The journal carries the shared store it belongs to. A missing store is refused, never
+  // read as empty: guidance in force would silently disappear.
+  const storePath = guidancePath(dir)
+  if (!existsSync(storePath) && mode !== 'Create')
+    return yield* Effect.fail(refuse('InvalidInput', Rationale.make(
+      `${storePath} does not exist. Start the project with \`work session start --project=${name}\` to create its shared guidance store.`)))
+  const guidance = yield* openGuidanceStore(dir,
+    mode === 'Create' ? (existsSync(storePath) ? 'Write' : 'Create') : mode === 'Read' ? 'Read' : 'Write')
+  return yield* sql(() => journal(db, project, pathToFileURL(path), name, guidance))
 })
 
 export const openProjectJournal = (

@@ -5,54 +5,75 @@ import { Effect, Schema, type Scope } from 'effect'
 
 import { ProposalValue } from '../domain/project/proposal.ts'
 import {
-  EventNumber, Name, Rationale, Refusal, VersionNumber, refuse, type Of,
+  EventNumber, Name, Rationale, Refusal, Timestamp, VersionNumber, refuse, type Of,
 } from '../domain/project/values.ts'
-import { Version, versionKey } from '../domain/project/version.ts'
+import { Version, guidanceKey } from '../domain/project/version.ts'
 
 // The shared guidance store. It is one SQLite file per repository folder, separate from the
 // work journal: guidance accepted by any project in the folder is one item with numbered
 // versions, and each project follows the latest version it picked.
-export const GUIDANCE_FORMAT = 1
-const GUIDANCE_APPLICATION = 0x47554944 // "GUID"
+export const GUIDANCE_FORMAT = 2
+export const GUIDANCE_APPLICATION = 0x47554944 // "GUID"
 
+// A row is written Pending before its journal transaction, so it reserves the item's next
+// version while other projects still see only Committed rows. The journal commit either marks
+// it Committed with the event number it assigned or the row is deleted.
 export const GUIDANCE_VERSIONS = `
 CREATE TABLE guidance_version (
-  kind TEXT NOT NULL CHECK (kind IN ('Direction', 'Role', 'Responsibility', 'Staffing', 'Settings')),
+  kind TEXT NOT NULL CHECK (kind IN ('Direction', 'Role', 'Staffing', 'Settings')),
   name TEXT NOT NULL,
   version INTEGER NOT NULL CHECK (version BETWEEN 1 AND 9007199254740991),
   value TEXT NOT NULL,
   source TEXT NOT NULL,
-  accepted_in INTEGER NOT NULL CHECK (accepted_in BETWEEN 1 AND 9007199254740991),
+  accepted_in INTEGER CHECK (accepted_in IS NULL OR accepted_in BETWEEN 1 AND 9007199254740991),
   accepted_at TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('Pending', 'Committed')),
   PRIMARY KEY (kind, name, version),
   UNIQUE (source, accepted_in, kind, name)
 ) STRICT, WITHOUT ROWID;
 `
 
-
+export type GuidanceStatus = 'Pending' | 'Committed'
 export type GuidanceRow = Readonly<{
   kind: Version['kind']
-  name: string
+  name: Of<typeof Name>
   version: Of<typeof VersionNumber>
   value: ProposalValue
-  source: string
-  acceptedIn: Of<typeof EventNumber>
-  acceptedAt: string
+  source: Of<typeof Name>
+  acceptedIn: Of<typeof EventNumber> | undefined
+  acceptedAt: Of<typeof Timestamp>
+  status: GuidanceStatus
 }>
 export type GuidanceAppend = Readonly<{
   kind: Version['kind']
-  name: string
+  name: Of<typeof Name>
   value: ProposalValue
-  source: string
+  source: Of<typeof Name>
   acceptedIn: Of<typeof EventNumber>
-  acceptedAt: string
-  version?: Of<typeof VersionNumber>
+  acceptedAt: Of<typeof Timestamp>
+}>
+export type GuidanceReserve = Readonly<{
+  kind: Version['kind']
+  name: Of<typeof Name>
+  value: ProposalValue
+  source: Of<typeof Name>
+  acceptedAt: Of<typeof Timestamp>
 }>
 export interface GuidanceStore {
-  readonly latest: (kind: Version['kind'], name: string) => GuidanceRow | undefined
+  // The latest Committed version, and the latest row of either status for a reservation.
+  readonly latest: (kind: Version['kind'], name: Of<typeof Name>) => GuidanceRow | undefined
+  readonly latestAny: (kind: Version['kind'], name: Of<typeof Name>) => GuidanceRow | undefined
+  // Every Committed version keyed (kind, name, number), plus a view that includes this
+  // action's own Pending rows for the journal fold that will commit them.
   readonly snapshot: () => ReadonlyMap<Of<typeof Name>, ProposalValue>
+  readonly pendingSnapshot: () => ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly list: () => readonly GuidanceRow[]
+  readonly pending: () => readonly GuidanceRow[]
   readonly append: (input: GuidanceAppend) => Effect.Effect<GuidanceRow, Refusal>
+  readonly reserve: (input: GuidanceReserve) => Effect.Effect<GuidanceRow, Refusal>
+  readonly reserveAt: (input: GuidanceReserve, version: Of<typeof VersionNumber>) => Effect.Effect<GuidanceRow, Refusal>
+  readonly commit: (row: GuidanceRow, acceptedIn: Of<typeof EventNumber>, acceptedAt: Of<typeof Timestamp>) => Effect.Effect<GuidanceRow, Refusal>
+  readonly discard: (row: GuidanceRow) => Effect.Effect<void, Refusal>
 }
 
 export const guidancePath = (dir: string): string => join(resolve(dir), '.aristoteles', 'guidance.db')
@@ -129,14 +150,18 @@ interface RawRow {
   readonly version: number
   readonly value: string
   readonly source: string
-  readonly accepted_in: number
+  readonly accepted_in: number | null
   readonly accepted_at: string
+  readonly status: string
 }
 
 const row = (raw: RawRow): GuidanceRow => {
   if (!Schema.is(Version.fields.kind)(raw.kind) || !Schema.is(VersionNumber)(raw.version) ||
-      !Schema.is(EventNumber)(raw.accepted_in))
+      (raw.status !== 'Pending' && raw.status !== 'Committed') ||
+      (raw.accepted_in !== null && !Schema.is(EventNumber)(raw.accepted_in)))
     throw new GuidanceError(invalid('The guidance store has an invalid row.'))
+  if (raw.status === 'Committed' && raw.accepted_in === null)
+    throw new GuidanceError(invalid('The guidance store has a committed row without its acceptance.'))
   let value: ProposalValue
   try {
     value = decodeValue(raw.value)
@@ -144,83 +169,188 @@ const row = (raw: RawRow): GuidanceRow => {
     throw new GuidanceError(invalid('The guidance store has an invalid guidance value.'))
   }
   return {
-    kind: raw.kind, name: raw.name, version: raw.version, value, source: raw.source,
-    acceptedIn: raw.accepted_in, acceptedAt: raw.accepted_at,
+    kind: raw.kind, name: Name.make(raw.name), version: raw.version, value,
+    source: Name.make(raw.source),
+    acceptedIn: raw.accepted_in === null ? undefined : EventNumber.make(raw.accepted_in),
+    acceptedAt: Schema.decodeUnknownSync(Timestamp)(raw.accepted_at), status: raw.status,
   }
 }
 
+const sameRow = (left: GuidanceRow, right: GuidanceRow): boolean =>
+  left.kind === right.kind && left.name === right.name && left.version === right.version &&
+  left.source === right.source && left.acceptedIn === right.acceptedIn &&
+  left.status === right.status && sameGuidanceValue(left.value, right.value)
+
 const store = (db: Database): GuidanceStore => {
+  const columns = 'kind, name, version, value, source, accepted_in, accepted_at, status'
   const selectAll = db.query<RawRow, []>(
-    'SELECT kind, name, version, value, source, accepted_in, accepted_at FROM guidance_version ORDER BY kind, name, version',
+    `SELECT ${columns} FROM guidance_version WHERE status = 'Committed' ORDER BY kind, name, version`,
+  )
+  const selectPending = db.query<RawRow, []>(
+    `SELECT ${columns} FROM guidance_version WHERE status = 'Pending' ORDER BY accepted_at, kind, name, version`,
   )
   const selectLatest = db.query<RawRow, [string, string]>(
-    'SELECT kind, name, version, value, source, accepted_in, accepted_at FROM guidance_version WHERE kind = ? AND name = ? ORDER BY version DESC LIMIT 1',
+    `SELECT ${columns} FROM guidance_version WHERE kind = ? AND name = ? AND status = 'Committed' ORDER BY version DESC LIMIT 1`,
+  )
+  const selectLatestAny = db.query<RawRow, [string, string]>(
+    `SELECT ${columns} FROM guidance_version WHERE kind = ? AND name = ? ORDER BY version DESC LIMIT 1`,
   )
   const selectVersion = db.query<RawRow, [string, string, number]>(
-    'SELECT kind, name, version, value, source, accepted_in, accepted_at FROM guidance_version WHERE kind = ? AND name = ? AND version = ?',
+    `SELECT ${columns} FROM guidance_version WHERE kind = ? AND name = ? AND version = ?`,
   )
   const selectSource = db.query<RawRow, [string, number, string, string]>(
-    'SELECT kind, name, version, value, source, accepted_in, accepted_at FROM guidance_version WHERE source = ? AND accepted_in = ? AND kind = ? AND name = ?',
+    `SELECT ${columns} FROM guidance_version WHERE source = ? AND accepted_in = ? AND kind = ? AND name = ?`,
   )
   const insert = db.query(
-    'INSERT INTO guidance_version (kind, name, version, value, source, accepted_in, accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    `INSERT INTO guidance_version (${columns}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+  const mark = db.query(
+    `UPDATE guidance_version SET accepted_in = ?, accepted_at = ?, status = 'Committed'
+      WHERE kind = ? AND name = ? AND version = ? AND source = ? AND status = 'Pending'`,
+  )
+  const remove = db.query(
+    `DELETE FROM guidance_version WHERE kind = ? AND name = ? AND version = ? AND source = ? AND status = 'Pending'`,
   )
   const all = (): readonly GuidanceRow[] => selectAll.all().map(row)
-  const latest = (kind: Version['kind'], name: string): GuidanceRow | undefined => {
+  const latest = (kind: Version['kind'], name: Of<typeof Name>): GuidanceRow | undefined => {
     const raw = selectLatest.get(kind, name)
     return raw ? row(raw) : undefined
   }
+  const latestAny = (kind: Version['kind'], name: Of<typeof Name>): GuidanceRow | undefined => {
+    const raw = selectLatestAny.get(kind, name)
+    return raw ? row(raw) : undefined
+  }
   const list = (): readonly GuidanceRow[] => all()
-  const snapshot = (): ReadonlyMap<Of<typeof Name>, ProposalValue> => {
+  const pending = (): readonly GuidanceRow[] => selectPending.all().map(row)
+  const snapshotOf = (rows: readonly GuidanceRow[]): ReadonlyMap<Of<typeof Name>, ProposalValue> => {
     const map = new Map<Of<typeof Name>, ProposalValue>()
-    for (const entry of all()) map.set(versionKey({ kind: entry.kind, name: Name.make(String(entry.name)) }), entry.value)
+    for (const entry of rows)
+      map.set(guidanceKey({ kind: entry.kind, name: Name.make(String(entry.name)), number: entry.version }), entry.value)
     return map
   }
+  const snapshot = (): ReadonlyMap<Of<typeof Name>, ProposalValue> => snapshotOf(all())
+  const pendingSnapshot = (): ReadonlyMap<Of<typeof Name>, ProposalValue> => snapshotOf([...all(), ...pending()])
+
+  const checkValue = (input: { kind: Version['kind']; value: ProposalValue }): void => {
+    if (input.value._tag === 'Contract' || input.value._tag === 'Pick')
+      throw new GuidanceError(invalid('The guidance store holds no contract or pick.'))
+    if (input.value._tag !== input.kind)
+      throw new GuidanceError(invalid(`A ${input.kind} item needs a ${input.kind} value.`))
+  }
+
+  // The version a reservation may take: the next free number, or the reservation retried for
+  // the same pending row after a crash. A Committed row at the planned number is only reused
+  // by the exact acceptance that wrote it.
+  const reservedAt = (
+    input: GuidanceReserve, planned: Of<typeof VersionNumber> | undefined,
+  ): { readonly at: Of<typeof VersionNumber>; readonly held?: GuidanceRow } => {
+    const current = latestAny(input.kind, input.name)
+    const at = planned ?? VersionNumber.make(Number(current?.version ?? 0) + 1)
+    if (!Schema.is(VersionNumber)(at))
+      throw new GuidanceError(failure('The guidance store has no version numbers left.'))
+    if (at !== Number(current?.version ?? 0) + 1)
+      throw new GuidanceError(stale('The guidance item has a newer version. Read the store and base the change on it.'))
+    const existing = selectVersion.get(input.kind, input.name, at)
+    if (existing) {
+      const held = row(existing)
+      if (held.source === input.source && sameGuidanceValue(held.value, input.value)) return { at, held }
+      throw new GuidanceError(stale('That guidance version is reserved by another acceptance.'))
+    }
+    return { at }
+  }
+
+  const reserveVersion = (
+    input: GuidanceReserve, planned: Of<typeof VersionNumber> | undefined,
+  ): Effect.Effect<GuidanceRow, Refusal> => sql(() =>
+    db.transaction(() => {
+      checkValue(input)
+      const { at, held } = reservedAt(input, planned)
+      if (held) {
+        if (held.status !== 'Pending')
+          throw new GuidanceError(stale('That guidance version is already committed.'))
+        return held
+      }
+      insert.run(input.kind, input.name, at, encodeValue(input.value), input.source, null,
+        Schema.encodeSync(Timestamp)(input.acceptedAt), 'Pending')
+      const written = selectVersion.get(input.kind, input.name, at)
+      if (!written) throw new GuidanceError(failure('The guidance version was not written.'))
+      return row(written)
+    }).immediate() as GuidanceRow)
+  const reserve = (input: GuidanceReserve): Effect.Effect<GuidanceRow, Refusal> =>
+    reserveVersion(input, undefined)
+  const reserveAt = (
+    input: GuidanceReserve, version: Of<typeof VersionNumber>,
+  ): Effect.Effect<GuidanceRow, Refusal> => reserveVersion(input, version)
+
+  const commit = (
+    input: GuidanceRow, acceptedIn: Of<typeof EventNumber>, acceptedAt: Of<typeof Timestamp>,
+  ): Effect.Effect<GuidanceRow, Refusal> => sql(() =>
+    db.transaction(() => {
+      const existing = selectVersion.get(input.kind, input.name, input.version)
+      if (!existing) throw new GuidanceError(stale('The reserved guidance version is gone.'))
+      const held = row(existing)
+      if (held.status === 'Committed') {
+        const same = held.source === input.source && held.acceptedIn === acceptedIn &&
+          sameGuidanceValue(held.value, input.value)
+        if (same) return held
+        throw new GuidanceError(stale('That guidance version already records another acceptance.'))
+      }
+      if (held.source !== input.source || !sameGuidanceValue(held.value, input.value))
+        throw new GuidanceError(stale('The reserved guidance row belongs to another acceptance.'))
+      const prior = selectSource.get(input.source, acceptedIn, input.kind, input.name)
+      if (prior) {
+        const recorded = row(prior)
+        if (recorded.version === input.version && sameGuidanceValue(recorded.value, input.value)) return recorded
+        throw new GuidanceError(stale('That acceptance already recorded another guidance version.'))
+      }
+      mark.run(acceptedIn, Schema.encodeSync(Timestamp)(acceptedAt), input.kind, input.name, input.version, input.source)
+      const written = selectVersion.get(input.kind, input.name, input.version)
+      if (!written) throw new GuidanceError(failure('The guidance version was not committed.'))
+      return row(written)
+    }).immediate() as GuidanceRow)
+
   const append = (input: GuidanceAppend): Effect.Effect<GuidanceRow, Refusal> => sql(() =>
     db.transaction(() => {
-      if (input.value._tag === 'Contract' || input.value._tag === 'Pick')
-        throw new GuidanceError(invalid('The guidance store holds no contract or pick.'))
-      if (input.value._tag !== input.kind)
-        throw new GuidanceError(invalid(`A ${input.kind} item needs a ${input.kind} value.`))
-      const current = latest(input.kind, input.name)
-      const at = input.version ?? VersionNumber.make(Number(current?.version ?? 0) + 1)
-      if (!Schema.is(VersionNumber)(at))
-        throw new GuidanceError(failure('The guidance store has no version numbers left.'))
+      checkValue(input)
       const prior = selectSource.get(input.source, input.acceptedIn, input.kind, input.name)
       if (prior) {
         const held = row(prior)
         if (sameGuidanceValue(held.value, input.value)) return held
         throw new GuidanceError(stale('That acceptance already recorded another value.'))
       }
-      const existing = selectVersion.get(input.kind, input.name, at)
-      if (existing) {
-        const held = row(existing)
-        const sameValue = sameGuidanceValue(held.value, input.value)
-        if (sameValue && held.source === input.source && held.acceptedIn === input.acceptedIn) return held
-        throw new GuidanceError(stale('That guidance version already exists with another value or source.'))
-      }
-      if (at !== Number(current?.version ?? 0) + 1)
-        throw new GuidanceError(stale('The guidance item has a newer version. Read the store and base the change on it.'))
-      const encoded = encodeValue(input.value)
-      try {
-        insert.run(input.kind, input.name, at, encoded, input.source, input.acceptedIn, input.acceptedAt)
-      } catch (error) {
-        // The same acceptance retried after a crash reuses its row; any other collision is stale.
-        const held = selectSource.get(input.source, input.acceptedIn, input.kind, input.name)
-        if (held) {
-          const entry = row(held)
-          if (entry.kind === input.kind && entry.name === input.name && entry.version === at &&
-              sameGuidanceValue(entry.value, input.value)) return entry
+      const { at, held } = reservedAt(input, undefined)
+      if (held) {
+        if (held.status === 'Committed') {
+          const same = held.source === input.source && held.acceptedIn === input.acceptedIn &&
+            sameGuidanceValue(held.value, input.value)
+          if (same) return held
+          throw new GuidanceError(stale('That guidance version already records another acceptance.'))
         }
-        if (error instanceof Error && /UNIQUE|PRIMARY/iu.test(error.message))
-          throw new GuidanceError(stale('The guidance store already holds this acceptance or version.'))
-        throw error
+        mark.run(input.acceptedIn, Schema.encodeSync(Timestamp)(input.acceptedAt), input.kind, input.name, at, input.source)
+        const written = selectVersion.get(input.kind, input.name, at)
+        if (!written) throw new GuidanceError(failure('The guidance version was not committed.'))
+        return row(written)
       }
+      insert.run(input.kind, input.name, at, encodeValue(input.value), input.source,
+        input.acceptedIn, Schema.encodeSync(Timestamp)(input.acceptedAt), 'Committed')
       const written = selectVersion.get(input.kind, input.name, at)
       if (!written) throw new GuidanceError(failure('The guidance version was not written.'))
       return row(written)
     }).immediate() as GuidanceRow)
-  return { latest, snapshot, list, append }
+
+  const discard = (input: GuidanceRow): Effect.Effect<void, Refusal> => sql(() => {
+    db.transaction(() => {
+      const existing = selectVersion.get(input.kind, input.name, input.version)
+      if (!existing) return
+      const held = row(existing)
+      if (held.status === 'Committed') return
+      if (held.source !== input.source || !sameRow(held, input))
+        throw new GuidanceError(stale('The reserved guidance row belongs to another acceptance.'))
+      remove.run(input.kind, input.name, input.version, input.source)
+    }).immediate()
+  })
+
+  return { latest, latestAny, snapshot, pendingSnapshot, list, pending, append, reserve, reserveAt, commit, discard }
 }
 
 export const openGuidanceStore = (
@@ -248,21 +378,6 @@ export const openGuidanceStore = (
   }),
   ({ db }) => Effect.sync(() => db.close()),
 ).pipe(Effect.map(({ db }) => store(db)))
-
-export const emptyGuidanceStore = (path: string): GuidanceStore => ({
-  latest: () => undefined,
-  snapshot: () => new Map(),
-  list: () => [],
-  append: (_input) => Effect.fail(invalid(`There is no guidance store at ${path}.`)),
-})
-
-// A read never creates the store: an absent store is a folder with no shared guidance yet.
-// One effect opens the store, reads a snapshot, and closes it.
-export const guidanceSnapshot = (dir: string): Effect.Effect<ReadonlyMap<string, ProposalValue>, Refusal> =>
-  Effect.gen(function* () {
-    if (!existsSync(guidancePath(dir))) return new Map()
-    return yield* Effect.scoped(Effect.map(openGuidanceStore(dir, 'Read'), (opened) => opened.snapshot()))
-  })
 
 export const encodeGuidanceValue = (value: ProposalValue): string => JSON.stringify(encodeValue(value))
 export const sameGuidanceValue = (left: ProposalValue, right: ProposalValue): boolean =>

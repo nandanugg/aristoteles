@@ -12,7 +12,7 @@ import { cliProposal } from '../../src/store/proposal.probe.ts'
 import { create, open, withJournal } from '../../src/store/project.probe.ts'
 import { journalGuidance } from '../services/project.ts'
 import {
-  Direction, EventNumber, HostWait, Name, RetryLimit, ProposalKey, ReadPosition, VersionNumber, versionKey, projectPicks,
+  Direction, EventNumber, HostWait, Name, RetryLimit, ProposalKey, ReadPosition, Timestamp, versionKey, projectPicks,
   type Project, type Version,
 } from '../schema/project.ts'
 
@@ -73,13 +73,12 @@ test('two projects share a version, a stale basis is refused, and sync follows t
       } })
       const staleSubmitted = yield* cliProposal(c, staleOpened.state, { ...staleLine, move: 'submit',
         input: { value: nextValue, risk: { _tag: 'None' } } })
-      const current = store.latest('Direction', 'Write a document')!
       yield* store.append({
-        kind: 'Direction', name: 'Write a document', value: nextValue,
-        source: 'project:a', acceptedIn: EventNumber.make(Number(activeA.read) + 1),
-        acceptedAt: '2026-12-13T00:00:00.000Z', version: VersionNumber.make(Number(current.version) + 1),
+        kind: 'Direction', name: Name.make('Write a document'), value: nextValue,
+        source: Name.make('project:a'), acceptedIn: EventNumber.make(Number(activeA.read) + 1),
+        acceptedAt: Schema.decodeUnknownSync(Timestamp)('2026-12-13T00:00:00.000Z'),
       })
-      expect(Number(store.latest('Direction', 'Write a document')?.version)).toBe(2)
+      expect(Number(store.latest('Direction', Name.make('Write a document'))?.version)).toBe(2)
 
       const before = (yield* b.eventsAfter(ReadPosition.make(0))).length
       const refused = yield* Effect.result(cliProposal(c, staleSubmitted.state, { ...staleLine, move: 'accept', input: {} }))
@@ -87,7 +86,7 @@ test('two projects share a version, a stale basis is refused, and sync follows t
       const after = yield* b.eventsAfter(ReadPosition.make(0))
       const added = after.slice(before)
 const synced = yield* syncGuidance(b)
-      expect(['Synced', 'Current']).toContain(synced)
+      expect(['Synced', 'Current']).toContain(synced.status)
       const projectB = yield* readProject(b)
       expect(projectPicks(projectB).get(directionKey)).toMatchObject({ number: 2 })
       return { added, projectB }
@@ -101,9 +100,10 @@ test('work guidance list and show read the shared store', () => withJournal(asyn
   const outcome = await Effect.runPromise(Effect.scoped(Effect.result(Effect.gen(function* () {
     const journal = yield* open(path)
     yield* journalGuidance(journal).append({
-      kind: 'Settings', name: 'settings', value: {
+      kind: 'Settings', name: Name.make('settings'), value: {
         _tag: 'Settings', retryLimit: RetryLimit.make(3), hostWait: HostWait.make(5),
-      }, source: 'project:cli', acceptedIn: EventNumber.make(1), acceptedAt: '2026-12-13T00:00:00.000Z',
+      }, source: Name.make('project:cli'), acceptedIn: EventNumber.make(1),
+      acceptedAt: Schema.decodeUnknownSync(Timestamp)('2026-12-13T00:00:00.000Z'),
     })
     return true
   }))))

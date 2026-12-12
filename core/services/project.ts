@@ -23,7 +23,7 @@ export {
   onboarding, pageFolder, projectName, projectNames, runArea, runAreaRelative, stopArea, workArea, workRoot, WORK,
 } from '../../src/store/path.ts'
 export { journalGuidance } from '../../src/store/project.ts'
-export { guidancePath, GUIDANCE_FORMAT, openGuidanceStore, sameGuidanceValue } from '../../src/store/guidance.ts'
+export { guidancePath, GUIDANCE_APPLICATION, GUIDANCE_FORMAT, openGuidanceStore, sameGuidanceValue } from '../../src/store/guidance.ts'
 export { attachObservation } from '../../src/store/locks.ts'
 
 const runnerRefusal = () => refuse('Unavailable', Rationale.make('Run this from a T3 Code thread or a tmux pane.'))

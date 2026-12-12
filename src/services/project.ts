@@ -5,6 +5,7 @@ import type { StoredEvent } from '../domain/project/events.ts'
 import type { CommandOutcome } from '../domain/project/task.ts'
 import type { Project } from '../domain/project/records.ts'
 import type { EventNumber, Of, ProjectName, ReadPosition, Refusal, OptionIndex } from '../domain/project/values.ts'
+import type { GuidanceStore } from '../store/guidance.ts'
 
 export interface Committed {
   readonly event: StoredEvent
@@ -21,6 +22,7 @@ export interface Journal {
   readonly directory: URL
   readonly database: URL
   readonly name: ProjectName
+  readonly guidance: GuidanceStore
   readonly eventsAfter: (after: Of<typeof ReadPosition>) => Effect.Effect<readonly StoredEvent[], Refusal>
   readonly transact: (edit: Write) => Effect.Effect<Committed, Refusal>
 }
