@@ -153,7 +153,7 @@ export const applyTaskMove = (
   const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined
   type Fields = Partial<Pick<Task, 'direction' | 'retryCount' | 'goal' | 'automaticRetry'>>
   const entered = (state: TaskState, fields: Fields = {}): Result.Result<Task, Refusal> => {
-    if (edge(taskLine, before._tag, move, state.phase._tag) !== 'Allowed') return wrongMove()
+    if (edge(taskLine, before._tag, move, state.phase._tag) !== 'Allowed') { return wrongMove() }
     return Result.succeed({ ...task, ...fields, ...state, changedIn: number })
   }
   const enterLeaf = (phase: LeafTask['phase'], fields?: Fields) =>
@@ -167,7 +167,7 @@ export const applyTaskMove = (
     return wrongMove()
   }
   if (task.changedIn > read) return stale()
-  if (before._tag !== event.from) return wrongMove()
+  if (before._tag !== event.from) { return wrongMove() }
   const drop = (why: typeof Rationale.Type, found: Of<typeof FoundField>) => {
     // The dropped result is its observation: reporting before the drop settles the attempt.
     // A Sent task's retained result (the tryAgain state) is that settled observation; carrying
@@ -412,7 +412,7 @@ export const applyTaskMove = (
           return enterParent({ _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: { _tag: 'None' } })
         const completed = completedResultOf(task)
         const plan = completed && recheckPlan(project, task, completed)
-        if (!completed || !plan) return wrongMove()
+        if (!completed || !plan) { return wrongMove() }
         const fields = { direction: plan.direction, retryCount: RetryCount.make(0) }
         if (task.work._tag === 'Parent') {
           if (completed.result._tag !== 'CollectedResults') return wrongMove()
@@ -494,7 +494,7 @@ export const applyTaskMove = (
       return applyRaisedMove(project, task, event, history, enterLeaf, enterParent)
     }
     case 'Sent': {
-      if (before._tag !== event.from) return wrongMove()
+      if (before._tag !== event.from) { return wrongMove() }
       if (event.move === 'raise') {
         if (event.input._tag === 'Budget') {
           if (event.actor._tag !== 'Human' || !budgetSpentNow(project, task, history, event.at)) return wrongMove()
@@ -565,7 +565,7 @@ export const applyTaskMove = (
       })
     }
     case 'Working': {
-      if (before._tag !== event.from) return wrongMove()
+      if (before._tag !== event.from) { return wrongMove() }
       const { attempt } = before
       if (event.move === 'raise') {
         if (actor._tag !== 'Session') return wrongActor()
@@ -648,7 +648,7 @@ export const applyTaskMove = (
       }, latest ? { direction: latest } : {})
     }
     case 'ReadyToReview': {
-      if (before._tag !== event.from) return wrongMove()
+      if (before._tag !== event.from) { return wrongMove() }
       if (actor._tag !== 'Human') return wrongActor()
       if (event.move === 'recheck') {
         if (event.input._tag !== 'Recheck') return wrongMove()
@@ -680,7 +680,7 @@ export const applyTaskMove = (
       return result._tag === 'Attempt' ? enterLeaf({ ...reviewing, result }) : enterParent({ ...reviewing, result })
     }
     case 'Reviewing': {
-      if (before._tag !== event.from) return wrongMove()
+      if (before._tag !== event.from) { return wrongMove() }
       const { result } = before
       if (event.move === 'recheck') {
         if (event.input._tag !== 'Recheck') return wrongMove()

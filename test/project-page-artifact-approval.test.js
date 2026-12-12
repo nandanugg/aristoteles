@@ -35,7 +35,7 @@ const latestDirection = (project) => {
     phase._tag === 'Accepted' && subject.value._tag === 'Direction')
   if (accepted?.phase._tag !== 'Accepted' || accepted.subject.value._tag !== 'Direction')
     throw new Error('Missing an accepted direction')
-  return { number: accepted.phase.number, acceptedIn: accepted.phase.acceptedIn, value: accepted.subject.value }
+  return { kind: 'Direction', name: accepted.subject.value.name, number: accepted.phase.number }
 }
 
 // Open a task naming an artifact and report a write citing it.

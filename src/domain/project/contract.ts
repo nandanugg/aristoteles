@@ -2,8 +2,10 @@ import { Schema } from 'effect'
 import type { Project } from './records.ts'
 import type { Partition } from './task-tree.ts'
 import type { Task } from './task.ts'
-import type { Version } from './version.ts'
-import { ContractText, EventNumber, ReadPosition, TaskKey, type Of } from './values.ts'
+import { versionOf } from './version.ts'
+import { ContractText, EventNumber, ReadPosition, TaskKey, VersionNumber, type Of } from './values.ts'
+
+
 
 // The partition a contract was written against, named by the event that accepted it.
 // The parts and their order stay on the parent; the basis names that one partition so a
@@ -22,10 +24,24 @@ export const ContractValue = Schema.TaggedStruct('Contract', {
   basis: ContractBasis,
 })
 export type ContractValue = Of<typeof ContractValue>
+// A contract pin is task-specific and never in the guidance store: it carries the exact
+// accepted contract value and instant the part started under. A proposal's contract basis
+// reuses the same Present member, so no contract-version type is introduced.
+export const ContractPin = Schema.Union([
+  Schema.TaggedStruct('None', {}),
+  Schema.TaggedStruct('Present', { version: versionOf(ContractValue) }),
+])
+export type ContractPin = Of<typeof ContractPin>
 // The parent a contract belongs to.
 export const ContractSubject = Schema.TaggedStruct('Contract', { parent: TaskKey })
 
-export type AcceptedContract = Version<ContractValue>
+// The accepted contract value and instant stay in the journal; only the contract is
+// task-specific, so this is the value-bearing pin shape and not a guidance Version.
+export type AcceptedContract = Readonly<{
+  number: Of<typeof VersionNumber>
+  value: ContractValue
+  acceptedIn: Of<typeof EventNumber>
+}>
 
 // The latest accepted contract for this parent. A replacement keeps the earlier
 // version addressable, so only the newest accepted one applies. The Contract subject

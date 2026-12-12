@@ -131,7 +131,7 @@ test('proposal queue launches the host’s fresh child and retains the reviewed 
     expect(yield* Effect.result(cliProposal(journal, submitted.state, choose()))).toMatchObject(missing('Stale'))
     const committed = yield* cliProposal(journal, reviewed.state, choose())
     const acceptedProposal = committed.state.proposals.get(first.key)
-    expect(acceptedProposal?.phase).toMatchObject({ _tag: 'Accepted', number: 1 })
+    expect(acceptedProposal?.phase).toMatchObject({ _tag: 'Accepted', number: 2 })
     expect(acceptedProposal?.phase).not.toHaveProperty('version')
     expect(acceptedProposal?.subject.value).toEqual(direction)
     const reopened = yield* open(path, 'Read')
@@ -251,7 +251,7 @@ test('only the owner changes a responsibility, which takes effect after review a
     expect(Result.getOrThrow(applyEvent(proposalOnly, accepted.following[0]!))).toEqual(accepted.state)
     const host = responsibilityOf(accepted.state, hostRole(accepted.state).key)!
     expect(host.value.summary).toBe(value.summary)
-    expect(Number(host.number)).toBe(2)
+    expect(Number(host.number)).toBe(1)
     expect(staffingVersion(accepted.state)?.value).toEqual(staffingVersion(staffed)?.value)
     expect(staffByKey(accepted.state, staff.key)?.roles).toContain(hostRole(accepted.state).key)
     const acceptedSession = accepted.state.sessions.get(session.key)
@@ -509,7 +509,7 @@ test('a moved-basis direction draft still refuses acceptance after resubmission'
     }
     const value = (name: string) => ({ ...direction, name: Name.make(name) })
     const openProposal = (state: Project, key: Of<typeof ProposalKey>, directionValue: typeof direction,
-      previous: { readonly _tag: 'None' } | { readonly _tag: 'Version'; readonly version: Version<ProposalValue> }) =>
+      previous: { readonly _tag: 'None' } | { readonly _tag: 'Version'; readonly version: Of<typeof Version> }) =>
       cliProposal(journal, state, { ...line(key), move: 'open', input: {
         subject: { _tag: 'Onboarding' }, previous, value: directionValue,
       } })
@@ -531,7 +531,7 @@ test('a moved-basis direction draft still refuses acceptance after resubmission'
     const firstPhase = firstAccept.state.proposals.get(keys.first)?.phase
     if (firstPhase?._tag !== 'Accepted') return yield* Effect.die('the first direction must be accepted')
     const previous = { _tag: 'Version' as const, version: {
-      number: firstPhase.number, acceptedIn: firstPhase.acceptedIn, value: firstValue,
+      kind: 'Direction' as const, name: Name.make(String(firstValue.name)), number: firstPhase.number,
     } }
     // The draft is sent back while another direction based on the same version is accepted.
     const draftValue = value('Draft direction')

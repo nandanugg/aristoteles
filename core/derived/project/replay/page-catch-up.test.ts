@@ -31,12 +31,22 @@ const modelRevision = () => {
 // deterministic test below checks this mirror against the server's own snapshot JSON.
 const Snapshot = Schema.Struct({ project: Projection, events: StoredEvents })
 const encodeSnapshot = Schema.encodeSync(Snapshot)
+// The server also carries the shared guidance snapshot beside the journal; this witness
+// folds local proposals, so it reads the same project and events without that side map.
 const snapshotPayload = (journal: Journal) =>
   Effect.flatMap(projectSnapshot(journal), (response) =>
-    Effect.promise(() => response.json() as Promise<ReturnType<typeof encodeSnapshot>>))
+    Effect.promise(async () => {
+      const body = await response.json() as Record<string, unknown>
+      delete body.guidance
+      return body as ReturnType<typeof encodeSnapshot>
+    }))
 const eventsPayload = (journal: Journal, after: number) =>
   Effect.flatMap(projectEvents(journal, ReadPosition.make(after)), (response) =>
-    Effect.promise(() => response.json() as Promise<readonly unknown[]>))
+    Effect.promise(async () => {
+      const body = await response.json() as { events?: readonly unknown[] } | readonly unknown[]
+      if (Array.isArray(body)) return body
+      return (body as { events?: readonly unknown[] }).events ?? []
+    }))
 const snapshotAt = (events: readonly StoredEvent[], read: number) => {
   const kept = events.filter(({ number }) => number <= read)
   return encodeSnapshot({ project: Result.getOrThrow(foldWithHistory(kept)).state, events: kept })
@@ -95,7 +105,7 @@ test('an incomplete multi-line batch is refused whole and recovered from the sna
     const endedSnapshot = yield* snapshotPayload(journal)
     const batchPayload = yield* eventsPayload(journal, resumed.read)
     expect(batchPayload).toHaveLength(3)
-    expect(batchPayload.map((event) => Number((event as { number: unknown }).number)))
+    expect(batchPayload.map((event: unknown) => Number((event as { number: unknown }).number)))
       .toEqual(batch.map(({ number }) => Number(number)))
     // The local mirror the witness replay uses is the server's own snapshot JSON.
     expect(snapshotAt(events, resumed.read)).toEqual(resumedSnapshot)

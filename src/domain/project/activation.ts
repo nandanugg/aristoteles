@@ -1,7 +1,8 @@
 import { hostRole } from './roles.ts'
 import { Schema } from 'effect'
-import { acceptedVersions, type ProposalValue } from './proposal.ts'
-import type { Version } from './version.ts'
+import { acceptedVersion, acceptedVersions } from './proposal.ts'
+import { versionKey } from './version.ts'
+import { projectGuidance, projectPicks } from './project-maps.ts'
 import type { Project } from './records.ts'
 import { aiStaffOf, latestSession } from './staff.ts'
 import { EventNumber, FilePath, Name, Rationale, type Of } from './values.ts'
@@ -34,8 +35,22 @@ export type ProjectPhase = Of<typeof ProjectPhase>
 // history, so an Active page keeps its approved list when the next draft appears.
 const approvedAt = (
   project: Project, by: Of<typeof EventNumber>,
-): readonly [Version<ProposalValue>, ...Version<ProposalValue>[]] | null => {
-  const versions = acceptedVersions(project).filter(({ acceptedIn }) => acceptedIn < by)
+): readonly [NonNullable<ReturnType<typeof acceptedVersion>>, ...NonNullable<ReturnType<typeof acceptedVersion>>[]] | null => {
+  // A pick is one choice the owner made during onboarding; its picked versions are part
+  // of the approved set from the moment they are picked, so activation compares the same
+  // set before and after its own apply events.
+  const shared = [...projectPicks(project).values()].flatMap((version) => {
+    const value = projectGuidance(project).get(versionKey(version))
+    return value && (version.kind === 'Direction' || version.kind === 'Staffing')
+      ? [{ number: version.number, acceptedIn: EventNumber.make(1), value }] : []
+  })
+  const local = acceptedVersions(project).filter(({ acceptedIn }) => acceptedIn < by)
+  const localItems = new Set(local.flatMap(({ value }) => value._tag === 'Direction'
+    ? [versionKey({ kind: 'Direction', name: value.name })]
+    : value._tag === 'Staffing' ? [versionKey({ kind: 'Staffing', name: Name.make('staffing') })] : []))
+  const versions = [...local, ...shared.filter((_, index) =>
+    !localItems.has(versionKey([...projectPicks(project).values()].filter((version) =>
+      version.kind === 'Direction' || version.kind === 'Staffing')[index]!))) ]
     .sort((left, right) => Number(left.acceptedIn) - Number(right.acceptedIn))
   if (!versions.some(({ value }) => value._tag === 'Direction') ||
       !versions.some(({ value }) => value._tag === 'Staffing')) return null
@@ -48,7 +63,7 @@ const approvedAt = (
 // approved set and later proposals are ignored.
 export const approvedProposals = (
   project: Project, by?: Of<typeof EventNumber>,
-): readonly [Version<ProposalValue>, ...Version<ProposalValue>[]] | null => {
+): readonly [NonNullable<ReturnType<typeof acceptedVersion>>, ...NonNullable<ReturnType<typeof acceptedVersion>>[]] | null => {
   if (by !== undefined) return approvedAt(project, by)
   const proposals = [...project.proposals.values()]
   if (proposals.some(({ phase }) => phase._tag !== 'Accepted' && phase._tag !== 'Removed')) return null

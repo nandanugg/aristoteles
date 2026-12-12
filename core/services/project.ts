@@ -20,6 +20,8 @@ import { Address, Rationale, Runner, refuse, type Of, type Refusal } from '../sc
 
 export { PROJECT_APPLICATION, PROJECT_FORMAT } from '../../src/store/schema.ts'
 export { dbPath } from '../../src/store/path.ts'
+export { journalGuidance } from '../../src/store/project.ts'
+export { guidancePath, GUIDANCE_FORMAT, openGuidanceStore, sameGuidanceValue } from '../../src/store/guidance.ts'
 export { attachObservation } from '../../src/store/locks.ts'
 
 export const withProjectEnv = (vars: Readonly<Record<string, string | undefined>>) =>
@@ -79,3 +81,4 @@ export const providerSessionLaunchUuid = (key: string) => {
   const suffix = key.startsWith('session:') ? key.slice('session:'.length) : key
   return providerSessionUuid(suffix)
 }
+export type { GuidanceAppend, GuidanceRow, GuidanceStore } from '../../src/store/guidance.ts'

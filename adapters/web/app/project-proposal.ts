@@ -169,7 +169,7 @@ function FixReview({ proposal, project, read, submit }: {
           <section aria-label="Why this fix"><h4>Why this fix</h4>
             ${taskProblemWords(task).map((words, at) => html`<p key=${at}>${words}</p>`)}</section>` : null}
         ${changeBody}
-        ${artifactChanges(proposalArtifactDiff(proposal))}
+        ${artifactChanges(proposalArtifactDiff(project, proposal))}
         ${reviewedFacts ? reviewFactsView({ facts: reviewedFacts }) : null}
         ${refused ? html`<p role="alert">Review refused: ${refused.why}</p>
           ${risk._tag === 'Direct' ? html`<section aria-label="Refused review facts">
@@ -240,10 +240,12 @@ function ProposalCard({ proposal, project, read, submit, openDirection, stateWor
           <li>Retry limit · ${value.retryLimit}</li>
           <li>Host wait · ${value.hostWait} minutes</li></ul>`
           : value._tag === 'Direction' ? html`<p>${value.summary}</p>
-            ${artifactChanges(proposalArtifactDiff(proposal))}
+            ${artifactChanges(proposalArtifactDiff(project, proposal))}
             <button class="btn" type="button"
               onClick=${() => openDirection(proposal.key)}>Read direction</button>`
-            : html`<p>${value.summary}</p><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}
+            : value._tag === 'Pick' ? html`<ul aria-label="Picked guidance">
+              ${value.picked.map((version) => html`<li>${version.kind} · ${version.name} · version ${version.number}</li>`)}</ul>`
+              : html`<p>${value.summary}</p><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}
     ${phase._tag === 'WaitingForOwner' ? html`
       <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
         ${may('accept') ? html`<button class="btn primary" disabled=${busy}

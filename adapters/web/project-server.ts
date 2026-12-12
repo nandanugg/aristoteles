@@ -3,7 +3,7 @@ import { isIP } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import { Cause, Effect, Exit, Schema } from 'effect'
-import { Authority, CommitSubmission } from '../../core/actions/project.ts'
+import { Authority, CommitSubmission, syncGuidance } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import { runReadyTaskCommands, runTaskCommands } from '../../core/effects/project-commands.ts'
 import { ReadPosition, Refusal, Rationale, Owner, StaffSessionKey, refuse, type Of } from '../../core/schema/project.ts'
@@ -168,6 +168,8 @@ export const startProjectServer = async (dir: string, vars: Readonly<Record<stri
   const reviews = Effect.scoped(Effect.flatMap(openProjectJournal(key, 'Write'), (journal) => projectRuns(dir, db, journal, vars).review))
   const watched = Effect.gen(function* () {
     const journal = yield* openProjectJournal(key, 'Write')
+    // A newer shared guidance version lands before this tick reads the project.
+    yield* Effect.ignore(syncGuidance(journal))
     const project = yield* readOpenProject(journal)
     const operations = projectRuns(dir, db, journal, vars)
     yield* Effect.result(runReadyTaskCommands(journal, commands))

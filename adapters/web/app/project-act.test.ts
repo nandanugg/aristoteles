@@ -107,13 +107,13 @@ const pipelineRole = Schema.decodeUnknownSync(Role)({
     value: { summary: 'Guide work.', introduction: 'Read the evidence.', duties: ['Check output'] },
   },
 })
-const project = Schema.decodeUnknownSync(Project)({
+const project = { ...Schema.decodeUnknownSync(Project)({
   owner, roles: [hostRole, pipelineRole],
   openedIn: EventNumber.make(1),
   staffing: { _tag: 'Staffing', staff: [worker], subscriptions: [subscription] },
   proposals: [], sessions: [...sessions.values()], tasks: [], questions: [], acts: [],
   phase: { _tag: 'Onboarding' }, changedIn: EventNumber.make(4), read: ReadPosition.make(4),
-})
+}), picks: new Map(), guidance: new Map() }
 const declined = RelayedAct.make({
   key: RelayedActKey.make('act:drop'),
   move: {

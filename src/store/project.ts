@@ -9,6 +9,8 @@ import { continuingBatch } from '../../core/state/project.ts'
 import { Env } from '../services/io.ts'
 import type { Journal } from '../services/project.ts'
 import { dbPath, legacyDbPath } from './path.ts'
+import { emptyGuidanceStore, guidancePath, openGuidanceStore } from './guidance.ts'
+import type { GuidanceStore } from './guidance.ts'
 import { PROJECT_APPLICATION, PROJECT_EVENTS, PROJECT_FORMAT } from './schema.ts'
 
 const eventJson = Schema.fromJsonString(StoredEvent)
@@ -194,6 +196,10 @@ const prepare = (db: Database, mode: 'Read' | 'Write' | 'Create'): void => {
   db.exec(`PRAGMA user_version = ${PROJECT_FORMAT}`)
 }
 
+const guidanceStores = new Map<string, GuidanceStore>()
+export const journalGuidance = (journal: Journal): GuidanceStore =>
+  guidanceStores.get(journal.directory.href) ?? emptyGuidanceStore('')
+
 const journal = (db: Database, directory: URL, database: URL): Journal => {
   const partition = directory.href
   const select = db.query<{ number: number; event: string }, [string, number]>(
@@ -289,6 +295,14 @@ const openJournal = (
     sql(() => connection(path, choice.ignored, mode)),
     (connection) => Effect.sync(() => connection.close()),
   )
+  const storePath = guidancePath(dir)
+  const guidance = existsSync(storePath)
+    ? yield* openGuidanceStore(dir, mode === 'Read' ? 'Read' : 'Write')
+    : mode === 'Read' ? emptyGuidanceStore(storePath)
+      : yield* openGuidanceStore(dir, 'Create')
+  const storeKey = pathToFileURL(resolve(dir)).href
+  guidanceStores.set(storeKey, guidance)
+  yield* Effect.addFinalizer(() => Effect.sync(() => { guidanceStores.delete(storeKey) }))
   yield* sql(() => {
     db.exec('PRAGMA busy_timeout = 5000')
     if (mode === 'Create') db.transaction(() => prepare(db, mode)).immediate()

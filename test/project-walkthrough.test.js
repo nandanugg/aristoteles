@@ -417,9 +417,9 @@ exec sleep 900
     await browser.step('W14 direction-accept', async () => {
       const { version } = await acceptOnPage('proposal:direction')
       const acceptedProposal = (await state()).proposals.find((proposal) => proposal.key === 'proposal:direction')
-      accepted = { number: acceptedProposal.phase.number, acceptedIn: acceptedProposal.phase.acceptedIn,
-        value: acceptedProposal.subject.value }
-      promptRule = accepted.value.standards[0].rules[1]
+      accepted = { kind: 'Direction', name: acceptedProposal.subject.value.name,
+        number: acceptedProposal.phase.number }
+      promptRule = acceptedProposal.subject.value.standards[0].rules[1]
       expect(version).toBe(accepted.number)
     })
 
@@ -504,7 +504,7 @@ exec sleep 900
       await page.keyboard.press('Escape')
       await browser.read((await state()).read)
       const { version } = await acceptOnPage(proposal.key)
-      expect(version).toBeGreaterThan(1)
+      expect(version).toBe(1)
       await page.getByRole('tab', { name: 'Roles', exact: true }).click()
       await page.locator('section[aria-label="Roles"] button.review-card')
         .filter({ hasText: pipelineRole.name }).first().click()
@@ -1115,7 +1115,7 @@ exec sleep 900
       const settingsText = await dialog.locator('section[aria-label="Project settings"]').innerText()
       for (const words of ['Built-in defaults', 'Retry limit', 'Host wait']) expect(settingsText).toContain(words)
       const rolesText = await dialog.locator('section[aria-label="Roles"]').innerText()
-      for (const words of ['Pipeline', 'responsibility v2', 'Checker', 'responsibility v1']) expect(rolesText).toContain(words)
+      for (const words of ['Pipeline', 'responsibility v1', 'Checker', 'responsibility v1']) expect(rolesText).toContain(words)
       const subscriptionsText = await dialog.locator('section[aria-label="Subscriptions"]').innerText()
       expect(subscriptionsText).toContain('local fixed')
       expect(subscriptionsText).toContain('No estimate')

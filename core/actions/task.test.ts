@@ -58,7 +58,7 @@ test('the host sends a checked brief only after work starts and its basis stays 
     expect(sent.event.input).not.toHaveProperty('attachments')
     expect(sent.event.input).toMatchObject({ _tag: 'Brief', role: host.key })
     const task = sent.state.tasks.get(draft.key)!
-    expect(task.direction.acceptedIn).toBe(draft.direction.acceptedIn)
+    expect(task.direction.number).toBe(draft.direction.number)
     expect(task).not.toHaveProperty('stages')
     expect(task).not.toHaveProperty('attachments')
     expect(task).not.toHaveProperty('omitted')

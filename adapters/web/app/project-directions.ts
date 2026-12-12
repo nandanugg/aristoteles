@@ -283,7 +283,7 @@ function DirectionModal({ project, proposalKey, submit, onClose }: {
   const body = html`${directionBody({ direction, project })}
     ${proposal.phase._tag === 'Accepted'
       ? html`<p class="muted">Version ${proposal.phase.number} · ${proposalBasisWords(proposal.basis)}</p>` : null}
-    ${artifactChanges(proposalArtifactDiff(proposal))}
+    ${artifactChanges(proposalArtifactDiff(project, proposal))}
     ${questions.length ? html`<section class="review-questions" aria-label="Questions">
       ${questions.map((question) => questionCard({
         key: question.changedIn, question, owner: { _tag: 'Proposal', key: proposal.key },

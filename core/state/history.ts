@@ -1,7 +1,7 @@
 import {
-  BudgetMinutes, noBudget, runRoot, TokenCount, workSession,
+  BudgetMinutes, Name, noBudget, runRoot, TokenCount, workSession,
   type Budget, type CompletedResult, type EventNumber, type Of, type PartResult, type Project,
-  type StaffSessionKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
+  type ProposalValue, type StaffSessionKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
 } from '../schema/project.ts'
 
 // The journal owns history: every Done result is resolved by its own event. The map's
@@ -20,12 +20,18 @@ export type RunMeter = Readonly<{
   readonly added: ReadonlyMap<Of<typeof TaskKey>, Budget>
   readonly lastHeld: ReadonlyMap<Of<typeof StaffSessionKey>, readonly Of<typeof TaskKey>[]>
 }>
-export type History = ReadonlyMap<Of<typeof EventNumber>, Completed> & RunMeter
+// The guidance snapshot is the fold's read of the shared store: item key -> latest
+// ProposalValue. The fold cannot open SQLite, so the caller supplies one snapshot per fold.
+export type History = ReadonlyMap<Of<typeof EventNumber>, Completed> & RunMeter & {
+  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
+}
 
 const emptyMeter: RunMeter = {
   reported: new Map(), openedAt: new Map(), spent: new Map(), added: new Map(), lastHeld: new Map(),
 }
-export const noHistory: History = Object.assign(new Map<Of<typeof EventNumber>, Completed>(), emptyMeter)
+export const noGuidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = new Map()
+export const noHistory: History = Object.assign(new Map<Of<typeof EventNumber>, Completed>(),
+  emptyMeter, { guidance: noGuidance })
 
 // The one reading of a session event's reported total: a manual report and a Paused/Ended
 // observation both state the provider's measured total; a Live observation states none.

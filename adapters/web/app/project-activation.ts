@@ -8,7 +8,7 @@ import {
   ApprovedFiles, Markdown, Name, Rationale, Refusal, Submission, approvedProposals, boundHostSession, hostRole, hostSession,
   aiStaffOf, projectLine, roleOf, staffingVersion,
   type ApprovedFile, type ApprovedArtifacts, type Of, type Project, type ProjectPhase, type Proposal,
-  type ProposalValue, type Version,
+  type ProposalValue,
 } from '../../../core/schema/project.ts'
 import { icons, icon } from './icons.ts'
 import { inline } from './markdown.ts'
@@ -43,7 +43,8 @@ const valueTitle = (project: Project, value: ProposalValue): string =>
       : value._tag === 'Contract' ? 'Contract'
         : value._tag === 'Settings' ? 'Project settings'
           : value._tag === 'Role' ? `${value.name} role`
-            : `${roleOf(project, value.role)?.name ?? value.role} responsibility`
+            : value._tag === 'Pick' ? 'Guidance picks'
+              : `${roleOf(project, value.role)?.name ?? value.role} responsibility`
 
 const proposalTitle = (project: Project, proposal: Proposal): string =>
   valueTitle(project, proposal.subject.value)
@@ -84,7 +85,7 @@ const gateWords = (project: Project): readonly string[] => {
   ]
 }
 
-const approvedVersions = (project: Project, phase: ProjectPhase): readonly Version<ProposalValue>[] =>
+const approvedVersions = (project: Project, phase: ProjectPhase): readonly NonNullable<ReturnType<typeof approvedProposals>>[number][] =>
   phase._tag === 'Onboarding' ? approvedProposals(project) ?? []
     : approvedProposals(project, phase.approvedIn) ?? []
 
@@ -199,7 +200,7 @@ function ActivationPanel({ project, submit, markerFiles }: {
         </div>
         <button class="btn" disabled=${busy} onClick=${reviewFiles}>Review again</button>
         <button class="btn primary" disabled=${busy} onClick=${() =>
-          void send({ read, line: 'Project', move: NEXT.move, input: { files: reviewed!, artifacts: chosen } })}>Approve and activate</button>`
+          void send({ read, line: 'Project', move: NEXT.move, input: { files: reviewed!, artifacts: chosen, picks: [] } })}>Approve and activate</button>`
         : html`<button class="btn primary" disabled=${busy} onClick=${reviewFiles}>Review activation files</button>`}
     </div>` : null}
     ${activation._tag === 'Activating' ? html`<p>Setup files are approved. Waiting for the host to acknowledge

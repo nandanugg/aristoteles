@@ -142,7 +142,10 @@ exec sleep 90
     trackPageServer(db, dir)
     const state = async () => (await (await fetch(new URL('api/project/snapshot', url))).json()).project
     const basis = async () => '--on=' + (await state()).read
-    const events = async () => (await fetch(new URL('api/project/events?after=0', url))).json()
+    const events = async () => {
+      const body = await (await fetch(new URL('api/project/events?after=0', url))).json()
+      return Array.isArray(body) ? body : body.events
+    }
     const submit = (body, route = 'api/project/submissions') => fetch(new URL(route, url), {
       method: 'POST', headers: { origin: url.origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
     })
@@ -325,11 +328,12 @@ exec sleep 90
     const project = await state()
     const acceptedProposal = project.proposals.find(({ key }) => key === 'proposal:direction')
     const accepted = {
+      kind: 'Direction',
+      name: acceptedProposal.subject.value.name,
       number: acceptedProposal.phase.number,
-      acceptedIn: acceptedProposal.phase.acceptedIn,
-      value: acceptedProposal.subject.value,
     }
-    const prompt = accepted.value.standards[0].rules[1]
+    const acceptedValue = acceptedProposal.subject.value
+    const prompt = acceptedValue.standards[0].rules[1]
     writeFileSync(join(dir, 'sample.md'), 'Local first result\n')
     const task = async (key, name) => {
       put('task.yaml', { key, name, goal: 'Write the local result', role: pipeline.key, reviewer: { _tag: 'Role', key: project.roles.find(({ _tag }) => _tag === 'Pipeline').key },
@@ -344,7 +348,7 @@ exec sleep 90
       return apply(['report', key, await basis(), '--file=report.yaml'], live.token, label)
     }
     const workBrief = await ok(['wait'], live)
-    for (const rule of accepted.value.standards[0].rules) expect(workBrief).toContain(rule.text)
+    for (const rule of acceptedValue.standards[0].rules) expect(workBrief).toContain(rule.text)
     const beforeCrash = await report(key, {}, 'begin')
     const finish = async (attempt, result, outcome, work = { key, name, returned: true }) => {
       const { key, name, returned: expectingReturn = true, found } = work
@@ -358,7 +362,7 @@ exec sleep 90
       await apply(['wait'], live.token, 'assign task review')
       const child = await fresh(before)
       expect(await ok(['wait'], { token: child.token })).toContain('Clear wording')
-      const { name: directionName, text } = accepted.value
+      const { name: directionName, text } = acceptedValue
       put('facts.yaml', { outcomes: [
         { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionName, text }, evidence: taskEvidence(result) },
         { _tag: outcome, criterion: prompt, evidence: taskEvidence(result) },

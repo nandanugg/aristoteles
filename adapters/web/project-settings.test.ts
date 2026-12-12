@@ -122,7 +122,7 @@ test('the gear re-bases an equal-value settings draft and acceptance stores the 
     expect(pending?.subject.value).toMatchObject({ _tag: 'Settings', retryLimit: 3, hostWait: 5 })
     // The draft's basis is still version 1, not the version 2 that made its value current.
     expect(pending?.basis).toMatchObject({ _tag: 'Version', version: {
-      number: versionOne.number, acceptedIn: versionOne.acceptedIn,
+      kind: 'Settings', name: 'settings', number: versionOne.number,
     } })
     expect(approvedProposals(blocked)).toBeNull()
     // The gear's edit re-bases the draft on version 2 and reaches Reviewing.
@@ -132,7 +132,7 @@ test('the gear re-bases an equal-value settings draft and acceptance stores the 
     expect(sent.proposals.get(draftKey)?.phase._tag).toBe('Reviewing')
     expect(sent.proposals.get(draftKey)?.subject.value).toMatchObject({ retryLimit: 4, hostWait: 5 })
     expect(sent.proposals.get(draftKey)?.basis).toMatchObject({ _tag: 'Version', version: {
-      number: versionTwo.number, acceptedIn: versionTwo.acceptedIn,
+      kind: 'Settings', name: 'settings', number: versionTwo.number,
     } })
     const settingsLines = [...sent.proposals.values()].filter(({ subject }) => subject.value._tag === 'Settings')
     expect(settingsLines.map(({ key }) => String(key)))
