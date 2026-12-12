@@ -9,7 +9,7 @@ import { cliProposal, evidence, settingsValue } from '../src/store/proposal.prob
 import { commandOutcomes, promptDirection, reportReview, resultInput, taskKey, taskLine, toWorking } from '../src/store/task.probe.ts'
 import { assignProposalReview } from '../core/actions/proposal.ts'
 import { startChild } from '../core/actions/staff-session.ts'
-import { Direction, ProposalKey, type Project } from '../core/schema/project.ts'
+import { Direction, ProposalKey, Rationale, type Project } from '../core/schema/project.ts'
 import type { Journal } from '../core/services/project.ts'
 import { startProjectServer } from '../adapters/web/project-server.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
@@ -62,7 +62,7 @@ test('the board fix card and modal say Risky once and show the diff, facts and m
     const assigned = yield* assignProposalReview(journal, draft, live, state.read)
     state = (yield* cliProposal(journal, assigned.state, {
       ...proposalLine, move: 'review',
-      input: { facts: evidence('Holds', 'Direction', true) },
+      input: { facts: evidence('Holds', 'Direction', { _tag: 'Risky', why: Rationale.make('It rewrites the rule.') }) },
     }, { _tag: 'Review', session: live, ...proposalLine, queuedIn: draft.changedIn })).state
     expect(state.proposals.get(proposalLine.key)?.phase._tag).toBe('WaitingForOwner')
 
@@ -89,10 +89,15 @@ test('the board fix card and modal say Risky once and show the diff, facts and m
       expect(modalText.match(/Risky/gu)?.length).toBe(1)
       expect(modalText).toContain(header)
       expect(modalText).toContain('Changed rules')
+      expect(modalText).toContain('Readable result')
+      expect(modalText).toContain('was: "Use clear wording."')
+      expect(modalText).toContain('now: "Use a clear, short result."')
+      expect(modalText).toContain('No rule is removed.')
       expect(modalText).toContain('1 other rule unchanged.')
       expect(modalText).not.toContain('unchanged criteria keep')
       expect(modalText).toContain('Review facts')
-      expect(modalText).toContain('F1 Direct scope · Holds')
+      expect(modalText).toContain('D1 Grounded · Holds')
+      expect(modalText).not.toContain('F1 Direct scope')
       expect(modalText).not.toContain('task:sample')
       expect(modalText).not.toContain('proposal:fix')
       for (const action of ['Accept', 'Remove', 'Send back'])

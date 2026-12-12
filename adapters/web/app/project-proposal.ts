@@ -4,7 +4,7 @@ import { reviewEvidence } from './project-evidence.ts'
 import { reviewInput } from './review-input.ts'
 import { Result } from 'effect'
 import {
-  Rationale, Name, proposalArtifactDiff, roleOf, type Of, type Project, type Proposal as ProjectProposal,
+  Rationale, Name, guidanceFixReviewRule, proposalArtifactDiff, roleOf, type Of, type Project, type Proposal as ProjectProposal,
   type ProposalKey, type ProposalValue, type ReadPosition, type Refusal as ProjectRefusal,
   type ReviewFacts, type Submission,
 } from '../../../core/schema/project.ts'
@@ -99,6 +99,14 @@ function FixReview({ proposal, project, read, submit }: {
   const risk = subject.risk
   const refused = phase.review._tag === 'Refused' ? phase.review : undefined
   const reviewed = phase.review._tag === 'Reviewed' ? phase.review : undefined
+  // F1 belongs to a Direct fix. A Risky review's facts are the guidance's own criteria, even
+  // if an older record still carries the Direct criterion.
+  const reviewedFacts = reviewed === undefined ? undefined
+    : risk._tag === 'Risky'
+      ? { ...reviewed.facts,
+          outcomes: reviewed.facts.outcomes.filter(({ criterion }) =>
+            JSON.stringify(criterion) !== JSON.stringify(guidanceFixReviewRule)) }
+      : reviewed.facts
   const before = task === undefined ? undefined : latestDirection(project, task.direction, proposal.key)
   const change = task === undefined || before === undefined || subject.value._tag !== 'Direction'
     ? undefined : guidanceDiff(project, task, before, { ...before, value: subject.value })
@@ -118,6 +126,12 @@ function FixReview({ proposal, project, read, submit }: {
   const judgement = risk._tag === 'Risky'
     ? `Guidance fix · Risky — ${risk.why}`
     : `Guidance fix · Direct — ${refused === undefined ? 'the review held it as a small addition.' : `Review refused: ${refused.why}`}`
+  // A rewrite is one change, not an addition beside a removal. The paired sides stay in the
+  // engine's diff for its recheck; here they are shown once as was/now.
+  const rewrittenNow = new Set(change?.rewritten.map(({ now }) => JSON.stringify(now)) ?? [])
+  const rewrittenWas = new Set(change?.rewritten.map(({ was }) => JSON.stringify(was)) ?? [])
+  const added = change?.changed.filter((criterion) => !rewrittenNow.has(JSON.stringify(criterion))) ?? []
+  const removed = change?.removed.filter((criterion) => !rewrittenWas.has(JSON.stringify(criterion))) ?? []
   const changeBody = task === undefined ? null
     : subject.value._tag !== 'Direction' ? (subject.value._tag === 'Staffing'
       ? staffingView({ plan: subject.value, project })
@@ -126,12 +140,17 @@ function FixReview({ proposal, project, read, submit }: {
       : change === undefined ? null : html`
         <section aria-label="Guidance change">
           <h4>Changed rules</h4>
-          ${change.changed.length ? html`<ul>${change.changed.map((criterion, index) =>
-            html`<li key=${index}>${taskCriterionWords(project, task, criterion)} · ${criterion.text}</li>`)}</ul>`
-            : html`<p class="muted">No rule is added or rewritten.</p>`}
+          ${change.rewritten.length ? html`<ul aria-label="Rewritten rules">${change.rewritten.map((pair, index) =>
+            html`<li key=${'rewritten:' + index} class="criterion-rewrite">
+              <strong>${taskCriterionWords(project, task, pair.now)}</strong>
+              <p class="muted">was: "${pair.was.text}"</p>
+              <p class="muted">now: "${pair.now.text}"</p></li>`)}</ul>` : null}
+          ${added.length ? html`<ul>${added.map((criterion, index) =>
+            html`<li key=${'added:' + index}>${taskCriterionWords(project, task, criterion)} · ${criterion.text}</li>`)}</ul>`
+            : change.rewritten.length ? null : html`<p class="muted">No rule is added or rewritten.</p>`}
           <h4>Removed rules</h4>
-          ${change.removed.length ? html`<ul>${change.removed.map((criterion, index) =>
-            html`<li key=${index}>${taskCriterionWords(project, task, criterion)} · ${criterion.text}</li>`)}</ul>`
+          ${removed.length ? html`<ul>${removed.map((criterion, index) =>
+            html`<li key=${'removed:' + index}>${taskCriterionWords(project, task, criterion)} · ${criterion.text}</li>`)}</ul>`
             : html`<p class="muted">No rule is removed.</p>`}
           <p class="muted">${change.unaffected.length} other ${change.unaffected.length === 1 ? 'rule' : 'rules'} unchanged.</p>
         </section>`
@@ -151,8 +170,11 @@ function FixReview({ proposal, project, read, submit }: {
             ${taskProblemWords(task).map((words, at) => html`<p key=${at}>${words}</p>`)}</section>` : null}
         ${changeBody}
         ${artifactChanges(proposalArtifactDiff(proposal))}
-        ${reviewed ? reviewFactsView({ facts: reviewed.facts }) : null}
-        ${refused ? html`<p role="alert">Review refused: ${refused.why}</p>` : null}
+        ${reviewedFacts ? reviewFactsView({ facts: reviewedFacts }) : null}
+        ${refused ? html`<p role="alert">Review refused: ${refused.why}</p>
+          ${risk._tag === 'Direct' ? html`<section aria-label="Refused review facts">
+            <p><strong>${guidanceFixReviewRule.name} · Holds</strong></p>
+            <p class="muted">${guidanceFixReviewRule.text}</p></section>` : null}` : null}
         <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
           ${may('accept') ? html`<button class="btn primary" disabled=${busy}
             onClick=${() => void choose({ move: 'accept', input: {} })}>Accept</button>` : null}

@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { Rule } from './direction.ts'
+import type { Risk } from './lines.ts'
 import type { ProposalValue } from './proposal.ts'
 import { FilePath, LineNumber, Name, QuoteText } from './values.ts'
 import { guideText, reviewQuestion } from '../../../guides/short.ts'
@@ -153,8 +154,10 @@ export const proposalReviewDirection = {
   },
 } as const
 
-// Every guidance fix carries this one extra criterion, whichever value it changes. A Direct
-// fix cannot be accepted by its review unless the reviewer reports an outcome for it.
+// A Direct guidance fix carries this one extra criterion, whichever value it changes. Its
+// review cannot accept the fix unless the reviewer reports an outcome for it. A Risky fix
+// never needs it: the owner judges the whole guidance change, so the review stays with the
+// guidance's own criteria.
 export const guidanceFixReviewRule = prompt('F1 Direct scope', reviewQuestion('F1'),
   'raised',
   fromRaised(47, '`Direct` is a small, scoped addition, such as a new rule scoped to some tasks;'),
@@ -162,6 +165,8 @@ export const guidanceFixReviewRule = prompt('F1 Direct scope', reviewQuestion('F
   'The fix rewrites an existing rule and removes a stage while judging itself Direct.')
 
 export const proposalReviewRules = (
-  kind: ProposalValue['_tag'], fix = false,
+  kind: ProposalValue['_tag'], risk?: Risk,
 ): readonly typeof Rule.Type[] =>
-  fix ? [...proposalReviewDirection.rules[kind], guidanceFixReviewRule] : proposalReviewDirection.rules[kind]
+  risk?._tag === 'Direct'
+    ? [...proposalReviewDirection.rules[kind], guidanceFixReviewRule]
+    : proposalReviewDirection.rules[kind]

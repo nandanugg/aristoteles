@@ -85,16 +85,18 @@ test('every built-in proposal rule quotes its shipped skill and requires both ex
   }
 })
 
-test('a fix review brief carries the judgement and one fixed Direct criterion', () => {
+test('a fix review brief carries the judgement and F1 only for a Direct fix', () => {
   const base = { _tag: 'Fix' as const, task: TaskKey.make('task:fix'), value: direction }
   const risky = proposalReviewText({ ...base, risk: { _tag: 'Risky', why: Rationale.make('It rewrites a rule.') } })
   expect(risky).toContain('Judgement: Risky')
   expect(risky).toContain('Why: It rewrites a rule.')
   expect(proposalReviewText({ ...base, risk: { _tag: 'Direct' } })).toContain('Judgement: Direct')
-  expect(proposalReviewRules('Direction', true)).toContain(guidanceFixReviewRule)
+  expect(proposalReviewRules('Direction', { _tag: 'Direct' })).toContain(guidanceFixReviewRule)
   expect(guidanceFixReviewRule.name).toBe(Name.make('F1 Direct scope'))
   expect(guidanceFixReviewRule.verification._tag).toBe('Prompt')
-  expect(proposalReviewRules('Direction', false)).not.toContain(guidanceFixReviewRule)
+  expect(proposalReviewRules('Direction', { _tag: 'Risky', why: Rationale.make('It rewrites a rule.') }))
+    .not.toContain(guidanceFixReviewRule)
+  expect(proposalReviewRules('Direction')).not.toContain(guidanceFixReviewRule)
 })
 
 test('proposal queue launches the host’s fresh child and retains the reviewed version at acceptance', () => withJournal((path) =>

@@ -556,7 +556,8 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
         return yield* Effect.fail(refuse('RetiredSession', Rationale.make('Read from the current fresh review.')))
       return [...updates, 'Draft for review (proposal.json)', proposalReviewText(proposal.subject),
         proposalReviewDirection.name,
-        JSON.stringify(proposalReviewRules(proposal.subject.value._tag, proposal.subject._tag === 'Fix'), null, 2),
+        JSON.stringify(proposalReviewRules(proposal.subject.value._tag,
+          proposal.subject._tag === 'Fix' ? proposal.subject.risk : undefined), null, 2),
         guideText('pointer/Review', { key: proposal.key, read: view.read }),
         continuation(view.read),
       ]

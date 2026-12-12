@@ -63,7 +63,8 @@ const reviewFixCommitted = (journal: Journal, project: Project) => Effect.gen(fu
   if (!draft || live?._tag !== 'Live') throw new Error('Missing fix review duty')
   const { state } = yield* assignProposalReview(journal, draft, live, project.read)
   return yield* cliProposal(journal, state, { ...proposalLine, move: 'review', input: {
-    facts: evidence('Holds', draft.subject.value._tag, draft.subject._tag === 'Fix'),
+    facts: evidence('Holds', draft.subject.value._tag,
+      draft.subject._tag === 'Fix' ? draft.subject.risk : undefined),
   } },
     { _tag: 'Review', session: live, ...proposalLine, queuedIn: draft.changedIn })
 })
@@ -337,7 +338,7 @@ test('a Direct fix returned by review may be resubmitted Risky', () =>
     if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned')
       throw new Error('Expected the assigned fix review')
     const returned = yield* cliProposal(journal, assigned.state, { ...proposalLine, move: 'review',
-      input: { facts: evidence('Breaks', 'Direction', true) },
+      input: { facts: evidence('Breaks', 'Direction', { _tag: 'Direct' }) },
     }, { _tag: 'Review', session: live, ...proposalLine, queuedIn: phase.assignment.queuedIn })
     expect(returned.state.proposals.get(proposalLine.key)?.phase).toMatchObject({
       _tag: 'Drafting', feedback: { _tag: 'Review' },
@@ -380,7 +381,7 @@ test('a Direct fix whose task left Assessed waits for the owner with the reason'
         move, input, actor: move === 'next' ? { _tag: 'Session', key: live.key } : { _tag: 'Human' },
         number: read + 1, read, at: new Date().toISOString(),
       })
-    const facts = evidence('Holds', 'Direction', true)
+    const facts = evidence('Holds', 'Direction', { _tag: 'Direct' })
     const reviewed = Result.getOrThrow(applyProposalMove(obsoleteState,
       event('next', { facts, queuedIn: phase.assignment.queuedIn })))
     const waiting = reviewed.proposals.get(proposalLine.key)?.phase

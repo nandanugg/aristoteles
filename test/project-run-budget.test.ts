@@ -522,3 +522,31 @@ test('the board shows one owner wait at a time and settles to the next', () =>
       server.stop()
     }
   })))))
+
+// The budget raise keeps Take as is only when a retained result exists; an empty run offers
+// just Add budget and Drop on its raise card.
+test('the board budget raise offers Take as is only with a retained result', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const dir = dirname(path)
+    gitOwner(dir)
+    const project = yield* spentRun(journal)
+    const phase = project.tasks.get(runKey)?.phase
+    if (phase?._tag !== 'Raised') throw new Error('Expected the spent run raise')
+    expect(takeAsIsEligibility(phase)).toBe('WrongMove')
+    const server = yield* Effect.promise(() => startProjectServer(dir, { ARISTOTELES_DB: path }, 0))
+    let browser
+    try {
+      browser = yield* Effect.promise(() => openProjectPage(server.url.href))
+      yield* Effect.promise(() => browser.read(Number(project.read)))
+      yield* Effect.promise(() => browser.page.evaluate(() => { location.hash = '#board' }))
+      const turn = browser.page.locator('section[aria-label="Your turn"]')
+      yield* Effect.promise(() => turn.getByText('Budget spent · Metered run', { exact: true }).waitFor())
+      for (const action of ['Add budget', 'Drop'])
+        expect(yield* Effect.promise(() => turn.getByRole('button', { name: action, exact: true }).count())).toBe(1)
+      expect(yield* Effect.promise(() => turn.getByRole('button', { name: 'Take as is', exact: true }).count())).toBe(0)
+    } finally {
+      if (browser) yield* Effect.promise(() => browser.close())
+      server.stop()
+    }
+  })))))

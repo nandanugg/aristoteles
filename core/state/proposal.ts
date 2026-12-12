@@ -476,7 +476,8 @@ export const applyProposalMove = (
     if (phase.assignment._tag !== 'Assigned' || phase.assignment.actor.key !== session.key || phase.assignment.queuedIn !== queuedIn)
       return Result.fail(refuse('RetiredSession', Rationale.make('Review from the proposal’s fresh child.')))
     const draft = proposalReviewText(stage.subject)
-    if (ruleCoverage(proposalReviewRules(stage.subject.value._tag, stage.subject._tag === 'Fix'), facts.outcomes) !== 'Complete')
+    if (ruleCoverage(proposalReviewRules(stage.subject.value._tag,
+      stage.subject._tag === 'Fix' ? stage.subject.risk : undefined), facts.outcomes) !== 'Complete')
       return Result.fail(refuse('InvalidEvidence', Rationale.make('Supply one outcome per built-in rule for this proposal kind.')))
     if ([...facts.outcomes, ...facts.findings].some(({ evidence }) =>
         evidence.file !== 'proposal.json' || quoteIn(evidence, draft) !== 'Found'))

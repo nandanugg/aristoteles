@@ -4,7 +4,7 @@ import { Authority, type AuthenticatedActor } from '../../core/actions/project.t
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { staffedIn,
-  Direction, hostRole, ProposalKey, ReviewFacts, proposalReviewRules, settings, staffOf,
+  Direction, hostRole, ProposalKey, ReviewFacts, Risk, proposalReviewRules, settings, staffOf,
   type ProposalValue, type Refusal, StaffSessionKey, type Of, type Project, StaffingPlan,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
@@ -26,9 +26,9 @@ export const direction = Schema.decodeUnknownSync(Direction)({
   }],
 })
 export const evidence = (
-  verdict: 'Holds' | 'Breaks', kind: ProposalValue['_tag'] = 'Direction', fix = false,
+  verdict: 'Holds' | 'Breaks', kind: ProposalValue['_tag'] = 'Direction', risk?: Of<typeof Risk>,
 ): ReviewFacts => Schema.decodeUnknownSync(ReviewFacts)({
-  outcomes: proposalReviewRules(kind, fix).map((criterion) => ({ _tag: verdict, criterion, evidence: {
+  outcomes: proposalReviewRules(kind, risk).map((criterion) => ({ _tag: verdict, criterion, evidence: {
     _tag: 'Quote', file: 'proposal.json', lines: { first: 2, last: 2 }, text: JSON.stringify(kind),
   } })), findings: [],
 })

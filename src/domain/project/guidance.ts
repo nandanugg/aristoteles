@@ -2,17 +2,22 @@ import { DirectionVersion as DirectionVersionSchema, type Artifact } from './dir
 import { acceptedVersion, type Proposal, type ProposalValue } from './proposal.ts'
 import type { Project } from './records.ts'
 import type { ReviewCriterion } from './review.ts'
-import { taskReviewCriteria, type Task, type TaskOutcome } from './task.ts'
+import { taskReviewCriteria, taskStandards, type Task, type TaskOutcome } from './task.ts'
 import type { Version } from './version.ts'
 import { ProposalKey as ProposalKeyValue, type Of } from './values.ts'
 
 type DirectionVersion = Of<typeof DirectionVersionSchema>
 type ProposalKey = Of<typeof ProposalKeyValue>
 
+// A criterion that changed in place: the same standard position, reworded. The changed and
+// removed lists still carry both sides for the engine's recheck; a view shows this pair once.
+export type RewrittenCriterion = Readonly<{ was: ReviewCriterion; now: ReviewCriterion }>
+
 export type GuidanceDiff = Readonly<{
   changed: readonly ReviewCriterion[]
   removed: readonly ReviewCriterion[]
   unaffected: readonly ReviewCriterion[]
+  rewritten: readonly RewrittenCriterion[]
 }>
 
 const successors = (project: Project, version: DirectionVersion, excluded?: ProposalKey) =>
@@ -65,20 +70,45 @@ export const directionInLineage = (
 }
 
 // Full schema equivalence as a multiset: an ordinal move is not a change and equal
-// duplicates match one-to-one.
-export const criterionMultiset = (before: readonly ReviewCriterion[], after: readonly ReviewCriterion[]): GuidanceDiff => {
-  const remaining = [...before]
+// duplicates match one-to-one. When the caller knows each criterion's standard position, a
+// removed and an added criterion at the same position are also reported as one rewrite.
+export const criterionMultiset = (
+  before: readonly ReviewCriterion[], after: readonly ReviewCriterion[],
+  slots?: Readonly<{
+    before: readonly (string | undefined)[]
+    after: readonly (string | undefined)[]
+  }>,
+): GuidanceDiff => {
+  const remaining = before.map((criterion, index) => ({ criterion, index }))
   const unaffected: ReviewCriterion[] = []
-  const changed: ReviewCriterion[] = []
-  for (const item of after) {
-    const index = remaining.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(item))
-    if (index < 0) changed.push(item)
+  const changed: { readonly criterion: ReviewCriterion; readonly index: number }[] = []
+  for (const [index, item] of after.entries()) {
+    const at = remaining.findIndex(({ criterion }) => JSON.stringify(criterion) === JSON.stringify(item))
+    if (at < 0) changed.push({ criterion: item, index })
     else {
-      remaining.splice(index, 1)
+      remaining.splice(at, 1)
       unaffected.push(item)
     }
   }
-  return { changed, removed: remaining, unaffected }
+  const rewritten: RewrittenCriterion[] = []
+  if (slots !== undefined) {
+    const used = new Set<number>()
+    for (const now of changed) {
+      const slot = slots.after[now.index]
+      if (slot === undefined) continue
+      const at = remaining.findIndex(({ index }, position) =>
+        !used.has(position) && slots.before[index] === slot)
+      if (at < 0) continue
+      used.add(at)
+      rewritten.push({ was: remaining[at]!.criterion, now: now.criterion })
+    }
+  }
+  return {
+    changed: changed.map(({ criterion }) => criterion),
+    removed: remaining.map(({ criterion }) => criterion),
+    unaffected,
+    rewritten,
+  }
 }
 
 // A direction's artifacts are compared by full value as a multiset: an artifact whose access,
@@ -127,14 +157,34 @@ export const newApprovedArtifacts = (project: Project, proposal: Proposal): read
 
 const withDirection = (task: Task, direction: DirectionVersion): Task => ({ ...task, direction })
 
+// Each criterion's standard position: rules in order within the standard that contains them.
+// A rule that moved between standards is not a rewrite, and neither is a contract promise.
+const criterionSlots = (
+  task: Task, direction: DirectionVersion, criteria: readonly ReviewCriterion[],
+): readonly (string | undefined)[] => {
+  const rules = taskStandards(withDirection(task, direction))
+    .flatMap((standard) => standard.rules.map((_, index) => `${standard.name}\u0000${index}`))
+  let rule = 0
+  return criteria.map((criterion) => {
+    if (criterion._tag === 'Rule') return rules[rule++]
+    if (criterion._tag === 'Standard') return `standard\u0000${criterion.name}`
+    if (criterion._tag === 'Direction') return `direction\u0000${criterion.name}`
+    return undefined
+  })
+}
+
 // Compare the task's own review tier under its pinned value and a newer accepted value.
 // Contract criteria come from pinned part results and are identical on both sides.
 export const guidanceDiff = (
   project: Project, task: Task, before: DirectionVersion, after: DirectionVersion,
-): GuidanceDiff => criterionMultiset(
-  taskReviewCriteria(project, withDirection(task, before)),
-  taskReviewCriteria(project, withDirection(task, after)),
-)
+): GuidanceDiff => {
+  const beforeCriteria = taskReviewCriteria(project, withDirection(task, before))
+  const afterCriteria = taskReviewCriteria(project, withDirection(task, after))
+  return criterionMultiset(beforeCriteria, afterCriteria, {
+    before: criterionSlots(task, before, beforeCriteria),
+    after: criterionSlots(task, after, afterCriteria),
+  })
+}
 
 // Keep the prior outcomes whose criterion survives the new basis, preserving multiplicity.
 export const outcomesFor = (

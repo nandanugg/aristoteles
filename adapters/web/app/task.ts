@@ -380,6 +380,7 @@ function TaskControls({ project, task, history, events, now, submit, compact }: 
   const senderStaff = sender?._tag === 'Staff' ? staffByKey(project, sender.key) : undefined
   const senderAction = phase._tag === 'Dropped' ? 'report the finding'
     : drop === 'Request' ? 'request the drop' : 'drop this task'
+  // Take as is needs a retained result; without one a raise offers only Add budget and Drop.
   const mayTakeAsIs = raised !== undefined && takeAsIsEligibility(raised) === 'Allowed'
   const mayAddBudget = budgetLimit !== undefined &&
     ((raised !== undefined && raisedReason(raised) === 'Budget') || spentUnraised)
