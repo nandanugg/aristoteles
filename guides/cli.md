@@ -36,7 +36,6 @@ work activation resume
 work activation relaunch
 work activation rollback
 work project start --on=<read>
-work project end --on=<read>
 work session start
 work session launch staff:host
 work session observe session:<32-hex>
@@ -53,7 +52,7 @@ back is the owner's act too, and she may give it in the conversation for a draft
 her: the host relays her words as a `SendBack` Act, revises the same proposal, and resubmits it
 as the next version (work guide relay). Never open a second proposal to replace the one she
 asked to change. The owner's `project start` and `take-as-is` choices are direct relays: the
-host applies them at once. Her `project end` and `drop` choices are asks: they wait for her
+host applies them at once. Her `drop` and proposal `accept` choices are asks: they wait for her
 yes (work guide relay). The host may run `onboard open`, `check`, `session launch`, and the
 setup commands from its own shell. The owner never runs a setup or session command; launched
 staff agents run their own `session ack` and `session collect` in their panes.
@@ -294,6 +293,5 @@ A refusal prints `Code · explanation`. The common codes:
 | `NoCapacity` | No free subagent slot. | Wait, end a session, or ask for staffing. |
 | `StaffingMinimum` | A required role or assignment is missing. | Read `work guide staffing`. |
 | `Unavailable` | The subject cannot take the move now. | Re-read the subject's phase. |
-| `ProjectEnded` | The project has ended. | `work status`; no new work. |
 
 `work guide troubleshooting` expands these with the next step.

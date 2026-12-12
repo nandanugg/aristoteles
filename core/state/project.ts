@@ -314,9 +314,6 @@ const applyStoredEvent = (
   if (!Schema.is(StoredEvent)(event) || event.number !== readPosition(state) + 1) {
     return Result.fail(refuse('InvalidInput', Rationale.make('Apply stored events once and in journal order.')))
   }
-  if (state?.phase._tag === 'Ended') {
-    return Result.fail(refuse('ProjectEnded', Rationale.make('This project has ended.')))
-  }
   if (event.actor._tag === 'Session') {
     const session = state && liveSession(state, event.actor.key)
     if (!session) return retired()

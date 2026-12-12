@@ -69,8 +69,8 @@ const followingMoves = (event: StoredEvent, project: Project, before: Projection
   const moves: MoveInput[] = []
   const from = project.phase._tag
   const value = proposal.subject.value
-  if (from !== 'Ended' && (value._tag === 'Staffing' || value._tag === 'Responsibility' || value._tag === 'Role' ||
-      value._tag === 'Settings'))
+  if (value._tag === 'Staffing' || value._tag === 'Responsibility' || value._tag === 'Role' ||
+      value._tag === 'Settings')
     moves.push({ line: 'Project', move: 'apply', input: { proposal: event.key }, from })
   const applyDirection = directionApplyMove(project, proposal)
   if (applyDirection) moves.push(applyDirection)
@@ -304,9 +304,8 @@ const moveFor = (
   if (request.line === 'Project') {
     if (request.move === 'open') return moved({ ...request, from: null })
     if (request.move === 'next') return moved({ ...request, from: 'Onboarding' })
-    if (request.move === 'start') return moved({ ...request, from: 'Active' })
-    if (!project) return Result.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
-    return moved({ ...request, from: project.phase._tag === 'Started' ? 'Started' : 'Active' })
+    // Start is the only other Project submission, and it leaves Active.
+    return moved({ ...request, from: 'Active' })
   }
   if (!project) return Result.fail(refuse('WrongMove', Rationale.make('Open the project first.')))
   if (request.line === 'Act') {

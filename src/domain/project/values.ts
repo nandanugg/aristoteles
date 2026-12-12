@@ -114,7 +114,7 @@ export const FileContents = Schema.String.check(Schema.makeFilter((value) => !va
 
 export const RefusalCode = Schema.Literals([
   'WrongMove', 'WrongActor', 'Stale', 'InvalidInput', 'RetiredSession',
-  'NoCapacity', 'StaffingMinimum', 'InvalidEvidence', 'Unavailable', 'ProjectEnded',
+  'NoCapacity', 'StaffingMinimum', 'InvalidEvidence', 'Unavailable',
 ])
 export const Refusal = Schema.TaggedStruct('Refusal', { code: RefusalCode, why: Rationale })
 export type Refusal = Of<typeof Refusal>

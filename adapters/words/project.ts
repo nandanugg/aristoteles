@@ -301,7 +301,6 @@ export const actMoveWords = (move: Of<typeof ActMove>): string => {
     case 'TakeAsIs': return `Take task ${move.task} as is`
     case 'TryAgain': return `Try task ${move.task} again`
     case 'Start': return 'Start project work'
-    case 'End': return 'End the project'
     case 'Drop': return `Drop task ${move.task}`
     case 'Accept': return `Accept proposal ${move.proposal}`
     case 'Split': return `Split task ${move.task} into ${move.partition.parts.length} parts`

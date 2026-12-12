@@ -25,7 +25,6 @@ const currentSession = (project: Project, authority: LiveSession): LiveSession |
 }
 
 export const questionsFor = (project: Project, authority: LiveSession | Of<typeof Owner>) => {
-  if (project.phase._tag === 'Ended') return []
   const current = authority._tag === 'Live' ? currentSession(project, authority) : undefined
   const actor = authority._tag === 'Human' ? { _tag: 'Human' } as const : current && actorFor(project, { _tag: 'Session', key: current.key })
   if (!actor) return []
@@ -66,7 +65,6 @@ export const availableSteps = (
   project: Project, authority: LiveSession | Of<typeof Owner>,
   events: readonly StoredEvent[] = [], now?: Of<typeof Timestamp>,
 ): readonly AvailableStep[] => {
-  if (project.phase._tag === 'Ended') return []
   const current = authority._tag === 'Live' ? currentSession(project, authority) : undefined
   const stopped = pendingStop(project, current)
   const owes = (task: Task): boolean => {
@@ -164,7 +162,6 @@ export const availableSteps = (
 export const nextStep = (
   project: Project, authority: LiveSession | Of<typeof Owner>, events: readonly StoredEvent[], on?: Of<typeof ReadPosition>,
 ): Selection => {
-  if (project.phase._tag === 'Ended') return { _tag: 'Awaiting' }
   const current = authority._tag === 'Live' ? currentSession(project, authority) : undefined
   if (current && (on === undefined || on < current.startedIn) && !lastSessionAct(current, events))
     return { _tag: 'Introduction', subject: project, read: project.read }

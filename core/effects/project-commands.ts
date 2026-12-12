@@ -1,5 +1,5 @@
 import { Effect, Result, Schema } from 'effect'
-import { readOpenProjectWithHistory } from '../actions/staff-session.ts'
+import { readProjectWithHistory } from '../actions/staff-session.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import {
   CommandOutcome, OptionIndex, Rationale, Rule, refuse, taskCommandRules, activeWork, taskMembership,
@@ -61,7 +61,7 @@ const stillCurrent = (
   journal: Journal, key: Of<typeof TaskKey>,
   expected: { changedIn: Of<typeof EventNumber>; reportedIn: Of<typeof EventNumber>; basis: string },
 ) => Effect.gen(function* () {
-  const { project, history } = yield* readOpenProjectWithHistory(journal)
+  const { project, history } = yield* readProjectWithHistory(journal)
   const task = project.tasks.get(key)
   const phase = task?.phase
   if (!task || phase?._tag !== 'ReadyToReview' || task.changedIn !== expected.changedIn ||
@@ -77,7 +77,7 @@ const stillCurrent = (
 export const runTaskCommands = (
   journal: Journal, key: Of<typeof TaskKey>, commands: TaskCommands,
 ): Effect.Effect<Committed, Refusal> => Effect.gen(function* () {
-  const { project, history } = yield* readOpenProjectWithHistory(journal)
+  const { project, history } = yield* readProjectWithHistory(journal)
   const task = project.tasks.get(key)
   if (!activeWork(project) || !task || task.phase._tag !== 'ReadyToReview')
     return yield* Effect.fail(refuse('WrongMove', Rationale.make('Run commands for a committed result awaiting review.')))
@@ -153,7 +153,7 @@ export const runTaskCommands = (
 export const runReadyTaskCommands = (
   journal: Journal, commands: TaskCommands,
 ): Effect.Effect<readonly Committed[], Refusal> => Effect.gen(function* () {
-  const { project } = yield* readOpenProjectWithHistory(journal)
+  const { project } = yield* readProjectWithHistory(journal)
   if (!activeWork(project)) return []
   const keys = [...project.tasks.values()]
     .filter((task) => taskMembership(project, task) === 'Current' && task.phase._tag === 'ReadyToReview')

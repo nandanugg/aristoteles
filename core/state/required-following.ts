@@ -45,9 +45,6 @@ export const ordinaryMove = (project: Project, move: Of<typeof ActMove>): MoveIn
       return { line: 'Task', key: move.task, from: 'Raised', move: 'tryAgain', input: {} }
     case 'Start':
       return { line: 'Project', from: 'Active', move: 'start', input: {} }
-    case 'End':
-      return { line: 'Project', from: project.phase._tag === 'Started' ? 'Started' : 'Active',
-        move: 'end', input: {} }
     case 'Drop': {
       const phase = project.tasks.get(move.task)?.phase
       if (phase?._tag === 'Working')
@@ -389,7 +386,7 @@ const followingMovesFor = (
     if (!version) return undefined
     const moves: MoveInput[] = []
     const from = project.phase._tag
-    if (from !== 'Ended' && version.value._tag !== 'Direction')
+    if (version.value._tag !== 'Direction')
       moves.push({ line: 'Project', move: 'apply', input: { proposal: event.key }, from })
     const applyDirection = directionApplyMove(project, proposal)
     if (applyDirection) moves.push(applyDirection)

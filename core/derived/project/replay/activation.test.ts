@@ -24,7 +24,7 @@ const numberOf = (key?: Of<typeof StaffSessionKey>) => key === undefined ? 0 : N
 const sorted = (values: Iterable<number>) => [...values].sort((a, b) => a - b)
 const invalidCredential = HostCredential.make('host.' + '0'.repeat(64))
 const modelRecord = Schema.decodeUnknownSync(Schema.Struct({
-  phase: Schema.Literals(['Onboarding', 'Activating', 'Active', 'Started', 'RollingBack', 'Ended']),
+  phase: Schema.Literals(['Onboarding', 'Activating', 'Active', 'Started', 'RollingBack']),
   file: Schema.Literals(['Approved', 'Marked', 'Newer']),
   reserved: Schema.Number, alive: Schema.Array(Schema.Number), acked: Schema.Array(Schema.Number),
   binding: Schema.Number, pending: Schema.Number, top: Schema.Number,

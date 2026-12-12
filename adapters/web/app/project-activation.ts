@@ -1,5 +1,5 @@
 // The activation card: the phase and step the engine is in, the onboarding proposals that gate
-// activation, the checked Project next/start/end submissions, and the approved files. The server
+// activation, the checked Project next/start submissions, and the approved files. The server
 // owns the rollback and the resume; the page only shows those states.
 import { html } from 'htm/preact'
 import { useEffect, useState } from 'preact/hooks'
@@ -18,7 +18,6 @@ import { inline } from './markdown.ts'
 // The line's own moves, so a card cannot offer a Project submission the table does not carry.
 const NEXT = projectLine.Onboarding.moves.next.submission
 const START = projectLine.Active.moves.start.submission
-const END = projectLine.Started.moves.end.submission
 
 export const activationStep = (phase: ProjectPhase): string => {
   switch (phase._tag) {
@@ -27,7 +26,6 @@ export const activationStep = (phase: ProjectPhase): string => {
     case 'RollingBack': return 'The server restores the approved files and returns the project to onboarding.'
     case 'Active': return 'Setup is active; work has not started.'
     case 'Started': return 'Work is open.'
-    case 'Ended': return 'The project ended.'
   }
 }
 
@@ -88,11 +86,10 @@ const gateWords = (project: Project): readonly string[] => {
 
 const approvedVersions = (project: Project, phase: ProjectPhase): readonly Version<ProposalValue>[] =>
   phase._tag === 'Onboarding' ? approvedProposals(project) ?? []
-    : phase._tag === 'Ended' ? [] : approvedProposals(project, phase.approvedIn) ?? []
+    : approvedProposals(project, phase.approvedIn) ?? []
 
 const filesOf = (phase: ProjectPhase, reviewed: Of<typeof ApprovedFiles> | null): readonly ApprovedFile[] | null =>
-  phase._tag === 'Onboarding' ? reviewed
-    : phase._tag === 'Ended' ? null : phase.files
+  phase._tag === 'Onboarding' ? reviewed : phase.files
 
 // The engine's own two legal start bases (core/state/project-activation.ts): a bound live host
 // session, or a host session that ended after the activation was approved. The page shows Start
@@ -116,9 +113,6 @@ const hostWords = (project: Project): string => {
     default: return 'No host session yet.'
   }
 }
-
-const allSessionsEnded = (project: Project): boolean =>
-  [...project.sessions.values()].every((session) => session._tag === 'Ended')
 
 function ActivationPanel({ project, submit, markerFiles }: {
   readonly project: Project
@@ -221,19 +215,10 @@ function ActivationPanel({ project, submit, markerFiles }: {
         ? html`<button class="btn primary" disabled=${busy} onClick=${() =>
           void send({ read, line: 'Project', move: START.move, input: {} })}>Start work</button>`
         : html`<p class="muted">Waiting for a live host session before work can start.</p>`}
-      <button class="btn" disabled=${busy || !allSessionsEnded(project)} onClick=${() =>
-        void send({ read, line: 'Project', move: END.move, input: {} })}>End project</button>
-      ${allSessionsEnded(project) ? null
-        : html`<p class="muted">End every staff session before ending the project.</p>`}
     </div>` : null}
     ${activation._tag === 'Started' ? html`<div class="activation-actions">
       <p>${hostWords(project)}</p>
-      <button class="btn" disabled=${busy || !allSessionsEnded(project)} onClick=${() =>
-        void send({ read, line: 'Project', move: END.move, input: {} })}>End project</button>
-      ${allSessionsEnded(project) ? null
-        : html`<p class="muted">End every staff session before ending the project.</p>`}
     </div>` : null}
-    ${activation._tag === 'Ended' ? html`<p>Project ended in event ${activation.endedIn}.</p>` : null}
     ${failure ? html`<p role="alert">${failure}</p>` : null}
   </section>`
 }

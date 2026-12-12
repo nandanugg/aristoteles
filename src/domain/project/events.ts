@@ -135,14 +135,11 @@ export const projectLine = line({
   } },
   Active: { from: Schema.Literal('Active'), owes: 'None', moves: {
     apply: { to: ['Active'], input: acceptedProposal, owes: 'Engine' },
-    end: { to: ['Ended'], input: empty, owes: 'Owner', submission: { move: 'end', input: empty } },
     start: { to: ['Started'], input: empty, owes: 'Owner', submission: { move: 'start', input: empty } },
   } },
   Started: { from: Schema.Literal('Started'), owes: 'None', moves: {
     apply: { to: ['Started'], input: acceptedProposal, owes: 'Engine' },
-    end: { to: ['Ended'], input: empty, owes: 'Owner', submission: { move: 'end', input: empty } },
   } },
-  Ended: { from: Schema.Literal('Ended'), owes: 'None', moves: {} },
 })
 export const taskLine = line({
   null: { from: Schema.Null, owes: 'Host', moves: {
@@ -296,18 +293,14 @@ export const ProjectEvent = Schema.Union([
   projectProtocol.event('Active', 'apply'),
   projectProtocol.event('Activating', 'back'),
   projectProtocol.event('RollingBack', 'back'),
-  projectProtocol.event('Active', 'end'),
   projectProtocol.event('Active', 'start'),
   projectProtocol.event('Started', 'apply'),
-  projectProtocol.event('Started', 'end'),
 ])
 export type ProjectEvent = Of<typeof ProjectEvent>
 const projectRequests = [
   projectProtocol.request('null', projectLine.null.moves.open),
   projectProtocol.request('Onboarding', projectLine.Onboarding.moves.next),
-  projectProtocol.request('Active', projectLine.Active.moves.end),
   projectProtocol.request('Active', projectLine.Active.moves.start),
-  projectProtocol.request('Started', projectLine.Started.moves.end),
 ]
 const taskProtocol = protocol({ line: Schema.Literal('Task'), key: TaskKey }, taskLine)
 export const TaskEvent = Schema.Union([

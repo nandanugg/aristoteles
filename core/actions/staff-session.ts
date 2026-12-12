@@ -26,15 +26,8 @@ export const readProjectWithHistory = (journal: Journal): Effect.Effect<{
 export const readProject = (journal: Journal): Effect.Effect<Project, Refusal> =>
   Effect.map(readProjectWithHistory(journal), ({ project }) => project)
 
-export const readOpenProjectWithHistory = (journal: Journal): Effect.Effect<{
-  readonly project: Project; readonly history: History; readonly events: readonly StoredEvent[]
-}, Refusal> =>
-  Effect.flatMap(readProjectWithHistory(journal), ({ project, history, events }) => project.phase._tag === 'Ended'
-    ? Effect.fail(refuse('ProjectEnded', Rationale.make('This project has ended.')))
-    : Effect.succeed({ project, history, events }))
-
 export const readOpenProject = (journal: Journal): Effect.Effect<Project, Refusal> =>
-  Effect.map(readOpenProjectWithHistory(journal), ({ project }) => project)
+  Effect.map(readProjectWithHistory(journal), ({ project }) => project)
 
 export const staffAuthority = (
   project: Project, key: Of<typeof StaffSessionKey>,

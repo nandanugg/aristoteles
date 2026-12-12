@@ -19,7 +19,6 @@ export const ActMove = Schema.Union([
   Schema.TaggedStruct('TakeAsIs', { task: TaskKey, why: Rationale }),
   Schema.TaggedStruct('TryAgain', { task: TaskKey }),
   Schema.TaggedStruct('Start', {}),
-  Schema.TaggedStruct('End', {}),
   Schema.TaggedStruct('Drop', { task: TaskKey, why: Rationale, found: FoundField }),
   Schema.TaggedStruct('Accept', { proposal: ProposalKey }),
   Schema.TaggedStruct('Split', { task: TaskKey, partition: PartitionDraft, risk: Risk }),
@@ -70,7 +69,7 @@ export const moveBucket = (move: ActMove): Bucket => {
   switch (move._tag) {
     case 'Answer': case 'SendBack': case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Start':
       return 'Direct'
-    case 'End': case 'Drop': case 'Accept': return 'Ask'
+    case 'Drop': case 'Accept': return 'Ask'
     case 'Split': return 'Judged'
   }
 }
@@ -111,7 +110,7 @@ export const moveChangedIn = (project: Project, move: ActMove): Of<typeof EventN
     case 'SendBack': case 'Accept': return proposalOf(project, move)?.changedIn
     case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Drop': case 'Split':
       return project.tasks.get(move.task)?.changedIn
-    case 'Start': case 'End': return project.changedIn
+    case 'Start': return project.changedIn
   }
 }
 
@@ -158,9 +157,6 @@ export const moveProblem = (project: Project, move: ActMove): Of<typeof Rational
         return invalid(`The proposal is ${proposal.phase._tag}; only a proposal waiting for the owner can be accepted.`)
       return undefined
     }
-    case 'End':
-      return project.phase._tag === 'Active' || project.phase._tag === 'Started'
-        ? undefined : invalid(`The project is ${project.phase._tag}; only active work can end.`)
     case 'Drop': {
       const task = project.tasks.get(move.task)
       if (!task) return invalid('The task does not exist.')

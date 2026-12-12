@@ -92,8 +92,6 @@ export const COMMANDS: readonly {
     summary: 'Recover a project activation; the host may run it.', input: [], guides: ['onboarding'], surface: 'host', dispatch: 'cli' },
   { path: ['project', 'start'], usage: 'work project start --on=<read>',
     summary: 'Start work on an activated project.', input: [], guides: ['live-work'], surface: 'host', dispatch: 'cli' },
-  { path: ['project', 'end'], usage: 'work project end --on=<read>',
-    summary: 'End the project.', input: [], guides: ['live-work'], surface: 'host', dispatch: 'cli' },
   { path: ['session', 'launch'], usage: 'work session launch <staff>',
     summary: 'Launch a staff session on the project’s runner (tmux pane or T3 Code thread); the host may run it.', input: [], guides: ['staffing'], surface: 'host', dispatch: 'cli' },
   { path: ['session', 'start'], usage: 'work session start',

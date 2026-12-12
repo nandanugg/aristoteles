@@ -27,7 +27,6 @@ export const ProjectPhase = Schema.Union([
   Schema.TaggedStruct('RollingBack', { ...approved, why: Rationale }),
   Schema.TaggedStruct('Active', { ...approved, work: Schema.TaggedStruct('NotStarted', {}) }),
   Schema.TaggedStruct('Started', { ...approved, work: Schema.TaggedStruct('Started', { startedIn: EventNumber }) }),
-  Schema.TaggedStruct('Ended', { endedIn: EventNumber }),
 ])
 export type ProjectPhase = Of<typeof ProjectPhase>
 
@@ -59,7 +58,7 @@ export const approvedProposals = (
 // The host session is the host staff's latest session after activation. Onboarding keeps this
 // read undefined; the relay of the owner's words before activation is judged by the act gate.
 export const hostSession = (project: Project) => {
-  if (project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended') return undefined
+  if (project.phase._tag === 'Onboarding') return undefined
   const staff = aiStaffOf(project, hostRole(project).key)
   return staff && latestSession(project, staff)
 }

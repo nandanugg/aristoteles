@@ -575,8 +575,7 @@ export const applyTaskMove = (
         // raise rather than on a separate observation move.
         const toObserve = attemptToObserve(project, task)
         if (toObserve !== undefined && event.input.found._tag === 'None') return missingFound(toObserve)
-        const approved = project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended'
-          ? [] : project.phase.artifacts
+        const approved = project.phase._tag === 'Onboarding' ? [] : project.phase.artifacts
         const cited = [
           ...(event.input.found._tag === 'None' ? [] : event.input.found.evidence),
           ...event.input.evidence,
@@ -617,8 +616,7 @@ export const applyTaskMove = (
       if (toObserve !== undefined && event.input.found._tag === 'None') return missingFound(toObserve)
       const latest = latestApplicable(project, task)
       const direction = (latest ?? task.direction).value
-      const approved = project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended'
-        ? [] : project.phase.artifacts
+      const approved = project.phase._tag === 'Onboarding' ? [] : project.phase.artifacts
       const cited = event.input.found._tag === 'None' ? [] : event.input.found.evidence
       const problem = artifactAdmissionProblem(direction, task.facts, cited, approved,
         event.input.files.length > 0)

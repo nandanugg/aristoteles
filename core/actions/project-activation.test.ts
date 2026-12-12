@@ -10,14 +10,14 @@ import { bootstrapPane, NONCE_ENV, PROJECT_ENV } from '../../adapters/live/boots
 import { liveProjectBootstrap, projectActivationFiles, projectActivationOperations, projectDirectoryAt, resumeProjectActivation } from '../../adapters/live/activation.ts'
 import { projectActivationApproval, projectEvents, projectSnapshot } from '../../adapters/web/project.ts'
 import { agree, approvedText, hostKey, newerText, readyActivation, readyProject, startWork } from '../../src/store/project-activation.probe.ts'
-import { create, open, ownerInput, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
+import { create, open, session, staff, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
 import { cliProposal, direction } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority } from '../../src/store/question.probe.ts'
 import { ApprovedFiles, Direction, LaunchText, Name, ProposalKey, Rationale, ReadPosition, hostSession } from '../schema/project.ts'
 import { HostCredential, LaunchNonce } from '../services/project.ts'
 import { applyEvent } from '../state/project.ts'
 import { Authority } from './project.ts'
-import { observeSession, readOpenProject } from './staff-session.ts'
+import { readOpenProject } from './staff-session.ts'
 
 const auth = Effect.provideService(Authority, { actor: Effect.succeed(ownerAuthority) })
 const reason = Rationale.make('The owner asked to restore the original.')
@@ -49,28 +49,6 @@ test('activation approves only the artifacts an accepted direction declares', ()
       .toMatchObject(refused('InvalidInput'))
     const approved = yield* agree(f.journal, f.project, f.files, [Name.make('Report'), Name.make('Source')])
     expect(approved.state.phase).toMatchObject({ _tag: 'Activating', artifacts: ['Report', 'Source'] })
-  }))),
-))
-
-test('the project line can end only from Active after all sessions end', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const f = yield* readyActivation(path)
-    const end = (read: typeof f.project.read) => ownerInput(f.journal, { read, line: 'Project', move: 'end', input: {} })
-    expect(yield* Effect.result(end(f.project.read))).toMatchObject(refused('WrongMove'))
-    const approving = yield* agree(f.journal, f.project, f.files)
-    expect(yield* Effect.result(end(approving.state.read))).toMatchObject(refused('WrongMove'))
-    expect(yield* f.journal.eventsAfter(approving.state.read)).toEqual([])
-    const key = hostKey(1)
-    yield* f.operations.reserve(key)
-    yield* f.operations.mark
-    yield* f.operations.spawn
-    const live = yield* f.operations.acknowledge(key, f.nonces.get(key)!)
-    expect(yield* Effect.result(end(live.state.read))).toMatchObject(refused('WrongMove'))
-    yield* f.provider.stop(key)
-    const stopped = yield* observeSession(f.journal, live.state, key, 'Ended')
-    const ended = yield* end(stopped.state.read)
-    expect(ended.state.phase).toEqual({ _tag: 'Ended', endedIn: ended.event.number })
-    expect(yield* Effect.result(end(ended.state.read))).toMatchObject(refused('ProjectEnded'))
   }))),
 ))
 

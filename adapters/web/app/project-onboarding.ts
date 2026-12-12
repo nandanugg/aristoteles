@@ -463,7 +463,7 @@ function OnboardingView({ project, submit, markerFiles, openDirection }: Pick<Sc
   const projectQuestions = questionsFor(project, project.owner)
     .filter(({ owner }) => owner._tag === 'Project')
   const projectActs = active === 'Activation'
-    ? [...project.acts.values()].filter(({ move }) => move._tag === 'Start' || move._tag === 'End')
+    ? [...project.acts.values()].filter(({ move }) => move._tag === 'Start')
     : []
   const tab = (step: Step) => html`<button class="tab" role="tab" aria-selected=${active === step}
     disabled=${!steps.open.includes(step)} onClick=${() => go(step)}>${stepTitle(step)}</button>`

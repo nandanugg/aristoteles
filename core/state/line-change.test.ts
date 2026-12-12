@@ -59,7 +59,7 @@ type LineTable = Readonly<Record<string, {
 // move to the engine, so it is not a zero-move state. `Dropped` is not here either: while
 // its attempt's finding is missing it keeps the sender's settle move.
 const terminalStates: Readonly<Record<string, ReadonlySet<string>>> = {
-  Project: new Set(['Ended']),
+  Project: new Set(),
   Task: new Set(),
   Session: new Set(['Ended']),
   Question: new Set(['Answered', 'Dropped']),

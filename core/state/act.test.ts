@@ -8,7 +8,7 @@ import { recordTaskCommands } from '../actions/task.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
   ActMove, Direction, FoundField, Goal, Markdown, ModelName, Name, ProposalKey, QuestionKey, Rationale, ReadPosition,
-  Partition, ProposalValue, RelayedActKey, responsibilityOf, Risk, RoleKey, ShortAnswer, StaffingPlan, staffingPlanOf, staffingVersion, TaskKey, actLine, boundHostSession, moveProblem,
+  Partition, ProposalValue, RelayedActKey, responsibilityOf, Risk, RoleKey, ShortAnswer, StaffingPlan, staffingPlanOf, staffingVersion, TaskKey, actLine, boundHostSession,
   type Of, type Project,
 } from '../schema/project.ts'
 import type { Journal } from '../services/project.ts'
@@ -537,19 +537,6 @@ test('an ask to split a Working task is refused at relay with the phase reason',
   }))),
 ))
 
-test('End is refused as a move outside Active and remains askable in Active', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const created = yield* create(journal)
-    expect(created.state.phase._tag).toBe('Onboarding')
-    expect(boundHostSession(created.state)).toBeUndefined()
-    expect(String(moveProblem(created.state, { _tag: 'End' }))).toContain('Onboarding')
-    const active = yield* activateTasks(journal, created.state)
-    expect(moveProblem(active, { _tag: 'End' })).toBeUndefined()
-    expect(binding(active).key).toBeDefined()
-  }))),
-))
-
 test('the owner may back a raised task the sender sent', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
@@ -598,23 +585,6 @@ test('a judged split is asked and applies only on the owner’s yes', () => with
     expect(accepted.following.map(({ line, move }) => [line, move])).toEqual([['Task', 'split'], ['Task', 'open'], ['Task', 'open']])
     expect(accepted.state.tasks.get(taskKey)?.phase._tag).toBe('Split')
     expect(accepted.state.tasks.has(TaskKey.make('task:part-a'))).toBe(true)
-  }))),
-))
-
-test('end is asked, refuses the yes until every session ends, and accepts afterwards', () => withJournal((path) =>
-  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
-    const journal = yield* open(path)
-    const created = yield* create(journal)
-    const active = yield* activateTasks(journal, created.state)
-    const asked = yield* relay(journal, active, actKey('end'), { _tag: 'End' })
-    expect(asked.state.phase._tag).toBe('Active')
-    const refused = yield* Effect.result(accept(journal, asked.state.read, actKey('end')))
-    expect(code(refused)).toBe('WrongMove')
-    const host = binding(asked.state)
-    const ended = (yield* observeSession(journal, asked.state, host.key, 'Ended')).state
-    const accepted = yield* accept(journal, ended.read, actKey('end'))
-    expect(accepted.state.phase._tag).toBe('Ended')
-    expect(accepted.state.acts.get(actKey('end'))?.phase).toMatchObject({ _tag: 'Applied' })
   }))),
 ))
 
@@ -720,14 +690,7 @@ test('the CLI relays a direct move and the owner accepts a risky one', () => wit
     const relayed = yield* projectActCommand(journal, 'relay', undefined, active.read,
       Bun.YAML.stringify({ key: actKey('cli-start'), words: 'Start now.', move: { _tag: 'Start' } })).pipe(asHost)
     expect(relayed.state.phase).toMatchObject({ _tag: 'Started' })
-    const askedState = relayed.state
-    const asked = yield* projectActCommand(journal, 'relay', undefined, askedState.read,
-      Bun.YAML.stringify({ key: actKey('cli-end'), words: 'End it.', move: { _tag: 'End' } })).pipe(asHost)
-    const ended = (yield* observeSession(journal, asked.state, binding(asked.state).key, 'Ended')).state
-    const owner = Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Human', actor: { _tag: 'Human' } } as const) })
-    const accepted = yield* projectActCommand(journal, 'accept', actKey('cli-end'), ended.read).pipe(owner)
-    expect(accepted.state.phase._tag).toBe('Ended')
-    expect(accepted.state.acts.get(actKey('cli-start'))?.phase).toMatchObject({ _tag: 'Applied' })
+    expect(relayed.state.acts.get(actKey('cli-start'))?.phase).toMatchObject({ _tag: 'Applied' })
   }))),
 ))
 

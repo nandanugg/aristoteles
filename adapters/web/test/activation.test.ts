@@ -33,7 +33,6 @@ describe('activation step words', () => {
       .toBe('Setup is active; work has not started.')
     expect(activationStep(phase({ _tag: 'Started', work: { _tag: 'Started', startedIn: 1 } })))
       .toBe('Work is open.')
-    expect(activationStep(phase({ _tag: 'Ended' }))).toBe('The project ended.')
   })
 })
 

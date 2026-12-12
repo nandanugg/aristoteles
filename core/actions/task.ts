@@ -3,7 +3,7 @@ import { Rationale, refuse, declaredNames, namedArtifacts, liveSession, activeWo
 import type { Committed, Journal } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { Authority, recordObserved, submit } from './project.ts'
-import { readOpenProject, readOpenProjectWithHistory } from './staff-session.ts'
+import { readOpenProject, readProjectWithHistory } from './staff-session.ts'
 
 export const sendTask = (
   journal: Journal, key: Of<typeof TaskKey>, read: Of<typeof ReadPosition>, input: Of<typeof TaskDraft | typeof TaskDraftWithPartition>,
@@ -33,7 +33,7 @@ export const taskBrief = (journal: Journal, key: Of<typeof TaskKey>): Effect.Eff
 }, Refusal, Authority> =>
   Effect.gen(function* () {
     const actor = yield* (yield* Authority).actor
-    const { project, history, events } = yield* readOpenProjectWithHistory(journal)
+    const { project, history, events } = yield* readProjectWithHistory(journal)
     const task = project.tasks.get(key)
     if (!task || !activeWork(project))
       return yield* Effect.fail(refuse('WrongMove', Rationale.make('This task is unavailable.')))

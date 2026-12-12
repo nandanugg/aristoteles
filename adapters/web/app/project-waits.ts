@@ -14,8 +14,7 @@ export const kindWord = (kind: WaitKind) => kind === 'System' ? 'system problem'
   : kind === 'Guidance' ? 'guidance problem'
     : kind === 'Relay' ? 'relay to confirm'
       : kind === 'Question' ? 'question'
-        : kind === 'Proposal' ? 'proposal'
-          : kind === 'Activation' ? 'activation' : 'end of project'
+        : kind === 'Proposal' ? 'proposal' : 'activation'
 
 // A raise is labelled by its own reason, never by the wait kind's grouping. Budget is the
 // owner's ruled short label; every other raise reads the same first problem line the engine

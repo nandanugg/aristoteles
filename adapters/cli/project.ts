@@ -679,7 +679,7 @@ const projectCommand = (parsed: ReturnType<typeof parseArgs>, io: Parameters<typ
     }
     return yield* Effect.fail(invalid())
   }
-  if (command === 'project' && (act === 'start' || act === 'end') && !subject && known(['on'])) {
+  if (command === 'project' && act === 'start' && !subject && known(['on'])) {
     yield* requireOwnerTerminal()
     return [words((yield* write({ read: basis, line: 'Project', move: act, input: {} })).event)]
   }
@@ -855,11 +855,6 @@ export const plainWorkCommand = async (
     return started
   }
   const { project } = loaded.success
-  if (project.phase._tag === 'Ended') {
-    io.out('This project has ended.')
-    guide(['status'])
-    return 0
-  }
   if (project.phase._tag === 'Active' || project.phase._tag === 'Started') {
     io.out(guideText('pointer/ActiveWait'))
     if (await pageServerDown()) io.out(pageServerDownWords())

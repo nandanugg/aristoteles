@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect'
-import { readOpenProjectWithHistory, staffAuthority } from '../../../core/actions/staff-session.ts'
+import { readProjectWithHistory, staffAuthority } from '../../../core/actions/staff-session.ts'
 import { nextStep } from '../../../core/derived/project/next-step.ts'
 import { reportWork, sendTask, taskBrief } from '../../../core/actions/task.ts'
 import { runTaskCommands, type TaskCommands } from '../../../core/effects/project-commands.ts'
@@ -169,7 +169,7 @@ export const waitOnProject = (
   journal: Journal, authenticate: Effect.Effect<Of<typeof StaffSessionKey>, ProjectRefusal>, on?: Of<typeof ReadPosition>,
 ) => Effect.gen(function* () {
   const key = yield* authenticate
-  const { project, history } = yield* readOpenProjectWithHistory(journal)
+  const { project, history } = yield* readProjectWithHistory(journal)
   const session = yield* staffAuthority(project, key)
   const events = (yield* journal.eventsAfter(ReadPosition.make(0))).filter((event) => event.number <= project.read)
   return { project, history, session, events, step: nextStep(project, session, events, on) }
@@ -179,7 +179,7 @@ export const waitOnTaskReview = (
   journal: Journal, authenticate: Effect.Effect<AuthenticatedActor, ProjectRefusal>,
 ) => Effect.gen(function* () {
   const actor = yield* authenticate
-  const { project, history, events } = yield* readOpenProjectWithHistory(journal)
+  const { project, history, events } = yield* readProjectWithHistory(journal)
   if (actor._tag === 'Review' && actor.line === 'Task') {
     const session = yield* staffAuthority(project, actor.session.key)
     const task = project.tasks.get(actor.key)

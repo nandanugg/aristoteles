@@ -96,8 +96,7 @@ export const reviewTask = (
       facts.findings.some(({ evidence }) => !supported(evidence, false))) {
     return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite a passage in the result or its captured command output.')))
   }
-  const approved = project.phase._tag === 'Onboarding' || project.phase._tag === 'Ended'
-    ? [] : project.phase.artifacts
+  const approved = project.phase._tag === 'Onboarding' ? [] : project.phase.artifacts
   // A recheck of a write result is held to the same artifact validity as the write: its
   // artifact must still be declared Write and approved under the newer direction, without
   // forcing command-only rechecks to re-cite Artifact evidence in prompt outcomes.
