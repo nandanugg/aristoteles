@@ -38,7 +38,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Fix`, `Finished`, `Guidance`, `Holds`, `Host`, `Human`, `Independent`, `InvalidEvidence`, `InvalidInput`, `Limited`, `Live` |
 | Tag | `Leaf`, `Local`, `MadeUp`, `Many`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Misses`, `MovingArtifact`, `NoCapacity` |
 | Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotReported`, `NotStarted`, `Onboarding`, `One`, `OneChoice`, `Open`, `Owner` |
-| Tag | `Parallel`, `Parent`, `Part`, `Partition`, `Partly`, `Passage`, `Paused`, `Pipeline`, `Present`, `Project`, `Prompt` |
+| Tag | `Parallel`, `Parent`, `Part`, `Partition`, `Partly`, `Passage`, `Paused`, `Pick`, `Pipeline`, `Present`, `Project`, `Prompt` |
 | Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `Refused`, `Removed`, `Result` |
 | Tag | `Reported`, `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `Revision`, `RollingBack` |
 | Tag | `Role`, `Rule`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `Settings`, `ShortAnswer`, `Snapshot`, `Split`, `Staff`, `Staffing` |
@@ -59,7 +59,7 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `goal`, `hash`, `holds`, `hostWait`, `id`, `image`, `in`, `input` |
 | Field | `handle`, `introduction`, `key`, `kind`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `line`, `lines`, `max` |
 | Field | `members`, `minutes`, `missed`, `model`, `move`, `name`, `needs`, `number`, `observed`, `openedIn`, `options`, `order` |
-| Field | `operations`, `outcomes`, `owner`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `plan`, `previous`, `next`, `promises` |
+| Field | `operations`, `outcomes`, `owner`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `picks`, `plan`, `previous`, `next`, `promises` |
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `read` |
 | Field | `reason`, `relayedBy`, `ref`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `review`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
 | Field | `risk`, `role`, `roles`, `rows`, `rules`, `scope`, `session`, `sessions`, `share`, `source` |
@@ -76,6 +76,8 @@ table above only.
 
 | Type | Ruled names |
 | --- | --- |
+| Project name | `ProjectName` = the checked lowercase project name, `^[a-z][a-z0-9-]{0,63}$` |
+| Guidance item | `Version` = `{ kind, name, number }`, a reference to one accepted guidance version; a `Pick` names the versions an onboarding project follows |
 | Part order | `PartOrder` = `Independent | Serial { after, needs } | Parallel` |
 | Return reason | `ReturnReason` = `Break | Reuse | BrokenPromise | Recheck` |
 | Work feedback | `Feedback<Result>` = `Review { ...result, breaks } | BrokenPromise { promises }`; `ReturnReason` reuses it with `Break` |

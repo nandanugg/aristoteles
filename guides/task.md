@@ -34,52 +34,9 @@ goal: Publish the pricing region and its review note.
 role: role:editor
 reviewer: { _tag: Role, key: role:reviewer }
 direction:
+  kind: Direction
+  name: Publish a region
   number: 1
-  acceptedIn: 1
-  value:
-    _tag: Direction
-    name: Publish a region
-    summary: One region of the site, read then written
-    text: A direction with a scoped rule and an artifact.
-    source: { _tag: Local }
-    facts: [Region, Audience, Source, Site]
-    artifacts:
-      - name: Source
-        summary: The region to read
-        access: Read
-        count: One
-      - name: Site
-        summary: The published region
-        access: Write
-        count: One
-    stages:
-      - name: Edit
-        role: role:editor
-        reviewer: { _tag: Role, key: role:reviewer }
-        work: Edit the region.
-        where: { _tag: Project }
-      - name: Confirm
-        role: role:owner
-        reviewer: { _tag: Role, key: role:reviewer }
-        work: Confirm the region before publishing.
-        where: { _tag: Project }
-    standards:
-      - _tag: Standard
-        name: Evidence
-        text: Report what the checks show.
-        scope: { _tag: Everywhere }
-        rules:
-          - _tag: Rule
-            name: Give the rationale
-            text: State why the change is needed.
-            verification:
-              _tag: Prompt
-              question: Does the result explain why?
-              source: { _tag: Quote, file: region.md, lines: { first: 2, last: 2 }, text: Explain why. }
-            examples:
-              holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
-              breaks: [{ _tag: MadeUp, text: The queue changed. }]
-            knownBreaks: []
 facts:
   - name: Region
     value: pricing

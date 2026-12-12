@@ -120,6 +120,8 @@ The `# schema:` comment is for the guide test; it is harmless YAML and may stay.
 | `found.yaml` | `work drop/stopped` | `work guide raised` (Found) |
 | `question.yaml` | `work question` | `work guide live-work` (Question) |
 | `answer.yaml` | `work answer` | `work guide live-work` (Answer) |
+| — | `work guidance list` | read the shared guidance items |
+| — | `work guidance show <kind>/<name>` | read one item's versions |
 | `act.yaml` | `work act relay` | `work guide relay` (RelayedActDraft) |
 | `contract.yaml` | `work onboard submit` | `work guide contract` (Contract proposal) |
 | `fix.yaml` | `work onboard submit` | `work guide raised` (Fix proposal) |
@@ -136,35 +138,9 @@ goal: Preserve billing order under load.
 role: role:engineer
 reviewer: { _tag: Role, key: role:reviewer }
 direction:
+  kind: Direction
+  name: Ship the billing fix
   number: 1
-  acceptedIn: 1
-  value:
-    _tag: Direction
-    name: Ship the billing fix
-    summary: Show the evidence
-    text: A direction with a scoped rule.
-    source: { _tag: Local }
-    facts: [repository, ticket, budget, concurrency]
-    stages:
-      - name: Build
-        role: role:engineer
-        reviewer: { _tag: Role, key: role:reviewer }
-        work: Build the billing fix.
-        where: { _tag: Project }
-    standards:
-      - _tag: Standard
-        name: Evidence
-        text: Report what the tests show.
-        scope: { _tag: Everywhere }
-        rules:
-          - _tag: Rule
-            name: Tests pass
-            text: Run the tests.
-            verification: { _tag: Command, text: bun test }
-            knownBreaks: []
-            examples:
-              holds: [{ _tag: MadeUp, text: All tests pass. }]
-              breaks: [{ _tag: MadeUp, text: One test fails. }]
 facts:
   - name: repository
     value: billing-service

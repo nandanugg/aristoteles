@@ -83,32 +83,9 @@ goal: Refresh the changed catalog items and carry the unchanged ones.
 role: role:editor
 reviewer: { _tag: Role, key: role:reviewer }
 direction:
+  kind: Direction
+  name: Refresh the catalog
   number: 1
-  acceptedIn: 1
-  value:
-    _tag: Direction
-    name: Refresh the catalog
-    summary: Regenerate changed items from a basis
-    text: A direction with a run, a change-set stage, and an artifact.
-    source: { _tag: Local }
-    facts: [Item, basis, mode, budget, concurrency, Catalog]
-    artifacts:
-      - name: Catalog
-        summary: The generated catalog
-        access: Write
-        count: Many
-    stages:
-      - name: Diff
-        role: role:host
-        reviewer: { _tag: Role, key: role:reviewer }
-        work: Compute the change set against the basis.
-        where: { _tag: Project }
-      - name: Refresh
-        role: role:editor
-        reviewer: { _tag: Role, key: role:reviewer }
-        work: Regenerate one changed item.
-        where: { _tag: Project }
-    standards: []
 facts:
   - name: basis
     value: task:catalog-run-1
