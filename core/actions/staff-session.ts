@@ -4,7 +4,7 @@ import {
   Rationale, ReadPosition, refuse, liveSession, staffedIn, TokenCount, type LiveSession, type Of, type Runner, type Project, type Refusal, type Staff,
   type StaffSessionKey, type EventNumber, type StoredEvent, type TaskKey, type Usage,
 } from '../schema/project.ts'
-import type { Committed, Journal } from '../services/project.ts'
+import { journalGuidance, type Committed, type Journal } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { foldWithHistory } from '../state/project.ts'
 import { hostTaskGroups } from '../state/host-review.ts'
@@ -15,7 +15,7 @@ export const readProjectWithHistory = (journal: Journal): Effect.Effect<{
   readonly project: Project; readonly history: History; readonly events: readonly StoredEvent[]
 }, Refusal> =>
   Effect.flatMap(journal.eventsAfter(ReadPosition.make(0)), (events) => {
-    const folded = foldWithHistory(events)
+    const folded = foldWithHistory(events, null, journalGuidance(journal).snapshot())
     if (Result.isFailure(folded)) return Effect.fail(folded.failure)
     const { state, history } = folded.success
     return state

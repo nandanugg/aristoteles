@@ -66,7 +66,7 @@ for (const kind of kinds) test('settings proposal witness — ' + kind, () => wi
           // ...and a proposal that is not accepted cannot be applied to the project directly.
           const applied = yield* Effect.result(commitProjectMove(journal, { _tag: 'Human' }, state.read, () =>
             Result.succeed({ line: 'Project' as const, from: state.phase._tag === 'Started' ? 'Started' as const : 'Active' as const, move: 'apply' as const,
-              input: { proposal: hiddenKey } })))
+              input: { _tag: 'Proposal' as const, proposal: hiddenKey } })))
           expect(Result.isFailure(applied) && applied.failure.code).toBe('Stale')
           break
         }

@@ -297,3 +297,17 @@ waiting for her, that request is her send-back: relay `SendBack` with her words 
 relay), revise the same proposal, and resubmit it as the next version. Never open a second
 proposal to replace the one she asked to change. A changed version returns to the owner the
 same way.
+
+
+## Start from the shared guidance store
+
+Check what earlier projects in this folder already accepted before drafting a gap:
+
+```sh
+work guidance list
+work guidance show Direction/<name>
+```
+
+Pick the versions this project follows in one onboarding proposal (the owner accepts the
+choice). Only a missing item is drafted. An accepted change appends the next version for
+every project that picked the item.

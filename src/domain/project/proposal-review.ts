@@ -64,27 +64,27 @@ export const proposalReviewDirection = {
         'The new rule demands a reason and gives no source for that requirement.'),
       prompt('D2 One condition', reviewQuestion('D2'),
         'task',
-        fromGuidance(242, 'One rule fails for one reason.'),
+        fromGuidance(199, 'One rule fails for one reason.'),
         'The rule only checks whether the output states a delivery date.',
         'The rule fails if either the delivery date or the maintainer name is missing.'),
       prompt('D3 Examples teach', reviewQuestion('D3'),
         'task',
-        fromGuidance(251, 'Examples teach: the holds excerpt passes the question and the breaks excerpt fails it.'),
+        fromGuidance(208, 'Examples teach: the holds excerpt passes the question and the breaks excerpt fails it.'),
         'For “Does this name a date?”, the holds excerpt gives 8 May and the breaks excerpt gives no date.',
         'The breaks excerpt gives 8 May and the only question asks whether the excerpt gives a date.'),
       prompt('D4 The right check', reviewQuestion('D4'),
         'task',
-        fromGuidance(248, 'A program decides a Command; only real judgment is a Prompt.'),
+        fromGuidance(205, 'A program decides a Command; only real judgment is a Prompt.'),
         'A command parses the JSON and a prompt judges whether the summary explains the decision.',
         'A prompt asks whether the JSON parses even though a parser can decide it.'),
       prompt('D5 The right scope', reviewQuestion('D5'),
         'task',
-        fromGuidance(237, 'A Standard\'s scope names the role and the context facts it applies to.'),
+        fromGuidance(194, 'A Standard\'s scope names the role and the context facts it applies to.'),
         'The source requires a check for the builder role writing the deployment artifact. The Standard scopes it to that role and the declared Write artifact.',
         'The Standard also applies to the review role and to an artifact the direction never declares.'),
       prompt('D6 Stages follow the work', reviewQuestion('D6'),
         'task',
-        fromGuidance(230, 'Every stage names its role, its work, and where the result lives.'),
+        fromGuidance(187, 'Every stage names its role, its work, and where the result lives.'),
         'Build, verify and publish follow the project workflow and name the builder, verifier and publisher.',
         'Publishing precedes verification and the verification stage names no role.'),
       prompt('D7 Conflicts shown', reviewQuestion('D7'),
@@ -94,7 +94,7 @@ export const proposalReviewDirection = {
         'The draft picks JSON and omits the deployment guide’s YAML requirement.'),
       prompt('D8 Known breaks honest', reviewQuestion('D8'),
         'task',
-        fromGuidance(254, 'An existing failure is a known break with its source location.'),
+        fromGuidance(211, 'An existing failure is a known break with its source location.'),
         'The draft records the missing date already present in old.md at line 4 as a known break.',
         'The draft omits that baseline failure or attributes it to the first task under the new direction.'),
       prompt('D9 Coverage', reviewQuestion('D9'),
@@ -104,7 +104,7 @@ export const proposalReviewDirection = {
         'The draft only describes format and leaves the missing deployment and localization coverage implicit.'),
       prompt('D10 Guidance placement', reviewQuestion('D10'),
         'task',
-        fromGuidance(226, 'Put the purpose of the whole result in the Direction, a check across parts in a Standard, and one independently failing condition in a Rule.'),
+        fromGuidance(183, 'Put the purpose of the whole result in the Direction, a check across parts in a Standard, and one independently failing condition in a Rule.'),
         'The Direction says the report helps the owner decide whether to upgrade. A Standard checks that the feature and migration parts agree. A Rule asks whether each migration entry names its rollback step.',
         'The draft puts agreement between the feature and migration parts in a Rule assigned to the author of one part.'),
     ],
@@ -166,7 +166,9 @@ export const guidanceFixReviewRule = prompt('F1 Direct scope', reviewQuestion('F
 
 export const proposalReviewRules = (
   kind: ProposalValue['_tag'], risk?: Risk,
-): readonly typeof Rule.Type[] =>
-  risk?._tag === 'Direct'
+): readonly typeof Rule.Type[] => {
+  if (kind === 'Pick') return []
+  return risk?._tag === 'Direct'
     ? [...proposalReviewDirection.rules[kind], guidanceFixReviewRule]
     : proposalReviewDirection.rules[kind]
+}

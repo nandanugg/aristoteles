@@ -434,7 +434,11 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
     switch (event.line) {
       case 'Project': {
         if (event.move === 'apply') {
-          const proposal = project.proposals.get(event.input.proposal)
+          if (event.input._tag === 'Version') {
+            const { version } = event.input
+            return `Applied shared guidance ${version.kind}/${version.name} version ${version.number}`
+          }
+          const proposal = event.input._tag === 'Proposal' ? project.proposals.get(event.input.proposal) : undefined
           if (proposal?.phase._tag === 'Accepted') {
             const { value } = proposal.subject
             const { number } = proposal.phase

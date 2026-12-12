@@ -4,7 +4,7 @@ import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../../core/actions/task.ts'
 import { hostRole, staffedIn, staffingVersion,
-  ApprovedFiles, Direction, Name, ReadPosition, Rationale, TokenCount, refuse, rolesOf, ProposalKey, StaffSessionKey, Submission, TaskDraft, TaskKey, staffOf,
+  ApprovedFiles, Direction, EventNumber, Name, ReadPosition, Rationale, TokenCount, VersionNumber, refuse, rolesOf, ProposalKey, StaffSessionKey, Submission, TaskDraft, TaskKey, staffOf,
   type Of, type Project,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
@@ -16,7 +16,7 @@ export const taskKey = TaskKey.make('task:sample')
 export const taskLine = { line: 'Task', key: taskKey } as const
 export const boundHost = session.key
 
-export const acceptDirection = (journal: Journal, project: Project, value: Direction, previous?: Of<typeof TaskDraft>['direction']) => Effect.gen(function* () {
+export const acceptDirection = (journal: Journal, project: Project, value: Direction, previous?: Of<typeof TaskDraft>['direction'] | { readonly number: Of<typeof VersionNumber>; readonly value: Direction; readonly acceptedIn: Of<typeof EventNumber> }) => Effect.gen(function* () {
   const assigned = staffOf(project, hostRole(project).key)!
   const existing = [...project.sessions.values()].find((value) => value._tag === 'Live' && value.staff === assigned.key)
   const key = existing?.key ?? StaffSessionKey.make('session:direction-' + project.read)
@@ -27,7 +27,9 @@ export const acceptDirection = (journal: Journal, project: Project, value: Direc
   if (active?._tag !== 'Live') throw new Error('Missing direction review session')
   const proposalKey = ProposalKey.make('proposal:direction-' + project.read)
   const line = { line: 'Proposal', key: proposalKey } as const
-  const drafted = yield* cliProposal(journal, current, { line: 'Proposal', key: proposalKey, move: 'open', input: { subject: { _tag: 'Onboarding' }, value, previous: previous ? { _tag: 'Version', version: previous } : { _tag: 'None' } } })
+  const drafted = yield* cliProposal(journal, current, { line: 'Proposal', key: proposalKey, move: 'open', input: { subject: { _tag: 'Onboarding' }, value, previous: previous ? { _tag: 'Version', version: 'value' in previous ? {
+    kind: 'Direction', name: previous.value.name, number: previous.number,
+  } : previous } : { _tag: 'None' } } })
   const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
   const proposal = submitted.state.proposals.get(proposalKey)
   if (!proposal) throw new Error('Missing direction to approve')
@@ -70,9 +72,7 @@ export const draftFor = (project: Project, key = taskKey, role = host, reviewer 
     throw new Error('Missing task direction')
   return Schema.decodeUnknownSync(Schema.Struct({ key: TaskKey, ...TaskDraft.fields }))({
     key, name: 'First work', goal: 'Supply a result', role: role.key, reviewer: { _tag: 'Role', key: reviewer.key },
-    direction: {
-      number: accepted.phase.number, acceptedIn: accepted.phase.acceptedIn, value: accepted.subject.value,
-    },
+    direction: { kind: 'Direction', name: accepted.subject.value.name, number: accepted.phase.number },
     facts: [],
   })
 }

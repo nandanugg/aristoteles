@@ -285,8 +285,8 @@ test('Project.next is refused after activation, and a direction acceptance adds 
     expect(phase.artifacts).toContain(Name.make('Report'))
     expect(phase.artifacts).toContain(Name.make('Ledger'))
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
-    expect(events.some((event) => event.line === 'Project' && event.move === 'apply' &&
-      accepted.proposals.get(event.input.proposal)?.subject.value._tag === 'Direction')).toBe(true)
+    expect(events.some((event) => event.line === 'Project' && event.move === 'apply' && 'proposal' in event.input &&
+      accepted.proposals.get(event.input.proposal!)?.subject.value._tag === 'Direction')).toBe(true)
     // A write naming the newly approved artifact is admitted.
     const { key, project } = yield* nameArtifact(journal, accepted, 'Ledger')
     const reported = yield* reportArtifact(journal, project, key, 'Ledger')

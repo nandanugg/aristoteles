@@ -138,9 +138,9 @@ test('a fake host onboards using only work guide topics and their examples', () 
         role: 'role:builder',
         reviewer: { _tag: 'Role', key: 'role:reviewer' },
         direction: {
+          kind: 'Direction',
+          name: acceptedDirection.subject.value.name,
           number: acceptedDirection.phase.number,
-          acceptedIn: acceptedDirection.phase.acceptedIn,
-          value: acceptedDirection.subject.value,
         },
         facts: [
           { name: 'item', value: 'pricing-region' },

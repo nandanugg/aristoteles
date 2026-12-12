@@ -116,7 +116,10 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
 - `core/model/`: the Quint models (`lines.qnt`, `people.qnt`, `activation.qnt`), the checks
   (`core/model/checks/` and `core/model/checks/registry.tsv`) and the runners (`spec.sh`, `tlc.sh`,
   `run-checks.sh`). See `core/model/README.md`.
-- `src/store/`: the SQLite journal, locks and the store format (`schema.ts`).
+- `src/store/`: the SQLite journal, locks, the shared guidance store (`guidance.ts`,
+  `.aristoteles/guidance.db`, `GUIDANCE_FORMAT`) and the journal format (`schema.ts`).
+  `src/domain/project/version.ts` is the reference-only `Version`; Project picks and the
+  store snapshot live beside the projection, never in the journal as copies.
 - `adapters/cli/`: the `work` commands. `adapters/web/`: the HTTP server and the Project page
   (`adapters/web/app/`). `adapters/live/`: the runner seam (`runner.ts`, `t3-contract.ts`), tmux
   sessions and T3 Code threads, launches, markers and usage reading.
@@ -164,6 +167,9 @@ Codex rollout, read by `adapters/live/usage-store.ts`; `work doctor` checks the 
 - `bun run spec:check`, `bun run spec:tlc` and `sh core/model/run-checks.sh`: the models, their
   checks and mutants; a check over its expected seconds fails the run.
 - `bun run spec:conformance`: the model witnesses replayed against the journal.
+- `work guidance list` and `work guidance show <kind>/<name>`: read the shared guidance store.
+  A project picks versions in onboarding; an accepted change appends the next store version
+  and a sync before a submission read follows the latest.
 
 ## Keep this guide current
 

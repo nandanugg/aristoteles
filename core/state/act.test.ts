@@ -333,7 +333,7 @@ test('a relayed accept applies a responsibility edit on the owner’s yes', () =
       ['Proposal', 'accept'], ['Project', 'apply'],
     ])
     const responsibility = responsibilityOf(accepted.state, host.key)
-    expect(Number(responsibility?.number)).toBe(2)
+    expect(Number(responsibility?.number)).toBe(1)
     expect(String(responsibility?.value.summary)).toBe('Guide the whole project')
     yield* folded(journal, accepted.state)
   }))),

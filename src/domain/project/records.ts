@@ -21,6 +21,7 @@ export const Project = Schema.Struct({
   questions: recordsByKey(Question, QuestionKey), acts: recordsByKey(RelayedAct, RelayedActKey), phase: ProjectPhase,
   changedIn: EventNumber, read: ReadPosition,
 })
+
 export type Project = Of<typeof Project>
 export const Projection = Schema.NullOr(Project)
-export type Projection = Of<typeof Projection>
+export type Projection = Project | null

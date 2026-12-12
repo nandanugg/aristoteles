@@ -168,7 +168,7 @@ test('activation uses only in-force directions, so a new direction recovers a re
     const v1 = acceptedDirection.state.proposals.get(v1Key)?.phase
     if (v1?._tag !== 'Accepted') throw new Error('Missing accepted direction v1')
     const previous = { _tag: 'Version' as const, version: {
-      number: v1.number, acceptedIn: v1.acceptedIn, value: v1Value,
+      kind: 'Direction' as const, name: String(v1Value.name), number: v1.number,
     } }
     const draftV2 = yield* cliProposal(journal, staffed.state, {
       line: 'Proposal', key: v2Key, move: 'open',
@@ -258,7 +258,7 @@ test('a work role is added by an accepted proposal and needs staffing before a t
       input: { facts: evidence('Holds', 'Responsibility') } },
       { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
-    expect(Number(responsibilityOf(edited.state, roleKey)?.number)).toBe(2)
+    expect(Number(responsibilityOf(edited.state, roleKey)?.number)).toBe(1)
     expect(String(responsibilityOf(edited.state, roleKey)?.value.summary)).toBe('Write clearer results')
     expect([...edited.state.roles.keys()].map(String)).toEqual(['role:host', 'role:pipeline', 'role:writer'])
   }))),

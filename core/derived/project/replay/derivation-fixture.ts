@@ -369,7 +369,7 @@ export const fixtureFor = (project: ProjectType) => {
     if (facts.parent === 'StaleParent' || facts.prior === 'PriorUnread') value.read = 50
     else if (facts.contract) value.read = 100
     else value.read = 200
-    const built = Schema.decodeUnknownSync(Project)(value)
+    const built = { ...Schema.decodeUnknownSync(Project)(value), picks: new Map(), guidance: new Map() }
     expect(Schema.is(Project)(built)).toBe(true)
     return { project: built, task: built.tasks.get(TaskKey.make(SUBJECT))!, blocker: BLOCKER }
   }

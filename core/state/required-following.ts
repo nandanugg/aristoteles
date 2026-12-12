@@ -1,8 +1,8 @@
 import { Result } from 'effect'
 import {
-  ActMove, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, newApprovedArtifacts, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership, workSession,
-  type Of, type Project, type Proposal, type ProposalKey, type StoredEvent, type Task, type TaskKey, type Timestamp,
-} from '../schema/project.ts'
+  ActMove, DirectionVersion, EventNumber, Rationale, ReadPosition, acceptedVersion, budgetSpent, newApprovedArtifacts, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership, versionKey, workSession,
+  type Of, type Project, type Proposal, type ProposalKey, type StoredEvent, type Task, type TaskKey, type Timestamp, type Version,
+  projectGuidance } from '../schema/project.ts'
 import { addedBudget, runOpenedAt, runSpentTokens, type History } from './history.ts'
 import { reviewCohort, reviewCohortOf } from './host-review.ts'
 import { collectParts, reuseReturn } from './parent-review.ts'
@@ -165,10 +165,10 @@ const withClosedParents = (project: Project, history: History, moves: readonly M
 // A recheck reopens every current Done task whose own tier gained, lost or rewrote a
 // criterion, then waits for its new Done before an ancestor collects the result again.
 const recheckFollowing = (
-  project: Project, accepted: Of<typeof ProposalKey>, version: Of<typeof DirectionVersion>,
-  basisAcceptedIn: Of<typeof EventNumber>,
+  project: Project, accepted: Of<typeof ProposalKey> | undefined, version: Of<typeof DirectionVersion>,
+  basis: Version,
 ): readonly MoveInput[] | undefined => {
-  const reopened = affectedDone(project, accepted, version, basisAcceptedIn)
+  const reopened = affectedDone(project, accepted, version, basis)
   const reopening = new Set(reopened.map(({ key }) => key))
   const depth = (task: Task) => {
     const value = taskDepth(project, task)
@@ -235,7 +235,7 @@ export const directionApplyMove = (project: Project, proposal: Proposal): MoveIn
   const { phase } = project
   if (phase._tag !== 'Active' && phase._tag !== 'Started') return undefined
   return newApprovedArtifacts(project, proposal).length > 0
-    ? { line: 'Project', move: 'apply', input: { proposal: proposal.key }, from: phase._tag }
+    ? { line: 'Project', move: 'apply', input: { _tag: 'Proposal' as const, proposal: proposal.key }, from: phase._tag }
     : undefined
 }
 
@@ -243,6 +243,16 @@ export const directionApplyMove = (project: Project, proposal: Proposal): MoveIn
 const followingMovesFor = (
   event: StoredEvent, project: Project, history: History, head?: Of<typeof TaskKey>,
 ): readonly MoveInput[] | undefined => {
+  // Applying a shared Direction is the same change as accepting one locally: only Direction
+  // changes recheck; Role, Staffing and Settings apply without reopening work.
+  if (event.line === 'Project' && event.move === 'apply' && event.input._tag === 'Version') {
+    const version = event.input.version
+    if (version.kind !== 'Direction') return undefined
+    const value = projectGuidance(project).get(versionKey(version))
+    if (value?._tag !== 'Direction') return undefined
+    return recheckFollowing(project, undefined,
+      { number: version.number, acceptedIn: event.number, value }, version)
+  }
   if (event.line === 'Act') {
     const act = project.acts.get(event.key)
     if (act?.phase._tag !== 'Applied' || (event.from !== null && event.move !== 'accept')) return undefined
@@ -382,22 +392,28 @@ const followingMovesFor = (
       (event.move === 'accept' || (event.from === 'Reviewing' && event.move === 'next'))) {
     const proposal = project.proposals.get(event.key)
     if (proposal?.phase._tag !== 'Accepted') return undefined
+    // A pick changes no value itself: its picked versions are projected by the same
+    // Project.apply the owner's local accept uses.
+    if (proposal.subject.value._tag === 'Pick') {
+      const from = project.phase._tag
+      return proposal.subject.value.picked.map((version) => ({
+        line: 'Project' as const, move: 'apply' as const, from, input: { _tag: 'Version', version },
+      }))
+    }
     const version = acceptedVersion(proposal)
     if (!version) return undefined
     const moves: MoveInput[] = []
     const from = project.phase._tag
     if (version.value._tag !== 'Direction')
-      moves.push({ line: 'Project', move: 'apply', input: { proposal: event.key }, from })
+      moves.push({ line: 'Project', move: 'apply', input: { _tag: 'Proposal' as const, proposal: event.key }, from })
     const applyDirection = directionApplyMove(project, proposal)
     if (applyDirection) moves.push(applyDirection)
     const fixed = proposal.subject._tag === 'Fix' ? project.tasks.get(proposal.subject.task) : undefined
     if (proposal.subject._tag === 'Fix')
       moves.push({ line: 'Task', key: proposal.subject.task, from: 'Raised', move: 'applyFix', input: { proposal: event.key } })
-    if (version.value._tag === 'Direction' && proposal.basis._tag === 'Version' &&
-        proposal.basis.version.value._tag === 'Direction') {
+    if (version.value._tag === 'Direction' && proposal.basis._tag === 'Version') {
       const direction = { number: version.number, acceptedIn: version.acceptedIn, value: version.value }
-      const rechecks = recheckFollowing(project, event.key,
-        direction, proposal.basis.version.acceptedIn)
+      const rechecks = recheckFollowing(project, event.key, direction, proposal.basis.version)
       if (rechecks) {
         moves.push(...rechecks)
         // A fix that leaves a reopened descendant makes the retained collection stale.

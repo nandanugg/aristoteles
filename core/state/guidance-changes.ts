@@ -26,7 +26,7 @@ const isPromptCriterion = (criterion: ReviewCriterion): boolean =>
 // A task's work depends on the artifacts it names. An artifact a newer direction removed (or
 // rewrote) makes that work as affected as a changed criterion.
 const removedArtifactUsed = (
-  task: Task, before: Version<Of<typeof Direction>>, after: Version<Of<typeof Direction>>,
+  task: Task, before: DirectionValue, after: DirectionValue,
 ): boolean => {
   const removed = directionArtifactDiff(before.value.artifacts, after.value.artifacts).removed
   return namedArtifacts(before.value, task.facts)
@@ -84,8 +84,9 @@ export const recheckPlan = (project: Project, task: Task, completed: CompletedRe
   const current = applicableCriteria(project, task, latest)
   const dropped = directionArtifactDiff(task.direction.value.artifacts, latest.value.artifacts).removed
   const diff = checkList(completed.outcomes, current, latest.value.artifacts, dropped)
-  if (diff.changed.length === 0 && diff.removed.length === 0 && !removedArtifactUsed(task, task.direction, latest))
+  if (diff.changed.length === 0 && diff.removed.length === 0 && !removedArtifactUsed(task, task.direction, latest)) {
     return undefined
+  }
   return {
     direction: latest,
     basis: {
@@ -132,7 +133,7 @@ export const supersedePlan = (
   }
 }
 
-const sameAccepted = (left: DirectionValue, right: DirectionValue) => left.acceptedIn === right.acceptedIn
+const sameAccepted = (left: DirectionValue, right: DirectionValue) => left.number === right.number
 
 const uniqueByKey = (tasks: readonly Task[]) =>
   tasks.filter((task, index) => tasks.findIndex((other) => other.key === task.key) === index)
@@ -146,11 +147,11 @@ const depthOf = (project: Project, task: Task): number => {
 // whose own tier gained, lost or rewrote a criterion. Done ancestors whose collected result
 // holds one of them are stale too.
 export const affectedDone = (
-  project: Project, accepted: Proposal, version: DirectionValue, basisAcceptedIn: DirectionValue['acceptedIn'],
+  project: Project, accepted: Proposal | undefined, version: DirectionValue, basis: Version,
 ): readonly Task[] => {
   const direct = [...project.tasks.values()].filter((task) =>
     taskMembership(project, task) === 'Current' && task.phase._tag === 'Done' &&
-    directionInLineage(project, task.direction, basisAcceptedIn, accepted) === 'Inside' &&
+    directionInLineage(project, task.direction, basis, accepted) === 'Inside' &&
     (() => {
       const diff = guidanceDiff(project, task, task.direction, version)
       return diff.changed.length > 0 || diff.removed.length > 0 ||
@@ -172,7 +173,7 @@ export const affectedDone = (
 // tier changed. It gets an ordinary full review because its completed result changed too.
 export const latestApplicable = (project: Project, task: Task): DirectionValue | undefined => {
   const latest = latestDirection(project, task.direction)
-  if (latest.acceptedIn === task.direction.acceptedIn) return undefined
+  if (latest.number === task.direction.number) return undefined
   const diff = guidanceDiff(project, task, task.direction, latest)
   return diff.changed.length === 0 && diff.removed.length === 0 &&
     !removedArtifactUsed(task, task.direction, latest) ? undefined : latest

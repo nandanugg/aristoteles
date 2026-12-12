@@ -1,5 +1,7 @@
 import type { Effect, Result } from 'effect'
 import type { StoredEvent } from '../domain/project/events.ts'
+
+
 import type { CommandOutcome } from '../domain/project/task.ts'
 import type { Project } from '../domain/project/records.ts'
 import type { EventNumber, Of, ReadPosition, Refusal, OptionIndex } from '../domain/project/values.ts'
