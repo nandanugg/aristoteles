@@ -7,7 +7,7 @@ import { ProposalValue } from '../domain/project/proposal.ts'
 import {
   EventNumber, Name, Rationale, Refusal, VersionNumber, refuse, type Of,
 } from '../domain/project/values.ts'
-import { GuidanceKind, versionKey } from '../domain/project/version.ts'
+import { Version, versionKey } from '../domain/project/version.ts'
 
 // The shared guidance store. It is one SQLite file per repository folder, separate from the
 // work journal: guidance accepted by any project in the folder is one item with numbered
@@ -31,7 +31,7 @@ CREATE TABLE guidance_version (
 
 
 export type GuidanceRow = Readonly<{
-  kind: Of<typeof GuidanceKind>
+  kind: Version['kind']
   name: string
   version: Of<typeof VersionNumber>
   value: ProposalValue
@@ -40,7 +40,7 @@ export type GuidanceRow = Readonly<{
   acceptedAt: string
 }>
 export type GuidanceAppend = Readonly<{
-  kind: Of<typeof GuidanceKind>
+  kind: Version['kind']
   name: string
   value: ProposalValue
   source: string
@@ -49,7 +49,7 @@ export type GuidanceAppend = Readonly<{
   version?: Of<typeof VersionNumber>
 }>
 export interface GuidanceStore {
-  readonly latest: (kind: Of<typeof GuidanceKind>, name: string) => GuidanceRow | undefined
+  readonly latest: (kind: Version['kind'], name: string) => GuidanceRow | undefined
   readonly snapshot: () => ReadonlyMap<Of<typeof Name>, ProposalValue>
   readonly list: () => readonly GuidanceRow[]
   readonly append: (input: GuidanceAppend) => Effect.Effect<GuidanceRow, Refusal>
@@ -134,7 +134,7 @@ interface RawRow {
 }
 
 const row = (raw: RawRow): GuidanceRow => {
-  if (!Schema.is(GuidanceKind)(raw.kind) || !Schema.is(VersionNumber)(raw.version) ||
+  if (!Schema.is(Version.fields.kind)(raw.kind) || !Schema.is(VersionNumber)(raw.version) ||
       !Schema.is(EventNumber)(raw.accepted_in))
     throw new GuidanceError(invalid('The guidance store has an invalid row.'))
   let value: ProposalValue
@@ -166,7 +166,7 @@ const store = (db: Database): GuidanceStore => {
     'INSERT INTO guidance_version (kind, name, version, value, source, accepted_in, accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
   )
   const all = (): readonly GuidanceRow[] => selectAll.all().map(row)
-  const latest = (kind: Of<typeof GuidanceKind>, name: string): GuidanceRow | undefined => {
+  const latest = (kind: Version['kind'], name: string): GuidanceRow | undefined => {
     const raw = selectLatest.get(kind, name)
     return raw ? row(raw) : undefined
   }
