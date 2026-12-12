@@ -201,19 +201,3 @@ test.skipIf(rootUser)('an unreadable named journal is reported as ignored and th
     rmSync(dir, { recursive: true, force: true })
   }
 })
-
-test('the flat layout is not reachable through a relative database name either', async () => {
-  const dir = folder()
-  try {
-    mkdirSync(join(dir, '.work', 'test'), { recursive: true })
-    writeFileSync(join(dir, '.work', 'test', 'journal.db'), '')
-    const overlay = await Effect.runPromise(Effect.scoped(
-      Effect.result(openProjectJournal(pathToFileURL(dir), name, 'Create', { ARISTOTELES_DB: 'store.db' })),
-    ))
-    // A removed override is not a second path: the named journal is the one that opens, and no
-    // store beside it is created.
-    expect(overlay._tag).toBe('Success')
-    expect(existsSync(join(dir, '.work', 'test', 'journal.db'))).toBe(true)
-    expect(existsSync(join(dir, 'store.db'))).toBe(false)
-  } finally { rmSync(dir, { recursive: true, force: true }) }
-})

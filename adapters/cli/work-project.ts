@@ -21,12 +21,6 @@ const several = (names: ReadonlyArray<ProjectName>) => refuse('InvalidInput', Ra
 const empty = () => refuse('InvalidInput', Rationale.make(
   'No project is open here. Start one with `work session start --project=<name>`.'))
 
-// A relative or absolute database path is not a way to choose a project any more.
-const removedDatabaseOverride = (env: Readonly<Record<string, string | undefined>>) =>
-  env.ARISTOTELES_DB === undefined ? null
-    : refuse('InvalidInput', Rationale.make(
-      'ARISTOTELES_DB is gone. Name the project with --project=<name>.'))
-
 // The flag is removed from argv before the command parser sees it, so every command accepts it
 // in the same place and none has to know its own flags differently.
 const withoutProjectFlag = (argv: readonly string[]): { readonly argv: string[]; readonly project: string | null } => {
@@ -79,8 +73,6 @@ const dirUrl = (dir: string) => pathToFileURL(dir)
 export const resolveProject = (
   dir: string, env: Readonly<Record<string, string | undefined>>, explicit: string | null,
 ): Effect.Effect<ProjectName, Refusal> => Effect.gen(function* () {
-  const removed = removedDatabaseOverride(env)
-  if (removed !== null) return yield* Effect.fail(removed)
   const names = projectNames(dir)
   if (names.length === 0) {
     try {
