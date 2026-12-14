@@ -184,20 +184,20 @@ export const settingsSubmit = async (
     const draft = settingsDraft(project)
     if (draft) {
       const sent = await submit({ read: project.read, line: 'Proposal', key: draft.key,
-        move: 'submit', input: { value, risk: { _tag: 'None' } } })
+        _tag: 'submit', move: 'submit', input: { value, risk: { _tag: 'None' } } })
       return Result.isFailure(sent) ? sent.failure : null
     }
     const key = ProposalKey.make(randomKey('proposal'))
     const opened = await submit({ read: project.read, line: 'Proposal', key,
-      move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
+      _tag: 'open', move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
     if (Result.isFailure(opened)) return opened.failure
     const sent = await submit({ read: opened.success.read, line: 'Proposal', key,
-      move: 'submit', input: { value, risk: { _tag: 'None' } } })
+      _tag: 'submit', move: 'submit', input: { value, risk: { _tag: 'None' } } })
     return Result.isFailure(sent) ? sent.failure : null
   }
   const key = ProposalKey.make(randomKey('proposal'))
   const opened = await submit({ read: project.read, line: 'Proposal', key,
-    move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
+    _tag: 'open', move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
   return Result.isFailure(opened) ? opened.failure : null
 }
 
@@ -210,7 +210,7 @@ export const settingsRemove = async (
   if (!draft || draft.proposer._tag === 'Human')
     return refuse('WrongMove', Rationale.make('Remove a settings draft the owner does not own.'))
   const removed = await submit({ read: project.read, line: 'Proposal', key: draft.key,
-    move: 'remove', input: {} })
+    _tag: 'remove', move: 'remove', input: {} })
   return Result.isFailure(removed) ? removed.failure : null
 }
 

@@ -268,8 +268,8 @@ function ActCard({ act, project, read, submit }: {
     if (busy) return
     setBusy(true)
     const result = await submit(move === 'accept'
-      ? { read, line: 'Act', key: act.key, move, input: {} }
-      : { read, line: 'Act', key: act.key, move, input: { why: Rationale.make(why) } })
+      ? { read, line: 'Act', key: act.key, _tag: 'accept', move: 'accept', input: {} }
+      : { read, line: 'Act', key: act.key, _tag: 'decline', move: 'decline', input: { why: Rationale.make(why) } })
     setFailure(Result.isFailure(result) ? result.failure : null)
     setBusy(false)
   }

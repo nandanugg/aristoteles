@@ -278,7 +278,7 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
       ${waitingRelated
         ? reviewInput({ label: 'What should change?', action: 'Revise', onSubmit: async (why) => {
           const result = await submit({ read: project.read, line: 'Proposal', key: waitingRelated.key,
-            move: 'sendBack', input: { why: Rationale.make(why) } })
+            _tag: 'sendBack', move: 'sendBack', input: { why: Rationale.make(why) } })
           setFailure(Result.isFailure(result) ? result.failure.why : null)
         } })
         : related.some(({ phase }) => phase._tag === 'Drafting' || phase._tag === 'Reviewing')
@@ -302,10 +302,10 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
             const key = ProposalKey.make(randomKey('proposal'))
             setBusy(true)
             try {
-              const opened = await submit({ read: project.read, line: 'Proposal', key, move: 'open',
+              const opened = await submit({ read: project.read, line: 'Proposal', key, _tag: 'open', move: 'open',
                 input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: value.success } })
               if (Result.isFailure(opened)) { setFailure(opened.failure.why); return }
-              const sent = await submit({ read: opened.success.read, line: 'Proposal', key, move: 'submit',
+              const sent = await submit({ read: opened.success.read, line: 'Proposal', key, _tag: 'submit', move: 'submit',
                 input: { value: value.success, risk: { _tag: 'None' } } })
               setFailure(Result.isFailure(sent) ? sent.failure.why : null)
             } finally { setBusy(false) }
@@ -369,14 +369,14 @@ function StaffingStep({ project, submit, onAccept }: {
       return 'The plan is not a checked staffing plan yet.'
     const key = draft?.key ?? ProposalKey.make(randomKey('proposal'))
     if (draft) {
-      const sent = await submit({ read: project.read, line: 'Proposal', key, move: 'submit',
+      const sent = await submit({ read: project.read, line: 'Proposal', key, _tag: 'submit', move: 'submit',
         input: { value: decoded.success, risk: { _tag: 'None' } } })
       return Result.isFailure(sent) ? sent.failure.why : null
     }
-    const opened = await submit({ read: project.read, line: 'Proposal', key, move: 'open',
+    const opened = await submit({ read: project.read, line: 'Proposal', key, _tag: 'open', move: 'open',
       input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: decoded.success } })
     if (Result.isFailure(opened)) return opened.failure.why
-    const sent = await submit({ read: opened.success.read, line: 'Proposal', key, move: 'submit',
+    const sent = await submit({ read: opened.success.read, line: 'Proposal', key, _tag: 'submit', move: 'submit',
       input: { value: decoded.success, risk: { _tag: 'None' } } })
     return Result.isFailure(sent) ? sent.failure.why : null
   }
@@ -418,7 +418,7 @@ export async function acceptStep(
   let read = project.read
   const failures: Of<typeof Rationale>[] = []
   for (const proposal of waiting(proposals)) {
-    const result = await submit({ read, line: 'Proposal', key: proposal.key, move: 'accept', input: {} })
+    const result = await submit({ read, line: 'Proposal', key: proposal.key, _tag: 'accept', move: 'accept', input: {} })
     if (Result.isFailure(result)) {
       failures.push(Rationale.make(`${proposalTitle(project, proposal.subject.value)}: ${result.failure.why}`))
       continue

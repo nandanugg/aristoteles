@@ -306,12 +306,12 @@ function DirectionModal({ project, guidance, proposalKey, submit, onClose }: {
         ? html`<p class="muted direction-review-note">${proposal.phase.review.facts.outcomes.every((outcome) => outcome._tag === 'Holds')
           ? 'The review holds for this direction.' : 'The review found a break in this direction.'}</p>` : null}
       ${may('accept') ? html`<button class="btn primary" disabled=${busy}
-        onClick=${() => void choose({ read: project.read, line: 'Proposal', key: proposal.key, move: 'accept', input: {} })}>Accept</button>` : null}
+        onClick=${() => void choose({ read: project.read, line: 'Proposal', key: proposal.key, _tag: 'accept', move: 'accept', input: {} })}>Accept</button>` : null}
       ${may('remove') && proposal.subject._tag === 'Onboarding' ? html`<button class="btn" disabled=${busy}
-        onClick=${() => void choose({ read: project.read, line: 'Proposal', key: proposal.key, move: 'remove', input: {} })}>Remove</button>` : null}
+        onClick=${() => void choose({ read: project.read, line: 'Proposal', key: proposal.key, _tag: 'remove', move: 'remove', input: {} })}>Remove</button>` : null}
       ${may('sendBack') ? reviewInput({ label: 'What should change?', action: 'Send back',
         onSubmit: (why: string) => choose({
-          read: project.read, line: 'Proposal', key: proposal.key, move: 'sendBack',
+          read: project.read, line: 'Proposal', key: proposal.key, _tag: 'sendBack', move: 'sendBack',
           input: { why: Rationale.make(why) },
         }) }) : null}
     </div>` : proposal.phase._tag === 'Accepted'

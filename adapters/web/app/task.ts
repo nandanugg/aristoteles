@@ -322,7 +322,7 @@ function AddBudgetForm({ project, task, limit, submit }: {
         minutes: rawMinutes === '' ? { _tag: 'Unlimited' as const } : { _tag: 'Limited' as const, max: BudgetMinutes.make(minutes) },
       },
     })
-    const result = await submit({ line: 'Task', key: task.key, read: project.read, move: 'addBudget', input })
+    const result = await submit({ line: 'Task', key: task.key, read: project.read, _tag: 'addBudget', move: 'addBudget', input })
     setFailure(Result.isFailure(result) ? result.failure : null)
   }
   return html`<form class="review-input" onSubmit=${async (event: Event) => { event.preventDefault(); await addBudget() }}>
@@ -363,13 +363,13 @@ function TaskControls({ project, task, history, events, now, submit, compact }: 
         setFailure(refuse('InvalidInput', Rationale.make('Report the finding that settles the drop.')))
         return
       }
-      const result = await submit({ ...line, move, input: { why: phase.why, found } })
+      const result = await submit({ ...line, _tag: 'drop', move: 'drop', input: { why: phase.why, found } })
       setFailure(Result.isFailure(result) ? result.failure : null)
       return
     }
     const result = move === 'takeAsIs'
-      ? await submit({ ...line, move, input: { why: Rationale.make(why) } })
-      : await submit({ ...line, move, input: { why: Rationale.make(why), found: found ?? { _tag: 'None' } } })
+      ? await submit({ ...line, _tag: 'takeAsIs', move: 'takeAsIs', input: { why: Rationale.make(why) } })
+      : await submit({ ...line, _tag: 'drop', move: 'drop', input: { why: Rationale.make(why), found: found ?? { _tag: 'None' } } })
     setFailure(Result.isFailure(result) ? result.failure : null)
   }
   const current = taskMembership(project, task) === 'Current'

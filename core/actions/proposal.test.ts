@@ -306,7 +306,7 @@ test('the page receives the committed review assignment dispatched by a submissi
     const draftStart = performance.now()
     const drafted = yield* cliProposal(journal, live.state, ask())
     yield* seen(draftStart)
-    const body: Submission = { read: drafted.state.read, ...first, move: 'submit', input: { value: direction, risk: { _tag: 'None' } } }
+    const body: Submission = { read: drafted.state.read, ...first, _tag: 'submit', move: 'submit', input: { value: direction, risk: { _tag: 'None' } } }
     submitted = performance.now()
     const response = yield* projectSubmission(journal, new Request('http://localhost/project', {
       method: 'POST', body: JSON.stringify(body),

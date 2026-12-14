@@ -3,7 +3,7 @@ import { Budget } from './direction.ts'
 import { parentOf, TASK_DEPTH_CAP, taskMembership } from './task-tree.ts'
 import type { Project } from './records.ts'
 import type { Task } from './task.ts'
-import { BudgetMinutes, ConcurrencyLimit, Rationale, TokenCount, type Of } from './values.ts'
+import { ActiveRunCount, BudgetMinutes, ConcurrencyLimit, Rationale, TokenCount, type Of } from './values.ts'
 
 // A neutral budget for adding owner changes: both dimensions Unlimited adds nothing. It is
 // not a declared run budget, which Budget requires to have at least one Limited dimension.
@@ -64,7 +64,7 @@ export const runConcurrency = (task: Task): Of<typeof ConcurrencyLimit> | undefi
   task.run._tag === 'Run' ? task.run.concurrency : undefined
 
 // The work items of a run that hold a slot now: current Working tasks at or under its root.
-export const activeRunCount = (project: Project, root: Task): number => {
+export const activeRunCount = (project: Project, root: Task): Of<typeof ActiveRunCount> => {
   let count = 0
   for (const task of project.tasks.values()) {
     if (task.phase._tag !== 'Working' || taskMembership(project, task) !== 'Current') continue
@@ -77,7 +77,7 @@ export const activeRunCount = (project: Project, root: Task): number => {
       node = parentOf(project, node.key)
     }
   }
-  return count
+  return ActiveRunCount.make(count)
 }
 
 // The run is spent when a Limited dimension is reached: tokens at the limit or wall time at

@@ -88,10 +88,9 @@ const proposalOpening = Schema.Union([
   Schema.Struct({ subject: ContractSubject, previous: ProposalBasis, value: ContractValue }),
 ])
 const DraftRisk = Schema.Union([Risk, Schema.TaggedStruct('None', {})])
-const firstProposal = Schema.Union([
-  Schema.Struct({ subject: FixKind, value: ProjectProposal, risk: DraftRisk }),
-  Schema.Struct({ subject: ContractSubject, value: ContractValue, risk: DraftRisk }),
-])
+const firstFixProposal = Schema.Struct({ subject: FixKind, value: ProjectProposal, risk: DraftRisk })
+const firstContractProposal = Schema.Struct({ subject: ContractSubject, value: ContractValue, risk: DraftRisk })
+const firstProposal = Schema.Union([firstFixProposal, firstContractProposal])
 // A draft's submit may replace its judged risk; a non-Fix draft carries None.
 const proposalDraft = Schema.Struct({ value: ProposalValue, risk: DraftRisk })
 const fixProposal = Schema.Struct({ proposal: ProposalKey })
@@ -429,12 +428,12 @@ export const ProposalEvent = Schema.Union([
 export type ProposalEvent = Of<typeof ProposalEvent>
 const proposalRequests = [
   proposalProtocol.request('null', proposalLine.null.moves.open),
-  proposalProtocol.request('null', proposalLine.null.moves.submit),
+  proposalProtocol.requestAs('null', proposalLine.null.moves.submit, firstFixProposal, 'Fix'),
+  proposalProtocol.requestAs('null', proposalLine.null.moves.submit, firstContractProposal, 'Contract'),
   proposalProtocol.request('Drafting', proposalLine.Drafting.moves.submit),
   proposalProtocol.request('Drafting', proposalLine.Drafting.moves.accept),
   proposalProtocol.request('Reviewing', proposalLine.Reviewing.moves.next),
   proposalProtocol.request('WaitingForOwner', proposalLine.WaitingForOwner.moves.sendBack),
-  proposalProtocol.request('WaitingForOwner', proposalLine.WaitingForOwner.moves.accept),
   proposalProtocol.request('WaitingForOwner', proposalLine.WaitingForOwner.moves.remove),
 ]
 const actProtocol = protocol({ line: Schema.Literal('Act'), key: RelayedActKey }, actLine)

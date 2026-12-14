@@ -316,7 +316,11 @@ const moveFor = (
   project: Projection, request: Submission, authenticated: AuthenticatedActor,
   history: History,
 ): Result.Result<MoveInput | readonly MoveInput[], Refusal> => {
-  const moved = (input: MoveInput) => Result.succeed(input)
+  // A decoded submission carries its move tag; the stored event keeps line, move and input only.
+  const moved = (input: MoveInput & { readonly _tag?: string }) => {
+    const { _tag: _discard, ...move } = input
+    return Result.succeed(move)
+  }
   if (request.line === 'Project') {
     if (request.move === 'open') return moved({ ...request, from: null })
     if (request.move === 'next') return moved({ ...request, from: 'Onboarding' })

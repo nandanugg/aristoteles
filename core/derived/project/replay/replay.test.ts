@@ -381,7 +381,7 @@ for (const surface of ['CLI', 'page'] as const) for (const kind of kinds) {
             throw new Error(outcome.failure.why)
           }
           const reply = { ...address, move: 'answer', input: { answer: { _tag: 'ShortAnswer', text: ShortAnswer.make(text) } } } as const
-          const submission: Submission = { ...reply, read: current.read }
+          const submission: Submission = { ...reply, _tag: 'answer', read: current.read }
           const response = await Effect.runPromise(pageQuestion(journal, authority, submission))
           if (response.ok) return 'Committed'
           const refusal = readRefusal(await response.json())

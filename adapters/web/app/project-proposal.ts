@@ -124,7 +124,7 @@ function FixReview({ proposal, project, guidance, read, submit }: {
   const actions = proposalMoves(project, proposal)
   const may = (move: string) => actions.some((action) => action.move === move)
   type OwnerMove = Extract<Submission, { line: 'Proposal'; move: 'accept' | 'remove' | 'sendBack' }>
-  type Choice<M> = M extends OwnerMove ? Pick<M, 'move' | 'input'> : never
+  type Choice<M> = M extends OwnerMove ? Pick<M, '_tag' | 'move' | 'input'> : never
   const choose = async (choice: Choice<OwnerMove>) => {
     if (busy) return
     setBusy(true)
@@ -189,11 +189,11 @@ function FixReview({ proposal, project, guidance, read, submit }: {
             <p class="muted">${guidanceFixReviewRule.brief}</p></section>` : null}` : null}
         <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
           ${may('accept') ? html`<button class="btn primary" disabled=${busy}
-            onClick=${() => void choose({ move: 'accept', input: {} })}>Accept</button>` : null}
+            onClick=${() => void choose({ _tag: 'accept', move: 'accept', input: {} })}>Accept</button>` : null}
           ${may('remove') ? html`<button class="btn" disabled=${busy}
-            onClick=${() => void choose({ move: 'remove', input: {} })}>Remove</button>` : null}
+            onClick=${() => void choose({ _tag: 'remove', move: 'remove', input: {} })}>Remove</button>` : null}
           ${may('sendBack') ? reviewInput({ label: 'What should change?', action: 'Send back',
-            onSubmit: (why: string) => choose({ move: 'sendBack', input: { why: Rationale.make(why) } }) }) : null}
+            onSubmit: (why: string) => choose({ _tag: 'sendBack', move: 'sendBack', input: { why: Rationale.make(why) } }) }) : null}
         </div>
         ${failure ? html`<p role="alert">${failure.why}</p>` : null}`,
     }) : null}
@@ -220,7 +220,7 @@ function ProposalCard({ proposal, project, guidance, read, submit, openDirection
   const may = (move: string) => actions.some((action) => action.move === move)
   const title = proposalTitle(project, value)
   type OwnerMove = Extract<Submission, { line: 'Proposal'; move: 'accept' | 'remove' | 'sendBack' }>
-  type Choice<M> = M extends OwnerMove ? Pick<M, 'move' | 'input'> : never
+  type Choice<M> = M extends OwnerMove ? Pick<M, '_tag' | 'move' | 'input'> : never
   const choose = async (choice: Choice<OwnerMove>) => {
     if (busy) return
     setBusy(true)
@@ -235,7 +235,7 @@ function ProposalCard({ proposal, project, guidance, read, submit, openDirection
     if (busy || phase._tag !== 'Drafting') return
     setBusy(true)
     try {
-      const result = await submit({ read, line: 'Proposal', key: proposal.key, move: 'submit', input: { value, risk: { _tag: 'None' } } })
+      const result = await submit({ read, line: 'Proposal', key: proposal.key, _tag: 'submit', move: 'submit', input: { value, risk: { _tag: 'None' } } })
       setFailure(Result.isFailure(result) ? result.failure : null)
     } finally { setBusy(false) }
   }
@@ -262,12 +262,12 @@ function ProposalCard({ proposal, project, guidance, read, submit, openDirection
     ${phase._tag === 'WaitingForOwner' ? html`
       <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
         ${may('accept') ? html`<button class="btn primary" disabled=${busy}
-          onClick=${() => void choose({ move: 'accept', input: {} })}>Accept</button>` : null}
+          onClick=${() => void choose({ _tag: 'accept', move: 'accept', input: {} })}>Accept</button>` : null}
         ${may('remove') && (proposal.subject._tag === 'Onboarding' || proposal.subject._tag === 'Fix')
           ? html`<button class="btn" disabled=${busy}
-            onClick=${() => void choose({ move: 'remove', input: {} })}>Remove</button>` : null}
+            onClick=${() => void choose({ _tag: 'remove', move: 'remove', input: {} })}>Remove</button>` : null}
         ${may('sendBack') ? reviewInput({ label: 'What should change?', action: 'Send back',
-          onSubmit: (why: string) => choose({ move: 'sendBack', input: { why: Rationale.make(why) } }) }) : null}
+          onSubmit: (why: string) => choose({ _tag: 'sendBack', move: 'sendBack', input: { why: Rationale.make(why) } }) }) : null}
       </div>
       ${phase.review._tag === 'Reviewed' ? reviewFactsView({ facts: phase.review.facts })
         : phase.review._tag === 'Refused' ? html`<p role="alert">${phase.review.why}</p>` : null}` : null}

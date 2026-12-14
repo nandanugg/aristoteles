@@ -779,7 +779,7 @@ const projectCommand = (
     const view = yield* readProject(journal)
     const task = view.tasks.get(key)
     const pending = task && taskDropRequest(task)
-    const head = { read: basis, line: 'Task', key, move: 'stopped' } as const
+    const head = { read: basis, line: 'Task', key, _tag: 'stopped', move: 'stopped' } as const
     if (!task || !pending) return yield* Effect.fail(invalid())
     const found = yield* decode(Found, yield* yaml(yield* file(), parsed.one('file') ?? 'the finding'))
     const work = pending.work
@@ -803,7 +803,7 @@ const projectCommand = (
   }
   if (command === 'project' && act === 'start' && !subject && known(['on'])) {
     yield* requireOwnerTerminal()
-    return [words((yield* write({ read: basis, line: 'Project', move: act, input: {} })).event)]
+    return [words((yield* write({ read: basis, line: 'Project', _tag: act, move: act, input: {} })).event)]
   }
   if (command === 'onboard' && act === 'submit' && !subject && known(['on', 'file'])) {
     const result = yield* projectOnboard(journal, basis, yield* file(), runs.review).pipe(asActor)
@@ -815,8 +815,10 @@ const projectCommand = (
     const key = yield* decode(ProposalKey, subject)
     const proposal = { read: basis, line: 'Proposal', key } as const
     const request: Submission = act === 'send-back'
-      ? { ...proposal, move: 'sendBack', input: { why: yield* decode(Rationale, parsed.one('why')) } }
-      : { ...proposal, move: act, input: {} }
+      ? { ...proposal, _tag: 'sendBack', move: 'sendBack', input: { why: yield* decode(Rationale, parsed.one('why')) } }
+      : act === 'accept'
+        ? { ...proposal, _tag: 'accept', move: 'accept', input: {} }
+        : { ...proposal, _tag: 'remove', move: 'remove', input: {} }
     return commitWords(yield* write(request))
   }
   if (act && !subject && (command === 'assess' || command === 'try-again' || command === 'take-as-is' || command === 'drop')) {
@@ -824,14 +826,14 @@ const projectCommand = (
     const head = { read: basis, line: 'Task', key } as const
     if (command === 'assess' && known(['on', 'file'])) {
       const input = yield* decode(Assessment, yield* yaml(yield* file(), parsed.one('file') ?? 'the input file'))
-      return commitWords(yield* write({ ...head, move: 'assess', input }))
+      return commitWords(yield* write({ ...head, _tag: 'assess', move: 'assess', input }))
     }
     if (command === 'try-again' && known(['on']))
-      return commitWords(yield* write({ ...head, move: 'tryAgain', input: {} }))
+      return commitWords(yield* write({ ...head, _tag: 'tryAgain', move: 'tryAgain', input: {} }))
     if (command === 'take-as-is' && known(['on', 'why'])) {
       yield* requireOwnerTerminal()
       const why = yield* decode(Rationale, parsed.one('why'))
-      const committed = yield* write({ ...head, move: 'takeAsIs', input: { why } })
+      const committed = yield* write({ ...head, _tag: 'takeAsIs', move: 'takeAsIs', input: { why } })
       yield* Effect.result(runs.review)
       return commitWords(committed)
     }
@@ -843,13 +845,13 @@ const projectCommand = (
       if (settled?._tag === 'Dropped') {
         if (named === undefined) return yield* Effect.fail(invalid())
         const found = yield* decode(Found, yield* yaml(yield* file(), named))
-        return commitWords(yield* write({ ...head, move: 'drop', input: { why: settled.why, found } }))
+        return commitWords(yield* write({ ...head, _tag: 'drop', move: 'drop', input: { why: settled.why, found } }))
       }
       const why = yield* decode(Rationale, parsed.one('why'))
       // A started drop reads the whole finding, evidence included, from its checked file.
       const found = named === undefined ? { _tag: 'None' as const }
         : yield* decode(Found, yield* yaml(yield* file(), named))
-      const committed = yield* write({ ...head, move: 'drop', input: { why, found } })
+      const committed = yield* write({ ...head, _tag: 'drop', move: 'drop', input: { why, found } })
       yield* Effect.result(runs.review)
       return commitWords(committed)
     }
@@ -874,13 +876,13 @@ const projectCommand = (
     const content = yield* file()
     if (Schema.is(ProposalKey)(act)) {
       const facts = yield* decode(ReviewFacts, yield* yaml(content, name))
-      const result = yield* write({ read: basis, line: 'Proposal', key: act, move: 'review', input: { facts } })
+      const result = yield* write({ read: basis, line: 'Proposal', key: act, _tag: 'review', move: 'review', input: { facts } })
       yield* Effect.result(runs.review)
       return [words(result.event)]
     }
     const key = yield* decode(TaskKey, act)
     const members = yield* reviewMembers(key, yield* yaml(content, name))
-    return [words((yield* submit(journal, { read: basis, line: 'Task', key, move: 'review', input: { members } }).pipe(asActor)).event)]
+    return [words((yield* submit(journal, { read: basis, line: 'Task', key, _tag: 'review', move: 'review', input: { members } }).pipe(asActor)).event)]
   }
   if ((command === 'question' || command === 'answer') && act && !subject)
     return [words((yield* projectQuestionCommand(journal, command, act, basis, yield* file()).pipe(asActor)).event)]

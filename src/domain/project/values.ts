@@ -105,6 +105,7 @@ export const OptionIndex = countFrom(0).pipe(Schema.brand('OptionIndex'))
 export const RetryCount = countFrom(0).pipe(Schema.brand('RetryCount'))
 export const RetryLimit = countFrom(0).pipe(Schema.brand('RetryLimit'))
 export const SubagentCount = countFrom(0).pipe(Schema.brand('SubagentCount'))
+export const ActiveRunCount = countFrom(0).pipe(Schema.brand('ActiveRunCount'))
 export const TokenCount = countFrom(0).pipe(Schema.brand('TokenCount'))
 // Wall minutes are a measured spend and a declared limit: 0 is a real reading, so a limit
 // schema adds its own >= 1 check where a dimension is declared.

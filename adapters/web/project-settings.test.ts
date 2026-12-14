@@ -92,12 +92,12 @@ test('a Settings proposal opened during onboarding keeps its owner submission pa
     const live = yield* startFixtureSession(journal, opened.state)
     const key = ProposalKey.make('proposal:settings')
     const value = settingsValue(2, 5)
-    const draft = yield* postProject(journal, { read: live.state.read, line: 'Proposal', key, move: 'open',
+    const draft = yield* postProject(journal, { read: live.state.read, line: 'Proposal', key, _tag: 'open', move: 'open',
       input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
     expect(Result.isSuccess(draft)).toBe(true)
     if (Result.isFailure(draft)) return
     const submitted = yield* postProject(journal, { read: draft.success.read, line: 'Proposal', key,
-      move: 'submit', input: { value, risk: { _tag: 'None' } } })
+      _tag: 'submit', move: 'submit', input: { value, risk: { _tag: 'None' } } })
     expect(Result.isSuccess(submitted)).toBe(true)
     const reviewed = yield* readOpenProject(journal)
     expect(reviewed.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')

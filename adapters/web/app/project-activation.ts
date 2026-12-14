@@ -213,7 +213,7 @@ function ActivationPanel({ project, guidance, submit, markerFiles }: {
         </div>
         <button class="btn" disabled=${busy} onClick=${reviewFiles}>Review again</button>
         <button class="btn primary" disabled=${busy} onClick=${() =>
-          void send({ read, line: 'Project', move: NEXT.move, input: { files: reviewed!, artifacts: chosen, picks: [] } })}>Approve and activate</button>`
+          void send({ read, line: 'Project', _tag: 'next', move: NEXT.move, input: { files: reviewed!, artifacts: chosen, picks: [] } })}>Approve and activate</button>`
         : html`<button class="btn primary" disabled=${busy} onClick=${reviewFiles}>Review activation files</button>`}
     </div>` : null}
     ${activation._tag === 'Activating' ? html`<p>Setup files are approved. Waiting for the host to acknowledge
@@ -227,7 +227,7 @@ function ActivationPanel({ project, guidance, submit, markerFiles }: {
       <p>${hostWords(project)}</p>
       ${hostReadyForStart(project)
         ? html`<button class="btn primary" disabled=${busy} onClick=${() =>
-          void send({ read, line: 'Project', move: START.move, input: {} })}>Start work</button>`
+          void send({ read, line: 'Project', _tag: 'start', move: START.move, input: {} })}>Start work</button>`
         : html`<p class="muted">Waiting for a live host session before work can start.</p>`}
     </div>` : null}
     ${activation._tag === 'Started' ? html`<div class="activation-actions">
