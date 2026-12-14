@@ -16,11 +16,12 @@ results: a hold or a break on a result is the reviewer's.
 Quote exact passages in the reviewed file images. A task report gives one outcome for each
 criterion printed by wait, with the complete pinned criterion in the outcome's `criterion`
 field: a Rule or a Standard, Direction or Contract criterion. The journal already has the
-command outcomes. An outcome's evidence is a Quote or a CommandOutput; a Quote names the file
-and lines, and a CommandOutput must be the exact recorded command evidence. Task evidence also
-names its `source`: `{ _tag: 'None' }` for this review's own observation, or
-`{ _tag: 'Part', task, doneIn }` when it cites a part's captured result. When the task names an
-artifact, the evidence also names it with `source: { _tag: Artifact, name }`; a citation from another artifact is refused.
+command outcomes. Task evidence is `{ source, observed }`: `observed` is a `Quote` (file and
+lines) or a `CommandOutput` (the exact recorded command evidence), and `source` is
+`{ _tag: None }` for this review's own observation, `{ _tag: Part, task, doneIn }` when it cites
+a part's captured result, or `{ _tag: Artifact, name }` when the task names an artifact; a
+citation from another artifact is refused. A command outcome's evidence observes a
+`CommandOutput` with source `{ _tag: None }` or `{ _tag: Artifact, name }`, never a part.
 
 A result needs no files. A prompt criterion is judged from a quoted file image when the result
 reports one, and from the review's recorded command output when the criterion's command proves
@@ -64,7 +65,9 @@ outcomes:
         holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
         breaks: [{ _tag: MadeUp, text: The queue changed. }]
       knownBreaks: []
-    evidence: { _tag: Quote, file: result.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order., source: { _tag: Artifact, name: Site } }
+    evidence:
+      source: { _tag: Artifact, name: Site }
+      observed: { _tag: Quote, file: result.md, lines: { first: 1, last: 1 }, text: A shorter queue preserves order. }
 findings: []
 ```
 
@@ -120,8 +123,8 @@ Command criterion runs again for the new review and its new output is the eviden
 quote that no longer resolves to the same image is re-observed, not passed on empty results.
 
 A parent never runs commands. When its break cites a part's `CommandOutput`, it names that
-part's exact Done result with `source: { _tag: Part, task, doneIn }` and repeats the bytes that
-part's review captured; wait prints that `source` beside the observation. This cites the part's
-recorded receipt, not a new observation of a Command criterion (the parent has none).
-Rerunning the command and citing new bytes proves nothing for the parent, and leaving
-`source` out is refused.
+part's exact Done result in `source: { _tag: Part, task, doneIn }` and repeats the bytes that
+part's review captured in `observed`; wait prints that `source` beside the observation. This
+cites the part's recorded receipt, not a new observation of a Command criterion (the parent
+has none). Rerunning the command and citing new bytes proves nothing for the parent, and
+leaving `source` out is refused.

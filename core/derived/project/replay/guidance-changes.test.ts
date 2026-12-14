@@ -23,6 +23,7 @@ import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { runTaskCommands } from '../../../effects/project-commands.ts'
 import { liveTaskCommands } from '../../../../adapters/live/task-commands.ts'
 import { readTrace, registeredChecks } from './driver.ts'
+import { recheckUnaffected } from '../guidance-changes.ts'
 
 const rule = promptDirection.standards[0]!.rules[0]!
 const revised = (text: string): Direction => Schema.decodeUnknownSync(Direction)({
@@ -36,7 +37,7 @@ const v3 = revised('Use the clearest wording.')
 const unrelated = Schema.decodeUnknownSync(Direction)({ ...promptDirection,
   summary: { lead: 'A different summary only.', points: ['The summary differs but the brief does not.'] } })
 
-const quoteFor = (file: string) => ({ _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } })
+const quoteFor = (file: string) => ({ source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text: '7' } })
 const reviewFacts = (
   criteria: readonly ReturnType<typeof taskPromptCriteria>[number][],
   verdict: 'Holds' | 'Breaks' = 'Holds', evidence: unknown = artifactQuote,
@@ -95,6 +96,11 @@ const recheckBasis = (project: Project) => {
   if (phase?._tag !== 'Reviewing' || phase.basis._tag !== 'Recheck') throw new Error('Expected a recheck review')
   return phase.basis
 }
+const recheckTask = (project: Project) => {
+  const task = project.tasks.get(taskKey)
+  if (!task) throw new Error('Missing recheck task')
+  return task
+}
 const doneOutcomes = (project: Project) => {
   const phase = project.tasks.get(taskKey)?.phase
   if (phase?._tag !== 'Done') throw new Error('Expected Done')
@@ -112,7 +118,7 @@ const startReplacement = (journal: Journal, project: Project) =>
   }), ({ state }) => state)
 
 const chainPart = (key: Of<typeof TaskKey>) => ({
-  task: key, name: key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write',
+  task: key, name: key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Write',
   order: { _tag: 'Independent' }, why: 'This part fits one attempt.',
 })
 const chainPlan = (key: Of<typeof TaskKey>) => ({
@@ -130,7 +136,7 @@ const openChain = (journal: Journal, value: Direction, partKey: Of<typeof TaskKe
 const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string) => Effect.gen(function* () {
   const working = (yield* staffInput(journal, { line: 'Task', key, read: project.read, move: 'next', input: {} })).state
   const reported = (yield* staffInput(journal, { line: 'Task', key, read: working.read, move: 'next', input: {
-    attempt: 1, summary: 'Checked result', files: [{ path: file, image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }],
+    attempt: 1, answer: 'Checked result', files: [{ path: file, image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }],
   } })).state
   const ready = (yield* recordTaskCommands(journal, key, reported.read, [])).state
   const child = yield* assigned(journal, ready, key)
@@ -160,17 +166,18 @@ test('a changed rule reopens Done, carries the unaffected direction outcome and 
     expect(basis.direction.value).toEqual(v2)
     expect(basis.changed).toHaveLength(1)
     expect(basis.removed).toHaveLength(1)
-    expect(basis.result.doneIn).toBe(done.event.number)
-    expect(basis.unaffected).toHaveLength(1)
-    expect(basis.unaffected[0]).toMatchObject({ _tag: 'Holds', criterion: { _tag: 'Direction' } })
+    expect(basis.doneIn).toBe(done.event.number)
+    const unaffected = recheckUnaffected(accepted, recheckTask(accepted), basis)
+    expect(unaffected).toHaveLength(1)
+    expect(unaffected[0]).toMatchObject({ _tag: 'Holds', criterion: { _tag: 'Direction' } })
 
     const child = yield* assigned(journal, accepted, taskKey)
     const final = yield* reviewed(journal, child, taskKey, changedFacts(child, taskKey))
     expect(final.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
     expect(doneOutcomes(final.state).filter((outcome) => outcome._tag === 'Holds')).toHaveLength(2)
     const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null)), journalGuidance(journal).snapshot()))
-    expect(history.size).toBe(2)
-    expect(history.get(done.event.number)?.result.outcomes).toEqual(before)
+    expect(history.completed.size).toBe(2)
+    expect(history.completed.get(done.event.number)?.result.outcomes).toEqual(before)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(final.state)
   })))), 30_000)
 
@@ -180,14 +187,14 @@ test('removing a rule drops its outcome and a repeated acceptance does not reope
     const done = yield* firstDone(journal)
     const noRule = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
-      facts: ['System'],
+      labels: ['System'],
       standards: promptDirection.standards.map((standard) => ({ ...standard, rules: [] })),
     })
     const accepted = yield* accept(journal, done.state, noRule)
     const basis = recheckBasis(accepted)
     expect(basis.changed).toHaveLength(0)
     expect(basis.removed).toHaveLength(1)
-    expect(basis.unaffected).toHaveLength(1)
+    expect(recheckUnaffected(accepted, recheckTask(accepted), basis)).toHaveLength(1)
     const child = yield* assigned(journal, accepted, taskKey)
     const final = yield* reviewed(journal, child, taskKey, { outcomes: [], findings: [] })
     expect(final.state.tasks.get(taskKey)?.phase).toMatchObject({
@@ -204,7 +211,7 @@ test('an added rule becomes the only changed criterion and its outcome joins the
     const extra = { ...rule, name: 'Extra rule', brief: 'Also mention the audience.' }
     const added = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
-      facts: ['System'],
+      labels: ['System'],
       standards: promptDirection.standards.map((standard) => ({ ...standard, rules: [rule, extra] })),
     })
     const accepted = yield* acceptDirection(journal, done.state, added, latestAccepted(done.state))
@@ -212,7 +219,7 @@ test('an added rule becomes the only changed criterion and its outcome joins the
     expect(basis.changed).toHaveLength(1)
     expect(basis.changed[0]).toMatchObject({ name: 'Extra rule' })
     expect(basis.removed).toHaveLength(0)
-    expect(basis.unaffected).toHaveLength(2)
+    expect(recheckUnaffected(accepted, recheckTask(accepted), basis)).toHaveLength(2)
     const child = yield* assigned(journal, accepted, taskKey)
     const final = (yield* reviewed(journal, child, taskKey, changedFacts(child, taskKey))).state
     expect(doneOutcomes(final)).toHaveLength(3)
@@ -223,7 +230,7 @@ test('duplicate equal rules keep their multiplicity through the diff and the rev
     const journal = yield* open(path)
     const twice = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
-      facts: ['System'],
+      labels: ['System'],
       standards: promptDirection.standards.map((standard) => ({ ...standard, rules: [rule, rule] })),
     })
     const working = yield* toWorking(journal, twice)
@@ -235,14 +242,14 @@ test('duplicate equal rules keep their multiplicity through the diff and the rev
 
     const thrice = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
-      facts: ['System'],
+      labels: ['System'],
       standards: promptDirection.standards.map((standard) => ({ ...standard, rules: [rule, rule, rule] })),
     })
     const accepted = yield* acceptDirection(journal, done.state, thrice, done.state.tasks.get(taskKey)!.direction)
     const basis = recheckBasis(accepted)
     expect(basis.changed).toHaveLength(1)
     expect(basis.removed).toHaveLength(0)
-    expect(basis.unaffected.filter((outcome) => outcome.criterion._tag === 'Rule')).toHaveLength(2)
+    expect(recheckUnaffected(accepted, recheckTask(accepted), basis).filter((outcome) => outcome.criterion._tag === 'Rule')).toHaveLength(2)
     const fresh = yield* assigned(journal, accepted, taskKey)
     const final = yield* reviewed(journal, fresh, taskKey, changedFacts(fresh, taskKey))
     expect(doneOutcomes(final.state).filter((outcome) => outcome.criterion._tag === 'Rule')).toHaveLength(3)
@@ -273,7 +280,7 @@ test('a superseding acceptance refuses the old report, replaces the basis and co
     const final = yield* reviewed(journal, fresh, taskKey, changedFacts(fresh, taskKey))
     expect(final.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
     const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null)), journalGuidance(journal).snapshot()))
-    const basis = [...history.values()].filter(({ task }) => task === taskKey).at(-1)
+    const basis = [...history.completed.values()].filter(({ task }) => task === taskKey).at(-1)
     expect(basis?.result.outcomes).toHaveLength(2)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(final.state)
   })))), 30_000)
@@ -300,7 +307,7 @@ const mixedDirection = (commandText: string): Direction => Schema.decodeUnknownS
     ],
   })),
 })
-const quoteForText = (file: string, text: string) => ({ _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text, source: { _tag: 'None' } })
+const quoteForText = (file: string, text: string) => ({ source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text } })
 // One prompt rule beside the live command observation a recheck must renew.
 const observedRule = {
   _tag: 'Rule' as const, name: 'Observed marker', brief: 'Observe the live artifact.',
@@ -396,7 +403,7 @@ test('an unchanged prompt whose evidence must be re-observed is listed and requi
     if (phase._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck') throw new Error('Expected the recheck')
     // No receipt carries, so the review asks again for every prompt it must judge, including
     // the unchanged direction criterion whose only outcome was a command observation.
-    expect(phase.basis.unaffected).toEqual([])
+    expect(recheckUnaffected(accepted, task, phase.basis)).toEqual([])
     expect(promptCriteriaIn(taskPromptCriteria(accepted, task), phase.basis.changed)
       .map((criterion) => String(criterion._tag === 'Contract' ? criterion.text : criterion.brief))).toEqual([String(task.direction.value.brief), 'Use clearer wording.'])
 
@@ -498,12 +505,12 @@ test('a parent that re-enters review attaches its own changed tier basis', () =>
     if (phase?._tag !== 'Reviewing' || phase.basis._tag !== 'Recheck') throw new Error('Expected the parent recheck')
     expect(phase.basis.changed).toHaveLength(1)
     expect(phase.basis.changed[0]).toMatchObject({ _tag: 'Direction' })
-    expect(phase.basis.unaffected).toHaveLength(0)
+    expect(recheckUnaffected(accepted, accepted.tasks.get(chain.root)!, phase.basis)).toHaveLength(0)
 
     const parentReviewer = yield* assigned(journal, accepted, chain.root)
     const parentAgain = (yield* reviewed(journal, parentReviewer, chain.root, changedFacts(parentReviewer, chain.root, 'Holds', quoteFor('piece.txt')))).state
     expect(parentAgain.tasks.get(chain.root)?.phase._tag).toBe('Done')
-    expect(Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null)), journalGuidance(journal).snapshot())).size).toBe(3)
+    expect(Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null)), journalGuidance(journal).snapshot())).completed.size).toBe(3)
   })))), 30_000)
 
 test('a newly scoped standard reopens its Done part and returns the Done parent to Split', () => withJournal((path) =>
@@ -512,10 +519,10 @@ test('a newly scoped standard reopens its Done part and returns the Done parent 
     const piece = TaskKey.make('task:scoped-piece')
     const scoped = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
-      facts: ['System'],
+      labels: ['System'],
       standards: promptDirection.standards.map((standard) => ({
         ...standard,
-        scope: { _tag: 'Where', role: { _tag: 'Anyone' }, facts: [{ name: 'System', value: 'Missing' }] },
+        scope: { _tag: 'Where', role: { _tag: 'Anyone' }, labels: [{ name: 'System', value: 'Missing' }] },
       })),
     })
     const broad = Schema.decodeUnknownSync(Direction)({
@@ -566,14 +573,13 @@ test('an owner-accepted completion stays in the history after a recheck', () => 
     const firstEvent = done.tasks.get(taskKey)!.changedIn
 
     const accepted = yield* acceptDirection(journal, done, v2, latestAccepted(done))
-    expect(recheckBasis(accepted).result.doneIn).toBe(firstEvent)
-    expect(recheckBasis(accepted).result.accepted).toEqual({ _tag: 'Owner', why })
+    expect(recheckBasis(accepted).doneIn).toBe(firstEvent)
     const fresh = yield* assigned(journal, accepted, taskKey)
     const final = (yield* reviewed(journal, fresh, taskKey, changedFacts(fresh, taskKey))).state
     expect(final.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done', accepted: { _tag: 'Reviewed' } })
     const history = Result.getOrThrow(historyOf(yield* journal.eventsAfter(readPosition(null)), journalGuidance(journal).snapshot()))
-    expect(history.size).toBe(2)
-    expect(history.get(firstEvent)?.result).toMatchObject({ doneIn: firstEvent, accepted: { _tag: 'Owner', why } })
+    expect(history.completed.size).toBe(2)
+    expect(history.completed.get(firstEvent)?.result).toMatchObject({ accepted: { _tag: 'Owner', why } })
   })))), 30_000)
 
 test('a superseding acceptance resets the retry basis so the next break is fresh', () => withJournal((path) =>
@@ -672,7 +678,7 @@ test('a parent whose collection changed after a child rework gets a full review'
     const working = partBroken.tasks.get(piece)?.phase
     if (working?._tag !== 'Working') throw new Error('Expected the part to rework')
     const reworked = (yield* staffInput(journal, { line: 'Task', key: piece, read: partBroken.read, move: 'next', input: {
-      attempt: working.attempt.number, summary: 'Reworked result',
+      attempt: working.attempt.number, answer: 'Reworked result',
       files: [{ path: 'piece.txt', image: { _tag: 'Present', contents: '9\n8' }, changed: [{ first: 1, last: 1 }] }],
     } })).state
     const ready = (yield* recordTaskCommands(journal, piece, reworked.read, [])).state
@@ -696,7 +702,7 @@ test('a restored rule keeps its original result outcome when the basis is supers
     const phase = restored.tasks.get(taskKey)?.phase
     expect(phase).toMatchObject({ _tag: 'ReadyToReview', basis: { _tag: 'Recheck', changed: [], removed: [] } })
     if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck') throw new Error('Expected the restored basis')
-    expect(phase.basis.unaffected.filter((outcome) => outcome.criterion._tag === 'Rule')).toHaveLength(1)
+    expect(recheckUnaffected(restored, restored.tasks.get(taskKey)!, phase.basis).filter((outcome) => outcome.criterion._tag === 'Rule')).toHaveLength(1)
     const ready = (yield* recordTaskCommands(journal, taskKey, restored.read, [])).state
     const child = yield* assigned(journal, ready, taskKey)
     const final = (yield* reviewed(journal, child, taskKey, { outcomes: [], findings: [] })).state
@@ -902,7 +908,7 @@ for (const kind of kinds) test('guidance outcomes witness — ' + kind, () => wi
     if (kind === 'fault' || kind === 'mutant') {
       // The recheck keeps the unaffected outcome while the changed criterion is judged.
       const basis = recheckBasis(state)
-      expect(basis.unaffected).toHaveLength(1)
+      expect(recheckUnaffected(state, recheckTask(state), basis)).toHaveLength(1)
       expect(finished).toBe(false)
     }
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(readPosition(null)), null, journalGuidance(journal).snapshot()))).toEqual(state)

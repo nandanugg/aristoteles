@@ -21,6 +21,11 @@ export const capacityWords = (value: NonNullable<ReturnType<typeof capacity>>): 
   Markdown.make(`${value.usedSubagents} subagents in use`),
 ]
 
+// A role's position in the project's role record: Host or Pipeline, else a Work role.
+export const roleKindWords = (project: Project, role: Role): 'Host' | 'Pipeline' | 'Work' =>
+  role.key === project.roles.host.key ? 'Host'
+    : role.key === project.roles.pipeline.key ? 'Pipeline' : 'Work'
+
 // The model that works a role: a subagent's model when the role is in its subagent roles,
 // else the staff member's own model.
 export const roleModel = (staff: Staff, role: Role['key']): string =>

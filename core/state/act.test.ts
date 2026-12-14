@@ -9,7 +9,7 @@ import { recordTaskCommands } from '../actions/task.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
   ActMove, Direction, FoundField, Brief, HostWait, Markdown, ModelName, Name, ProposalKey, QuestionKey, Rationale, ReadPosition, Summary,
-  Partition, ProposalValue, RelayedActKey, RetryLimit, responsibilityOf, Risk, RoleKey, ShortAnswer, StaffingPlan, staffingPlanOf, staffingVersion, TaskKey, Words, actLine, boundHostSession,
+  Partition, ProposalValue, RelayedActKey, RetryLimit, responsibilityOf, roleOf, Risk, RoleKey, ShortAnswer, StaffingPlan, staffingVersion, TaskKey, Words, actLine, boundHostSession,
   settingsOf, settingsVersion,
   type Of, type Project,
 } from '../schema/project.ts'
@@ -73,10 +73,10 @@ const foundNow = Schema.decodeUnknownSync(FoundField)({ _tag: 'NotStarted', evid
 const partitionFor = (name: string) => ({ why: why('One part per section.'), reviewFit: why('One review.'), parts: [
   { task: TaskKey.make('task:' + name + '-a'), name: Name.make('Part A'), summary: Summary.make({ lead: Words.make('Do part A.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part A.'),
-    stage: Name.make('Write'), order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), facts: [] },
+    stage: Name.make('Write'), order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), labels: [], artifact: { _tag: 'None' as const } },
   { task: TaskKey.make('task:' + name + '-b'), name: Name.make('Part B'), summary: Summary.make({ lead: Words.make('Do part B.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part B.'),
-    stage: Name.make('Write'), order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), facts: [] },
+    stage: Name.make('Write'), order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), labels: [], artifact: { _tag: 'None' as const } },
 ] as const })
 const dropMove = (found: Of<typeof FoundField> = { _tag: 'None' }) =>
   ({ _tag: 'Drop', task: taskKey, why: why('Stop.'), found } as const)
@@ -197,7 +197,7 @@ const directionFix = Schema.decodeUnknownSync(Direction)({
 // The staffing the assessed task needs: a stronger model for the staff that served its role.
 // Encoding the plan turns its checked maps into arrays, so the fixture round-trips the record.
 const staffingFix = (state: Project): ProposalValue => {
-  const plan = staffingPlanOf(state)
+  const plan = state.staffing
   if (!staffingVersion(state)) throw new Error('Expected accepted staffing')
   const staff = new Map([...plan.staff].map(([key, row]) => [key, { ...row, model: ModelName.make('stronger') }]))
   const encoded = Schema.encodeSync(StaffingPlan)({ staff, subscriptions: plan.subscriptions })
@@ -383,8 +383,8 @@ test('a relayed accept adds a new work role on the owner’s yes', () => withJou
     expect(accepted.following.map(({ line, move }) => [line, move])).toEqual([
       ['Proposal', 'accept'], ['Project', 'apply'],
     ])
-    const added = accepted.state.roles.get(RoleKey.make('role:writer'))
-    expect(added).toMatchObject({ _tag: 'Work', name: 'Writer' })
+    const added = roleOf(accepted.state, RoleKey.make('role:writer'))
+    expect(added).toMatchObject({ name: 'Writer' })
     expect(Number(added?.responsibility.number)).toBe(1)
     yield* folded(journal, accepted.state)
   }))),
@@ -421,7 +421,7 @@ test('the relayed acceptance of a staffing fix applies the plan and the task fix
     const firstAssess = (yield* assess(journal, firstRaise, 'Staff')).state
     // One staff miss earns the automatic retry; the second miss needs a stronger model.
     const retried = (yield* relay(journal, firstAssess, actKey('retry'), { _tag: 'TryAgain', task: taskKey })).state
-    expect(retried.tasks.get(taskKey)).toMatchObject({ automaticRetry: 'Used', phase: { _tag: 'Sent' } })
+    expect(retried.tasks.get(taskKey)).toMatchObject({ automaticRetry: { _tag: 'Used' }, phase: { _tag: 'Sent' } })
     // One task-level bit; the Sent phase does not copy it.
     expect('automaticRetry' in retried.tasks.get(taskKey)!.phase).toBe(false)
     const secondRaise = yield* raiseAgain(journal, retried)
@@ -559,7 +559,7 @@ test('an ask to split a Working task is refused at relay with the phase reason',
       { _tag: 'Split', task: taskKey, partition: { why: why('One part.'), reviewFit: why('One review.'), parts: [
         { task: TaskKey.make('task:split-a'), name: Name.make('Part A'), summary: Summary.make({ lead: Words.make('Do part A.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part A.'),
-          stage: Name.make('Write'), order: { _tag: 'Independent' }, why: why('Fits one attempt.'), facts: [] },
+          stage: Name.make('Write'), order: { _tag: 'Independent' }, why: why('Fits one attempt.'), labels: [], artifact: { _tag: 'None' as const } },
       ] }, risk: risky('A split changes the tree.') }))
     expect(code(refused)).toBe('InvalidInput')
     expect(String(Result.isFailure(refused) ? refused.failure.why : undefined)).toContain('Working')
@@ -594,7 +594,7 @@ test('a relayed try again keeps every pipeline fact', () => withJournal((path) =
     const raised = yield* raiseAfterReview(journal, (yield* working(journal)).state)
     const assessed = (yield* assess(journal, raised, 'Staff')).state
     const committed = yield* relay(journal, assessed, actKey('again'), { _tag: 'TryAgain', task: taskKey })
-    expect(committed.state.tasks.get(taskKey)).toMatchObject({ automaticRetry: 'Used', phase: { _tag: 'Sent' } })
+    expect(committed.state.tasks.get(taskKey)).toMatchObject({ automaticRetry: { _tag: 'Used' }, phase: { _tag: 'Sent' } })
     expect('automaticRetry' in committed.state.tasks.get(taskKey)!.phase).toBe(false)
     expect(committed.event.actor).toEqual({ _tag: 'Session', key: binding(assessed).key })
     expect(committed.following[0]?.actor).toEqual({ _tag: 'Human' })
@@ -610,10 +610,10 @@ test('a judged split is asked and applies only on the owner’s yes', () => with
     const partition = { why: why('One part per section.'), reviewFit: why('One review.'), parts: [
       { task: TaskKey.make('task:part-a'), name: Name.make('Part A'), summary: Summary.make({ lead: Words.make('Do part A.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part A.'), stage: Name.make('Write'),
-        order: { _tag: 'Independent' }, why: why('This fits one attempt.'), facts: [] },
+        order: { _tag: 'Independent' }, why: why('This fits one attempt.'), labels: [], artifact: { _tag: 'None' as const } },
       { task: TaskKey.make('task:part-b'), name: Name.make('Part B'), summary: Summary.make({ lead: Words.make('Do part B.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part B.'), stage: Name.make('Write'),
-        order: { _tag: 'Independent' }, why: why('This fits one attempt.'), facts: [] },
+        order: { _tag: 'Independent' }, why: why('This fits one attempt.'), labels: [], artifact: { _tag: 'None' as const } },
     ] } as const
     const asked = yield* relay(journal, raised, actKey('split'), { _tag: 'Split', task: taskKey, partition },
       { judged: risky('A split changes the tree.') })

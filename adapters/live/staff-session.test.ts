@@ -181,7 +181,7 @@ test('the live adapter serializes child starts across roles assigned to one staf
     const host = { _tag: 'Task', key: TaskKey.make('task:host') } as const
     const pipeline = { _tag: 'Task', key: TaskKey.make('task:pipeline') } as const
     yield* send(journal, (yield* readOpenProject(journal)).read, host.key, hostRole(project))
-    yield* send(journal, (yield* readOpenProject(journal)).read, pipeline.key, [...project.roles.values()].find(({ _tag }) => _tag === 'Pipeline')!)
+    yield* send(journal, (yield* readOpenProject(journal)).read, pipeline.key, project.roles.pipeline)
     const outcomes = yield* Effect.all([
       Effect.result(operations.child(key, host.key, 'Work', staffedIn(project))),
       Effect.result(operations.child(key, pipeline.key, 'Work', staffedIn(project))),

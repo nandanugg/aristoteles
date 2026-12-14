@@ -1,4 +1,4 @@
-// A run's own facts: a concurrency limit and a budget of tokens and wall minutes. The engine
+// A run's own settings: a concurrency limit and a budget of tokens and wall minutes. The engine
 // refuses a pickup past either limit; the run's sender raises Budget and the owner extends the
 // limit with work add-budget or the page. The spend is each session's reported growth after
 // the run opened, never a sum of attempts.
@@ -18,7 +18,7 @@ import { readOpenProject, startChild } from '../core/actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../core/actions/task.ts'
 import { runBudgetStatus } from '../core/derived/project/usage.ts'
 import {
-  addBudgetInput, BudgetMinutes, Direction, ProjectName, ReadPosition, TaskKey, TokenCount, parentOf, runBudgetFact, runConcurrency,
+  addBudgetInput, BudgetMinutes, Direction, ProjectName, ReadPosition, TaskKey, TokenCount, parentOf, runBudget, runConcurrency,
   takeAsIsEligibility, type Budget, type Of, type Project,
 } from '../core/schema/project.ts'
 import { PROJECT_APPLICATION, PROJECT_FORMAT } from '../src/store/schema.ts'
@@ -48,7 +48,7 @@ const runDirection = Schema.decodeUnknownSync(Direction)({
   name: 'Meter the run', summary: { lead: 'Work two items under one budget.', points: ['Each item is reported with its evidence.'] },
   brief: 'Work each item the run names.',
   standards: [],
-  facts: ['budget', 'concurrency', 'mode', 'Item'],
+  labels: ['mode', 'Item'],
   stages: [
     { ...direction.stages[0], name: 'Change set', role: host.key, brief: 'Name each item once.' },
     { ...direction.stages[0], name: 'Work', role: host.key, brief: 'Do the item.' },
@@ -74,7 +74,8 @@ const itemA = TaskKey.make('task:item-a')
 const itemB = TaskKey.make('task:item-b')
 const part = (task: Of<typeof TaskKey>, item: string) => ({
   task, name: 'Item ' + item, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', stage: 'Work',
-  order: { _tag: 'Independent' as const }, why: 'One item.', facts: [{ name: 'Item', value: item }],
+  order: { _tag: 'Independent' as const }, why: 'One item.', labels: [{ name: 'Item', value: item }],
+  artifact: { _tag: 'None' as const },
 })
 const plan = (...parts: ReturnType<typeof part>[]) => ({
   why: 'The run works two items.', reviewFit: 'One review reads both items.', parts,
@@ -91,14 +92,30 @@ const active = (journal: Parameters<typeof create>[0]) => Effect.gen(function* (
   return (yield* startFixtureSession(journal, started)).state
 })
 
+type RunSettings = {
+  readonly budget?: Budget
+  readonly concurrency?: number
+  readonly mode?: string
+  readonly basis?: Of<typeof TaskKey>
+}
+const runFor = (settings: RunSettings) => ({
+  _tag: 'Run' as const,
+  basis: settings.basis === undefined
+    ? { _tag: 'None' as const }
+    : { _tag: 'Previous' as const, task: settings.basis },
+  budget: settings.budget ?? budget(100000, 1440),
+  concurrency: settings.concurrency ?? 1,
+})
 const openRun = (
-  journal: Parameters<typeof create>[0], project: Project, facts: readonly { readonly name: string; readonly value: unknown }[],
+  journal: Parameters<typeof create>[0], project: Project, settings: RunSettings = {},
   parts = [part(itemA, 'A'), part(itemB, 'B')], key = runKey,
 ) => Effect.gen(function* () {
   const { key: draftKey, ...draft } = draftFor(project, key)
   return yield* Effect.result(ownerInput(journal, {
     line: 'Task', key: draftKey, read: project.read, move: 'open',
-    input: { _tag: 'Partition', ...draft, name: 'Metered run', summary: { lead: 'Work the items under a budget.', points: ['Work the items under a budget.'] }, brief: 'Work the items under a budget.', facts, partition: plan(...parts) },
+    input: { _tag: 'Partition', ...draft, name: 'Metered run', summary: { lead: 'Work the items under a budget.', points: ['Work the items under a budget.'] }, brief: 'Work the items under a budget.',
+      labels: settings.mode === undefined ? [] : [{ name: 'mode', value: settings.mode }],
+      run: runFor(settings), partition: plan(...parts) },
   }))
 })
 
@@ -112,7 +129,7 @@ const finishWorking = (journal: Parameters<typeof create>[0], project: Project, 
     const reported = (yield* staffInput(journal, {
       ...line(key), read: project.read, move: 'next',
       input: {
-        attempt: Number(phase.attempt.number), summary: 'Finished ' + item,
+        attempt: Number(phase.attempt.number), answer: 'Finished ' + item,
         files: [{ path: 'output-' + item, image: { _tag: 'Present', contents: item }, changed: [{ first: 1, last: 1 }] }],
       },
     })).state
@@ -132,9 +149,7 @@ const addBudgetMove = (journal: Parameters<typeof create>[0], project: Project, 
 // A run that picked up its first item, reported 5 tokens while holding it, and auto-raised Budget.
 const spentRun = (journal: Parameters<typeof create>[0], limit: Budget = budget(5, 100)) => Effect.gen(function* () {
   let project = yield* active(journal)
-  const opened = yield* openRun(journal, project, [
-    { name: 'budget', value: limit }, { name: 'concurrency', value: '1' },
-  ])
+  const opened = yield* openRun(journal, project, { budget: limit, concurrency: 1 })
   project = Result.getOrThrow(opened).state
   const picked = yield* pickup(journal, project, itemA)
   project = Result.getOrThrow(picked).state
@@ -149,9 +164,7 @@ const spentRun = (journal: Parameters<typeof create>[0], limit: Budget = budget(
 // the collection as is beside adding budget or dropping the run.
 const spentRunWithPart = (journal: Parameters<typeof create>[0], limit: Budget = budget(5, 100)) => Effect.gen(function* () {
   let project = yield* active(journal)
-  project = Result.getOrThrow(yield* openRun(journal, project, [
-    { name: 'budget', value: limit }, { name: 'concurrency', value: '1' },
-  ])).state
+  project = Result.getOrThrow(yield* openRun(journal, project, { budget: limit, concurrency: 1 })).state
   project = Result.getOrThrow(yield* pickup(journal, project, itemA)).state
   project = yield* finishWorking(journal, project, itemA, 'A')
   project = Result.getOrThrow(yield* pickup(journal, project, itemB)).state
@@ -165,11 +178,13 @@ test('a run works within its budget and concurrency', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* active(journal)
-    project = Result.getOrThrow(yield* openRun(journal, project, [
-      { name: 'budget', value: budget(100, 100) }, { name: 'concurrency', value: '2' }, { name: 'mode', value: 'Fast' },
-    ])).state
-    expect(runBudgetFact(project.tasks.get(runKey)!)?.tokens).toEqual({ _tag: 'Limited', max: 100 })
+    project = Result.getOrThrow(yield* openRun(journal, project, {
+      budget: budget(100, 100), concurrency: 2, mode: 'Fast',
+    })).state
+    expect(runBudget(project.tasks.get(runKey)!)?.tokens).toEqual({ _tag: 'Limited', max: 100 })
     expect(runConcurrency(project.tasks.get(runKey)!)).toBe(2)
+    expect(project.tasks.get(runKey)?.labels).toContainEqual({ name: 'mode', value: 'Fast' })
+    expect(project.tasks.get(runKey)?.artifact).toEqual({ _tag: 'None' })
     project = Result.getOrThrow(yield* pickup(journal, project, itemA)).state
     project = Result.getOrThrow(yield* pickup(journal, project, itemB)).state
     expect(project.tasks.get(itemA)?.phase._tag).toBe('Working')
@@ -180,7 +195,7 @@ test('a run refuses a pickup past its concurrency', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* active(journal)
-    project = Result.getOrThrow(yield* openRun(journal, project, [{ name: 'concurrency', value: '1' }])).state
+    project = Result.getOrThrow(yield* openRun(journal, project, { concurrency: 1 })).state
     project = Result.getOrThrow(yield* pickup(journal, project, itemA)).state
     const refused = yield* pickup(journal, project, itemB)
     expect(Result.isFailure(refused)).toBe(true)
@@ -213,9 +228,7 @@ test('a spent run counts wall time as well as tokens', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* active(journal)
-    project = Result.getOrThrow(yield* openRun(journal, project, [
-      { name: 'budget', value: budget(100, 1) },
-    ])).state
+    project = Result.getOrThrow(yield* openRun(journal, project, { budget: budget(100, 1) })).state
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
     const opened = events.find((event) => event.line === 'Task' && event.key === runKey && event.from === null)!
     const history = Result.getOrThrow(foldWithHistory(events, null, journalGuidance(journal).snapshot())).history
@@ -271,19 +284,26 @@ test('a staff session cannot add budget, and the owner can still drop the run', 
     expect(dropped.tasks.get(runKey)?.phase._tag).toBe('Dropped')
   })))))
 
-test('a run fact is checked when the run opens', () =>
+test('run settings and labels are checked when the run opens', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const project = yield* active(journal)
-    const cases: readonly (readonly { name: string; value: unknown }[])[] = [
-      [{ name: 'concurrency', value: '0' }],
-      [{ name: 'concurrency', value: 'abc' }],
-      [{ name: 'budget', value: 'fast' }],
-      [{ name: 'mode', value: budget(1, 1) }],
-      [{ name: 'Item', value: budget(1, 1) }],
+    const cases: readonly Readonly<Record<string, unknown>>[] = [
+      { run: { _tag: 'Run', basis: { _tag: 'None' }, budget: budget(1, 1), concurrency: 0 } },
+      { run: { _tag: 'Run', basis: { _tag: 'None' }, budget: budget(1, 1), concurrency: 'abc' } },
+      { run: { _tag: 'Run', basis: { _tag: 'None' }, budget: budget(), concurrency: 1 } },
+      { run: { _tag: 'Run', basis: { _tag: 'None' },
+        budget: { tokens: { _tag: 'Limited', max: 0 }, minutes: { _tag: 'Unlimited' } }, concurrency: 1 } },
+      { run: { _tag: 'None' }, labels: [{ name: 'Item', value: budget(1, 1) }] },
+      { run: { _tag: 'None' }, labels: [{ name: 'Unknown', value: 'x' }] },
     ]
-    for (const facts of cases) {
-      const opened = yield* openRun(journal, project, facts)
+    for (const override of cases) {
+      const { key: draftKey, ...draft } = draftFor(project, runKey)
+      const opened = yield* Effect.result(ownerInput(journal, {
+        line: 'Task', key: draftKey, read: project.read, move: 'open',
+        input: { _tag: 'Partition', ...draft, name: 'Metered run', summary: { lead: 'Work the items under a budget.', points: ['Work the items under a budget.'] }, brief: 'Work the items under a budget.',
+          labels: [], run: { _tag: 'None' }, ...override, partition: plan(part(itemA, 'A'), part(itemB, 'B')) },
+      }))
       expect(Result.isFailure(opened)).toBe(true)
       if (Result.isFailure(opened)) expect(opened.failure.code).toBe('InvalidInput')
     }
@@ -338,9 +358,7 @@ test('a spent run raises Budget when wall time crosses while parts are Sent', ()
     const dir = dirname(dirname(path))
     gitOwner(dir)
     let project = yield* active(journal)
-    project = Result.getOrThrow(yield* openRun(journal, project, [
-      { name: 'budget', value: budget(undefined, 1) }, { name: 'concurrency', value: '1' },
-    ])).state
+    project = Result.getOrThrow(yield* openRun(journal, project, { budget: budget(undefined, 1), concurrency: 1 })).state
     backdateRunOpen(path, runKey, 5)
     const refused = yield* pickup(journal, project, itemA)
     expect(Result.isFailure(refused)).toBe(true)
@@ -369,9 +387,7 @@ test('a spent minutes run never stalls when idle: work wait shows add-budget wit
     const dir = dirname(dirname(path))
     gitOwner(dir)
     let project = yield* active(journal)
-    project = Result.getOrThrow(yield* openRun(journal, project, [
-      { name: 'budget', value: budget(undefined, 1) }, { name: 'concurrency', value: '1' },
-    ])).state
+    project = Result.getOrThrow(yield* openRun(journal, project, { budget: budget(undefined, 1), concurrency: 1 })).state
     backdateRunOpen(path, runKey, 5)
     // No pickup attempted at all: owner runs work wait directly.
     const waited = cli(['wait', '--on=' + project.read], dir, path, true)
@@ -395,12 +411,10 @@ test('a spent minutes run raises automatically when another run writes an event'
     const secondRun = TaskKey.make('task:run-other')
     const otherItem = TaskKey.make('task:other-item')
     let project = yield* active(journal)
-    project = Result.getOrThrow(yield* openRun(journal, project, [
-      { name: 'budget', value: budget(undefined, 1) },
-    ])).state
+    project = Result.getOrThrow(yield* openRun(journal, project, { budget: budget(undefined, 1) })).state
     backdateRunOpen(path, runKey, 5)
     // Run 2 opens its own run; Run 1 is never touched directly, yet raises Budget in the same transaction!
-    const openedOther = yield* openRun(journal, project, [],
+    const openedOther = yield* openRun(journal, project, {},
       [part(otherItem, 'Other')], secondRun)
     expect(Result.isSuccess(openedOther)).toBe(true)
     const after = yield* readOpenProject(journal)
@@ -426,7 +440,7 @@ test('the page shows the add-budget form on an idle, spent Sent root using the c
     if (live?._tag !== 'Live') throw new Error('Missing live session')
     project = (yield* sendTask(journal, draftKey, project.read, {
       ...draft, name: 'Idle Sent run', summary: { lead: 'Wait with a 1-minute budget.', points: ['Wait with a 1-minute budget.'] }, brief: 'Wait with a 1-minute budget.',
-      facts: [{ name: 'budget', value: budget(undefined, 1) }],
+      labels: [], artifact: { _tag: 'None' }, run: runFor({ budget: budget(undefined, 1) }),
     } as never).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host' as const, session: live }) }))).state
     expect(project.tasks.get(leafKey)?.phase._tag).toBe('Sent')
     const server = yield* Effect.promise(() => startTestServer(path, {}, 0))
@@ -452,6 +466,9 @@ test('the page shows the add-budget form on an idle, spent Sent root using the c
       yield* Effect.promise(() => card.locator('.task-open').click())
       const text = yield* Effect.promise(() => card.innerText())
       expect(text).toContain('next: you choose the fix')
+      expect(text).toContain('Run basis: None')
+      expect(text).toContain('Run budget:')
+      expect(text).toContain('Run concurrency: 1')
       expect(text).toContain('spent')
       yield* Effect.promise(() => input.fill('10'))
       // Also backdate the journal's open event so the server's real clock agrees the run is spent when POST arrives.

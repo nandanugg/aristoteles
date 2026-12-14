@@ -7,7 +7,7 @@ import type { AuthenticatedActor } from '../../core/actions/project.ts'
 import { observeActivation } from '../../core/actions/project-activation.ts'
 import { acknowledgeSession, cancelSession, observeSession, readOpenProject, readProject, reserveSession } from '../../core/actions/staff-session.ts'
 import { hostRole,
-  Address, ApprovedFiles, Rationale, ReadPosition, StaffSessionKey, staffOf, hostSession, hostReplacement, staffedIn, staffOfSession, subscriptionOfSession, refuse,
+  Address, ApprovedFiles, Rationale, ReadPosition, StaffSessionKey, staffOf, hostSession, hostReplacement, staffedIn, staffOfSession, refuse,
   type ApprovedFile, type Of, type Pane, type Project, type Refusal, type Staff,
 } from '../../core/schema/project.ts'
 import {
@@ -168,7 +168,7 @@ export const projectActivationOperations = (
             if (!previousStaff) return yield* Effect.fail(unavailable())
             return yield* observeSession(journal, project, previous.key, 'Ended',
               readSessionUsage(previous, previousStaff, dir, {
-                since, until: Date.now(), provider: subscriptionOfSession(project, previous)?.provider,
+                since, until: Date.now(),
               }))
           })
         state = retired.state
@@ -227,7 +227,7 @@ export const projectActivationOperations = (
       if (phase._tag !== 'Active' && phase._tag !== 'Started') return null
       const launch = hostReplacement(project)
       if (launch._tag === 'Starting') {
-        if (phase.work._tag === 'NotStarted' && (yield* provider.observe(launch.key)) !== 'Ended') return null
+        if (phase._tag === 'Active' && (yield* provider.observe(launch.key)) !== 'Ended') return null
         yield* stop(launch.key)
         yield* protectedIO(() => removeProjectSession(dir, journal.directory, launch.key,
           nameOfDatabase(journal.database)))

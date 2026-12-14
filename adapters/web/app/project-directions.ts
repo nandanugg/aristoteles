@@ -9,7 +9,7 @@ import { useState } from 'preact/hooks'
 import { Result } from 'effect'
 import { FileContents } from '../../../core/schema/project.ts'
 import {
-  Rationale, Name, factValueWords, proposalArtifactDiff, roleOf,
+  Rationale, Name, proposalArtifactDiff, roleOf,
   type Direction, type Of, type Project, type Proposal, type ProposalKey, type ProposalValue, type RoleKey,
 } from '../../../core/schema/project.ts'
 import { acceptedDirections } from '../../../core/derived/project/next-step.ts'
@@ -50,7 +50,7 @@ const stageWhere = (stage: Direction['stages'][number]) => stage.where._tag === 
 const scopeWords = (project: Project | undefined, scope: Direction['standards'][number]['scope']) =>
   scope._tag === 'Everywhere' ? 'Everywhere'
     : [`role ${scope.role._tag === 'Anyone' ? 'anyone' : roleName(project, scope.role.key)}`,
-      ...scope.facts.map((fact) => `${fact.name} ${factValueWords(fact.value)}`)].join(' · ')
+      ...scope.labels.map((label) => `${label.name} ${label.value}`)].join(' · ')
 
 // The old page marked the line that broke inside its sample. The new domain's examples carry
 // text only, so the pair's first differing failing line is derived at render time; a blank line
@@ -168,12 +168,12 @@ function DirectionBody({ direction, project }: {
       <div class="direction-source">${sourceWords(direction)}</div>
     </header>
     <div class="direction-summary">${summaryView({ summary: direction.summary })}</div>
-    <section aria-label="Facts and artifacts">
-      <h3 class="section-title">Facts and artifacts</h3>
-      ${direction.facts.length
-        ? html`<ul class="direction-facts" aria-label="Declared facts">${direction.facts.map((fact) =>
-          html`<li key=${fact}>${fact}</li>`)}</ul>`
-        : html`<p class="muted">No fact is declared; a task may name none.</p>`}
+    <section aria-label="Labels and artifacts">
+      <h3 class="section-title">Labels and artifacts</h3>
+      ${direction.labels.length
+        ? html`<ul class="direction-labels" aria-label="Declared labels">${direction.labels.map((label) =>
+          html`<li key=${label}>${label}</li>`)}</ul>`
+        : html`<p class="muted">No label is declared; a task may name none.</p>`}
       ${direction.artifacts.length
         ? html`<ul class="direction-artifacts" aria-label="Declared artifacts">${direction.artifacts.map((artifact) =>
           html`<li key=${artifact.name}><strong>${artifact.name}</strong>

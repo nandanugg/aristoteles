@@ -1,6 +1,6 @@
 import { Effect, Result } from 'effect'
 import {
-  Version, guidanceKey, proposalItem,
+  Version, guidanceKey, proposalItem, roleOf, rolesOf,
   Name, Rationale, Timestamp, refuse, type Of, type Project, type Proposal, type ProposalKey, type Refusal, type StoredEvent,
 } from '../schema/project.ts'
 import { journalGuidance, sameGuidanceValue, type Committed, type GuidanceRow, type GuidanceStore, type Journal } from '../services/project.ts'
@@ -38,7 +38,7 @@ const storedValue = (project: Project, proposal: Proposal): Proposal['subject'][
   const value = valueOfProposal(proposal)
   if (value._tag === 'Contract' || value._tag === 'Pick') return undefined
   if (value._tag !== 'Responsibility') return value
-  const role = project.roles.get(value.role)
+  const role = roleOf(project, value.role)
   return role ? { _tag: 'Role', name: role.name, icon: value.icon,
     summary: value.summary, introduction: value.introduction, duties: value.duties } : undefined
 }
@@ -57,10 +57,7 @@ export const appendAcceptedGuidance = (
   let state = project
   let next = history
   const guidance = new Map(history.guidance)
-  const seeded = (): History => Object.assign(new Map(next), {
-    reported: next.reported, openedAt: next.openedAt, spent: next.spent, added: next.added,
-    lastHeld: next.lastHeld, guidance,
-  })
+  const seeded = (): History => ({ ...next, guidance })
   const reserveAt = (
     input: Parameters<GuidanceStore['reserveAt']>[0], version: Parameters<GuidanceStore['reserveAt']>[1],
   ): Effect.Effect<GuidanceRow, Refusal> =>
@@ -120,7 +117,7 @@ export const appendOpeningGuidance = (
         versions.push(version)
         reserved.push({ _tag: 'Open', row, version })
       })
-    for (const role of project.roles.values()) {
+    for (const role of rolesOf(project)) {
       yield* keep('Role', Name.make(String(role.key)), {
         _tag: 'Role', name: role.name, icon: role.icon,
         summary: role.responsibility.value.summary,

@@ -101,7 +101,7 @@ export const taskReviewWaitText = (
       projectTaskWords(view, task, null, history, events),
       JSON.stringify(task.phase, null, 2),
       ...(recheck ? [
-        `Recheck of Done at ${recheck.result.doneIn} under direction version ${recheck.direction.number}`,
+        `Recheck of Done under direction version ${recheck.direction.number}`,
         ...recheck.removed.map((criterion) => `Removed guidance: ${taskCriterionWords(view, task, criterion)}: ${criterionBrief(criterion)}`),
       ] : []),
       'Criteria this review checks:',
@@ -137,18 +137,10 @@ const words = (event: { readonly number: typeof EventNumber.Type }) =>
   'Committed event ' + event.number + '.'
 const commitWords = ({ event, following }: Committed) => [event, ...following].map(words)
 
-const openingShape = 'Expected owner: { _tag: Human }, roles: [exactly one Host, exactly one Pipeline, and any Work roles; each { key, _tag, name, icon: an http or https URL, responsibility }], staff: { key, name, model, launch, subagents: { _tag: None } | { _tag: Present, count, model, roles }, roles, subscription: a subscription key, why }, and subscription: { key, provider, account, plan, usageWindow, sessions, estimate }.'
+const openingShape = 'Expected owner: { _tag: Human }, roles: { host: Role, pipeline: Role, work: [Work Role, ...] } (each { key, name, icon: an http or https URL, responsibility }), staff: { key, name, model, launch, subagents: { _tag: None } | { _tag: Present, count, model, roles }, roles, subscription: a subscription key, why }, and subscription: { key, account, plan, usageWindow, sessions, estimate }.'
 const oneLine = (text: string) => text.replaceAll(/\s+/gu, ' ').trim()
-const openingIssue = (input: unknown, message: string) => {
-  if (message.includes('["roles"]') && message.startsWith('Expected <filter>')) {
-    const roles = typeof input === 'object' && input !== null && Array.isArray((input as { roles?: unknown }).roles)
-      ? (input as { roles: ReadonlyArray<{ _tag?: unknown }> }).roles : []
-    const host = roles.filter((role) => role?._tag === 'Host').length
-    const pipeline = roles.filter((role) => role?._tag === 'Pipeline').length
-    return `roles needs exactly one Host and one Pipeline; the file has ${host} Host and ${pipeline} Pipeline. ${openingShape}`
-  }
-  return `${oneLine(message)}. ${openingShape}`
-}
+const openingIssue = (_input: unknown, message: string) =>
+  `${oneLine(message)}. ${openingShape}`
 const opening = projectLine.null.moves.open.input
 const decodeOpening = (input: unknown) => {
   const decoded = Schema.decodeUnknownResult(opening)(input, { onExcessProperty: 'error' })
@@ -219,8 +211,8 @@ const commandWords = (parsed: ReturnType<typeof parseArgs>): readonly string[] =
 // host that wants other values.
 const hostOpening = () => ({
   owner: { _tag: 'Human' },
-  roles: [
-    { _tag: 'Host', key: 'role:host', name: 'Host', icon: 'https://example.com/icons/host.svg',
+  roles: {
+    host: { key: 'role:host', name: 'Host', icon: 'https://example.com/icons/host.svg',
       responsibility: { number: 1, acceptedIn: 1, value: {
         summary: {
           lead: 'Sends scoped work to the role a direction names.',
@@ -228,7 +220,7 @@ const hostOpening = () => ({
         },
         introduction: 'Read the project and establish the scope.',
         duties: ['Send a task with one role drawn from an accepted direction.'] } } },
-    { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline', icon: 'https://example.com/icons/pipeline.svg',
+    pipeline: { key: 'role:pipeline', name: 'Pipeline', icon: 'https://example.com/icons/pipeline.svg',
       responsibility: { number: 1, acceptedIn: 1, value: {
         summary: {
           lead: 'Finds the cause when work is raised and drafts the fix.',
@@ -236,7 +228,8 @@ const hostOpening = () => ({
         },
         introduction: 'Read the raised result and its evidence.',
         duties: ['Record the cause of a raised finding.'] } } },
-  ],
+    work: [],
+  },
   staff: {
     _tag: 'Staff', key: 'staff:host', name: 'Host staff', roles: ['role:host', 'role:pipeline'],
     subagents: { _tag: 'Present', count: 2, model: 'host', roles: ['role:host', 'role:pipeline'] },
@@ -245,7 +238,7 @@ const hostOpening = () => ({
     subscription: 'subscription:host',
   },
   subscription: {
-    key: 'subscription:host', provider: 'local', account: 'default', plan: 'standard',
+    key: 'subscription:host', account: 'default', plan: 'standard',
     usageWindow: 300, sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' },
   },
 })
@@ -908,7 +901,8 @@ export const runProjectCli = async (argv: readonly string[], io: {
   const parsed = parseArgs(args)
   const parsedCommand = commandWords(parsed)
   if (parsedCommand[0] === 'help') {
-    io.out(commandHelp(argv.includes('--noguide')).join('\n'))
+    const target = parsed.positional.filter((word) => word !== 'help' && !word.startsWith('-'))
+    io.out(commandHelp(argv.includes('--noguide'), target).join('\n'))
     return 0
   }
   // Checking an opening file and printing its rules read no project; the guidance store belongs

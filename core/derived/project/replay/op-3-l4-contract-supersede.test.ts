@@ -19,7 +19,7 @@ import { create, open, ownerInput, session, staffInput, withJournal } from '../.
 const parentKey = TaskKey.make('task:sample')
 const stages = ['Plan the change', 'Make the change', 'Check the result'] as const
 const part = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Plan the change',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
@@ -63,7 +63,7 @@ const acceptContract = (journal: Journal, project: Project, proposal: Of<typeof 
       ...line, move: 'review', input: { facts: evidence('Holds', 'Contract') },
     }, { _tag: 'Review' as const, session, ...line, queuedIn: phase.assignment.queuedIn })).state
   })
-const quote = { _tag: 'Quote' as const, file: 'first.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }
+const quote = { source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file: 'first.txt', lines: { first: 1, last: 1 }, text: '7' } }
 const contractFacts = (project: Project, key: Of<typeof TaskKey>) => taskReviewCriteria(project, project.tasks.get(key)!)
   .flatMap((criterion) => criterion._tag === 'Contract'
     ? [{ _tag: 'Holds' as const, criterion, evidence: quote }]
@@ -80,7 +80,7 @@ test('accepting V3 while the V2 recheck is ReadyToReview supersedes it once', ()
     state = (yield* staffInput(journal, { line: 'Task', key: first, move: 'next', read: state.read, input: {} })).state
     state = (yield* staffInput(journal, {
       line: 'Task', key: first, read: state.read, move: 'next',
-      input: { attempt: 1, summary: 'Checked result', files: [{ path: 'first.txt', image: { _tag: 'Present' as const, contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }] },
+      input: { attempt: 1, answer: 'Checked result', files: [{ path: 'first.txt', image: { _tag: 'Present' as const, contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }] },
     })).state
     state = (yield* recordTaskCommands(journal, first, state.read, [])).state
     const reviewer = yield* startChild(journal, state, first, session, 'Review')
@@ -115,7 +115,7 @@ test('accepting V3 while the V2 recheck is Reviewing Waiting supersedes it', () 
     state = (yield* staffInput(journal, { line: 'Task', key: first, move: 'next', read: state.read, input: {} })).state
     state = (yield* staffInput(journal, {
       line: 'Task', key: first, read: state.read, move: 'next',
-      input: { attempt: 1, summary: 'Checked result', files: [{ path: 'first.txt', image: { _tag: 'Present' as const, contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }] },
+      input: { attempt: 1, answer: 'Checked result', files: [{ path: 'first.txt', image: { _tag: 'Present' as const, contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }] },
     })).state
     state = (yield* recordTaskCommands(journal, first, state.read, [])).state
     const reviewer = yield* startChild(journal, state, first, session, 'Review')
@@ -140,7 +140,7 @@ test('a live recheck child cannot report the old list; its stop rechecks the new
     state = (yield* staffInput(journal, { line: 'Task', key: first, move: 'next', read: state.read, input: {} })).state
     state = (yield* staffInput(journal, {
       line: 'Task', key: first, read: state.read, move: 'next',
-      input: { attempt: 1, summary: 'Checked result', files: [{ path: 'first.txt', image: { _tag: 'Present' as const, contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }] },
+      input: { attempt: 1, answer: 'Checked result', files: [{ path: 'first.txt', image: { _tag: 'Present' as const, contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }] },
     })).state
     state = (yield* recordTaskCommands(journal, first, state.read, [])).state
     let reviewer = yield* startChild(journal, state, first, session, 'Review')
@@ -187,7 +187,7 @@ test('a part that started under V1 reviews the promises accepted before it repor
     state = yield* acceptContract(journal, state, ProposalKey.make('proposal:p-v2'), 'v2')
     state = (yield* staffInput(journal, {
       line: 'Task', key: first, read: state.read, move: 'next',
-      input: { attempt: 1, summary: 'Checked result', files: [{ path: 'first.txt', image: { _tag: 'Present' as const, contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }] },
+      input: { attempt: 1, answer: 'Checked result', files: [{ path: 'first.txt', image: { _tag: 'Present' as const, contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }] },
     })).state
     const phase = state.tasks.get(first)?.phase
     if (phase?._tag !== 'ReadyToReview') throw new Error('Expected the report')

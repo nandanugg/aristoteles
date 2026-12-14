@@ -2,15 +2,16 @@ import { html } from 'htm/preact'
 import { useEffect, useId, useRef, useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 import {
-  AccountName, LaunchText, ModelName, Name, PlanName, ProviderName, Rationale, RoleKey, StaffKey,
+  AccountName, LaunchText, ModelName, Name, PlanName, Rationale, RoleKey, StaffKey,
   SubagentCount, SubscriptionKey, WindowMinutes, rolesOf, validateStaffing,
   StaffingPlan as ProjectStaffingSchema, type Of, type Project, type Staff, type StaffingPlan as ProjectStaffing,
   type Subscription,
 } from '../../../core/schema/project.ts'
 import { modal } from './modal.ts'
+import { roleKindWords } from './model.ts'
 
 const subscriptionWords = (subscription: Subscription) =>
-  `${subscription.provider} ${subscription.plan} · ${subscription.account}`
+  `${subscription.plan} · ${subscription.account}`
 
 // The staffing arrangement as Nanda's sketch: every project role once on the left, the staff
 // card that serves it on the right, the allowed subagents and the subscription's cost. With
@@ -27,7 +28,6 @@ function StaffingView({ plan, project, onSend }: {
   useEffect(() => { setDraft(plan) }, [signature])
   const [removing, setRemoving] = useState<{ readonly key: Of<typeof StaffKey>; readonly name: Of<typeof Name> } | null>(null)
   const [subscriptionForm, setSubscriptionForm] = useState(false)
-  const [provider, setProvider] = useState('Claude')
   const [planName, setPlanName] = useState('')
   const [failure, setFailure] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
@@ -124,13 +124,13 @@ function StaffingView({ plan, project, onSend }: {
       why: Rationale.make('Runs the roles this plan assigns.') }
     setExtra([...extra, member])
   }
-  const addSubscription = (providerName: string, plan: string) => {
-    const base = `${providerName}-${plan}`.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/-+$/u, '')
+  const addSubscription = (plan: string) => {
+    const base = plan.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/-+$/u, '')
     let account = base
     for (let index = 2; draft.subscriptions.has(SubscriptionKey.make('subscription:' + account)); index++)
       account = `${base}-${index}`
     const key = SubscriptionKey.make('subscription:' + account)
-    const subscription = { key, provider: ProviderName.make(providerName), account: AccountName.make(account),
+    const subscription = { key, account: AccountName.make(account),
       plan: PlanName.make(plan), usageWindow: WindowMinutes.make(300), sessions: { _tag: 'Unlimited' as const },
       estimate: { _tag: 'NoEstimate' as const } }
     change({ ...draft, subscriptions: new Map(draft.subscriptions).set(key, subscription) })
@@ -217,7 +217,7 @@ function StaffingView({ plan, project, onSend }: {
         return html`<div class="staffing-pair" key=${member.key}>
         <div class="staffing-roles">
           ${held.map((role) => html`<div class="staffing-role-box" key=${role.key} data-staff-role=${role.key}>
-            <strong>${role.name}</strong><span class="muted">${role._tag}</span>
+            <strong>${role.name}</strong><span class="muted">${roleKindWords(project, role)}</span>
             ${editable ? html`<label><span>Staff</span>
               <select aria-label=${`Staff for ${role.name}`} value=${member.key}
                 onChange=${(event: Event) => moveRole(role.key,
@@ -286,7 +286,7 @@ function StaffingView({ plan, project, onSend }: {
       ${unassigned.length ? html`<div class="staffing-pair">
         <div class="staffing-roles">
           ${unassigned.map((role) => html`<div class="staffing-role-box" key=${role.key} data-staff-role=${role.key}>
-            <strong>${role.name}</strong><span class="muted">${role._tag}</span></div>`)}
+            <strong>${role.name}</strong><span class="muted">${roleKindWords(project, role)}</span></div>`)}
         </div>
         <article class="staffing-card" aria-label="Unassigned roles">
           <div class="staffing-card-head"><h3>No staff yet</h3></div>
@@ -310,11 +310,8 @@ function StaffingView({ plan, project, onSend }: {
       onClose: () => setSubscriptionForm(false), children: html`<form class="review-detail" onSubmit=${(event: Event) => {
         event.preventDefault()
         if (!planName.trim()) return
-        addSubscription(provider, planName.trim())
+        addSubscription(planName.trim())
       }}>
-        <label class="field"><span>Provider</span><select value=${provider}
-          onChange=${(event: Event) => setProvider((event.currentTarget as HTMLSelectElement).value)}>
-          <option>Claude</option><option>ChatGPT</option><option>local</option></select></label>
         <label class="field"><span>Plan</span><input required value=${planName}
           onInput=${(event: Event) => setPlanName((event.currentTarget as HTMLInputElement).value)} /></label>
         <div class="modal-foot"><button type="button" class="btn" onClick=${() => setSubscriptionForm(false)}>Cancel</button>

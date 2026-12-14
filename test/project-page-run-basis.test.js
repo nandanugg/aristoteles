@@ -1,5 +1,5 @@
-// A run names its previous run in the basis fact. Its change set names one entry per item by
-// facts: a changed item gets a fresh key even when its facts match the basis item, recording
+// A run names its previous run in Task.run. Its change set names one entry per item by
+// labels: a changed item gets a fresh key even when its labels match the basis item, recording
 // its state (Revision or Snapshot) with the Done result; an unchanged item keeps the basis
 // item's key and is carried with no task or tokens. The parent review collects both. The
 // shipped send/split commands and the page are the surface under test.
@@ -26,7 +26,7 @@ const runDirection = Schema.decodeUnknownSync(Direction)({
   summary: { lead: 'Refresh each item and report it.', points: ['Each item names the evidence it carries.'] },
   brief: 'Work the item the change set names.',
   standards: [],
-  facts: ['Item', 'basis', 'mode'],
+  labels: ['Item', 'mode'],
   stages: [
     { ...direction.stages[0], name: 'Change set', role: host.key, brief: 'Compute the change set and report each item.' },
     { ...direction.stages[0], name: 'Work', role: host.key, brief: 'Do the changed item.' },
@@ -48,11 +48,16 @@ const runDirection = Schema.decodeUnknownSync(Direction)({
   ],
 })
 
-const itemFacts = (item) => [{ name: 'Item', value: item }]
+const itemLabels = (item) => [{ name: 'Item', value: item }]
 const itemPart = (task, item, name = 'Item ' + item) => ({
   task, name, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', stage: 'Work',
   order: { _tag: 'Independent' }, why: 'One item.',
-  facts: itemFacts(item),
+  labels: itemLabels(item), artifact: { _tag: 'None' },
+})
+const runSettings = (basis) => ({
+  _tag: 'Run', basis: { _tag: 'Previous', task: basis },
+  budget: { tokens: { _tag: 'Limited', max: 100000 }, minutes: { _tag: 'Limited', max: 1440 } },
+  concurrency: 4,
 })
 
 const basisRun = TaskKey.make('task:basis-run')
@@ -91,7 +96,7 @@ const workPart = (journal, project, key, item, state = { _tag: 'Revision', ref: 
   const reported = (yield* staffInput(journal, {
     line: 'Task', key, read: started.read, move: 'next',
     input: {
-      attempt: Number(running.attempt.number), summary: 'Finished ' + item, state,
+      attempt: Number(running.attempt.number), answer: 'Finished ' + item, state,
       files: [{ path: 'artifact-' + item, image: { _tag: 'Present', contents: item }, changed: [{ first: 1, last: 1 }] }],
     },
   })).state
@@ -108,8 +113,8 @@ const dropPart = (journal, project, key) => Effect.map(staffInput(journal, {
 
 const directionCriterion = { _tag: 'Direction', name: runDirection.name, brief: runDirection.brief }
 const quote = (item) => ({
-  _tag: 'Quote', file: 'artifact-' + item, lines: { first: 1, last: 1 }, text: item,
   source: { _tag: 'None' },
+  observed: { _tag: 'Quote', file: 'artifact-' + item, lines: { first: 1, last: 1 }, text: item },
 })
 const parentFacts = (item) => ({
   outcomes: [{ _tag: 'Holds', criterion: directionCriterion, evidence: quote(item) }],
@@ -128,6 +133,7 @@ const sendBasis = (dir, project, path) => {
   const draft = draftFor(project, basisRun)
   put(dir, 'basis.yaml', {
     ...draft, name: 'Basis run', summary: { lead: 'Build the basis item results.', points: ['Build the basis item results.'] }, brief: 'Build the basis item results.',
+    labels: [{ name: 'mode', value: 'incremental' }],
     partition: partition([
       itemPart(basisA, 'A'),
       itemPart(basisB, 'B'),
@@ -141,16 +147,19 @@ const sendRun = (dir, project, path, key, name, basis, parts) => {
   const draft = draftFor(project, key)
   put(dir, 'run.yaml', {
     ...draft, name, summary: { lead: 'Refresh the changed items.', points: ['Refresh the changed items.'] }, brief: 'Refresh the changed items.',
-    facts: [{ name: 'basis', value: basis }, { name: 'mode', value: 'incremental' }],
+    labels: [{ name: 'mode', value: 'incremental' }],
+    run: runSettings(basis),
     partition: partition(parts),
   })
   const sent = cli(['send', '--on=' + project.read, '--file=run.yaml'], dir, path)
   expect(sent.code, sent.err).toBe(0)
 }
-const sendBrief = (journal, project, key, name, facts) => Effect.gen(function* () {
+const sendBrief = (journal, project, key, name, basis) => Effect.gen(function* () {
   const { key: draftKey, ...draft } = draftFor(project, key)
   return (yield* sendTask(journal, draftKey, project.read, {
-    ...draft, name, summary: { lead: 'Refresh the changed items.', points: ['Refresh the changed items.'] }, brief: 'Refresh the changed items.', facts,
+    ...draft, name, summary: { lead: 'Refresh the changed items.', points: ['Refresh the changed items.'] }, brief: 'Refresh the changed items.',
+    labels: [{ name: 'mode', value: 'incremental' }],
+    run: runSettings(basis),
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session }) }))).state
 })
 
@@ -237,6 +246,7 @@ test('a change set generates one part and carries the unchanged basis result to 
       const currentText = yield* Effect.promise(() => current.innerText())
       expect(currentText).not.toContain(String(basisB))
       expect(currentText).toContain('mode=incremental')
+      expect(currentText).toContain('Item=A')
       const carried = card.getByRole('region', { name: 'Carried results' })
       yield* Effect.promise(() => carried.getByText(String(basisB), { exact: false }).waitFor())
       expect(yield* Effect.promise(() => carried.innerText())).toContain('Item B')
@@ -318,7 +328,7 @@ test('an empty change set carries every item and collects at once', () =>
     const chainRun = TaskKey.make('task:chain-run')
     const before = project.tasks.size
 
-    project = yield* sendBrief(journal, project, emptyRun, 'Empty run', [{ name: 'basis', value: basisRun }])
+    project = yield* sendBrief(journal, project, emptyRun, 'Empty run', basisRun)
     put(dir, 'empty.yaml', partition([itemPart(basisA, 'A'), itemPart(basisB, 'B')]))
     const empty = cli(['split', emptyRun, '--on=' + project.read, '--file=empty.yaml'], dir, path)
     expect(empty.code, empty.err).toBe(0)
@@ -338,7 +348,7 @@ test('an empty change set carries every item and collects at once', () =>
     expect(project.tasks.get(emptyRun)?.phase._tag).toBe('Done')
 
     // A later run uses the all-carried Done run as its basis: its items live in the results.
-    project = yield* sendBrief(journal, project, chainRun, 'Chained run', [{ name: 'basis', value: emptyRun }])
+    project = yield* sendBrief(journal, project, chainRun, 'Chained run', emptyRun)
     put(dir, 'chain-empty.yaml', partition([itemPart(chainA, 'A'), itemPart(basisB, 'B')]))
     const chained = cli(['split', chainRun, '--on=' + project.read, '--file=chain-empty.yaml'], dir, path)
     expect(chained.code, chained.err).toBe(0)
@@ -354,10 +364,10 @@ test('a missing, old, duplicated, carried-and-changed and non-Done change set is
     gitOwner(dir)
     const journal = yield* open(path)
     let project = yield* basisDone(dir, path, journal)
-    project = yield* sendBrief(journal, project, refusalRun, 'Run three', [{ name: 'basis', value: basisRun }])
+    project = yield* sendBrief(journal, project, refusalRun, 'Run three', basisRun)
     const at = project.read
 
-    // A duplicated item: the same item facts under two fresh keys.
+    // A duplicated item: the same item labels under two fresh keys.
     put(dir, 'duplicate.yaml', partition([
       itemPart(TaskKey.make('task:duplicate-one'), 'A'),
       itemPart(TaskKey.make('task:duplicate-two'), 'A'),
@@ -388,6 +398,7 @@ test('a missing, old, duplicated, carried-and-changed and non-Done change set is
     const noBasis = draftFor(project, noBasisRun)
     put(dir, 'no-basis.yaml', {
       ...noBasis, name: 'No basis', summary: { lead: 'Carry without a source.', points: ['Carry without a source.'] }, brief: 'Carry without a source.',
+      labels: [{ name: 'mode', value: 'incremental' }],
       partition: partition([itemPart(basisB, 'B')]),
     })
     const missingCarry = cli(['send', '--on=' + at, '--file=no-basis.yaml'], dir, path)
@@ -398,7 +409,8 @@ test('a missing, old, duplicated, carried-and-changed and non-Done change set is
     const missing = draftFor(project, missingBasisRun)
     put(dir, 'missing-basis.yaml', {
       ...missing, name: 'Missing basis', summary: { lead: 'Use a gone run.', points: ['Use a gone run.'] }, brief: 'Use a gone run.',
-      facts: [{ name: 'basis', value: 'task:gone' }],
+      labels: [{ name: 'mode', value: 'incremental' }],
+      run: runSettings('task:gone'),
       partition: partition([itemPart(TaskKey.make('task:missing-run-item'), 'A')]),
     })
     const missingBasis = cli(['send', '--on=' + at, '--file=missing-basis.yaml'], dir, path)
@@ -408,7 +420,8 @@ test('a missing, old, duplicated, carried-and-changed and non-Done change set is
     const old = draftFor(project, oldBasisRun)
     put(dir, 'old-basis.yaml', {
       ...old, name: 'Old basis', summary: { lead: 'Use a dropped run.', points: ['Use a dropped run.'] }, brief: 'Use a dropped run.',
-      facts: [{ name: 'basis', value: basisC }],
+      labels: [{ name: 'mode', value: 'incremental' }],
+      run: runSettings(basisC),
       partition: partition([itemPart(TaskKey.make('task:old-run-item'), 'A')]),
     })
     const oldBasis = cli(['send', '--on=' + at, '--file=old-basis.yaml'], dir, path)

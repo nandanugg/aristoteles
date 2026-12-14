@@ -341,8 +341,7 @@ const threadUsage = (
 }
 
 // Which local store belongs to the staff's launch template. The template names the CLI; an
-// unknown CLI is NotReported. The provider wording is carried on every call path for parity
-// but never enables a store: a wrapper launch stays NotReported wherever it is observed.
+// unknown CLI is NotReported: a wrapper launch stays NotReported wherever it is observed.
 const storeOf = (launch: string): 'claude' | 'codex' | 'opencode' | undefined => {
   for (const word of launch.split(/\s+/u)) {
     const name = word.replace(/^['"]+|['"]+$/gu, '').split(/[/\\]/u).at(-1)?.toLowerCase()
@@ -354,8 +353,7 @@ const storeOf = (launch: string): 'claude' | 'codex' | 'opencode' | undefined =>
 }
 
 // The reader is best effort: every failure is NotReported. The options are test seams for a
-// temporary home, environment, session start and observation/end instant. `provider` is
-// accepted so every call path carries the same context; it is not a store selector.
+// temporary home, environment, session start and observation/end instant.
 export const readSessionUsage = (
   session: Exclude<StaffSession, { _tag: 'Ended' }>, staff: Staff, directory: string,
   options: {
@@ -363,7 +361,6 @@ export const readSessionUsage = (
     readonly env?: Readonly<Record<string, string | undefined>>
     readonly since?: number
     readonly until?: number
-    readonly provider?: string
   } = {},
 ): Usage => {
   try {

@@ -14,10 +14,11 @@ const taskLabel = (project: Project, key: Of<typeof TaskKey>) => project.tasks.g
 const roleLabel = (project: Project, key: Of<typeof RoleKey>) => roleOf(project, key)?.name ?? key
 
 const evidenceWords = (evidence: Of<typeof Evidence>): string => {
-  const source = evidence.source._tag === 'Part' ? ` (from ${evidence.source.task} at ${evidence.source.doneIn})` : ''
-  const words = evidence._tag === 'CommandOutput'
-    ? `${evidence.command.text} · exit ${evidence.exit} · ${evidence.stdout}${evidence.stderr ? ' · ' + evidence.stderr : ''}${source}`
-    : `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} · ${evidence.text}${source}`
+  const source = evidence.source._tag === 'Part' ? ` (from ${evidence.source.task} at ${evidence.source.doneIn})`
+    : evidence.source._tag === 'Artifact' ? ` · artifact ${evidence.source.name}` : ''
+  const words = evidence.observed._tag === 'CommandOutput'
+    ? `${evidence.observed.command.text} · exit ${evidence.observed.exit} · ${evidence.observed.stdout}${evidence.observed.stderr ? ' · ' + evidence.observed.stderr : ''}${source}`
+    : `${evidence.observed.file}:${evidence.observed.lines.first}–${evidence.observed.lines.last} · ${evidence.observed.text}${source}`
   // A command's captured output is not a Markdown word; the journal's NUL filter still holds.
   return words.replaceAll('\0', '')
 }

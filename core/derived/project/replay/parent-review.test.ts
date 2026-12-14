@@ -62,7 +62,7 @@ const part = (
   task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [],
 ) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-  stage: 'Work directly', order: (after.length
+ labels: [], artifact: { _tag: 'None' as const },  stage: 'Work directly', order: (after.length
     ? { _tag: 'Serial', after: after, needs: 'Result' }
     : { _tag: 'Independent' }) as TestPartOrder, why: 'This part fits one attempt.',
 })
@@ -81,12 +81,11 @@ const report = (
   journal: Journal, project: Project, key: typeof TaskKey.Type, files: string | readonly string[],
   attempt: number, changed = 1, contents = '7\n8', live = session,
 ) => staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {
-  attempt, summary: 'Checked result', files: (typeof files === 'string' ? [files] : files).map((path) => ({
+  attempt, answer: 'Checked result', files: (typeof files === 'string' ? [files] : files).map((path) => ({
     path, image: { _tag: 'Present', contents }, changed: [{ first: changed, last: changed }],
   })),
 } }, live)
-const quote = (file: string) => ({ _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' },
-}) as const
+const quote = (file: string) => ({ source: { _tag: 'None' as const }, observed: { _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7' } }) as const
 const facts = (project: Project, key: typeof TaskKey.Type, file: string, outcome: 'Holds' | 'Breaks') => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
     ({ _tag: outcome, criterion, evidence: quote(file) })),
@@ -307,7 +306,7 @@ const evidenceFor = (name: string, file: string, pinned = direction) => {
 
 const withKnownBreaks = (files: readonly string[]) => Schema.decodeUnknownSync(Direction)({
   ...direction, standards: direction.standards.map((standard) => ({
-    ...standard, rules: standard.rules.map((rule) => ({ ...rule, knownBreaks: files.map(quote) })),
+    ...standard, rules: standard.rules.map((rule) => ({ ...rule, knownBreaks: files.map((file) => quote(file).observed) })),
   })),
 })
 
@@ -513,7 +512,8 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('result collect
         const feedback = facts(reviewer, taskKey, 'first.txt', 'Breaks')
         state = (yield* review(journal, reviewer, taskKey, {
           ...feedback, outcomes: feedback.outcomes.map((outcome) => ({
-            ...outcome, evidence: { ...outcome.evidence, lines: { first: 2, last: 2 }, text: '8', source: { _tag: 'Part', ...original } },
+            ...outcome, evidence: { ...outcome.evidence, source: { _tag: 'Part', ...original },
+              observed: { ...outcome.evidence.observed, lines: { first: 2, last: 2 }, text: '8' } },
           })),
         })).state
         expect(state.tasks.get(direct)?.phase._tag).toBe('Sent')

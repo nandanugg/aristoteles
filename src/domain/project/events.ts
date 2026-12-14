@@ -2,15 +2,15 @@ import { Effect, Schema } from 'effect'
 import { ApprovedArtifacts, ApprovedFiles } from './activation.ts'
 import { PartDraft, PartitionDraft } from './task-tree.ts'
 import { Assessment } from './fix.ts'
-import { ContractSubject } from './contract.ts'
+import { ContractSubject, ContractValue } from './contract.ts'
 import {
-  FixKind, OnboardingKind, ProposalBasis, ProposalPairs, ProposalValue,
+  FixKind, OnboardingKind, Pick, ProposalBasis, ProjectProposal, ProposalValue,
 } from './proposal.ts'
 import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol, Risk } from './lines.ts'
 import { Attempt, CommandOutcomes, Feedback, FoundField, Operation, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
 import { PartResult, Evidence } from './evidence.ts'
-import { Budget, Fact } from './direction.ts'
+import { Budget, Label, Named, Run } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
 import { Version } from './version.ts'
 import { actLine } from './act.ts'
@@ -24,7 +24,13 @@ const configuration = Schema.Struct({ owner: Owner, roles: Roles, staff: Staff, 
 export const TaskDraft = Schema.Struct({
   name: Name, summary: Summary, brief: Brief, stage: Name,
   direction: Version,
-  facts: Schema.Array(Fact).check(Schema.makeFilter((facts) => new Set(facts.map(({ name }) => name)).size === facts.length)),
+  labels: Schema.Array(Label).check(Schema.makeFilter((labels) =>
+    new Set(labels.map(({ name }) => name)).size === labels.length))
+    .pipe(Schema.annotate({ description: 'The task label values, one per declared name.' })),
+  artifact: Schema.Union([Schema.TaggedStruct('None', {}), Named])
+    .pipe(Schema.annotate({ description: 'The declared artifact this task works on, with its instance, or None.' })),
+  run: Schema.Union([Schema.TaggedStruct('None', {}), Run])
+    .pipe(Schema.annotate({ description: 'The run settings on a root task, or None.' })),
 })
 export const TaskDraftWithPartition = Schema.Struct({
   ...TaskDraft.fields, partition: PartitionDraft,
@@ -36,10 +42,10 @@ const opening = Schema.Union([
 const openTask = Schema.Union([...opening.members, Schema.TaggedStruct('Part', PartDraft.fields)])
 // A brief raise before work reports what an earlier started attempt left, exactly like a
 // work raise: the finding rides on the raise beside the reason it gives. A Budget raise is
-// the engine's own act: it carries its reason and no evidence.
-const beforeWorkProblem = Schema.Struct({
-  reason: Schema.Literal('TooBig'), why: Rationale, found: FoundField,
-})
+// the engine's own act: it carries its reason and no evidence. The tooBig submission keeps
+// the external reason: TooBig field; the stored Brief raise carries only why and found.
+const beforeWorkProblem = Schema.Struct({ why: Rationale, found: FoundField })
+const tooBigProblem = Schema.Struct({ reason: Schema.Literal('TooBig'), ...beforeWorkProblem.fields })
 const correction = Schema.Struct({ summary: Summary, brief: Brief, why: Rationale })
 const empty = Schema.Record(Schema.String, Schema.Never)
 const staffing = Schema.Struct({ staffedIn: EventNumber })
@@ -76,14 +82,16 @@ export const activationFiles = Schema.Struct({
   picks: Schema.Array(Version).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 })
 // A project proposal names the project or the task it fixes; a contract proposal names
-// its parent. The decoded input must pair each subject with a value of its allowed kind.
-const proposalOpening = Schema.Struct({
-  subject: Schema.Union([OnboardingKind, ContractSubject]), previous: ProposalBasis, value: ProposalValue,
-}).check(ProposalPairs)
+// its parent. Each subject arm is paired with its allowed value type in one disjoint union.
+const proposalOpening = Schema.Union([
+  Schema.Struct({ subject: OnboardingKind, previous: ProposalBasis, value: Schema.Union([ProjectProposal, Pick]) }),
+  Schema.Struct({ subject: ContractSubject, previous: ProposalBasis, value: ContractValue }),
+])
 const DraftRisk = Schema.Union([Risk, Schema.TaggedStruct('None', {})])
-const firstProposal = Schema.Struct({
-  subject: Schema.Union([FixKind, ContractSubject]), value: ProposalValue, risk: DraftRisk,
-}).check(ProposalPairs)
+const firstProposal = Schema.Union([
+  Schema.Struct({ subject: FixKind, value: ProjectProposal, risk: DraftRisk }),
+  Schema.Struct({ subject: ContractSubject, value: ContractValue, risk: DraftRisk }),
+])
 // A draft's submit may replace its judged risk; a non-Fix draft carries None.
 const proposalDraft = Schema.Struct({ value: ProposalValue, risk: DraftRisk })
 const fixProposal = Schema.Struct({ proposal: ProposalKey })
@@ -161,7 +169,7 @@ export const taskLine = line({
     addBudget: { to: ['Sent'], input: addBudgetInput, owes: 'Owner',
       submission: { move: 'addBudget', input: addBudgetInput } },
     raise: { to: ['Raised'], input: Schema.Union([Schema.TaggedStruct('Brief', beforeWorkProblem.fields), budgetProblem]),
-      submission: { move: 'tooBig', input: beforeWorkProblem } },
+      submission: { move: 'tooBig', input: tooBigProblem } },
   } },
   Working: { from: Schema.Literal('Working'), owes: 'Assignee', moves: {
     next: { to: ['ReadyToReview'], input: WorkResult, submission: { move: 'next', input: WorkResult } },

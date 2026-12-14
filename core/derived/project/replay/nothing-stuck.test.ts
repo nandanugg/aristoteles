@@ -136,7 +136,7 @@ const partOf = (task: string, after: readonly string[], stage: Of<typeof PartDra
   order: (after.length
     ? { _tag: 'Serial' as const, after: after.map((key) => TaskKey.make(key)), needs: 'Result' as const }
     : { _tag: 'Independent' as const }) as Of<typeof PartDraft>['order'],
-  why: Rationale.make('One attempt.'), facts: [],
+  why: Rationale.make('One attempt.'), labels: [], artifact: { _tag: 'None' as const },
 })
 
 test('the Serial earlier-parts rule refuses a self part and a loop when the partition is proposed', () => withJournal((path) =>
@@ -192,7 +192,7 @@ test('a held command guard is refused, and the released receipt runs once', () =
     const working = yield* toWorking(journal, commandDirection('cat marker'))
     const ready = (yield* staffInput(journal, {
       line: 'Task', key: taskKey, read: working.state.read, move: 'next',
-      input: { attempt: 1, summary: 'Wrote the marker' },
+      input: { attempt: 1, answer: 'Wrote the marker' },
     })).state
     const commands: TaskCommands = {
       files: () => Effect.void,

@@ -40,7 +40,7 @@ const openAndFinish = (journal: Journal, project: Project, id: number) => Effect
   const named = artifactById[id]!
   const key = TaskKey.make('task:artifact-' + id)
   const { key: _key, ...base } = draftFor(project)
-  const draft = { ...base, facts: [{ name: Name.make(named), value: ContextValue.make('shared') }] }
+  const draft = { ...base, artifact: { _tag: 'Named' as const, name: Name.make(named), instance: ContextValue.make('shared') } }
   yield* sendTask(journal, key, project.read, draft).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session } as const) }))
   const begun = (yield* staffInput(journal, {
@@ -219,7 +219,7 @@ const activated = (journal: Journal) => activate(journal, ['Source', 'Report'])
 const nameArtifact = (journal: Journal, project: Project, named: string) => Effect.gen(function* () {
   const key = TaskKey.make('task:artifact')
   const { key: _key, ...base } = draftFor(project)
-  const draft = { ...base, facts: [{ name: Name.make(named), value: ContextValue.make('shared') }] }
+  const draft = { ...base, artifact: { _tag: 'Named' as const, name: Name.make(named), instance: ContextValue.make('shared') } }
   const fresh = yield* readOpenProject(journal)
   yield* sendTask(journal, key, fresh.read, draft).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session } as const) }))
@@ -368,7 +368,7 @@ test('a removed-artifact recheck settles to Breaks, rework raises WrongTask, and
     const refusedWrite = yield* Effect.result(staffInput(journal, {
       read: broken.read, line: 'Task', key, move: 'next',
       input: {
-        attempt: Number(brokenPhase.attempt.number), summary: 'Cannot write removed artifact.',
+        attempt: Number(brokenPhase.attempt.number), answer: 'Cannot write removed artifact.',
         files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
       },
     }))

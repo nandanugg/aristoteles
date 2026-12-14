@@ -23,7 +23,7 @@ const until = async (read, description) => {
 }
 const git = (cwd, ...args) => expect(Bun.spawnSync(['git', '-C', cwd, ...args]).exitCode).toBe(0)
 const excerpt = (text) => ({ _tag: 'Quote', file: 'sample.md', lines: { first: 1, last: 1 }, text })
-const taskEvidence = (text) => ({ ...excerpt(text), source: { _tag: 'None' } })
+const taskEvidence = (text) => ({ source: { _tag: 'None' }, observed: excerpt(text) })
 const quote = (word) => "'" + word.replaceAll("'", "'\\''") + "'"
 
 test('shipped work refuses an older SQLite format before writing', () => {
@@ -38,7 +38,7 @@ test('shipped work refuses an older SQLite format before writing', () => {
     database.close()
     const original = readFileSync(join(db, 'journal.db'))
     const yaml = join(dir, 'project.yaml')
-    writeFileSync(yaml, Bun.YAML.stringify({ owner, roles: [host, pipeline], staff }))
+    writeFileSync(yaml, Bun.YAML.stringify({ owner, roles: { host, pipeline, work: [] }, staff }))
     for (const args of [['status'], ['start'], ['onboard', 'open', '--project=test', '--file=' + yaml]]) {
       const result = Bun.spawnSync([process.execPath, bin, ...args], {
         cwd: dir, env: { ...process.env, WORK_DIR: dir, WORK_NO_OPEN: '1' },
@@ -132,7 +132,7 @@ exec sleep 90
       subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] } }
     const worker = { ...local, key: 'staff:pipeline', name: 'Pipeline staff', roles: [pipeline.key],
       subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [pipeline.key] } }
-    put('project.yaml', { owner, roles: [host, pipeline], staff: local, subscription })
+    put('project.yaml', { owner, roles: { host, pipeline, work: [] }, staff: local, subscription })
     await ok(['skill', 'install'])
     expect(existsSync(join(dir, '.claude/skills/aristoteles/SKILL.md'))).toBe(true)
     await ok(['onboard', 'open', '--project=test', '--file=project.yaml'])
@@ -364,7 +364,7 @@ exec sleep 90
     writeFileSync(join(dir, 'sample.md'), 'Local first result\n')
     const task = async (key, name) => {
       put('task.yaml', { key, name, summary: { lead: 'Write the local result', points: ['Write the local result'] }, brief: 'Write the local result', stage: 'Write the result',
-        direction: accepted, facts: [] })
+        direction: accepted, labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } })
       await apply(['send', await basis(), '--file=task.yaml'], hostToken, name + ' open')
     }
     const key = 'task:first'
@@ -380,7 +380,7 @@ exec sleep 90
     const finish = async (attempt, result, outcome, work = { key, name, returned: true }) => {
       const { key, name, returned: expectingReturn = true, found } = work
       // A result after an attempt the app stopped states what that attempt left (B20).
-      const resultReport = await report(key, { attempt, summary: 'A local sample',
+      const resultReport = await report(key, { attempt, answer: 'A local sample',
         ...(found ? { found: { _tag: found, evidence: [taskEvidence(result)] } } : {}),
         files: [{ path: 'sample.md',
           image: { _tag: 'Present', contents: result + '\n' }, changed: [{ first: 1, last: 1 }] }] }, 'result')
@@ -490,11 +490,11 @@ exec sleep 90
 
     const treePart = (key, title, order = { _tag: 'Independent' }) => ({
       task: key, name: title, summary: { lead: 'Complete the assigned part.', points: ['Complete the assigned part.'] }, brief: 'Complete the assigned part.',
-      stage: 'Write the result', order, why: 'This part fits one attempt.',
+      stage: 'Write the result', order, why: 'This part fits one attempt.', labels: [], artifact: { _tag: 'None' },
     })
     put('split.yaml', { key: 'task:tree',
       name: 'Stage partition', summary: { lead: 'Work through the direction in order.', points: ['Work through the direction in order.'] }, brief: 'Work through the direction in order.', stage: 'Write the result',
-      direction: accepted, facts: [],
+      direction: accepted, labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' },
     partition: {
       why: 'Separate preparation from the remaining work.', reviewFit: 'Review the handoff in one pass.',
       parts: [treePart('task:prepare', 'Prepare'),
@@ -505,7 +505,7 @@ exec sleep 90
     const looped = (parts) => ({
       key: 'task:tree',
       name: 'Stage partition', summary: { lead: 'Work through the direction in order.', points: ['Work through the direction in order.'] }, brief: 'Work through the direction in order.', stage: 'Write the result',
-      direction: accepted, facts: [],
+      direction: accepted, labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' },
       partition: { why: 'Separate the work.', reviewFit: 'Review the handoff in one pass.', parts },
     })
     const serial = (key, title, after) => treePart(key, title, { _tag: 'Serial', after, needs: 'Result' })
@@ -554,11 +554,12 @@ exec sleep 90
     writeFileSync(foundFile, [
       '_tag: NotStarted',
       'evidence:',
-      '  - _tag: Quote',
-      '    file: sample.md',
-      '    lines: { first: 1, last: 1 }',
-      '    text: Local first result',
-      '    source: { _tag: None }',
+      '  - source: { _tag: None }',
+      '    observed:',
+      '      _tag: Quote',
+      '      file: sample.md',
+      "      lines: { first: 1, last: 1 }",
+      '      text: Local first result',
     ].join('\n'))
     await apply(['stopped', dropKey, await basis(), '--file=' + foundFile], live.token, 'confirm work stopped')
     await browser.phase(dropName, pipeline.name, 'Dropped')

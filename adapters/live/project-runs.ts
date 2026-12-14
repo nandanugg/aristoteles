@@ -7,7 +7,7 @@ import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '
 import { acknowledgeSession, readOpenProject, reserveSession } from '../../core/actions/staff-session.ts'
 import {
   Address, EventNumber, FilePath, LaunchText, Name, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
-  pendingContract, pendingFix, refuse, staffOf, runnerId, staffOfSession, staffedIn, subscriptionOfSession, taskReviewer, type Of, type RoleKey, Runner as EngineRunner, type Project, type Refusal, type Staff, type StaffSession, type StoredEvent,
+  pendingContract, pendingFix, refuse, staffOf, runnerId, staffOfSession, staffedIn, taskReviewer, type Of, type RoleKey, Runner as EngineRunner, type Project, type Refusal, type Staff, type StaffSession, type StoredEvent,
 } from '../../core/schema/project.ts'
 import {
   currentHost, currentRunner, digest, HostCredential, LaunchNonce, LaunchVerifier, nameOfDatabase, projectLock,
@@ -557,7 +557,7 @@ export const projectRuns = (
       (session, project, startedAt) => {
         const staff = staffOfSession(project, session)
         return staff ? readSessionUsage(session, staff, dir, {
-          since: startedAt, until: Date.now(), provider: subscriptionOfSession(project, session)?.provider, env,
+          since: startedAt, until: Date.now(), env,
         }) : { _tag: 'NotReported' }
       }, refusals),
     review: launchNextReview(dir, journal, reviews),

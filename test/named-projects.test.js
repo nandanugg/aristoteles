@@ -29,7 +29,7 @@ const run = (dir, args, env = {}) => {
 }
 const open = (dir, name) => {
   writeFileSync(join(dir, 'project.yaml'), Bun.YAML.stringify({
-    owner, roles: [host, pipeline],
+    owner, roles: { host, pipeline, work: [] },
     staff: { ...staff, roles: [host.key, pipeline.key], launch: 'sleep 60' },
     subscription,
   }))

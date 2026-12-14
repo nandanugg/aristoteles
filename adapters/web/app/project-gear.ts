@@ -5,7 +5,7 @@ import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
 import {
-  Name, ProposalKey, ProposalValue, Rationale, refuse, responsibilityOf, roleOf, settingsOf, settingsVersion, staffingPlanOf, staffingVersion, subscriptionOf,
+  Name, ProposalKey, ProposalValue, Rationale, refuse, responsibilityOf, roleOf, rolesOf, settingsOf, settingsVersion, staffingVersion, subscriptionOf,
   type EventNumber, type Of, type Project, type Proposal as ProjectProposal,
   type Refusal as ProjectRefusal, type StaffSession, type StoredEvent,
 } from '../../../core/schema/project.ts'
@@ -14,7 +14,7 @@ import { usageEstimate } from '../../../core/derived/project/usage.ts'
 import { randomKey } from './keys.ts'
 import { activationPanel } from './project-activation.ts'
 import {
-  addressWords, capacityWords, estimateWords, roleModel, staffingRows, subagentsWords, subscriptionsInUse,
+  addressWords, capacityWords, estimateWords, roleKindWords, roleModel, staffingRows, subagentsWords, subscriptionsInUse,
   type StaffSessionRow, type StaffingRow,
 } from './model.ts'
 import { inline, markdown } from './markdown.ts'
@@ -80,11 +80,11 @@ function Roles({ project }: {
 }) {
   return html`<section class="gear-section" aria-label="Roles">
     <h3 class="section-title">${icon(icons.bot, 14)} Roles</h3>
-    <ul class="gear-list">${[...project.roles.values()].map((role) => {
+    <ul class="gear-list">${rolesOf(project).map((role) => {
       const responsibility = responsibilityOf(project, role.key) ?? role.responsibility
       return html`<li class="gear-item" key=${role.key}>
       <div class="gear-item-head">${roleIcon({ icon: role.icon, name: role.name })}
-        <strong>${role.name}</strong><span class="chip">${role._tag}</span>
+        <strong>${role.name}</strong><span class="chip">${roleKindWords(project, role)}</span>
         <span class="muted">responsibility v${responsibility.number}</span></div>
       <div class="gear-text">${summaryView({ summary: responsibility.value.summary })}</div>
       <details><summary>Responsibility</summary>
@@ -103,13 +103,12 @@ function Subscriptions({ project, events }: {
   readonly project: Project
   readonly events: readonly StoredEvent[]
 }) {
-  const plan = staffingPlanOf(project)
+  const plan = project.staffing
   const inUse = new Set(subscriptionsInUse(project).map(({ key }) => key))
   return html`<section class="gear-section" aria-label="Subscriptions">
     <h3 class="section-title">Subscriptions</h3>
     <ul class="gear-list">${[...plan.subscriptions.values()].map((subscription) => html`<li class="gear-item" key=${subscription.key}>
-      <div class="gear-item-head"><strong>${subscription.provider} ${subscription.plan}</strong>
-        <span class="muted">${subscription.account}</span>
+      <div class="gear-item-head"><strong>${subscription.plan} · ${subscription.account}</strong>
         ${inUse.has(subscription.key) ? html`<span class="chip">In use</span>` : null}</div>
       <div class="kv"><span class="k">Window</span><span class="v">${subscription.usageWindow} minutes</span></div>
       <div class="kv"><span class="k">Sessions</span><span class="v">${subscription.sessions._tag === 'Limited'
@@ -351,7 +350,7 @@ function Agents({ project, events }: {
     <ul class="gear-list">${staffingRows(project, events).map((row) => row._tag === 'Unstaffed'
       ? html`<li class="gear-item" key=${row.role.key}>
         <div class="gear-item-head">${roleIcon({ icon: row.role.icon, name: row.role.name })}
-          <strong>${row.role.name}</strong><span class="chip">${row.role._tag}</span></div>
+          <strong>${row.role.name}</strong><span class="chip">${roleKindWords(project, row.role)}</span></div>
         <p class="muted">No staff serves this role yet.</p>
       </li>`
       : agentItem({ project, row }))}</ul>
@@ -371,13 +370,13 @@ function AgentItem({ project, row }: {
     <div class="gear-item-head">${roleIcon({ icon: row.role.icon, name: row.role.name })}
       <strong>${row.staff.name}</strong>
       <span class="chip">${roleModel(row.staff, row.role.key)}</span>
-      <span class="muted">${row.role.name} · ${row.role._tag}</span></div>
+      <span class="muted">${row.role.name} · ${roleKindWords(project, row.role)}</span></div>
     <div class="kv"><span class="k">Session</span><span class="v">${sessionOf(row.session)}</span></div>
     <div class="kv"><span class="k">Launch</span><span class="v"><code class="gear-launch">${row.staff.launch}</code></span></div>
     <div class="kv"><span class="k">Capacity</span><span class="v">${capacityWords(row.capacity).join(' · ')}</span></div>
     <div class="kv"><span class="k">Subagents</span><span class="v">${subagentsWords(project, row.staff)}</span></div>
     <div class="kv"><span class="k">Subscription</span><span class="v">${subscription
-      ? `${subscription.provider} ${subscription.plan} · ${subscription.account}` : 'None'}</span></div>
+      ? `${subscription.plan} · ${subscription.account}` : 'None'}</span></div>
     <div class="kv"><span class="k">Estimate</span><span class="v">${estimateWords(row.estimate)}</span></div>
     <div class="muted">roles · ${row.staff.roles.map((key) => roleOf(project, key)?.name ?? key).join(', ')}</div>
     <p class="muted">why · ${row.staff.why}</p>

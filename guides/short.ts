@@ -68,7 +68,7 @@ export const REVIEW_QUESTIONS = {
   D2: 'Can this rule fail for only one reason?',
   D3: 'Do the examples really hold and break when the question is applied to them?',
   D4: 'Is every condition a program can decide written as a Command, and only real judgment as a Prompt?',
-  D5: 'Does each Standard apply only to the role and context facts its source calls for?',
+  D5: 'Does each Standard apply only to the role and labels its source calls for?',
   D6: 'Do the stages list the real steps, in order, each with the role doing it and where the result lives?',
   D7: 'Where two sources disagree, does the draft show both and ask the owner?',
   D8: 'Are existing failures recorded as known breaks without being hidden or counted as new?',

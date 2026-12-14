@@ -1,8 +1,9 @@
 import { hostRole } from './roles.ts'
 import { Effect, Schema } from 'effect'
-import { applicableContract, ContractPin, type ContractValue } from './contract.ts'
-import { DirectionVersion, Fact, Rule, Standard, taskReviewer, taskRole } from './direction.ts'
-import { Evidence, Lines, PartResult, outcomeOf } from './evidence.ts'
+import { Availability } from './budget.ts'
+import { applicableContract, ContractPin, type AcceptedContract } from './contract.ts'
+import { DirectionVersion, Label, Named, Rule, Run, Standard, taskReviewer, taskRole } from './direction.ts'
+import { CommandEvidence, Evidence, Lines, PartResult, outcomeOf } from './evidence.ts'
 import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
 import { itemVersionOf } from './version.ts'
 import { Partition, TASK_DEPTH_CAP, parentOf, taskAdmission, taskDepth, taskMembership, type Admission } from './task-tree.ts'
@@ -11,7 +12,7 @@ import { Question } from './question.ts'
 import type { Project } from './records.ts'
 import { Responsibility, staffOf } from './staff.ts'
 import {
-  AttemptNumber, Brief, ContractText, EventNumber, FileContents, FilePath, Name, VersionNumber,
+  AttemptNumber, Brief, ContractText, EventNumber, FileContents, FilePath, Name,
   QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, ShortAnswer,
   StaffSessionKey, StoredActor, Summary, TaskKey, recordsByKey, type Of,
 } from './values.ts'
@@ -56,18 +57,18 @@ export const ItemState = Schema.Union([
 ])
 export type ItemState = Of<typeof ItemState>
 export const WorkResult = Schema.Struct({
-  attempt: AttemptNumber, summary: ShortAnswer,
+  attempt: AttemptNumber,
+  answer: ShortAnswer.pipe(Schema.annotate({ description: 'The short answer the staff gives its reviewer.' })),
   files: WholeFiles.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   found: FoundField,
   state: ItemState.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const }))),
 })
 // One outcome shape for a command observation and a prompt judgment: the criterion names what
 // was checked, and the evidence proves it. A command outcome is the Rule's own observation.
-export const CommandOutcome = outcomeOf({ criterion: Rule, evidence: Evidence }).check(Schema.makeFilter((outcome) =>
-  outcome.evidence._tag === 'CommandOutput' && outcome.evidence.source._tag !== 'Part' &&
-  (outcome._tag === 'Holds') === (outcome.evidence.exit === 0) &&
+export const CommandOutcome = outcomeOf({ criterion: Rule, evidence: CommandEvidence }).check(Schema.makeFilter((outcome) =>
+  (outcome._tag === 'Holds') === (outcome.evidence.observed.exit === 0) &&
   outcome.criterion.verification._tag === 'Command' &&
-  outcome.criterion.verification.text === outcome.evidence.command.text))
+  outcome.criterion.verification.text === outcome.evidence.observed.command.text))
 export type CommandOutcome = Of<typeof CommandOutcome>
 export const CommandOutcomes = Schema.Array(CommandOutcome)
 
@@ -130,7 +131,8 @@ export const CollectedResults = Schema.TaggedStruct('CollectedResults', {
 export const SplitFeedback = Schema.Union([Schema.TaggedStruct('None', {}), Feedback({ result: CollectedResults }, 'Review')])
 export type SplitFeedback = Of<typeof SplitFeedback>
 const AttemptResult = Schema.TaggedStruct('Attempt', {
-  summary: ShortAnswer, files: WholeFiles, reportedIn: EventNumber, attempt: Attempt,
+  answer: ShortAnswer.pipe(Schema.annotate({ description: 'The short answer the staff gives its reviewer.' })),
+  files: WholeFiles, reportedIn: EventNumber, attempt: Attempt,
   found: FoundField, state: ItemState.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const }))),
 })
 export const PreviousResult = Schema.Union([
@@ -142,7 +144,7 @@ const Acceptance = Schema.Union([
   Schema.TaggedStruct('Reviewed', {}),
   Schema.TaggedStruct('Owner', { why: Rationale }),
 ])
-export const RaiseReason = Schema.Literals(['Tries', 'Misses', 'NoRule', 'TooBig', 'WrongTask', 'Interference', 'ContractWrong', 'Budget'])
+export const RaiseReason = Schema.Literals(['Tries', 'Misses', 'NoRule', 'TooBig', 'WrongTask', 'Interference', 'ContractWrong'])
 // The attempt a task began and has not settled; `Attempted` names it for the next
 // attempt's observation duty and keeps its operations while the next attempt starts.
 export const LastAttempt = Schema.Union([
@@ -166,16 +168,17 @@ export const CompletedResult = Schema.Struct({
 })
 export type CompletedResult = Of<typeof CompletedResult>
 
-// A recheck keeps the immutable Done result and pins the changed guidance it
-// must verify now. Unaffected outcomes stay available to the next review.
+// A recheck pins the changed guidance it must verify now and keeps the Done outcomes that
+// the next review filters against the current criteria; the result itself lives once on the
+// phase, and unaffected outcomes are derived from these outcomes and the current criteria.
 export const ReviewBasis = Schema.Union([
   Schema.TaggedStruct('None', {}),
   Schema.TaggedStruct('Recheck', {
-    result: CompletedResult,
+    outcomes: Schema.Array(TaskOutcome),
+    doneIn: EventNumber,
     direction: DirectionVersion,
     changed: Schema.Array(ReviewCriterion),
     removed: Schema.Array(ReviewCriterion),
-    unaffected: Schema.Array(TaskOutcome),
   }),
 ])
 export type ReviewBasis = Of<typeof ReviewBasis>
@@ -243,9 +246,17 @@ const taskFields = {
   responsibility: itemVersionOf(Responsibility), direction: DirectionVersion,
   // The reviewer's responsibility version. A task's reviewer is always an AI staff role.
   reviewerResponsibility: itemVersionOf(Responsibility),
-  facts: Schema.Array(Fact),
+  labels: Schema.Array(Label).check(Schema.makeFilter((labels) =>
+    new Set(labels.map(({ name }) => name)).size === labels.length))
+    .pipe(Schema.annotate({ description: 'The task label values, one per name declared by its direction.' })),
+  artifact: Schema.Union([Schema.TaggedStruct('None', {}), Named])
+    .pipe(Schema.annotate({ description: 'The declared artifact this task works on, with its instance, or None.' })),
+  run: Schema.Union([Schema.TaggedStruct('None', {}), Run])
+    .pipe(Schema.annotate({ description: 'The run settings on a root task, or None.' })),
   questions: recordsByKey(Question, QuestionKey),
-  retryCount: RetryCount, automaticRetry: Schema.Literals(['Available', 'Used']), changedIn: EventNumber,
+  retryCount: RetryCount,
+  automaticRetry: Availability.pipe(Schema.annotate({ description: 'Whether the automatic retry is still available.' })),
+  changedIn: EventNumber,
 }
 const LeafTask = Schema.Struct({ ...taskFields, ...leaf })
 const ParentTask = Schema.Struct({ ...taskFields, ...parent })
@@ -266,8 +277,9 @@ export type ParentTask = Of<typeof ParentTask>
 export type TaskState = Pick<LeafTask, 'work' | 'phase'> | Pick<ParentTask, 'work' | 'phase'>
 export type RaisedPhase = Extract<Task['phase'], { _tag: 'Raised' }>
 
-// The everyday reason the brief or the work raised the task; a brief raise is always TooBig.
-export const raisedReason = (phase: RaisedPhase): Of<typeof RaiseReason> =>
+// The everyday reason the brief or the work raised the task; a brief raise is always TooBig,
+// and a Budget cause is read from the cause tag rather than a RaiseReason literal.
+export const raisedReason = (phase: RaisedPhase): Of<typeof RaiseReason> | 'Budget' =>
   phase.cause._tag === 'Work' ? phase.cause.reason : phase.cause._tag === 'Budget' ? 'Budget' : 'TooBig'
 
 // The retry limit a review of this result must use: the value pinned when the work began.
@@ -426,16 +438,11 @@ export const observationWaits = (
 export type TaskStart = Readonly<{
   readonly admission: Admission
   readonly observation: readonly Of<typeof TaskKey>[]
-  readonly mayStart: 'Ready' | 'Waiting'
 }>
-export const taskStart = (project: Project, task: Task, read: Of<typeof ReadPosition> = project.read): TaskStart => {
-  const admission = taskAdmission(project, task, read)
-  const observation = observationWaits(project, task, read)
-  return {
-    admission, observation,
-    mayStart: admission === 'Ready' && observation.length === 0 ? 'Ready' : 'Waiting',
-  }
-}
+export const taskStart = (project: Project, task: Task, read: Of<typeof ReadPosition> = project.read): TaskStart => ({
+  admission: taskAdmission(project, task, read),
+  observation: observationWaits(project, task, read),
+})
 
 export const activeWork = ({ phase }: Project) =>
   phase._tag === 'Started' ? phase : null
@@ -444,7 +451,7 @@ export const taskStandards = (task: Task): readonly Of<typeof Standard>[] =>
   task.direction.value.standards.filter(({ scope }) =>
     scope._tag === 'Everywhere' ||
     (scope.role._tag === 'Anyone' || scope.role.key === taskRole(task)) &&
-    scope.facts.every((required) => task.facts.some((fact) => Schema.toEquivalence(Fact)(fact, required))),
+    scope.labels.every((required) => task.labels.some((label) => Schema.toEquivalence(Label)(label, required))),
   )
 
 export const taskRules = (task: Task): readonly Of<typeof Rule>[] => taskStandards(task).flatMap(({ rules }) => rules)
@@ -453,7 +460,7 @@ export const taskRules = (task: Task): readonly Of<typeof Rule>[] => taskStandar
 // its start basis, so a later contract version never rewrites an earlier review.
 export type PinnedContract = Readonly<{
   part: Task
-  contract: Readonly<{ number: Of<typeof VersionNumber>; value: ContractValue; acceptedIn: Of<typeof EventNumber> }>
+  contract: AcceptedContract
 }>
 export const pinnedContracts = (project: Project, task: Task): readonly PinnedContract[] => {
   if (task.work._tag !== 'Parent') return []

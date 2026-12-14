@@ -73,7 +73,7 @@ for (const kind of kinds) test('review evidence uses the pinned result and comma
           outcomes: [...reports.map((raw) => {
             const { rule: key, breaks, evidence } = record(raw)
             return { criterion: rule(integer(key)), _tag: breaks ? 'Breaks' : 'Holds',
-              evidence: evidence ? artifactQuote : { ...artifactQuote, text: 'absent' } }
+              evidence: evidence ? artifactQuote : { ...artifactQuote, observed: { ...artifactQuote.observed, text: 'absent' } } }
           }), directionOutcome(reviewDirection)],
           findings: picked(step.picks.finding) ? [{ text: 'Uncovered problem', evidence: artifactQuote }] : [],
         }

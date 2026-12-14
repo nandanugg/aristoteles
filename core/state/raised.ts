@@ -47,7 +47,7 @@ export const applyRaisedMove = (
     // Extending the limit is the owner's act on a Budget raise: a positive dimension, then the
     // run resumes where it left off (a parent re-enters Split to pick its items up again).
     if (actor._tag !== 'Human') return wrongActor()
-    if (raisedReason(raised) !== 'Budget') return wrong()
+    if (raised.cause._tag !== 'Budget') return wrong()
     const { tokens, minutes } = event.input.value
     if (tokens._tag === 'Unlimited' && minutes._tag === 'Unlimited')
       return Result.fail(refuse('InvalidInput', Rationale.make('Add a positive token or minute amount to extend the budget.')))
@@ -119,10 +119,10 @@ export const applyRaisedMove = (
   if (session && read < session.startedIn) return Result.fail(refuse('Stale', Rationale.make('Read this case from the live pipeline session.')))
   if (move === 'tryAgain') {
     if (isParentTask(task) || fix._tag !== 'Assessed' || fix.assessment.missed === 'Guidance' ||
-        task.automaticRetry !== 'Available' || retained._tag !== 'Retained' || pending) return wrong()
+        task.automaticRetry._tag !== 'Available' || retained._tag !== 'Retained' || pending) return wrong()
     return enterLeaf({ _tag: 'Sent', feedback: retained.feedback, previous: retained.result._tag === 'Attempt'
           ? { _tag: 'Present', result: retained.result } : { _tag: 'None' },
-        lastAttempt: raised.attempt }, { retryCount: RetryCount.make(0), automaticRetry: 'Used' })
+        lastAttempt: raised.attempt }, { retryCount: RetryCount.make(0), automaticRetry: { _tag: 'Used' } })
   }
   if (assessmentEligibility(raised) !== 'Allowed') return wrong()
   const { missed } = event.input
@@ -150,7 +150,7 @@ export const fixKind = (task: Task) => {
       ? task.work._tag === 'Leaf' ? undefined : 'Contract'
       : 'Direction'
     case 'Staff':
-    case 'MovingArtifact': return task.work._tag === 'Leaf' && task.automaticRetry === 'Used' ? 'Staffing' : undefined
+    case 'MovingArtifact': return task.work._tag === 'Leaf' && task.automaticRetry._tag === 'Used' ? 'Staffing' : undefined
   }
 }
 

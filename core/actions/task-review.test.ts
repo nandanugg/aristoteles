@@ -70,7 +70,9 @@ test('a recorded command failure still returns work when every prompt holds', ()
     const journal = yield* open(path)
     const commandRule = Schema.decodeUnknownSync(CommandOutcome)({
       _tag: 'Breaks', criterion: { ...rule, verification: { _tag: 'Command', text: 'test -f output' } },
-      evidence: { _tag: 'CommandOutput', source: { _tag: 'None' }, command: { _tag: 'Command', text: 'test -f output' }, exit: 1, stdout: '', stderr: 'missing' },
+      evidence: { source: { _tag: 'None' }, observed: {
+        _tag: 'CommandOutput', command: { _tag: 'Command', text: 'test -f output' }, exit: 1, stdout: '', stderr: 'missing',
+      } },
     })
     const direction = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
@@ -86,17 +88,20 @@ test('a recorded command failure still returns work when every prompt holds', ()
     })
   })))))
 
-test('evidence without a source is refused', () => {
+test('evidence pairs one source with one observed quote or command output', () => {
   expect(Schema.decodeUnknownResult(Evidence)({
     _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7',
   })._tag).toBe('Failure')
+  expect(Schema.decodeUnknownResult(Evidence)({
+    source: { _tag: 'None' }, observed: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7' },
+  })._tag).toBe('Success')
 })
 
 test('a command outcome is this review’s own capture, never a part’s', () => {
   const command = { ...rule, verification: { _tag: 'Command' as const, text: 'test -f output' } }
-  const part = { _tag: 'CommandOutput' as const,
+  const part = {
     source: { _tag: 'Part' as const, task: taskKey, doneIn: 1 },
-    command: { _tag: 'Command' as const, text: 'test -f output' }, exit: 0, stdout: '', stderr: '',
+    observed: { _tag: 'CommandOutput' as const, command: { _tag: 'Command' as const, text: 'test -f output' }, exit: 0, stdout: '', stderr: '' },
   }
   expect(Schema.decodeUnknownResult(CommandOutcome)({ _tag: 'Holds', criterion: command, evidence: part })._tag)
     .toBe('Failure')
@@ -113,7 +118,7 @@ for (const sample of ['known', 'changed', 'new'] as const) test('breaks in the r
     })
     const working = yield* toWorking(journal, direction)
     const result = yield* staffInput(journal, { read: working.state.read, ...taskLine, move: 'next', input: {
-      attempt: 1, summary: 'Result', files: [{
+      attempt: 1, answer: 'Result', files: [{
         path: 'output', image: { _tag: 'Present', contents: '7\n8' },
         changed: [{ first: sample === 'changed' ? 1 : 2, last: sample === 'changed' ? 1 : 2 }],
       }],
@@ -160,7 +165,9 @@ for (const reason of ['WrongTask', 'TooBig'] as const) test('work raises ' + rea
     expect(yield* Effect.result(send({ attempt: 1, reason, evidence: [artifactQuote] }, ownerAuthority)))
       .toMatchObject(refused('WrongActor'))
     expect(yield* journal.eventsAfter(start.read)).toEqual([])
-    const evidence = [artifactQuote, { ...artifactQuote, file: 'brief.md', text: 'Missing prerequisite' }]
+    const evidence = [artifactQuote, {
+      ...artifactQuote, observed: { ...artifactQuote.observed, file: 'brief.md', text: 'Missing prerequisite' },
+    }]
     const snapshot = yield* projectSnapshot(journal)
     const page = Result.getOrThrow(openPageProject(yield* Effect.promise(() => snapshot.json()), () => {}))
     const response = yield* projectSubmission(journal, new Request('http://localhost/project/submissions', {

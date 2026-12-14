@@ -153,7 +153,11 @@ move:
   _tag: Drop
   task: task:example
   why: The owner drops this task.
-  found: { _tag: NotStarted, evidence: [{ _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: The queue change was not written., source: { _tag: Artifact, name: billing-service } }] }
+  found:
+    _tag: NotStarted
+    evidence:
+      - source: { _tag: Artifact, name: billing-service }
+        observed: { _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: The queue change was not written. }
 ```
 
 A relayed drop of a started attempt carries the same `found` observation as a direct drop:
@@ -194,6 +198,8 @@ move:
         stage: Build
         order: { _tag: Independent }
         why: The API is one deliverable.
+        labels: []
+        artifact: { _tag: Named, name: api, instance: api }
       - task: task:check
         name: Verify the API
         summary:
@@ -204,6 +210,8 @@ move:
         stage: Check
         order: { _tag: Serial, after: [task:api], needs: Result }
         why: The check uses the API.
+        labels: []
+        artifact: { _tag: Named, name: api, instance: api-check }
   risk: { _tag: Risky, why: The split changes the result's boundary. }
 ```
 

@@ -19,18 +19,19 @@ journal data. Another project in the same folder has its own area and is untouch
 
 Work is one **deliverable** against an **artifact set**. An artifact is a named thing the project may
 read or write: a repository, a region of a document, a service, a ticket. The Direction declares
-each artifact with `access: Read | Write` and `count: One | Many`; a task names the artifacts it
-uses through facts. The owner approves the artifact set at activation, so a task never reaches
-outside it. A deliverable is the result one task owes; the artifact is where it lands.
+each artifact with `access: Read | Write` and `count: One | Many`; a task names its one artifact
+through `artifact: None | Named { name, instance }` and its context through `labels`. The owner
+approves the artifact set at activation, so a task never reaches outside it. A deliverable is
+the result one task owes; the artifact is where it lands.
 
 Three shapes cover most work:
 
 - **A document region** (Shape A) is a region deliverable with `Read`/`Write` artifacts, a
   confirmation stage whose role reviews through a Completion relation, and a publish `Operation`.
-- **A recurring fan-out refresh** (Shape B) is a root run with `basis`, a change-set stage that
-  computes changed versus unchanged items, generated parts carrying item `facts`, carried
-  unchanged items from the basis run's `Done` collection, and a run `budget` (`tokens`,
-  `minutes`) plus `concurrency`.
+- **A recurring fan-out refresh** (Shape B) is a root run whose `run` names its `basis`, a
+  change-set stage that computes changed versus unchanged items, generated parts carrying item
+  `labels`, carried unchanged items from the basis run's `Done` collection, and a run `budget`
+  (`tokens`, `minutes`) plus `concurrency`.
 - **A live-runtime ticket** (Shape C) is a ticket over a multi-repo artifact set (`Read`/`Write`
   artifacts), `Operation` tracking (`work track` with `NotStarted` → `Running` →
   `Succeeded | Failed`, and a retry naming `previous`).
@@ -82,7 +83,7 @@ not acted yet.
 Onboarding is made of proposals. Each draft has a subject and a value:
 
 - **Direction** — the result's purpose, ordered stages, its `relations` between those stages,
-  standards, rules, examples, known breaks, and the fact names and artifacts a task may use.
+  standards, rules, examples, known breaks, and the label names and artifacts a task may use.
 - **Staffing** — subscriptions and every staff assignment, with each staff's `subagents` entry
   or `None` and its subscription key.
 - **Responsibility** — a role's icon, summary, introduction, and duties.
@@ -128,13 +129,16 @@ it would change as a finding.
 
 ## Tasks and attempts
 
-A task is one brief for one stage under one accepted direction version, with the facts that place
-it and a review that decides it. Its facts name the deliverable and the artifacts it works on. A
-task has a key, name, summary, brief, `stage`, direction version, facts, and questions. The
-stage names a stage of the direction version: its `role` works the task, and its reviewer is the
-role of the stage named by that stage's outgoing Completion relation. Both are derived and never
-stored on the task. The summary is written for the owner in Pyramid order; the brief is the
-staff instruction. A leaf task is one attempt. A parent task owns a partition of parts.
+A task is one brief for one stage under one accepted direction version, with the labels that
+place it and a review that decides it. Its `labels` place the deliverable and its `artifact`
+names the artifact it works on. A task has a key, name, summary, brief, `stage`, direction
+version, labels, artifact, run settings (`run: None | Run { basis, budget, concurrency }`), and
+questions. The stage names a stage of the direction version: its `role` works the task, and its
+reviewer is the role of the stage named by that stage's outgoing Completion relation. Both are
+derived and never stored on the task. The summary is written for the owner in Pyramid order;
+the brief is the staff instruction. A leaf task is one attempt. A parent task owns a partition
+of parts. A part inherits its parent's labels (own labels override by name), states its
+artifact explicitly, and has no run settings (`run: None`).
 
 An attempt is one agent in one session producing one result for one review. The attempt record
 pins its number, actor, location, feedback, contract, and retry limit when it begins. A later
@@ -185,9 +189,9 @@ feedback, and pickup checks capacity like any start.
 ## Splits and contracts
 
 A partition has `why`, `reviewFit`, and one or more parts. Each part names its task, name,
-summary, brief, `stage`, order, why it fits, and the `facts` of the item it works on. Its role
-and reviewer derive from its stage and its outgoing Completion relation. No part stores a stage
-range.
+summary, brief, `stage`, order, why it fits, its `labels` (the item values it works on), and
+its explicit `artifact`; it has no `run`. Its role and reviewer derive from its stage and its
+outgoing Completion relation. No part stores a stage range.
 The order is:
 
 - `Independent` — starts on its own.
@@ -195,15 +199,16 @@ The order is:
   `Result` needs Done.
 - `Parallel` — starts beside its siblings under the parent's accepted contract.
 
-A run is a root task whose facts include `basis`. Its partition is the change set: each item is
-named by its facts. A changed item gets a fresh part with the same item facts and records its
-state with the Done result (`Revision` of one ref or `Snapshot` of observed evidence). An
-unchanged item keeps its basis item key. The engine records those carried keys in the parent's
-`previous` and collects their basis Done results without opening a task. The parent review
-judges the changed parts and the carried results together. That is Shape B: a recurring
-fan-out whose change set keeps unchanged items from the basis run's `Done` collection. An
-empty change set names every carried item and the run collects them at once. A child inherits
-its parent's facts, with the part's own values overriding a same-name fact.
+A run is a root task whose `run` carries `basis`, `budget`, and `concurrency`; its `basis` is
+`None` or `Previous { task }`. Its partition is the change set: each item is named by its
+labels. A changed item gets a fresh part with the same item labels and records its state with
+the Done result (`Revision` of one ref or `Snapshot` of observed evidence). An unchanged item
+keeps its basis item key. The engine records those carried keys in the parent's `previous` and
+collects their basis Done results without opening a task. The parent review judges the changed
+parts and the carried results together. That is Shape B: a recurring fan-out whose change set
+keeps unchanged items from the basis run's `Done` collection. An empty change set names every
+carried item and the run collects them at once. A child inherits its parent's labels, with the
+part's own values overriding a same-name label.
 
 A split parent reviews the exact current Done results in partition order. `work join-parts`
 merges adjacent parts into fewer parts; `work redistribute` changes the parts while keeping the
@@ -272,8 +277,8 @@ refused, and the host may withdraw it with a reason.
 
 `work usage --model` prints each subscription's window and the recorded total for each model
 under it, with the estimate or `No estimate`. A session's Paused or Ended observation carries
-the provider's measured total, or `NotReported` when it has no report; a model's total is the
-sum of its sessions' reports. The estimate is the measured share of the subscription's usage
+the measured total, or `NotReported` when it has no report; a model's total is the sum of its
+sessions' reports. The estimate is the measured share of the subscription's usage
 window from the sessions that reported a total; the subscription's own estimate is the fallback
 when no real usage exists.
 
@@ -308,12 +313,15 @@ After activation the owner accepts that draft directly (`work onboard accept pro
 or the gear's apply), which applies the new version at once. During onboarding the same draft
 submits to the owner and waits for the owner's acceptance.
 
-## Run facts
+## Run settings
 
-A run is a root task, and its facts describe the run itself. `mode` is a declared context word;
-`concurrency` is a positive whole number written as a word; `budget` is a `Budget` of
-`{ tokens, minutes }`, a token limit and a wall-minute limit measured from the instant the run's
-root task opened. A run without a budget fact has no limit. Every item start reads them: a full
-run refuses with `NoCapacity`, and a spent run raises `Budget` until its sender requests more
-and the owner extends it with `work add-budget`. The page, the brief and `work wait` show the
-same meter, and the journal's format 68 holds every move and operation.
+A run is a root task with `run: { _tag: Run, basis, budget, concurrency }`; `run: { _tag: None }`
+leaves an ordinary task with no limit. `basis` is `None` or `Previous { task }`, naming the
+earlier root run. `budget` is `{ tokens, minutes }`, each `Unlimited` or `Limited { max }` with
+at least one dimension limited; `minutes` is wall time measured from the instant the run's root
+task opened. `concurrency` is a positive whole number. `mode` is not a run field: when a
+direction uses it, it is an ordinary label with no engine meaning. Every item start reads the
+run settings: a full run refuses with `NoCapacity`, and a spent run raises with cause `Budget`
+until its sender requests more and the owner extends it with `work add-budget`. The page, the
+brief and `work wait` show the same meter, and the journal's format 72 holds every move and
+operation.

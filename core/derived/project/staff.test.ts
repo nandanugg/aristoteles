@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { create, open, role, staff, subscription, withJournal } from '../../../src/store/project.probe.ts'
-import { Staff, StaffingPlan, SubagentCount, capacity, subagentCapacity, validateStaffing } from '../../schema/project.ts'
+import { Staff, StaffingPlan, SubagentCount, capacity, hostRole, roleOf, rolesOf, subagentCapacity, validateStaffing } from '../../schema/project.ts'
 
 const maker = role('maker')
 
@@ -77,4 +77,16 @@ test('subagent capacity reports only used subagents against Present count, never
       expect(subagentCapacity(project, none)).toEqual({ usedSubagents: SubagentCount.make(0) })
       expect(Number(all.usedSubagents)).toBeLessThan(Number(staff.subagents.count))
     }
+  })))), 10_000)
+
+test('Roles holds host and pipeline beside a map of work roles, and lookup finds each once', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = (yield* create(journal, [maker])).state
+    expect([...project.roles.work.keys()]).toEqual([maker.key])
+    expect(rolesOf(project).map(({ key }) => key)).toEqual([project.roles.host.key, project.roles.pipeline.key, maker.key])
+    expect(hostRole(project)).toBe(project.roles.host)
+    expect(roleOf(project, project.roles.pipeline.key)).toBe(project.roles.pipeline)
+    expect(roleOf(project, maker.key)).toEqual(maker)
+    expect(roleOf(project, 'role:missing' as typeof maker.key)).toBeUndefined()
   })))), 10_000)

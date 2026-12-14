@@ -8,7 +8,7 @@ import ceiling from './domain-primitive-baseline-u0.json' with { type: 'json' }
 const ROOT = resolve(import.meta.dir, '../..')
 
 test('the surviving U0 findings are frozen and unique', () => {
-  expect(ceilingDigest(ceiling)).toBe('aa758d9a1260ec31dffe11b4a7f814871c33c4fa9d38eea1f704d0a3daf50733')
+  expect(ceilingDigest(ceiling)).toBe('1a260b7e4bd37908cb5a3b0e44632c6649a4f4e9ab86eabd0e6aa4fbfe26a62a')
   expect(new Set(ceiling).size).toBe(ceiling.length)
 })
 

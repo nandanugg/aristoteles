@@ -11,9 +11,10 @@ import { taskDuty } from '../../../core/derived/project/waits.ts'
 import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
+import { recheckUnaffected } from '../../../core/derived/project/guidance-changes.ts'
 import { contractBasisWords, criterionWords, relayedActWords, taskCriterionWords } from '../../words/project.ts'
 import { summaryView } from './summary.ts'
-import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, addBudgetInput, factValueWords, moveTask, BudgetMinutes, TokenCount, type AttemptNumber, type Budget, type ContractText, type Evidence, type Party, type Project, type Refusal, type ReviewCriterion, type StoredEvent, type Submission, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudget, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, addBudgetInput, moveTask, BudgetMinutes, TokenCount, type AttemptNumber, type Budget, type ContractText, type Evidence, type Party, type Project, type Refusal, type ReviewCriterion, type StoredEvent, type Submission, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
@@ -87,9 +88,12 @@ export const dropFindingFromForm = (
   const value = {
     _tag: tag,
     evidence: [{
-      _tag: 'Quote', file: file.trim(),
-      lines: { first: Number(first), last: Number(last) },
-      text: text.trim(), source: { _tag: 'None' },
+      source: { _tag: 'None' },
+      observed: {
+        _tag: 'Quote', file: file.trim(),
+        lines: { first: Number(first), last: Number(last) },
+        text: text.trim(),
+      },
     }],
   }
   return Schema.is(Found)(value) ? Result.succeed(value) : refusal()
@@ -122,7 +126,7 @@ function PreviousResultView({ previous }: {
   if (previous._tag !== 'Present') return null
   return html`<section aria-label="Previous result">
     <h4>Previous result</h4>
-    <p>${previous.result.summary}</p>
+    <p>${previous.result.answer}</p>
     ${previous.result.files.map((file) => fileResult({ file }, file.path))}
   </section>`
 }
@@ -153,7 +157,7 @@ export const dropRequiresFinding = (project: Project, task: Task): boolean =>
       : taskDropDisposition(project, task) === 'Immediate' && attemptToDrop(project, task) !== undefined
 
 const evidenceCurrent = (current: CurrentCollection | undefined, evidence: Of<typeof Evidence>) =>
-  current && evidence._tag === 'Quote' ? current.get(evidence.file) : undefined
+  current && evidence.observed._tag === 'Quote' ? current.get(evidence.observed.file) : undefined
 
 function CollectedInputs({ inputs, current }: {
   readonly inputs: readonly CollectedReview[]
@@ -375,7 +379,7 @@ function TaskControls({ project, task, history, events, now, submit, compact }: 
   // budget form without waiting for another journal event.
   const budgetRoot = runRoot(project, task)
   const rootBudget = budgetRoot === task && (phase._tag === 'Sent' || phase._tag === 'Working' || phase._tag === 'Split') &&
-    runBudgetFact(task) !== undefined
+    runBudget(task) !== undefined
     ? runBudgetStatus(project, task, events, now, history) : undefined
   const spentUnraised = rootBudget?.spent._tag === 'Used'
   const budgetLimit = raised && raisedReason(raised) === 'Budget'
@@ -480,8 +484,9 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
   // act is the owner's wait and lives in Your turn; the rest read here with their real effect.
   const acts = [...project.acts.values()].filter((act) =>
     act.phase._tag !== 'Asked' && moveTask(act.move) === task.key)
-  const priorCompletions = [...history.values()].filter((completion) => completion.task === task.key)
-    .map((completion) => completion.result)
+  const priorCompletions = [...history.completed.entries()]
+    .filter(([, completion]) => completion.task === task.key)
+    .map(([doneIn, completion]) => ({ ...completion.result, doneIn }))
     .sort((left, right) => left.doneIn - right.doneIn)
   const body = html`<div class="card-body">
     ${ownNotice === undefined ? null : html`<section aria-label="Observation due">
@@ -502,21 +507,28 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
       </section>`]
     })}
     <p class="desc">${summaryView({ summary: task.summary })}</p>
+    ${task.labels.length ? html`<p class="labels">Labels · ${task.labels.map(({ name, value }) => `${name}=${value}`).join(' · ')}</p>` : null}
+    ${task.artifact._tag === 'Named' ? html`<p class="artifact">Artifact · ${task.artifact.name} · ${task.artifact.instance}</p>` : null}
     <p class="for">stage ${task.stage} · for ${roleOf(project, taskRole(task))?.name ?? taskRole(task)}
       · reviewer ${roleOf(project, taskReviewer(task))?.name ?? taskReviewer(task)}
       · next: ${taskNextWords(project, task, events ?? [], now, history)}
       ${waitReasonChip({ project, task, events })}</p>
     ${(() => {
       const root = runRoot(project, task)
-      const run = root.facts.filter(({ name }) => name === 'budget' || name === 'concurrency' || name === 'mode')
-      if (run.length === 0) return null
-      const meter = events === undefined || runBudgetFact(root) === undefined ? undefined : runBudgetStatus(project, task, events, now, history)
+      const run = root.run
+      if (run._tag !== 'Run') return null
+      const meter = events === undefined ? undefined : runBudgetStatus(project, task, events, now, history)
       const limitWords = meter === undefined ? '' : [
         meter.limit.tokens._tag === 'Limited' ? `${meter.limit.tokens.max} tokens` : 'unlimited tokens',
         meter.limit.minutes._tag === 'Limited' ? `${meter.limit.minutes.max}m` : 'unlimited minutes',
       ].join(' · ')
+      const budgetWords = [
+        run.budget.tokens._tag === 'Limited' ? `${run.budget.tokens.max} tokens` : 'unlimited tokens',
+        run.budget.minutes._tag === 'Limited' ? `${run.budget.minutes.max}m` : 'unlimited minutes',
+      ].join(' · ')
       return html`<p class="run-facts">
-        ${run.map(({ name, value }) => `${name}=${factValueWords(value)}`).join(' · ')}
+        Run basis: ${run.basis._tag === 'Previous' ? run.basis.task : 'None'}
+        · Run budget: ${budgetWords} · Run concurrency: ${run.concurrency}
         ${meter === undefined ? null
           : ` · budget ${meter.used.tokens} tokens, ${meter.used.minutes}m used · limit ${limitWords}${meter.spent._tag === 'Used' ? ' spent' : ''}`}
       </p>`
@@ -533,12 +545,12 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
     ${admission === 'Predecessor' ? html`<p>Waiting for the preceding part.</p>` : null}
     ${admission === 'Contract' ? html`<p>Waiting for the parent’s accepted contract.</p>` : null}
     ${recheck ? html`<section aria-label="To check">
-      <h4>Recheck · Done at ${recheck.result.doneIn} · direction version ${recheck.direction.number}</h4>
+      <h4>Recheck · direction version ${recheck.direction.number}</h4>
       <ul aria-label="Criteria to check">${recheck.changed.map((criterion, index) =>
         html`<li key=${'check-' + index}>To check · ${taskCriterionWords(project, task, criterion)} · ${criterionOwner(criterion)}</li>`)}</ul>
       ${recheck.removed.length ? html`<ul aria-label="Removed criteria">${recheck.removed.map((criterion, index) =>
         html`<li key=${'removed-' + index}>Removed · ${taskCriterionWords(project, task, criterion)} · ${criterionOwner(criterion)}</li>`)}</ul>` : null}
-      <p>${recheck.unaffected.length} unaffected outcome${recheck.unaffected.length === 1 ? '' : 's'} kept.</p>
+      <p>${recheckUnaffected(project, task, recheck).length} unaffected outcome${recheckUnaffected(project, task, recheck).length === 1 ? '' : 's'} kept.</p>
     </section>` : null}
     ${contract ? html`<section aria-label="Parent contract">
       <h4>Contract · version ${contract.number} · accepted in event ${contract.acceptedIn}</h4>
@@ -565,7 +577,8 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
         <strong>${child?.name ?? part.task}</strong>${child ? html` · ${child.stage}` : null} · ${role ? roleOf(project, role)?.name ?? role : part.task} · ${part.order._tag}
         ${part.order._tag === 'Serial' ? html`<span> · after ${part.order.after.map((key) => project.tasks.get(key)?.name ?? key).join(', ')} (${part.order.needs})</span>` : null}
         <span> · ${part.why}</span>
-        ${child?.facts.length ? html`<span> · ${child.facts.map(({ name, value }) => name + '=' + factValueWords(value)).join(', ')}</span>` : null}
+        ${child?.labels.length ? html`<span> · ${child.labels.map(({ name, value }) => name + '=' + value).join(', ')}</span>` : null}
+        ${child?.artifact._tag === 'Named' ? html`<span> · artifact ${child.artifact.name}=${child.artifact.instance}</span>` : null}
       </li>`
       })}</ol>
     </section>` : null}
@@ -574,7 +587,7 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
       <ol>${carried.map((part) => html`<li key=${part.key}>
         <strong>${part.name}</strong> · ${part.key} · Done at ${part.changedIn}
         ${part.phase._tag === 'Done' && part.phase.result._tag === 'Attempt'
-          ? html`<p>${part.phase.result.summary}</p>
+          ? html`<p>${part.phase.result.answer}</p>
             ${part.phase.result.state._tag === 'None' ? null : html`<p>Item state · ${itemStateWords(part.phase.result.state)}</p>`}` : null}
       </li>`)}</ol>
     </section>` : null}
@@ -596,7 +609,7 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
       <summary>Earlier results from the journal · ${priorCompletions.length}</summary>
       ${priorCompletions.map((completion) => html`<section key=${completion.doneIn} aria-label=${`Result completed at ${completion.doneIn}`}>
         <h4>Done at ${completion.doneIn} · reported at ${completion.result.reportedIn}</h4>
-        ${completion.result._tag === 'Attempt' ? html`<p>${completion.result.summary}</p>
+        ${completion.result._tag === 'Attempt' ? html`<p>${completion.result.answer}</p>
           ${completion.result.files.map((file) => fileResult({ file }, file.path))}` : null}
         ${completion.outcomes.map((outcome, index) => html`<details key=${index}>
           <summary>${taskCriterionWords(project, task, outcome.criterion)} · ${outcome._tag}</summary>
@@ -613,7 +626,7 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
     ${currentFiles ? currentImages({ files: currentFiles }) : null}
     ${result?._tag === 'Attempt' ? html`<section aria-label=${raised ? 'Retained result' : 'Result'}>
       <h4>${raised ? 'Retained result' : 'Result'}</h4>
-      <p>${result.summary}</p>
+      <p>${result.answer}</p>
       ${result.found._tag === 'None' ? null : html`<p>Found: ${result.found._tag}</p>
         ${result.found.evidence.map((evidence, index) => reviewEvidence({ evidence }, index))}`}
       ${result.state._tag === 'None' ? null : html`<p>Item state · ${itemStateWords(result.state)}</p>`}
@@ -621,7 +634,7 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
     </section>` : null}
     ${phase._tag === 'ReadyToReview' ? html`<p role="status">Waiting for committed command outcomes.</p>` : null}
     ${outcomes?.map((outcome, index) => html`<details key=${index}>
-      <summary>${taskCriterionWords(project, task, outcome.criterion)} · ${outcome._tag}${outcome.evidence._tag === 'CommandOutput' ? ' · exit ' + outcome.evidence.exit : ''}</summary>
+      <summary>${taskCriterionWords(project, task, outcome.criterion)} · ${outcome._tag}${outcome.evidence.observed._tag === 'CommandOutput' ? ' · exit ' + outcome.evidence.observed.exit : ''}</summary>
       ${reviewEvidence({ evidence: outcome.evidence, current: currentFor(outcome.evidence) })}
     </details>`)}
     ${feedback?._tag === 'Review' ? html`<section aria-label="Review feedback">
@@ -640,6 +653,7 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
       <h4>Raised · ${raisedReason(raised)}</h4>
       <p>${raised.cause._tag === 'Brief'
         ? 'The brief is too big: ' + raised.cause.why
+        : raised.cause._tag === 'Budget' ? 'Run budget spent: ' + raised.cause.why
         : 'Reported by the work with its evidence.'}</p>
       ${raised.found._tag === 'None' ? null : html`<p>Found: ${raised.found._tag}</p>
         ${raised.found.evidence.map((evidence, index) => reviewEvidence({ evidence }, index))}`}
@@ -714,7 +728,7 @@ function TaskPanel({ task, project, history, events, submit, embedded }: {
   readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
   readonly embedded: boolean
 }): ReturnType<typeof html> {
-  const hasMinuteBudget = runBudgetFact(runRoot(project, task))?.minutes._tag === 'Limited'
+  const hasMinuteBudget = runBudget(runRoot(project, task))?.minutes._tag === 'Limited'
   if (!hasMinuteBudget) return TaskPanelBody({ task, project, history, events, submit, embedded, now: DateTime.makeUnsafe(Date.now()) })
   return liveTaskPanel({ task, project, history, events, submit, embedded })
 }

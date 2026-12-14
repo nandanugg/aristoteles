@@ -56,7 +56,7 @@ const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, liv
   Effect.gen(function* () {
     let state = (yield* staffInput(journal, { read: project.read, ...line(key), move: 'next', input: {} }, live)).state
     state = (yield* staffInput(journal, { read: state.read, ...line(key), move: 'next', input: {
-      attempt: 1, summary: 'Result',
+      attempt: 1, answer: 'Result',
       files: [{ path: key + '.txt', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
     } }, live)).state
     return (yield* recordTaskCommands(journal, key, state.read, [])).state
@@ -65,7 +65,7 @@ const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, liv
 const facts = (project: Project, key: Of<typeof TaskKey>, file = key + '.txt') => {
   const task = project.tasks.get(key)
   if (!task) throw new Error('Missing reviewed task')
-  const evidence = { _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
+  const evidence = { source: { _tag: 'None' as const }, observed: { _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7' } } as const
   return {
     outcomes: taskReviewCriteria(project, task).map((criterion) => criterion._tag === 'Rule'
       ? { _tag: 'Holds', criterion, evidence }
@@ -79,7 +79,7 @@ const partition = (parts: readonly Of<typeof TaskKey>[], project: Project, paren
   const { key: ignored, ...draft } = draftFor(project, parent, host, maker)
   const part = (task: Of<typeof TaskKey>) => ({
     task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-    stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
+ labels: [], artifact: { _tag: 'None' as const },    stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
   })
   return {
     ...draft, _tag: 'Partition' as const,
@@ -240,7 +240,7 @@ test('stopping the group head through the installed CLI returns the peer to the 
     const { journal, live, state, a, b, token, read } = yield* stopHead(path)
     writeFileSync(join(dirname(dirname(path)), 'stopped.yaml'), Bun.YAML.stringify({
       _tag: 'NotStarted',
-      evidence: [{ _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }],
+      evidence: [{ source: { _tag: 'None' as const }, observed: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7' } }],
     }))
     realCli(path, journal, live, a, token, (cli) => {
       const wait = cli(['wait'])

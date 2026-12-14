@@ -17,7 +17,7 @@ import {
   answerYaml, cliQuestion, ownerAuthority, questionKey, staffAuthorityOf,
 } from '../src/store/question.probe.ts'
 import {
-  Direction, Markdown, ProposalKey, Rationale, RelayedActKey, Staff, StaffingPlan, Submission, TaskKey,
+  Direction, Markdown, ProposalKey, Rationale, RelayedActKey, Roles, Staff, StaffingPlan, Submission, TaskKey,
   boundHostSession, taskPromptCriteria, validateOpening, validateStaffing,
   type Of, type Project, type StaffingPlan as StaffingPlanValue,
 } from '../core/schema/project.ts'
@@ -165,7 +165,7 @@ test('a task coordination move belongs to the owner', () => withJournal((path) =
     project = (yield* submit(journal, { read: project.read, line: 'Task', key, move: 'next', input: {} })
       .pipe(as(staffAuthorityOf(session)))).state
     project = (yield* submit(journal, { read: project.read, line: 'Task', key, move: 'next', input: {
-      attempt: 1, summary: 'Result',
+      attempt: 1, answer: 'Result',
       files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
     } }).pipe(as(staffAuthorityOf(session)))).state
     project = (yield* recordTaskCommands(journal, key, project.read, [])).state
@@ -222,7 +222,7 @@ test('opening and staffing admit AI staff only', () => withJournal((path) =>
     expect(Result.isFailure(Schema.decodeUnknownResult(StaffingPlan)(personPlan()))).toBe(true)
     // Project.open takes AI staff only, so a Human is refused by the checked input.
     const openInput = { read: 0, line: 'Project', move: 'open', input: {
-      owner, roles: [...created.roles.values()], staff: person, subscription,
+      owner, roles: Schema.encodeSync(Roles)(created.roles), staff: person, subscription,
     } }
     expect(Result.isFailure(Schema.decodeUnknownResult(Submission)(openInput))).toBe(true)
     for (const move of ['open', 'submit', 'accept'] as const)

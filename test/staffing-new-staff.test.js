@@ -14,7 +14,7 @@ import { acceptDirection, promptDirection } from '../src/store/task.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
 const work = (key, name) => Schema.decodeUnknownSync(Role)({
-  _tag: 'Work', key, name, icon: 'https://example.test/icons/' + name.toLowerCase() + '.svg',
+  key, name, icon: 'https://example.test/icons/' + name.toLowerCase() + '.svg',
   responsibility: { number: 1, acceptedIn: 1, value: {
     summary: { lead: `Does the ${name} work`, points: [`Does the ${name} work`] }, introduction: 'Read the brief.',
     duties: ['Do the assigned work.'],
@@ -27,8 +27,8 @@ test('a new staff takes a role and the staffing checker accepts the sent plan', 
     const writer = work('role:writer', 'Writer')
     const checker = work('role:checker', 'Checker')
     const created = yield* create(journal, [writer, checker])
-    const host = created.state.roles.get('role:host')
-    const pipeline = created.state.roles.get('role:pipeline')
+    const host = created.state.roles.host
+    const pipeline = created.state.roles.pipeline
     const rani = Schema.decodeUnknownSync(Staff)({ ...Schema.encodeSync(Staff)(staff),
       key: 'staff:rani', name: 'Rani', roles: [writer.key, checker.key],
       subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [writer.key, checker.key] } })

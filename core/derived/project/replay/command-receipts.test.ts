@@ -154,7 +154,7 @@ test('the engine resumes a captured command after the receipt area is lost', () 
     const committed = yield* runReadyTaskCommands(reopened, liveTaskCommands(directory))
     expect(committed).toHaveLength(1)
     expect(committed[0]!.state.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'Reviewing', outcomes: [{ evidence: { _tag: 'CommandOutput', exit: 0, stdout: '' } }],
+      _tag: 'Reviewing', outcomes: [{ evidence: { observed: { _tag: 'CommandOutput', exit: 0, stdout: '' } } }],
     })
     expect(readFileSync(join(directory, 'engine-count'), 'utf8')).toBe('resumed\n')
   })))), 30_000)

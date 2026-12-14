@@ -75,7 +75,9 @@ export const draftFor = (project: Project, key = taskKey, role = host, reviewer 
     key, name: 'First work', summary: { lead: 'Supply a result.', points: ['The result is checked against the direction.'] },
     brief: 'Supply a result', stage: stageNameFor(accepted.subject.value, role.key, reviewer.key),
     direction: { kind: 'Direction', name: accepted.subject.value.name, number: accepted.phase.number },
-    facts: [],
+    labels: [],
+    artifact: { _tag: 'None' },
+    run: { _tag: 'None' },
   })
 }
 
@@ -91,7 +93,7 @@ export const resultInput = (
   read: Of<typeof ReadPosition>, artifact = 7, attempt = 1, found?: 'Finished' | 'NotStarted' | 'Partly',
 ): Submission =>
   Schema.decodeUnknownSync(Submission, { onExcessProperty: 'error' })({ read, ...taskLine, move: 'next', input: {
-    attempt, summary: 'Result',
+    attempt, answer: 'Result',
     ...(found === undefined ? {} : { found: { _tag: found, evidence: [artifactQuote] } }),
     files: [{ path: 'output', image: { _tag: 'Present', contents: String(artifact) }, changed: [{ first: 1, last: 1 }] }],
   } })
@@ -118,7 +120,9 @@ export const promptDirection = Schema.decodeUnknownSync(Direction)({
     knownBreaks: [], examples: { holds: [{ _tag: 'MadeUp', text: 'Use a clear result.' }], breaks: [{ _tag: 'MadeUp', text: 'Done, details omitted.' }] },
   }] })),
 })
-export const artifactQuote = { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
+export const artifactQuote = {
+  source: { _tag: 'None' }, observed: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7' },
+} as const
 
 export const directionOutcome = (value: Direction) => ({
   _tag: 'Holds', criterion: { _tag: 'Direction', name: value.name, brief: value.brief }, evidence: artifactQuote,

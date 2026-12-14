@@ -15,6 +15,9 @@ work help                      # every command and its generated input shape
 work --version                 # package, code root, journal format, Bun version
 ```
 
+`work help <command>` prints that command's input type generated from its Schema, including each
+field's meaning; use it with the one-line examples here and the complete examples below.
+
 ## Host and owner setup
 
 ```sh
@@ -128,10 +131,7 @@ The `# schema:` comment is for the guide test; it is harmless YAML and may stay.
 | `fix.yaml` | `work onboard submit` | `work guide raised` (Fix proposal) |
 | `settings.yaml` | `work onboard submit` | `work guide how-it-works` (Settings change) |
 
-A complete task file, so the shape is visible here too. It is a ticket over a two-item artifact
-set, with a partition and a run budget. Every `summary` is written for the owner in Pyramid
-order: one `lead` sentence, then a non-empty list of supporting `points`, never opening by
-repeating the item's own name. `brief` is the staff instruction.
+A complete task file with a partition and a run:
 
 ```yaml
 # schema: TaskDraftWithPartition
@@ -148,15 +148,19 @@ direction:
   kind: Direction
   name: Ship the billing fix
   number: 1
-facts:
+labels:
   - name: repository
     value: billing-service
   - name: ticket
     value: TICKET-4821
-  - name: budget
-    value: { tokens: { _tag: Limited, max: 50000 }, minutes: { _tag: Limited, max: 120 } }
-  - name: concurrency
-    value: "2"
+  - name: mode
+    value: incremental
+artifact: { _tag: Named, name: billing-service, instance: main }
+run:
+  _tag: Run
+  basis: { _tag: None }
+  budget: { tokens: { _tag: Limited, max: 50000 }, minutes: { _tag: Limited, max: 120 } }
+  concurrency: 2
 partition:
   why: The result has two independent deliverables.
   reviewFit: The parent reviews both parts together.
@@ -171,9 +175,10 @@ partition:
       stage: Fix
       order: { _tag: Independent }
       why: The fix is one deliverable.
-      facts:
-        - name: repository
-          value: billing-service
+      labels:
+        - name: item
+          value: queue
+      artifact: { _tag: Named, name: billing-service, instance: queue }
     - task: task:billing-check
       name: Check the billing queue
       summary:
@@ -184,9 +189,10 @@ partition:
       stage: Check
       order: { _tag: Serial, after: [task:billing-fix], needs: Result }
       why: The check uses the fix.
-      facts:
-        - name: repository
-          value: billing-service
+      labels:
+        - name: item
+          value: check
+      artifact: { _tag: Named, name: billing-service, instance: check }
 ```
 
 A complete report file:
@@ -194,7 +200,7 @@ A complete report file:
 ```yaml
 # schema: WorkResult
 attempt: 1
-summary: Preserved billing order
+answer: Preserved billing order
 files:
   - path: src/billing/queue.ts
     image: { _tag: Present, contents: "export const order = 1\n" }
@@ -217,7 +223,9 @@ outcomes:
         holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
         breaks: [{ _tag: MadeUp, text: The queue changed. }]
       knownBreaks: []
-    evidence: { _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: export const order = 1, source: { _tag: Artifact, name: billing-service } }
+    evidence:
+      source: { _tag: Artifact, name: billing-service }
+      observed: { _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: export const order = 1 }
 findings: []
 ```
 
@@ -244,7 +252,8 @@ why: The brief did not state the required evidence.
 # schema: Found
 _tag: Partly
 evidence:
-  - { _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: The first section is written., source: { _tag: Artifact, name: billing-service } }
+  - source: { _tag: Artifact, name: billing-service }
+    observed: { _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: The first section is written. }
 ```
 
 ```yaml

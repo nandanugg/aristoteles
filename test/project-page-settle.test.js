@@ -23,6 +23,8 @@ const part = (key, stage, order = { _tag: 'Independent' }) => ({
   stage,
   order,
   why: Rationale.make('This part fits one attempt.'),
+  labels: [],
+  artifact: { _tag: 'None' },
 })
 const plan = (parts) => ({ why: 'Separate the work by purpose.', reviewFit: 'Review the handoff in one pass.', parts })
 const active = (journal) => Effect.gen(function* () {

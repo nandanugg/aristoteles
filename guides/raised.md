@@ -23,7 +23,9 @@ fix at the task's tier, not only for a retry.
 - **Staff** runs `work try-again <token> <task-key> --on=<read>` once per task. The task
   returns with the breaks and a fresh review retry count. On a second Staff miss, propose
   staffing with a stronger model for the role that did the work; give a reason in the staffing
-  draft (work guide staffing). End the previous-model session before the owner accepts.
+  draft (work guide staffing). End the previous-model session before the owner accepts. The
+  task's `automaticRetry` is an `Availability` tag: `Available` while that one automatic retry
+  remains, then `Used`.
 - **Guidance** submits the full direction with one applicable rule added or revised. Keep the
   rest of the direction intact (work guide task).
 - **MovingArtifact** works from the artifact's current state and takes the same one automatic retry. On
@@ -39,7 +41,8 @@ handle: site-publish-17
 status:
   _tag: Failed
   evidence:
-    - { _tag: Quote, file: publish.log, lines: { first: 4, last: 4 }, text: 503 from the origin., source: { _tag: Artifact, name: Site } }
+    - source: { _tag: Artifact, name: Site }
+      observed: { _tag: Quote, file: publish.log, lines: { first: 4, last: 4 }, text: 503 from the origin. }
 previous: { _tag: None }
 ```
 
@@ -89,11 +92,10 @@ the session ends first, the task is dropped with no finding; its sender settles 
 
 ## A spent run
 
-A split parent that spent its budget raises with `raise` and reason `Budget` from its sender;
-a review may raise the same reason. The raise keeps the run's attempt and asks the owner.
-`work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>` adds both amounts and resumes
-the run: a parent returns to Split and a leaf to Sent. Either field may be zero, but not both.
-The owner may also take a retained result as is or drop the run.
+A run that spent its budget is raised by the engine with cause `Budget`; it asks the owner and
+keeps the run's attempt. `work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>` adds
+both amounts and resumes the run: a parent returns to Split and a leaf to Sent. Either field
+may be zero, but not both. The owner may also take a retained result as is or drop the run.
 
 ## A complete assessment file
 
@@ -109,7 +111,8 @@ why: The brief did not state the required evidence.
 # schema: Found
 _tag: Partly
 evidence:
-  - { _tag: Quote, file: notes.md, lines: { first: 1, last: 1 }, text: The first section is written., source: { _tag: None } }
+  - source: { _tag: None }
+    observed: { _tag: Quote, file: notes.md, lines: { first: 1, last: 1 }, text: The first section is written. }
 ```
 
 ## A complete fix proposal
@@ -138,6 +141,7 @@ input:
         - The region stays unpublished until it is confirmed.
     brief: A direction with a scoped rule and an artifact.
     source: { _tag: Local }
+    labels: [region]
     artifacts:
       - name: Site
         brief: The published region
@@ -162,7 +166,7 @@ input:
           points:
             - The editor works only the declared region artifact.
             - The result returns with the evidence it rests on.
-        handsOver: The accepted direction, its facts, and the declared site artifact.
+        handsOver: The accepted direction, its labels, and the declared site artifact.
         expectsBack: The edited region with the files and evidence its result rests on.
       - name: Return the edit for confirmation
         from: Edit

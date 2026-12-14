@@ -139,7 +139,7 @@ const part = (key: Of<typeof TaskKey>, name: string, order: Of<typeof PartOrder>
   task: key, name: Name.make(name),
   summary: Summary.make({ lead: Words.make('Complete the part.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Complete the part.'), stage: Name.make('Write'),
-  order, why: Rationale.make('This part fits one attempt.'), facts: [],
+  order, why: Rationale.make('This part fits one attempt.'), labels: [], artifact: { _tag: 'None' as const },
 })
 
 test('a shipped CLI settle lets a Serial Finished successor start', () => withJournal((path) =>

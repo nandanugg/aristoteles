@@ -1,11 +1,11 @@
 import { Result, Schema } from 'effect'
-import { admittedRoles, roleOf, type AdmittedRole } from './roles.ts'
+import { admittedRoles, roleOf, type AdmittedRoles } from './roles.ts'
 import { versionKey, versionOf } from './version.ts'
 import type { ProposalValue } from './proposal.ts'
 import { projectPicks } from './project-maps.ts'
 import type { Project } from './records.ts'
 import {
-  AccountName, Address, DutyText, Human, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, ProviderName, Rationale, VersionNumber,
+  AccountName, Address, DutyText, Human, Introduction, Summary, EventNumber, LaunchText, ModelName, Name, PlanName, Rationale, VersionNumber,
   SessionCount, StaffSessionKey, StaffKey, SubagentCount, SubscriptionKey, TokenCount, WindowMinutes, WindowShare,
   limitOf, recordsByKey, refuse, type Of, type Refusal, RoleKey,
 } from './values.ts'
@@ -18,18 +18,19 @@ export const Responsibility = Schema.Struct({
 })
 export type Responsibility = Of<typeof Responsibility>
 export const Role = Schema.Struct({
-  key: RoleKey, _tag: Schema.Literals(['Host', 'Pipeline', 'Work']), name: Name,
+  key: RoleKey, name: Name,
   icon: Address.Web, responsibility: versionOf(Responsibility),
 })
 export type Role = Of<typeof Role>
-export const Roles = recordsByKey(Role, RoleKey).check(Schema.makeFilter((roles) => {
-  const all = [...roles.values()]
-  return all.filter((role) => role._tag === 'Host').length === 1 &&
-    all.filter((role) => role._tag === 'Pipeline').length === 1
-}))
+export const Roles = Schema.Struct({
+  host: Role,
+  pipeline: Role,
+  work: recordsByKey(Role, RoleKey),
+}).check(Schema.makeFilter(({ host, pipeline, work }) =>
+  host.key !== pipeline.key && !work.has(host.key) && !work.has(pipeline.key)))
+export type Roles = Of<typeof Roles>
 export const Subscription = Schema.Struct({
   key: SubscriptionKey,
-  provider: ProviderName,
   account: AccountName,
   plan: PlanName,
   usageWindow: WindowMinutes,
@@ -120,29 +121,20 @@ export const staffingVersion = (project: Project): Readonly<{
   return pick ? { number: pick.number, acceptedIn: pick.acceptedIn, value: project.staffing } : undefined
 }
 
-// The plan a session was launched under. The project keeps only the plan in force: a
-// staffing change ends every running session first, so each session's staff and subscription
-// resolve from that same projected plan. The value is the project's own projection of its
-// staffing pick, never a proposal value.
-const staffingAt = (project: Project): StaffingPlan => project.staffing
-
-export const staffingPlanOf = (project: Project): StaffingPlan => {
-  const version = staffingVersion(project)
-  return version?.value._tag === 'Staffing' ? version.value : project.staffing
-}
-
 export const staffedIn = (project: Project): Of<typeof EventNumber> =>
   staffingVersion(project)?.acceptedIn ?? project.openedIn
 
-// The AI staff the staffing rows, capacity, launch and usage read.
+// The AI staff the staffing rows, capacity, launch and usage read. The project keeps only the
+// plan in force: a staffing change ends every running session first, so each session's staff
+// and subscription resolve from the same projected plan.
 export const projectStaff = (project: Project): readonly Staff[] =>
-  [...staffingPlanOf(project).staff.values()]
+  [...project.staffing.staff.values()]
 
 export const staffByKey = (project: Project, key: Of<typeof StaffKey>): Staff | undefined =>
-  staffingPlanOf(project).staff.get(key)
+  project.staffing.staff.get(key)
 
 export const subscriptionOf = (project: Project, staff: Staff): Subscription | undefined =>
-  staffingPlanOf(project).subscriptions.get(staff.subscription)
+  project.staffing.subscriptions.get(staff.subscription)
 
 export const staffOf = (project: Project, role: Of<typeof RoleKey>): Staff | undefined =>
   projectStaff(project).find((staff) => staff.roles.includes(role))
@@ -151,10 +143,10 @@ export const staffOf = (project: Project, role: Of<typeof RoleKey>): Staff | und
 // force. A staffing change ends every running session before it lands; an ended session keeps
 // its own staff key, and a staff removed from the plan no longer resolves.
 export const staffOfSession = (project: Project, session: StaffSession): Staff | undefined =>
-  staffingAt(project).staff.get(session.staff)
+  project.staffing.staff.get(session.staff)
 
 export const subscriptionOfSession = (project: Project, session: StaffSession): Subscription | undefined => {
-  const plan = staffingAt(project)
+  const plan = project.staffing
   const staff = plan.staff.get(session.staff)
   return staff && plan.subscriptions.get(staff.subscription)
 }
@@ -230,8 +222,10 @@ export const capacity = (project: Project, staff: Staff) => {
 // The plan's role coverage and minimum staff: the same checks the opening and every staffing
 // proposal use, so the page never re-implements them. The lookup is the set a draft may name:
 // accepted roles at opening and outside onboarding, plus live Role proposals during onboarding.
+const hasAdmittedRole = (roles: Roles | AdmittedRoles, key: Of<typeof RoleKey>): boolean =>
+  roles.work.has(key) || roles.host.key === key || roles.pipeline.key === key
 const validatePlanRoles = (
-  roles: ReadonlyMap<Of<typeof RoleKey>, AdmittedRole>, plan: StaffingPlan,
+  roles: Roles | AdmittedRoles, plan: StaffingPlan,
 ): Result.Result<StaffingPlan, Refusal> => {
   const assigned = new Set<Of<typeof RoleKey>>()
   const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))
@@ -244,21 +238,21 @@ const validatePlanRoles = (
           member.subagents.roles.some((role) => !member.roles.includes(role))))
       return invalid(Rationale.make('Name only the staff’s own roles for its subagents.'))
     for (const key of member.roles) {
-      const role = roles.get(key)
-      if (!role) return invalid(Rationale.make(`Name a role the project admits: ${key}.`))
+      if (!hasAdmittedRole(roles, key)) return invalid(Rationale.make(`Name a role the project admits: ${key}.`))
       if (assigned.has(key)) return invalid(Rationale.make('Assign each project role exactly once.'))
-      if (role._tag !== 'Work' && (member.subagents._tag === 'None' || !member.subagents.roles.includes(key)))
+      const builtIn = key === roles.host.key || key === roles.pipeline.key
+      if (builtIn && (member.subagents._tag === 'None' || !member.subagents.roles.includes(key)))
         return Result.fail(refuse('StaffingMinimum', Rationale.make('Host and pipeline each need access to a subagent.')))
       assigned.add(key)
     }
   }
-  if (assigned.size !== roles.size) return invalid(Rationale.make('Cover every project role.'))
+  if (assigned.size !== 2 + roles.work.size) return invalid(Rationale.make('Cover every project role.'))
   return Result.succeed(plan)
 }
 
 // The opening has no Project yet; its roles and one-staff plan carry the same check.
 export const validateOpening = (
-  roles: ReadonlyMap<Of<typeof RoleKey>, Role>, plan: StaffingPlan,
+  roles: Roles, plan: StaffingPlan,
 ): Result.Result<StaffingPlan, Refusal> => validatePlanRoles(roles, plan)
 
 export const validateStaffing = (
@@ -275,7 +269,7 @@ export const validateStaffing = (
     const session = current && latestSession(project, current)
     if (current && session && session._tag !== 'Ended') {
       const prior = subscriptionOf(project, current)
-      if (prior?.key !== subscription.key || prior.provider !== subscription.provider || prior.account !== subscription.account ||
+      if (prior?.key !== subscription.key || prior.account !== subscription.account ||
           current.roles.some((key) => !member.roles.includes(key)))
         return invalid(Rationale.make('End the staff’s running session before changing its subscription or assigned roles.'))
     }

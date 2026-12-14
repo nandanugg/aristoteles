@@ -24,7 +24,7 @@ const partition = (journal: Journal) => Effect.gen(function* () {
   const before = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, value))).state
   const { key, ...draft } = draftFor(before)
   const parts = ['left', 'right'].map((name) => ({
-    task: 'task:' + name, name, summary: { lead: 'Do this part.', points: ['Do this part.'] }, brief: 'Do this part.', stage: 'First',
+    task: 'task:' + name, name, summary: { lead: 'Do this part.', points: ['Do this part.'] }, brief: 'Do this part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'First',
     order: { _tag: 'Independent' }, why: 'Fits one attempt.',
   }))
   const committed = yield* ownerInput(journal, { line: 'Task', key, read: before.read, move: 'open', input: {
@@ -65,7 +65,7 @@ const staged = (...names: readonly string[]) => Schema.decodeUnknownSync(Directi
   ...promptDirection, ...stagesAndRelations(promptDirection, names.map((name) => ({ name, role: host.key }))),
 })
 const part = (name: string) => ({
-  task: TaskKey.make('task:' + name), name, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'First',
+  task: TaskKey.make('task:' + name), name, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'First',
   order: { _tag: 'Independent' }, why: 'This part fits one attempt.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
@@ -80,7 +80,7 @@ const openParent = (journal: Journal, value: Direction, parts: ReturnType<typeof
   return opened.state
 })
 const line = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
-const quote = (file: string) => ({ _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }) as const
+const quote = (file: string) => ({ source: { _tag: 'None' as const }, observed: { _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7' } }) as const
 const facts = (project: Project, key: typeof TaskKey.Type, file: string) => ({
   outcomes: taskReviewCriteria(project, project.tasks.get(key)!).map((criterion) =>
     criterion._tag === 'Rule' ? { _tag: 'Holds', criterion, evidence: quote(file) }
@@ -90,7 +90,7 @@ const facts = (project: Project, key: typeof TaskKey.Type, file: string) => ({
 const finish = (journal: Journal, state: Project, key: typeof TaskKey.Type, file: string, attempt = 1) => Effect.gen(function* () {
   const started = yield* staffInput(journal, { ...line(key), read: state.read, move: 'next', input: {} })
   const reported = yield* staffInput(journal, { ...line(key), read: started.state.read, move: 'next', input: {
-    attempt, summary: 'Checked result', files: [{
+    attempt, answer: 'Checked result', files: [{
       path: file, image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }],
     }],
   } })

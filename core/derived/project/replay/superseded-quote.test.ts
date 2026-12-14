@@ -33,7 +33,7 @@ const part = (
   task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [], stage = 'Write the first part',
 ) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-  stage, order: after.length
+ labels: [], artifact: { _tag: 'None' as const },  stage, order: after.length
     ? { _tag: 'Serial' as const, after: after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
@@ -43,7 +43,9 @@ const split = (...parts: ReturnType<typeof part>[]) => ({
 const file = (contents: string, changed: number, path = shared) => ({
   path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
-const quote = (line: number, contents: string, path = shared) => ({ _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
+const quote = (line: number, contents: string, path = shared) => ({
+  source: { _tag: 'None' as const },
+  observed: { _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents },
 })
 
 const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type, live = session) =>
@@ -52,7 +54,7 @@ const report = (
   journal: Journal, project: Project, key: typeof TaskKey.Type, result: ReturnType<typeof file>,
   attempt: number, live = session,
 ) => staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {
-  attempt, summary: 'Checked result', files: [result],
+  attempt, answer: 'Checked result', files: [result],
 } }, live)
 const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) => {
   const phase = project.tasks.get(key)?.phase

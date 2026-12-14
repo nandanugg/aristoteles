@@ -29,18 +29,20 @@ const run = (args, { dir, env = {}, tty = false } = {}) => {
 }
 const opening = (launch) => ({
   owner: { _tag: 'Human' },
-  roles: [
-    { _tag: 'Host', key: 'role:host', name: 'Host', icon: 'https://example.test/icons/host.svg', responsibility: { number: 1, acceptedIn: 1,
+  roles: {
+    host: { key: 'role:host', name: 'Host', icon: 'https://example.test/icons/host.svg', responsibility: { number: 1, acceptedIn: 1,
       value: { summary: { lead: 'Send scoped work', points: ['Send scoped work'] }, introduction: 'Read the project.', duties: ['Send a task.'] } } },
-    { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline', icon: 'https://example.test/icons/pipeline.svg', responsibility: { number: 1, acceptedIn: 1,
+    pipeline: { key: 'role:pipeline', name: 'Pipeline', icon: 'https://example.test/icons/pipeline.svg', responsibility: { number: 1, acceptedIn: 1,
       value: { summary: { lead: 'Review raised work', points: ['Review raised work'] }, introduction: 'Read the evidence.', duties: ['Record the cause.'] } } },
-    { _tag: 'Work', key: 'role:writer', name: 'Writer', icon: 'https://example.test/icons/writer.svg', responsibility: { number: 1, acceptedIn: 1,
-      value: { summary: { lead: 'Write the result', points: ['Write the result'] }, introduction: 'Read the brief.', duties: ['Write the result.'] } } },
-  ],
+    work: [
+      { key: 'role:writer', name: 'Writer', icon: 'https://example.test/icons/writer.svg', responsibility: { number: 1, acceptedIn: 1,
+        value: { summary: { lead: 'Write the result', points: ['Write the result'] }, introduction: 'Read the brief.', duties: ['Write the result.'] } } },
+    ],
+  },
   staff: { _tag: 'Staff', key: 'staff:host', name: 'Host staff', roles: ['role:host'],
     subagents: { _tag: 'Present', count: 2, model: 'test-model', roles: ['role:host'] },
     model: 'test-model', launch, why: 'The host runs the project.', subscription: 'subscription:local' },
-  subscription: { key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed', usageWindow: 300,
+  subscription: { key: 'subscription:local', account: 'test', plan: 'fixed', usageWindow: 300,
     sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } },
 })
 const put = (dir, name, value) => writeFileSync(join(dir, name), Bun.YAML.stringify(value))
@@ -95,21 +97,20 @@ test('onboard check reads a valid opening file without a journal, and names the 
     const people = run(['onboard', 'check', '--file=bad.yaml'], { dir })
     expect(people.code).toBe(1)
     expect(people.err).toContain('["people"]')
-    expect(people.err).toContain('roles: [exactly one Host, exactly one Pipeline')
 
     const noPipeline = opening('sleep 1')
-    noPipeline.roles = noPipeline.roles.filter(({ _tag }) => _tag !== 'Pipeline')
+    delete noPipeline.roles.pipeline
     put(dir, 'no-pipeline.yaml', noPipeline)
     const roles = run(['onboard', 'check', '--file=no-pipeline.yaml'], { dir })
     expect(roles.code).toBe(1)
-    expect(roles.err).toContain('roles needs exactly one Host and one Pipeline')
+    expect(roles.err).toContain('pipeline')
 
-    const twoRoles = opening('sleep 1')
-    twoRoles.roles = twoRoles.roles.filter(({ _tag }) => _tag !== 'Work')
-    put(dir, 'two-roles.yaml', twoRoles)
-    const projectRoles = run(['onboard', 'check', '--file=two-roles.yaml'], { dir })
+    const noWork = opening('sleep 1')
+    noWork.roles.work = []
+    put(dir, 'no-work.yaml', noWork)
+    const projectRoles = run(['onboard', 'check', '--file=no-work.yaml'], { dir })
     expect(projectRoles.code).toBe(0)
-    expect(projectRoles.out).toContain('OK · two-roles.yaml is a valid opening file.')
+    expect(projectRoles.out).toContain('OK · no-work.yaml is a valid opening file.')
 
     const missing = run(['onboard', 'check', '--file=missing.yaml'], { dir })
     expect(missing.code).toBe(1)
@@ -125,14 +126,13 @@ test('onboard check refuses unfilled REPLACE values and names them', () => {
     const placeholder = opening('REPLACE-launch-template --model {model} --session-id {session} {prompt}')
     placeholder.staff.model = 'REPLACE-model'
     placeholder.subscription = { ...opening('sleep 1').subscription,
-      provider: 'REPLACE-provider', account: 'REPLACE-account', plan: 'REPLACE-plan' }
+      account: 'REPLACE-account', plan: 'REPLACE-plan' }
     put(dir, 'placeholder.yaml', placeholder)
     const check = run(['onboard', 'check', '--file=placeholder.yaml'], { dir })
     expect(check.code).toBe(1)
     for (const [path, value] of [
       ['staff.model', 'REPLACE-model'],
       ['staff.launch', 'REPLACE-launch-template --model {model} --session-id {session} {prompt}'],
-      ['subscription.provider', 'REPLACE-provider'],
       ['subscription.account', 'REPLACE-account'],
       ['subscription.plan', 'REPLACE-plan'],
     ]) expect(check.err).toContain(`${path} is ${value}`)
@@ -143,7 +143,7 @@ test('onboard check refuses unfilled REPLACE values and names them', () => {
     expect(open.out + open.err).toContain('staff.model is REPLACE-model')
 
     const prose = opening('sleep 1')
-    prose.roles[0].responsibility.value.duties = ['Replace the value when the brief changes.']
+    prose.roles.host.responsibility.value.duties = ['Replace the value when the brief changes.']
     put(dir, 'prose.yaml', prose)
     expect(run(['onboard', 'check', '--file=prose.yaml'], { dir }).code).toBe(0)
   } finally { rmSync(dir, { recursive: true, force: true }) }
@@ -333,7 +333,7 @@ sleep 30
     // The view: every subscription's window and its models, with No estimate until a report.
     const view = run(['usage', '--model'], { dir, env })
     expect(view.code).toBe(0)
-    expect(view.out).toContain('subscription:local · local fixed · test · 300-minute window')
+    expect(view.out).toContain('subscription:local · fixed · test · 300-minute window')
     expect(view.out).toContain('No recorded usage.')
     expect(view.out).toContain('No estimate')
 

@@ -385,7 +385,7 @@ test('opencode ignores another session, absent, malformed and empty usage', () =
     .toEqual({ _tag: 'NotReported' })
 }))
 
-test('an unknown CLI is NotReported even when the subscription names a provider', () => withRoot(async (root) => {
+test('an unknown CLI is NotReported', () => withRoot(async (root) => {
   const directory = project(root)
   const home = join(root, 'home')
   const folder = join(home, '.claude', 'projects', claudeProjectFolder(directory))
@@ -393,8 +393,6 @@ test('an unknown CLI is NotReported even when the subscription names a provider'
   writeFileSync(join(folder, launchUuid + '.jsonl'),
     line({ type: 'assistant', sessionId: launchUuid, message: { usage: { input_tokens: 8 } } }))
   expect(usageFor(withLaunch('agent {prompt}'), key, directory, { home })).toEqual({ _tag: 'NotReported' })
-  expect(usageFor(withLaunch('agent {prompt}'), key, directory, { home, provider: 'Claude Code' }))
-    .toEqual({ _tag: 'NotReported' })
 }))
 
 test('a Thread reads its native Claude id from the T3 Code state and sums the transcript', () => withRoot(async (root) => {

@@ -1,13 +1,12 @@
 import { Schema } from 'effect'
-import { Budget, type Fact } from './direction.ts'
+import { Budget } from './direction.ts'
 import { parentOf, TASK_DEPTH_CAP, taskMembership } from './task-tree.ts'
 import type { Project } from './records.ts'
 import type { Task } from './task.ts'
 import { BudgetMinutes, ConcurrencyLimit, Rationale, TokenCount, type Of } from './values.ts'
 
-// A run's budget is one fact on its root task: tokens and wall minutes, each either Unlimited
-// (the dimension is absent) or a positive Limited limit. The same schemas meter it everywhere:
-// the fold, the page, and the wait all read these words.
+// A neutral budget for adding owner changes: both dimensions Unlimited adds nothing. It is
+// not a declared run budget, which Budget requires to have at least one Limited dimension.
 export const noBudget: Budget = { tokens: { _tag: 'Unlimited' }, minutes: { _tag: 'Unlimited' } }
 
 const addTokens = (current: Budget['tokens'], added: Budget['tokens']): Budget['tokens'] => {
@@ -38,10 +37,10 @@ export const budgetAddProblem = (limit: Budget | undefined, added: Budget): Of<t
   return undefined
 }
 
-// A run is limited only when it declared a budget or an owner added to it. An absent budget
-// fact is no limit, never a zero limit that would refuse the first start.
+// A run is limited only when it declared a budget or an owner added to it. A task with no run
+// is no limit, never a zero limit that would refuse the first start.
 export const runLimit = (root: Task, added: Budget): Budget | undefined => {
-  const initial = runBudgetFact(root)
+  const initial = runBudget(root)
   if (initial === undefined && added.tokens._tag === 'Unlimited' && added.minutes._tag === 'Unlimited')
     return undefined
   return addBudgetLimit(initial ?? noBudget, added)
@@ -58,41 +57,14 @@ export const runRoot = (project: Project, task: Task): Task => {
   return node
 }
 
-export const runBudgetFact = (task: Task): Budget | undefined => {
-  const value = task.facts.find(({ name }) => name === 'budget')?.value
-  return value !== undefined && typeof value !== 'string' ? value : undefined
-}
+export const runBudget = (task: Task): Budget | undefined =>
+  task.run._tag === 'Run' ? task.run.budget : undefined
 
-const concurrencyWords = /^[1-9]\d*$/u
-
-export const runConcurrency = (task: Task): Of<typeof ConcurrencyLimit> | undefined => {
-  const value = task.facts.find(({ name }) => name === 'concurrency')?.value
-  if (typeof value !== 'string' || !concurrencyWords.test(value)) return undefined
-  const limit = Number(value)
-  return Number.isSafeInteger(limit) ? ConcurrencyLimit.make(limit) : undefined
-}
-
-// A run fact is a ContextValue except `budget`, which is the one Budget. `concurrency` is a
-// positive whole number written as a word; `mode` stays a declared ContextValue.
-export const validateRunFacts = (facts: readonly Of<typeof Fact>[]): Of<typeof Rationale> | undefined => {
-  for (const { name, value } of facts) {
-    const budget = typeof value !== 'string'
-    if (name === 'budget') {
-      if (!budget || !Schema.is(Budget)(value))
-        return Rationale.make('The budget fact is a limit of at least 1 token or minute; a missing dimension is unlimited.')
-      continue
-    }
-    if (budget) return Rationale.make('Only the budget fact carries a Budget value; ' + name + ' is one ContextValue.')
-    if (name === 'concurrency') {
-      if (!concurrencyWords.test(value) || !Number.isSafeInteger(Number(value)))
-        return Rationale.make('The concurrency fact is a positive whole number, such as 2.')
-    }
-  }
-  return undefined
-}
+export const runConcurrency = (task: Task): Of<typeof ConcurrencyLimit> | undefined =>
+  task.run._tag === 'Run' ? task.run.concurrency : undefined
 
 // The work items of a run that hold a slot now: current Working tasks at or under its root.
-export const activeRunCount = (project: Project, root: Task): 0 | Of<typeof ConcurrencyLimit> => {
+export const activeRunCount = (project: Project, root: Task): number => {
   let count = 0
   for (const task of project.tasks.values()) {
     if (task.phase._tag !== 'Working' || taskMembership(project, task) !== 'Current') continue
@@ -105,22 +77,22 @@ export const activeRunCount = (project: Project, root: Task): 0 | Of<typeof Conc
       node = parentOf(project, node.key)
     }
   }
-  return count === 0 ? 0 : ConcurrencyLimit.make(count)
+  return count
 }
 
 // The run is spent when a Limited dimension is reached: tokens at the limit or wall time at
 // the minute limit. An Unlimited dimension is never spent, so a missing dimension never
 // crosses. The answer is the ruled Available/Used tag: the domain gate refuses a bare
 // boolean on an exported contract, and these are the everyday words the automatic retry uses.
-export const BudgetState = Schema.Union([
+export const Availability = Schema.Union([
   Schema.TaggedStruct('Available', {}),
   Schema.TaggedStruct('Used', {}),
-])
-export type BudgetState = Of<typeof BudgetState>
+]).pipe(Schema.annotate({ description: 'Whether a run retry budget or dimension is Available or Used.' }))
+export type Availability = Of<typeof Availability>
 
 export const budgetSpent = (
   limit: Budget, spentTokens: Of<typeof TokenCount>, elapsedMs: number,
-): BudgetState =>
+): Availability =>
   (limit.tokens._tag === 'Limited' && spentTokens >= limit.tokens.max) ||
   (limit.minutes._tag === 'Limited' && elapsedMs >= Number(limit.minutes.max) * 60_000)
     ? { _tag: 'Used' } : { _tag: 'Available' }

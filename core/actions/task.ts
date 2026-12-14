@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { Rationale, refuse, declaredNames, guidanceKey, namedArtifacts, liveSession, activeWork, boundHostSession, staffOfSession, taskRole, taskReviewer, taskLine, validateRunFacts, type CommandOutcome, type Of, type Refusal, type Project, type StoredEvent, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
+import { Rationale, refuse, declaredLabels, guidanceKey, liveSession, activeWork, boundHostSession, staffOfSession, taskRole, taskReviewer, taskLine, type CommandOutcome, type Of, type Refusal, type Project, type StoredEvent, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { Authority, recordObserved, submit } from './project.ts'
@@ -8,20 +8,22 @@ import { readOpenProject, readProjectWithHistory } from './staff-session.ts'
 export const sendTask = (
   journal: Journal, key: Of<typeof TaskKey>, read: Of<typeof ReadPosition>, input: Of<typeof TaskDraft | typeof TaskDraftWithPartition>,
 ): Effect.Effect<Committed, Refusal, Authority> => Effect.gen(function* () {
-  // A task may name only facts its own pinned Direction declares. The Direction is the one
-  // declaration; a new fact is a guidance change, never an unannounced task input.
+  // A task may name only labels and artifacts its own pinned Direction declares. The Direction
+  // is the one declaration; a new label or artifact is a guidance change, never an
+  // unannounced task input.
   const value = (yield* readProjectWithHistory(journal)).history.guidance.get(guidanceKey(input.direction))
   const direction = value?._tag === 'Direction' ? value : undefined
   if (!direction)
     return yield* Effect.fail(refuse('Stale', Rationale.make('The task direction is not in the shared guidance store.')))
-  const declared = declaredNames(direction)
-  if (namedArtifacts(direction, input.facts).length > 1)
-    return yield* Effect.fail(refuse('InvalidInput', Rationale.make('A task may name only one artifact.')))
-  if (!input.facts.every((fact) => declared.has(fact.name)))
+  const declared = declaredLabels(direction)
+  if (!input.labels.every((label) => declared.has(label.name)))
     return yield* Effect.fail(refuse('InvalidInput', Rationale.make(
-      'A task fact is not declared by its direction. Add it to the direction or use a declared fact.')))
-  const runProblem = validateRunFacts(input.facts)
-  if (runProblem) return yield* Effect.fail(refuse('InvalidInput', runProblem))
+      'A task label is not declared by its direction. Add it to the direction or use a declared label.')))
+  const artifact = input.artifact
+  if (artifact._tag === 'Named' &&
+      !direction.artifacts.some(({ name }) => name === artifact.name))
+    return yield* Effect.fail(refuse('InvalidInput', Rationale.make(
+      'A task names an artifact its direction does not declare.')))
   return yield* submit(journal, { read, line: 'Task', key, move: 'open',
     input: 'partition' in input ? { ...input, _tag: 'Partition' } : { ...input, _tag: 'Brief' },
   })

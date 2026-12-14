@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { Context, DateTime, Effect, Result, Schema } from 'effect'
 import {
-  EventNumber, Name, ReadPosition, Rationale, VersionNumber, hostSession, raisedReason, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot, Version,
+  EventNumber, Name, ReadPosition, Rationale, VersionNumber, hostSession, staffedIn, submissionParty, proposalLine, taskLine, StoredEvent, Submission, liveSession, boundHostSession, pendingFix, refuse, reviewOutcome, taskDropNotice, taskDropRequest, budgetSpent, runLimit, runRoot, Version,
   type Project, type ProjectName, type ProposalKey, type ProposalValue, type TaskKey, type LiveSession, type Of, type Projection, type Refusal, type StoredActor, type Party,
   projectPicks, proposalItem, proposalVersion, guidanceKey } from '../schema/project.ts'
 import { acquireLock, dbPath, journalGuidance, lockPath, openProjectJournal, projectName, releaseLock, waitForLock, workArea, type Committed, type GuidanceRow, type GuidanceStore, type Journal, type Write } from '../services/project.ts'
@@ -356,8 +356,11 @@ const moveFor = (
       return Result.fail(refuse('WrongMove', Rationale.make('Split a sent, raised, or already split task.')))
     }
     if (request.move === 'joinParts' || request.move === 'redistribute') return moved({ ...request, from: 'Split' })
-    if (request.move === 'tooBig') return moved({ ...request, from: 'Sent', move: 'raise',
-      input: { _tag: 'Brief', ...request.input } })
+    if (request.move === 'tooBig') {
+      const { reason: _reason, ...problem } = request.input
+      return moved({ line: 'Task', key: request.key, from: 'Sent', move: 'raise',
+        input: { _tag: 'Brief', ...problem } })
+    }
     if (request.move === 'back') return moved({ ...request, from: 'Raised' })
     if (request.move === 'drop') {
       const from = project.tasks.get(request.key)?.phase._tag
@@ -444,8 +447,13 @@ const moveFor = (
         const reviewed = reviewTask(project, task, reviewing, facts, history)
         if (Result.isFailure(reviewed)) return Result.fail(reviewed.failure)
         switch (reviewed.success._tag) {
-          case 'Raised': moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'raise',
-            input: { _tag: 'Review', ...report, reason: raisedReason(reviewed.success) } }); break
+          case 'Raised': {
+            if (reviewed.success.cause._tag !== 'Work')
+              return Result.fail(refuse('WrongMove', Rationale.make('A review raises its own work problem.')))
+            moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'raise',
+              input: { _tag: 'Review', ...report, reason: reviewed.success.cause.reason } })
+            break
+          }
           case 'Done': moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'next',
             input: report }); break
           default: moves.push({ line: 'Task', key: task.key, from: 'Reviewing', move: 'back',

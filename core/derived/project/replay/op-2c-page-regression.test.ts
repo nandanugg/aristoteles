@@ -31,7 +31,7 @@ const serialDirection = Schema.decodeUnknownSync(Direction)({
 })
 
 const part = (task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = []) => ({
-  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write the first part', order: after.length
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Write the first part', order: after.length
     ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
@@ -41,7 +41,9 @@ const split = (...parts: ReturnType<typeof part>[]) => ({
 const file = (contents: string, changed: number) => ({
   path: shared, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
-const quote = (line: number, contents: string) => ({ _tag: 'Quote' as const, file: shared, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
+const quote = (line: number, contents: string) => ({
+  source: { _tag: 'None' as const },
+  observed: { _tag: 'Quote' as const, file: shared, lines: { first: line, last: line }, text: contents },
 })
 
 const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
@@ -49,7 +51,7 @@ const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
 const report = (
   journal: Journal, project: Project, key: typeof TaskKey.Type, result: ReturnType<typeof file>, attempt: number,
 ) => staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {
-  attempt, summary: 'Checked result', files: [result],
+  attempt, answer: 'Checked result', files: [result],
 } }, session)
 const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
   Effect.map(startChild(journal, project, key, session, 'Review'), ({ state }) => state)

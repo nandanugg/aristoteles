@@ -9,7 +9,7 @@ import { acceptDirection, activateTasks, send } from '../../src/store/task.probe
 import { acceptStaffing, cliProposal, direction, evidence, proposeStaffing, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { create, host, open, pipeline, session, staff, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
 import {
-  Direction, ProposalKey, ProposalValue, responsibilityOf, RoleKey, StaffingPlan, TaskKey, taskRole,
+  Direction, ProposalKey, ProposalValue, responsibilityOf, roleOf, rolesOf, RoleKey, StaffingPlan, TaskKey, taskRole,
   type Of, type Project,
   Staff } from '../schema/project.ts'
 
@@ -19,7 +19,7 @@ const newRole = Schema.decodeUnknownSync(ProposalValue)({
   duties: ['Write the assigned result.'],
 })
 const coverAll = (project: Project): Of<typeof StaffingPlan> => {
-  const roles = [...project.roles.keys()]
+  const roles = rolesOf(project).map(({ key }) => key)
   const assigned = Schema.decodeUnknownSync(Staff)({ ...staff, roles,
     subagents: { _tag: 'Present', count: 2, model: staff.model, roles: roles.filter((key) => key === host.key || key === pipeline.key) } })
   return { staff: new Map([[staff.key, assigned]]), subscriptions: new Map([[subscription.key, subscription]]) }
@@ -97,7 +97,7 @@ test('onboarding drafts may name live role proposals and activation admits them'
     const files = yield* projectActivationFiles(dirname(dirname(path)))
     const activating = yield* agree(journal, staffed.state, files)
     expect(activating.state.phase._tag).toBe('Activating')
-    expect([...activating.state.roles.keys()]).toEqual(expect.arrayContaining(['role:writer', 'role:publisher']))
+    expect(rolesOf(activating.state).map(({ key }) => String(key))).toEqual(expect.arrayContaining(['role:writer', 'role:publisher']))
   }))),
 ), 30_000)
 
@@ -208,13 +208,13 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     const journal = yield* open(path)
     const created = yield* create(journal)
     // Opening supplies only the two project roles and a host for them.
-    expect([...created.state.roles.keys()].map(String)).toEqual(['role:host', 'role:pipeline'])
+    expect(rolesOf(created.state).map(({ key }) => String(key))).toEqual(['role:host', 'role:pipeline'])
     const active = yield* startWork(journal, yield* activateTasks(journal, created.state))
     const live = yield* startFixtureSession(journal, active.state)
 
     const proposedRole = yield* proposeRole(journal, live.state, ProposalKey.make('proposal:writer'))
-    const added = proposedRole.state.roles.get(roleKey)
-    expect(added).toMatchObject({ _tag: 'Work', name: 'Writer', key: roleKey })
+    const added = roleOf(proposedRole.state, roleKey)
+    expect(added).toMatchObject({ name: 'Writer', key: roleKey })
     expect(String(added?.responsibility.value.summary.lead)).toBe('Write results')
     const prior = [...proposedRole.state.proposals.values()].findLast(({ phase, subject }) =>
       phase._tag === 'Accepted' && subject.value._tag === 'Direction')
@@ -240,7 +240,7 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     expect(accepted.state.proposals.has(ProposalKey.make('proposal:host'))).toBe(false)
 
     // The new role has no staff: sending a task to it is refused.
-    const writer = accepted.state.roles.get(roleKey)!
+    const writer = roleOf(accepted.state, roleKey)!
     const before = yield* Effect.result(send(journal, accepted.state.read, TaskKey.make('task:writer-before'), writer))
     expect(before).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
     expect(accepted.state.tasks.has(TaskKey.make('task:writer-before'))).toBe(false)
@@ -248,17 +248,17 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     // A staffing plan that omits the new role cannot be proposed, so no role is removed.
     const keep = coverAll(accepted.state)
     const missing = { staff: new Map([[staff.key, Schema.decodeUnknownSync(Staff)({ ...staff,
-      roles: [...accepted.state.roles.keys()].filter((key) => key !== roleKey) })]]) }
+      roles: rolesOf(accepted.state).map(({ key }) => key).filter((key) => key !== roleKey) })]]) }
     const refusedPlan = yield* Effect.result(proposeStaffing(journal, accepted.state,
       { ...missing, subscriptions: keep.subscriptions }, ProposalKey.make('proposal:drop-writer')))
     expect(refusedPlan).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
-    expect(accepted.state.roles.has(roleKey)).toBe(true)
+    expect(accepted.state.roles.work.has(roleKey)).toBe(true)
 
     const staffed = yield* acceptStaffing(journal, accepted.state, coverAll(accepted.state))
     const sent = yield* send(journal, staffed.read, TaskKey.make('task:writer-after'), writer)
     expect(taskRole(sent.state.tasks.get(TaskKey.make('task:writer-after'))!)).toBe(roleKey)
     // Adding the role and the staffing changed no other role.
-    expect([...staffed.roles.keys()].map(String)).toEqual(['role:host', 'role:pipeline', 'role:writer'])
+    expect(rolesOf(staffed).map(({ key }) => String(key))).toEqual(['role:host', 'role:pipeline', 'role:writer'])
 
     // The new role is edited by a Responsibility proposal and stays in the map.
     const responsibility = { _tag: 'Responsibility' as const, role: roleKey, icon: 'https://example.test/roles/writer.svg',
@@ -280,6 +280,6 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     expect(responsibilityOf(edited.state, roleKey)?.value.summary).toMatchObject({
       lead: 'Write clearer results', points: ['The role owns its output.'],
     })
-    expect([...edited.state.roles.keys()].map(String)).toEqual(['role:host', 'role:pipeline', 'role:writer'])
+    expect(rolesOf(edited.state).map(({ key }) => String(key))).toEqual(['role:host', 'role:pipeline', 'role:writer'])
   }))),
 ), 30_000)

@@ -30,16 +30,16 @@ by AI staff.
 
 ## Three shapes of work
 
-The same records describe every deliverable; the Direction's facts, artifacts, stages, and
+The same records describe every deliverable; the Direction's labels, artifacts, stages, and
 relations and its standards carry what differs.
 
 - **Shape A, a document region.** A Direction declares a region it writes and a brief it reads.
   A build stage writes the region, a Completion relation points to a confirm stage whose role
   reviews it, and a publish operation tracks the release.
-- **Shape B, a recurring fan-out refresh.** A root run names its `basis` run. A change-set stage
-  compares changed and unchanged items, generated parts carry item `facts`, and unchanged items
-  are carried from the basis run's Done collection. The run declares a `budget` in `tokens` and
-  `minutes`, and `concurrency` decides how many parts run at once.
+- **Shape B, a recurring fan-out refresh.** A root run's `run` names its `basis` and carries a
+  `budget` in `tokens` and `minutes` and a `concurrency`. A change-set stage compares changed and
+  unchanged items, generated parts carry item `labels`, and unchanged items are carried from the
+  basis run's Done collection. `concurrency` decides how many parts run at once.
 - **Shape C, a live-runtime ticket.** A ticket names a multi-repo artifact set it reads and
   writes. `work track` records each operation from `NotStarted` to `Running` to `Succeeded` or
   `Failed`, and a retry names the `previous` operation it replaces.
@@ -67,8 +67,9 @@ relations and its standards carry what differs.
    is Live, the owner starts work.
 5. **Send work.** The host or sender sends a task with an owner summary and a staff brief: one
    `stage` of one accepted direction version (the stage's role works it, and its outgoing
-   Completion relation names its reviewer), the facts that place it, and the artifact references
-   it needs. A larger result is split by meaning and deliverable into parts.
+   Completion relation names its reviewer), the `labels` that place it, the `artifact` it names,
+   and its `run` settings when it is a root run. A larger result is split by meaning and
+   deliverable into parts.
 6. **Attempt and review.** The assignee begins, does the work, and reports the result with the
    files and findings it observed against each artifact. ReadyToReview runs the pinned Command
    rules. A fresh reviewer records the prompt outcomes and any findings. The task reaches Done,
@@ -76,7 +77,7 @@ relations and its standards carry what differs.
 7. **Keep the line moving.** A return goes back to its stage's role for another attempt. A raise goes
    to the pipeline for assessment, a fix, a retry, take-as-is, or a drop. A split parent
    collects its parts; dependent parts start under an accepted contract. A recurring run keeps
-   its basis, carries unchanged items, and respects its budget. The host relays the owner's
+   its run basis, carries unchanged items, and respects its budget. The host relays the owner's
    acts. Settings and usage stay visible to the owner and staff.
 
 ## Start with the guides

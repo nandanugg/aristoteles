@@ -2,11 +2,11 @@ import { html } from 'htm/preact'
 import { staffingRows, subscriptionsOf, type StaffingRow } from '../../../core/derived/project/staff-rows.ts'
 import { estimateWords, usageEstimate } from '../../../core/derived/project/usage.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
-import { addressWords, capacityWords, roleModel, rowRoleWords, sessionStatusClass, subagentsWords, threadHref } from './model.ts'
+import { addressWords, capacityWords, roleKindWords, roleModel, rowRoleWords, sessionStatusClass, subagentsWords, threadHref } from './model.ts'
 import { roleIcon } from './role-icon.ts'
 import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState, sessionWorkWords, summaryWords, threadNotStopped } from '../../words/project.ts'
 import {
-  hostRole, runnerId, staffOf, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Task,
+  hostRole, roleOf, runnerId, staffOf, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { staffWaitChip, waitReasonChip } from './project-reasons.ts'
@@ -58,7 +58,7 @@ function SessionList({ project, history, events, openTerminal }: {
     const stopping = thread && (session._tag === 'Live' || session._tag === 'Paused')
       ? threadNotStopped(project, history.guidance, session, events, Date.now()) : null
     return html`<li key=${session.key}>
-      <div><strong>${staff?.name ?? session.staff}</strong><span class="muted"> · ${(staff?.roles ?? []).map((key) => project.roles.get(key)?.name ?? key).join(', ')}</span></div>
+      <div><strong>${staff?.name ?? session.staff}</strong><span class="muted"> · ${(staff?.roles ?? []).map((key) => roleOf(project, key)?.name ?? key).join(', ')}</span></div>
       ${sessionStatus({ session })}
       ${work === null ? null : html`<div class="session-work">${work}</div>`}
       ${SessionControl({ session, openTerminal })}
@@ -130,7 +130,7 @@ function StaffRoleCard({ project, row, events }: {
     <div class="card-head">
       ${roleIcon({ icon: role.icon, name: role.name })}
       <span class="role-name">${role.name}</span>
-      <span class="tags">${role._tag}</span>
+      <span class="tags">${roleKindWords(project, role)}</span>
     </div>
     <div class="card-body">
       ${row._tag === 'Unstaffed' ? html`
@@ -271,8 +271,8 @@ function StaffView({ project, history, events, openTerminal }: Pick<ScreenProps,
         <h2 class="col-title">Subscriptions</h2>
         <article class="card"><div class="card-body">
           ${subscriptions.length ? subscriptions.map((subscription) => html`<p class="staff-subscription"
-            key=${subscription.key}><strong>${subscription.provider} ${subscription.plan}</strong>
-            <span class="muted"> · ${subscription.account} · ${estimateWords(usageEstimate(project, subscription, events))}</span>
+            key=${subscription.key}><strong>${subscription.plan} · ${subscription.account}</strong>
+            <span class="muted"> · ${estimateWords(usageEstimate(project, subscription, events))}</span>
           </p>`) : html`<p class="muted">No subscription yet.</p>`}
         </div></article>
       </section>

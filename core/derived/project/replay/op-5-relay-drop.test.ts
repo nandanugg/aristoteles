@@ -42,7 +42,7 @@ const part = (key: Of<typeof TaskKey>) => ({
   task: key, name: Name.make(String(key)),
   summary: Summary.make({ lead: Words.make('Do the part.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do the part.'),
-  stage: 'maker', order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'),
+  stage: 'maker', labels: [], artifact: { _tag: 'None' as const }, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'),
 })
 const partition = {
   why: why('Two sections, one part each.'), reviewFit: why('One review.'),

@@ -76,13 +76,82 @@ test('the commands map to the topics the round names', () => {
 test('the CLI reference is generated from the command definitions and inputs', () => {
   const reference = textOf(['report'])
   expect(reference).toContain('work report <token> <task> --on=<read> --file=report.yaml')
-  expect(reference).toContain('input: WorkResult { attempt, summary, files, found, state }')
-  expect(textOf(['split'])).toContain('input: Partition { why, reviewFit, parts }')
-  expect(textOf(['send'])).toContain('input: TaskDraftWithPartition { name, summary, brief, stage, direction, facts, partition }')
-  expect(textOf(['onboard', 'open'])).toContain('input: opening { owner, roles, staff, subscription }')
-  expect(textOf(['review'])).toContain('input: facts { outcomes, findings }')
+  expect(reference).toContain('input: WorkResult')
+  for (const field of ['attempt', 'answer', 'files', 'found', 'state']) expect(reference).toContain(field)
+  expect(reference).not.toContain(' summary')
+  for (const field of ['why', 'reviewFit', 'parts']) expect(textOf(['split'])).toContain(field)
+  for (const field of ['name', 'summary', 'brief', 'stage', 'direction', 'labels', 'artifact', 'run', 'partition'])
+    expect(textOf(['send'])).toContain(field)
+  expect(textOf(['onboard', 'open'])).toContain('input: opening')
+  for (const field of ['owner', 'roles', 'staff', 'subscription']) expect(textOf(['onboard', 'open'])).toContain(field)
+  expect(textOf(['review'])).toContain('input: facts')
   expect(textOf(['review'])).toContain('input: members [ { task, facts } ]')
 })
+
+// Walk the Effect Schema AST behind a command's input fields: the generated help must print
+// every field, every union arm, and every meaning carried by a Schema description annotation.
+const astFacts = (schema) => {
+  const fields = new Set()
+  const descriptions = new Set()
+  const arms = new Set()
+  const visit = (ast) => {
+    if (ast === null || typeof ast !== 'object') return
+    if (typeof ast.annotations?.description === 'string') descriptions.add(ast.annotations.description)
+    if (ast._tag === 'Objects' && Array.isArray(ast.propertySignatures)) {
+      for (const property of ast.propertySignatures) {
+        if (property.name !== '_tag') fields.add(String(property.name))
+        visit(property.type)
+      }
+    }
+    if (Array.isArray(ast.types)) {
+      const tagged = ast.types.flatMap((member) => {
+        const tag = member?._tag === 'Objects'
+          ? member.propertySignatures?.find((property) => property.name === '_tag')?.type
+          : undefined
+        return tag?._tag === 'Literal' && typeof tag.literal === 'string' ? [tag.literal] : []
+      })
+      if (tagged.length === ast.types.length) for (const arm of tagged) arms.add(arm)
+      for (const member of ast.types) visit(member)
+    }
+    if (Array.isArray(ast.members)) for (const member of ast.members) visit(member)
+    if (ast.typeParameters !== undefined) visit(ast.typeParameters)
+    if (ast.rest !== undefined) visit(ast.rest)
+  }
+  visit(schema?.ast)
+  return { fields, descriptions, arms }
+}
+
+test('every command with input prints its generated full input type, and top-level help keeps the one-line list', () => {
+  const topRun = run(['help'], ROOT)
+  expect(topRun.code, topRun.err).toBe(0)
+  const top = topRun.out
+  for (const command of COMMANDS) {
+    const label = command.path.join(' ')
+    expect(top, label).toContain(command.usage)
+    expect(top, label).toContain(command.summary)
+    if (command.input.length === 0) continue
+    const help = run(['help', ...command.path], ROOT)
+    expect(help.code, label + ' help: ' + help.err).toBe(0)
+    const text = help.out
+    for (const input of command.input) {
+      expect(text, label).toContain(`input: ${input.name}`)
+      const generated = { fields: new Set(), descriptions: new Set(), arms: new Set() }
+      for (const [name, schema] of Object.entries(input.fields ?? {})) {
+        generated.fields.add(name)
+        const facts = astFacts(schema)
+        for (const field of facts.fields) generated.fields.add(field)
+        for (const description of facts.descriptions) generated.descriptions.add(description)
+        for (const arm of facts.arms) generated.arms.add(arm)
+      }
+      for (const field of generated.fields) expect(text, label + ' input ' + input.name).toContain(field)
+      for (const arm of generated.arms) expect(text, label + ' arm of ' + input.name).toContain(arm)
+      for (const description of generated.descriptions)
+        expect(text, label + ' meaning for ' + input.name).toContain(description)
+      // The top-level list stays one line per command: no generated meanings or arms are expanded.
+      for (const description of generated.descriptions) expect(top, label).not.toContain(description)
+    }
+  }
+}, 60_000)
 
 test('the shipped topics state the current evidence rule', () => {
   const review = readFileSync(join(ROOT, 'guides/review.md'), 'utf8')
@@ -90,9 +159,43 @@ test('the shipped topics state the current evidence rule', () => {
   expect(review).toContain('A result needs no files.')
   expect(review).not.toContain('needs that file in the result')
   expect(review).not.toContain('quotes a reported file image')
+  expect(review).toContain('Task evidence is `{ source, observed }`')
+  expect(review).toContain('never a part')
   expect(task).toContain('Omit `files` (or leave it empty) when no file image is part of the result')
+  expect(task).toContain('Evidence is')
+  expect(task).toContain('{ source, observed }')
   expect(readFileSync(join(ROOT, 'guides/live-work.md'), 'utf8')).toContain('Every Command criterion is re-observed for each')
   expect(task).not.toContain('so report the file it is checked in')
+})
+
+test('the shipped topics describe labels, artifacts, runs and the opening role record', () => {
+  const task = readFileSync(join(ROOT, 'guides/task.md'), 'utf8')
+  expect(task).toContain('## Labels and artifacts')
+  expect(task).toContain('labels: []')
+  expect(task).toContain('artifact: { _tag: None }')
+  expect(task).toContain('run: { _tag: None }')
+  expect(task).toContain('answer:')
+  expect(task).not.toMatch(/^facts:/mu)
+  expect(task).toContain('## Run settings and budgets')
+  expect(task).toContain('Availability')
+  const split = readFileSync(join(ROOT, 'guides/split.md'), 'utf8')
+  expect(split).not.toMatch(/^facts:/mu)
+  expect(split).toContain('labels:')
+  expect(split).toContain('artifact:')
+  expect(split).toContain('run:')
+  const onboarding = readFileSync(join(ROOT, 'guides/onboarding/draft.md'), 'utf8')
+  expect(onboarding).toContain('roles:\n  host:')
+  expect(onboarding).toContain('  pipeline:')
+  expect(onboarding).toContain('  work:')
+  expect(onboarding).toContain('without `_tag`')
+  expect(onboarding).not.toContain('_tag: Host')
+  expect(onboarding).not.toContain('provider:')
+  const staffing = readFileSync(join(ROOT, 'guides/staffing.md'), 'utf8')
+  expect(staffing).toContain('<plan> · <account>')
+  expect(staffing).not.toContain('provider:')
+  const starter = readFileSync(join(ROOT, 'guides/how-it-works.md'), 'utf8')
+  expect(starter).toContain('artifact: None | Named')
+  expect(starter).toContain('run: None | Run')
 })
 
 test('the shipped topics describe the owner summary and the staff brief', () => {
@@ -165,16 +268,17 @@ test('work <command> prints its short guide with its output, and --noguide print
   try {
     const opening = {
       owner: { _tag: 'Human' },
-      roles: [
-        { _tag: 'Host', key: 'role:host', name: 'Host', icon: 'https://example.test/icons/host.svg', responsibility: { number: 1, acceptedIn: 1,
+      roles: {
+        host: { key: 'role:host', name: 'Host', icon: 'https://example.test/icons/host.svg', responsibility: { number: 1, acceptedIn: 1,
           value: { summary: { lead: 'Send work', points: ['Send work'] }, introduction: 'Read the project.', duties: ['Send a task.'] } } },
-        { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline', icon: 'https://example.test/icons/pipeline.svg', responsibility: { number: 1, acceptedIn: 1,
+        pipeline: { key: 'role:pipeline', name: 'Pipeline', icon: 'https://example.test/icons/pipeline.svg', responsibility: { number: 1, acceptedIn: 1,
           value: { summary: { lead: 'Review raised work', points: ['Review raised work'] }, introduction: 'Read the evidence.', duties: ['Record the cause.'] } } },
-      ],
+        work: [],
+      },
       staff: { _tag: 'Staff', key: 'staff:host', name: 'Host staff', roles: ['role:host'],
         subagents: { _tag: 'Present', count: 2, model: 'test-model', roles: ['role:host'] },
         model: 'test-model', launch: 'sleep 1', why: 'The host runs the project.', subscription: 'subscription:local' },
-      subscription: { key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed', usageWindow: 300,
+      subscription: { key: 'subscription:local', account: 'test', plan: 'fixed', usageWindow: 300,
         sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } },
     }
     writeFileSync(join(dir, 'project.yaml'), Bun.YAML.stringify(opening))

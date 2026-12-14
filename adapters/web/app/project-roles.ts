@@ -5,7 +5,7 @@ import { ProposalKey, ProposalValue, responsibilityOf, rolesOf, Rationale, refus
 import type { ProposalReply } from './project-api.ts'
 import { staffingRows } from '../../../core/derived/project/staff-rows.ts'
 import { randomKey } from './keys.ts'
-import { roleModel, sessionStatusClass } from './model.ts'
+import { roleKindWords, roleModel, sessionStatusClass } from './model.ts'
 import { roleIcon } from './role-icon.ts'
 import { summaryView } from './summary.ts'
 
@@ -75,7 +75,7 @@ function RoleCard({ project, submit }: {
       const session = row?._tag === 'Staffed' && row.session._tag === 'Session' ? row.session.session : undefined
       return html`<details class="role-directory-card" key=${role.key}>
         <summary>${roleIcon({ icon: role.icon, name: role.name })}<span><strong>${role.name}</strong>
-          <small>${role._tag} · ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}</small></span><span class="role-disclosure">Details</span></summary>
+          <small>${roleKindWords(project, role)} · ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}</small></span><span class="role-disclosure">Details</span></summary>
         <div class="role-directory-content">
           <p class="role-introduction">${value.introduction}</p>
           <div class="role-assignment"><span class="k">Staff</span><strong>${assignedStaff?.name ?? 'Unstaffed'}</strong>

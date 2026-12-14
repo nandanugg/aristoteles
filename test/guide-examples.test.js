@@ -106,3 +106,55 @@ test('guide direction examples carry relations and task examples name a stage', 
     expect('reviewer' in value, path + ' task has no reviewer').toBe(false)
   }
 })
+test('guide examples carry the new role, label, artifact, run and evidence shapes', () => {
+  const examples = files(GUIDES).flatMap((path) => {
+    const text = readFileSync(path, 'utf8')
+    return [...text.matchAll(/```yaml\n([\s\S]*?)```/gu)].map((match) => {
+      const body = match[1]
+      const first = body.split('\n').find((line) => line.trim().length > 0)?.trim() ?? ''
+      return { path, name: /^# schema: (\w+)$/u.exec(first)?.[1], value: Bun.YAML.parse(body) }
+    })
+  })
+  const opening = examples.filter(({ name }) => name === 'Opening')
+  expect(opening.length).toBeGreaterThan(0)
+  for (const { path, value } of opening) {
+    expect(value.roles, path + ' roles record').toHaveProperty('host')
+    expect(value.roles, path + ' roles record').toHaveProperty('pipeline')
+    expect(Array.isArray(value.roles.work), path + ' roles work list').toBe(true)
+    for (const role of [value.roles.host, value.roles.pipeline, ...value.roles.work])
+      expect('_tag' in role, path + ' role has no kind tag').toBe(false)
+    expect('provider' in value.subscription, path + ' subscription has no provider').toBe(false)
+  }
+  const tasks = examples.filter(({ name }) => name === 'TaskDraft' || name === 'TaskDraftWithPartition')
+  expect(tasks.length).toBeGreaterThan(0)
+  for (const { path, value } of tasks) {
+    expect('facts' in value, path + ' task has no facts').toBe(false)
+    expect(Array.isArray(value.labels), path + ' task labels').toBe(true)
+    expect('artifact' in value, path + ' task artifact').toBe(true)
+    expect('run' in value, path + ' task run').toBe(true)
+    for (const part of value.partition?.parts ?? []) {
+      expect(Array.isArray(part.labels), path + ' part labels').toBe(true)
+      expect('artifact' in part, path + ' part artifact').toBe(true)
+      expect('facts' in part, path + ' part has no facts').toBe(false)
+      expect('run' in part, path + ' part has no run').toBe(false)
+    }
+  }
+  const results = examples.filter(({ name }) => name === 'WorkResult')
+  expect(results.length).toBeGreaterThan(0)
+  for (const { path, value } of results) {
+    expect('answer' in value, path + ' report answer').toBe(true)
+    expect('summary' in value, path + ' report has no summary').toBe(false)
+  }
+  const reviewed = examples.filter(({ name }) => name === 'TaskReviewFacts' || name === 'Found')
+  expect(reviewed.length).toBeGreaterThan(0)
+  const checkEvidence = (evidence, where) => {
+    expect(evidence, where + ' evidence').toHaveProperty('source')
+    expect(evidence, where + ' evidence').toHaveProperty('observed')
+    expect('_tag' in evidence.observed, where + ' observed has the tag').toBe(true)
+  }
+  for (const { path, name, value } of reviewed) {
+    if (name === 'Found') for (const evidence of value.evidence) checkEvidence(evidence, path)
+    else for (const outcome of value.outcomes) checkEvidence(outcome.evidence, path)
+    for (const finding of value.findings ?? []) checkEvidence(finding.evidence, path)
+  }
+})

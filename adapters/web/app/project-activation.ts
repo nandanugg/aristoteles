@@ -104,7 +104,7 @@ const filesOf = (phase: ProjectPhase, reviewed: Of<typeof ApprovedFiles> | null)
 // only where the engine would accept it.
 const hostReadyForStart = (project: Project): boolean => {
   const phase = project.phase
-  if (phase._tag !== 'Active' || phase.work._tag !== 'NotStarted') return false
+  if (phase._tag !== 'Active') return false
   if (boundHostSession(project)) return true
   const host = staffOf(project, hostRole(project).key)
   return [...project.sessions.values()].some((session) =>

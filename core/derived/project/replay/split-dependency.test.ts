@@ -39,7 +39,7 @@ const part = (key: string, after: readonly typeof TaskKey.Type[] = []) => ({
   task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
   stage: 'Plan the change', order: after.length
     ? { _tag: 'Serial' as const, after: after, needs: 'Result' as const }
-    : { _tag: 'Independent' as const }, why: 'This work fits the assigned staff model.', facts: [],
+    : { _tag: 'Independent' as const }, why: 'This work fits the assigned staff model.', labels: [], artifact: { _tag: 'None' as const },
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
   why: 'Separate the work by purpose.', reviewFit: 'The handoff can be reviewed in one pass.', parts,
@@ -280,7 +280,7 @@ test('a meaning-based partition opens parts by role without a stage range', () =
       .toEqual([[first.task, pipeline.key], [second.task, host.key]])
     const [child, sibling] = taskChildren(opened.state, parent)
     expect(child?.direction).toEqual(parent.direction)
-    expect(child?.facts).toEqual(parent.facts)
+    expect(child?.labels).toEqual(parent.labels)
     expect(child ? taskRoleKey(opened.state, child.key) : undefined).toBe(pipeline.key)
     expect(child).not.toHaveProperty('stages')
     expect(child).not.toHaveProperty('attachments')

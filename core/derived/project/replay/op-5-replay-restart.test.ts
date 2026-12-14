@@ -85,7 +85,7 @@ const readTask = (project: Project, key: Of<typeof TaskKey>) => {
 }
 const facts = (project: Project, key: Of<typeof TaskKey>) => {
   const task = readTask(project, key)
-  const evidence = { _tag: 'Quote', file: key + '.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
+  const evidence = { source: { _tag: 'None' as const }, observed: { _tag: 'Quote', file: key + '.txt', lines: { first: 1, last: 1 }, text: '7' } } as const
   return {
     outcomes: taskReviewCriteria(project, task).map((criterion) => criterion._tag === 'Rule'
       ? { _tag: 'Holds', criterion, evidence }
@@ -99,7 +99,7 @@ const partition = (parts: readonly Of<typeof TaskKey>[], project: Project, paren
   return {
     ...draft, _tag: 'Partition' as const,
     partition: { why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.',
-      parts: parts.map((task) => ({ task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Stage 1',
+      parts: parts.map((task) => ({ task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Stage 1',
         order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.' })) },
   }
 }
@@ -107,7 +107,7 @@ const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, liv
   Effect.gen(function* () {
     let state = (yield* staffInput(journal, { read: project.read, ...line(key), move: 'next', input: {} }, live)).state
     state = (yield* staffInput(journal, { read: state.read, ...line(key), move: 'next', input: {
-      attempt: 1, summary: 'Result',
+      attempt: 1, answer: 'Result',
       files: [{ path: key + '.txt', image: { _tag: 'Present' as const, contents: '7' }, changed: [{ first: 1, last: 1 }] }],
     } }, live)).state
     return (yield* recordTaskCommands(journal, key, state.read, [])).state

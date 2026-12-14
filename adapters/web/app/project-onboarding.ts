@@ -6,7 +6,7 @@ import { questionsFor } from '../../../core/derived/project/next-step.ts'
 import { onboardingProposals, onboardingSteps } from '../../../core/derived/project/onboarding-step.ts'
 import {
   Answer, Name, ProposalKey, ProposalValue, Rationale, StaffingPlan, acceptedDirections, responsibilityOf, roleOf, rolesOf,
-  staffOf, staffingPlanOf, staffingVersion, validateStaffing, type Of, type Project, type Proposal, type Role, type Submission,
+  staffOf, staffingVersion, validateStaffing, type Of, type Project, type Proposal, type Role, type Submission,
   type StaffingPlan as ProjectStaffing,
 } from '../../../core/schema/project.ts'
 import { randomKey } from './keys.ts'
@@ -17,7 +17,7 @@ import { proposalStateWords, summaryWords } from '../../words/project.ts'
 import { actCard } from './project-act.ts'
 import { activationPanel } from './project-activation.ts'
 import { proposalCard, proposalTitle } from './project-proposal.ts'
-import { roleModel, subagentLimit, subagentRolesWords } from './model.ts'
+import { roleKindWords, roleModel, subagentLimit, subagentRolesWords } from './model.ts'
 import { roleIcon } from './role-icon.ts'
 import { summaryView } from './summary.ts'
 import { staffingView } from './project-staffing.ts'
@@ -29,8 +29,8 @@ type ProposalStep = Extract<Step, 'Direction' | 'Role' | 'Staffing'>
 
 const stepTitle = (step: Step): string => step === 'Direction' ? 'Directions'
   : step === 'Role' ? 'Roles' : step === 'Staffing' ? 'Staffing' : 'Activation'
-const roleLabel = (role: Role): string => role._tag === 'Host' ? 'Host'
-  : role._tag === 'Pipeline' ? 'Pipeline role' : role.name
+const roleLabel = (project: Project, role: Role): string => roleKindWords(project, role) === 'Host' ? 'Host'
+  : roleKindWords(project, role) === 'Pipeline' ? 'Pipeline role' : role.name
 // The old principle tags: each accepted standard whose scope names this role (or everyone),
 // with the standard's owner summary as the hover question.
 const principlesFor = (project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, role: Role) => {
@@ -168,8 +168,8 @@ function RoleStep({ project, guidance, onRole, onNewRole, onAccept, onNext, sett
         const staff = staffOf(project, role.key)
         return html`<button class="review-card" key=${role.key} data-state=${state} onClick=${() => onRole(role)}>
           <span class="review-card-top"><span class="chip review-state" data-state=${state}>${state}</span>
-            ${role._tag === 'Work' ? null : html`<span class="muted">Built in</span>`}</span>
-          <span class="review-card-head">${roleIcon({ icon: role.icon, name: role.name })}<strong>${roleLabel(role)}</strong></span>
+            ${roleKindWords(project, role) === 'Work' ? null : html`<span class="muted">Built in</span>`}</span>
+          <span class="review-card-head">${roleIcon({ icon: role.icon, name: role.name })}<strong>${roleLabel(project, role)}</strong></span>
           <span class="review-description">${summaryView({ summary: responsibility.summary })}</span>
           ${staff ? html`<span class="muted">Model · ${roleModel(staff, role.key)} · Allowed subagents · ${subagentLimit(staff)}${staff.subagents._tag === 'Present'
             ? ` · ${subagentRolesWords(project, staff)}` : ''}</span>` : null}
@@ -236,10 +236,10 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
     return proposal ? [{ proposal, name: value.name }] : []
   })
   return modal({
-    title: Name.make(roleLabel(role)), kind: Name.make('onboarding-modal'), headingAside: null, onClose,
+    title: Name.make(roleLabel(project, role)), kind: Name.make('onboarding-modal'), headingAside: null, onClose,
     children: html`<div class="review-detail">
       <div class="role-modal-head">${roleIcon({ icon: role.icon, name: role.name })}
-        <strong>${roleLabel(role)}</strong></div>
+        <strong>${roleLabel(project, role)}</strong></div>
       <p class="role-responsibility">${summaryView({ summary: responsibility.summary })}</p>
       <p class="muted">${responsibility.introduction}</p>
       <ul>${responsibility.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>
@@ -337,7 +337,7 @@ function StaffingStep({ project, submit, onAccept }: {
   const reviewing = proposals.some(({ phase }) => phase._tag === 'Reviewing')
   const version = staffingVersion(project)
   const plan = waitingProposal?.subject.value._tag === 'Staffing'
-    ? waitingProposal.subject.value : staffingPlanOf(project)
+    ? waitingProposal.subject.value : project.staffing
   const proposed = waitingProposal !== undefined || version === undefined
   // B68: the host proposes the staffing; the opening plan is not the owner's to send.
   const opening = waitingProposal === undefined && version === undefined
@@ -346,8 +346,11 @@ function StaffingStep({ project, submit, onAccept }: {
   const gate = assigned.length !== roleKeys.length || new Set(assigned).size !== assigned.length
     ? 'Assign each project role exactly once.'
     : [...plan.staff.values()].some((staff) =>
-      staff.roles.some((key) => roleOf(project, key)?._tag !== 'Work' &&
-        (staff.subagents._tag === 'None' || !staff.subagents.roles.includes(key))))
+      staff.roles.some((key) => {
+        const role = roleOf(project, key)
+        return role !== undefined && roleKindWords(project, role) !== 'Work' &&
+          (staff.subagents._tag === 'None' || !staff.subagents.roles.includes(key))
+      }))
       ? 'Host and pipeline each need access to a subagent.'
       : null
   const questionProposal = waitingProposal ?? draft ?? proposals.find(({ phase }) => phase._tag === 'Reviewing')

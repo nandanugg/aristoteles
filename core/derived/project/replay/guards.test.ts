@@ -21,10 +21,10 @@ const line = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
 const proposalLine = { line: 'Proposal', key: ProposalKey.make('proposal:fix') } as const
 const byPipeline = { _tag: 'Staff', session } as const
 const why = Rationale.make('The review evidence identifies the cause.')
-const quote = (file: string) => ({ _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }) as const
+const quote = (file: string) => ({ source: { _tag: 'None' as const }, observed: { _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7' } }) as const
 const part = (key: typeof TaskKey.Type) => ({
   task: key, name: key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write',
-  order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
+  labels: [], artifact: { _tag: 'None' as const }, order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
 })
 const plan = (key: typeof TaskKey.Type) => ({
   why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.', parts: [part(key)],
@@ -41,7 +41,7 @@ const review = (journal: Journal, project: Project, key: typeof TaskKey.Type, va
   )
 const report = (journal: Journal, state: Project, key: typeof TaskKey.Type, files: readonly { path: string }[]) =>
   staffInput(journal, { ...line(key), read: state.read, move: 'next', input: {
-    attempt: 1, summary: 'Checked result', files: files.map(({ path }) => ({
+    attempt: 1, answer: 'Checked result', files: files.map(({ path }) => ({
       path, image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }],
     })),
   } })
@@ -108,7 +108,9 @@ test('a depth-3 parent collects under an Everywhere command rule and observes it
     const rule = taskCommandRules(reported, reported.tasks.get(t4)!)[0]
     if (!rule) throw new Error('Expected the depth-4 command rule')
     const outcome = Schema.decodeUnknownSync(CommandOutcome)({ _tag: 'Holds', criterion: rule,
-      evidence: { _tag: 'CommandOutput', source: { _tag: 'None' }, command: rule.verification, exit: 0, stdout: 'ok', stderr: '' },
+      evidence: { source: { _tag: 'None' }, observed: {
+        _tag: 'CommandOutput', command: rule.verification, exit: 0, stdout: 'ok', stderr: '',
+      } },
     })
     const queued = (yield* recordTaskCommands(journal, t4, reported.read, [outcome])).state
     const reviewer = yield* startChild(journal, queued, t4, session, 'Review')
@@ -154,7 +156,9 @@ test('a parent with no command criterion cannot reuse a part’s capture', () =>
     const reported = (yield* report(journal, working, t3, [])).state
     const rule = taskCommandRules(reported, reported.tasks.get(t3)!)[0]!
     const outcome = Schema.decodeUnknownSync(CommandOutcome)({ _tag: 'Holds', criterion: rule,
-      evidence: { _tag: 'CommandOutput', source: { _tag: 'None' }, command: rule.verification, exit: 0, stdout: 'ok', stderr: '' },
+      evidence: { source: { _tag: 'None' }, observed: {
+        _tag: 'CommandOutput', command: rule.verification, exit: 0, stdout: 'ok', stderr: '',
+      } },
     })
     const queued = (yield* recordTaskCommands(journal, t3, reported.read, [outcome])).state
     const leafReviewer = yield* startChild(journal, queued, t3, session, 'Review')

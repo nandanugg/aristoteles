@@ -45,7 +45,8 @@ export const Words = Schema.String.check(Schema.isPattern(/[^\s\0]/u), Schema.ma
   .pipe(Schema.brand('Words'))
 export const QuestionText = Words.pipe(Schema.brand('QuestionText'))
 export const Markdown = Words.pipe(Schema.brand('Markdown'))
-export const ShortAnswer = Words.check(Schema.isPattern(/^[^\r\n\u2028\u2029]+$/u)).pipe(Schema.brand('ShortAnswer'))
+const oneLine = Schema.isPattern(/^[^\r\n\u2028\u2029]+$/u)
+export const ShortAnswer = Words.check(oneLine).pipe(Schema.brand('ShortAnswer'))
 export const OptionText = Words.pipe(Schema.brand('OptionText'))
 export const ContractText = Words.pipe(Schema.brand('ContractText'))
 export const ExampleText = Words.pipe(Schema.brand('ExampleText'))
@@ -63,15 +64,14 @@ export const Brief = Words.pipe(Schema.brand('Brief'))
 // A summary is the owner-facing text in Pyramid order: one lead sentence, then its
 // supporting points. Each sentence is one line of Words.
 export const Summary = Schema.Struct({
-  lead: Words.check(Schema.isPattern(/^[^\r\n\u2028\u2029]+$/u)),
-  points: Schema.NonEmptyArray(Words.check(Schema.isPattern(/^[^\r\n\u2028\u2029]+$/u))),
+  lead: Words.check(oneLine),
+  points: Schema.NonEmptyArray(Words.check(oneLine)),
 })
 export type Summary = Of<typeof Summary>
 export const Introduction = Words.pipe(Schema.brand('Introduction'))
 export const DutyText = Words.pipe(Schema.brand('DutyText'))
 export const Rationale = Words.pipe(Schema.brand('Rationale'))
 export const ModelName = Words.pipe(Schema.brand('ModelName'))
-export const ProviderName = Words.pipe(Schema.brand('ProviderName'))
 export const AccountName = Words.pipe(Schema.brand('AccountName'))
 export const PlanName = Words.pipe(Schema.brand('PlanName'))
 export const LaunchText = Words.pipe(Schema.brand('LaunchText'))

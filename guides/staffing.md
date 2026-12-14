@@ -12,7 +12,7 @@ Back a usage estimate with named evidence, or write No estimate.
 
 `work usage --model` prints each subscription's window and the recorded total for each model
 under it, with the estimate or `No estimate`. A session's Paused or Ended observation carries
-the provider's measured total, or `NotReported` when it has no report; a model's total is the
+the measured total, or `NotReported` when it has no report; a model's total is the
 sum of its sessions' reports. The estimate is the measured share of the subscription's usage
 window from the sessions that reported a total; the subscription's own estimate is the
 fallback when no real usage exists. `work usage --model` is read-only. A manual total is
@@ -34,9 +34,9 @@ subset of the staff's own `roles`. A role in `subagents.roles` is worked by chil
 running `subagents.model`; every other role is worked by the staff itself. Capacity reads
 `subagents.count`. A staff member is one person with one session and one model, and staffing
 stays per role: one staff member per role, so two workers are two roles, not one role with two
-staff. The subscription record has a key, provider, account, plan, usage window, a session
-limit or Unlimited, and an estimate or `NoEstimate`. Staffing admits no person; the project
-owner is a party, not a staff member.
+staff. The subscription record has a key, account, plan, usage window, a session limit or
+Unlimited, and an estimate or `NoEstimate`; the page and CLI show it as `<plan> · <account>`.
+Staffing admits no person; the project owner is a party, not a staff member.
 
 A stage names its role; a task names a stage, so its role is that stage's role and its
 reviewer is the role of the stage named by that stage's outgoing Completion relation. Both are
@@ -46,9 +46,9 @@ settings, contracts and fixes), never a Task result.
 State in `why` what the model must judge for its roles, and name the evidence for a usage
 estimate. An estimate without evidence is `NoEstimate`.
 
-A run's `budget` (`tokens`, `minutes`) and its `concurrency` live in the direction's facts, not
-in the staff record. The staffing choice decides whether the assigned staff has the sessions,
-subagents, and model to honor them.
+A root task's `run` carries its `basis`, `budget` (`tokens`, `minutes`), and `concurrency`; they
+do not live in the direction's labels or in the staff record. The staffing choice decides
+whether the assigned staff has the sessions, subagents, and model to honor them.
 
 ## When the fit is wrong
 
@@ -63,12 +63,12 @@ the owner accepts, and give a reason in the draft.
 
 ## Ready launch templates
 
-A staff's `launch` template runs with `sh -c` in a new tmux pane. `{session}` is a provider
-session UUID; `{model}` and `{prompt}` are shell-quoted. When the template has no `{prompt}`,
-the launch appends it as the last argument. Aristoteles does not guess the CLI. A project whose
+A staff's `launch` template runs with `sh -c` in a new tmux pane. `{session}` is a session
+UUID; `{model}` and `{prompt}` are shell-quoted. When the template has no `{prompt}`, the
+launch appends it as the last argument. Aristoteles does not guess the CLI. A project whose
 host is a T3 Code thread starts its staff as T3 Code threads instead: T3 Code chooses the
-provider and model, and the template is not run. These templates are ready to copy into the
-opening file or a staffing proposal:
+model, and the template is not run. These templates are ready to copy into the opening file or
+a staffing proposal:
 
 ```yaml
 # schema: LaunchTemplate
@@ -124,7 +124,6 @@ input:
         subscription: subscription:local
     subscriptions:
       - key: subscription:local
-        provider: Claude
         account: local
         plan: Team
         usageWindow: 300

@@ -1,9 +1,8 @@
 import { Schema } from 'effect'
 import { acceptedContract } from './contract.ts'
-import { rolesOf } from './roles.ts'
 import { staffOf } from './staff.ts'
 import { parentOf } from './task-tree.ts'
-import type { Task, TaskPhase } from './task.ts'
+import type { RaisedCause, Task, TaskPhase } from './task.ts'
 import type { Project } from './records.ts'
 import { Rationale, TaskKey, type Of } from './values.ts'
 
@@ -18,22 +17,25 @@ export const Fix = Schema.Union([
 export type Fix = Of<typeof Fix>
 
 export const pipelineStaff = (project: Project) => {
-  const role = rolesOf(project).find(({ _tag }) => _tag === 'Pipeline')
-  return role && staffOf(project, role.key)
+  const role = project.roles.pipeline
+  return staffOf(project, role.key)
 }
 
+const staffFixReason = (reason: Extract<RaisedCause, { _tag: 'Work' }>['reason']): boolean =>
+  reason === 'Tries' || reason === 'Misses' || reason === 'NoRule' || reason === 'ContractWrong'
+
 export const assessmentEligibility = ({ cause, retained }: Extract<TaskPhase, { _tag: 'Raised' }>) => {
-  const reason = cause._tag === 'Work' ? cause.reason : 'TooBig'
+  const reason = cause._tag === 'Work' ? cause.reason : undefined
   return retained._tag === 'Retained' &&
   (retained.result._tag === 'Attempt' || retained.result._tag === 'CollectedResults') &&
-  (reason === 'Tries' || reason === 'Misses' || reason === 'NoRule' || reason === 'ContractWrong')
+  (reason !== undefined && staffFixReason(reason))
     ? 'Allowed' : 'WrongMove'
 }
 
 export const takeAsIsEligibility = ({ cause, retained }: Extract<TaskPhase, { _tag: 'Raised' }>) => {
-  const reason = cause._tag === 'Work' ? cause.reason : cause._tag === 'Budget' ? 'Budget' : 'TooBig'
+  const reason = cause._tag === 'Work' ? cause.reason : undefined
   return retained._tag === 'Retained' &&
-    (reason === 'Tries' || reason === 'Misses' || reason === 'NoRule' || reason === 'ContractWrong' || reason === 'Budget')
+    (cause._tag === 'Budget' || (reason !== undefined && staffFixReason(reason)))
     ? 'Allowed' : 'WrongMove'
 }
 
@@ -100,7 +102,7 @@ export const fixDuty = (project: Project, task: Task): FixDuty | undefined => {
     case 'Staff':
     case 'MovingArtifact':
       // A parent has no Sent attempt to retry; the guidance fix is its only fix path.
-      return task.work._tag === 'Leaf' && task.automaticRetry === 'Available' ? 'TryAgain' : 'DraftFix'
+      return task.work._tag === 'Leaf' && task.automaticRetry._tag === 'Available' ? 'TryAgain' : 'DraftFix'
     case 'Guidance': return 'DraftFix'
   }
 }

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { Effect, Schema } from 'effect'
 import { readOpenProject } from '../../actions/staff-session.ts'
-import { Subscription } from '../../schema/project.ts'
+import { rolesOf, Subscription } from '../../schema/project.ts'
 import { acceptStaffing } from '../../../src/store/proposal.probe.ts'
 import { create, open, subscription, withJournal } from '../../../src/store/project.probe.ts'
 import { initialStaffing, maker } from '../../../src/store/staff-session.probe.ts'
@@ -24,8 +24,8 @@ test('every role once, with the plan’s whole subscription list and only the us
     const project = yield* acceptStaffing(journal, opened, withSpare)
 
     const rows = staffingRows(project)
-    expect(rows.map(({ role }) => role.key)).toEqual([...project.roles.keys()])
-    expect(new Set(rows.map(({ role }) => role.key)).size).toBe(project.roles.size)
+    expect(rows.map(({ role }) => role.key)).toEqual(rolesOf(project).map(({ key }) => key))
+    expect(new Set(rows.map(({ role }) => role.key)).size).toBe(rolesOf(project).length)
     expect(rows.filter((row) => row._tag === 'Staffed').length).toBe(3)
     // A staffed row carries its subscription's recorded estimate; the fixture records none.
     expect(rows.flatMap((row) => row._tag === 'Staffed' ? [row.estimate._tag] : []))

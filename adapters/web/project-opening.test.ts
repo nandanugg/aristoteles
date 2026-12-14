@@ -16,7 +16,7 @@ test('the empty served page can open once for the owner', () => withJournal(asyn
     expect(await (await fetch(snapshot)).json()).toEqual({ project: null, events: [], guidance: [] })
     // The page names the owner without identifying them.
     expect(await (await fetch(new URL('api/project/owner', server.url))).json()).toEqual({ owner: 'the owner' })
-    const opening = { owner, roles: [host, pipeline], staff: Schema.encodeSync(Staff)(staff), subscription }
+    const opening = { owner, roles: { host, pipeline, work: [] }, staff: Schema.encodeSync(Staff)(staff), subscription }
     const post = () => fetch(new URL('api/project/submissions', server.url), {
       method: 'POST', headers: { origin: server.url.origin, 'content-type': 'application/json' },
       body: JSON.stringify({ line: 'Project', move: 'open', read: 0, input: opening }),
@@ -29,11 +29,13 @@ test('the empty served page can open once for the owner', () => withJournal(asyn
     })
     const opened = await (await fetch(snapshot)).json() as {
       project: {
-        roles: ReadonlyArray<{ key: string }>
+        roles: { host: { key: string }, pipeline: { key: string }, work: ReadonlyArray<{ key: string }> }
         staffing: { staff: ReadonlyArray<{ key: string, roles: ReadonlyArray<string> }> }
       }
     }
-    expect(opened.project.roles.map((role) => role.key).sort()).toEqual([host.key, pipeline.key].sort())
+    expect(opened.project.roles.host.key).toBe(host.key)
+    expect(opened.project.roles.pipeline.key).toBe(pipeline.key)
+    expect(opened.project.roles.work).toEqual([])
     expect(opened.project.staffing.staff).toHaveLength(1)
     expect(opened.project.staffing.staff[0]?.roles).toEqual([host.key, pipeline.key])
   } finally {

@@ -116,7 +116,7 @@ export const projectBriefCommand = (journal: Journal, key: string) => Effect.gen
 export const projectUsageWords = (
   project: Project, events: readonly StoredEvent[],
 ): readonly Of<typeof FileContents>[] => usageOf(project, events).flatMap(({ subscription, models, estimate }) => [
-  `${subscription.key} · ${subscription.provider} ${subscription.plan} · ${subscription.account} · ` +
+  `${subscription.key} · ${subscription.plan} · ${subscription.account} · ` +
   `${subscription.usageWindow}-minute window`,
   ...(models.length
     ? models.map((row) => `  ${row.model} · ${row.tokens} tokens`)

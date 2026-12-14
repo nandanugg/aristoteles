@@ -5,18 +5,19 @@ import {
   routeBack, reviewFiles,
 } from './parent-review.ts'
 import {
-  Rationale, acceptedContract, brokenPromise, namedArtifacts, promptOutcomes, refuse, artifactAdmissionProblem,
+  Rationale, acceptedContract, brokenPromise, promptOutcomes, refuse, artifactAdmissionProblem,
   reviewRetryLimit, sameObservation, taskPromptCriteria,
-  type BreakingOutcome, type Evidence, type Of, type TaskQuote, type WholeFile, type Refusal, type RaiseReason, type Project, type Task, type TaskPhase, type TaskReviewFacts, type ReviewFeedback,
+  type BreakingOutcome, type Evidence, type Of, type WholeFile, type Refusal, type RaiseReason, type Project, type Task, type TaskPhase, type TaskReviewFacts, type ReviewFeedback,
 } from '../schema/project.ts'
-import { latestApplicable, supersedePlan } from './guidance-changes.ts'
+import { latestApplicable, recheckUnaffected, supersedePlan } from './guidance-changes.ts'
 
 const knownBreak = (outcome: BreakingOutcome, file: WholeFile | undefined) => {
   if (outcome.criterion._tag !== 'Rule' || file?.image._tag !== 'Present') return false
   const { criterion: rule, evidence } = outcome
-  if (evidence._tag !== 'Quote') return false
-  const { first, last } = evidence.lines
-  return rule.knownBreaks.some((known) => known.file === evidence.file && known.text === evidence.text &&
+  if (evidence.observed._tag !== 'Quote') return false
+  const quote = evidence.observed
+  const { first, last } = quote.lines
+  return rule.knownBreaks.some((known) => known.file === quote.file && known.text === quote.text &&
     known.lines.first === first && known.lines.last === last) &&
     !file.changed.some((lines) => lines.first <= last && first <= lines.last)
 }
@@ -46,7 +47,7 @@ export const reviewTask = (
     }
   }
   const prompts = taskPromptCriteria(project, task)
-  const carried = recheck ? promptOutcomes(recheck.unaffected) : []
+  const carried = recheck ? promptOutcomes(recheckUnaffected(project, task, recheck)) : []
   // The recheck's unaffected outcomes are the proof for criteria that did not change; they may
   // cover a required prompt or stand beyond it. Only the supplied facts must match the prompts.
   const required = [...prompts]
@@ -71,23 +72,25 @@ export const reviewTask = (
   const sources = collected.success.flatMap(reviewFiles)
   // A break names a defective part, so it may cite that part's historical result. A holds
   // outcome claims the current whole, so it must cite the current composed image.
-  const quotedFile = (evidence: Of<typeof TaskQuote>) => {
+  const quotedFile = (evidence: Of<typeof Evidence>) => {
+    if (evidence.observed._tag !== 'Quote') return undefined
+    const quote = evidence.observed
     if (result._tag === 'Attempt')
-      return evidence.source._tag === 'Part' ? undefined : result.files.find((file) => quoteAt(file, evidence) === 'Found')
+      return evidence.source._tag === 'Part' ? undefined : result.files.find((file) => quoteAt(file, quote) === 'Found')
     return findQuotedFile(sources, evidence)?.file
   }
-  const heldFile = (evidence: Of<typeof TaskQuote>) => {
+  const heldFile = (evidence: Of<typeof Evidence>) => {
     if (result._tag === 'Attempt') return quotedFile(evidence)
     return current ? findCurrentQuote(current.success, sources, evidence)?.file.file : quotedFile(evidence)
   }
-  const supported = (evidence: Of<typeof Evidence>, currentClaim: boolean) => evidence._tag === 'Quote'
+  const supported = (evidence: Of<typeof Evidence>, currentClaim: boolean) => evidence.observed._tag === 'Quote'
     ? !!(currentClaim ? heldFile(evidence) : quotedFile(evidence))
     // A command observation is a receipt of its moment: only the capture this review took
     // counts. A parent's break or finding names the part it returns, which routes the return;
     // a claim that holds returns nothing, so it cites the parent's own capture without a name.
     // The bytes must be this review's own, never a part's older capture. A leaf cites the
     // observation its own review captured. The command text never proves bytes by itself.
-    : evidence._tag === 'CommandOutput' &&
+    : evidence.observed._tag === 'CommandOutput' &&
       phase.outcomes.some((outcome) => sameObservation(outcome.evidence, evidence) === 'Same') &&
       (result._tag === 'CollectedResults'
         ? currentClaim || (evidence.source._tag === 'Part' && namedPart(collected.success, evidence) !== undefined)
@@ -100,19 +103,21 @@ export const reviewTask = (
   // A recheck of a write result is held to the same artifact validity as the write: its
   // artifact must still be declared Write and approved under the newer direction, without
   // forcing command-only rechecks to re-cite Artifact evidence in prompt outcomes.
-  const problem = artifactAdmissionProblem(task.direction.value, task.facts, [
+  const problem = artifactAdmissionProblem(task.direction.value, task.artifact, [
     ...facts.outcomes.map(({ evidence }) => evidence), ...facts.findings.map(({ evidence }) => evidence),
   ], approved, false)
   if (problem !== undefined) return Result.fail(refuse('InvalidInput', problem))
   // A recheck opened because a newer direction removed the task's artifact lets the reviewer
   // judge the existing work under the newer direction (Holds or Breaks) instead of stranding
   // the review on the already-removed artifact.
-  const artifactRemoved = recheck !== undefined && recheck.result.outcomes.some(({ evidence: { source } }) =>
+  const artifactRemoved = recheck !== undefined && recheck.outcomes.some(({ evidence: { source } }) =>
     source._tag === 'Artifact' &&
     !task.direction.value.artifacts.some((declared) => declared.name === source.name))
   if (recheck !== undefined && !artifactRemoved && result._tag === 'Attempt' && result.files.length > 0 &&
       task.direction.value.artifacts.length > 0) {
-    const [named] = namedArtifacts(task.direction.value, task.facts)
+    const artifact = task.artifact
+    const named = artifact._tag === 'Named'
+      ? task.direction.value.artifacts.find((candidate) => candidate.name === artifact.name) : undefined
     if (named === undefined)
       return Result.fail(refuse('InvalidInput', Rationale.make('A write result must name the artifact it changes.')))
     if (named.access !== 'Write')
@@ -123,7 +128,7 @@ export const reviewTask = (
 
   const outcomes = [...phase.outcomes, ...carried, ...facts.outcomes]
   const [first, ...rest] = outcomes.filter((outcome): outcome is BreakingOutcome =>
-    outcome._tag === 'Breaks' && !knownBreak(outcome, outcome.evidence._tag === 'Quote' ? quotedFile(outcome.evidence) : undefined))
+    outcome._tag === 'Breaks' && !knownBreak(outcome, outcome.evidence.observed._tag === 'Quote' ? quotedFile(outcome.evidence) : undefined))
   const retainedFeedback: Of<typeof ReviewFeedback> = first ? { _tag: 'Review', breaks: [first, ...rest] } : { _tag: 'None' }
   const raised = <R extends typeof result>(
     retained: R, reason: Of<typeof RaiseReason>, evidence: readonly Of<typeof Evidence>[],
@@ -178,7 +183,7 @@ export const reviewTask = (
     const breaks = [first, ...rest] as const
     // A parent's own command capture belongs to this review, not to a part, so it has no
     // source to route a return. Raise it as the parent's own breach instead.
-    if (breaks.some(({ evidence }) => evidence._tag === 'CommandOutput' && evidence.source._tag !== 'Part'))
+    if (breaks.some(({ evidence }) => evidence.observed._tag === 'CommandOutput' && evidence.source._tag !== 'Part'))
       return raise('NoRule', breaks.map(({ evidence }) => evidence))
     return Result.map(routeBack(project, history, task, result, { _tag: 'Break', breaks }), () =>
       ({ _tag: 'Split', feedback: { _tag: 'Review', result, breaks }, lastAttempt: { _tag: 'None' } }))

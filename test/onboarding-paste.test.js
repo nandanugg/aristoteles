@@ -53,11 +53,14 @@ test('the 3-line paste prompt opens the project and serves the setup page', asyn
     const project = snapshot.project
     expect(project.phase).toEqual({ _tag: 'Onboarding' })
     expect(project.owner).toEqual({ _tag: 'Human' })
-    expect(project.roles.map(({ _tag, key }) => ({ _tag, key }))).toEqual([
-      { _tag: 'Host', key: 'role:host' },
-      { _tag: 'Pipeline', key: 'role:pipeline' },
-    ])
-    expect(project.roles.every((role) => /^https?:\/\//u.test(role.icon))).toBe(true)
+    expect(project.roles).toMatchObject({
+      host: { key: 'role:host', name: 'Host' },
+      pipeline: { key: 'role:pipeline', name: 'Pipeline' },
+      work: [],
+    })
+    expect('_tag' in project.roles.host).toBe(false)
+    expect('_tag' in project.roles.pipeline).toBe(false)
+    expect([project.roles.host, project.roles.pipeline].every((role) => /^https?:\/\//u.test(role.icon))).toBe(true)
     expect(project.staffing.staff).toHaveLength(1)
     expect(project.staffing.staff[0]).toMatchObject({
       _tag: 'Staff', key: 'staff:host', name: 'Host staff',

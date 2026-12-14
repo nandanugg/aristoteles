@@ -19,8 +19,9 @@ const words = (node: unknown): string => {
 }
 
 test('a command citation shows the part that captured it', () => {
-  const evidence = Schema.decodeUnknownSync(Evidence)({ _tag: 'CommandOutput', source: { _tag: 'Part', task: 'task:part', doneIn: 3 },
-    command: { _tag: 'Command', text: 'bun test' }, exit: 0, stdout: 'ok', stderr: '',
+  const evidence = Schema.decodeUnknownSync(Evidence)({
+    source: { _tag: 'Part', task: 'task:part', doneIn: 3 },
+    observed: { _tag: 'CommandOutput', command: { _tag: 'Command', text: 'bun test' }, exit: 0, stdout: 'ok', stderr: '' },
   })
   const shown = words(reviewEvidence({ evidence }))
   expect(shown).toContain('task:part')
@@ -29,15 +30,16 @@ test('a command citation shows the part that captured it', () => {
 
 test('a citation names the artifact it observed', () => {
   const evidence = Schema.decodeUnknownSync(Evidence)({
-    _tag: 'Quote', source: { _tag: 'Artifact', name: 'Report' },
-    file: 'report.md', lines: { first: 1, last: 1 }, text: 'published',
+    source: { _tag: 'Artifact', name: 'Report' },
+    observed: { _tag: 'Quote', file: 'report.md', lines: { first: 1, last: 1 }, text: 'published' },
   })
   expect(words(reviewEvidence({ evidence }))).toContain('artifact Report')
 })
 
 test('a command citation from this review shows no part', () => {
-  const evidence = Schema.decodeUnknownSync(Evidence)({ _tag: 'CommandOutput', source: { _tag: 'None' },
-    command: { _tag: 'Command', text: 'bun test' }, exit: 0, stdout: 'ok', stderr: '',
+  const evidence = Schema.decodeUnknownSync(Evidence)({
+    source: { _tag: 'None' },
+    observed: { _tag: 'CommandOutput', command: { _tag: 'Command', text: 'bun test' }, exit: 0, stdout: 'ok', stderr: '' },
   })
   expect(words(reviewEvidence({ evidence }))).not.toContain('Done at')
 })

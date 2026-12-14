@@ -32,7 +32,7 @@ const serialDirection = Schema.decodeUnknownSync(Direction)({
 const part = (
   task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [],
 ) => ({
-  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write the first part', order: after.length
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Write the first part', order: after.length
     ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
@@ -42,7 +42,9 @@ const split = (...parts: ReturnType<typeof part>[]) => ({
 const file = (contents: string, changed: number) => ({
   path: shared, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
-const quote = (line: number, contents: string) => ({ _tag: 'Quote' as const, file: shared, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
+const quote = (line: number, contents: string) => ({
+  source: { _tag: 'None' as const },
+  observed: { _tag: 'Quote' as const, file: shared, lines: { first: line, last: line }, text: contents },
 })
 
 const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
@@ -50,7 +52,7 @@ const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
 const report = (
   journal: Journal, project: Project, key: typeof TaskKey.Type, result: ReturnType<typeof file>, attempt: number,
 ) => staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {
-  attempt, summary: 'Checked result', files: [result],
+  attempt, answer: 'Checked result', files: [result],
 } }, session)
 const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
   Effect.map(startChild(journal, project, key, session, 'Review'), ({ state }) => state)
@@ -144,20 +146,20 @@ test('the same journal suffix folds the same whatever history a caller holds', (
     // neither replacing an entry nor mutating one in place reaches the same suffix.
     const page = openBase(repaired.before!, prefix, journalGuidance(journal).snapshot())
     const held = page.history()
-    const exposed = held.get(prepared.firstReference.doneIn)!
-    expect(exposed.result.doneIn).toBe(prepared.firstReference.doneIn)
+    const exposed = held.completed.get(prepared.firstReference.doneIn)!
+    expect(Object.keys(held).sort()).toEqual(['completed', 'guidance', 'meter'])
     expect(Object.isFrozen(exposed)).toBe(true)
     expect(Reflect.set(exposed, 'task', otherPiece)).toBe(false)
     expect(Reflect.set(exposed.result.result, 'reportedIn', 0)).toBe(false)
-    const changed = held as unknown as Map<unknown, unknown>
-    changed.set(exposed.result.doneIn, { ...exposed, task: otherPiece })
+    const changed = held.completed as unknown as Map<unknown, unknown>
+    changed.set(prepared.firstReference.doneIn, { ...exposed, task: otherPiece })
     expect(Result.getOrThrow(receiveProjectPayload(page, encodedSuffix))).toEqual(repaired.state)
 
     // Two pages from the same snapshot and the same suffix project the same state even
     // after a caller mutates the history one of them returned.
     const clean = openBase(repaired.before!, prefix, journalGuidance(journal).snapshot())
     const tampered = openBase(repaired.before!, prefix, journalGuidance(journal).snapshot())
-    const returned = tampered.history().get(prepared.firstReference.doneIn)!
+    const returned = tampered.history().completed.get(prepared.firstReference.doneIn)!
     expect(Reflect.set(returned, 'task', otherPiece)).toBe(false)
     expect(Result.getOrThrow(receiveProjectPayload(tampered, encodedSuffix)))
       .toEqual(Result.getOrThrow(receiveProjectPayload(clean, encodedSuffix)))
@@ -174,10 +176,11 @@ test('the same journal suffix folds the same whatever history a caller holds', (
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
 
     // A history map a caller assembles is not a fold result; the fold refuses it.
-    const forged = { state: repaired.before, history: Object.assign(new Map(held), {
-      reported: new Map(), openedAt: new Map(), spent: new Map(), added: new Map(), lastHeld: new Map(),
+    const forged = { state: repaired.before, history: {
+      completed: new Map(held.completed),
+      meter: { reported: new Map(), openedAt: new Map(), spent: new Map(), added: new Map(), lastHeld: new Map() },
       guidance: new Map(),
-    }) } as Folded
+    } } as Folded
     expect(continueFolded(suffix, forged)).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
   })))))
 

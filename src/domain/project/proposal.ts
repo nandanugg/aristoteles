@@ -108,8 +108,6 @@ export type ProposalBasis = Of<typeof ProposalBasis>
 // fixes, or the parent its contract belongs to.
 export const OnboardingKind = Schema.TaggedStruct('Onboarding', {})
 export const FixKind = Schema.TaggedStruct('Fix', { task: TaskKey })
-export const ProposalSubjectKind = Schema.Union([OnboardingKind, FixKind, ContractSubject])
-export type ProposalSubjectKind = Of<typeof ProposalSubjectKind>
 
 // A stored subject carries its value. Each arm allows only its own value kind, so the
 // subject and value cannot be paired wrongly.
@@ -137,15 +135,6 @@ export const proposalSubjectWithValue = (
   if (value._tag === 'Contract') return undefined
   return { ...subject, value: value as Of<typeof OnboardingSubject>['value'] }
 }
-
-// A proposal input pairs a subject kind with a value of its allowed kind. A Fix always pairs
-// with a project proposal; its risk is set where that subject is built.
-export const ProposalPairs = Schema.makeFilter(
-  ({ subject, value }: { readonly subject: ProposalSubjectKind; readonly value: ProposalValue }) =>
-    subject._tag === 'Fix'
-      ? value._tag !== 'Contract' && value._tag !== 'Pick'
-      : proposalSubjectWithValue(subject, value) !== undefined,
-)
 
 export const Proposal = Schema.Struct({
   key: ProposalKey, subject: ProposalSubject, questions: recordsByKey(Question, QuestionKey), basis: ProposalBasis,

@@ -1,10 +1,10 @@
 # Make a task
 
-A task is one deliverable for one stage under one accepted direction version, with the facts
-that place it, the artifact it touches, and a review that decides it. The task names a `stage`
-of its direction version; the stage's `role` is the worker role, and the reviewer is the role
-of the stage that the stage's outgoing Completion relation points to. Everything here is about
-making a task that one attempt can finish and one review can judge.
+A task is one deliverable for one stage under one accepted direction version, with the labels
+that place it, the artifact it names, its optional run settings, and a review that decides it.
+The task names a `stage` of its direction version; the stage's `role` is the worker role, and
+the reviewer is the role of the stage that the stage's outgoing Completion relation points to.
+Everything here is about making a task that one attempt can finish and one review can judge.
 
 ## One deliverable
 
@@ -20,10 +20,12 @@ brief. If the brief needs "and" to join two outcomes, it is two tasks.
 `work send <token> --on=<read> --file=task.yaml` sends a root task; a part is sent inside a
 partition (work guide split). The file carries `key`, `name`, `summary`, `brief`, `stage` (a
 stage name of the pinned direction version), the complete accepted
-`direction: { number, value, acceptedIn }`, and the attached `facts` that place the deliverable
-and name its artifact. The task stores no `role` or `reviewer`: its role is the stage's role,
-and its reviewer is the role of the stage named by the stage's one outgoing Completion relation.
-Sending pins the reviewer role's responsibility version when AI staff serves it.
+`direction: { number, value, acceptedIn }`, `labels`, `artifact`, and `run`. All of `labels`,
+`artifact`, and `run` are required: use `labels: []`, `artifact: { _tag: None }`, or
+`run: { _tag: None }` when the task has none. The task stores no `role` or `reviewer`: its role
+is the stage's role, and its reviewer is the role of the stage named by the stage's one
+outgoing Completion relation. Sending pins the reviewer role's responsibility version when AI
+staff serves it.
 
 A sender's correction of a raised task uses `work send-back` with `{ summary, brief, why }`; it
 replaces both the task's owner-facing Pyramid `summary` and its staff `brief`. The owner reads
@@ -32,10 +34,10 @@ the summary; staff read the brief.
 ## A complete task file (Shape A: a region deliverable)
 
 Send a leaf task with `work send`; add `partition` when the task has parts (work guide split).
-Replace the keys, summary, brief, stage, facts, and direction with the accepted values. This
-region deliverable reads a `Read` artifact, writes one approved `Write` artifact, and has a
-confirmation stage reached by a Completion relation. After confirmation the attempt publishes and
-reports the publish as an `Operation`.
+Replace the keys, summary, brief, stage, labels, artifact, run, and direction with the accepted
+values. This region deliverable reads a `Read` artifact, writes one approved `Write` artifact,
+and has a confirmation stage reached by a Completion relation. After confirmation the attempt
+publishes and reports the publish as an `Operation`.
 
 ```yaml
 # schema: TaskDraft
@@ -52,15 +54,13 @@ direction:
   kind: Direction
   name: Publish a region
   number: 1
-facts:
+labels:
   - name: Region
     value: pricing
   - name: Audience
     value: customers
-  - name: Source
-    value: pricing-docs
-  - name: Site
-    value: website
+artifact: { _tag: Named, name: Site, instance: website }
+run: { _tag: None }
 ```
 
 ## The right stages
@@ -73,42 +73,51 @@ which part of the direction this task delivers, and leave the other stages to th
 A stage with no brief is a Direction fix or ordinary work with its usual evidence; the engine
 has no stage omission move.
 
-## Facts and artifacts
+## Labels and artifacts
 
-The accepted direction declares its fact names and its artifacts. A task may name only those
-declared facts; `work send` refuses an undeclared name, and a Standard may scope only by a
-declared name. Within that set, facts pin the context that changes what a check would accept.
-Use one value per name. Add a fact only when it changes the work or the check; a fact that
+The accepted direction declares its label names in `labels` and its artifacts. A task sets
+`labels` as a list of `{ name, value }` pairs, one value per name, and may name only labels the
+direction declares; `work send` refuses an undeclared name, and a Standard may scope only by a
+declared label. Within that set, labels pin the context that changes what a check would accept.
+Use one value per name. Add a label only when it changes the work or the check; a label that
 changes nothing only narrows the task for no reason.
 
-An artifact is declared the same way: `name`, `brief` (the staff instruction for what it holds),
-`access` (`Read` or `Write`) and `count` (`One` or `Many`). A task names its artifact through a fact
-with the artifact’s name; the value is
-the artifact instance. Never invent an artifact in the task file. The owner approves the artifact set
-at activation, so a task can cite only an artifact the project already holds.
+An artifact is declared separately: `name`, `brief` (the staff instruction for what it holds),
+`access` (`Read` or `Write`) and `count` (`One` or `Many`). A task names its artifact explicitly
+with `artifact: { _tag: Named, name, instance }`, where `name` is a declared artifact and
+`instance` is one context value, or with `artifact: { _tag: None }` when it names no artifact.
+Never invent an artifact in the task file. The owner approves the artifact set at activation, so
+a task can cite only an artifact the project already holds.
 
 A write result must name an approved `Write` artifact; a result that writes a `Read` artifact, an
-unapproved artifact, or no artifact while the direction declares one is refused. Evidence names the
-artifact it observed with `source: { _tag: Artifact, name }`, and a citation from another artifact is refused. A task may name
-only one artifact; a ticket over several repositories gives each part its own artifact.
+unapproved artifact, or no artifact while the direction declares one is refused. Evidence is
+`{ source, observed }`: `source` names the artifact it observed with `{ _tag: Artifact, name }`
+(or `{ _tag: None }` for this review's own observation), and `observed` is a `Quote` or
+`CommandOutput`; a citation from another artifact is refused. A task may name only one artifact;
+a ticket over several repositories gives each part its own artifact.
 
 ## Runs and a basis
 
-A run is a root task whose facts include `basis`, naming the previous run's task key. The
-direction declares `basis` like any other fact and names a change-set stage. The app's own
-command computes the diff; the host or sender submits the stage's item list as the partition
-(work guide split). Facts identify an item: a changed item gets a fresh part with the same
-item facts, and its state is recorded with the Done result as a `Revision` of one ref or a
-`Snapshot` of observed evidence. An unchanged item keeps its basis key and is carried from the
-basis run's Done collection with no task and no tokens. One item may not be both carried and
-changed. An empty change set carries every item and collects at once. The run's parent review
-judges the changed parts and the carried results together.
+A root task may carry `run: { _tag: Run, basis, budget, concurrency }`; `run: { _tag: None }`
+makes an ordinary task with no run settings. `basis` is `{ _tag: None }` or
+`{ _tag: Previous, task }`, naming the earlier root run's task key. The direction names a
+change-set stage. The app's own command computes the diff; the host or sender submits the
+stage's item list as the partition (work guide split). `labels` identify an item: a changed item
+gets a fresh part with the same item labels, and its state is recorded with the Done result as
+a `Revision` of one ref or a `Snapshot` of observed evidence. An unchanged item keeps its basis
+key and is carried from the basis run's Done collection with no task and no tokens. One item
+may not be both carried and changed. An empty change set carries every item and collects at
+once. The run's parent review judges the changed parts and the carried results together.
 
-A part's `facts` are the item values the part works on; the child inherits its parent's facts
-and the part's own values override a same-name parent fact. A split without a `basis` fact is
-ordinary fan-out; the engine does not carry items for it. A run may also declare `budget` and
-`concurrency`: the budget caps the whole fan-out and the concurrency caps how many changed
-items work at once, while carried items spend neither (see Run facts and budgets).
+A part's `labels` are the item values the part works on; the child inherits its parent's labels
+and the part's own labels override a same-name parent label. A part also states its `artifact`
+explicitly; it never inherits the parent's artifact, and `PartDraft` has no `run` field
+(`Task.run` is `{ _tag: None }` on every part). Only a root task's `run` carries `basis`,
+`budget`, and `concurrency`: the budget caps the whole fan-out and the concurrency caps how
+many changed items work at once, while carried items spend neither. A split without a run
+basis is ordinary fan-out; the engine does not carry items for it. `mode` is not a run field:
+when a direction uses `mode`, it is an ordinary label with no engine meaning (no special set
+and no run display).
 
 ## Sized to one attempt
 
@@ -125,9 +134,9 @@ The brief names the criteria the review applies; the direction supplies them:
 - every applicable Command rule runs in ReadyToReview and its exact output is the evidence;
 - every criterion the brief prints gets one outcome, with a quote from a reported image or the
   recorded command output as its evidence (work guide review);
-- the summary says what changed and why.
+- the result's `answer` says what changed and why.
 
-A report is `attempt`, `summary`, the `files` images you touched, the review's command
+A report is `attempt`, `answer`, the `files` images you touched, the review's command
 observations, and `found` with its observation evidence when the brief reports an earlier
 started attempt.
 Omit `files` (or leave it empty) when no file image is part of the result:
@@ -173,7 +182,7 @@ are inclusive, one-based, ordered, and nonoverlapping; a deletion uses
 ```yaml
 # schema: WorkResult
 attempt: 1
-summary: Added the region rationale
+answer: Added the region rationale
 files:
   - path: region.md
     image: { _tag: Present, contents: "A shorter queue preserves order.\n" }
@@ -221,9 +230,9 @@ fix is `back` with feedback.
 ## Standards and scope
 
 A Standard has a `summary` for the owner and a `brief` for the staff, plus its scope: `Everywhere`
-or `Where`; `Where` adds a role, or `None` for every role, and the context facts it applies to.
-A Standard's scope names the role and the context facts it applies to.
-It may name only the facts and artifacts the accepted direction declares.
+or `Where`; `Where` adds a role (`Anyone` or a `Role { key }`) and the `labels` it applies to.
+A Standard's `Where` scope names the role and the label values it applies to.
+It may name only the labels the accepted direction declares.
 
 ## Rules
 
@@ -292,31 +301,33 @@ brief lists every criterion the current review demands, and that list — not yo
 what you answer. A task's earlier execution contract stays in the brief as history, never as a
 criterion the current review checks.
 
-## Run facts and budgets
+## Run settings and budgets
 
-A run is a root task, and three facts describe the run itself: `mode`, `budget`, and
-`concurrency`. The direction declares each name like any other fact. Shape B is a recurring
-fan-out refresh: the change-set stage generates a part per changed item with that item's
-facts, carries each unchanged item from the basis run's Done collection, and the run's budget
-and concurrency bound the generated work.
+A run is a root task with `run: { _tag: Run, basis, budget, concurrency }`. Shape B is a
+recurring fan-out refresh: the change-set stage generates a part per changed item with that
+item's labels, carries each unchanged item from the basis run's Done collection, and the run's
+budget and concurrency bound the generated work.
 
-- `mode` is one `ContextValue` word.
-- `concurrency` is a positive whole number written as a word: `"1"`, `"2"`. Zero and words that
-  are not whole numbers are refused when the run opens.
-- `budget` is the one fact whose value is not a word: `{ tokens, minutes }`, both zero or more.
-  `tokens` is the measured token total; `minutes` is wall time since the run's root task
-  opened, not the sum of its attempts.
+- `basis` is `{ _tag: None }` or `{ _tag: Previous, task }` naming the earlier root run.
+- `budget` is `{ tokens, minutes }`, each `Unlimited` or `Limited { max }`; a limited dimension
+  has `max` at least 1, and at least one dimension must be limited. `tokens` is the measured
+  token total; `minutes` is wall time since the run's root task opened, not the sum of its
+  attempts.
+- `concurrency` is a positive whole number, at least 1.
+- `mode` has no engine meaning: when a direction uses it, it is an ordinary label like any
+  other, with no special set, no run display, and no item identity of its own.
 
-A run without a `budget` fact has no limit. With one, an item start is refused when the run's
-reported tokens reach the limit or its wall time does. Its sender raises Budget, and the owner
-extends it with `work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`, takes a
-retained result as is, or drops the run. An added Budget is additive: either field may be zero,
-but not both.
+A task with no run (`run: { _tag: None }`) has no limit. With a run, an item start is refused
+when the run's reported tokens reach the budget or its wall time does. The engine raises the
+run with cause `Budget`, and the owner extends it with
+`work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`, takes a retained result as is,
+or drops the run. An added Budget is additive: either field may be zero, but not both. The
+run's budget meter is an `Availability` tag: `Available` until a limit is reached, then `Used`.
 
 ## Item state
 
 A run item records its state with its Done result: `{ _tag: Revision, ref }` for a fixed
 revision the app can diff, or `{ _tag: Snapshot, evidence }` for an item without a revision,
-observed as a Snapshot. The change-set stage matches items by their facts and compares states; the same
-identifying facts may describe a changed item under a fresh key, but one item may never be
-both carried and changed in the same run.
+observed as a Snapshot. The change-set stage matches items by their labels and compares states;
+the same identifying labels may describe a changed item under a fresh key, but one item may
+never be both carried and changed in the same run.

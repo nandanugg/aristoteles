@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { FileContents, type Of } from '../../core/schema/project.ts'
+import { schemaTextLines } from './schema-text.ts'
 import {
   COMMANDS, LONG_GUIDES, guideText, guideTopics,
   type GuideTopic,
@@ -27,19 +28,52 @@ const specFor = (command: readonly string[]) => COMMANDS
   .filter((spec) => spec.path.every((part, index) => command[index] === part))
   .sort((left, right) => right.path.length - left.path.length)[0]
 
-const commandReference = (spec: (typeof COMMANDS)[number]): readonly string[] => [
+const inputLines = (input: (typeof COMMANDS)[number]['input'][number]): readonly string[] => {
+  if (input.schema === undefined) return [`  input: ${input.name}`]
+  const rendered = schemaTextLines(input.schema, '    ').map(String)
+  return [`  input: ${input.name}`, ...rendered]
+}
+
+const commandReference = (
+  spec: (typeof COMMANDS)[number], detailed = true,
+): readonly string[] => [
   spec.usage,
   `  ${spec.summary}`,
-  ...spec.input.map((input) =>
-    `  input: ${input.name}${input.fields ? ' { ' + Object.keys(input.fields).join(', ') + ' }' : ''}`),
+  ...(detailed ? spec.input.flatMap(inputLines) : []),
 ]
 
-// The complete work help, generated from the command table and the registry pointers.
-export const commandHelp = (noguide = false): readonly Of<typeof FileContents>[] => [
-  ...(noguide ? [] : ['', guideText('pointer/GuideHeader', { command: guideText('pointer/HelpCommand') }), '']),
-  ...COMMANDS.flatMap(commandReference),
-  ...(noguide ? [] : ['', '[guide cli]', '', guideText('pointer/GuideHelp')]),
-].map((line) => FileContents.make(line))
+const guideForSpec = (spec: (typeof COMMANDS)[number]): readonly string[] => {
+  const header = guideText('pointer/GuideHeader', { command: spec.usage.split(' ').slice(0, 2).join(' ') })
+  return [
+    '', header, '', ...commandReference(spec),
+    ...spec.guides.flatMap((topic) => ['', `[guide ${topic}]`, '', guideText('pointer/GuideTopic', { topic })]),
+    '', '[guide cli]', '', guideText('pointer/GuideHelp'),
+  ]
+}
+
+const targetSpec = (command: readonly string[]) => {
+  const [first, ...rest] = command
+  if (first !== 'help') return undefined
+  if (rest.length === 0) return undefined
+  return specFor(rest)
+}
+
+// The top-level work help keeps one line per command: its usage and summary. A specific
+// command's help prints the generated full input type from its Schema.
+export const commandHelp = (
+  noguide = false, command?: readonly string[],
+): readonly Of<typeof FileContents>[] => {
+  const target = command === undefined ? undefined : targetSpec(['help', ...command])
+  if (target !== undefined && target.path[0] !== 'help') {
+    const lines = guideForSpec(target)
+    return lines.map((line) => FileContents.make(line))
+  }
+  return [
+    ...(noguide ? [] : ['', guideText('pointer/GuideHeader', { command: guideText('pointer/HelpCommand') }), '']),
+    ...COMMANDS.flatMap((spec) => [`${spec.usage} — ${spec.summary}`]),
+    ...(noguide ? [] : ['', '[guide cli]', '', guideText('pointer/GuideHelp')]),
+  ].map((line) => FileContents.make(line))
+}
 
 // The atlas is the entry point: every topic, one line on what it holds, and how to open it.
 export const atlasText = (): string => [
@@ -73,15 +107,16 @@ export const guideTopicText = (topic?: string): string => {
 export const guideLines = (
   argv: readonly string[], command?: readonly string[],
 ): readonly Of<typeof FileContents>[] => {
-  const spec = specFor(command ?? commandKey(argv))
+  const words = command ?? commandKey(argv)
+  if (words[0] === 'help') {
+    const fromArgv = argv.filter((word) => !word.startsWith('-') && !word.startsWith('run.') && !word.startsWith('host.'))
+    const targetWords = command !== undefined ? command.slice(1) : fromArgv.slice(1)
+    const target = targetWords.length > 0 ? specFor(targetWords) : undefined
+    if (target !== undefined && target.path[0] !== 'help')
+      return guideForSpec(target).map((line) => FileContents.make(line))
+    return commandHelp(false)
+  }
+  const spec = specFor(words)
   if (!spec) return []
-  const header = guideText('pointer/GuideHeader', { command: spec.usage.split(' ').slice(0, 2).join(' ') })
-  const lines = spec.path[0] === 'help'
-    ? ['', header, '', ...COMMANDS.flatMap(commandReference), '', '[guide cli]', '', guideText('pointer/GuideHelp')]
-    : [
-        '', header, '', ...commandReference(spec),
-        ...spec.guides.flatMap((topic) => ['', `[guide ${topic}]`, '', guideText('pointer/GuideTopic', { topic })]),
-        '', '[guide cli]', '', guideText('pointer/GuideHelp'),
-      ]
-  return lines.map((line) => FileContents.make(line))
+  return guideForSpec(spec).map((line) => FileContents.make(line))
 }

@@ -99,7 +99,7 @@ with the project’s values.
 # schema: Opening
 owner: { _tag: Human }
 roles:
-  - _tag: Host
+  host:
     key: role:host
     name: Host
     icon: https://example.com/icons/host.svg
@@ -114,7 +114,7 @@ roles:
             - Relays the owner’s acts to the journal.
         introduction: Read the project and establish the scope.
         duties: [Send a task with one role drawn from an accepted direction.]
-  - _tag: Pipeline
+  pipeline:
     key: role:pipeline
     name: Pipeline
     icon: https://example.com/icons/pipeline.svg
@@ -129,21 +129,21 @@ roles:
             - Sends a missing change through proposal review.
         introduction: Read the raised result and its evidence.
         duties: [Record the cause of a raised finding.]
-  - _tag: Work
-    key: role:builder
-    name: Builder
-    icon: https://example.com/icons/builder.svg
-    responsibility:
-      number: 1
-      acceptedIn: 1
-      value:
-        summary:
-          lead: Turns an accepted direction into its declared deliverable.
-          points:
-            - Builds the assigned artifact against the direction.
-            - Reports the files and evidence its result rests on.
-        introduction: Read the brief and the accepted direction.
-        duties: [Build the assigned deliverable against its artifacts.]
+  work:
+    - key: role:builder
+      name: Builder
+      icon: https://example.com/icons/builder.svg
+      responsibility:
+        number: 1
+        acceptedIn: 1
+        value:
+          summary:
+            lead: Turns an accepted direction into its declared deliverable.
+            points:
+              - Builds the assigned artifact against the direction.
+              - Reports the files and evidence its result rests on.
+          introduction: Read the brief and the accepted direction.
+          duties: [Build the assigned deliverable against its artifacts.]
 staff:
   _tag: Staff
   key: staff:host
@@ -160,7 +160,6 @@ staff:
   subscription: subscription:local
 subscription:
   key: subscription:local
-  provider: Claude
   account: local
   plan: Team
   usageWindow: 300
@@ -168,16 +167,19 @@ subscription:
   estimate: { _tag: NoEstimate }
 ```
 
-Each role carries a required `icon`, an http or https URL; the page shows it, or a plain
-placeholder when the URL is unreachable. A staff's `subagents` is `None` or `Present { count,
-model, roles }`, where `roles` is a subset of the staff's own roles; roles in `subagents.roles`
-are worked by children on `subagents.model` up to `count`, and other roles by the staff itself.
-The staff's `subscription` is a subscription key string. Staffing stays per role: one staff
-member per role, so two workers are two roles.
+`roles` is `{ host, pipeline, work }`: one role record each for the host and pipeline, and a
+list of work roles. A role is `{ key, name, icon, responsibility }` with no `_tag`. Each role
+carries a required `icon`, an http or https URL; the page shows it, or a plain placeholder when
+the URL is unreachable. A staff's `subagents` is `None` or `Present { count, model, roles }`,
+where `roles` is a subset of the staff's own roles; roles in `subagents.roles` are worked by
+children on `subagents.model` up to `count`, and other roles by the staff itself. The staff's
+`subscription` is a subscription key string; the page and CLI show a subscription as
+`<plan> · <account>`. Staffing stays per role: one staff member per role, so two workers are
+two roles.
 
 The host picks the `launch` template for its CLI; Aristoteles does not guess it.
-The template runs with `sh -c` in a new tmux pane. `{session}` is a provider
-session UUID; `{model}` and `{prompt}` are shell-quoted. When the template has no
+The template runs with `sh -c` in a new tmux pane. `{session}` is a session
+UUID; `{model}` and `{prompt}` are shell-quoted. When the template has no
 `{prompt}`, the launch appends it as the last argument. Examples:
 
 ```yaml
@@ -218,17 +220,19 @@ each have their own journal, page unit, port and folders.
    named by its first prompt; a tmux pane acknowledges and collects with `work session
    ack` and `work session collect`. The owner runs no setup or session command. The host
    submits direction, staffing, and responsibility proposals at the current read
-   position. A direction declares its facts and artifacts, its stages, its required `relations`
-   between stages, and its standards. `work status` and `work onboard status` show the read
-   basis. A fresh review records facts before the owner can accept a proposal.
+   position. A direction declares its `labels` and artifacts, its stages, its required
+   `relations` between stages, and its standards. `work status` and `work onboard status` show
+   the read basis. A fresh review records facts before the owner can accept a proposal.
 2. Approve the instruction-file inventory and the artifact set on the page. The pasted AI runs `work` in
    its own pane or T3 Code thread; that runner is the bound host session and activation
    binds it. There is no second host launch. The owner never runs a setup or session
    command. The owner chooses **Start work** once the host session is Live.
 3. Send a leaf task naming one `stage` of a pinned accepted direction; the stage's role works
    it, and the reviewer is the role of the stage named by the stage's outgoing Completion
-   relation. Staff use `work wait` and `work brief` to read the current task, then report
-   their result against the task's artifacts. The engine records command outcomes.
+   relation. A task carries its `labels`, its explicit `artifact`, and its `run` (`None` or
+   `Run { basis, budget, concurrency }`); a part states its artifact and has no `run`. Staff
+   use `work wait` and `work brief` to read the current task, then report their result
+   against the task's artifact. The engine records command outcomes.
    A fresh reviewer supplies the assigned prompt outcomes and evidence. The task
    reaches Done, returns with feedback, or reaches Raised with a checked reason
    and evidence.
@@ -245,12 +249,13 @@ status: { _tag: Running }
 previous: { _tag: None }
 ```
 
-A run may declare a `budget` in `tokens` and `minutes` and a `concurrency` limit.
-A recurring run names its `basis` run and carries unchanged items instead of
-regenerating them.
+A root task's `run` may carry a `budget` in `tokens` and `minutes` and a `concurrency` limit.
+A recurring run names its `basis` run in `run.basis` (`Previous { task }`) and carries unchanged
+items instead of regenerating them; `mode` is an ordinary label when a direction uses it.
 
-See `work guide` for the topics and `work guide cli` for every command form and checked input;
-each command prints a short guide and points to its topic. `work session observe <session>` reports whether the
+See `work guide` for the topics, `work guide cli` for every command form and example, and
+`work help <command>` for its generated input type; each command prints a short guide and
+points to its topic. `work session observe <session>` reports whether the
 session ended, is still live, is starting, or is paused. If the launch template
 is wrong, `work session launch` says that the pane exited and names the template.
 `work doctor` names a missing host tool; `work stop` stops this project’s page
