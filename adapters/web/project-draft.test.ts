@@ -55,5 +55,5 @@ test('a broken staffing review leaves the owner draft on the onboarding screen',
     .toEqual(['Two staff share one subscription.'])
   // The owner proposed the change, so the card can offer the line's own submit move.
   expect(draft.proposer._tag).toBe('Human')
-  expect(proposalActions(draft).map(({ move }) => move)).toContain('submit')
+  expect(proposalActions(project, draft).map(({ move }) => move)).toContain('submit')
 }))

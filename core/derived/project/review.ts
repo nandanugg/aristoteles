@@ -45,15 +45,26 @@ const actionsFrom = (
     }]
     : [])
 
-export const proposalActions = (proposal: Proposal): readonly ProposalAction[] =>
-  actionsFrom(proposalLine[proposal.phase._tag])
+export const proposalActions = (project: Project, proposal: Proposal): readonly ProposalAction[] => {
+  const actions = actionsFrom(proposalLine[proposal.phase._tag])
+  if (proposal.phase._tag !== 'Drafting') return actions
+  const settings = proposal.subject.value._tag === 'Settings'
+  const active = project.phase._tag === 'Active' || project.phase._tag === 'Started'
+  // A Settings draft accepts only after activation and submits only during onboarding; every
+  // other draft submits for review. Offer only what the fold admits, so no view shows a refused
+  // control.
+  return actions.filter(({ move }) =>
+    move === 'accept' ? settings && active
+      : move === 'submit' ? !settings || project.phase._tag === 'Onboarding'
+        : true)
+}
 
 // The owner's moves a waiting proposal offers. While the host's accept ask for this proposal
 // is open, that relay is the one accept control: the card and the direction modal hide their
 // own accept and remove so the same decision is not offered twice. A declined ask brings both
 // back.
 export const proposalMoves = (project: Project, proposal: Proposal): readonly ProposalAction[] => {
-  const actions = proposalActions(proposal)
+  const actions = proposalActions(project, proposal)
   const asked = proposal.phase._tag === 'WaitingForOwner' && [...project.acts.values()].some((act) =>
     act.phase._tag === 'Asked' && act.move._tag === 'Accept' && act.move.proposal === proposal.key)
   return asked ? actions.filter(({ move }) => move !== 'accept' && move !== 'remove') : actions

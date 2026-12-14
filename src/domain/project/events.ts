@@ -273,6 +273,8 @@ export const proposalLine = line({
   } },
   Drafting: { from: Schema.Literal('Drafting'), owes: 'Proposer', moves: {
     submit: { to: ['Reviewing', 'WaitingForOwner'], input: proposalDraft, submission: { move: 'submit', input: proposalDraft } },
+    // A Settings change is the owner's own act: the owner accepts the draft itself.
+    accept: { to: ['Accepted'], input: empty, owes: 'Owner', submission: { move: 'accept', input: empty } },
     remove: { to: ['Removed'], input: empty, owes: 'Engine' },
   } },
   Reviewing: { from: Schema.Literal('Reviewing'), owes: 'Reviewer', moves: {
@@ -408,6 +410,7 @@ export const ProposalEvent = Schema.Union([
   proposalProtocol.event('Drafting', 'remove'),
   proposalProtocol.event('Reviewing', 'remove'),
   proposalProtocol.event('Drafting', 'submit'),
+  proposalProtocol.event('Drafting', 'accept'),
   proposalProtocol.event('Reviewing', 'assign'),
   proposalProtocol.event('Reviewing', 'release'),
   proposalProtocol.event('Reviewing', 'next'),
@@ -421,6 +424,7 @@ const proposalRequests = [
   proposalProtocol.request('null', proposalLine.null.moves.open),
   proposalProtocol.request('null', proposalLine.null.moves.submit),
   proposalProtocol.request('Drafting', proposalLine.Drafting.moves.submit),
+  proposalProtocol.request('Drafting', proposalLine.Drafting.moves.accept),
   proposalProtocol.request('Reviewing', proposalLine.Reviewing.moves.next),
   proposalProtocol.request('WaitingForOwner', proposalLine.WaitingForOwner.moves.sendBack),
   proposalProtocol.request('WaitingForOwner', proposalLine.WaitingForOwner.moves.accept),

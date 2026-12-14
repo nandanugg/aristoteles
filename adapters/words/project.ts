@@ -303,6 +303,7 @@ export const actMoveWords = (move: Of<typeof ActMove>): string => {
     case 'Start': return 'Start project work'
     case 'Drop': return `Drop task ${move.task}`
     case 'Accept': return `Accept proposal ${move.proposal}`
+    case 'Settings': return `Change project settings to retry limit ${move.retryLimit} and host wait ${move.hostWait} minutes: ${move.why}`
     case 'Split': return `Split task ${move.task} into ${move.partition.parts.length} parts`
   }
 }

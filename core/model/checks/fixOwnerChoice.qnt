@@ -52,9 +52,9 @@ module fixOwnerChoiceCase {
   action sendBack = all { state.proposal == WaitingForOwner(1),
     state' = { ...state, proposal: ownerChoice(state.proposal, 9, 9, 1, SendBack) } }
   action accept = {
-    nondet actor = Set(8, 9).oneOf()
-    nondet read = Set(1, 2).oneOf()
     val current = if (state.proposal == WaitingForOwner(2)) 2 else 1
+    nondet actor = Set(8, 9).oneOf()
+    nondet read = 1.to(current).oneOf()
     val proposal = ownerChoice(state.proposal, actor, 9, if (basisGuard) read else current, Accept)
     all { state.phase == Unresolved,
       state' = if (proposal != state.proposal) { ...state, phase: SentAgain,

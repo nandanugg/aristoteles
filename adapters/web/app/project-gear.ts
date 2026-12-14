@@ -148,11 +148,14 @@ const countIn = (fields: FormData, name: string) => {
   return text === '' ? Number.NaN : Number(text)
 }
 
-// A settings change is one checked Settings proposal: open (Anyone), then submit (the
-// Proposer). The host reviews it and the owner accepts the exact version on the page.
+// A settings change is one checked Settings value: before activation it is a reviewed
+// Settings proposal, and after activation the owner opens its draft and accepts it at once.
 export const settingsProposal = (fields: FormData) => decodeProposal({
   _tag: 'Settings', retryLimit: countIn(fields, 'retryLimit'), hostWait: countIn(fields, 'hostWait'),
 })
+
+const activeSettings = (project: Project) =>
+  project.phase._tag === 'Active' || project.phase._tag === 'Started'
 
 const pendingSettings = (project: Project) =>
   [...project.proposals.values()].filter(({ subject, phase }) =>
@@ -165,8 +168,9 @@ export const settingsDraft = (project: Project) =>
   pendingSettings(project).find(({ phase, subject }) =>
     phase._tag === 'Drafting' && subject._tag === 'Onboarding')
 
-// The gear's one submission: edit the draft when one exists, otherwise open and submit a new
-// Settings proposal. A value equal to the current settings is refused by the engine.
+// The gear's one submission. Before activation it edits the draft or opens and submits a new
+// Settings proposal; after activation the single open also accepts the draft in the same journal
+// append. A value equal to the current settings is refused by the engine.
 export const settingsSubmit = async (
   project: Project, fields: FormData, submit: ScreenProps['submit'],
 ): Promise<ProjectRefusal | null> => {
@@ -174,19 +178,25 @@ export const settingsSubmit = async (
   if (Result.isFailure(decoded) || decoded.success._tag !== 'Settings')
     return refuse('InvalidInput', Rationale.make('Use a retry limit and a whole host wait of one minute or more.'))
   const value = decoded.success
-  const draft = settingsDraft(project)
-  if (draft) {
-    const sent = await submit({ read: project.read, line: 'Proposal', key: draft.key,
+  if (!activeSettings(project)) {
+    const draft = settingsDraft(project)
+    if (draft) {
+      const sent = await submit({ read: project.read, line: 'Proposal', key: draft.key,
+        move: 'submit', input: { value, risk: { _tag: 'None' } } })
+      return Result.isFailure(sent) ? sent.failure : null
+    }
+    const key = ProposalKey.make(randomKey('proposal'))
+    const opened = await submit({ read: project.read, line: 'Proposal', key,
+      move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
+    if (Result.isFailure(opened)) return opened.failure
+    const sent = await submit({ read: opened.success.read, line: 'Proposal', key,
       move: 'submit', input: { value, risk: { _tag: 'None' } } })
     return Result.isFailure(sent) ? sent.failure : null
   }
   const key = ProposalKey.make(randomKey('proposal'))
   const opened = await submit({ read: project.read, line: 'Proposal', key,
     move: 'open', input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value } })
-  if (Result.isFailure(opened)) return opened.failure
-  const sent = await submit({ read: opened.success.read, line: 'Proposal', key,
-    move: 'submit', input: { value, risk: { _tag: 'None' } } })
-  return Result.isFailure(sent) ? sent.failure : null
+  return Result.isFailure(opened) ? opened.failure : null
 }
 
 // The owner can remove a Drafting Settings draft whose proposer cannot send it again (the staff
@@ -218,6 +228,7 @@ function Settings({ project, guidance, submit }: {
 }) {
   const current = settingsOf(project, guidance)
   const accepted = settingsVersion(project, guidance)
+  const active = activeSettings(project)
   const pending = pendingSettings(project)
   const draft = settingsDraft(project)
   // Editing the draft starts from the draft's own value, not from the accepted one.
@@ -232,6 +243,32 @@ function Settings({ project, guidance, submit }: {
       setFailure(await settingsRemove(project, submit))
     } finally { setBusy(false) }
   }
+  if (active) return html`<section class="gear-section" aria-label="Project settings">
+    <h3 class="section-title">${icon(icons.check, 14)} Project settings</h3>
+    <div class="kv"><span class="k">Version</span><span class="v">${accepted
+      ? `v${accepted.number} · accepted in ${accepted.acceptedIn}`
+      : 'Built-in defaults'}</span></div>
+    <div class="kv"><span class="k">Retry limit</span><span class="v">${current.retryLimit}</span></div>
+    <div class="kv"><span class="k">Host wait</span><span class="v">${current.hostWait} minutes</span></div>
+    <p class="muted">A settings change applies at once as your act. An attempt keeps the retry
+      limit it began under.</p>
+    <form onSubmit=${async (event: SubmitEvent) => {
+      event.preventDefault()
+      const form = event.currentTarget
+      if (!(form instanceof HTMLFormElement) || busy) return
+      setBusy(true)
+      try {
+        setFailure(await settingsSubmit(project, new FormData(form), submit))
+      } finally { setBusy(false) }
+    }}>
+      <label class="field">Retry limit<input name="retryLimit" type="number" min="0" step="1"
+        value=${current.retryLimit} required /></label>
+      <label class="field">Host wait in minutes<input name="hostWait" type="number" min="1" step="1"
+        value=${current.hostWait} required /></label>
+      <button class="btn primary" disabled=${busy}>Apply settings</button>
+    </form>
+    ${failure ? html`<p role="alert">${failure.why}</p>` : null}
+  </section>`
   return html`<section class="gear-section" aria-label="Project settings">
     <h3 class="section-title">${icon(icons.check, 14)} Project settings</h3>
     <div class="kv"><span class="k">Version</span><span class="v">${accepted
@@ -358,10 +395,16 @@ function Gear({ project, history, events, submit, markerFiles, theme, flipTheme,
   readonly onClose: () => void
 }) {
   const [tab, setTab] = useState<Tab>('settings')
-  const body = html`<p class="modal-note">The project's own facts, read from the journal. There is no settings file:
+  const note = activeSettings(project)
+    ? `The project's own facts, read from the journal. There is no settings file:
+      the retry limit and host wait change at once as the owner's act, a staff's launch command
+      and subscription are on the Agents tab, and staffing, roles and directions change through
+      proposals. Theme and sound are this browser's preferences.`
+    : `The project's own facts, read from the journal. There is no settings file:
       the retry limit and host wait change through a reviewed settings proposal, a staff's launch
       command and subscription are on the Agents tab, and staffing, roles and directions change
-      through proposals. Theme and sound are this browser's preferences.</p>
+      through proposals. Theme and sound are this browser's preferences.`
+  const body = html`<p class="modal-note">${note}</p>
     <div class="gear-facts" aria-label="Project facts">
       <div class="kv"><span class="k">Owner</span><span class="v">the owner</span></div>
       <div class="kv"><span class="k">Phase</span><span class="v">${phaseWords(project.phase)}</span></div>

@@ -74,7 +74,7 @@ test('the shipped proposal path refuses a mismatched subject and appends no even
 test('every built-in proposal rule quotes its shipped skill and requires both example outcomes', () => {
   const { rules } = proposalReviewDirection
   expect([rules.Direction.length, rules.Responsibility.length, rules.Role.length, rules.Staffing.length,
-    rules.Contract.length, rules.Settings.length]).toEqual([10, 3, 3, 2, 3, 2])
+    rules.Contract.length]).toEqual([10, 3, 3, 2, 3])
   expect(Schema.is(ProposalValue)(proposalReviewDirection)).toBe(false)
   for (const rule of Object.values(rules).flat()) {
     if (rule.verification._tag !== 'Prompt') throw new Error('Expected a built-in prompt rule')
@@ -444,7 +444,7 @@ test('staffing stays effective while a replacement is reviewed, sent back, or re
 ))
 
 
-test('a settings proposal is the only way a setting changes and acceptance pins the version', () => withJournal((path) =>
+test('the owner accepts a Settings draft directly after activation and the version advances', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
@@ -455,44 +455,63 @@ test('a settings proposal is the only way a setting changes and acceptance pins 
     const draft = yield* cliProposal(journal, live.state, { ...line, move: 'open', input: {
       subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
     } })
-    // A draft changes nothing.
+    // A draft changes nothing, and a Settings draft does not submit for review.
     expect(settingsOf(draft.state, journalGuidance(journal).snapshot())).toMatchObject({ retryLimit: 1, hostWait: 10 })
     expect(settingsVersion(draft.state, journalGuidance(journal).snapshot())).toBeUndefined()
+    expect(yield* Effect.result(cliProposal(journal, draft.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })))
+      .toMatchObject(missing('WrongMove'))
     // The built-in defaults are not a change.
     const noop = { line: 'Proposal', key: ProposalKey.make('proposal:settings-noop') } as const
     expect(yield* Effect.result(cliProposal(journal, draft.state, { ...noop, move: 'open', input: {
       subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: settingsValue(1, 10),
     } }))).toMatchObject(missing('InvalidInput'))
-    const submitted = yield* cliProposal(journal, draft.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
-    const proposal = submitted.state.proposals.get(key)
-    if (!proposal) throw new Error('Missing settings proposal')
-    const assigned = yield* assignProposalReview(journal, proposal, session, submitted.state.read)
-    const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-      input: { facts: evidence('Holds', 'Settings') } },
-      { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
-    // A reviewed proposal still changes nothing until the owner accepts it.
-    expect(settingsVersion(reviewed.state, journalGuidance(journal).snapshot())).toBeUndefined()
-    const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
+    const accepted = yield* cliProposal(journal, draft.state, { ...line, move: 'accept', input: {} })
     expect(settingsVersion(accepted.state, journalGuidance(journal).snapshot())).toMatchObject({
       number: 1, acceptedIn: expect.any(Number), value: { _tag: 'Settings', retryLimit: 2, hostWait: 5 },
     })
+    expect(accepted.following.map(({ line: moved, move }) => [moved, move])).toEqual([
+      ['Project', 'apply'],
+    ])
     // A later acceptance counts one version forward from the accepted one.
     const secondValue = settingsValue(3, 4)
     const second = { line: 'Proposal', key: ProposalKey.make('proposal:settings-2') } as const
     const secondDraft = yield* cliProposal(journal, accepted.state, { ...second, move: 'open', input: {
       subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: secondValue,
     } })
-    const secondSubmitted = yield* cliProposal(journal, secondDraft.state, { ...second, move: 'submit', input: { value: secondValue, risk: { _tag: 'None' } } })
-    const secondProposal = secondSubmitted.state.proposals.get(second.key)
-    if (!secondProposal) throw new Error('Missing second settings proposal')
-    const secondAssigned = yield* assignProposalReview(journal, secondProposal, session, secondSubmitted.state.read)
-    const secondReviewed = yield* cliProposal(journal, secondAssigned.state, { ...second, move: 'review',
-      input: { facts: evidence('Holds', 'Settings') } },
-      { _tag: 'Review', session, ...second, queuedIn: secondProposal.changedIn })
-    const secondAccepted = yield* cliProposal(journal, secondReviewed.state, { ...second, move: 'accept', input: {} })
+    const secondAccepted = yield* cliProposal(journal, secondDraft.state, { ...second, move: 'accept', input: {} })
     expect(settingsVersion(secondAccepted.state, journalGuidance(journal).snapshot())).toMatchObject({
       number: 2, value: { retryLimit: 3, hostWait: 4 },
     })
+  }))),
+))
+
+test('Drafting.accept is refused for a Settings draft during onboarding', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const live = yield* startFixtureSession(journal, opened.state)
+    const settingsKey = ProposalKey.make('proposal:settings-onboarding')
+    const settingsLine = { line: 'Proposal', key: settingsKey } as const
+    const settingsDraft = yield* cliProposal(journal, live.state, { ...settingsLine, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: settingsValue(2, 5),
+    } })
+    expect(yield* Effect.result(cliProposal(journal, settingsDraft.state,
+      { ...settingsLine, move: 'accept', input: {} }))).toMatchObject(missing('WrongMove'))
+  }))),
+))
+
+test('Drafting.accept is refused for another subject after activation', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const active = yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
+    const directionKey = ProposalKey.make('proposal:direction-draft')
+    const directionLine = { line: 'Proposal', key: directionKey } as const
+    const directionDraft = yield* cliProposal(journal, active.state, { ...directionLine, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: direction,
+    } })
+    expect(yield* Effect.result(cliProposal(journal, directionDraft.state,
+      { ...directionLine, move: 'accept', input: {} }))).toMatchObject(missing('WrongMove'))
   }))),
 ))
 

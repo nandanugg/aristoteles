@@ -95,7 +95,7 @@ test('the page draws and submits without crypto.randomUUID', () =>
       const settings = dialog.getByRole('region', { name: 'Project settings' })
       const retry = Number(yield* Effect.promise(() => settings.locator('input[name="retryLimit"]').inputValue()))
       yield* Effect.promise(() => settings.locator('input[name="retryLimit"]').fill(String(retry + 1)))
-      yield* Effect.promise(() => settings.getByRole('button', { name: 'Send for review', exact: true }).dispatchEvent('click'))
+      yield* Effect.promise(() => settings.getByRole('button', { name: 'Apply settings', exact: true }).dispatchEvent('click'))
       yield* untilNew('Settings', beforeSettings)
     } finally {
       yield* Effect.promise(() => browser.close())

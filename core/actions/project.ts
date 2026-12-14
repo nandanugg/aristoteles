@@ -144,11 +144,16 @@ export const commitProjectMove = (
         if (Result.isFailure(planned)) return Result.fail(planned.failure)
         // A relayed act's move carries its ordinary consequences in the same batch.
         const moveCompanions = (): Result.Result<readonly MoveInput[], Refusal> => {
-          const [move] = following
-          if (entry.line !== 'Act' || following.length !== 1 || !move) return Result.succeed([])
-          const applied = applyEvent(primary, move, nextHistory)
-          return Result.isFailure(applied) ? Result.fail(applied.failure)
-            : Result.succeed(requiredFollowing(move, applied.success, nextHistory) ?? [])
+          if (entry.line !== 'Act' || !following.length) return Result.succeed([])
+          let simulated = primary
+          const extra: MoveInput[] = []
+          for (const move of following) {
+            const applied = applyEvent(simulated, move, nextHistory)
+            if (Result.isFailure(applied)) return Result.fail(applied.failure)
+            simulated = applied.success
+            extra.push(...(requiredFollowing(move, simulated, nextHistory) ?? []))
+          }
+          return Result.succeed(extra)
         }
         const companions = Result.flatMap(moveCompanions(), (extra) => {
           const grown = append(extra)
@@ -202,7 +207,7 @@ export const commitProjectMove = (
 const planProjectMoves = (
   state: Project, events: readonly StoredEvent[], history: History, number: number,
   actor: StoredActor, read: Of<typeof ReadPosition>, at: Of<typeof StoredEvent>['at'],
-  build: BuildMoves, head?: Of<typeof TaskKey>,
+  build: BuildMoves, head?: Of<typeof TaskKey>, chainReads = false,
 ): Result.Result<readonly StoredEvent[], Refusal> => {
   if (read > readPosition(state)) return Result.fail(refuse('Stale', Rationale.make('That read is ahead of the journal.')))
   return Result.flatMap(build(state, events, history), (moves) => {
@@ -214,7 +219,8 @@ const planProjectMoves = (
       const eventNumber = EventNumber.make(Math.min(number + written.length, Number.MAX_SAFE_INTEGER))
       const entry: StoredEvent = { ...move, number: eventNumber,
         actor: companion ? { _tag: 'Human' } : actor,
-        read: companion ? ReadPosition.make(eventNumber - 1) : read, at }
+        read: companion || (chainReads && written.length > 0)
+          ? ReadPosition.make(eventNumber - 1) : read, at }
       if (!Schema.is(StoredEvent)(entry))
         return Result.fail(refuse('WrongMove', Rationale.make('The stored input must match the move on its line.')))
       written.push(entry)
@@ -252,11 +258,12 @@ export const commitProjectMoves = (
   journal: Journal, actor: StoredActor, read: Of<typeof ReadPosition>, build: BuildMoves,
   head?: Of<typeof TaskKey>,
   guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = journalGuidance(journal).snapshot(),
+  chainReads = false,
 ): Effect.Effect<Committed, Refusal> => Effect.gen(function* () {
   const at = yield* DateTime.now
   const edit: Write = (events, number) => Result.flatMap(foldWithHistory(events, null, guidance), (journalFold) => {
     const { state, history } = journalFold
-    return Result.flatMap(planProjectMoves(state!, events, history, number, actor, read, at, build, head), (written) => {
+    return Result.flatMap(planProjectMoves(state!, events, history, number, actor, read, at, build, head, chainReads), (written) => {
       const folded = continueFolded(written, journalFold)
       if (Result.isFailure(folded)) return Result.fail(folded.failure)
       const next = folded.success.state
@@ -275,13 +282,14 @@ export const previewProjectMoves = (
   journal: Journal, actor: StoredActor, read: Of<typeof ReadPosition>, build: BuildMoves,
   head?: Of<typeof TaskKey>,
   guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = journalGuidance(journal).snapshot(),
+  chainReads = false,
 ): Effect.Effect<readonly StoredEvent[], Refusal> => Effect.gen(function* () {
   const at = yield* DateTime.now
   const events = yield* journal.eventsAfter(ReadPosition.make(0))
   const journalFold = yield* Effect.fromResult(foldWithHistory(events, null, guidance))
   return yield* Effect.fromResult(planProjectMoves(
     journalFold.state!, events, journalFold.history, (events.at(-1)?.number ?? 0) + 1,
-    actor, read, at, build, head))
+    actor, read, at, build, head, chainReads))
 })
 
 const wrongActor = () => refuse('WrongActor', Rationale.make('Use the input for your authenticated actor.'))
@@ -478,7 +486,14 @@ const moveFor = (
         ? moved({ ...request, from: 'Drafting', input: {} })
         : moved({ ...request, from: 'WaitingForOwner', input: {} })
     }
-    case 'accept':
+    case 'accept': {
+      // A Settings change is accepted from its own draft; every other accept waits for
+      // the owner after its review.
+      const stage = project.proposals.get(request.key)
+      const from = stage?.phase._tag === 'Drafting' && stage.subject.value._tag === 'Settings'
+        ? 'Drafting' : 'WaitingForOwner'
+      return moved({ ...request, from })
+    }
     case 'sendBack': return moved({ ...request, from: 'WaitingForOwner' })
     case 'review': {
       const { line, key, input: { facts } } = request
@@ -505,11 +520,13 @@ const normalizeReview = (input: unknown): unknown => {
   return { ...record, input: { members: [{ task: record.key, facts: value.facts }] } }
 }
 
-export const submit = (journal: Journal, input: unknown): Effect.Effect<Committed, Refusal, Authority> =>
+export const submit = (
+  journal: Journal, input: unknown, options: { readonly settingsAtOnce?: boolean } = {},
+): Effect.Effect<Committed, Refusal, Authority> =>
   Effect.flatMap(
     Effect.mapError(readSubmission(normalizeReview(input)), () =>
       refuse('InvalidInput', Rationale.make('The submission does not match the checked input.'))),
-    (request) => submitChecked(journal, request),
+    (request) => submitChecked(journal, request, options),
   )
 
 export type GuidanceSync = Readonly<{
@@ -705,9 +722,13 @@ export const syncGuidance = (journal: Journal): Effect.Effect<GuidanceSync, Refu
   return { status: changed ? 'Synced' : 'Current', notices }
 })
 
-export const submitChecked = (journal: Journal, request: Submission): Effect.Effect<Committed, Refusal, Authority> =>
+export const submitChecked = (
+  journal: Journal, request: Submission, options: { readonly settingsAtOnce?: boolean } = {},
+): Effect.Effect<Committed, Refusal, Authority> =>
   Effect.gen(function* () {
     const authority = yield* (yield* Authority).actor
+    const settingsOpen = options.settingsAtOnce === true && request.line === 'Proposal' &&
+      request.move === 'open' && request.input.value._tag === 'Settings'
     const duty = request.line === 'Task' && request.move === 'open' && request.input._tag === 'Partition'
       ? 'Owner' : submissionParty(request)
     const party = typeof duty === 'string' ? duty : undefined
@@ -745,14 +766,25 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
         ? yield* appendOpeningGuidance(journal, loaded.state, source, (yield* DateTime.now))
         : { versions: [], reserved: [] }
       const build = (_project: Projection, _events: readonly StoredEvent[], history: History) =>
-        Result.map(moveFor(_project, request, authenticated, history), (move) => {
+        Result.flatMap(moveFor(_project, request, authenticated, history), (move) => {
           const moves = Array.isArray(move) ? move : [move]
-          if (!opening.versions.length) return moves
-          const [next, ...rest] = moves
-          // The activation event records the opening picks; its roles and staffing are already
-          // the project's own opening values, so no value is copied into the work journal.
-          return next && next.line === 'Project' && next.move === 'next'
-            ? [{ ...next, input: { ...next.input, picks: opening.versions } }, ...rest] : moves
+          const [first, ...rest] = moves
+          const expanded = opening.versions.length && first?.line === 'Project' && first.move === 'next'
+            // The activation event records the opening picks; its roles and staffing are already
+            // the project's own opening values, so no value is copied into the work journal.
+            ? [{ ...first, input: { ...first.input, picks: opening.versions } }, ...rest]
+            : moves
+          if (!settingsOpen || !_project ||
+              (_project.phase._tag !== 'Active' && _project.phase._tag !== 'Started'))
+            return Result.succeed(expanded)
+          const open = expanded[0]
+          if (!open || open.line !== 'Proposal' || open.move !== 'open')
+            return Result.succeed(expanded)
+          return Result.succeed([
+            open,
+            { line: 'Proposal', key: open.key, from: 'Drafting', move: 'accept', input: {} } as const,
+            ...expanded.slice(1),
+          ])
         })
       // A sync is the engine's own read: a submission acts at the position it left. Without
       // one, the caller's read is kept so stale submissions still refuse.
@@ -780,12 +812,12 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
           }
         }
       }
-      const preview = previewProjectMoves(journal, actor, read, build, head, plannedGuidance)
+      const preview = previewProjectMoves(journal, actor, read, build, head, plannedGuidance, settingsOpen)
         .pipe(Effect.tapError(() => discardGuidance(journal, opening.reserved)))
       const commit = Effect.flatMap(preview, (planned) => {
         return Effect.flatMap(load, ({ state, history }) => {
           if (!state || !source) {
-            return commitProjectMoves(journal, actor, read, build, head)
+            return commitProjectMoves(journal, actor, read, build, head, undefined, settingsOpen)
               .pipe(Effect.tapError(() => discardGuidance(journal, opening.reserved)))
           }
           return Effect.gen(function* () {
@@ -796,7 +828,7 @@ export const submitChecked = (journal: Journal, request: Submission): Effect.Eff
             // the store, but this journal's own acceptance and rechecks must resolve them.
             const guidance = new Map(plannedGuidance)
             for (const entry of reserved) guidance.set(guidanceKey(entry.version), entry.row.value)
-            const committed = yield* commitProjectMoves(journal, actor, read, build, head, guidance)
+            const committed = yield* commitProjectMoves(journal, actor, read, build, head, guidance, settingsOpen)
               .pipe(Effect.tapError(() => discardGuidance(journal, reserved)))
             // The journal is committed; a row the store could not mark stays Pending for the
             // next sync to finish. commitGuidance reports each problem and never refuses this

@@ -10,6 +10,10 @@ transitions from [lines](lines.qnt), [people](people.qnt), or
 `waitLine` module in [lines](lines.qnt); the dead-end checks import it instead of copying
 the table.
 
+`settingsAccept` covers the owner's direct `Drafting.accept` on a Settings draft: only a
+Settings draft after activation is admitted; another subject or an onboarding draft is refused.
+Its guard is `settingsAcceptGuard`.
+
 `fixJudgement` covers the Pipeline's judgement of a guidance fix: a Direct fix is accepted by
 its review hold, and a Risky fix goes to the owner. Once a fix has been Risky, or the owner
 sent it back, a later Direct resubmit is refused; the mutant allows that downgrade. The AI

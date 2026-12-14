@@ -45,7 +45,7 @@ export const projectSubmission = (
     try: async (): Promise<unknown> => request.json(),
     catch: () => refuse('InvalidInput', Rationale.make('Send a checked project submission.')),
   })
-  return Effect.matchEffect(Effect.flatMap(input, (body) => submit(journal, body)), {
+  return Effect.matchEffect(Effect.flatMap(input, (body) => submit(journal, body, { settingsAtOnce: true })), {
     onSuccess: ({ event, following }) => Effect.gen(function* () {
       if (review && (event.line === 'Proposal' && (event.from !== null || event.move === 'submit') ||
           following.some((entry) => entry.line === 'Proposal' && entry.move === 'remove')))

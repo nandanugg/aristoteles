@@ -92,7 +92,8 @@ Onboarding is made of proposals. Each draft has a subject and a value:
   raised task.
 
 Draft with `work onboard submit` and `move: open` or `move: submit`. Outside onboarding, a
-submitted proposal gets a fresh child review. The child runs `work wait`, reads the exact
+submitted proposal gets a fresh child review, except a Settings change: after activation the
+owner opens its draft and accepts it directly. The child runs `work wait`, reads the exact
 draft, and submits facts under `work review` (or `work onboard submit` for a proposal
 response). Every built-in criterion gets one outcome, and any finding names its evidence. The
 owner accepts the exact reviewed version or sends it back with a reason. A changed version goes
@@ -227,6 +228,13 @@ the acceptance reads the accepted settings and pins the new limit. The host wait
 on a session: `work session launch` reads the accepted value once when its wait begins, so a
 later acceptance does not move a wait already under way.
 
+A settings change is the owner's own act, with two ways to make it. In the gear's Settings tab,
+edit the retry limit and host wait and choose **Apply settings**; the change applies at once as
+the next settings version. Or tell the host in conversation; the host relays a `Settings` act
+with the new values and the owner's reason, and it applies at once on the owner's behalf. There
+is no fresh review and no separate acceptance. A value equal to the current settings is refused
+with `Change at least one setting.`
+
 Change the retry limit when reviews show a task reworked beyond what its work needs. Change
 the host wait when a pane takes longer than the owner is willing to wait. Give the person the
 evidence for the change and let them decide.
@@ -237,8 +245,8 @@ The bound host relays the owner's instruction as an Act: the owner's words and t
 The move's bucket decides what happens:
 
 - **Direct** — applies at once as the owner's act: an answer to an owner question, a send back
-  of a proposal waiting for the owner, a raised brief correction, take as is, try again, or
-  start work.
+  of a proposal waiting for the owner, a raised brief correction, take as is, try again, start
+  work, or a settings change.
 - **Ask** — recorded as asked until the owner accepts or declines: `Drop` and `Accept`
   (a task fix, staffing, a project-wide direction, a responsibility edit, or a new role).
 - **Judged** — `Split` carries the host's risk judgement; the host says whether it applies at
@@ -272,7 +280,9 @@ models, subscriptions, and launch templates. `work guide task`, `split`, `contra
 command, input file, and refusal. `work guide troubleshooting` maps common refusals to the next
 step.
 
-## A complete settings proposal
+## A complete settings change
+
+Open the Settings draft:
 
 ```yaml
 # schema: ProposalSubmission
@@ -285,6 +295,10 @@ input:
   value: { _tag: Settings, retryLimit: 2, hostWait: 15 }
 ```
 
+After activation the owner accepts that draft directly (`work onboard accept proposal:settings`
+or the gear's apply), which applies the new version at once. During onboarding the same draft
+submits to the owner and waits for the owner's acceptance.
+
 ## Run facts
 
 A run is a root task, and its facts describe the run itself. `mode` is a declared context word;
@@ -293,4 +307,4 @@ A run is a root task, and its facts describe the run itself. `mode` is a declare
 root task opened. A run without a budget fact has no limit. Every item start reads them: a full
 run refuses with `NoCapacity`, and a spent run raises `Budget` until its sender requests more
 and the owner extends it with `work add-budget`. The page, the brief and `work wait` show the
-same meter, and the journal's format 57 holds every move and operation.
+same meter, and the journal's format 68 holds every move and operation.

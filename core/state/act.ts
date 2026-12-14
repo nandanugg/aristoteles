@@ -1,9 +1,10 @@
 import { Result } from 'effect'
 import {
   aiStaffOf, boundHostSession, hostRole, latestSession, openAskFor, relayedRisk, moveChangedIn,
-  moveProblem, EventNumber, Rationale, refuse,
+  moveProblem, EventNumber, Rationale, ReadPosition, refuse,
   type Of, type Project, type ActEvent, type Refusal, type RelayedAct,
 } from '../schema/project.ts'
+import { relayedMoves } from './required-following.ts'
 
 const wrongMove = (why = 'That move does not follow the act’s phase.') =>
   Result.fail(refuse('WrongMove', Rationale.make(why)))
@@ -40,9 +41,14 @@ const relaying = (
   if (changed > read) return stale('The move changed before the host read it.')
   const existing = openAskFor(project, move)
   if (existing) return wrongMove('An ask for that exact move is already open as ' + existing.key + '.')
+  // The applied event is the last ordinary move this act relays in its batch: one move for
+  // every direct act, or the draft open and its accept for a Settings change.
+  const ordinary = relayedMoves({ ...project, read: ReadPosition.make(number) }, move)
   return Result.succeed({
     key, move, words, risk, relayedBy: actor.key, askedIn: number,
-    phase: risk._tag === 'Direct' ? { _tag: 'Applied', in: EventNumber.make(number + 1) } : { _tag: 'Asked' },
+    phase: risk._tag === 'Direct'
+      ? { _tag: 'Applied', in: EventNumber.make(number + ordinary.length) }
+      : { _tag: 'Asked' },
     changedIn: number,
   })
 }

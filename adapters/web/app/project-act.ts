@@ -160,6 +160,12 @@ export const actEffectLines = (project: Project, move: Of<typeof ActMove>): read
     case 'Start': return [Markdown.make('Start the project work.')]
     case 'Drop': return dropEffectLines(taskLabel(project, move.task), move)
     case 'Accept': return acceptEffectLines(project, move)
+    case 'Settings': return [
+      Markdown.make('Change the project settings'),
+      Markdown.make(`Retry limit · ${move.retryLimit}`),
+      Markdown.make(`Host wait · ${move.hostWait} minutes`),
+      Markdown.make(`Why: ${move.why}`),
+    ]
     case 'Split':
       return splitEffectLines(move.partition,
         (key) => roleLabel(project, key), (key) => taskLabel(project, key))

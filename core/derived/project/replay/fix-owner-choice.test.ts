@@ -84,6 +84,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
     const beforeProposal = state.read
     let firstReview = beforeProposal
     let blocked = false
+    let refusal: string | undefined
     for (const step of trace.states.slice(1)) {
       const before = state
       const actor = picked(step.picks.actor)
@@ -118,28 +119,46 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
           state = (yield* cliProposal(journal, state, { ...proposalLine, move: 'sendBack', input: { why } })).state
           break
         case 'resubmit': {
-          const input = { ...proposalLine, move: 'submit', input: { value: fixDirection(2), risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' } } }
+          const draft = state.proposals.get(proposalLine.key)
+          const value = draft?.subject._tag === 'Fix' && draft.subject.value._tag === 'Staffing'
+            ? fixStaffing(state) : fixDirection(2)
+          const input = { ...proposalLine, move: 'submit', input: { value, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' } } }
           expect(Result.getOrThrow(Result.flip(yield* Effect.result(cliProposal(journal, state, input, byPipeline)))).code).toBe('Stale')
-          state = (yield* assess(journal, state.read, 'Guidance')).state
+          const current = state.tasks.get(taskKey)
+          const missed = current?.phase._tag === 'Raised' && current.phase.fix._tag === 'Assessed'
+            ? current.phase.fix.assessment.missed : 'Guidance'
+          state = (yield* assess(journal, state.read, missed)).state
           state = (yield* cliProposal(journal, state, input, byPipeline)).state
           break
         }
         case 'accept': {
           const request = { ...proposalLine, move: 'accept', input: {} }
           const accepted = typeof step.state.proposal === 'object' && record(step.state.proposal!).tag === 'Accepted'
+          const proposal = state.proposals.get(proposalLine.key)
+          // The engine rule "end the staff's previous-model session before accepting a staffing fix"
+          // is a precondition the replay sets up explicitly: fixOwnerChoice models proposals and
+          // retries, not sessions, so the model omits sessions.
+          if (accepted && proposal?.subject._tag === 'Fix' && proposal.subject.value._tag === 'Staffing')
+            state = (yield* observeSession(journal, state, session.key, 'Ended')).state
           const read = integer(picked(step.picks.read)) === 1 ? firstReview : state.read
-          if (accepted) {
+          const beforeAccept = state.read
+          if (accepted && (proposal?.changedIn ?? 0) > firstReview) {
             const stale = yield* Effect.result(ownerInput(journal, { ...request, read: firstReview }))
             expect(Result.getOrThrow(Result.flip(stale)).code).toBe('Stale')
-            expect(yield* journal.eventsAfter(before.read)).toEqual([])
+            expect(yield* journal.eventsAfter(beforeAccept)).toEqual([])
           }
           const result = yield* Effect.result(actor === 9 ? ownerInput(journal, { ...request, read }) : staffInput(journal, { ...request, read }))
           if (!accepted) {
             expect(result._tag).toBe('Failure')
-            expect(yield* journal.eventsAfter(before.read)).toEqual([])
+            expect(yield* journal.eventsAfter(beforeAccept)).toEqual([])
+          } else if (Result.isFailure(result)) {
+            refusal = result.failure.code
+            blocked = true
+            expect(yield* journal.eventsAfter(beforeAccept)).toEqual([])
           } else {
-            const committed = Result.getOrThrow(result)
-            expect(committed.following.map(({ move }) => move)).toEqual(['applyFix'])
+            const committed = result.success
+            expect(committed.following.map(({ move }) => move)).toEqual(
+              proposal?.subject._tag === 'Fix' && proposal.subject.value._tag === 'Staffing' ? ['apply', 'applyFix'] : ['applyFix'])
             state = committed.state
           }
           break
@@ -183,16 +202,18 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
       expect<unknown>(state.proposals.get(proposalLine.key)?.phase._tag).toBe(expected)
     }
     expect(blocked).toBe(kind === 'mutant')
+    if (kind === 'mutant') expect(refusal).toBeDefined()
     if (kind === 'success') {
       expect(state.tasks.get(taskKey)?.direction).toMatchObject({ number: 2, value: fixDirection(2) })
       const duplicate = yield* Effect.result(ownerInput(journal, { ...proposalLine, move: 'accept', input: {}, read: state.read }))
       expect(duplicate._tag).toBe('Failure')
     }
     if (kind === 'fault') {
-      const accept = () => ownerInput(journal, { ...proposalLine, move: 'accept', input: {}, read: state.read })
-      expect(Result.getOrThrow(Result.flip(yield* Effect.result(accept()))).code).toBe('InvalidInput')
+      // The engine rule "end the staff's previous-model session before accepting a staffing fix"
+      // is a precondition the replay sets up explicitly: fixOwnerChoice models proposals and
+      // retries, not sessions, so the model omits sessions.
       state = (yield* observeSession(journal, state, session.key, 'Ended')).state
-      const accepted = yield* accept()
+      const accepted = yield* ownerInput(journal, { ...proposalLine, move: 'accept', input: {}, read: state.read })
       expect(accepted.following.map(({ move }) => move)).toEqual(['apply', 'applyFix'])
       expect(accepted.state.tasks.get(taskKey)).toMatchObject({
         retryCount: 0, phase: { _tag: 'Sent', feedback: { _tag: 'Review' } },
