@@ -96,4 +96,4 @@ table above only.
 | Owner-wait badge | `WaitKind` = `System | Guidance | Relay | Question | Proposal | Activation` |
 | Project name | `ProjectName` = lowercase letters, digits and dashes, beginning with a letter, at most 64 characters (`billing-v2` yes; `Billing V2` and `2nd-try` no) |
 | Brief | `Brief` = the staff instruction text; carried as `brief` on Task, TaskDraft, PartDraft, Stage, Direction, Standard, Rule and Artifact |
-| Summary | `Summary` = `{ lead, points }`: a summary written for the owner in Pyramid order, one lead sentence then a non-empty list of supporting points; carried on Direction, Standard, Responsibility and Task (and TaskDraft/PartDraft); never sent to staff |
+| Summary | `Summary` = `{ lead, points }`: owner-facing text in Pyramid order, one `lead` sentence then a non-empty list of supporting `points`; carried on Direction, Standard, Responsibility and Task (and TaskDraft/PartDraft) |

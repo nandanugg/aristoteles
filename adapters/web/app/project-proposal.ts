@@ -6,7 +6,7 @@ import { Result } from 'effect'
 import {
   Rationale, Name, guidanceFixReviewRule, proposalArtifactDiff, roleOf, type Of, type Project, type Proposal as ProjectProposal,
   type ProposalKey, type ProposalValue, type ReadPosition, type Refusal as ProjectRefusal,
-  type ReviewFacts, type Submission,
+  type ReviewCriterion, type ReviewFacts, type Submission,
 } from '../../../core/schema/project.ts'
 import { proposalMoves } from '../../../core/derived/project/review.ts'
 import { taskProblemWords } from '../../../core/derived/project/owner-waits.ts'
@@ -15,6 +15,7 @@ import { staffingView } from './project-staffing.ts'
 import { modal } from './modal.ts'
 import type { ProposalReply } from './project-api.ts'
 import { contractBasisWords, taskCriterionWords } from '../../words/project.ts'
+import { summaryView } from './summary.ts'
 
 const nameIn = (value: object): string | undefined => {
   const name = (value as { readonly name?: unknown }).name
@@ -32,6 +33,15 @@ export const proposalTitle = (project: Project, value: ProposalValue): string =>
   return nameIn(value) ?? 'Proposal'
 }
 
+// A review criterion's owner-facing view: a standard shows its summary; a rule or direction
+// criterion its brief; a contract promise its text.
+const criterionOwner = (criterion: ReviewCriterion): ReturnType<typeof html> | string =>
+  criterion._tag === 'Standard' ? summaryView({ summary: criterion.summary })
+    : criterion._tag === 'Contract' ? String(criterion.text)
+      : String(criterion.brief)
+const quotedCriterion = (criterion: ReviewCriterion): ReturnType<typeof html> | string =>
+  criterion._tag === 'Standard' ? summaryView({ summary: criterion.summary }) : `"${criterionOwner(criterion)}"`
+
 // The review facts the host sends back stay on the proposal's card: every outcome and every
 // finding, with the evidence that proves it. A card that waits for the owner and a card the host
 // sent back read the same facts, so a finding is never dropped with the phase that carried it.
@@ -42,7 +52,7 @@ function ReviewFactsView({ facts }: {
     <h4>Review facts</h4>
     <ul>${facts.outcomes.map((outcome, index) => html`<li key=${index}>
       <strong>${outcome.criterion.name} · ${outcome._tag}</strong>
-      <p>${outcome.criterion.text}</p>
+      <p>${criterionOwner(outcome.criterion)}</p>
       ${reviewEvidence({ evidence: outcome.evidence })}</li>`)}</ul>
     ${facts.findings.length ? html`<ul aria-label="Findings">${facts.findings.map((finding, index) => html`<li key=${index}>
       <p>${finding.text}</p>${reviewEvidence({ evidence: finding.evidence })}</li>`)}</ul>` : null}
@@ -66,9 +76,9 @@ export const artifactChanges = (diff: ReturnType<typeof proposalArtifactDiff>) =
         <h4>Artifact changes</h4>
         <ul>
           ${diff.added.map((artifact) => html`<li key=${'added:' + artifact.name}>
-            + ${artifact.name} (${artifact.access}, ${artifact.count}) — ${artifact.summary}</li>`)}
+            + ${artifact.name} (${artifact.access}, ${artifact.count})</li>`)}
           ${diff.removed.map((artifact) => html`<li key=${'removed:' + artifact.name}>
-            - ${artifact.name} (${artifact.access}, ${artifact.count}) — ${artifact.summary}</li>`)}
+            - ${artifact.name} (${artifact.access}, ${artifact.count})</li>`)}
         </ul>
       </div>`
     : null
@@ -137,21 +147,22 @@ function FixReview({ proposal, project, guidance, read, submit }: {
     : subject.value._tag !== 'Direction' ? (subject.value._tag === 'Staffing'
       ? staffingView({ plan: subject.value, project })
       : html`<p>${subject.value._tag === 'Settings'
-        ? 'The project settings change.' : subject.value.summary}</p>`)
+        ? 'The project settings change.' : subject.value._tag === 'Responsibility' || subject.value._tag === 'Role'
+          ? summaryView({ summary: subject.value.summary }) : 'The guidance changes.'}</p>`)
       : change === undefined ? null : html`
         <section aria-label="Guidance change">
           <h4>Changed rules</h4>
           ${change.rewritten.length ? html`<ul aria-label="Rewritten rules">${change.rewritten.map((pair, index) =>
             html`<li key=${'rewritten:' + index} class="criterion-rewrite">
               <strong>${taskCriterionWords(project, task, pair.now)}</strong>
-              <p class="muted">was: "${pair.was.text}"</p>
-              <p class="muted">now: "${pair.now.text}"</p></li>`)}</ul>` : null}
+              <p class="muted">was: ${quotedCriterion(pair.was)}</p>
+              <p class="muted">now: ${quotedCriterion(pair.now)}</p></li>`)}</ul>` : null}
           ${added.length ? html`<ul>${added.map((criterion, index) =>
-            html`<li key=${'added:' + index}>${taskCriterionWords(project, task, criterion)} · ${criterion.text}</li>`)}</ul>`
+            html`<li key=${'added:' + index}>${taskCriterionWords(project, task, criterion)} · ${criterionOwner(criterion)}</li>`)}</ul>`
             : change.rewritten.length ? null : html`<p class="muted">No rule is added or rewritten.</p>`}
           <h4>Removed rules</h4>
           ${removed.length ? html`<ul>${removed.map((criterion, index) =>
-            html`<li key=${'removed:' + index}>${taskCriterionWords(project, task, criterion)} · ${criterion.text}</li>`)}</ul>`
+            html`<li key=${'removed:' + index}>${taskCriterionWords(project, task, criterion)} · ${criterionOwner(criterion)}</li>`)}</ul>`
             : html`<p class="muted">No rule is removed.</p>`}
           <p class="muted">${change.unaffected.length} other ${change.unaffected.length === 1 ? 'rule' : 'rules'} unchanged.</p>
         </section>`
@@ -175,7 +186,7 @@ function FixReview({ proposal, project, guidance, read, submit }: {
         ${refused ? html`<p role="alert">Review refused: ${refused.why}</p>
           ${risk._tag === 'Direct' ? html`<section aria-label="Refused review facts">
             <p><strong>${guidanceFixReviewRule.name} · Holds</strong></p>
-            <p class="muted">${guidanceFixReviewRule.text}</p></section>` : null}` : null}
+            <p class="muted">${guidanceFixReviewRule.brief}</p></section>` : null}` : null}
         <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
           ${may('accept') ? html`<button class="btn primary" disabled=${busy}
             onClick=${() => void choose({ move: 'accept', input: {} })}>Accept</button>` : null}
@@ -241,13 +252,13 @@ function ProposalCard({ proposal, project, guidance, read, submit, openDirection
         : value._tag === 'Settings' ? html`<ul aria-label="Settings values">
           <li>Retry limit · ${value.retryLimit}</li>
           <li>Host wait · ${value.hostWait} minutes</li></ul>`
-          : value._tag === 'Direction' ? html`<p>${value.summary}</p>
+          : value._tag === 'Direction' ? html`<div>${summaryView({ summary: value.summary })}</div>
             ${artifactChanges(proposalArtifactDiff(project, guidance, proposal))}
             <button class="btn" type="button"
               onClick=${() => openDirection(proposal.key)}>Read direction</button>`
             : value._tag === 'Pick' ? html`<ul aria-label="Picked guidance">
               ${value.picked.map((version) => html`<li>${version.kind} · ${version.name} · version ${version.number}</li>`)}</ul>`
-              : html`<p>${value.summary}</p><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}
+              : html`<div>${summaryView({ summary: value.summary })}</div><p>${value.introduction}</p><ul>${value.duties.map((duty) => html`<li>${duty}</li>`)}</ul>`}
     ${phase._tag === 'WaitingForOwner' ? html`
       <div class="review-actions" style=${{ display: 'flex', gap: '8px', alignItems: 'end', flexWrap: 'wrap' }}>
         ${may('accept') ? html`<button class="btn primary" disabled=${busy}

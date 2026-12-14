@@ -7,7 +7,7 @@ import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { heldTasks } from '../../core/derived/project/session-read.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, type ActMove, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, ShortAnswer, Summary, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, type ActMove, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
@@ -15,6 +15,18 @@ export const TaskBriefText = Schema.String
   .check(Schema.isPattern(/[^\s\0]/u), Schema.makeFilter((value) => !value.includes('\0')))
   .pipe(Schema.brand('TaskBriefText'))
 export type TaskBriefText = Of<typeof TaskBriefText>
+
+// One summary as lines in Pyramid order: its lead sentence, then its supporting points.
+const summaryLines = (summary: Of<typeof Summary>): readonly Of<typeof Markdown>[] =>
+  [Markdown.make(String(summary.lead)), ...summary.points.map((point) => Markdown.make('- ' + String(point)))]
+
+// One summary inline in Pyramid order, for titles and compact owner lines.
+export const summaryWords = (summary: Of<typeof Summary>): string =>
+  [String(summary.lead), ...summary.points.map(String)].join(' ')
+
+// A review criterion's own words: the staff brief, or the contract promise text.
+export const criterionBrief = (criterion: ReviewCriterion): string =>
+  criterion._tag === 'Contract' ? String(criterion.text) : String(criterion.brief)
 
 // Every next attempt opens by observing what the earlier attempt left. The three
 // outcomes keep a partly applied change from being redone as fresh work.
@@ -181,15 +193,15 @@ export const projectTaskWords = (
       ]
     }),
     `Task ${task.key}: ${task.name}`,
-    `Goal: ${task.goal}`,
+    `Brief: ${task.brief}`,
     `Direction: ${task.direction.value.name} (version ${task.direction.number})`,
     `Role: ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} (responsibility version ${task.responsibility.number})`,
     ...task.responsibility.value.duties,
     `Reviewer ${roleOf(project, task.reviewer.key)?.name ?? task.reviewer.key}` +
       ` (responsibility version ${task.reviewerResponsibility.number})`,
     ...task.reviewerResponsibility.value.duties,
-    ...task.direction.value.stages.map((stage) => `${stage.name}: ${stage.work}`),
-    ...taskReviewCriteria(project, task).map((rule) => `${taskCriterionWords(project, task, rule)}: ${rule.text}`),
+    ...task.direction.value.stages.map((stage) => `${stage.name}: ${stage.brief}`),
+    ...taskReviewCriteria(project, task).map((rule) => `${taskCriterionWords(project, task, rule)}: ${criterionBrief(rule)}`),
     `Phase: ${phase._tag}`,
     ...(() => {
       // Run facts live on the root; every part reads its run's one limit.
@@ -275,8 +287,8 @@ export const projectTaskWords = (
     ...(phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? [`Taken as is: ${phase.accepted.why}`] : []),
     ...(recheck ? [
       `Recheck of Done at ${recheck.result.doneIn} under direction version ${recheck.direction.number}`,
-      ...recheck.changed.map((criterion) => `To check: ${taskCriterionWords(project, task, criterion)}: ${criterion.text}`),
-      ...recheck.removed.map((criterion) => `Removed guidance: ${taskCriterionWords(project, task, criterion)}: ${criterion.text}`),
+      ...recheck.changed.map((criterion) => `To check: ${taskCriterionWords(project, task, criterion)}: ${criterionBrief(criterion)}`),
+      ...recheck.removed.map((criterion) => `Removed guidance: ${taskCriterionWords(project, task, criterion)}: ${criterionBrief(criterion)}`),
       ...recheck.unaffected.map((outcome) =>
         `Unaffected outcome: ${taskCriterionWords(project, task, outcome.criterion)} · ${outcome._tag}`),
     ] : []),
@@ -362,7 +374,7 @@ export const projectIntroductionWords = (
     if (!role) return []
     const responsibility = responsibilityOf(project, role.key) ?? role.responsibility
     const { summary, introduction, duties } = responsibility.value
-    return [`Role ${role.name}`, summary, introduction, ...duties.map((duty) => `- ${duty}`)]
+    return [`Role ${role.name}`, ...summaryLines(summary), introduction, ...duties.map((duty) => `- ${duty}`)]
   })
   const directions = acceptedDirections(project, guidance)
   return Introduction.make([
@@ -446,9 +458,11 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             const { value } = proposal.subject
             const { number } = proposal.phase
             if (value._tag === 'Responsibility')
-              return `Applied responsibility for ${roleOf(project, value.role)?.name ?? value.role} (version ${number})\n${value.summary}\n${value.introduction}\n${value.duties.map((duty) => '- ' + duty).join('\n')}`
+              return [`Applied responsibility for ${roleOf(project, value.role)?.name ?? value.role} (version ${number})`,
+                ...summaryLines(value.summary), value.introduction, ...value.duties.map((duty) => '- ' + duty)].join('\n')
             if (value._tag === 'Role')
-              return `Added role ${value.name} (version ${number})\n${value.summary}\n${value.introduction}\n${value.duties.map((duty) => '- ' + duty).join('\n')}`
+              return [`Added role ${value.name} (version ${number})`,
+                ...summaryLines(value.summary), value.introduction, ...value.duties.map((duty) => '- ' + duty)].join('\n')
             if (value._tag === 'Staffing') {
               const staff = value.staff.get(session.staff)
               return [`Applied staffing (version ${number})`, ...(staff
@@ -458,7 +472,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             if (value._tag === 'Settings')
               return `Applied settings (version ${number})\nretry limit ${value.retryLimit} · host wait ${value.hostWait} minutes`
             if (value._tag === 'Direction')
-              return `Applied direction ${value.name} (version ${number})\n${value.summary}`
+              return [`Applied direction ${value.name} (version ${number})`, ...summaryLines(value.summary)].join('\n')
           }
         }
         if (event.from === 'Activating' && event.move === 'next') return 'Project is active.'
@@ -542,7 +556,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             return parent ? `Task ${event.key} sent as part of ${parent.key}.` : `Task ${event.key} sent as a part.`
           }
           if (event.input._tag === 'Partition') return `Task ${event.key} opened with parts · ${event.input.partition.why}`
-          return `Task ${event.key} sent · ${event.input.name}\n${event.input.goal}`
+          return `Task ${event.key} sent · ${event.input.name}\n${event.input.brief}`
         }
         if (event.from === 'Split' && event.move === 'next')
           return `Task ${event.key} collected direct results: ${event.input.results.map(({ task, doneIn }) => `${task} (Done at ${doneIn})`).join(', ')}.`
@@ -615,10 +629,10 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
 // guard is an effects-layer transient, not a journal fact; it is refused rather than waited on.
 export type WaitWords = Readonly<{
   readonly label: Of<typeof Name>
-  readonly title: Of<typeof Summary>
+  readonly title: Of<typeof ShortAnswer>
 }>
 const waitWords = (label: string, title: string): WaitWords =>
-  ({ label: Name.make(label), title: Summary.make(title) })
+  ({ label: Name.make(label), title: ShortAnswer.make(title) })
 
 const partyWords = (party: Party): string => {
   switch (party) {

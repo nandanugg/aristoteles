@@ -17,12 +17,12 @@ import { taskProblemWords } from '../../../core/derived/project/owner-waits.ts'
 import { proposalMoves } from '../../../core/derived/project/review.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { modal } from './modal.ts'
-import { markdown } from './markdown.ts'
 import { reviewInput } from './review-input.ts'
 import { questionCard } from './project-question.ts'
 import { proposalBasisWords } from '../../words/project.ts'
 import { actCard } from './project-act.ts'
 import { artifactChanges } from './project-proposal.ts'
+import { summaryView } from './summary.ts'
 // A direction proposal is either waiting for the owner or accepted. Its subject carries the
 // value it was accepted with, so a direction reads the same before and after acceptance.
 export const directionOf = (proposal: Proposal): Direction | undefined =>
@@ -167,8 +167,7 @@ function DirectionBody({ direction, project }: {
       <h2>${direction.name}</h2>
       <div class="direction-source">${sourceWords(direction)}</div>
     </header>
-    <p class="direction-summary">${direction.summary}</p>
-    ${markdown({ text: direction.text })}
+    <div class="direction-summary">${summaryView({ summary: direction.summary })}</div>
     <section aria-label="Facts and artifacts">
       <h3 class="section-title">Facts and artifacts</h3>
       ${direction.facts.length
@@ -178,7 +177,6 @@ function DirectionBody({ direction, project }: {
       ${direction.artifacts.length
         ? html`<ul class="direction-artifacts" aria-label="Declared artifacts">${direction.artifacts.map((artifact) =>
           html`<li key=${artifact.name}><strong>${artifact.name}</strong>
-            <span class="artifact-summary">${artifact.summary}</span>
             <span class="chip">${artifact.access}</span><span class="chip">${artifact.count}</span></li>`)}</ul>`
         : html`<p class="muted">No artifact is declared.</p>`}
     </section>
@@ -189,7 +187,7 @@ function DirectionBody({ direction, project }: {
           <strong>${stage.name}</strong>
           <span class="stage-role">${roleName(project, stage.role)}</span>
           <span class="stage-role">reviewer ${roleName(project, stage.reviewer.key)}</span></div>
-        <p>${stage.work}</p>
+        <p>${stage.brief}</p>
         <div class="stage-where">${stageWhere(stage)}</div>
       </li>`)}</ol>
     </section>
@@ -199,7 +197,7 @@ function DirectionBody({ direction, project }: {
         aria-label=${`Standard ${standard.name}`} key=${standard.name}>
         <div class="level-head"><span class="level-tag standard">Standard</span>
           <h4>${standard.name}</h4></div>
-        <p>${standard.text}</p>
+        <div class="standard-summary">${summaryView({ summary: standard.summary })}</div>
         <div class="standard-scope"><span class="k">Scope</span>
           <span>${scopeWords(project, standard.scope)}</span></div>
         ${standard.rules.map((rule) => {
@@ -207,7 +205,7 @@ function DirectionBody({ direction, project }: {
           return html`<section class="rule level-rule"
             aria-label=${`Rule ${rule.name}`} key=${rule.name}>
             <div class="level-head"><span class="level-tag rule">Rule</span><h5>${rule.name}</h5></div>
-            <p>${rule.text}</p>
+            <p>${rule.brief}</p>
             <dl class="rule-facts">
               <dt>Check</dt>
               <dd>${rule.verification._tag === 'Command'
@@ -357,7 +355,7 @@ function DirectionsView({ project, history, openDirection }: Pick<ScreenProps, '
               ? `Accepted · v${proposal.phase.number}` : null}</span>
         </span>
         <strong>${direction.name}</strong>
-        <span class="review-description">${direction.summary}</span>
+        <span class="review-description">${summaryView({ summary: direction.summary })}</span>
         <span class="direction-card-meta">${direction.standards.length} standards · ${direction.stages.length} stages</span>
       </button>`
     })}

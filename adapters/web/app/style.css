@@ -1510,3 +1510,8 @@ blockquote.breaking { border-left-color: var(--reject); background: var(--reject
 .reason-Unsettled { border-color: var(--amber-line); background: var(--amber-tint); color: var(--amber); }
 .reason-Replaced,
 .reason-NoSession { border-color: var(--line-strong); background: var(--surface-2); color: var(--muted); }
+
+/* An owner-facing summary: the lead sentence, then its supporting points. */
+.summary { display: flex; flex-direction: column; gap: 2px; }
+.summary-lead { font-weight: 500; }
+.summary-point::before { content: "· "; }

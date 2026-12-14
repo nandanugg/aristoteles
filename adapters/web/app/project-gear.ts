@@ -18,6 +18,7 @@ import {
   type StaffSessionRow, type StaffingRow,
 } from './model.ts'
 import { inline, markdown } from './markdown.ts'
+import { summaryView } from './summary.ts'
 import { icons, icon } from './icons.ts'
 import { modal } from './modal.ts'
 import type { ScreenProps } from './project-shell.ts'
@@ -83,7 +84,7 @@ function Roles({ project }: {
       return html`<li class="gear-item" key=${role.key}>
       <div class="gear-item-head"><strong>${role.name}</strong><span class="chip">${role._tag}</span>
         <span class="muted">responsibility v${responsibility.number}</span></div>
-      <div class="gear-text">${inline({ text: responsibility.value.summary })}</div>
+      <div class="gear-text">${summaryView({ summary: responsibility.value.summary })}</div>
       <details><summary>Responsibility</summary>
         ${markdown({ text: responsibility.value.introduction })}
         <ul class="gear-duties">${responsibility.value.duties.map((duty) => html`<li key=${duty}>
@@ -326,8 +327,7 @@ function Directions({ project, guidance, openDirection }: {
       return html`<li class="gear-item" key=${version.acceptedIn}>
         <div class="gear-item-head"><strong>${version.value.name}</strong>
           <span class="muted">v${version.number} · accepted in ${version.acceptedIn}</span></div>
-        <div class="gear-text">${inline({ text: version.value.summary })}</div>
-        <details><summary>Direction text</summary>${markdown({ text: version.value.text })}</details>
+        <div class="gear-text">${summaryView({ summary: version.value.summary })}</div>
         <p class="muted">${version.value.source._tag === 'Company'
           ? `${version.value.source.repository} · ${version.value.source.commit.slice(0, 12)} · ${version.value.source.folder}`
           : 'Written for this project'}</p>

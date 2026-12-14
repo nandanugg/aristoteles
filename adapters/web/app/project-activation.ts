@@ -11,7 +11,7 @@ import {
   type ProposalValue,
 } from '../../../core/schema/project.ts'
 import { icons, icon } from './icons.ts'
-import { inline } from './markdown.ts'
+import { summaryView } from './summary.ts'
 
 // One transport: the shell's submit continuation. The gear passes it too, so an activation
 // from Settings folds the committed events into the same page.
@@ -59,10 +59,10 @@ const count = (n: number, one: string, many = one + 's'): string => `${n} ${n ==
 export const valueDetail = (value: ProposalValue) => {
   switch (value._tag) {
     case 'Direction':
-      return inline({ text: value.summary })
+      return summaryView({ summary: value.summary })
     case 'Role':
     case 'Responsibility':
-      return html`${inline({ text: value.summary })}
+      return html`${summaryView({ summary: value.summary })}
         <ul>${value.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>`
     case 'Staffing':
       return Markdown.make(`${count(value.staff.size, 'staff', 'staff')} · ${count(value.subscriptions.size, 'subscription')}`)
@@ -209,8 +209,7 @@ function ActivationPanel({ project, guidance, submit, markerFiles }: {
               onChange=${() => setReviewArtifacts(chosen.includes(artifact.name)
                 ? chosen.filter((name) => name !== artifact.name)
                 : [...chosen, artifact.name])} /> ${artifact.name}
-              <span class="chip">${artifact.access}</span><span class="chip">${artifact.count}</span></label>
-            <span class="muted">${artifact.summary}</span></li>`)}</ul>
+              <span class="chip">${artifact.access}</span><span class="chip">${artifact.count}</span></label></li>`)}</ul>
         </div>
         <button class="btn" disabled=${busy} onClick=${reviewFiles}>Review again</button>
         <button class="btn primary" disabled=${busy} onClick=${() =>

@@ -6,6 +6,7 @@ import type { ProposalReply } from './project-api.ts'
 import { staffingRows } from '../../../core/derived/project/staff-rows.ts'
 import { randomKey } from './keys.ts'
 import { sessionStatusClass } from './model.ts'
+import { summaryView } from './summary.ts'
 
 const ROLE_CSS = `.role-directory { display: grid; gap: 1rem; }
 .role-directory-heading { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
@@ -38,7 +39,10 @@ const decodeProposal = Schema.decodeUnknownResult(ProposalValue, { onExcessPrope
 // edits the role record directly.
 export const responsibilityProposal = (role: Role['key'], fields: FormData) => decodeProposal({
   _tag: 'Responsibility', role,
-  summary: fields.get('summary'),
+  summary: {
+    lead: fields.get('lead'),
+    points: String(fields.get('points') ?? '').split('\n').map((point) => point.trim()).filter(Boolean),
+  },
   introduction: fields.get('introduction'),
   duties: String(fields.get('duties') ?? '').split('\n').map((duty) => duty.trim()).filter(Boolean),
 })
@@ -76,7 +80,7 @@ function RoleCard({ project, submit }: {
             ${assignedStaff ? html`<span>${assignedStaff.model}</span>` : null}
             ${session ? html`<span class=${`status ${sessionStatusClass(session)}`}>${session._tag}</span>` : null}
           </div>
-          <h3>Responsibilities</h3><p>${value.summary}</p><ul>${value.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>
+          <h3>Responsibilities</h3><div>${summaryView({ summary: value.summary })}</div><ul>${value.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>
         <form onSubmit=${async (event: SubmitEvent) => {
           event.preventDefault()
           const form = event.currentTarget
@@ -84,7 +88,7 @@ function RoleCard({ project, submit }: {
           const fields = new FormData(form)
           const proposal = responsibilityProposal(role.key, fields)
           if (Result.isFailure(proposal) || proposal.success._tag !== 'Responsibility') {
-            setFailure(refuse('InvalidInput', Rationale.make('Supply a summary, introduction and at least one duty.')))
+            setFailure(refuse('InvalidInput', Rationale.make('Supply a summary lead, at least one point, an introduction and at least one duty.')))
             return
           }
           const value = proposal.success
@@ -100,7 +104,8 @@ function RoleCard({ project, submit }: {
           } finally { setBusy(false) }
         }}>
           <h3>Propose a responsibility change</h3>
-          <label class="field">Summary<input name="summary" value=${value.summary} required /></label>
+          <label class="field">Lead<input name="lead" value=${value.summary.lead} required /></label>
+          <label class="field">Points<textarea name="points" required>${value.summary.points.join('\n')}</textarea></label>
           <label class="field">Introduction<textarea name="introduction" required>${value.introduction}</textarea></label>
           <label class="field">Duties<textarea name="duties" required>${value.duties.join('\n')}</textarea></label>
           <button class="btn primary" disabled=${busy}>Send for review</button>

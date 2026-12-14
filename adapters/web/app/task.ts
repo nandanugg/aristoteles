@@ -12,7 +12,8 @@ import { reviewEvidence } from './project-evidence.ts'
 import { waitReasonChip } from './project-reasons.ts'
 import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
 import { contractBasisWords, criterionWords, relayedActWords, taskCriterionWords } from '../../words/project.ts'
-import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, addBudgetInput, factValueWords, moveTask, BudgetMinutes, TokenCount, type AttemptNumber, type Budget, type ContractText, type Evidence, type Party, type Project, type Refusal, type StoredEvent, type Submission, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { summaryView } from './summary.ts'
+import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, addBudgetInput, factValueWords, moveTask, BudgetMinutes, TokenCount, type AttemptNumber, type Budget, type ContractText, type Evidence, type Party, type Project, type Refusal, type ReviewCriterion, type StoredEvent, type Submission, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
@@ -30,6 +31,13 @@ const NEXT_WORDS: Readonly<Record<AvailableStep['for'], string>> = {
   Stop: 'confirm the stop',
   Interference: 'handle the interference',
 }
+// A criterion's owner-facing view: a standard shows its summary; a rule or direction
+// criterion its brief; a contract promise its text.
+const criterionOwner = (criterion: ReviewCriterion): ReturnType<typeof html> | string =>
+  criterion._tag === 'Standard' ? summaryView({ summary: criterion.summary })
+    : criterion._tag === 'Contract' ? String(criterion.text)
+      : String(criterion.brief)
+
 // An item records how its Done result was observed: a fixed ref or a moving snapshot.
 const itemStateWords = (state: Of<typeof ItemState>): string =>
   state._tag === 'Revision' ? `Revision ${state.ref}` : state._tag
@@ -503,7 +511,7 @@ function TaskPanel({ task, project, history, events, submit, embedded }: {
         <p>This part waits until ${key} attempt ${attempt} is observed and reported.</p>
       </section>`]
     })}
-    <p class="desc">${task.goal}</p>
+    <p class="desc">${summaryView({ summary: task.summary })}</p>
     <p class="for">for ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · next: ${taskNextWords(project, task, events ?? [], now, history)}
       ${waitReasonChip({ project, task, events })}</p>
     ${(() => {
@@ -526,18 +534,18 @@ function TaskPanel({ task, project, history, events, submit, embedded }: {
       <p>${task.direction.value.name} · version ${task.direction.number}</p>
       <p>Responsibility version ${task.responsibility.number}</p>
       <ol aria-label="Direction stages">${task.direction.value.stages.map((stage, index) => html`<li key=${index}>
-        ${stage.name} · ${roleOf(project, stage.role)?.name ?? stage.role} · reviewer ${roleOf(project, stage.reviewer.key)?.name ?? stage.reviewer.key} · ${stage.work}
+        ${stage.name} · ${roleOf(project, stage.role)?.name ?? stage.role} · reviewer ${roleOf(project, stage.reviewer.key)?.name ?? stage.reviewer.key} · ${stage.brief}
       </li>`)}</ol>
-      ${taskReviewCriteria(project, task).map((rule, index) => html`<p key=${index}>${taskCriterionWords(project, task, rule)} · ${rule.text}</p>`)}
+      ${taskReviewCriteria(project, task).map((rule, index) => html`<p key=${index}>${taskCriterionWords(project, task, rule)} · ${criterionOwner(rule)}</p>`)}
     </details>
     ${admission === 'Predecessor' ? html`<p>Waiting for the preceding part.</p>` : null}
     ${admission === 'Contract' ? html`<p>Waiting for the parent’s accepted contract.</p>` : null}
     ${recheck ? html`<section aria-label="To check">
       <h4>Recheck · Done at ${recheck.result.doneIn} · direction version ${recheck.direction.number}</h4>
       <ul aria-label="Criteria to check">${recheck.changed.map((criterion, index) =>
-        html`<li key=${'check-' + index}>To check · ${taskCriterionWords(project, task, criterion)} · ${criterion.text}</li>`)}</ul>
+        html`<li key=${'check-' + index}>To check · ${taskCriterionWords(project, task, criterion)} · ${criterionOwner(criterion)}</li>`)}</ul>
       ${recheck.removed.length ? html`<ul aria-label="Removed criteria">${recheck.removed.map((criterion, index) =>
-        html`<li key=${'removed-' + index}>Removed · ${taskCriterionWords(project, task, criterion)} · ${criterion.text}</li>`)}</ul>` : null}
+        html`<li key=${'removed-' + index}>Removed · ${taskCriterionWords(project, task, criterion)} · ${criterionOwner(criterion)}</li>`)}</ul>` : null}
       <p>${recheck.unaffected.length} unaffected outcome${recheck.unaffected.length === 1 ? '' : 's'} kept.</p>
     </section>` : null}
     ${contract ? html`<section aria-label="Parent contract">
@@ -547,7 +555,7 @@ function TaskPanel({ task, project, history, events, submit, embedded }: {
     </section>` : null}
     ${task.work._tag === 'Parent' && contracts.length ? html`<section aria-label="Contracts this review checks">
       <h4>Contracts this review checks</h4>
-      <ul>${contracts.map((criterion, index) => html`<li key=${'contract-' + index}>${taskCriterionWords(project, task, criterion)} · ${criterion.text}</li>`)}</ul>
+      <ul>${contracts.map((criterion, index) => html`<li key=${'contract-' + index}>${taskCriterionWords(project, task, criterion)} · ${criterionOwner(criterion)}</li>`)}</ul>
     </section>` : null}
     ${task.work._tag === 'Parent' && earlierContracts.length ? html`<section aria-label="Earlier execution contracts">
       <h4>Earlier execution contracts · history</h4>

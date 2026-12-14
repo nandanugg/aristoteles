@@ -53,7 +53,7 @@ export const ordinaryMove = (project: Project, move: Of<typeof ActMove>): MoveIn
     case 'SendBack':
       return { line: 'Proposal', key: move.proposal, from: 'WaitingForOwner', move: 'sendBack', input: { why: move.why } }
     case 'Back':
-      return { line: 'Task', key: move.task, from: 'Raised', move: 'back', input: { goal: move.goal, why: move.why } }
+      return { line: 'Task', key: move.task, from: 'Raised', move: 'back', input: { brief: move.brief, why: move.why } }
     case 'TakeAsIs':
       return { line: 'Task', key: move.task, from: 'Raised', move: 'takeAsIs', input: { why: move.why } }
     case 'TryAgain':
