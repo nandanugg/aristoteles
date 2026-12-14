@@ -266,6 +266,11 @@ picked: 0
 
 ```yaml
 # schema: Correction
+summary:
+  lead: Billing requests keep their order under load.
+  points:
+    - Concurrent writes no longer reorder queued requests.
+    - A serial check proves the fixed queue.
 brief: Preserve billing order under load.
 why: The brief named the wrong order.
 ```

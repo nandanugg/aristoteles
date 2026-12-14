@@ -441,7 +441,8 @@ test('a corrected brief keeps a raised attempt unsettled', () =>
       input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] } })).state
     expect(raised.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', retained: { _tag: 'NoResult' } })
     const corrected = (yield* ownerInput(journal, { line: 'Task', key: taskKey, read: raised.read, move: 'back',
-      input: { brief: 'Do the smaller corrected task', why: 'Cut the work to one attempt.' } })).state
+      input: { summary: { lead: 'Do the smaller corrected task.', points: ['It fits one attempt.'] },
+        brief: 'Do the smaller corrected task', why: 'Cut the work to one attempt.' } })).state
     const task = corrected.tasks.get(taskKey)
     expect(task?.phase).toMatchObject({ _tag: 'Sent', previous: { _tag: 'None' } })
     expect(unsettledAttempt(task!)).toBe(AttemptNumber.make(1))

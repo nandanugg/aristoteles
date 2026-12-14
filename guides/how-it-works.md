@@ -201,7 +201,8 @@ its parent's facts, with the part's own values overriding a same-name fact.
 A split parent reviews the exact current Done results in partition order. `work join-parts`
 merges adjacent parts into fewer parts; `work redistribute` changes the parts while keeping the
 count. Both take the full partition. A correction or split brief for the same part uses
-`work send-back` with `{ brief, why }`.
+`work send-back` with `{ summary, brief, why }`. The correction replaces both the owner-facing
+Pyramid `summary` and the staff `brief`; the owner reads the summary and staff read the brief.
 
 Dependent parallel parts need an accepted **Contract** proposal. Each promise states what one
 part provides another, never how. A broken promise is a parent-review finding whose text is
@@ -246,7 +247,7 @@ The bound host relays the owner's instruction as an Act: the owner's words and t
 The move's bucket decides what happens:
 
 - **Direct** — applies at once as the owner's act: an answer to an owner question, a send back
-  of a proposal waiting for the owner, a raised brief correction, take as is, try again, start
+  of a proposal waiting for the owner, a raised task correction, take as is, try again, start
   work, or a settings change.
 - **Ask** — recorded as asked until the owner accepts or declines: `Drop` and `Accept`
   (a task fix, staffing, a project-wide direction, a responsibility edit, or a new role).

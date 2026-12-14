@@ -9,7 +9,7 @@ import { recordTaskCommands } from '../actions/task.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
   ActMove, Direction, FoundField, Brief, HostWait, Markdown, ModelName, Name, ProposalKey, QuestionKey, Rationale, ReadPosition, Summary,
-  Partition, ProposalValue, RelayedActKey, RetryLimit, responsibilityOf, Risk, RoleKey, ShortAnswer, StaffingPlan, staffingPlanOf, staffingVersion, TaskKey, actLine, boundHostSession,
+  Partition, ProposalValue, RelayedActKey, RetryLimit, responsibilityOf, Risk, RoleKey, ShortAnswer, StaffingPlan, staffingPlanOf, staffingVersion, TaskKey, Words, actLine, boundHostSession,
   settingsOf, settingsVersion,
   type Of, type Project,
 } from '../schema/project.ts'
@@ -71,10 +71,10 @@ const risky = (text = 'This cannot be undone.') => ({ _tag: 'Risky', why: why(te
 const askedWhy = 'This move waits for the owner’s yes.'
 const foundNow = Schema.decodeUnknownSync(FoundField)({ _tag: 'NotStarted', evidence: [artifactQuote] })
 const partitionFor = (name: string) => ({ why: why('One part per section.'), reviewFit: why('One review.'), parts: [
-  { task: TaskKey.make('task:' + name + '-a'), name: Name.make('Part A'), summary: Summary.make({ lead: ShortAnswer.make('Do part A.'), points: [ShortAnswer.make('It fits one attempt.')] }),
+  { task: TaskKey.make('task:' + name + '-a'), name: Name.make('Part A'), summary: Summary.make({ lead: Words.make('Do part A.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part A.'),
     role: staff.roles[0]!, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), facts: [] },
-  { task: TaskKey.make('task:' + name + '-b'), name: Name.make('Part B'), summary: Summary.make({ lead: ShortAnswer.make('Do part B.'), points: [ShortAnswer.make('It fits one attempt.')] }),
+  { task: TaskKey.make('task:' + name + '-b'), name: Name.make('Part B'), summary: Summary.make({ lead: Words.make('Do part B.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part B.'),
     role: staff.roles[0]!, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), facts: [] },
 ] as const })
@@ -557,7 +557,7 @@ test('an ask to split a Working task is refused at relay with the phase reason',
     const workingState = (yield* working(journal)).state
     const refused = yield* Effect.result(relay(journal, workingState, actKey('split-working'),
       { _tag: 'Split', task: taskKey, partition: { why: why('One part.'), reviewFit: why('One review.'), parts: [
-        { task: TaskKey.make('task:split-a'), name: Name.make('Part A'), summary: Summary.make({ lead: ShortAnswer.make('Do part A.'), points: [ShortAnswer.make('It fits one attempt.')] }),
+        { task: TaskKey.make('task:split-a'), name: Name.make('Part A'), summary: Summary.make({ lead: Words.make('Do part A.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part A.'),
           role: staff.roles[0]!, order: { _tag: 'Independent' }, why: why('Fits one attempt.'), facts: [] },
       ] }, risk: risky('A split changes the tree.') }))
@@ -571,13 +571,20 @@ test('the owner may back a raised task the sender sent', () => withJournal((path
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const workingState = (yield* working(journal)).state
+    const oldSummary = workingState.tasks.get(taskKey)!.summary
+    expect(String(oldSummary.lead)).toBe('Supply a result.')
     const raised = (yield* staffInput(journal, { ...taskLine, read: workingState.read, move: 'raise',
       input: { attempt: 1, reason: 'WrongTask', evidence: [artifactQuote] } })).state
     expect(raised.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'WrongTask' } })
+    const summary = Summary.make({ lead: Words.make('Keep the report to one page.'), points: [Words.make('Cite one source.')] })
     const committed = yield* relay(journal, raised, actKey('back'),
-      { _tag: 'Back', task: taskKey, brief: Brief.make('Narrow the report to one page.'), why: why('One page is enough.') })
-    expect(committed.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Sent' })
-    expect(String(committed.state.tasks.get(taskKey)?.brief)).toBe('Narrow the report to one page.')
+      { _tag: 'Back', task: taskKey, summary, brief: Brief.make('Narrow the report to one page.'), why: why('One page is enough.') })
+    const backed = committed.state.tasks.get(taskKey)!
+    expect(backed.phase).toMatchObject({ _tag: 'Sent' })
+    expect(String(backed.brief)).toBe('Narrow the report to one page.')
+    expect(backed.summary).toEqual(summary)
+    expect(backed.summary).not.toEqual(oldSummary)
+    expect(String(backed.summary.lead)).not.toBe('Supply a result.')
   }))),
 ))
 
@@ -601,10 +608,10 @@ test('a judged split is asked and applies only on the owner’s yes', () => with
     const raised = (yield* staffInput(journal, { ...taskLine, read: state.read, move: 'raise',
       input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] } })).state
     const partition = { why: why('One part per section.'), reviewFit: why('One review.'), parts: [
-      { task: TaskKey.make('task:part-a'), name: Name.make('Part A'), summary: Summary.make({ lead: ShortAnswer.make('Do part A.'), points: [ShortAnswer.make('It fits one attempt.')] }),
+      { task: TaskKey.make('task:part-a'), name: Name.make('Part A'), summary: Summary.make({ lead: Words.make('Do part A.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part A.'), role: staff.roles[0]!,
         order: { _tag: 'Independent' }, why: why('This fits one attempt.'), facts: [] },
-      { task: TaskKey.make('task:part-b'), name: Name.make('Part B'), summary: Summary.make({ lead: ShortAnswer.make('Do part B.'), points: [ShortAnswer.make('It fits one attempt.')] }),
+      { task: TaskKey.make('task:part-b'), name: Name.make('Part B'), summary: Summary.make({ lead: Words.make('Do part B.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part B.'), role: staff.roles[0]!,
         order: { _tag: 'Independent' }, why: why('This fits one attempt.'), facts: [] },
     ] } as const

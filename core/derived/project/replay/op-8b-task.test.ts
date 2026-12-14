@@ -18,7 +18,7 @@ import { cliProposal, evidence } from '../../../../src/store/proposal.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { observeSession } from '../../../actions/staff-session.ts'
 import {
-  Brief, Name, ShortAnswer, Summary, PartOrder, PartDraft, ProposalKey, ProposalValue, Rationale, responsibilityOf,
+  Brief, Name, Summary, Words, PartOrder, PartDraft, ProposalKey, ProposalValue, Rationale, responsibilityOf,
   AttemptNumber, RoleKey, StaffSessionKey, staffedIn, TaskKey, taskAdmission, unsettledAttempt, observationWaits,
   hostRole, staffOf, type Of, type Project,
 } from '../../../schema/project.ts'
@@ -94,7 +94,7 @@ const part = (
   order: Of<typeof PartOrder> = { _tag: 'Independent' },
 ): Of<typeof PartDraft> => ({
   task: TaskKey.make('task:' + key), name: Name.make('Part ' + key),
-  summary: Summary.make({ lead: ShortAnswer.make('Complete the part.'), points: [ShortAnswer.make('It fits one attempt.')] }),
+  summary: Summary.make({ lead: Words.make('Complete the part.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Complete the part.'),
   role, order, why: Rationale.make('This part fits one attempt.'), facts: [],
 })

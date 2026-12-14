@@ -63,7 +63,8 @@ export const backEffectLines = (
   move: Extract<ActMove, { _tag: 'Back' }>,
 ): readonly Of<typeof Markdown>[] => [
   Markdown.make(`Back ${taskName} to a corrected brief.`),
-  Markdown.make(`New brief: ${move.brief}`),
+  Markdown.make('New summary:'),
+  ...summaryEffectLines(move.summary),
   Markdown.make(`Why: ${move.why}`),
 ]
 

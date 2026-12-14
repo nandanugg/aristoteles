@@ -41,7 +41,7 @@ export const StoredActor = Schema.Union([
 ])
 export type StoredActor = Of<typeof StoredActor>
 
-const Words = Schema.String.check(Schema.isPattern(/[^\s\0]/u), Schema.makeFilter((value) => !value.includes('\0')))
+export const Words = Schema.String.check(Schema.isPattern(/[^\s\0]/u), Schema.makeFilter((value) => !value.includes('\0')))
   .pipe(Schema.brand('Words'))
 export const QuestionText = Words.pipe(Schema.brand('QuestionText'))
 export const Markdown = Words.pipe(Schema.brand('Markdown'))
@@ -61,10 +61,10 @@ export type ProjectName = Of<typeof ProjectName>
 export const Name = Words.pipe(Schema.brand('Name'))
 export const Brief = Words.pipe(Schema.brand('Brief'))
 // A summary is the owner-facing text in Pyramid order: one lead sentence, then its
-// supporting points. ShortAnswer keeps each sentence on one line.
+// supporting points. Each sentence is one line of Words.
 export const Summary = Schema.Struct({
-  lead: ShortAnswer,
-  points: Schema.NonEmptyArray(ShortAnswer),
+  lead: Words.check(Schema.isPattern(/^[^\r\n\u2028\u2029]+$/u)),
+  points: Schema.NonEmptyArray(Words.check(Schema.isPattern(/^[^\r\n\u2028\u2029]+$/u))),
 })
 export type Summary = Of<typeof Summary>
 export const Introduction = Words.pipe(Schema.brand('Introduction'))

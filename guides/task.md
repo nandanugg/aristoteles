@@ -21,6 +21,10 @@ worker's role key), `reviewer` (a work role key or the owner), the complete acce
 `direction: { number, value, acceptedIn }`, and the attached `facts` that place the deliverable
 and name its artifact. Sending pins the reviewer's responsibility version when staff serves it.
 
+A sender's correction of a raised task uses `work send-back` with `{ summary, brief, why }`; it
+replaces both the task's owner-facing Pyramid `summary` and its staff `brief`. The owner reads
+the summary; staff read the brief.
+
 ## A complete task file (Shape A: a region deliverable)
 
 Send a leaf task with `work send`; add `partition` when the task has parts (work guide split).

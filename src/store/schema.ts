@@ -1,4 +1,4 @@
-export const PROJECT_FORMAT = 69
+export const PROJECT_FORMAT = 70
 export const PROJECT_APPLICATION = 0x41524953
 
 export const PROJECT_EVENTS = `

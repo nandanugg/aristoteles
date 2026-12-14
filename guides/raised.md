@@ -66,6 +66,11 @@ reviewer's facts.
 
 ## The owner's choices
 
+The sender can correct a `TooBig` or `WrongTask` raised brief with
+`work send-back <task-key> --on=<read> --file=brief.yaml` and `{ summary, brief, why }`. The
+correction replaces both the owner-facing Pyramid `summary` and the staff `brief`; the owner
+reads the summary and staff read the brief.
+
 The owner can take a finished result as is with
 `work take-as-is <task-key> --on=<read> --why=<reason>`. As sender of the root task, the owner
 can also `work drop <task-key> --on=<read> --why=<reason> [--file=found.yaml]`; the file

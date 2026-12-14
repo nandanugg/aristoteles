@@ -15,7 +15,7 @@ import { initialStaffing, sharedStaffing } from '../../src/store/staff-session.p
 import { cliProposal, direction, evidence, settingsValue } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { applyProposalMove } from '../state/proposal.ts'
-import { hostRole, boundHostSession, ContractValue, FileContents, Name, ProposalEvent, ProposalSubject, ProposalSubmission, ProposalValue, Rationale, TaskKey, Rule, guidanceFixReviewRule, proposalReviewDirection, proposalReviewRules, proposalReviewText, quoteIn, responsibilityOf, settingsOf, settingsVersion, staffingVersion, staffByKey, staffOfSession, staffedIn, Projection, ProposalKey, ReadPosition, ShortAnswer, StaffingPlan, StaffSessionKey, SubagentCount, Summary, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
+import { hostRole, boundHostSession, ContractValue, FileContents, Name, ProposalEvent, ProposalSubject, ProposalSubmission, ProposalValue, Rationale, TaskKey, Rule, guidanceFixReviewRule, proposalReviewDirection, proposalReviewRules, proposalReviewText, quoteIn, responsibilityOf, settingsOf, settingsVersion, staffingVersion, staffByKey, staffOfSession, staffedIn, Projection, ProposalKey, ReadPosition, StaffingPlan, StaffSessionKey, SubagentCount, Summary, Words, type Of, type Project, type Submission, type Version } from '../schema/project.ts'
 import { applyEvent, readPosition } from '../state/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { journalGuidance } from '../services/project.ts'
@@ -218,7 +218,7 @@ test('departure retires the old child and releases the first proposal back into 
     const returned = yield* cliProposal(journal, replacement.state, { ...facts, input: { facts: evidence('Breaks') } },
       run)
     expect(returned.state.proposals.get(first.key)?.phase._tag).toBe('Drafting')
-    const revised = { ...direction, summary: Summary.make({ lead: ShortAnswer.make('Show the revised evidence'), points: [ShortAnswer.make('Each result cites its evidence.')] }) }
+    const revised = { ...direction, summary: Summary.make({ lead: Words.make('Show the revised evidence'), points: [Words.make('Each result cites its evidence.')] }) }
     const resubmitted = yield* cliProposal(journal, returned.state, { ...send(), input: { value: revised, risk: { _tag: 'None' } } })
     expect(resubmitted.state.proposals.get(first.key)?.subject.value).toEqual(revised)
     expect(ownerProposals(resubmitted.state)).toEqual([])
@@ -231,7 +231,7 @@ test('only the owner changes a responsibility, which takes effect after review a
     const staffed = yield* activateTasks(journal, (yield* create(journal)).state)
     const live = yield* startFixtureSession(journal, staffed)
     const previous = responsibilityOf(live.state, hostRole(live.state).key)!
-    const value = { _tag: 'Responsibility', ...previous.value, role: hostRole(live.state).key, summary: Summary.make({ lead: ShortAnswer.make('New owner wording'), points: [ShortAnswer.make('The role names its owner-facing work.')] }) }
+    const value = { _tag: 'Responsibility', ...previous.value, role: hostRole(live.state).key, summary: Summary.make({ lead: Words.make('New owner wording'), points: [Words.make('The role names its owner-facing work.')] }) }
     expect(yield* Effect.result(cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } }, staffAuthorityOf())))
       .toMatchObject(missing('WrongActor'))
     const draft = yield* cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })

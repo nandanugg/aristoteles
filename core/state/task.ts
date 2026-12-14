@@ -151,7 +151,7 @@ export const applyTaskMove = (
   if (!activeWork(project) || taskMembership(project, task) !== 'Current') return wrongMove()
   const before = task.phase
   const session = actor._tag === 'Session' ? liveSession(project, actor.key) : undefined
-  type Fields = Partial<Pick<Task, 'direction' | 'retryCount' | 'brief' | 'automaticRetry'>>
+  type Fields = Partial<Pick<Task, 'direction' | 'retryCount' | 'summary' | 'brief' | 'automaticRetry'>>
   const entered = (state: TaskState, fields: Fields = {}): Result.Result<Task, Refusal> => {
     if (edge(taskLine, before._tag, move, state.phase._tag) !== 'Allowed') { return wrongMove() }
     return Result.succeed({ ...task, ...fields, ...state, changedIn: number })
@@ -489,7 +489,7 @@ export const applyTaskMove = (
         if (before._tag !== 'Raised' || (raisedReason(before) !== 'TooBig' && raisedReason(before) !== 'WrongTask')) return wrongMove()
         return enterLeaf({ _tag: 'Sent', feedback: { _tag: 'None' }, previous: { _tag: 'None' },
           lastAttempt: before.cause._tag === 'Brief' && before.found._tag !== 'None'
-            ? { _tag: 'None' } : before.attempt }, { brief: event.input.brief })
+            ? { _tag: 'None' } : before.attempt }, { summary: event.input.summary, brief: event.input.brief })
       }
       return applyRaisedMove(project, task, event, history, enterLeaf, enterParent)
     }

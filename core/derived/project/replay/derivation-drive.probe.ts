@@ -147,6 +147,7 @@ export const drive = (
         })) }
       if (raisedReason(phase) === 'TooBig' || raisedReason(phase) === 'WrongTask')
         return { step, result: apply(taskEvent(project, task, { _tag: 'Human' }, 'Raised', 'back', {
+          summary: { lead: 'Rewrite the brief for one attempt.', points: ['Keep the work to one attempt.'] },
           brief: task.brief, why: 'Rewrite the brief.',
         })) }
       return { step, result: apply(taskEvent(project, task, { _tag: 'Human' }, 'Raised', 'drop', {

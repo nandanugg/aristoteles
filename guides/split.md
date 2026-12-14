@@ -30,7 +30,20 @@ evidence (work guide live-work). While Working, report TooBig, WrongTask, or
 Interference with the attempt and evidence
 (work guide raised). For TooBig or WrongTask, the sender can split the raised brief or
 send a correction for the same part with
-`work send-back <task-key> --on=<read> --file=brief.yaml` and `{ brief, why }`.
+`work send-back <task-key> --on=<read> --file=brief.yaml` and `{ summary, brief, why }`.
+The correction replaces both the owner-facing Pyramid `summary` and the staff `brief`; the
+owner reads the summary and staff read the brief.
+
+```yaml
+# schema: Correction
+summary:
+  lead: Billing requests keep their order under load.
+  points:
+    - Concurrent writes no longer reorder queued requests.
+    - A serial check proves the fixed queue.
+brief: Preserve billing order under load.
+why: The brief named the wrong order.
+```
 
 `work join-parts` merges adjacent parts into fewer parts. `work redistribute` changes the
 parts while keeping the part count. Both use a full partition file. A step in the direction

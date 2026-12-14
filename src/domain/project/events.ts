@@ -41,7 +41,7 @@ const openTask = Schema.Union([...opening.members, Schema.TaggedStruct('Part', P
 const beforeWorkProblem = Schema.Struct({
   reason: Schema.Literal('TooBig'), why: Rationale, found: FoundField,
 })
-const correction = Schema.Struct({ brief: Brief, why: Rationale })
+const correction = Schema.Struct({ summary: Summary, brief: Brief, why: Rationale })
 const empty = Schema.Record(Schema.String, Schema.Never)
 const staffing = Schema.Struct({ staffedIn: EventNumber })
 const session = Schema.Struct({ session: StaffSessionKey })

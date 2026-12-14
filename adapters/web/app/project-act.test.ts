@@ -4,10 +4,10 @@ import { Schema } from 'effect'
 import {
   DutyText, EventNumber, FilePath, Found, Brief, Owner, Introduction, LaunchText, LineNumber, Lines, Markdown, ModelName,
   AiStaff, Name, PartDraft, PartitionDraft, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey,
-  ShortAnswer, StaffKey, StaffSessionKey, Starting, SubagentCount, Subscription, SubscriptionKey, Summary, TaskKey, TaskQuote,
+  StaffKey, StaffSessionKey, Starting, SubagentCount, Subscription, SubscriptionKey, Summary, TaskKey, TaskQuote, Words,
   type ActMove, type Of,
 } from '../../../core/schema/project.ts'
-import { declinedActWords, dropEffectLines, roleEffectLines, splitEffectLines } from './project-act.ts'
+import { backEffectLines, declinedActWords, dropEffectLines, roleEffectLines, splitEffectLines } from './project-act.ts'
 
 const why = (text: string) => Rationale.make(text)
 
@@ -17,13 +17,13 @@ const partition = PartitionDraft.make({
   parts: [
     PartDraft.make({
       task: TaskKey.make('task:draft'), name: Name.make('Draft the plan'),
-      summary: Summary.make({ lead: ShortAnswer.make('Write the plan for the change.'), points: [ShortAnswer.make('It names every changed file.')] }),
+      summary: Summary.make({ lead: Words.make('Write the plan for the change.'), points: [Words.make('It names every changed file.')] }),
       brief: Brief.make('Write the plan for the change.'), role: RoleKey.make('role:work'),
       order: PartOrder.make({ _tag: 'Independent' }), why: why('It needs no earlier part.'), facts: [],
     }),
     PartDraft.make({
       task: TaskKey.make('task:check'), name: Name.make('Check the plan'),
-      summary: Summary.make({ lead: ShortAnswer.make('Check the plan against the guide.'), points: [ShortAnswer.make('It names any unmet rule.')] }),
+      summary: Summary.make({ lead: Words.make('Check the plan against the guide.'), points: [Words.make('It names any unmet rule.')] }),
       brief: Brief.make('Check the plan against the guide.'), role: RoleKey.make('role:host'),
       order: PartOrder.make({
         _tag: 'Serial', after: [TaskKey.make('task:draft')], needs: 'Result',
@@ -132,7 +132,7 @@ describe('an accepted new role', () => {
   test('names the role and the duties the project accepts with it', () => {
     const text = roleEffectLines({
       _tag: 'Role', name: Name.make('Writer'),
-      summary: Summary.make({ lead: ShortAnswer.make('Write the release notes.'), points: [ShortAnswer.make('The notes name what changed.')] }),
+      summary: Summary.make({ lead: Words.make('Write the release notes.'), points: [Words.make('The notes name what changed.')] }),
       introduction: Introduction.make('Own the notes from draft to release.'),
       duties: [DutyText.make('Draft the notes'), DutyText.make('Check the facts')],
     }).join('\n')
@@ -142,6 +142,25 @@ describe('an accepted new role', () => {
     expect(text).toContain('Own the notes from draft to release.')
     expect(text).toContain('- Draft the notes')
     expect(text).toContain('- Check the facts')
+  })
+})
+
+describe('a back ask', () => {
+  test('shows the new summary lead and points and not the staff brief', () => {
+    const move = {
+      _tag: 'Back', task: TaskKey.make('task:draft'),
+      summary: Summary.make({ lead: Words.make('Keep the report to one page.'), points: [Words.make('Cite one source.')] }),
+      brief: Brief.make('Narrow the report to one page and cite the source.'),
+      why: why('One page is enough.'),
+    } satisfies Extract<ActMove, { _tag: 'Back' }>
+    const text = backEffectLines('Draft the plan', move).join('\n')
+
+    expect(text).toContain('Back Draft the plan to a corrected brief.')
+    expect(text).toContain('New summary:')
+    expect(text).toContain('Keep the report to one page.')
+    expect(text).toContain('- Cite one source.')
+    expect(text).toContain('Why: One page is enough.')
+    expect(text).not.toContain('Narrow the report to one page and cite the source.')
   })
 })
 
