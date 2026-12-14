@@ -23,6 +23,7 @@ import { pageAlive, pageRecordUrl, pageServerUrl, readPageRecord, stopPageUnit }
 import { missingTools, missingToolsLine, type HostTool } from '../live/tools.ts'
 import { newStaffSession, projectRuns } from '../live/project-runs.ts'
 import { commandHelp, guideLines } from './guide.ts'
+import { schemaTextLines } from './schema-text.ts'
 import { guideText, refusalHint } from '../../guides/registry.ts'
 import { liveTaskCommands } from '../live/task-commands.ts'
 import {
@@ -137,11 +138,11 @@ const words = (event: { readonly number: typeof EventNumber.Type }) =>
   'Committed event ' + event.number + '.'
 const commitWords = ({ event, following }: Committed) => [event, ...following].map(words)
 
-const openingShape = 'Expected owner: { _tag: Human }, roles: { host: Role, pipeline: Role, work: [Work Role, ...] } (each { key, name, icon: an http or https URL, responsibility }), staff: { key, name, model, launch, subagents: { _tag: None } | { _tag: Present, count, model, roles }, roles, subscription: a subscription key, why }, and subscription: { key, account, plan, usageWindow, sessions, estimate }.'
 const oneLine = (text: string) => text.replaceAll(/\s+/gu, ' ').trim()
-const openingIssue = (_input: unknown, message: string) =>
-  `${oneLine(message)}. ${openingShape}`
 const opening = projectLine.null.moves.open.input
+const openingShape = ['Expected the opening input:', ...schemaTextLines(opening, '  ').map(String)].join('\n')
+const openingIssue = (_input: unknown, message: string) =>
+  `${oneLine(message)}.\n${openingShape}`
 const decodeOpening = (input: unknown) => {
   const decoded = Schema.decodeUnknownResult(opening)(input, { onExcessProperty: 'error' })
   return decoded._tag === 'Success' ? Effect.succeed(decoded.success)
