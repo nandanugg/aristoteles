@@ -86,7 +86,7 @@ const facts = (project: Project, key: Of<typeof TaskKey>, file = key + '.txt') =
 const partition = (parts: readonly Of<typeof TaskKey>[], project: Project, parent: Of<typeof TaskKey>) => {
   const { key: ignored, ...draft } = draftFor(project, parent, host, maker)
   const part = (task: Of<typeof TaskKey>) => ({
-    task, name: task, goal: 'Complete the part.',
+    task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
     role: host.key, order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
   })
   return {
@@ -399,7 +399,7 @@ test('a released review returns at its original queue entry', () =>
 )
 
 const fifoPart = (task: Of<typeof TaskKey>) => ({
-  task, name: task, goal: 'Complete the part.',
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
   role: host.key, order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
 })
 const contractLine = (key: string) => ({ line: 'Proposal', key: ProposalKey.make(key) } as const)
@@ -545,7 +545,7 @@ test('the host FIFO traces replay the derived queue and its dispatch guard', () 
       input: partition([directPart, nestedParent], state, orderParent) })).state
     state = (yield* staffInput(journal, { read: state.read, ...line(nestedParent), move: 'split',
       input: { why: 'Split the stage by meaning.', reviewFit: 'Each part fits one review.',
-        parts: [{ task: nestedPart, name: nestedPart, goal: 'Complete the part.', role: host.key,
+        parts: [{ task: nestedPart, name: nestedPart, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
           order: { _tag: 'Independent' }, why: 'This part fits one attempt.' }] } })).state
     state = (yield* openRoot(journal, state, rootTask)).state
     expectConsistent(state)

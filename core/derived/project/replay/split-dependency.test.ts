@@ -33,7 +33,7 @@ const projectFor = (journal: Journal, stageCount = 3) => Effect.gen(function* ()
   return (yield* startWork(journal, yield* activateTasks(journal, opened.state, selected))).state
 })
 const part = (key: string, after: readonly typeof TaskKey.Type[] = []) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
   role: host.key, order: after.length
     ? { _tag: 'Serial' as const, after: after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This work fits the assigned staff model.', facts: [],
@@ -292,11 +292,11 @@ test('a partition cannot change an existing child’s own fields', () => withJou
     const one = part('one')
     const two = part('two')
     project = (yield* firstSplit(journal, project, plan(one, two))).state
-    const changed = { ...one, goal: 'A different goal.' }
+    const changed = { ...one, summary: { lead: 'A different goal.', points: ['A different goal.'] }, brief: 'A different goal.' }
     const reordered = { ...two, order: { _tag: 'Serial' as const, after: [one.task], needs: 'Result' as const } }
     const refused = yield* Effect.result(ownerInput(journal, { ...rootLine, read: project.read,
       move: 'redistribute', input: plan(changed, reordered) }))
     expect(Result.getOrThrow(Result.flip(refused)).code).toBe('InvalidInput')
-    expect(String(project.tasks.get(one.task)?.goal)).toBe('Complete the part.')
+    expect(String(project.tasks.get(one.task)?.brief)).toBe('Complete the part.')
     expect(yield* journal.eventsAfter(project.read)).toEqual([])
   })))))

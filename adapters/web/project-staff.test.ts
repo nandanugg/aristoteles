@@ -334,7 +334,7 @@ test('the queue marks the host’s own task and proposal, never the rows it revi
     })).state
     // The host's own proposal: it proposes a direction the host then reviews.
     const ownDirection = Schema.decodeUnknownSync(Direction)({
-      ...promptDirection, name: 'Host direction', text: 'Guide the host review.',
+      ...promptDirection, name: 'Host direction', brief: 'Guide the host review.',
     })
     state = (yield* cliProposal(journal, state, {
       line: 'Proposal', key: proposed, move: 'open',

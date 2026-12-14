@@ -57,7 +57,7 @@ type TestPartOrder =
 const part = (
   task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [],
 ) => ({
-  task, name: task, goal: 'Complete the part.',
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
   role: host.key, order: (after.length
     ? { _tag: 'Serial', after: after, needs: 'Result' }
     : { _tag: 'Independent' }) as TestPartOrder, why: 'This part fits one attempt.',
@@ -296,7 +296,7 @@ const evidenceFor = (name: string, file: string, pinned = direction) => {
   switch (name) {
     case 'Rule': return { ...holds, criterion: standard.rules[0] }
     case 'Standard': return { ...holds, criterion: standard }
-    case 'Direction': return { ...holds, criterion: { _tag: name, name: pinned.name, text: pinned.text } }
+    case 'Direction': return { ...holds, criterion: { _tag: name, name: pinned.name, brief: pinned.brief } }
     default: throw new Error('Unexpected review criterion from the model')
   }
 }

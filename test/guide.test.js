@@ -78,7 +78,7 @@ test('the CLI reference is generated from the command definitions and inputs', (
   expect(reference).toContain('work report <token> <task> --on=<read> --file=report.yaml')
   expect(reference).toContain('input: WorkResult { attempt, summary, files, found, state }')
   expect(textOf(['split'])).toContain('input: Partition { why, reviewFit, parts }')
-  expect(textOf(['send'])).toContain('input: TaskDraftWithPartition { name, goal, role, reviewer, direction, facts, partition }')
+  expect(textOf(['send'])).toContain('input: TaskDraftWithPartition { name, summary, brief, role, reviewer, direction, facts, partition }')
   expect(textOf(['onboard', 'open'])).toContain('input: opening { owner, roles, staff, subscription }')
   expect(textOf(['review'])).toContain('input: facts { outcomes, findings }')
   expect(textOf(['review'])).toContain('input: members [ { task, facts } ]')
@@ -93,6 +93,18 @@ test('the shipped topics state the current evidence rule', () => {
   expect(task).toContain('Omit `files` (or leave it empty) when no file image is part of the result')
   expect(readFileSync(join(ROOT, 'guides/live-work.md'), 'utf8')).toContain('Every Command criterion is re-observed for each')
   expect(task).not.toContain('so report the file it is checked in')
+})
+
+test('the shipped topics describe the owner summary and the staff brief', () => {
+  for (const file of ['guides/task.md', 'guides/roles.md', 'guides/onboarding/draft.md', 'guides/split.md', 'guides/raised.md'])
+    expect(readFileSync(join(ROOT, file), 'utf8'), file).toContain('Pyramid')
+  const task = readFileSync(join(ROOT, 'guides/task.md'), 'utf8')
+  expect(task).toContain('State it in `brief`')
+  expect(task).toContain('one sentence with the main point')
+  expect(task).toMatch(/`points` as a non-empty list of\s+supporting sentences/u)
+  expect(task).toContain('A Standard has a `summary` for the owner and a `brief` for the staff')
+  expect(readFileSync(join(ROOT, 'guides/onboarding/draft.md'), 'utf8')).toContain('Write every `summary` in Pyramid order')
+  expect(readFileSync(join(ROOT, 'guides/roles.md'), 'utf8')).toContain('write it in Pyramid order with one `lead` sentence')
 })
 
 test('the shipped usage guides state the read-only view and the named owner report', () => {
@@ -133,9 +145,9 @@ test('work <command> prints its short guide with its output, and --noguide print
       owner: { _tag: 'Human' },
       roles: [
         { _tag: 'Host', key: 'role:host', name: 'Host', responsibility: { number: 1, acceptedIn: 1,
-          value: { summary: 'Send work', introduction: 'Read the project.', duties: ['Send a task.'] } } },
+          value: { summary: { lead: 'Send work', points: ['Send work'] }, introduction: 'Read the project.', duties: ['Send a task.'] } } },
         { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline', responsibility: { number: 1, acceptedIn: 1,
-          value: { summary: 'Review raised work', introduction: 'Read the evidence.', duties: ['Record the cause.'] } } },
+          value: { summary: { lead: 'Review raised work', points: ['Review raised work'] }, introduction: 'Read the evidence.', duties: ['Record the cause.'] } } },
       ],
       staff: { _tag: 'Staff', key: 'staff:host', name: 'Host staff', roles: ['role:host'], subagents: 2,
         model: 'test-model', launch: 'sleep 1', why: 'The host runs the project.', subscription: { key: 'subscription:local' } },

@@ -59,7 +59,7 @@ for (const kind of kinds) test('task review slots — ' + kind, () => withJourna
     state = (yield* ownerInput(journal, { read: state.read, line: 'Task', key: orderParent, move: 'open', input: {
       ...parentDraft, _tag: 'Partition',
       partition: { why: 'Separate the work by meaning.', reviewFit: 'One review fits the part.',
-        parts: [{ task: lines[1]!.key, name: 'Slot part', goal: 'Complete the part.', role: host.key,
+        parts: [{ task: lines[1]!.key, name: 'Slot part', summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
           order: { _tag: 'Independent' }, why: 'This part fits one attempt.' }] },
     } })).state
     const opened = new Map<number, ReturnType<typeof reviewAs>>()

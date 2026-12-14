@@ -13,7 +13,7 @@ import { Authority } from '../../../actions/project.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
 import { ordinaryMove } from '../../../state/required-following.ts'
 import {
-  AttemptNumber, Found, Goal, Name, PartDraft, PartOrder, Rationale, RelayedActKey, StaffSessionKey,
+  AttemptNumber, Found, Brief, Name, ShortAnswer, Summary, PartDraft, PartOrder, Rationale, RelayedActKey, StaffSessionKey,
   TaskKey, observationWaits, relayedMove, staffedIn, moveProblem, taskAdmission,
   unsettledAttempt, type LiveSession, type Of, type Project,
 } from '../../../schema/project.ts'
@@ -131,7 +131,9 @@ test('the owner’s relayed drop settles an unsettled root task', () => withJour
 )
 
 const part = (key: Of<typeof TaskKey>, name: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }): Of<typeof PartDraft> => ({
-  task: key, name: Name.make(name), goal: Goal.make('Complete the part.'), role: host.key,
+  task: key, name: Name.make(name),
+  summary: Summary.make({ lead: ShortAnswer.make('Complete the part.'), points: [ShortAnswer.make('It fits one attempt.')] }),
+  brief: Brief.make('Complete the part.'), role: host.key,
   order, why: Rationale.make('This part fits one attempt.'), facts: [],
 })
 

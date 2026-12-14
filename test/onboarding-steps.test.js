@@ -11,7 +11,7 @@ import { cliProposal, direction } from '../src/store/proposal.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
 const role = Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name: 'Checker', summary: 'Checks the result against the direction.',
+  _tag: 'Role', name: 'Checker', summary: { lead: 'Checks the result against the direction.', points: ['It names every unmet check.'] },
   introduction: 'Read every result before it is accepted.', duties: ['Check the result'],
 })
 

@@ -23,7 +23,7 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
   return (yield* startWork(journal, yield* activateTasks(journal, opened.state, selected))).state
 })
 const part = (key: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
   order, why: 'This part fits one attempt.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({

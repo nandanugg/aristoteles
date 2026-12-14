@@ -19,7 +19,7 @@ import { create, host, open, ownerInput, session, staffInput, withJournal } from
 const parentKey = TaskKey.make('task:sample')
 const stages = ['Plan the change', 'Make the change', 'Check the result'] as const
 const part = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
@@ -92,12 +92,12 @@ test('accepting V3 while the V2 recheck is ReadyToReview supersedes it once', ()
     state = yield* acceptContract(journal, state, ProposalKey.make('proposal:v2'), 'v2')
     let phase = state.tasks.get(first)?.phase
     if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck') throw new Error('Expected the V2 recheck')
-    expect(phase.basis.changed.map(({ text }) => text)).toEqual([...promises('v2')])
+    expect(phase.basis.changed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v2')])
 
     state = yield* acceptContract(journal, state, ProposalKey.make('proposal:v3'), 'v3')
     phase = state.tasks.get(first)?.phase
     if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck') throw new Error('Expected one superseded recheck')
-    expect(phase.basis.changed.map(({ text }) => text)).toEqual([...promises('v3')])
+    expect(phase.basis.changed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v3')])
     expect(phase.basis.removed).toEqual([])
     // Exactly one recheck: the V2 list is gone, and the part is still not a new attempt.
     expect(phase.result._tag).toBe('Attempt')
@@ -128,7 +128,7 @@ test('accepting V3 while the V2 recheck is Reviewing Waiting supersedes it', () 
     state = yield* acceptContract(journal, state, ProposalKey.make('proposal:w-v3'), 'v3')
     const phase = state.tasks.get(first)?.phase
     if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck') throw new Error('Expected the superseded recheck')
-    expect(phase.basis.changed.map(({ text }) => text)).toEqual([...promises('v3')])
+    expect(phase.basis.changed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v3')])
   })))))
 
 test('a live recheck child cannot report the old list; its stop rechecks the newest', () => withJournal((path) =>
@@ -161,7 +161,7 @@ test('a live recheck child cannot report the old list; its stop rechecks the new
     // the review on the newest promises in its own append.
     const phase = state.tasks.get(first)?.phase
     if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck') throw new Error('Expected the released recheck')
-    expect(phase.basis.changed.map(({ text }) => text)).toEqual([...promises('v3')])
+    expect(phase.basis.changed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v3')])
     expect((yield* journal.eventsAfter(before)).slice(-3).map((event) => [event.line, event.move])).toEqual([
       ['Proposal', 'next'], ['Task', 'release'], ['Task', 'recheck'],
     ])
@@ -192,7 +192,7 @@ test('a part that started under V1 reviews the promises accepted before it repor
     const phase = state.tasks.get(first)?.phase
     if (phase?._tag !== 'ReadyToReview') throw new Error('Expected the report')
     expect(taskReviewCriteria(state, state.tasks.get(first)!)
-      .filter(({ _tag }) => _tag === 'Contract').map(({ text }) => text)).toEqual([...promises('v2')])
+      .filter(({ _tag }) => _tag === 'Contract').map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v2')])
     // The first review must name the accepted promises; without them it is refused.
     state = (yield* recordTaskCommands(journal, first, state.read, [])).state
     expect(state.tasks.get(first)?.phase._tag).toBe('Reviewing')

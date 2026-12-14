@@ -17,7 +17,7 @@ const withCommand = (text: string): Direction => Schema.decodeUnknownSync(Direct
   standards: promptDirection.standards.map((standard) => ({
     ...standard,
     rules: [standard.rules[0]!, {
-      ...standard.rules[0]!, name: 'Command check', text: 'The command passes.',
+      ...standard.rules[0]!, name: 'Command check', brief: 'The command passes.',
       verification: { _tag: 'Command', text },
     }],
   })),

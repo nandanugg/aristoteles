@@ -19,7 +19,7 @@ const existingRule = promptDirection.standards[0]!.rules[0]!
 const fixDirection = Direction.make({
   ...promptDirection,
   standards: promptDirection.standards.map((standard) => ({ ...standard,
-    rules: [{ ...existingRule, text: 'Use a clear, short result.' }] })),
+    rules: [{ ...existingRule, brief: 'Use a clear, short result.' }] })),
 })
 
 const raiseAfterReview = (journal: Journal, project: Project) => Effect.gen(function* () {

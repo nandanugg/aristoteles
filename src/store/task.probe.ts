@@ -71,7 +71,8 @@ export const draftFor = (project: Project, key = taskKey, role = host, reviewer 
   if (accepted?.phase._tag !== 'Accepted' || accepted.subject.value._tag !== 'Direction')
     throw new Error('Missing task direction')
   return Schema.decodeUnknownSync(Schema.Struct({ key: TaskKey, ...TaskDraft.fields }))({
-    key, name: 'First work', goal: 'Supply a result', role: role.key, reviewer: { _tag: 'Role', key: reviewer.key },
+    key, name: 'First work', summary: { lead: 'Supply a result.', points: ['The result is checked against the direction.'] },
+    brief: 'Supply a result', role: role.key, reviewer: { _tag: 'Role', key: reviewer.key },
     direction: { kind: 'Direction', name: accepted.subject.value.name, number: accepted.phase.number },
     facts: [],
   })
@@ -110,7 +111,7 @@ export const toWorking = (
 
 export const promptDirection = Schema.decodeUnknownSync(Direction)({
   ...direction, standards: direction.standards.map((standard) => ({ ...standard, rules: [{
-    _tag: 'Rule', name: 'Readable result', text: 'Use clear wording.',
+    _tag: 'Rule', name: 'Readable result', brief: 'Use clear wording.',
     verification: { _tag: 'Prompt', question: 'Is the result clear?',
       source: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7' } },
     knownBreaks: [], examples: { holds: [{ _tag: 'MadeUp', text: 'Use a clear result.' }], breaks: [{ _tag: 'MadeUp', text: 'Done, details omitted.' }] },
@@ -119,7 +120,7 @@ export const promptDirection = Schema.decodeUnknownSync(Direction)({
 export const artifactQuote = { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
 
 export const directionOutcome = (value: Direction) => ({
-  _tag: 'Holds', criterion: { _tag: 'Direction', name: value.name, text: value.text }, evidence: artifactQuote,
+  _tag: 'Holds', criterion: { _tag: 'Direction', name: value.name, brief: value.brief }, evidence: artifactQuote,
 } as const)
 
 export const reviewAs = (project: Project, line = taskLine, live = session) => {

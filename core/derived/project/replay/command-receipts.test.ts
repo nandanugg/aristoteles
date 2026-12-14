@@ -71,8 +71,8 @@ const commandDirection = (first: string, second: string): Direction => Schema.de
   standards: promptDirection.standards.map((standard) => ({
     ...standard,
     rules: [
-      { ...rule, name: 'A', text: 'The first command passes.', verification: { _tag: 'Command', text: first } },
-      { ...rule, name: 'B', text: 'The second command passes.', verification: { _tag: 'Command', text: second } },
+      { ...rule, name: 'A', brief: 'The first command passes.', verification: { _tag: 'Command', text: first } },
+      { ...rule, name: 'B', brief: 'The second command passes.', verification: { _tag: 'Command', text: second } },
     ],
   })),
 })
@@ -82,7 +82,7 @@ const mixedDirection = (commandText: string): Direction => Schema.decodeUnknownS
     ...standard,
     rules: [
       standard.rules[0]!,
-      { ...standard.rules[0]!, name: 'Command check', text: 'The command passes.', verification: { _tag: 'Command', text: commandText } },
+      { ...standard.rules[0]!, name: 'Command check', brief: 'The command passes.', verification: { _tag: 'Command', text: commandText } },
     ],
   })),
 })
@@ -119,7 +119,7 @@ test('a second recheck re-observes unchanged command rules by identity', () => w
     // The changed recheck re-observed A as well as C; the first review's captures are history.
     expect(readFileSync(join(directory, 'counter'), 'utf8')).toBe('A\nB\nA\nC\n')
 
-    const third = yield* accept(journal, doneAgain.state, { ...changed, text: 'Revised purpose.' } as Direction)
+    const third = yield* accept(journal, doneAgain.state, { ...changed, brief: 'Revised purpose.' } as Direction)
     expect(third.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'ReadyToReview', basis: { _tag: 'Recheck' } })
     const reviewing = (yield* runTaskCommands(journal, taskKey, commands)).state
     expect(reviewing.tasks.get(taskKey)?.phase).toMatchObject({

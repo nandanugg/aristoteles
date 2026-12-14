@@ -30,13 +30,14 @@ const stages = ['Plan the change', 'Make the change', 'Check the result'] as con
 type Part = {
   readonly task: Of<typeof TaskKey>
   readonly name: string
-  readonly goal: string
+  readonly summary: { readonly lead: string; readonly points: readonly string[] }
+  readonly brief: string
   readonly role: Of<typeof RoleKey>
   readonly order: { readonly _tag: 'Parallel' }
   readonly why: string
 }
 const part = (key: string): Part => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
   order: { _tag: 'Parallel' },
   why: 'This part runs beside its sibling under the parent’s contract.',
 })
@@ -133,8 +134,8 @@ test('B18 treats an unchanged promise as unchanged across contract versions and 
     state = yield* acceptContract(journal, state, parentKey, ProposalKey.make('proposal:stable-v3'), 'v3')
     const rechecked = state.tasks.get(first)?.phase
     if (rechecked?._tag !== 'ReadyToReview' || rechecked.basis._tag !== 'Recheck') throw new Error('No recheck')
-    expect(rechecked.basis.changed.map(({ text }) => text)).toEqual([promises('v3')[0]!])
-    expect(rechecked.basis.removed.map(({ text }) => text)).toEqual([promises('v2')[0]!])
+    expect(rechecked.basis.changed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([promises('v3')[0]!])
+    expect(rechecked.basis.removed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([promises('v2')[0]!])
     expect(rechecked.basis.unaffected.flatMap((outcome) =>
       'criterion' in outcome && outcome.criterion._tag === 'Contract' ? [outcome.criterion.text] : []))
       .toEqual([promises('v2')[1]!])
@@ -142,7 +143,7 @@ test('B18 treats an unchanged promise as unchanged across contract versions and 
     const recheckReady = yield* recordTaskCommands(journal, first, state.read, [])
     const recheckAssigned = yield* startChild(journal, recheckReady.state, first, session, 'Review')
     const current = taskReviewCriteria(recheckAssigned.state, recheckAssigned.state.tasks.get(first)!)
-    expect(current.filter(({ _tag }) => _tag === 'Contract').map(({ text }) => text)).toEqual([promises('v3')[0]!])
+    expect(current.filter(({ _tag }) => _tag === 'Contract').map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([promises('v3')[0]!])
     const done = (yield* submit(journal, { ...line, read: recheckAssigned.state.read, move: 'review',
       input: { facts: { outcomes: quoted(current, 'first.txt'), findings: [] } },
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(recheckAssigned.state, line)) }))).state
@@ -184,7 +185,7 @@ test('the CLI wait lists the current criteria and labels earlier execution contr
     expect(parent.phase._tag).toBe('Reviewing')
     const oldPromise = promises('v1')[0]!
     const currentPromise = promises('v2')[0]!
-    expect(taskReviewCriteria(state, parent).filter(({ _tag }) => _tag === 'Contract').map(({ text }) => text))
+    expect(taskReviewCriteria(state, parent).filter(({ _tag }) => _tag === 'Contract').map((criterion) => criterion._tag === 'Contract' ? criterion.text : ''))
       .toEqual([...promises('v2')])
     const events = yield* journal.eventsAfter(ReadPosition.make(0))
     const { history } = Result.getOrThrow(foldWithHistory(events, null, journalGuidance(journal).snapshot()))

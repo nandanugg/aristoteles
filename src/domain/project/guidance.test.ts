@@ -4,7 +4,7 @@ import { Rule } from './direction.ts'
 import { criterionMultiset } from './guidance.ts'
 
 const rule = Schema.decodeUnknownSync(Rule)({
-  _tag: 'Rule', name: 'Clear wording', text: 'Use clear wording.',
+  _tag: 'Rule', name: 'Clear wording', brief: 'Use clear wording.',
   verification: { _tag: 'Prompt', question: 'Is the result clear?',
     source: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7' } },
   knownBreaks: [], examples: {
@@ -13,7 +13,7 @@ const rule = Schema.decodeUnknownSync(Rule)({
   },
 })
 const reworded = Schema.decodeUnknownSync(Rule)({
-  ...rule, text: 'Make the result clear and concise.',
+  ...rule, brief: 'Make the result clear and concise.',
 })
 
 describe('criterionMultiset', () => {

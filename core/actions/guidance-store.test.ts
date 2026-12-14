@@ -65,7 +65,7 @@ test('two projects share a version, a stale basis is refused, and sync follows t
       const directionKey = versionKey({ kind: 'Direction', name: Name.make('Write a document') })
       expect(projectPicks(acceptedPick.state).get(directionKey)).toMatchObject({ number: 1 })
 
-      const nextValue = Schema.decodeUnknownSync(Direction)({ ...promptDirection, text: 'A newer shared direction.' })
+      const nextValue = Schema.decodeUnknownSync(Direction)({ ...promptDirection, brief: 'A newer shared direction.' })
       const c = yield* open(areaC)
       const createdC = yield* create(c)
       const pickCKey = ProposalKey.make('proposal:pick-c')

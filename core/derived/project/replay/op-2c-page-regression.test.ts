@@ -32,7 +32,7 @@ const serialDirection = Schema.decodeUnknownSync(Direction)({
 })
 
 const part = (task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = []) => ({
-  task, name: task, goal: 'Complete the part.', role: host.key, order: after.length
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key, order: after.length
     ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })

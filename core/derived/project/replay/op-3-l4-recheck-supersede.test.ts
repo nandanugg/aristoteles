@@ -24,7 +24,7 @@ import { readTrace, registeredChecks } from './driver.ts'
 const revised = (text: string): Direction => Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
   standards: promptDirection.standards.map((standard) => ({
-    ...standard, rules: standard.rules.map((item) => ({ ...item, text })),
+    ...standard, rules: standard.rules.map((item) => ({ ...item, brief: text })),
   })),
 })
 const v2 = revised('Use clearer wording.')
@@ -200,7 +200,7 @@ test('an acceptance releases the assigned recheck on the newest basis in its own
     const before = state.read
     state = yield* accept(journal, state, v3)
     expect(state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'ReadyToReview', basis: { _tag: 'Recheck' } })
-    expect(basisOf(state).changed.map(({ text }) => text).join()).toContain('Use the clearest wording.')
+    expect(basisOf(state).changed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : criterion.brief).join()).toContain('Use the clearest wording.')
     // The release and the one new recheck land with the acceptance, never after a separate stop.
     expect((yield* journal.eventsAfter(before)).slice(-3).map((event) => [event.line, event.move])).toEqual([
       ['Proposal', 'accept'], ['Task', 'release'], ['Task', 'recheck'],

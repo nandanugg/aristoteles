@@ -16,7 +16,7 @@ import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import { assignTaskReview } from '../../../actions/task-review.ts'
 import {
-  ContractText, Direction, GuidanceText, ProposalKey, Rationale, TaskKey, taskPromptCriteria,
+  ContractText, Direction, Brief, ProposalKey, Rationale, TaskKey, taskPromptCriteria,
   type Of, type Project,
   AiStaff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -34,14 +34,14 @@ import {
 const parentKey = TaskKey.make('task:sample')
 const first = TaskKey.make('task:first')
 const selected = Schema.decodeUnknownSync(Direction)({
-  _tag: 'Direction', name: 'Write a document', summary: 'Show the evidence',
-  text: 'A direction with a scoped rule.',
+  _tag: 'Direction', name: 'Write a document', summary: { lead: 'Show the evidence', points: ['Each result names its evidence.'] },
+  brief: 'A direction with a scoped rule.',
   source: { _tag: 'Company', repository: 'https://example.test/directions', commit: 'a'.repeat(40), folder: 'docs' },
-  stages: [{ name: 'Write', role: host.key, reviewer: { _tag: 'Role', key: pipeline.key }, work: 'Write the document.', where: { _tag: 'Project' } }],
+  stages: [{ name: 'Write', role: host.key, reviewer: { _tag: 'Role', key: pipeline.key }, brief: 'Write the document.', where: { _tag: 'Project' } }],
   standards: [],
 })
 const part = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const promises = (version: string) => [
@@ -63,7 +63,7 @@ const fixWhy = Rationale.make('The pending fix does not change the result.')
 const fixValue = Direction.make({
   ...promptDirection,
   standards: promptDirection.standards.map((standard) => ({ ...standard,
-    rules: standard.rules.map((rule) => ({ ...rule, text: GuidanceText.make('Use a clear result. Revision 1') })),
+    rules: standard.rules.map((rule) => ({ ...rule, brief: Brief.make('Use a clear result. Revision 1') })),
   })),
 })
 const workingFix = (journal: Journal) => Effect.gen(function* () {

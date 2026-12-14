@@ -12,7 +12,7 @@ import { artifactQuote, begin, commandOutcomes, promptDirection, reportReview, r
 import { Authority } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { observeSession, startChild } from '../../../actions/staff-session.ts'
-import { Direction, GuidanceText, ModelName, ProposalEvent, ProposalKey, Rationale, ReadPosition, StaffingPlan, staffingVersion, takeAsIsEligibility, type Of, type Project, type RaiseReason } from '../../../schema/project.ts'
+import { Direction, Brief, ModelName, ProposalEvent, ProposalKey, Rationale, ReadPosition, StaffingPlan, staffingVersion, takeAsIsEligibility, type Of, type Project, type RaiseReason } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { applyProposalMove } from '../../../state/proposal.ts'
@@ -29,7 +29,7 @@ const why = Rationale.make('The review evidence identifies the cause.')
 const fixDirection = (revision: number) => Direction.make({
   ...promptDirection,
   standards: promptDirection.standards.map((standard) => ({ ...standard,
-    rules: standard.rules.map((rule) => ({ ...rule, text: GuidanceText.make('Use a clear result. Revision ' + revision) })),
+    rules: standard.rules.map((rule) => ({ ...rule, brief: Brief.make('Use a clear result. Revision ' + revision) })),
   })),
 })
 const fixStaffing = (project: Project) => {
@@ -263,7 +263,7 @@ test('task closure and pending fix withdrawal share one append', () =>
     }, byPipeline)
     const wrongKind = yield* Effect.result(proposed(fixStaffing(assessed)))
     expect(Result.getOrThrow(Result.flip(wrongKind)).code).toBe('WrongMove')
-    const wrongTier = yield* Effect.result(proposed({ ...fixDirection(1), text: 'Changed the whole direction.' }))
+    const wrongTier = yield* Effect.result(proposed({ ...fixDirection(1), brief: 'Changed the whole direction.' }))
     expect(Result.getOrThrow(Result.flip(wrongTier)).code).toBe('InvalidInput')
     expect(yield* journal.eventsAfter(assessed.read)).toEqual([])
     const { state: submitted } = yield* cliProposal(journal, assessed, {

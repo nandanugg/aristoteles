@@ -23,19 +23,19 @@ const bin = resolve(import.meta.dir, '../bin/work.js')
 const runDirection = Schema.decodeUnknownSync(Direction)({
   ...direction,
   name: 'Refresh the deliverable',
-  summary: 'Refresh each item and report it.',
-  text: 'Work the item the change set names.',
+  summary: { lead: 'Refresh each item and report it.', points: ['Each item names the evidence it carries.'] },
+  brief: 'Work the item the change set names.',
   standards: [],
   facts: ['Item', 'basis', 'mode'],
   stages: [
-    { ...direction.stages[0], name: 'Change set', work: 'Compute the change set and report each item.' },
-    { ...direction.stages[0], name: 'Work', work: 'Do the changed item.' },
+    { ...direction.stages[0], name: 'Change set', brief: 'Compute the change set and report each item.' },
+    { ...direction.stages[0], name: 'Work', brief: 'Do the changed item.' },
   ],
 })
 
 const itemFacts = (item) => [{ name: 'Item', value: item }]
 const itemPart = (task, item, name = 'Item ' + item) => ({
-  task, name, goal: 'Do ' + item + '.', role: host.key,
+  task, name, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', role: host.key,
   order: { _tag: 'Independent' }, why: 'One item.',
   facts: itemFacts(item),
 })
@@ -91,7 +91,7 @@ const dropPart = (journal, project, key) => Effect.map(staffInput(journal, {
   input: { why: 'This item is out of the basis.', found: { _tag: 'None' } },
 }), ({ state }) => state)
 
-const directionCriterion = { _tag: 'Direction', name: runDirection.name, text: runDirection.text }
+const directionCriterion = { _tag: 'Direction', name: runDirection.name, brief: runDirection.brief }
 const quote = (item) => ({
   _tag: 'Quote', file: 'artifact-' + item, lines: { first: 1, last: 1 }, text: item,
   source: { _tag: 'None' },
@@ -112,7 +112,7 @@ const finishParent = (journal, project, key, item) => Effect.gen(function* () {
 const sendBasis = (dir, project, path) => {
   const draft = draftFor(project, basisRun)
   put(dir, 'basis.yaml', {
-    ...draft, name: 'Basis run', goal: 'Build the basis item results.',
+    ...draft, name: 'Basis run', summary: { lead: 'Build the basis item results.', points: ['Build the basis item results.'] }, brief: 'Build the basis item results.',
     partition: partition([
       itemPart(basisA, 'A'),
       itemPart(basisB, 'B'),
@@ -125,7 +125,7 @@ const sendBasis = (dir, project, path) => {
 const sendRun = (dir, project, path, key, name, basis, parts) => {
   const draft = draftFor(project, key)
   put(dir, 'run.yaml', {
-    ...draft, name, goal: 'Refresh the changed items.',
+    ...draft, name, summary: { lead: 'Refresh the changed items.', points: ['Refresh the changed items.'] }, brief: 'Refresh the changed items.',
     facts: [{ name: 'basis', value: basis }, { name: 'mode', value: 'incremental' }],
     partition: partition(parts),
   })
@@ -135,7 +135,7 @@ const sendRun = (dir, project, path, key, name, basis, parts) => {
 const sendBrief = (journal, project, key, name, facts) => Effect.gen(function* () {
   const { key: draftKey, ...draft } = draftFor(project, key)
   return (yield* sendTask(journal, draftKey, project.read, {
-    ...draft, name, goal: 'Refresh the changed items.', facts,
+    ...draft, name, summary: { lead: 'Refresh the changed items.', points: ['Refresh the changed items.'] }, brief: 'Refresh the changed items.', facts,
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session }) }))).state
 })
 
@@ -372,7 +372,7 @@ test('a missing, old, duplicated, carried-and-changed and non-Done change set is
     // A root run with no basis fact cannot carry an item key at all.
     const noBasis = draftFor(project, noBasisRun)
     put(dir, 'no-basis.yaml', {
-      ...noBasis, name: 'No basis', goal: 'Carry without a source.',
+      ...noBasis, name: 'No basis', summary: { lead: 'Carry without a source.', points: ['Carry without a source.'] }, brief: 'Carry without a source.',
       partition: partition([itemPart(basisB, 'B')]),
     })
     const missingCarry = cli(['send', '--on=' + at, '--file=no-basis.yaml'], dir, path)
@@ -382,7 +382,7 @@ test('a missing, old, duplicated, carried-and-changed and non-Done change set is
     // A basis fact that names nothing is missing; one that names a dropped item is old.
     const missing = draftFor(project, missingBasisRun)
     put(dir, 'missing-basis.yaml', {
-      ...missing, name: 'Missing basis', goal: 'Use a gone run.',
+      ...missing, name: 'Missing basis', summary: { lead: 'Use a gone run.', points: ['Use a gone run.'] }, brief: 'Use a gone run.',
       facts: [{ name: 'basis', value: 'task:gone' }],
       partition: partition([itemPart(TaskKey.make('task:missing-run-item'), 'A')]),
     })
@@ -392,7 +392,7 @@ test('a missing, old, duplicated, carried-and-changed and non-Done change set is
 
     const old = draftFor(project, oldBasisRun)
     put(dir, 'old-basis.yaml', {
-      ...old, name: 'Old basis', goal: 'Use a dropped run.',
+      ...old, name: 'Old basis', summary: { lead: 'Use a dropped run.', points: ['Use a dropped run.'] }, brief: 'Use a dropped run.',
       facts: [{ name: 'basis', value: basisC }],
       partition: partition([itemPart(TaskKey.make('task:old-run-item'), 'A')]),
     })

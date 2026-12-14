@@ -45,20 +45,20 @@ const gitOwner = (dir: string) => {
 
 const runDirection = Schema.decodeUnknownSync(Direction)({
   ...direction,
-  name: 'Meter the run', summary: 'Work two items under one budget.',
-  text: 'Work each item the run names.',
+  name: 'Meter the run', summary: { lead: 'Work two items under one budget.', points: ['Each item is reported with its evidence.'] },
+  brief: 'Work each item the run names.',
   standards: [],
   facts: ['budget', 'concurrency', 'mode', 'Item'],
   stages: [
-    { ...direction.stages[0], name: 'Change set', work: 'Name each item once.' },
-    { ...direction.stages[0], name: 'Work', work: 'Do the item.' },
+    { ...direction.stages[0], name: 'Change set', brief: 'Name each item once.' },
+    { ...direction.stages[0], name: 'Work', brief: 'Do the item.' },
   ],
 })
 const runKey = TaskKey.make('task:run-budget')
 const itemA = TaskKey.make('task:item-a')
 const itemB = TaskKey.make('task:item-b')
 const part = (task: Of<typeof TaskKey>, item: string) => ({
-  task, name: 'Item ' + item, goal: 'Do ' + item + '.', role: host.key,
+  task, name: 'Item ' + item, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', role: host.key,
   order: { _tag: 'Independent' as const }, why: 'One item.', facts: [{ name: 'Item', value: item }],
 })
 const plan = (...parts: ReturnType<typeof part>[]) => ({
@@ -83,7 +83,7 @@ const openRun = (
   const { key: draftKey, ...draft } = draftFor(project, key)
   return yield* Effect.result(ownerInput(journal, {
     line: 'Task', key: draftKey, read: project.read, move: 'open',
-    input: { _tag: 'Partition', ...draft, name: 'Metered run', goal: 'Work the items under a budget.', facts, partition: plan(...parts) },
+    input: { _tag: 'Partition', ...draft, name: 'Metered run', summary: { lead: 'Work the items under a budget.', points: ['Work the items under a budget.'] }, brief: 'Work the items under a budget.', facts, partition: plan(...parts) },
   }))
 })
 
@@ -410,7 +410,7 @@ test('the page shows the add-budget form on an idle, spent Sent root using the c
     const live = [...project.sessions.values()].find((held) => held._tag === 'Live')
     if (live?._tag !== 'Live') throw new Error('Missing live session')
     project = (yield* sendTask(journal, draftKey, project.read, {
-      ...draft, name: 'Idle Sent run', goal: 'Wait with a 1-minute budget.',
+      ...draft, name: 'Idle Sent run', summary: { lead: 'Wait with a 1-minute budget.', points: ['Wait with a 1-minute budget.'] }, brief: 'Wait with a 1-minute budget.',
       facts: [{ name: 'budget', value: budget(undefined, 1) }],
     } as never).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host' as const, session: live }) }))).state
     expect(project.tasks.get(leafKey)?.phase._tag).toBe('Sent')

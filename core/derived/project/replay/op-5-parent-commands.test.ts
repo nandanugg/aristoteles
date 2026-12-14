@@ -39,7 +39,7 @@ const line = (key: Key) => ({ line: 'Task', key } as const)
 // The same rule runs at each part's review and at the parent's own review; the marker
 // decides whether the parent's observation of the collected whole passes.
 const observedRule = {
-  _tag: 'Rule' as const, name: 'Observed marker', text: 'Observe the live artifact.',
+  _tag: 'Rule' as const, name: 'Observed marker', brief: 'Observe the live artifact.',
   verification: { _tag: 'Command' as const, text: 'printf "x\\n" >> runs; cat marker; test "$(cat marker)" != bad' },
   knownBreaks: [],
   examples: { holds: [{ _tag: 'MadeUp' as const, text: 'Observed.' }], breaks: [{ _tag: 'MadeUp' as const, text: 'Not observed.' }] },
@@ -51,7 +51,7 @@ const markerDirection = (): Direction => Schema.decodeUnknownSync(Direction)({
   })),
 })
 const part = (task: Key) => ({
-  task, name: task, goal: 'Complete the part.', role: host.key,
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
   order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
 const split = (...parts: ReturnType<typeof part>[]) => ({

@@ -13,8 +13,8 @@ const declared = Schema.decodeUnknownSync(Direction)({
   ...direction,
   facts: ['Audience'],
   artifacts: [
-    { name: 'Report', summary: 'The published report', access: 'Write', count: 'One' },
-    { name: 'Source', summary: 'The source read', access: 'Read', count: 'Many' },
+    { name: 'Report', brief: 'The published report', access: 'Write', count: 'One' },
+    { name: 'Source', brief: 'The source read', access: 'Read', count: 'Many' },
   ],
 })
 

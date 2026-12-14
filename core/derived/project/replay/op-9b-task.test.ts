@@ -13,7 +13,7 @@ import { observeSession, readOpenProject, startChild } from '../../../actions/st
 import { Authority, submit } from '../../../actions/project.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  AttemptNumber, Direction, Goal, Name, PartDraft, PartOrder, Rationale, RoleKey, StaffSessionKey, TaskKey,
+  AttemptNumber, Direction, Brief, Name, ShortAnswer, Summary, PartDraft, PartOrder, Rationale, RoleKey, StaffSessionKey, TaskKey,
   attemptToDrop, staffedIn, unsettledAttempt, type Of, type Project,
 } from '../../../schema/project.ts'
 import { digest } from '../../../services/project.ts'
@@ -31,7 +31,9 @@ const part = (
   key: string, role: Of<typeof RoleKey>,
   order: Of<typeof PartOrder> = { _tag: 'Independent' },
 ): Of<typeof PartDraft> => ({
-  task: TaskKey.make('task:' + key), name: Name.make('Part ' + key), goal: Goal.make('Complete the part.'),
+  task: TaskKey.make('task:' + key), name: Name.make('Part ' + key),
+  summary: Summary.make({ lead: ShortAnswer.make('Complete the part.'), points: [ShortAnswer.make('It fits one attempt.')] }),
+  brief: Brief.make('Complete the part.'),
   role, order, why: Rationale.make('This part fits one attempt.'), facts: [],
 })
 const plan = (parts: readonly Of<typeof PartDraft>[]) => ({

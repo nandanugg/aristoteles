@@ -11,8 +11,8 @@ const direct = { key: 'act:start', words: 'Start the work.', move: { _tag: 'Star
 const ask = { key: 'act:drop', words: 'Drop it.', move: { _tag: 'Drop', task: 'task:sample', why: 'Stopped.', found: { _tag: 'None' } } } as const
 const partition = {
   why: 'Divide the work.', reviewFit: 'Both parts are small.', parts: [{
-    task: 'task:child', name: 'Child', goal: 'Work its part.', role: 'role:host',
-    order: { _tag: 'Independent' }, why: 'Separate goal.', facts: [],
+    task: 'task:child', name: 'Child', summary: { lead: 'Work its part.', points: ['Work its part.'] }, brief: 'Work its part.', role: 'role:host',
+    order: { _tag: 'Independent' }, why: 'Separate brief.', facts: [],
   }],
 } as const
 const risk = { _tag: 'Risky', why: 'This changes the plan.' } as const

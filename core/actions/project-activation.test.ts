@@ -40,8 +40,8 @@ test('activation approves only the artifacts an accepted direction declares', ()
     const declared = Schema.decodeUnknownSync(Direction)({
       ...direction,
       artifacts: [
-        { name: 'Report', summary: 'The published report', access: 'Write', count: 'One' },
-        { name: 'Source', summary: 'The source read', access: 'Read', count: 'Many' },
+        { name: 'Report', brief: 'The published report', access: 'Write', count: 'One' },
+        { name: 'Source', brief: 'The source read', access: 'Read', count: 'Many' },
       ],
     })
     const f = yield* readyProject(path, staff, undefined, declared)

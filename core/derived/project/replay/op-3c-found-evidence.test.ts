@@ -348,7 +348,7 @@ test('the shipped CLI keeps the observation duty through two splits', () => with
   const dir = dirname(dirname(path))
   writeFileSync(join(dir, 'output'), '7')
   const part = (key: string) => ({
-    task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.',
+    task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
     role: host.key, order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
   })
   const plan = (parts: ReturnType<typeof part>[]) => ({

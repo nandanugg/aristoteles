@@ -15,7 +15,7 @@ import {
 
 const roleKey = RoleKey.make('role:writer')
 const newRole = Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name: 'Writer', summary: 'Write results', introduction: 'Read the brief and the direction.',
+  _tag: 'Role', name: 'Writer', summary: { lead: 'Write results', points: ['Write results'] }, introduction: 'Read the brief and the direction.',
   duties: ['Write the assigned result.'],
 })
 const coverAll = (project: Project): Of<typeof StaffingPlan> => {
@@ -37,7 +37,7 @@ const proposeRole = (journal: Parameters<typeof cliProposal>[0], project: Projec
 })
 
 const roleFor = (name: 'Writer' | 'Publisher') => Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name, summary: 'Write or publish results', introduction: 'Read the brief and the direction.',
+  _tag: 'Role', name, summary: { lead: 'Write or publish results', points: ['Write or publish results'] }, introduction: 'Read the brief and the direction.',
   duties: ['Carry the assigned stage.'],
 })
 const publisherKey = RoleKey.make('role:publisher')
@@ -212,7 +212,7 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     const accepted = yield* proposeRole(journal, live.state, ProposalKey.make('proposal:writer'))
     const added = accepted.state.roles.get(roleKey)
     expect(added).toMatchObject({ _tag: 'Work', name: 'Writer', key: roleKey })
-    expect(String(added?.responsibility.value.summary)).toBe('Write results')
+    expect(String(added?.responsibility.value.summary.lead)).toBe('Write results')
 
     // A role key that already exists is refused at open, not only at the owner's acceptance.
     const collision = yield* Effect.result(cliProposal(journal, accepted.state, {
@@ -244,7 +244,8 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     expect([...staffed.roles.keys()].map(String)).toEqual(['role:host', 'role:pipeline', 'role:writer'])
 
     // The new role is edited by a Responsibility proposal and stays in the map.
-    const responsibility = { _tag: 'Responsibility' as const, role: roleKey, summary: 'Write clearer results',
+    const responsibility = { _tag: 'Responsibility' as const, role: roleKey,
+      summary: { lead: 'Write clearer results', points: ['The role owns its output.'] },
       introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'] }
     const line = { line: 'Proposal', key: ProposalKey.make('proposal:writer-responsibility') } as const
     const drafted = yield* cliProposal(journal, sent.state, { ...line, move: 'open', input: {
@@ -259,7 +260,9 @@ test('a work role is added by an accepted proposal and needs staffing before a t
       { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
     expect(Number(responsibilityOf(edited.state, roleKey)?.number)).toBe(2)
-    expect(String(responsibilityOf(edited.state, roleKey)?.value.summary)).toBe('Write clearer results')
+    expect(responsibilityOf(edited.state, roleKey)?.value.summary).toMatchObject({
+      lead: 'Write clearer results', points: ['The role owns its output.'],
+    })
     expect([...edited.state.roles.keys()].map(String)).toEqual(['role:host', 'role:pipeline', 'role:writer'])
   }))),
 ), 30_000)

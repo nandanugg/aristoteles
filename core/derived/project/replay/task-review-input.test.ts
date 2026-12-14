@@ -24,7 +24,7 @@ const kinds = ['success', 'fault', 'mutant'] as const
 const standard = direction.standards[0]!
 const reviewDirection = Schema.decodeUnknownSync(Direction)({
   ...direction, standards: [{ ...standard, rules: [...standard.rules, {
-    _tag: 'Rule', name: 'Readable result', text: 'Review the result for clarity.',
+    _tag: 'Rule', name: 'Readable result', brief: 'Review the result for clarity.',
     verification: { _tag: 'Prompt', question: 'Is the result clear?',
       source: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7' } },
     knownBreaks: [], examples: { holds: [{ _tag: 'MadeUp', text: 'Use a clear result.' }], breaks: [{ _tag: 'MadeUp', text: 'Done, details omitted.' }] },
@@ -45,7 +45,7 @@ for (const kind of kinds) test('review evidence uses the pinned result and comma
     let committedReviews = 0
     const rule = (key: number) => {
       const rules = reviewDirection.standards[0]!.rules
-      return key === 3 ? { ...rules[1], text: 'A different version' } : rules[key - 1]
+      return key === 3 ? { ...rules[1], brief: 'A different version' } : rules[key - 1]
     }
     for (const step of trace.states.slice(1)) {
       const prior = state

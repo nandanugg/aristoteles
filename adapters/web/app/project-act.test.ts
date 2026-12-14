@@ -2,9 +2,9 @@
 import { describe, expect, test } from 'bun:test'
 import { Schema } from 'effect'
 import {
-  DutyText, EventNumber, FilePath, Found, Goal, Owner, Introduction, LaunchText, LineNumber, Lines, Markdown, ModelName,
+  DutyText, EventNumber, FilePath, Found, Brief, Owner, Introduction, LaunchText, LineNumber, Lines, Markdown, ModelName,
   AiStaff, Name, PartDraft, PartitionDraft, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey,
-  StaffKey, StaffSessionKey, Starting, SubagentCount, Subscription, SubscriptionKey, Summary, TaskKey, TaskQuote,
+  ShortAnswer, StaffKey, StaffSessionKey, Starting, SubagentCount, Subscription, SubscriptionKey, Summary, TaskKey, TaskQuote,
   type ActMove, type Of,
 } from '../../../core/schema/project.ts'
 import { declinedActWords, dropEffectLines, roleEffectLines, splitEffectLines } from './project-act.ts'
@@ -17,12 +17,14 @@ const partition = PartitionDraft.make({
   parts: [
     PartDraft.make({
       task: TaskKey.make('task:draft'), name: Name.make('Draft the plan'),
-      goal: Goal.make('Write the plan for the change.'), role: RoleKey.make('role:work'),
+      summary: Summary.make({ lead: ShortAnswer.make('Write the plan for the change.'), points: [ShortAnswer.make('It names every changed file.')] }),
+      brief: Brief.make('Write the plan for the change.'), role: RoleKey.make('role:work'),
       order: PartOrder.make({ _tag: 'Independent' }), why: why('It needs no earlier part.'), facts: [],
     }),
     PartDraft.make({
       task: TaskKey.make('task:check'), name: Name.make('Check the plan'),
-      goal: Goal.make('Check the plan against the guide.'), role: RoleKey.make('role:host'),
+      summary: Summary.make({ lead: ShortAnswer.make('Check the plan against the guide.'), points: [ShortAnswer.make('It names any unmet rule.')] }),
+      brief: Brief.make('Check the plan against the guide.'), role: RoleKey.make('role:host'),
       order: PartOrder.make({
         _tag: 'Serial', after: [TaskKey.make('task:draft')], needs: 'Result',
       }),
@@ -32,7 +34,7 @@ const partition = PartitionDraft.make({
 })
 
 describe('a split ask', () => {
-  test('names every part with its own goal, role, order and why', () => {
+  test('names every part with its own summary, role, order and why', () => {
     const lines = splitEffectLines(
       partition,
       (role) => role === 'role:host' ? 'Host' : 'Work',
@@ -42,8 +44,8 @@ describe('a split ask', () => {
 
     expect(text).toContain('Why split: The brief names two separate chores.')
     expect(text).toContain('Fits the review: Each chore has its own rule to check.')
-    expect(text).toContain('1. Draft the plan · Work · Independent · goal: Write the plan for the change. · why: It needs no earlier part.')
-    expect(text).toContain('2. Check the plan · Host · Serial · after Draft the plan · needs Result · goal: Check the plan against the guide. · why: It reads the plan the first part writes.')
+    expect(text).toContain('1. Draft the plan · Work · Independent · summary: Write the plan for the change. It names every changed file. · why: It needs no earlier part.')
+    expect(text).toContain('2. Check the plan · Host · Serial · after Draft the plan · needs Result · summary: Check the plan against the guide. It names any unmet rule. · why: It reads the plan the first part writes.')
   })
 })
 
@@ -97,14 +99,14 @@ const hostRole = Schema.decodeUnknownSync(Role)({
   key: 'role:host', _tag: 'Host', name: 'Host',
   responsibility: {
     number: 1, acceptedIn: 1,
-    value: { summary: 'Review work.', introduction: 'Start with evidence.', duties: ['Check output'] },
+    value: { summary: { lead: 'Review work.', points: ['Review work.'] }, introduction: 'Start with evidence.', duties: ['Check output'] },
   },
 })
 const pipelineRole = Schema.decodeUnknownSync(Role)({
   key: 'role:pipeline', _tag: 'Pipeline', name: 'Pipeline',
   responsibility: {
     number: 1, acceptedIn: 1,
-    value: { summary: 'Guide work.', introduction: 'Read the evidence.', duties: ['Check output'] },
+    value: { summary: { lead: 'Guide work.', points: ['Guide work.'] }, introduction: 'Read the evidence.', duties: ['Check output'] },
   },
 })
 const project = { ...Schema.decodeUnknownSync(Project)({
@@ -130,7 +132,7 @@ describe('an accepted new role', () => {
   test('names the role and the duties the project accepts with it', () => {
     const text = roleEffectLines({
       _tag: 'Role', name: Name.make('Writer'),
-      summary: Summary.make('Write the release notes.'),
+      summary: Summary.make({ lead: ShortAnswer.make('Write the release notes.'), points: [ShortAnswer.make('The notes name what changed.')] }),
       introduction: Introduction.make('Own the notes from draft to release.'),
       duties: [DutyText.make('Draft the notes'), DutyText.make('Check the facts')],
     }).join('\n')

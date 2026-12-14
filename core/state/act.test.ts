@@ -8,7 +8,7 @@ import { Authority, submit } from '../actions/project.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
-  ActMove, Direction, FoundField, Goal, HostWait, Markdown, ModelName, Name, ProposalKey, QuestionKey, Rationale, ReadPosition,
+  ActMove, Direction, FoundField, Brief, HostWait, Markdown, ModelName, Name, ProposalKey, QuestionKey, Rationale, ReadPosition, Summary,
   Partition, ProposalValue, RelayedActKey, RetryLimit, responsibilityOf, Risk, RoleKey, ShortAnswer, StaffingPlan, staffingPlanOf, staffingVersion, TaskKey, actLine, boundHostSession,
   settingsOf, settingsVersion,
   type Of, type Project,
@@ -71,9 +71,11 @@ const risky = (text = 'This cannot be undone.') => ({ _tag: 'Risky', why: why(te
 const askedWhy = 'This move waits for the owner’s yes.'
 const foundNow = Schema.decodeUnknownSync(FoundField)({ _tag: 'NotStarted', evidence: [artifactQuote] })
 const partitionFor = (name: string) => ({ why: why('One part per section.'), reviewFit: why('One review.'), parts: [
-  { task: TaskKey.make('task:' + name + '-a'), name: Name.make('Part A'), goal: Goal.make('Do part A.'),
+  { task: TaskKey.make('task:' + name + '-a'), name: Name.make('Part A'), summary: Summary.make({ lead: ShortAnswer.make('Do part A.'), points: [ShortAnswer.make('It fits one attempt.')] }),
+  brief: Brief.make('Do part A.'),
     role: staff.roles[0]!, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), facts: [] },
-  { task: TaskKey.make('task:' + name + '-b'), name: Name.make('Part B'), goal: Goal.make('Do part B.'),
+  { task: TaskKey.make('task:' + name + '-b'), name: Name.make('Part B'), summary: Summary.make({ lead: ShortAnswer.make('Do part B.'), points: [ShortAnswer.make('It fits one attempt.')] }),
+  brief: Brief.make('Do part B.'),
     role: staff.roles[0]!, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), facts: [] },
 ] as const })
 const dropMove = (found: Of<typeof FoundField> = { _tag: 'None' }) =>
@@ -189,7 +191,7 @@ const waitingProposal = (journal: Journal, state: Project, value: ProposalValue)
 const directionFix = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
   standards: promptDirection.standards.map((standard) => ({ ...standard,
-    rules: standard.rules.map((rule) => ({ ...rule, text: 'Use the clearest wording.' })) })),
+    rules: standard.rules.map((rule) => ({ ...rule, brief: 'Use the clearest wording.' })) })),
 })
 
 // The staffing the assessed task needs: a stronger model for the staff that served its role.
@@ -256,7 +258,7 @@ test('accepting a direction fix relays the move and its recheck companions', () 
     const value = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
       standards: promptDirection.standards.map((standard) => ({ ...standard,
-        rules: standard.rules.map((rule) => ({ ...rule, text: 'Use the clearest wording.' })) })),
+        rules: standard.rules.map((rule) => ({ ...rule, brief: 'Use the clearest wording.' })) })),
     })
     const submitted = yield* cliProposal(journal, assessed, { ...proposalLine, move: 'submit',
       input: { subject: { _tag: 'Fix', task: task2 }, risk: { _tag: 'Risky', why: 'It changes the direction beyond a scoped addition.' }, value } }, byPipeline)
@@ -326,7 +328,7 @@ test('a relayed accept applies a project-wide direction on the owner’s yes', (
     const state = (yield* working(journal)).state
     const key = ProposalKey.make('proposal:project-direction')
     const value = Schema.decodeUnknownSync(Direction)({
-      ...promptDirection, name: 'Project guidance', text: 'Write for the whole project.' })
+      ...promptDirection, name: 'Project guidance', brief: 'Write for the whole project.' })
     const waiting = yield* waitingOnboarding(journal, state, key, value)
     expect(waiting.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
     const asked = yield* relay(journal, waiting, actKey('project-direction'), { _tag: 'Accept', proposal: key })
@@ -348,7 +350,7 @@ test('a relayed accept applies a responsibility edit on the owner’s yes', () =
     const state = (yield* working(journal)).state
     const key = ProposalKey.make('proposal:host-responsibility')
     const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Responsibility', role: host.key,
-      summary: 'Guide the whole project', introduction: 'Read the project and its evidence.',
+      summary: { lead: 'Guide the whole project', points: ['Owns the project guidance.'] }, introduction: 'Read the project and its evidence.',
       duties: ['Guide the work to its direction.'] })
     const waiting = yield* waitingOnboarding(journal, state, key, value)
     const asked = yield* relay(journal, waiting, actKey('responsibility'), { _tag: 'Accept', proposal: key })
@@ -360,7 +362,8 @@ test('a relayed accept applies a responsibility edit on the owner’s yes', () =
     ])
     const responsibility = responsibilityOf(accepted.state, host.key)
     expect(Number(responsibility?.number)).toBe(2)
-    expect(String(responsibility?.value.summary)).toBe('Guide the whole project')
+    expect(String(responsibility?.value.summary.lead)).toBe('Guide the whole project')
+    expect(responsibility?.value.summary.points.map(String)).toEqual(['Owns the project guidance.'])
     yield* folded(journal, accepted.state)
   }))),
 ))
@@ -370,7 +373,7 @@ test('a relayed accept adds a new work role on the owner’s yes', () => withJou
     const journal = yield* open(path)
     const state = (yield* working(journal)).state
     const key = ProposalKey.make('proposal:writer')
-    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', name: 'Writer', summary: 'Write results',
+    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', name: 'Writer', summary: { lead: 'Write results', points: ['The role owns its output.'] },
       introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'] })
     const waiting = yield* waitingOnboarding(journal, state, key, value)
     const asked = yield* relay(journal, waiting, actKey('new-role'), { _tag: 'Accept', proposal: key })
@@ -392,7 +395,7 @@ test('a waiting proposal hides its own accept and remove while the host’s acce
     const journal = yield* open(path)
     const state = (yield* working(journal)).state
     const key = ProposalKey.make('proposal:relayed-writer')
-    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', name: 'Writer', summary: 'Write results',
+    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', name: 'Writer', summary: { lead: 'Write results', points: ['The role owns its output.'] },
       introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'] })
     const waiting = yield* waitingOnboarding(journal, state, key, value)
     const moves = (project: Project) => {
@@ -554,7 +557,8 @@ test('an ask to split a Working task is refused at relay with the phase reason',
     const workingState = (yield* working(journal)).state
     const refused = yield* Effect.result(relay(journal, workingState, actKey('split-working'),
       { _tag: 'Split', task: taskKey, partition: { why: why('One part.'), reviewFit: why('One review.'), parts: [
-        { task: TaskKey.make('task:split-a'), name: Name.make('Part A'), goal: Goal.make('Do part A.'),
+        { task: TaskKey.make('task:split-a'), name: Name.make('Part A'), summary: Summary.make({ lead: ShortAnswer.make('Do part A.'), points: [ShortAnswer.make('It fits one attempt.')] }),
+  brief: Brief.make('Do part A.'),
           role: staff.roles[0]!, order: { _tag: 'Independent' }, why: why('Fits one attempt.'), facts: [] },
       ] }, risk: risky('A split changes the tree.') }))
     expect(code(refused)).toBe('InvalidInput')
@@ -571,9 +575,9 @@ test('the owner may back a raised task the sender sent', () => withJournal((path
       input: { attempt: 1, reason: 'WrongTask', evidence: [artifactQuote] } })).state
     expect(raised.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Raised', cause: { _tag: 'Work', reason: 'WrongTask' } })
     const committed = yield* relay(journal, raised, actKey('back'),
-      { _tag: 'Back', task: taskKey, goal: Goal.make('Narrow the report to one page.'), why: why('One page is enough.') })
+      { _tag: 'Back', task: taskKey, brief: Brief.make('Narrow the report to one page.'), why: why('One page is enough.') })
     expect(committed.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Sent' })
-    expect(String(committed.state.tasks.get(taskKey)?.goal)).toBe('Narrow the report to one page.')
+    expect(String(committed.state.tasks.get(taskKey)?.brief)).toBe('Narrow the report to one page.')
   }))),
 ))
 
@@ -597,9 +601,11 @@ test('a judged split is asked and applies only on the owner’s yes', () => with
     const raised = (yield* staffInput(journal, { ...taskLine, read: state.read, move: 'raise',
       input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] } })).state
     const partition = { why: why('One part per section.'), reviewFit: why('One review.'), parts: [
-      { task: TaskKey.make('task:part-a'), name: Name.make('Part A'), goal: Goal.make('Do part A.'), role: staff.roles[0]!,
+      { task: TaskKey.make('task:part-a'), name: Name.make('Part A'), summary: Summary.make({ lead: ShortAnswer.make('Do part A.'), points: [ShortAnswer.make('It fits one attempt.')] }),
+  brief: Brief.make('Do part A.'), role: staff.roles[0]!,
         order: { _tag: 'Independent' }, why: why('This fits one attempt.'), facts: [] },
-      { task: TaskKey.make('task:part-b'), name: Name.make('Part B'), goal: Goal.make('Do part B.'), role: staff.roles[0]!,
+      { task: TaskKey.make('task:part-b'), name: Name.make('Part B'), summary: Summary.make({ lead: ShortAnswer.make('Do part B.'), points: [ShortAnswer.make('It fits one attempt.')] }),
+  brief: Brief.make('Do part B.'), role: staff.roles[0]!,
         order: { _tag: 'Independent' }, why: why('This fits one attempt.'), facts: [] },
     ] } as const
     const asked = yield* relay(journal, raised, actKey('split'), { _tag: 'Split', task: taskKey, partition },

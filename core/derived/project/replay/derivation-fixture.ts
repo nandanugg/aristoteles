@@ -126,7 +126,7 @@ export const fixtureFor = (project: ProjectType) => {
   const reviewFeedback = {
     _tag: 'Review' as const,
     breaks: [{ _tag: 'Breaks' as const,
-      criterion: { _tag: 'Direction' as const, name: baseTask.direction.value.name, text: baseTask.direction.value.text },
+      criterion: { _tag: 'Direction' as const, name: baseTask.direction.value.name, brief: baseTask.direction.value.brief },
       evidence: artifactQuote }],
   }
 
@@ -246,7 +246,8 @@ export const fixtureFor = (project: ProjectType) => {
   const reviewRole = {
     key: 'role:review', _tag: 'Work', name: 'Review',
     responsibility: { number: 1, acceptedIn: 1,
-      value: { summary: 'Review the work', introduction: 'Check it', duties: ['Check output'] } },
+      value: { summary: { lead: 'Review the work.', points: ['Check it against the direction.'] },
+        introduction: 'Check it', duties: ['Check output'] } },
   }
   const reviewStaff = {
     _tag: 'Staff', key: 'staff:review', name: 'Reviewer', model: 'test-model',

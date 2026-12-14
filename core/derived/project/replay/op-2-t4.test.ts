@@ -35,7 +35,7 @@ const serialDirection = Schema.decodeUnknownSync(Direction)({
 const part = (
   task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [], role = host.key,
 ) => ({
-  task, name: task, goal: 'Complete the part.',
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
   role, order: after.length
     ? { _tag: 'Serial' as const, after: after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
@@ -200,7 +200,7 @@ test('B12: a prompt outcome accepts captured command output', () =>
     const directionValue = ready.tasks.get(taskKey)!.direction.value
     const facts = {
       outcomes: [
-        { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionValue.name, text: directionValue.text },
+        { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionValue.name, brief: directionValue.brief },
           evidence: { ...quote(1, '7', 'output') } },
         { _tag: 'Holds', criterion: promptRule, evidence: outcome.evidence },
       ],

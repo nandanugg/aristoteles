@@ -23,8 +23,8 @@ const commandDirection = (first: string, second: string): Direction => Schema.de
   standards: promptDirection.standards.map((standard) => ({
     ...standard,
     rules: [
-      { ...standard.rules[0]!, name: 'A', text: 'The first command passes.', verification: { _tag: 'Command', text: first } },
-      { ...standard.rules[0]!, name: 'B', text: 'The second command passes.', verification: { _tag: 'Command', text: second } },
+      { ...standard.rules[0]!, name: 'A', brief: 'The first command passes.', verification: { _tag: 'Command', text: first } },
+      { ...standard.rules[0]!, name: 'B', brief: 'The second command passes.', verification: { _tag: 'Command', text: second } },
     ],
   })),
 })
@@ -39,7 +39,7 @@ const mixedDirection = (commandText: string): Direction => Schema.decodeUnknownS
     ...standard,
     rules: [
       standard.rules[0]!,
-      { ...standard.rules[0]!, name: 'Command check', text: 'The command passes.', verification: { _tag: 'Command', text: commandText } },
+      { ...standard.rules[0]!, name: 'Command check', brief: 'The command passes.', verification: { _tag: 'Command', text: commandText } },
     ],
   })),
 })

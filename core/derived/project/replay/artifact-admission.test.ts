@@ -33,7 +33,7 @@ type WitnessState = {
 }
 
 const archive = Schema.decodeUnknownSync(Artifact)({
-  name: 'Archive', summary: 'The archive write', access: 'Write', count: 'One',
+  name: 'Archive', brief: 'The archive write', access: 'Write', count: 'One',
 })
 const artifactById: Readonly<Record<number, string>> = { 10: 'Source', 11: 'Report', 12: 'Archive', 14: 'Ledger' }
 const openAndFinish = (journal: Journal, project: Project, id: number) => Effect.gen(function* () {
@@ -176,12 +176,12 @@ for (const kind of kinds) test('artifact admission replays ' + kind + ' witness 
 const declared = Schema.decodeUnknownSync(Direction)({
   ...Schema.encodeSync(Direction)(direction),
   artifacts: [
-    { name: 'Source', summary: 'The source read', access: 'Read', count: 'Many' },
-    { name: 'Report', summary: 'The published report', access: 'Write', count: 'One' },
+    { name: 'Source', brief: 'The source read', access: 'Read', count: 'Many' },
+    { name: 'Report', brief: 'The published report', access: 'Write', count: 'One' },
   ],
 })
 const ledger = Schema.decodeUnknownSync(Artifact)({
-  name: 'Ledger', summary: 'The ledger write', access: 'Write', count: 'One',
+  name: 'Ledger', brief: 'The ledger write', access: 'Write', count: 'One',
 })
 // Later direction versions declare the same guidance with a different artifact set; no
 // command rules keeps the review of the artifact tasks to its direction criterion.

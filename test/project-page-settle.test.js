@@ -7,7 +7,7 @@ import { dirname } from 'node:path'
 import { Effect } from 'effect'
 import { startProjectServer } from '../adapters/web/project-server.ts'
 import { observeSession } from '../core/actions/staff-session.ts'
-import { Goal, Name, Rationale, TaskKey } from '../core/schema/project.ts'
+import { Brief, Name, Rationale, TaskKey } from '../core/schema/project.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staffInput, withJournal,
 } from '../src/store/project.probe.ts'
@@ -18,7 +18,8 @@ import { openProjectPage } from './browser/project-first-task.check.js'
 const part = (key, role = host.key, order = { _tag: 'Independent' }) => ({
   task: TaskKey.make('task:' + key),
   name: Name.make('Part ' + key),
-  goal: Goal.make('Complete the part.'),
+  summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
+  brief: Brief.make('Complete the part.'),
   role,
   order,
   why: Rationale.make('This part fits one attempt.'),

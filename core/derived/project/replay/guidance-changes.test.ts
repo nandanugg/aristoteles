@@ -28,12 +28,13 @@ const rule = promptDirection.standards[0]!.rules[0]!
 const revised = (text: string): Direction => Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
   standards: promptDirection.standards.map((standard) => ({
-    ...standard, rules: standard.rules.map((item) => ({ ...item, text })),
+    ...standard, rules: standard.rules.map((item) => ({ ...item, brief: text })),
   })),
 })
 const v2 = revised('Use clearer wording.')
 const v3 = revised('Use the clearest wording.')
-const unrelated = Schema.decodeUnknownSync(Direction)({ ...promptDirection, summary: 'A different summary only.' })
+const unrelated = Schema.decodeUnknownSync(Direction)({ ...promptDirection,
+  summary: { lead: 'A different summary only.', points: ['The summary differs but the brief does not.'] } })
 
 const quoteFor = (file: string) => ({ _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } })
 const reviewFacts = (
@@ -111,7 +112,7 @@ const startReplacement = (journal: Journal, project: Project) =>
   }), ({ state }) => state)
 
 const chainPart = (key: Of<typeof TaskKey>) => ({
-  task: key, name: key, goal: 'Complete the part.', role: staff.roles[0]!,
+  task: key, name: key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: staff.roles[0]!,
   order: { _tag: 'Independent' }, why: 'This part fits one attempt.',
 })
 const chainPlan = (key: Of<typeof TaskKey>) => ({
@@ -200,7 +201,7 @@ test('an added rule becomes the only changed criterion and its outcome joins the
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const done = yield* firstDone(journal)
-    const extra = { ...rule, name: 'Extra rule', text: 'Also mention the audience.' }
+    const extra = { ...rule, name: 'Extra rule', brief: 'Also mention the audience.' }
     const added = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
       facts: ['System'],
@@ -284,8 +285,8 @@ const commandDirection = (first: string, second: string): Direction => Schema.de
   standards: promptDirection.standards.map((standard) => ({
     ...standard,
     rules: [
-      { ...rule, name: 'A', text: 'The first command passes.', verification: { _tag: 'Command', text: first } },
-      { ...rule, name: 'B', text: 'The second command passes.', verification: { _tag: 'Command', text: second } },
+      { ...rule, name: 'A', brief: 'The first command passes.', verification: { _tag: 'Command', text: first } },
+      { ...rule, name: 'B', brief: 'The second command passes.', verification: { _tag: 'Command', text: second } },
     ],
   })),
 })
@@ -295,14 +296,14 @@ const mixedDirection = (commandText: string): Direction => Schema.decodeUnknownS
     ...standard,
     rules: [
       standard.rules[0]!,
-      { ...standard.rules[0]!, name: 'Command check', text: 'The command passes.', verification: { _tag: 'Command', text: commandText } },
+      { ...standard.rules[0]!, name: 'Command check', brief: 'The command passes.', verification: { _tag: 'Command', text: commandText } },
     ],
   })),
 })
 const quoteForText = (file: string, text: string) => ({ _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text, source: { _tag: 'None' } })
 // One prompt rule beside the live command observation a recheck must renew.
 const observedRule = {
-  _tag: 'Rule' as const, name: 'Observed marker', text: 'Observe the live artifact.',
+  _tag: 'Rule' as const, name: 'Observed marker', brief: 'Observe the live artifact.',
   verification: { _tag: 'Command' as const, text: 'cat marker' },
   knownBreaks: [],
   examples: { holds: [{ _tag: 'MadeUp' as const, text: 'Observed.' }], breaks: [{ _tag: 'MadeUp' as const, text: 'Not observed.' }] },
@@ -310,7 +311,7 @@ const observedRule = {
 const observedDirection = (text: string): Direction => Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
   standards: promptDirection.standards.map((standard) => ({
-    ...standard, rules: [{ ...rule, text }, observedRule],
+    ...standard, rules: [{ ...rule, brief: text }, observedRule],
   })),
 })
 const recordedOutcome = (project: Project, key: Of<typeof TaskKey>) => {
@@ -340,7 +341,7 @@ test('a recheck re-observes every command rule and drops removed outcomes', () =
     // B15: a command observation is never reused. A and C both re-observe on the new basis.
     expect(readFileSync(join(directory, 'call-count'), 'utf8')).toBe('A\nB\nA\nC\n')
     expect(reviewing.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'Reviewing', outcomes: [{ criterion: { name: 'A' } }, { criterion: { name: 'B', text: 'The second command passes.', verification: { text: "printf 'C\\n' >> call-count" } } }],
+      _tag: 'Reviewing', outcomes: [{ criterion: { name: 'A' } }, { criterion: { name: 'B', brief: 'The second command passes.', verification: { text: "printf 'C\\n' >> call-count" } } }],
     })
     const fresh = yield* assigned(journal, reviewing, taskKey)
     const final = yield* reviewed(journal, fresh, taskKey, changedFacts(fresh, taskKey))
@@ -362,7 +363,7 @@ test('a prompt rule before a command does not shift the command’s receipt iden
     expect(done.tasks.get(taskKey)?.phase._tag).toBe('Done')
     expect(readFileSync(join(directory, 'mixed-count'), 'utf8')).toBe('C\n')
 
-    const changedDirectionText = Schema.decodeUnknownSync(Direction)({ ...initial, text: 'A different whole purpose.' })
+    const changedDirectionText = Schema.decodeUnknownSync(Direction)({ ...initial, brief: 'A different whole purpose.' })
     const accepted = yield* acceptDirection(journal, done, changedDirectionText, latestAccepted(done))
     expect(accepted.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'ReadyToReview', basis: { _tag: 'Recheck' } })
     const reviewing = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
@@ -397,7 +398,7 @@ test('an unchanged prompt whose evidence must be re-observed is listed and requi
     // the unchanged direction criterion whose only outcome was a command observation.
     expect(phase.basis.unaffected).toEqual([])
     expect(promptCriteriaIn(taskPromptCriteria(accepted, task), phase.basis.changed)
-      .map((criterion) => String(criterion.text))).toEqual([String(task.direction.value.text), 'Use clearer wording.'])
+      .map((criterion) => String(criterion._tag === 'Contract' ? criterion.text : criterion.brief))).toEqual([String(task.direction.value.brief), 'Use clearer wording.'])
 
     const reviewing = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
     const fresh = yield* assigned(journal, reviewing, taskKey)
@@ -409,7 +410,7 @@ test('an unchanged prompt whose evidence must be re-observed is listed and requi
     // The wait lists both prompt criteria and leaves the unchanged command rule to the capture.
     const criteria = wait.slice(wait.indexOf('Criteria this review checks:'), wait.indexOf('work review'))
     expect(criteria).toContain('Use clearer wording.')
-    expect(criteria).toContain(task.direction.value.text)
+    expect(criteria).toContain(task.direction.value.brief)
     expect(criteria).not.toContain('Observe the live artifact.')
     const promised = reviewFacts(promptCriteriaIn(taskPromptCriteria(fresh, freshTask), freshPhase.basis.changed),
       'Holds', recordedOutcome(reviewing, taskKey).evidence)
@@ -489,7 +490,7 @@ test('a parent that re-enters review attaches its own changed tier basis', () =>
     const rootDone = (yield* reviewed(journal, rootReviewer, chain.root, currentFacts(rootReviewer, chain.root, 'Holds', quoteFor('piece.txt')))).state
     expect(rootDone.tasks.get(chain.root)?.phase._tag).toBe('Done')
 
-    const whole = Schema.decodeUnknownSync(Direction)({ ...promptDirection, text: 'State the whole purpose differently.' })
+    const whole = Schema.decodeUnknownSync(Direction)({ ...promptDirection, brief: 'State the whole purpose differently.' })
     const accepted = yield* acceptDirection(journal, rootDone, whole, latestAccepted(rootDone))
     expect(accepted.tasks.get(piece)?.phase._tag).toBe('Done')
     const phase = accepted.tasks.get(chain.root)?.phase
@@ -619,7 +620,7 @@ test('a Working recheck adopts a later accepted direction when it next reports',
     const reviewer = yield* assigned(journal, ready, taskKey)
     const final = (yield* reviewed(journal, reviewer, taskKey, currentFacts(reviewer, taskKey))).state
     expect(final.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
-    expect(doneOutcomes(final).some((outcome) => outcome.criterion._tag === 'Rule' && outcome.criterion.text === v3.standards[0]!.rules[0]!.text)).toBe(true)
+    expect(doneOutcomes(final).some((outcome) => outcome.criterion._tag === 'Rule' && outcome.criterion.brief === v3.standards[0]!.rules[0]!.brief)).toBe(true)
   })))), 30_000)
 
 test('a Sent recheck starts its next attempt under the later accepted direction', () => withJournal((path) =>
@@ -657,9 +658,9 @@ test('a parent whose collection changed after a child rework gets a full review'
 
     const both = Schema.decodeUnknownSync(Direction)({
       ...promptDirection,
-      text: 'State the whole purpose under the new guidance.',
+      brief: 'State the whole purpose under the new guidance.',
       standards: promptDirection.standards.map((standard) => ({
-        ...standard, rules: standard.rules.map((item) => ({ ...item, text: 'Use the newly worded rule.' })),
+        ...standard, rules: standard.rules.map((item) => ({ ...item, brief: 'Use the newly worded rule.' })),
       })),
     })
     const accepted = yield* acceptDirection(journal, rootDone, both, latestAccepted(rootDone))
@@ -700,7 +701,7 @@ test('a restored rule keeps its original result outcome when the basis is supers
     const child = yield* assigned(journal, ready, taskKey)
     const final = (yield* reviewed(journal, child, taskKey, { outcomes: [], findings: [] })).state
     expect(final.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
-    expect(doneOutcomes(final).some((outcome) => outcome.criterion._tag === 'Rule' && outcome.criterion.text === rule.text)).toBe(true)
+    expect(doneOutcomes(final).some((outcome) => outcome.criterion._tag === 'Rule' && outcome.criterion.brief === rule.brief)).toBe(true)
   })))), 30_000)
 
 // ---- Witness fixtures -------------------------------------------------------
@@ -729,7 +730,7 @@ const dispatchedList = (modeled: Readonly<Record<string, unknown>>, phase: Task[
   if (kind !== 'mutant')
     expect(phase.basis.changed).toHaveLength(basis?.value?.toCheck?.length ?? -1)
   // An unchanged criterion is never checked again.
-  expect(phase.basis.changed.some((criterion) => criterion.text === promptDirection.standards[0]!.text)).toBe(false)
+  expect(phase.basis.changed.some((criterion) => criterion._tag !== 'Contract' && criterion.brief === promptDirection.standards[0]!.brief)).toBe(false)
 }
 
 for (const kind of kinds) test('guidance changes witness — ' + kind, () => withJournal((path) =>
