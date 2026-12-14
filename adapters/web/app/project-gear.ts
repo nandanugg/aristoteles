@@ -378,7 +378,7 @@ function AgentItem({ project, row }: {
     <div class="kv"><span class="k">Subscription</span><span class="v">${subscription
       ? `${subscription.plan} · ${subscription.account}` : 'None'}</span></div>
     <div class="kv"><span class="k">Estimate</span><span class="v">${estimateWords(row.estimate)}</span></div>
-    <div class="muted">roles · ${row.staff.roles.map((key) => roleOf(project, key)?.name ?? key).join(', ')}</div>
+    <div class="muted">roles · ${row.staff.roles.map((key) => roleOf(project.roles, key)?.name ?? key).join(', ')}</div>
     <p class="muted">why · ${row.staff.why}</p>
   </li>`
 }

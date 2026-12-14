@@ -67,7 +67,7 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
             input: { facts: evidence('Holds', 'Role') } },
             { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
           const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
-          expect(roleOf(accepted.state, roleKey)).toMatchObject({ name: 'Writer' })
+          expect(roleOf(accepted.state.roles, roleKey)).toMatchObject({ name: 'Writer' })
           const prior = [...accepted.state.proposals.values()].findLast(({ phase, subject }) =>
             phase._tag === 'Accepted' && subject.value._tag === 'Direction')
           const current = prior?.phase._tag === 'Accepted' && prior.subject.value._tag === 'Direction'
@@ -94,7 +94,7 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
           const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value: newRole, risk: { _tag: 'None' } } })
           const unreviewed = yield* Effect.result(cliProposal(journal, submitted.state, { ...line, move: 'accept', input: {} }))
           expect(unreviewed).toMatchObject({ _tag: 'Failure', failure: { code: 'WrongMove' } })
-          expect(roleOf(opened.state, roleKey)).toBeUndefined()
+          expect(roleOf(opened.state.roles, roleKey)).toBeUndefined()
           refusedAdd = true
           break
         }
@@ -106,7 +106,7 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
         }
         case 'send': {
           const key = roleFor(step.state.lastRole)
-          const role = roleOf(state, key)
+          const role = roleOf(state.roles, key)
           const task = TaskKey.make('task:witness-' + ++tasks)
           if (!role) {
             refusedSend = true
@@ -126,7 +126,7 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
         case 'remove': {
           const key = roleFor(step.state.lastRole)
           const remaining = rolesOf(state).map(({ key: item }) => item).filter((item) => item !== key)
-          if (roleOf(state, key) === undefined || remaining.length === 0) break
+          if (roleOf(state.roles, key) === undefined || remaining.length === 0) break
           const assigned = Schema.decodeUnknownSync(Staff)({ ...staff, roles: remaining,
             subagents: { _tag: 'Present', count: 2, model: staff.model, roles: remaining.filter((key) => key === 'role:host' || key === 'role:pipeline') } })
           const refused = yield* Effect.result(proposeStaffing(journal, state, {
@@ -141,7 +141,7 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
     }
     // No role ever leaves the map, however the attempt arrived.
     expect(rolesOf(state).map(({ key }) => String(key))).toEqual(expect.arrayContaining(['role:host', 'role:pipeline']))
-    if (added) expect(roleOf(state, roleKey)).toBeDefined()
+    if (added) expect(roleOf(state.roles, roleKey)).toBeDefined()
     if (kind === 'success' || kind === 'fault') {
       expect(added && sentNew && refusedSend && refusedRemove).toBe(true)
     }
@@ -150,7 +150,7 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
       expect(refusedAdd).toBe(true)
       expect(added).toBe(false)
       expect(sentNew).toBe(false)
-      expect(roleOf(state, roleKey)).toBeUndefined()
+      expect(roleOf(state.roles, roleKey)).toBeUndefined()
     }
     expect(state.tasks.size).toBeGreaterThan(0)
   }))),

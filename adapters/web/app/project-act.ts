@@ -11,7 +11,7 @@ import { contractBasisWords, relayedActWords, summaryWords } from '../../words/p
 import type { ProposalReply } from './project-api.ts'
 
 const taskLabel = (project: Project, key: Of<typeof TaskKey>) => project.tasks.get(key)?.name ?? key
-const roleLabel = (project: Project, key: Of<typeof RoleKey>) => roleOf(project, key)?.name ?? key
+const roleLabel = (project: Project, key: Of<typeof RoleKey>) => roleOf(project.roles, key)?.name ?? key
 
 const evidenceWords = (evidence: Of<typeof Evidence>): string => {
   const source = evidence.source._tag === 'Part' ? ` (from ${evidence.source.task} at ${evidence.source.doneIn})`

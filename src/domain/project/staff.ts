@@ -156,7 +156,7 @@ export const subscriptionOfSession = (project: Project, session: StaffSession): 
 export const responsibilityOf = (project: Project, key: Of<typeof RoleKey>): Readonly<{
   number: Of<typeof VersionNumber>; acceptedIn: Of<typeof EventNumber>; value: Responsibility
 }> | undefined => {
-  const role = roleOf(project, key)
+  const role = roleOf(project.roles, key)
   if (!role) return undefined
   const pick = projectPicks(project).get(versionKey({ kind: 'Role', name: Name.make(String(key)) }))
   return pick ? { number: pick.number, acceptedIn: pick.acceptedIn, value: role.responsibility.value }
@@ -222,8 +222,6 @@ export const capacity = (project: Project, staff: Staff) => {
 // The plan's role coverage and minimum staff: the same checks the opening and every staffing
 // proposal use, so the page never re-implements them. The lookup is the set a draft may name:
 // accepted roles at opening and outside onboarding, plus live Role proposals during onboarding.
-const hasAdmittedRole = (roles: Roles | AdmittedRoles, key: Of<typeof RoleKey>): boolean =>
-  roles.work.has(key) || roles.host.key === key || roles.pipeline.key === key
 const validatePlanRoles = (
   roles: Roles | AdmittedRoles, plan: StaffingPlan,
 ): Result.Result<StaffingPlan, Refusal> => {
@@ -238,7 +236,7 @@ const validatePlanRoles = (
           member.subagents.roles.some((role) => !member.roles.includes(role))))
       return invalid(Rationale.make('Name only the staff’s own roles for its subagents.'))
     for (const key of member.roles) {
-      if (!hasAdmittedRole(roles, key)) return invalid(Rationale.make(`Name a role the project admits: ${key}.`))
+      if (roleOf(roles, key) === undefined) return invalid(Rationale.make(`Name a role the project admits: ${key}.`))
       if (assigned.has(key)) return invalid(Rationale.make('Assign each project role exactly once.'))
       const builtIn = key === roles.host.key || key === roles.pipeline.key
       if (builtIn && (member.subagents._tag === 'None' || !member.subagents.roles.includes(key)))

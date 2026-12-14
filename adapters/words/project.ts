@@ -202,9 +202,9 @@ export const projectTaskWords = (
     ...(task.labels.length ? [`Labels: ${task.labels.map(({ name, value }) => `${name}=${value}`).join(' · ')}`] : []),
     ...(task.artifact._tag === 'Named' ? [`Artifact: ${task.artifact.name} · ${task.artifact.instance}`] : []),
     `Direction: ${task.direction.value.name} (version ${task.direction.number})`,
-    `Role: ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} (responsibility version ${task.responsibility.number})`,
+    `Role: ${roleOf(project.roles, taskRole(task))?.name ?? taskRole(task)} (responsibility version ${task.responsibility.number})`,
     ...task.responsibility.value.duties,
-    `Reviewer ${roleOf(project, taskReviewer(task))?.name ?? taskReviewer(task)}` +
+    `Reviewer ${roleOf(project.roles, taskReviewer(task))?.name ?? taskReviewer(task)}` +
       ` (responsibility version ${task.reviewerResponsibility.number})`,
     ...task.reviewerResponsibility.value.duties,
     ...task.direction.value.stages.map((stage) => `${stage.name}: ${stage.brief}`),
@@ -254,7 +254,7 @@ export const projectTaskWords = (
       ...task.work.partition.parts.map((part) => {
         const child = project.tasks.get(part.task)
         const name = child?.name ?? part.task
-        const role = child ? roleOf(project, taskRole(child))?.name ?? taskRole(child) : part.task
+        const role = child ? roleOf(project.roles, taskRole(child))?.name ?? taskRole(child) : part.task
         const labels = child?.labels.length ? ' · ' + child.labels.map(({ name, value }) => name + '=' + value).join(', ') : ''
         const artifact = child?.artifact._tag === 'Named' ? ` · artifact ${child.artifact.name}=${child.artifact.instance}` : ''
         return `${name} (${part.task}) · ${role} · ${part.order._tag}${part.order._tag === 'Serial' ? ' · after ' + part.order.after.join(', ') + ' (' + part.order.needs + ')' : ''} · ${part.why}${labels}${artifact}`
@@ -389,7 +389,7 @@ export const projectIntroductionWords = (
   const staff = staffOfSession(project, session)
   if (!staff) return Introduction.make('The session’s staffing version is missing.')
   const roles = staff.roles.flatMap((assigned) => {
-    const role = roleOf(project, assigned)
+    const role = roleOf(project.roles, assigned)
     if (!role) return []
     const responsibility = responsibilityOf(project, role.key) ?? role.responsibility
     const { introduction, duties } = responsibility.value
@@ -477,7 +477,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             const { value } = proposal.subject
             const { number } = proposal.phase
             if (value._tag === 'Responsibility')
-              return [`Applied responsibility for ${roleOf(project, value.role)?.name ?? value.role} (version ${number})`,
+              return [`Applied responsibility for ${roleOf(project.roles, value.role)?.name ?? value.role} (version ${number})`,
                 value.introduction, ...value.duties.map((duty) => '- ' + duty)].join('\n')
             if (value._tag === 'Role')
               return [`Added role ${value.name} (version ${number})`,
@@ -826,7 +826,7 @@ export const reviewQueueState = (row: ReturnType<typeof reviewQueueRows>[number]
 export const reviewQueueDetail = (
   project: Project, row: ReturnType<typeof reviewQueueRows>[number],
 ): Of<typeof Name> => row._tag === 'Task'
-  ? roleOf(project, row.role)?.name ?? Name.make(row.role)
+  ? roleOf(project.roles, row.role)?.name ?? Name.make(row.role)
   : Name.make(row.subject._tag)
 
 // The same rows as one line each for `work wait`. The adjacent queue positions stay on the

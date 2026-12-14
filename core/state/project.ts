@@ -106,7 +106,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
       return Result.fail(refuse('InvalidInput', Rationale.make(
         'The task’s stage needs one outgoing Completion relation to a stage of its direction.')))
     const roleKey = stage.role
-    const role = roleOf(project, roleKey)
+    const role = roleOf(project.roles, roleKey)
     if (!role) return wrongActor()
     const responsibility = responsibilityOf(project, role.key)
     if (!responsibility) return wrongActor()
@@ -114,7 +114,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
       return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
     if (responsibility.acceptedIn > read) return stale()
     const reviewerKey = reviewed.role
-    const reviewer = roleOf(project, reviewerKey)
+    const reviewer = roleOf(project.roles, reviewerKey)
     const reviewerResponsibility = reviewer && responsibilityOf(project, reviewer.key)
     if (!reviewer || !reviewerResponsibility) return wrongActor()
     if (!staffOf(project, reviewerKey))

@@ -29,7 +29,7 @@ export const directionOf = (proposal: Proposal): Direction | undefined =>
   proposal.subject.value._tag === 'Direction' ? proposal.subject.value : undefined
 
 const roleName = (project: Project | undefined, key: Of<typeof RoleKey>): string =>
-  (project === undefined ? undefined : roleOf(project, key))?.name ?? key
+  (project === undefined ? undefined : roleOf(project.roles, key))?.name ?? key
 
 const placeOf = (quote: { readonly file: string; readonly lines: { readonly first: number; readonly last: number } }) =>
   `${quote.file}:${quote.lines.first}${quote.lines.last === quote.lines.first ? '' : `–${quote.lines.last}`}`

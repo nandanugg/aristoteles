@@ -44,7 +44,7 @@ const proposalTitle = (project: ScreenProps['project'], value: ProposalValue): s
         : value._tag === 'Settings' ? 'Project settings'
           : value._tag === 'Role' ? `Role · ${value.name}`
             : value._tag === 'Pick' ? 'Guidance picks'
-              : `Role · ${roleOf(project, value.role)?.name ?? value.role}`
+              : `Role · ${roleOf(project.roles, value.role)?.name ?? value.role}`
 
 // The question's owner is the subject it was asked on, not the person who must answer.
 const questionOwnerWords = (
@@ -119,7 +119,7 @@ function WaitRow({ project, guidance, wait, submit, go, openDirection }: {
       ${label ? html`<p class="decision" title=${task.key}>${label}</p>`
         : html`${badge}<p class="decision" title=${task.key}>${task.name}</p>`}
       ${problems.map((words, at) => html`<p key=${at} class=${at === 0 && !label ? '' : 'muted'}>${words}</p>`)}
-      <p class="muted">${roleOf(project, taskRole(task))?.name ?? taskRole(task)}</p>
+      <p class="muted">${roleOf(project.roles, taskRole(task))?.name ?? taskRole(task)}</p>
     </div>
     <div class="wait-acts"><button class="btn primary" onClick=${() => openTask(task)}>
       Review the task on the board</button></div>

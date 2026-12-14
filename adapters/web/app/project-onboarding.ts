@@ -347,7 +347,7 @@ function StaffingStep({ project, submit, onAccept }: {
     ? 'Assign each project role exactly once.'
     : [...plan.staff.values()].some((staff) =>
       staff.roles.some((key) => {
-        const role = roleOf(project, key)
+        const role = roleOf(project.roles, key)
         return role !== undefined && roleKindWords(project, role) !== 'Work' &&
           (staff.subagents._tag === 'None' || !staff.subagents.roles.includes(key))
       }))

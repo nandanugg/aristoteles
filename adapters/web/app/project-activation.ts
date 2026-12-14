@@ -46,7 +46,7 @@ const valueTitle = (project: Project, value: ProposalValue): string =>
         : value._tag === 'Settings' ? 'Project settings'
           : value._tag === 'Role' ? `${value.name} role`
             : value._tag === 'Pick' ? 'Guidance picks'
-              : `${roleOf(project, value.role)?.name ?? value.role} responsibility`
+              : `${roleOf(project.roles, value.role)?.name ?? value.role} responsibility`
 
 const proposalTitle = (project: Project, proposal: Proposal): string =>
   valueTitle(project, proposal.subject.value)

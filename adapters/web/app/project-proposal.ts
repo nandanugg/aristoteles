@@ -27,7 +27,7 @@ export const proposalTitle = (project: Project, value: ProposalValue): string =>
   if (value._tag === 'Staffing') return 'Staffing'
   if (value._tag === 'Direction') return value.name
   if (value._tag === 'Contract') return 'Contract'
-  if (value._tag === 'Responsibility') return roleOf(project, value.role)?.name ?? value.role
+  if (value._tag === 'Responsibility') return roleOf(project.roles, value.role)?.name ?? value.role
   if (value._tag === 'Role') return value.name
   if (value._tag === 'Settings') return 'Project settings'
   return nameIn(value) ?? 'Proposal'

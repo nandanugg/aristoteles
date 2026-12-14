@@ -58,7 +58,7 @@ function SessionList({ project, history, events, openTerminal }: {
     const stopping = thread && (session._tag === 'Live' || session._tag === 'Paused')
       ? threadNotStopped(project, history.guidance, session, events, Date.now()) : null
     return html`<li key=${session.key}>
-      <div><strong>${staff?.name ?? session.staff}</strong><span class="muted"> · ${(staff?.roles ?? []).map((key) => roleOf(project, key)?.name ?? key).join(', ')}</span></div>
+      <div><strong>${staff?.name ?? session.staff}</strong><span class="muted"> · ${(staff?.roles ?? []).map((key) => roleOf(project.roles, key)?.name ?? key).join(', ')}</span></div>
       ${sessionStatus({ session })}
       ${work === null ? null : html`<div class="session-work">${work}</div>`}
       ${SessionControl({ session, openTerminal })}

@@ -38,7 +38,7 @@ const storedValue = (project: Project, proposal: Proposal): Proposal['subject'][
   const value = valueOfProposal(proposal)
   if (value._tag === 'Contract' || value._tag === 'Pick') return undefined
   if (value._tag !== 'Responsibility') return value
-  const role = roleOf(project, value.role)
+  const role = roleOf(project.roles, value.role)
   return role ? { _tag: 'Role', name: role.name, icon: value.icon,
     summary: value.summary, introduction: value.introduction, duties: value.duties } : undefined
 }

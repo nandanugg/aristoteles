@@ -3,7 +3,11 @@ import type { Role } from './staff.ts'
 import { RoleKey, type Of, type ProposalKey } from './values.ts'
 
 export const rolesOf = ({ roles }: Project): readonly Role[] => [roles.host, roles.pipeline, ...roles.work.values()]
-export const roleOf = ({ roles }: Project, key: Of<typeof RoleKey>): Role | undefined =>
+// One lookup over the three role places: host, pipeline, or the work map.
+export const roleOf = <R extends { readonly key: Of<typeof RoleKey> }>(
+  roles: Readonly<{ host: R; pipeline: R; work: ReadonlyMap<Of<typeof RoleKey>, R> }>,
+  key: Of<typeof RoleKey>,
+): R | undefined =>
   roles.work.get(key) ?? (roles.host.key === key ? roles.host : roles.pipeline.key === key ? roles.pipeline : undefined)
 export const hostRole = ({ roles }: Project): Role => roles.host
 
@@ -37,7 +41,5 @@ export const admittedRoles = (project: Project): AdmittedRoles => {
   return { host: project.roles.host, pipeline: project.roles.pipeline, work }
 }
 
-export const admittedRole = (project: Project, key: Of<typeof RoleKey>): AdmittedRole | undefined => {
-  const roles = admittedRoles(project)
-  return roles.work.get(key) ?? (roles.host.key === key ? roles.host : roles.pipeline.key === key ? roles.pipeline : undefined)
-}
+export const admittedRole = (project: Project, key: Of<typeof RoleKey>): AdmittedRole | undefined =>
+  roleOf(admittedRoles(project), key)

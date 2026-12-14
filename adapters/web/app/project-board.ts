@@ -22,7 +22,7 @@ import { summaryView } from './summary.ts'
 const holderWords = (project: ScreenProps['project'], task: Task): string => {
   const role = taskRole(task)
   const staff = staffOf(project, role)
-  return [staff?.name, roleOf(project, role)?.name ?? role].filter((word) => word !== undefined).join(' · ')
+  return [staff?.name, roleOf(project.roles, role)?.name ?? role].filter((word) => word !== undefined).join(' · ')
 }
 
 // The B2 row: a task's own line, with its children folded under it. Clicking the line opens the

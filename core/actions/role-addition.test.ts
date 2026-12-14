@@ -213,7 +213,7 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     const live = yield* startFixtureSession(journal, active.state)
 
     const proposedRole = yield* proposeRole(journal, live.state, ProposalKey.make('proposal:writer'))
-    const added = roleOf(proposedRole.state, roleKey)
+    const added = roleOf(proposedRole.state.roles, roleKey)
     expect(added).toMatchObject({ name: 'Writer', key: roleKey })
     expect(String(added?.responsibility.value.summary.lead)).toBe('Write results')
     const prior = [...proposedRole.state.proposals.values()].findLast(({ phase, subject }) =>
@@ -240,7 +240,7 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     expect(accepted.state.proposals.has(ProposalKey.make('proposal:host'))).toBe(false)
 
     // The new role has no staff: sending a task to it is refused.
-    const writer = roleOf(accepted.state, roleKey)!
+    const writer = roleOf(accepted.state.roles, roleKey)!
     const before = yield* Effect.result(send(journal, accepted.state.read, TaskKey.make('task:writer-before'), writer))
     expect(before).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
     expect(accepted.state.tasks.has(TaskKey.make('task:writer-before'))).toBe(false)

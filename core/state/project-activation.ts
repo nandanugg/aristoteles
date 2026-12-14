@@ -68,7 +68,7 @@ export const applyProjectPhase = (
     const staffing = staffingVersion(project)?.value
     if (staffing?._tag === 'Staffing') for (const member of staffing.staff.values())
       for (const role of member.roles) named.add(role)
-    const missing = [...named].filter((key) => roleOf(project, key) === undefined).sort()
+    const missing = [...named].filter((key) => roleOf(project.roles, key) === undefined).sort()
     if (missing.length) {
       const removed = new Set([...project.proposals.values()].flatMap(({ key, phase, subject }) =>
         phase._tag === 'Removed' && subject.value._tag === 'Role' ? [roleKeyFor(key)] : []))

@@ -509,8 +509,8 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
     <p class="desc">${summaryView({ summary: task.summary })}</p>
     ${task.labels.length ? html`<p class="labels">Labels · ${task.labels.map(({ name, value }) => `${name}=${value}`).join(' · ')}</p>` : null}
     ${task.artifact._tag === 'Named' ? html`<p class="artifact">Artifact · ${task.artifact.name} · ${task.artifact.instance}</p>` : null}
-    <p class="for">stage ${task.stage} · for ${roleOf(project, taskRole(task))?.name ?? taskRole(task)}
-      · reviewer ${roleOf(project, taskReviewer(task))?.name ?? taskReviewer(task)}
+    <p class="for">stage ${task.stage} · for ${roleOf(project.roles, taskRole(task))?.name ?? taskRole(task)}
+      · reviewer ${roleOf(project.roles, taskReviewer(task))?.name ?? taskReviewer(task)}
       · next: ${taskNextWords(project, task, events ?? [], now, history)}
       ${waitReasonChip({ project, task, events })}</p>
     ${(() => {
@@ -538,7 +538,7 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
       <p>${task.direction.value.name} · version ${task.direction.number}</p>
       <p>Responsibility version ${task.responsibility.number}</p>
       <ol aria-label="Direction stages">${task.direction.value.stages.map((stage, index) => html`<li key=${index}>
-        ${stage.name} · ${roleOf(project, stage.role)?.name ?? stage.role} · ${stage.brief}
+        ${stage.name} · ${roleOf(project.roles, stage.role)?.name ?? stage.role} · ${stage.brief}
       </li>`)}</ol>
       ${taskReviewCriteria(project, task).map((rule, index) => html`<p key=${index}>${taskCriterionWords(project, task, rule)} · ${criterionOwner(rule)}</p>`)}
     </details>
@@ -574,7 +574,7 @@ function TaskPanelBody({ task, project, history, events, submit, embedded, now }
         const child = project.tasks.get(part.task)
         const role = child ? taskRole(child) : undefined
         return html`<li key=${part.task}>
-        <strong>${child?.name ?? part.task}</strong>${child ? html` · ${child.stage}` : null} · ${role ? roleOf(project, role)?.name ?? role : part.task} · ${part.order._tag}
+        <strong>${child?.name ?? part.task}</strong>${child ? html` · ${child.stage}` : null} · ${role ? roleOf(project.roles, role)?.name ?? role : part.task} · ${part.order._tag}
         ${part.order._tag === 'Serial' ? html`<span> · after ${part.order.after.map((key) => project.tasks.get(key)?.name ?? key).join(', ')} (${part.order.needs})</span>` : null}
         <span> · ${part.why}</span>
         ${child?.labels.length ? html`<span> · ${child.labels.map(({ name, value }) => name + '=' + value).join(', ')}</span>` : null}

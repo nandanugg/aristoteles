@@ -383,7 +383,7 @@ test('a relayed accept adds a new work role on the owner’s yes', () => withJou
     expect(accepted.following.map(({ line, move }) => [line, move])).toEqual([
       ['Proposal', 'accept'], ['Project', 'apply'],
     ])
-    const added = roleOf(accepted.state, RoleKey.make('role:writer'))
+    const added = roleOf(accepted.state.roles, RoleKey.make('role:writer'))
     expect(added).toMatchObject({ name: 'Writer' })
     expect(Number(added?.responsibility.number)).toBe(1)
     yield* folded(journal, accepted.state)

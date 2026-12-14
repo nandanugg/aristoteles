@@ -60,7 +60,7 @@ const currentBasis = (project: Project, basis: Version): boolean => {
 // A Role proposal names its own role key. Refuse a collision at open/submit, not only at
 // the owner's final acceptance, so a reviewed proposal cannot wait on an impossible key.
 const roleCollision = (project: Project, key: Of<typeof ProposalKey>, value: ProposalValue) =>
-  value._tag === 'Role' && roleOf(project, roleKeyFor(key)) !== undefined
+  value._tag === 'Role' && roleOf(project.roles, roleKeyFor(key)) !== undefined
     ? Rationale.make('Choose a proposal key whose role key is not already in the project.')
     : undefined
 
@@ -90,7 +90,7 @@ function validateValue(
       : Result.succeed(value)
   if (value._tag === 'Staffing') return Result.map(validateStaffing(project, value, move), (plan) => ({ ...plan, _tag: 'Staffing' }))
   if (value._tag === 'Responsibility') {
-    const role = roleOf(project, value.role)
+    const role = roleOf(project.roles, value.role)
     return role ? Result.succeed(value) : wrongMove()
   }
   if (value._tag === 'Contract') return Result.succeed(value)
@@ -282,7 +282,7 @@ const applyPickedValue = (
 // A proposed responsibility edit carries no role name; the Role item it versions does.
 const roleValueOf = (project: Project, value: ProposalValue): ProposalValue => {
   if (value._tag !== 'Responsibility') return value
-  const role = roleOf(project, value.role)
+  const role = roleOf(project.roles, value.role)
   return role ? { _tag: 'Role', name: role.name, icon: value.icon,
     summary: value.summary, introduction: value.introduction, duties: value.duties } : value
 }
