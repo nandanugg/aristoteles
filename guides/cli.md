@@ -126,7 +126,7 @@ The `# schema:` comment is for the guide test; it is harmless YAML and may stay.
 | `act.yaml` | `work act relay` | `work guide relay` (RelayedActDraft) |
 | `contract.yaml` | `work onboard submit` | `work guide contract` (Contract proposal) |
 | `fix.yaml` | `work onboard submit` | `work guide raised` (Fix proposal) |
-| `settings.yaml` | `work onboard submit` | `work guide how-it-works` (Settings proposal) |
+| `settings.yaml` | `work onboard submit` | `work guide how-it-works` (Settings change) |
 
 A complete task file, so the shape is visible here too. It is a ticket over a two-item artifact
 set, with a partition and a run budget:

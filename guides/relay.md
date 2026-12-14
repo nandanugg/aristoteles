@@ -3,7 +3,7 @@
 The bound host relays the owner's instruction as an **Act**. The Act records the owner's words
 and one exact move; the move's bucket decides whether it applies at once or waits for the
 owner's yes. A move is one of the ruled line moves with its checked input: an answer, a send
-back, a task correction, a start, a drop, an accept, or a split.
+back, a task correction, a start, a drop, an accept, a settings change, or a split.
 
 ```sh
 work act relay "$ARISTOTELES_TOKEN" --on=<read> --file=act.yaml
@@ -15,8 +15,8 @@ work act withdraw <act-key> --on=<read> --why=<reason>
 ## The three buckets
 
 - **Direct** — applies at once as the owner's act: an answer to an owner question, a send back
-  of a proposal waiting for the owner, a raised brief correction, take as is, try again, or
-  start work.
+  of a proposal waiting for the owner, a raised brief correction, take as is, try again, start
+  work, or a settings change.
 - **Ask** — recorded as asked until the owner accepts or declines: `Drop` and `Accept`
   (a task fix, staffing, a project-wide direction, a responsibility edit, or a new role).
 - **Judged** — `Split` carries the host's risk judgement. The host says `Direct` or `Risky`
@@ -117,6 +117,23 @@ words: The owner says start work.
 move:
   _tag: Start
 ```
+
+### Settings
+
+```yaml
+# schema: RelayedActDraft
+key: act:settings
+words: The owner wants two retries and a five-minute host wait.
+move:
+  _tag: Settings
+  retryLimit: 2
+  hostWait: 5
+  why: Reviews often need a second try.
+```
+
+A relayed settings change applies at once as the owner's acceptance, after activation; no
+review and no separate yes. A value equal to the current settings is refused with `Change at
+least one setting.`
 
 ### Drop
 
