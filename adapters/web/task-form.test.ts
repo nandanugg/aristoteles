@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { Effect, Result } from 'effect'
+import { dirname } from 'node:path'
+import { chromium } from 'playwright'
 import { type VNode } from 'preact'
 import { readProjectWithHistory, observeSession, startChild } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../../core/actions/task.ts'
-import { open, ownerInput, session, staffInput, withJournal } from '../../src/store/project.probe.ts'
+import { open, ownerInput, session, staffInput, startTestServer, withJournal } from '../../src/store/project.probe.ts'
 import { settingsValue } from '../../src/store/proposal.probe.ts'
 import { promptDirection, reportReview, resultInput, taskKey, toWorking } from '../../src/store/task.probe.ts'
 import { Rationale, refuse } from '../../core/schema/project.ts'
@@ -97,3 +99,37 @@ test('a settled Sent attempt is not announced on the page or in the words', () =
     expect(words).toContain('Previous result: Result')
   })))),
 )
+
+test('the task page shows its stage and derived worker and reviewer, with no stored reviewer', () =>
+  withJournal(async (path) => {
+    const dir = dirname(dirname(path))
+    expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
+    expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
+    const working = await Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+      const journal = yield* open(path)
+      return (yield* toWorking(journal)).state
+    })))
+    const task = working.tasks.get(taskKey)!
+    const server = await startTestServer(path, {}, 0)
+    const browser = await chromium.launch()
+    try {
+      const page = await browser.newPage()
+      await page.goto(new URL('#board', server.url).href)
+      await page.waitForFunction((read) => Number(document.querySelector('[data-read]')?.getAttribute('data-read') ?? 0) >= read, Number(working.read))
+      const card = page.getByRole('article', { name: 'First work', exact: true })
+      await card.locator('.task-open').click()
+      const forLine = await card.locator('p.for').innerText()
+      expect(forLine).toContain(`stage ${task.stage}`)
+      expect(forLine).toContain('for host')
+      expect(forLine).toContain('reviewer pipeline')
+      await card.getByText('Task brief', { exact: true }).click()
+      const stages = card.getByRole('list', { name: 'Direction stages' })
+      await stages.waitFor()
+      const stagesText = await stages.innerText()
+      expect(stagesText).toContain(task.stage)
+      expect(stagesText).not.toContain('reviewer')
+    } finally {
+      await browser.close()
+      server.stop()
+    }
+  }), 30_000)

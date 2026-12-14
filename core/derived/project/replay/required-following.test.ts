@@ -5,7 +5,7 @@ import { Effect, Result, Schema } from 'effect'
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { cliProposal, direction } from '../../../../src/store/proposal.probe.ts'
+import { cliProposal, direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, send, toWorking } from '../../../../src/store/task.probe.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
@@ -20,11 +20,11 @@ import { picked } from './itf.probe.ts'
 
 const partition = (journal: Journal) => Effect.gen(function* () {
   const value = Schema.decodeUnknownSync(Direction)({ ...direction, standards: [],
-    stages: ['First', 'Second'].map((name) => ({ ...direction.stages[0], name })) })
+    ...stagesAndRelations(direction, ['First', 'Second'].map((name) => ({ name, role: direction.stages[0]!.role }))) })
   const before = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, value))).state
   const { key, ...draft } = draftFor(before)
   const parts = ['left', 'right'].map((name) => ({
-    task: 'task:' + name, name, summary: { lead: 'Do this part.', points: ['Do this part.'] }, brief: 'Do this part.', role: host.key,
+    task: 'task:' + name, name, summary: { lead: 'Do this part.', points: ['Do this part.'] }, brief: 'Do this part.', stage: 'First',
     order: { _tag: 'Independent' }, why: 'Fits one attempt.',
   }))
   const committed = yield* ownerInput(journal, { line: 'Task', key, read: before.read, move: 'open', input: {
@@ -62,10 +62,10 @@ const retirement = (journal: Journal) => Effect.gen(function* () {
 })
 
 const staged = (...names: readonly string[]) => Schema.decodeUnknownSync(Direction)({
-  ...promptDirection, stages: names.map((name) => ({ ...promptDirection.stages[0], name, role: host.key })),
+  ...promptDirection, ...stagesAndRelations(promptDirection, names.map((name) => ({ name, role: host.key }))),
 })
 const part = (name: string) => ({
-  task: TaskKey.make('task:' + name), name, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + name), name, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'First',
   order: { _tag: 'Independent' }, why: 'This part fits one attempt.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({

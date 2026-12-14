@@ -10,20 +10,19 @@ import { ReviewFacts, TaskReviewFacts, ReviewSubmission } from './review.ts'
 import { line, protocol, Risk } from './lines.ts'
 import { Attempt, CommandOutcomes, Feedback, FoundField, Operation, RaiseReason, WorkResult, type TaskPhase } from './task.ts'
 import { PartResult, Evidence } from './evidence.ts'
-import { Budget, Fact, Stage } from './direction.ts'
+import { Budget, Fact } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
 import { Version } from './version.ts'
 import { actLine } from './act.ts'
-import { AiStaff, Owner, Roles, Runner, Subscription, Usage } from './staff.ts'
+import { Owner, Roles, Runner, Staff, Subscription, Usage } from './staff.ts'
 import {
   AttemptNumber, Brief, EventNumber, Name, ProposalKey, QuestionKey, Markdown, Rationale, Summary,
-  RelayedActKey, RoleKey, StaffKey, StaffSessionKey, TaskKey, type Of,
+  RelayedActKey, StaffKey, StaffSessionKey, TaskKey, type Of,
 } from './values.ts'
 
-const configuration = Schema.Struct({ owner: Owner, roles: Roles, staff: AiStaff, subscription: Subscription })
+const configuration = Schema.Struct({ owner: Owner, roles: Roles, staff: Staff, subscription: Subscription })
 export const TaskDraft = Schema.Struct({
-  name: Name, summary: Summary, brief: Brief, role: RoleKey,
-  reviewer: Stage.fields.reviewer,
+  name: Name, summary: Summary, brief: Brief, stage: Name,
   direction: Version,
   facts: Schema.Array(Fact).check(Schema.makeFilter((facts) => new Set(facts.map(({ name }) => name)).size === facts.length)),
 })

@@ -4,8 +4,8 @@
 // is silent (B30); a held command guard is an effects-layer transient and is refused, not waited
 // on (see the S5 fix report, D8).
 import {
-  TaskKey, activeRunCount, aiStaffOf, attemptToObserve, latestSession, parentOf, raisedReason, runConcurrency, runRoot, senderOf, staffOf,
-  subagentCapacity, taskLine, taskMembership, taskReviewStaff, taskRole, taskStart, unsettledAttempt,
+  TaskKey, activeRunCount, attemptToObserve, latestSession, parentOf, raisedReason, runConcurrency, runRoot, senderOf, staffOf,
+  subagentCapacity, taskLine, taskMembership, taskReviewStaff, taskReviewer, taskRole, taskStart, unsettledAttempt,
   type Of, type Party, type Project, type Staff, type StoredEvent, type Task, type Timestamp, type WaitReason,
 } from '../../schema/project.ts'
 import { hostRunningGroupFor, nextHostEntry } from '../../state/host-review.ts'
@@ -17,13 +17,18 @@ import { runBudgetStatus } from './usage.ts'
 // one can never drift from the other.
 export type StaffWaitReason = Extract<WaitReason, { _tag: 'Ready' | 'NoSession' | 'Paused' | 'Capacity' }>
 
+const subagentFull = (project: Project, staff: Staff): boolean => {
+  const limit = staff.subagents._tag === 'Present' ? Number(staff.subagents.count) : 0
+  return Number(subagentCapacity(project, staff).usedSubagents) >= limit
+}
+
 // The staff whose session takes the task's next move. A hosted review runs in the host's
 // session; every other task runs in its role's staff. A ReadyToReview task's next move is the
 // owner recording the command outcomes, so no staff session holds it.
 const nextStaff = (project: Project, task: Task): Staff | undefined => {
   switch (task.phase._tag) {
     case 'Sent':
-    case 'Working': return aiStaffOf(project, taskRole(task))
+    case 'Working': return staffOf(project, taskRole(task))
     case 'Reviewing': return taskReviewStaff(project, task)
     default: return undefined
   }
@@ -37,7 +42,7 @@ const nextStaff = (project: Project, task: Task): Staff | undefined => {
 const hostQueueWait = (project: Project, task: Task): boolean => {
   const phase = task.phase
   if (phase._tag !== 'Reviewing' || phase.assignment._tag !== 'Waiting') return false
-  if (aiStaffOf(project, task.reviewer.key)?.subagents !== 0) return false
+  if (staffOf(project, taskReviewer(task))?.subagents._tag !== 'None') return false
   if (hostRunningGroupFor(project, task)) return true
   const head = nextHostEntry(project)
   if (head === undefined) return false
@@ -128,7 +133,7 @@ export const waitReason = (
   // A waiting review takes a subagent slot: the assign is refused with NoCapacity when the
   // staff has none (core/state/task.ts, case 'Reviewing', move 'assign'). A start from Sent
   // only refuses where:'Subagent', so the staff's own Session start is never held here.
-  if (waitingReview(task) && staff && subagentCapacity(project, staff).freeSubagents === 0)
+  if (waitingReview(task) && staff && subagentFull(project, staff))
     return { _tag: 'Capacity', staff: staff.key }
 
   // A run's own facts hold its items: the pickup is refused at its concurrency limit
@@ -158,7 +163,7 @@ export const staffWaitReason = (project: Project, staff: Staff): StaffWaitReason
   // missing, still Starting, or ended latest session leaves the staff without one.
   if (!session || session._tag === 'Starting' || session._tag === 'Ended') return { _tag: 'NoSession', staff: staff.key }
   if (session._tag === 'Paused') return { _tag: 'Paused', staff: staff.key }
-  if (subagentCapacity(project, staff).freeSubagents === 0) return { _tag: 'Capacity', staff: staff.key }
+  if (subagentFull(project, staff)) return { _tag: 'Capacity', staff: staff.key }
   return { _tag: 'Ready' }
 }
 

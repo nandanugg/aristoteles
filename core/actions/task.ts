@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { Rationale, refuse, declaredNames, guidanceKey, namedArtifacts, liveSession, activeWork, boundHostSession, staffOfSession, taskRole, taskLine, validateRunFacts, type CommandOutcome, type Of, type Refusal, type Project, type StoredEvent, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
+import { Rationale, refuse, declaredNames, guidanceKey, namedArtifacts, liveSession, activeWork, boundHostSession, staffOfSession, taskRole, taskReviewer, taskLine, validateRunFacts, type CommandOutcome, type Of, type Refusal, type Project, type StoredEvent, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { Authority, recordObserved, submit } from './project.ts'
@@ -59,7 +59,7 @@ export const taskBrief = (journal: Journal, key: Of<typeof TaskKey>): Effect.Eff
         return yield* Effect.fail(refuse('RetiredSession', Rationale.make('Read from the current fresh review.')))
       }
       const staff = staffOfSession(project, session)
-      if (staff?.roles.some((role) => role === taskRole(task) || role === task.reviewer.key))
+      if (staff?.roles.some((role) => role === taskRole(task) || role === taskReviewer(task)))
         return { project, task, history, events }
     }
     return yield* Effect.fail(refuse('WrongActor', Rationale.make('Read the brief as the owner, host or assigned staff.')))

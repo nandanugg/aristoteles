@@ -9,7 +9,7 @@ import { bootstrapSocket, observeBootstrap } from '../../../../adapters/live/boo
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
-import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
+import { acceptStaffing, stagesAndRelations, direction } from '../../../../src/store/proposal.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
@@ -20,7 +20,7 @@ import { mayAssignTaskReview } from '../review.ts'
 import {
   ContractText, Direction, EventNumber, ProposalKey, Rationale, ReadPosition, TaskKey, taskPromptCriteria,
   type Of, type Project,
-  AiStaff } from '../../../schema/project.ts'
+  Staff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { digest } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
@@ -42,14 +42,20 @@ const second = TaskKey.make('task:second')
 const other = TaskKey.make('task:other')
 const peer = TaskKey.make('task:first-peer')
 const selected = Schema.decodeUnknownSync(Direction)({
-  _tag: 'Direction', name: 'Write a document', summary: { lead: 'Show the evidence', points: ['Each result names its evidence.'] },
-  brief: 'A direction with a scoped rule.',
-  source: { _tag: 'Company', repository: 'https://example.test/directions', commit: 'a'.repeat(40), folder: 'docs' },
-  stages: [{ name: 'Write', role: host.key, reviewer: { _tag: 'Role', key: pipeline.key }, brief: 'Write the document.', where: { _tag: 'Project' } }],
+  ...direction,
+  ...stagesAndRelations(direction, [{ name: 'Write', role: host.key }]),
+  standards: [],
+})
+const groupSelected = Schema.decodeUnknownSync(Direction)({
+  ...direction,
+  ...stagesAndRelations(direction, [
+    { name: 'Write', role: host.key },
+    { name: 'Queue write', role: host.key, reviewer: maker.key },
+  ]),
   standards: [],
 })
 const part = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write',
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const promises = (version: string) => [
@@ -63,7 +69,7 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
 })
 // The same project with a launch the test can really spawn: the recovery below must start a
 // fresh review child through the provider, not just rewrite a record.
-const shellStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, launch: 'sh -c "sleep 90"' })
+const shellStaff = Schema.decodeUnknownSync(Staff)({ ...staff, launch: 'sh -c "sleep 90"' })
 const shellProjectFor = (journal: Journal) => Effect.gen(function* () {
   const opened = yield* create(journal, [], shellStaff)
   const staffed = yield* acceptStaffing(journal, opened.state, {
@@ -76,15 +82,15 @@ const shellProjectFor = (journal: Journal) => Effect.gen(function* () {
 // A hosted review needs the reviewer's staff to have no subagents: every 0-slot reviewer's
 // rechecks under the same guidance parent form one group served by one fresh child.
 const groupProjectFor = (journal: Journal) => Effect.gen(function* () {
-  const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: 2 })
-  const queueStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
-  const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
+  const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] } })
+  const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: { _tag: 'None' } })
+  const pipelineStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] } })
   const opened = yield* create(journal, [maker], hostStaff)
   const staffed = yield* acceptStaffing(journal, opened.state, {
     staff: new Map([[hostStaff.key, hostStaff], [queueStaff.key, queueStaff], [pipelineStaff.key, pipelineStaff]]),
     subscriptions: new Map([[subscription.key, subscription]]),
   })
-  const active = yield* activateTasks(journal, staffed, selected)
+  const active = yield* activateTasks(journal, staffed, groupSelected)
   return (yield* startWork(journal, active)).state
 })
 const openParent = (journal: Journal, project: Project, key = parentKey, suffix = '', reviewer = pipeline) =>
@@ -94,7 +100,7 @@ const openParent = (journal: Journal, project: Project, key = parentKey, suffix 
       line: 'Task', key: draftKey, read: project.read, move: 'open',
       input: { _tag: 'Partition', ...draft, partition: {
         why: 'Run the independent parts together.', reviewFit: 'The handoff fits one review.',
-        parts: [part('first' + suffix), part('second' + suffix)],
+        parts: [part('first' + suffix), part('second' + suffix)].map((item) => ({ ...item, stage: draft.stage })),
       } },
     })).state
   })

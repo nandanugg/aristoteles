@@ -4,7 +4,7 @@ import type { ProposalValue } from './proposal.ts'
 import { guidanceKey } from './version.ts'
 import { projectPicks } from './project-maps.ts'
 import type { Project } from './records.ts'
-import { aiStaffOf, latestSession } from './staff.ts'
+import { latestSession, staffOf } from './staff.ts'
 import { EventNumber, FilePath, Name, Rationale, VersionNumber, type Of } from './values.ts'
 
 const FileHash = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)).pipe(Schema.brand('FileHash'))
@@ -72,7 +72,7 @@ export const approvedProposals = (
 // read undefined; the relay of the owner's words before activation is judged by the act gate.
 export const hostSession = (project: Project) => {
   if (project.phase._tag === 'Onboarding') return undefined
-  const staff = aiStaffOf(project, hostRole(project).key)
+  const staff = staffOf(project, hostRole(project).key)
   return staff && latestSession(project, staff)
 }
 

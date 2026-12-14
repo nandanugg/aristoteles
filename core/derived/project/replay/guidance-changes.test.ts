@@ -15,7 +15,7 @@ import {
 import type { Journal } from '../../../services/project.ts'
 import { readPosition } from '../../../state/project.ts'
 import { fold, historyOf } from '../../../state/project.ts'
-import { create, open, ownerInput, session, staff, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, open, ownerInput, session, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
 import {
   acceptDirection, activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, taskKey, taskLine, toWorking,
 } from '../../../../src/store/task.probe.ts'
@@ -112,7 +112,7 @@ const startReplacement = (journal: Journal, project: Project) =>
   }), ({ state }) => state)
 
 const chainPart = (key: Of<typeof TaskKey>) => ({
-  task: key, name: key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: staff.roles[0]!,
+  task: key, name: key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write',
   order: { _tag: 'Independent' }, why: 'This part fits one attempt.',
 })
 const chainPlan = (key: Of<typeof TaskKey>) => ({

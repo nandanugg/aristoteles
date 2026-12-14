@@ -73,10 +73,10 @@ const foundNow = Schema.decodeUnknownSync(FoundField)({ _tag: 'NotStarted', evid
 const partitionFor = (name: string) => ({ why: why('One part per section.'), reviewFit: why('One review.'), parts: [
   { task: TaskKey.make('task:' + name + '-a'), name: Name.make('Part A'), summary: Summary.make({ lead: Words.make('Do part A.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part A.'),
-    role: staff.roles[0]!, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), facts: [] },
+    stage: Name.make('Write'), order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), facts: [] },
   { task: TaskKey.make('task:' + name + '-b'), name: Name.make('Part B'), summary: Summary.make({ lead: Words.make('Do part B.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part B.'),
-    role: staff.roles[0]!, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), facts: [] },
+    stage: Name.make('Write'), order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), facts: [] },
 ] as const })
 const dropMove = (found: Of<typeof FoundField> = { _tag: 'None' }) =>
   ({ _tag: 'Drop', task: taskKey, why: why('Stop.'), found } as const)
@@ -349,7 +349,7 @@ test('a relayed accept applies a responsibility edit on the owner’s yes', () =
     const journal = yield* open(path)
     const state = (yield* working(journal)).state
     const key = ProposalKey.make('proposal:host-responsibility')
-    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Responsibility', role: host.key,
+    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Responsibility', role: host.key, icon: host.icon,
       summary: { lead: 'Guide the whole project', points: ['Owns the project guidance.'] }, introduction: 'Read the project and its evidence.',
       duties: ['Guide the work to its direction.'] })
     const waiting = yield* waitingOnboarding(journal, state, key, value)
@@ -373,7 +373,7 @@ test('a relayed accept adds a new work role on the owner’s yes', () => withJou
     const journal = yield* open(path)
     const state = (yield* working(journal)).state
     const key = ProposalKey.make('proposal:writer')
-    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', name: 'Writer', summary: { lead: 'Write results', points: ['The role owns its output.'] },
+    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', name: 'Writer', icon: 'https://example.test/roles/writer.svg', summary: { lead: 'Write results', points: ['The role owns its output.'] },
       introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'] })
     const waiting = yield* waitingOnboarding(journal, state, key, value)
     const asked = yield* relay(journal, waiting, actKey('new-role'), { _tag: 'Accept', proposal: key })
@@ -395,7 +395,7 @@ test('a waiting proposal hides its own accept and remove while the host’s acce
     const journal = yield* open(path)
     const state = (yield* working(journal)).state
     const key = ProposalKey.make('proposal:relayed-writer')
-    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', name: 'Writer', summary: { lead: 'Write results', points: ['The role owns its output.'] },
+    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Role', name: 'Writer', icon: 'https://example.test/roles/writer.svg', summary: { lead: 'Write results', points: ['The role owns its output.'] },
       introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'] })
     const waiting = yield* waitingOnboarding(journal, state, key, value)
     const moves = (project: Project) => {
@@ -559,7 +559,7 @@ test('an ask to split a Working task is refused at relay with the phase reason',
       { _tag: 'Split', task: taskKey, partition: { why: why('One part.'), reviewFit: why('One review.'), parts: [
         { task: TaskKey.make('task:split-a'), name: Name.make('Part A'), summary: Summary.make({ lead: Words.make('Do part A.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part A.'),
-          role: staff.roles[0]!, order: { _tag: 'Independent' }, why: why('Fits one attempt.'), facts: [] },
+          stage: Name.make('Write'), order: { _tag: 'Independent' }, why: why('Fits one attempt.'), facts: [] },
       ] }, risk: risky('A split changes the tree.') }))
     expect(code(refused)).toBe('InvalidInput')
     expect(String(Result.isFailure(refused) ? refused.failure.why : undefined)).toContain('Working')
@@ -609,10 +609,10 @@ test('a judged split is asked and applies only on the owner’s yes', () => with
       input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] } })).state
     const partition = { why: why('One part per section.'), reviewFit: why('One review.'), parts: [
       { task: TaskKey.make('task:part-a'), name: Name.make('Part A'), summary: Summary.make({ lead: Words.make('Do part A.'), points: [Words.make('It fits one attempt.')] }),
-  brief: Brief.make('Do part A.'), role: staff.roles[0]!,
+  brief: Brief.make('Do part A.'), stage: Name.make('Write'),
         order: { _tag: 'Independent' }, why: why('This fits one attempt.'), facts: [] },
       { task: TaskKey.make('task:part-b'), name: Name.make('Part B'), summary: Summary.make({ lead: Words.make('Do part B.'), points: [Words.make('It fits one attempt.')] }),
-  brief: Brief.make('Do part B.'), role: staff.roles[0]!,
+  brief: Brief.make('Do part B.'), stage: Name.make('Write'),
         order: { _tag: 'Independent' }, why: why('This fits one attempt.'), facts: [] },
     ] } as const
     const asked = yield* relay(journal, raised, actKey('split'), { _tag: 'Split', task: taskKey, partition },

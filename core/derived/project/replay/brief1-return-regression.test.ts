@@ -1,3 +1,4 @@
+import { stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { expect, test } from 'bun:test'
 import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
@@ -29,23 +30,21 @@ const taskLine = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
 
 const serialDirection = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: ['Write the first part', 'Finish the second part'].map((name) => ({
-    ...promptDirection.stages[0], name, role: host.key,
-  })),
+  ...stagesAndRelations(promptDirection, ['Write the first part', 'Finish the second part'].map((name) => ({ name, role: host.key }))),
 })
 const pairedDirection = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: [
-    { ...promptDirection.stages[0], name: 'Write the first part', role: host.key },
-    { ...promptDirection.stages[0], name: 'Begin the handoff', role: maker.key },
-    { ...promptDirection.stages[0], name: 'Finish the handoff', role: maker.key },
-  ],
+  ...stagesAndRelations(promptDirection, [
+    { name: 'Write the first part', role: host.key },
+    { name: 'Begin the handoff', role: maker.key },
+    { name: 'Finish the handoff', role: maker.key },
+  ]),
 })
 const part = (
-  task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [], role = host.key,
+  task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [], stage = 'Write the first part',
 ) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-  role, order: after.length
+  stage, order: after.length
     ? { _tag: 'Serial' as const, after: after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
@@ -124,7 +123,7 @@ const openHandoff = (journal: Journal, after: readonly typeof TaskKey.Type[]) =>
   const { key, ...draft } = draftFor(active)
   const root = yield* ownerInput(journal, { ...taskLine(key), read: active.read, move: 'open', input: {
     ...draft, _tag: 'Partition',
-    partition: split(part(first), part(second, after, maker.key)),
+    partition: split(part(first), part(second, after, 'Begin the handoff')),
   } })
   return { state: root.state, worker }
 })
@@ -284,7 +283,8 @@ test('B5: a Done return joins the queue and a full staff refuses the pickup', ()
     const b = yield* finish(journal, picked.state, second, file('B1\nFACT\nC1', 1), quote(2, 'FACT'), opened.worker)
     const unrelated = yield* send(journal, b.state.read, piece, maker)
     const busy = yield* startChild(journal, unrelated.state, piece, opened.worker, 'Work')
-    expect(Number(subagentCapacity(busy.state, staffOfSession(busy.state, opened.worker)!).freeSubagents)).toBe(0)
+    const freedStaff = staffOfSession(busy.state, opened.worker)!
+    expect(freedStaff.subagents._tag === 'Present' && Number(subagentCapacity(busy.state, freedStaff).usedSubagents) === Number(freedStaff.subagents.count)).toBe(true)
     const paused = yield* observeSession(journal, busy.state, opened.worker.key, 'Paused')
     const review = yield* assigned(journal, paused.state, taskKey)
     const evidence = { ...quote(1, 'B1'), source: { _tag: 'Part', task: second, doneIn: b.event.number } }

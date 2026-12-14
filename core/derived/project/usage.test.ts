@@ -5,7 +5,7 @@ import { reportSessionUsage, observeSession, readOpenProject } from '../../actio
 import { staffedIn, StoredEvent, Subscription, Timestamp, TokenCount, ReadPosition, Rationale, refuse,
   StaffSessionKey, liveSession,
   type EventNumber, type Of, type Project, type Subscription as SubscriptionValue,
-  AiStaff } from '../../schema/project.ts'
+  Staff } from '../../schema/project.ts'
 import { applyEvent } from '../../state/project.ts'
 import type { Journal } from '../../services/project.ts'
 import {
@@ -27,7 +27,7 @@ const opened = (path: string, plan: SubscriptionValue) => Effect.gen(function* (
   const journal = yield* open(path)
   const created = yield* ownerInput(journal, {
     read: 0, line: 'Project', move: 'open', input: {
-      owner, roles: [host, pipeline], staff: Schema.encodeSync(AiStaff)(staff), subscription: plan,
+      owner, roles: [host, pipeline], staff: Schema.encodeSync(Staff)(staff), subscription: plan,
     },
   })
   return { journal, project: created.state, staffedIn: staffedIn(created.state) }

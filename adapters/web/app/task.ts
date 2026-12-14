@@ -13,7 +13,7 @@ import { waitReasonChip } from './project-reasons.ts'
 import { runBudgetStatus } from '../../../core/derived/project/usage.ts'
 import { contractBasisWords, criterionWords, relayedActWords, taskCriterionWords } from '../../words/project.ts'
 import { summaryView } from './summary.ts'
-import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, addBudgetInput, factValueWords, moveTask, BudgetMinutes, TokenCount, type AttemptNumber, type Budget, type ContractText, type Evidence, type Party, type Project, type Refusal, type ReviewCriterion, type StoredEvent, type Submission, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
+import { Rationale, LineNumber, Found, ItemState, refuse, raisedReason, proposalText, applicableContract, attemptToDrop, attemptToObserve, inheritedAttempt, observationWaits, parentOf, pendingFix, pinnedContracts, senderOf, staffByKey, takeAsIsEligibility, roleOf, runBudgetFact, runRoot, taskAdmission, taskDropDisposition, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, addBudgetInput, factValueWords, moveTask, BudgetMinutes, TokenCount, type AttemptNumber, type Budget, type ContractText, type Evidence, type Party, type Project, type Refusal, type ReviewCriterion, type StoredEvent, type Submission, type Task, type TaskKey, type Timestamp, type Of, type PreviousResult, type WholeFile } from '../../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../../core/derived/project/operations.ts'
 
 // The next move of a task, from the engine's own step for the owner and, when no owner step is
@@ -439,13 +439,14 @@ function TaskControls({ project, task, history, events, now, submit, compact }: 
 export const taskControls = (props: Parameters<typeof TaskControls>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${TaskControls} ...${props} key=${key} />`
 
-function TaskPanel({ task, project, history, events, submit, embedded }: {
+function TaskPanelBody({ task, project, history, events, submit, embedded, now }: {
   readonly task: Task
   readonly project: Project
   readonly history: History
   readonly events: readonly StoredEvent[]
   readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
   readonly embedded: boolean
+  readonly now: Of<typeof Timestamp>
 }) {
   const { phase } = task
   const admission = phase._tag === 'Sent' ? taskAdmission(project, task) : undefined
@@ -453,17 +454,6 @@ function TaskPanel({ task, project, history, events, submit, embedded }: {
   const contract = parent ? applicableContract(project, parent, project.read) : undefined
   const pending = taskDropRequest(task)
   const raised = phase._tag === 'Raised' ? phase : undefined
-  // A quiet run with a minute budget ticks against the current clock, not only the last
-  // journal event, so a spent run surfaces its Add budget form without waiting for a write.
-  const budgetRoot = runRoot(project, task)
-  const hasMinuteBudget = runBudgetFact(budgetRoot)?.minutes._tag === 'Limited'
-  const [now, setNow] = useState<Of<typeof Timestamp>>(() => DateTime.makeUnsafe(Date.now()))
-  useEffect(() => {
-    if (!hasMinuteBudget) return
-    setNow(DateTime.makeUnsafe(Date.now()))
-    const timer = setInterval(() => setNow(DateTime.makeUnsafe(Date.now())), 5_000)
-    return () => clearInterval(timer)
-  }, [hasMinuteBudget])
   const failures = raised ? operationFailures(events) : []
   const retained = raised?.retained._tag === 'Retained' ? raised.retained : undefined
   const proposal = raised ? pendingFix(project, task.key) : undefined
@@ -512,7 +502,9 @@ function TaskPanel({ task, project, history, events, submit, embedded }: {
       </section>`]
     })}
     <p class="desc">${summaryView({ summary: task.summary })}</p>
-    <p class="for">for ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} · next: ${taskNextWords(project, task, events ?? [], now, history)}
+    <p class="for">stage ${task.stage} · for ${roleOf(project, taskRole(task))?.name ?? taskRole(task)}
+      · reviewer ${roleOf(project, taskReviewer(task))?.name ?? taskReviewer(task)}
+      · next: ${taskNextWords(project, task, events ?? [], now, history)}
       ${waitReasonChip({ project, task, events })}</p>
     ${(() => {
       const root = runRoot(project, task)
@@ -534,7 +526,7 @@ function TaskPanel({ task, project, history, events, submit, embedded }: {
       <p>${task.direction.value.name} · version ${task.direction.number}</p>
       <p>Responsibility version ${task.responsibility.number}</p>
       <ol aria-label="Direction stages">${task.direction.value.stages.map((stage, index) => html`<li key=${index}>
-        ${stage.name} · ${roleOf(project, stage.role)?.name ?? stage.role} · reviewer ${roleOf(project, stage.reviewer.key)?.name ?? stage.reviewer.key} · ${stage.brief}
+        ${stage.name} · ${roleOf(project, stage.role)?.name ?? stage.role} · ${stage.brief}
       </li>`)}</ol>
       ${taskReviewCriteria(project, task).map((rule, index) => html`<p key=${index}>${taskCriterionWords(project, task, rule)} · ${criterionOwner(rule)}</p>`)}
     </details>
@@ -568,9 +560,9 @@ function TaskPanel({ task, project, history, events, submit, embedded }: {
       <p>${task.work.partition.why}</p><p>${task.work.partition.reviewFit}</p>
       <ol>${task.work.partition.parts.map((part) => {
         const child = project.tasks.get(part.task)
-        const role = child?.role
+        const role = child ? taskRole(child) : undefined
         return html`<li key=${part.task}>
-        <strong>${child?.name ?? part.task}</strong> · ${role ? roleOf(project, role)?.name ?? role : part.task} · ${part.order._tag}
+        <strong>${child?.name ?? part.task}</strong>${child ? html` · ${child.stage}` : null} · ${role ? roleOf(project, role)?.name ?? role : part.task} · ${part.order._tag}
         ${part.order._tag === 'Serial' ? html`<span> · after ${part.order.after.map((key) => project.tasks.get(key)?.name ?? key).join(', ')} (${part.order.needs})</span>` : null}
         <span> · ${part.why}</span>
         ${child?.facts.length ? html`<span> · ${child.facts.map(({ name, value }) => name + '=' + factValueWords(value)).join(', ')}</span>` : null}
@@ -693,6 +685,41 @@ function TaskPanel({ task, project, history, events, submit, embedded }: {
     ${body}
   </article>`
 }
+
+// A quiet run with a minute budget ticks against the current clock, not only the last
+// journal event, so a spent run surfaces its Add budget form without waiting for a write. Only
+// the ticking body holds the clock hook; a task with no minute budget renders directly.
+function LiveTaskPanel({ task, project, history, events, submit, embedded }: {
+  readonly task: Task
+  readonly project: Project
+  readonly history: History
+  readonly events: readonly StoredEvent[]
+  readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
+  readonly embedded: boolean
+}): ReturnType<typeof html> {
+  const [now, setNow] = useState<Of<typeof Timestamp>>(() => DateTime.makeUnsafe(Date.now()))
+  useEffect(() => {
+    setNow(DateTime.makeUnsafe(Date.now()))
+    const timer = setInterval(() => setNow(DateTime.makeUnsafe(Date.now())), 5_000)
+    return () => clearInterval(timer)
+  }, [])
+  return TaskPanelBody({ task, project, history, events, submit, embedded, now })
+}
+
+function TaskPanel({ task, project, history, events, submit, embedded }: {
+  readonly task: Task
+  readonly project: Project
+  readonly history: History
+  readonly events: readonly StoredEvent[]
+  readonly submit: ((submission: Submission) => Promise<ProposalReply>) | null
+  readonly embedded: boolean
+}): ReturnType<typeof html> {
+  const hasMinuteBudget = runBudgetFact(runRoot(project, task))?.minutes._tag === 'Limited'
+  if (!hasMinuteBudget) return TaskPanelBody({ task, project, history, events, submit, embedded, now: DateTime.makeUnsafe(Date.now()) })
+  return liveTaskPanel({ task, project, history, events, submit, embedded })
+}
+export const liveTaskPanel = (props: Parameters<typeof LiveTaskPanel>[0], key?: string | number): ReturnType<typeof html> =>
+  html`<${LiveTaskPanel} ...${props} key=${key} />`
 
 function TaskTree(props: Parameters<typeof TaskPanel>[0]): ReturnType<typeof html> {
   const children = taskChildren(props.project, props.task)

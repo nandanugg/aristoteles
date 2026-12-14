@@ -102,7 +102,14 @@ exec sleep 900
   const secrets = []
   let browser
   let webPid
+  let iconServer
   try {
+    iconServer = Bun.serve({
+      hostname: '127.0.0.1', port: 0,
+      fetch: () => new Response('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>',
+        { headers: { 'content-type': 'image/svg+xml' } }),
+    })
+    const icon = (name) => `http://127.0.0.1:${iconServer.port}/${name}.svg`
     git(dir, 'init', '-q')
     writeFileSync(join(dir, 'AGENTS.md'), 'Review the local output.\n')
     writeFileSync(join(dir, 'aristoteles.yaml'), 'models:\n  local:\n    skills: .claude/skills\n')
@@ -110,21 +117,22 @@ exec sleep 900
     const responsibility = (summary, introduction, duties) => ({
       number: 1, acceptedIn: 1, value: { summary: { lead: summary, points: [summary] }, introduction, duties },
     })
-    const hostRole = { _tag: 'Host', key: 'role:host', name: 'Host',
+    const hostRole = { _tag: 'Host', key: 'role:host', name: 'Host', icon: icon('host'),
       responsibility: responsibility('Send scoped work', 'Read the project and establish the scope.',
         ['Send a task with one role drawn from an accepted direction.']) }
-    const pipelineRole = { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline',
+    const pipelineRole = { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline', icon: icon('pipeline'),
       responsibility: responsibility('Review raised work', 'Read the raised result and its evidence.',
         ['Record the cause of a raised finding.']) }
-    const writerRole = { _tag: 'Work', key: 'role:writer', name: 'Writer',
+    const writerRole = { _tag: 'Work', key: 'role:writer', name: 'Writer', icon: icon('writer'),
       responsibility: responsibility('Write the result', 'Read the brief and the direction.', ['Write the result.']) }
     put('project.yaml', {
       owner,
       roles: [hostRole, pipelineRole, writerRole],
       staff: { _tag: 'Staff', key: 'staff:mira', name: 'Mira', model: 'local',
-        launch: launch + ' {session}', subagents: 2,
+        launch: launch + ' {session}',
+        subagents: { _tag: 'Present', count: 2, model: 'local', roles: ['role:host', 'role:pipeline', 'role:writer'] },
         roles: ['role:host', 'role:pipeline', 'role:writer'],
-        subscription: { key: 'subscription:local' }, why: 'Runs the local walkthrough.' },
+        subscription: 'subscription:local', why: 'Runs the local walkthrough.' },
       subscription: { key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed',
         usageWindow: 300, sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } },
     })
@@ -338,15 +346,26 @@ exec sleep 900
       expect(hostLive.intro).toContain(hostLive.key)
     }, { timeout: 15000 })
 
+    const relation = (name, from, to, kind) => ({
+      name, from, to, kind,
+      summary: { lead: name + ' relation.', points: ['Keep the handoff explicit.'] },
+      handsOver: 'Hand over the current result.', expectsBack: 'Report the checked result.',
+    })
     const direction = () => ({
       _tag: 'Direction', name: 'Local walkthrough direction',
       summary: { lead: 'Keep the local result short and checked.', points: ['Every result names the evidence that supports it.'] },
       brief: 'A direction for the local walkthrough.',
       source: { _tag: 'Local' },
       stages: [
-        { name: 'Prepare the result', role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, brief: 'Prepare the result.', where: { _tag: 'Project' } },
-        { name: 'Write the result', role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, brief: 'Write the result.', where: { _tag: 'Project' } },
-        { name: 'Check the result', role: pipeline.key, reviewer: { _tag: 'Role', key: pipeline.key }, brief: 'Check the result.', where: { _tag: 'Project' } },
+        { name: 'Prepare the result', role: writer.key, brief: 'Prepare the result.', where: { _tag: 'Project' } },
+        { name: 'Write the result', role: writer.key, brief: 'Write the result.', where: { _tag: 'Project' } },
+        { name: 'Check the result', role: pipeline.key, brief: 'Check the result.', where: { _tag: 'Project' } },
+      ],
+      relations: [
+        relation('Hand off', 'Prepare the result', 'Write the result', 'Delegation'),
+        relation('Review prepared', 'Prepare the result', 'Check the result', 'Completion'),
+        relation('Review written', 'Write the result', 'Check the result', 'Completion'),
+        relation('Check completion', 'Check the result', 'Prepare the result', 'Completion'),
       ],
       standards: [{
         _tag: 'Standard', name: 'Local evidence', summary: { lead: 'Show the evidence.', points: ['Each claim cites the file it came from.'] }, brief: 'Show the evidence.', scope: { _tag: 'Everywhere' },
@@ -382,6 +401,9 @@ exec sleep 900
       await dialog.getByText('Keep the local result short and checked.', { exact: true }).waitFor()
       await dialog.getByText('Every result names the evidence that supports it.', { exact: true }).waitFor()
       await dialog.getByRole('region', { name: 'Stages' }).waitFor()
+      const relations = dialog.getByRole('region', { name: 'Relations' })
+      await relations.getByText('Review written', { exact: true }).waitFor()
+      await relations.getByText('Write the result → Check the result', { exact: true }).waitFor()
       await dialog.getByRole('region', { name: 'Standards' }).waitFor()
       await dialog.getByRole('region', { name: 'Rule File exists' }).getByText('Check', { exact: true }).waitFor()
       await dialog.getByRole('region', { name: 'Rule File exists' }).getByText('Input', { exact: true }).waitFor()
@@ -441,13 +463,15 @@ exec sleep 900
     })
 
     await browser.step('W20 role-proposal', async () => {
-      const role = { _tag: 'Role', name: 'Checker', summary: { lead: 'Checks the result against the direction.', points: ['It names every unmet check.'] },
+      const role = { _tag: 'Role', name: 'Checker', icon: icon('checker'),
+        summary: { lead: 'Checks the result against the direction.', points: ['It names every unmet check.'] },
         introduction: 'Read every result before it is accepted.', duties: ['Check the result'] }
       await propose('proposal:checker', role)
       await browser.read((await state()).read)
       await page.getByRole('tab', { name: 'Roles', exact: true }).click()
       const card = page.locator('[id="proposal:checker"]')
       await card.getByText('Checker', { exact: true }).waitFor()
+      expect(await card.locator('img.role-icon').getAttribute('src')).toBe(icon('checker'))
       const { version } = await acceptOnPage('proposal:checker')
       const project = await state()
       checker = project.roles.find((candidate) => candidate.name === 'Checker')
@@ -490,6 +514,7 @@ exec sleep 900
       const roleDetails = page.locator('.modal')
       await roleDetails.getByText('Local evidence', { exact: true }).first().waitFor()
       const form = roleDetails.locator('form')
+      await form.getByLabel('Icon URL').fill(icon('pipeline-updated'))
       await form.getByLabel('Lead').fill('Turns project guidance into checked work and reviews.')
       await form.getByLabel('Points').fill('Reads the direction first.\nChecks every result.')
       await form.getByLabel('Introduction').fill('Read the direction, prepare work, and check every result.')
@@ -503,13 +528,16 @@ exec sleep 900
         await Bun.sleep(50)
       } while (Date.now() < proposalDeadline)
       expect(proposal.phase._tag).toBe('WaitingForOwner')
+      expect(proposal.subject.value).toMatchObject({ _tag: 'Responsibility', icon: icon('pipeline-updated') })
       await page.keyboard.press('Escape')
       await browser.read((await state()).read)
       const { version } = await acceptOnPage(proposal.key)
       expect(version).toBe(1)
+      const updatedRoles = (await state()).roles
+      expect(updatedRoles.find((role) => role.key === pipelineRole.key)).toMatchObject({ icon: icon('pipeline-updated') })
       await page.getByRole('tab', { name: 'Roles', exact: true }).click()
       await page.locator('section[aria-label="Roles"] button.review-card')
-        .filter({ hasText: pipelineRole.name }).first().click()
+        .filter({ hasText: 'Pipeline role' }).first().click()
       await page.locator('.modal').getByText('Turns project guidance into checked work and reviews.', { exact: true }).waitFor()
       await page.locator('.modal').getByText('Reads the direction first.', { exact: true }).waitFor()
       await page.locator('.modal').getByText('Checks every result.', { exact: true }).waitFor()
@@ -526,8 +554,9 @@ exec sleep 900
       const secondSubscription = { key: 'subscription:checker', provider: 'local', account: 'checker',
         plan: 'fixed', usageWindow: 300, sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } }
       const second = { _tag: 'Staff', key: secondKey, name: 'Rani', model: 'local-check',
-        launch: launch + ' {session}', subagents: 2, roles: [checker.key],
-        subscription: { key: secondSubscription.key }, why: 'Checks the result independently.' }
+        launch: launch + ' {session}',
+        subagents: { _tag: 'Present', count: 2, model: 'local-check', roles: [checker.key] },
+        roles: [checker.key], subscription: secondSubscription.key, why: 'Checks the result independently.' }
       return { plan: { _tag: 'Staffing', staff: [first, second], subscriptions: [subscription, secondSubscription] },
         second, secondSubscription }
     }
@@ -585,6 +614,8 @@ exec sleep 900
       await staffingSection.getByText('Staffing confirmed · the staffing plan is accepted', { exact: true }).waitFor()
       await staffingSection.getByText('Cost per one project', { exact: true }).waitFor()
       await staffingSection.getByText('Launch command', { exact: true }).first().waitFor()
+      await staffingSection.getByLabel('Subagent model for Mira').waitFor()
+      await staffingSection.getByLabel('Subagent role Writer for Mira').waitFor()
       await staffingSection.getByRole('button', { name: 'Add subscription', exact: true }).click()
       const subscriptionDialog = page.getByRole('dialog', { name: 'Add subscription', exact: true })
       await subscriptionDialog.getByLabel('Plan').fill('team')
@@ -631,8 +662,10 @@ exec sleep 900
       await checkerCard.getByText('Rani', { exact: true }).waitFor()
       await checkerCard.getByText('No session', { exact: true }).waitFor()
       await checkerCard.getByText('No session yet', { exact: true }).waitFor()
+      await checkerCard.getByText('2 · local-check · Checker', { exact: true }).waitFor()
       const writerCard = screen.staff.getByRole('article', { name: 'Role Writer', exact: true })
       await writerCard.getByText('Mira', { exact: true }).waitFor()
+      await writerCard.getByText('2 · local · Host, Pipeline, Writer', { exact: true }).waitFor()
       await screen.staff.getByText('No review waits.', { exact: true }).waitFor()
       await screen.staff.getByText('No task group yet.', { exact: true }).waitFor()
       expect(await screen.staff.getByText('No estimate', { exact: false }).count()).toBeGreaterThan(0)
@@ -686,13 +719,19 @@ exec sleep 900
 
     await browser.step('W31 first-task', async () => {
       await sendTask({ key: 'task:first', name: 'Local first result', summary: { lead: 'Write the local result', points: ['Write the local result'] }, brief: 'Write the local result',
-        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [] }, 'first task')
+        stage: 'Write the result', direction: accepted, facts: [] }, 'first task')
       await browser.read((await state()).read)
       await phase('Local first result', writer.name, 'Sent')
       const card = page.getByRole('article', { name: 'Local first result', exact: true })
       await card.locator('.task-open').click()
+      const forLine = await card.locator('p.for').innerText()
+      expect(forLine).toContain('stage Write the result')
+      expect(forLine).toContain('for Writer')
+      expect(forLine).toContain('reviewer Pipeline')
       await card.getByText('Task brief', { exact: true }).click()
-      await card.getByRole('list', { name: 'Direction stages' }).getByText(/Check the result/u).waitFor()
+      const stages = card.getByRole('list', { name: 'Direction stages' })
+      await stages.getByText(/Check the result/u).waitFor()
+      expect(await stages.innerText()).not.toContain('reviewer')
       await card.getByText('The result file exists.', { exact: false }).waitFor()
       await card.getByText('The wording is clear.', { exact: false }).waitFor()
     }, { timeout: 15000 })
@@ -797,7 +836,7 @@ exec sleep 900
 
     await browser.step('W34 task-take', async () => {
       await sendTask({ key: 'task:take', name: 'Take the wrong task', summary: { lead: 'Take the wrong local task', points: ['Take the wrong local task'] }, brief: 'Take the wrong local task',
-        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [] }, 'task take')
+        stage: 'Write the result', direction: accepted, facts: [] }, 'task take')
       await report({ key: 'task:take' }, {}, 'take begin')
       await report({ key: 'task:take' }, { attempt: 1, reason: 'WrongTask',
         evidence: [taskEvidence('Local first result')] }, 'take raise')
@@ -827,7 +866,7 @@ exec sleep 900
 
     await browser.step('W36a task-as-is-raise', async () => {
       await sendTask({ key: 'task:as-is', name: 'Finished import', summary: { lead: 'Import the local result', points: ['Import the local result'] }, brief: 'Import the local result',
-        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [] }, 'task as-is')
+        stage: 'Write the result', direction: accepted, facts: [] }, 'task as-is')
       await report({ key: 'task:as-is' }, {}, 'as-is begin')
       await reportResult({ key: 'task:as-is' }, 1, 'Local first result')
       await phase('Finished import', writer.name, 'Reviewing')
@@ -866,7 +905,7 @@ exec sleep 900
 
     await browser.step('W37a task-again-raise', async () => {
       await sendTask({ key: 'task:again', name: 'Retry the import', summary: { lead: 'Retry the local import', points: ['Retry the local import'] }, brief: 'Retry the local import',
-        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [] }, 'task again')
+        stage: 'Write the result', direction: accepted, facts: [] }, 'task again')
       await report({ key: 'task:again' }, {}, 'again begin')
       await reportResult({ key: 'task:again' }, 1, 'Local first result')
       await phase('Retry the import', writer.name, 'Reviewing')
@@ -913,7 +952,7 @@ exec sleep 900
 
     await browser.step('W38a relay-raise', async () => {
       await sendTask({ key: 'task:relay', name: 'Relay the result', summary: { lead: 'Relay the local result', points: ['Relay the local result'] }, brief: 'Relay the local result',
-        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [] }, 'task relay')
+        stage: 'Write the result', direction: accepted, facts: [] }, 'task relay')
       await report({ key: 'task:relay' }, {}, 'relay begin')
       await reportResult({ key: 'task:relay' }, 1, 'Local first result')
       await phase('Relay the result', writer.name, 'Reviewing')
@@ -968,11 +1007,11 @@ exec sleep 900
     await browser.step('W40 split', async () => {
       await browser.go('board', screen.board)
       const part = (key, name, order = { _tag: 'Independent' }) => ({
-        task: key, name, summary: { lead: 'Complete the assigned part.', points: ['Complete the assigned part.'] }, brief: 'Complete the assigned part.', role: writer.key, order,
+        task: key, name, summary: { lead: 'Complete the assigned part.', points: ['Complete the assigned part.'] }, brief: 'Complete the assigned part.', stage: 'Write the result', order,
         why: 'This part fits one attempt.',
       })
       put('task.yaml', { key: 'task:tree', name: 'Stage partition', summary: { lead: 'Work through the direction in order.', points: ['Work through the direction in order.'] }, brief: 'Work through the direction in order.',
-        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [],
+        stage: 'Write the result', direction: accepted, facts: [],
         partition: { why: 'Separate preparation from the remaining work.',
           reviewFit: 'Review the handoff in one pass.',
           parts: [part('task:prepare', 'Prepare'),
@@ -1026,7 +1065,7 @@ exec sleep 900
         expects: { _tag: 'ShortAnswer' } })
       await apply(['question', 'owner', await basis(), '--file=question.yaml'], hostToken, 'project question')
       await sendTask({ key: 'task:waits', name: 'Waits evidence', summary: { lead: 'Show the waits list.', points: ['Show the waits list.'] }, brief: 'Show the waits list.',
-        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [] }, 'waits task')
+        stage: 'Write the result', direction: accepted, facts: [] }, 'waits task')
       await report({ key: 'task:waits' }, {}, 'waits begin')
       await report({ key: 'task:waits' }, { attempt: 1, reason: 'Interference',
         evidence: [taskEvidence('Local first result')] }, 'waits raise')
@@ -1195,7 +1234,7 @@ exec sleep 900
       expect(await page.evaluate(() => window.__walkthroughNoReload)).toBe(true)
       await browser.go('board', screen.board)
       await sendTask({ key: 'task:live', name: 'Live update task', summary: { lead: 'Appear without a reload', points: ['Appear without a reload'] }, brief: 'Appear without a reload',
-        role: writer.key, reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [] }, 'live task')
+        stage: 'Write the result', direction: accepted, facts: [] }, 'live task')
       await phase('Live update task', writer.name, 'Sent')
       expect(await page.evaluate(() => window.__walkthroughNoReload)).toBe(true)
       await browser.go('waits', screen.waits)
@@ -1269,6 +1308,7 @@ exec sleep 900
     })
   } finally {
     await browser?.close().catch(() => {})
+    iconServer?.stop(true)
     stopPageServer(db, dir)
     Bun.spawnSync([realTmux, '-L', bootstrapSocket(dir), 'kill-server'])
     rmSync(scratch, { recursive: true, force: true })

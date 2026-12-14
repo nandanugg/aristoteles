@@ -14,10 +14,11 @@ import { usageEstimate } from '../../../core/derived/project/usage.ts'
 import { randomKey } from './keys.ts'
 import { activationPanel } from './project-activation.ts'
 import {
-  addressWords, capacityWords, estimateWords, staffingRows, subscriptionsInUse,
+  addressWords, capacityWords, estimateWords, roleModel, staffingRows, subagentsWords, subscriptionsInUse,
   type StaffSessionRow, type StaffingRow,
 } from './model.ts'
 import { inline, markdown } from './markdown.ts'
+import { roleIcon } from './role-icon.ts'
 import { summaryView } from './summary.ts'
 import { icons, icon } from './icons.ts'
 import { modal } from './modal.ts'
@@ -82,7 +83,8 @@ function Roles({ project }: {
     <ul class="gear-list">${[...project.roles.values()].map((role) => {
       const responsibility = responsibilityOf(project, role.key) ?? role.responsibility
       return html`<li class="gear-item" key=${role.key}>
-      <div class="gear-item-head"><strong>${role.name}</strong><span class="chip">${role._tag}</span>
+      <div class="gear-item-head">${roleIcon({ icon: role.icon, name: role.name })}
+        <strong>${role.name}</strong><span class="chip">${role._tag}</span>
         <span class="muted">responsibility v${responsibility.number}</span></div>
       <div class="gear-text">${summaryView({ summary: responsibility.value.summary })}</div>
       <details><summary>Responsibility</summary>
@@ -348,7 +350,8 @@ function Agents({ project, events }: {
     <h3 class="section-title">${icon(icons.bot, 14)} Agents</h3>
     <ul class="gear-list">${staffingRows(project, events).map((row) => row._tag === 'Unstaffed'
       ? html`<li class="gear-item" key=${row.role.key}>
-        <div class="gear-item-head"><strong>${row.role.name}</strong><span class="chip">${row.role._tag}</span></div>
+        <div class="gear-item-head">${roleIcon({ icon: row.role.icon, name: row.role.name })}
+          <strong>${row.role.name}</strong><span class="chip">${row.role._tag}</span></div>
         <p class="muted">No staff serves this role yet.</p>
       </li>`
       : agentItem({ project, row }))}</ul>
@@ -365,12 +368,14 @@ function AgentItem({ project, row }: {
 }) {
   const subscription = subscriptionOf(project, row.staff)
   return html`<li class="gear-item" key=${row.role.key}>
-    <div class="gear-item-head"><strong>${row.staff.name}</strong>
-      <span class="chip">${row.staff.model}</span><span class="muted">${row.role.name} · ${row.role._tag}</span></div>
+    <div class="gear-item-head">${roleIcon({ icon: row.role.icon, name: row.role.name })}
+      <strong>${row.staff.name}</strong>
+      <span class="chip">${roleModel(row.staff, row.role.key)}</span>
+      <span class="muted">${row.role.name} · ${row.role._tag}</span></div>
     <div class="kv"><span class="k">Session</span><span class="v">${sessionOf(row.session)}</span></div>
     <div class="kv"><span class="k">Launch</span><span class="v"><code class="gear-launch">${row.staff.launch}</code></span></div>
     <div class="kv"><span class="k">Capacity</span><span class="v">${capacityWords(row.capacity).join(' · ')}</span></div>
-    <div class="kv"><span class="k">Subagents</span><span class="v">${row.staff.subagents}</span></div>
+    <div class="kv"><span class="k">Subagents</span><span class="v">${subagentsWords(project, row.staff)}</span></div>
     <div class="kv"><span class="k">Subscription</span><span class="v">${subscription
       ? `${subscription.provider} ${subscription.plan} · ${subscription.account}` : 'None'}</span></div>
     <div class="kv"><span class="k">Estimate</span><span class="v">${estimateWords(row.estimate)}</span></div>

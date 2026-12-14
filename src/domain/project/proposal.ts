@@ -7,18 +7,18 @@ import { ReviewFacts, reviewing } from './review.ts'
 import { Responsibility, StaffingPlan } from './staff.ts'
 import { Version, guidanceKey, versionKey } from './version.ts'
 import {
-  EventNumber, FileContents, HostWait, Name, ProposalKey, RetryLimit, RoleKey, QuestionKey, Rationale, recordsByKey,
+  Address, EventNumber, FileContents, HostWait, Name, ProposalKey, RetryLimit, RoleKey, QuestionKey, Rationale, recordsByKey,
   RetryCount, StoredActor, TaskKey, VersionNumber, type Of,
 } from './values.ts'
 import { projectPicks } from './project-maps.ts'
 import type { Project } from './records.ts'
 
 export const staffing = Schema.TaggedStruct('Staffing', StaffingPlan.fields)
-export const roleProposal = Schema.TaggedStruct('Role', { name: Name, ...Responsibility.fields })
+export const roleProposal = Schema.TaggedStruct('Role', { name: Name, icon: Address.Web, ...Responsibility.fields })
 // A settings change is project-wide; each staff's model and launch stay in the staffing plan.
 export const settings = Schema.TaggedStruct('Settings', { retryLimit: RetryLimit, hostWait: HostWait })
 export type Settings = Of<typeof settings>
-const responsibility = Schema.TaggedStruct('Responsibility', { ...Responsibility.fields, role: RoleKey })
+const responsibility = Schema.TaggedStruct('Responsibility', { ...Responsibility.fields, role: RoleKey, icon: Address.Web })
 // A project proposal changes one of the project's own values; a contract proposal
 // carries promises and belongs to one parent task.
 export const ProjectProposal = Schema.Union([

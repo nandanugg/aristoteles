@@ -6,12 +6,12 @@ import { Effect, Result, Schema } from 'effect'
 import { projectReportCommand } from '../../../../adapters/cli/commands/project.ts'
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
-import { create, host, open, ownerInput, pipeline, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { direction } from '../../../../src/store/proposal.probe.ts'
+import { create, host, open, ownerInput, session, staffInput, withJournal, pipeline } from '../../../../src/store/project.probe.ts'
+import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { activateTasks, draftFor, send, taskKey } from '../../../../src/store/task.probe.ts'
 import { Authority } from '../../../actions/project.ts'
-import { Direction, QuestionKey, ReadPosition, TaskKey, parentOf, taskMembership, type Project } from '../../../schema/project.ts'
+import { Direction, QuestionKey, ReadPosition, TaskKey, parentOf, taskMembership, type Of, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold, readPosition } from '../../../state/project.ts'
 import { nextStep, questionsFor } from '../next-step.ts'
@@ -27,14 +27,17 @@ const staffAuthority = Effect.provideService(Authority, { actor: Effect.succeed(
 const stageNames = ['Plan the change', 'Make the change', 'Check the result', 'Record the work', 'Hand it over'] as const
 const projectFor = (journal: Journal, stageCount = 3) => Effect.gen(function* () {
   const selected = Schema.decodeUnknownSync(Direction)({
-    ...direction, standards: [], stages: stageNames.slice(0, stageCount).map((name) => ({ ...direction.stages[0], name })),
+    ...direction, standards: [], ...stagesAndRelations(direction, [
+      ...stageNames.slice(0, stageCount).map((name) => ({ name, role: direction.stages[0]!.role })),
+      { name: 'Pipeline stage', role: pipeline.key },
+    ]),
   })
   const opened = yield* create(journal)
   return (yield* startWork(journal, yield* activateTasks(journal, opened.state, selected))).state
 })
 const part = (key: string, after: readonly typeof TaskKey.Type[] = []) => ({
   task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-  role: host.key, order: after.length
+  stage: 'Plan the change', order: after.length
     ? { _tag: 'Serial' as const, after: after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This work fits the assigned staff model.', facts: [],
 })
@@ -264,21 +267,25 @@ test('a meaning-based partition opens parts by role without a stage range', () =
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const project = yield* projectFor(journal, 3)
-    const first = { ...part('meaning-first'), role: pipeline.key }
+    const first = { ...part('meaning-first'), stage: 'Pipeline stage' }
     const second = part('meaning-second')
     const opened = yield* firstSplit(journal, project, plan(first, second))
     const parent = opened.state.tasks.get(taskKey)!
     if (parent.work._tag !== 'Parent') throw new Error('Expected a split parent')
-    expect(parent.work.partition.parts.map(({ task }) => [task, opened.state.tasks.get(task)?.role]))
+    const taskRoleKey = (project: Project, key: Of<typeof TaskKey>) => {
+      const task = project.tasks.get(key)!
+      return task.direction.value.stages.find(({ name }) => name === task.stage)!.role
+    }
+    expect(parent.work.partition.parts.map(({ task }) => [task, taskRoleKey(opened.state, task)]))
       .toEqual([[first.task, pipeline.key], [second.task, host.key]])
     const [child, sibling] = taskChildren(opened.state, parent)
     expect(child?.direction).toEqual(parent.direction)
     expect(child?.facts).toEqual(parent.facts)
-    expect(child?.role).toBe(pipeline.key)
+    expect(child ? taskRoleKey(opened.state, child.key) : undefined).toBe(pipeline.key)
     expect(child).not.toHaveProperty('stages')
     expect(child).not.toHaveProperty('attachments')
     expect(child).not.toHaveProperty('omitted')
-    expect(sibling?.role).toBe(host.key)
+    expect(sibling ? taskRoleKey(opened.state, sibling.key) : undefined).toBe(host.key)
     // The whole direction guides both parts; no part role needs to match a stage role.
     expect(child?.direction.value.stages).toEqual(parent.direction.value.stages)
     const working = (yield* beginPart(journal, opened.state, first.task)).state

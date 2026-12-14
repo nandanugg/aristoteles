@@ -5,8 +5,8 @@ import { waitOnProject } from '../../../../adapters/cli/commands/project.ts'
 import { projectTaskWords } from '../../../../adapters/words/project.ts'
 import { dropRequiresFinding } from '../../../../adapters/web/app/task.ts'
 import { taskDuty, waitReason } from '../../../derived/project/waits.ts'
-import { create, host, open, ownerInput, session, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
-import { direction, settingsValue } from '../../../../src/store/proposal.probe.ts'
+import { create, open, ownerInput, session, staffInput, startSession, withJournal } from '../../../../src/store/project.probe.ts'
+import { direction, settingsValue, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
   activateTasks, artifactQuote, draftFor, promptDirection, reportReview, resultInput, reviewAs, taskKey, taskLine, toWorking,
@@ -22,8 +22,8 @@ import { integer, readTrace, record } from './driver.ts'
 import { expectConsistent } from './derivation.probe.ts'
 import { picked } from './itf.probe.ts'
 
-const part = (key: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+const part = (key: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }, stage = 'First') => ({
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage,
   order, why: 'This part fits one attempt.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
@@ -31,7 +31,7 @@ const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
 })
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const selected = Schema.decodeUnknownSync(Direction)({
-    ...direction, standards: [], stages: ['First', 'Second', 'Third'].map((name) => ({ ...direction.stages[0], name })),
+    ...direction, standards: [], ...stagesAndRelations(direction, ['First', 'Second', 'Third'].map((name) => ({ name, role: direction.stages[0]!.role }))),
   })
   const opened = yield* create(journal)
   return (yield* startWork(journal, yield* activateTasks(journal, opened.state, selected))).state
@@ -459,7 +459,7 @@ test('a re-split after a started attempt keeps the observation duty', () =>
     const raised = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: working.read, move: 'raise',
       input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] } })).state
     const split = (yield* ownerInput(journal, { line: 'Task', key: taskKey, read: raised.read, move: 'split',
-      input: plan(part('new-left'), part('new-right')) })).state
+      input: plan(part('new-left', undefined, 'host'), part('new-right', undefined, 'host')) })).state
     const task = split.tasks.get(taskKey)
     expect(task?.phase._tag).toBe('Split')
     expect(unsettledAttempt(task!)).toBeUndefined()
@@ -557,11 +557,11 @@ test('the observation duty reaches a grandchild of the split tree', () =>
     const raised = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: working.read, move: 'raise',
       input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] } })).state
     const first = (yield* ownerInput(journal, { line: 'Task', key: taskKey, read: raised.read, move: 'split',
-      input: plan(part('left'), part('right')) })).state
+      input: plan(part('left', undefined, 'host'), part('right', undefined, 'host')) })).state
     const left = TaskKey.make('task:left')
     expect(projectTaskWords(first, first.tasks.get(left)!)).toContain(`Observe what attempt 1 of ${taskKey} left`)
     const nested = (yield* staffInput(journal, { line: 'Task', key: left, read: first.read, move: 'split',
-      input: plan(part('deep-left'), part('deep-right')) }, live(first))).state
+      input: plan(part('deep-left', undefined, 'host'), part('deep-right', undefined, 'host')) }, live(first))).state
     const deep = TaskKey.make('task:deep-left')
     expect(inheritedAttempt(nested, nested.tasks.get(deep)!))
       .toMatchObject({ attempt: AttemptNumber.make(1), task: { key: taskKey } })

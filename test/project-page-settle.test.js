@@ -15,12 +15,12 @@ import { activateTasks, artifactQuote, draftFor, send } from '../src/store/task.
 import { startWork } from '../src/store/project-activation.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
-const part = (key, role = host.key, order = { _tag: 'Independent' }) => ({
+const part = (key, stage, order = { _tag: 'Independent' }) => ({
   task: TaskKey.make('task:' + key),
   name: Name.make('Part ' + key),
   summary: { lead: 'Complete the part.', points: ['Complete the part.'] },
   brief: Brief.make('Complete the part.'),
-  role,
+  stage,
   order,
   why: Rationale.make('This part fits one attempt.'),
 })
@@ -46,12 +46,13 @@ test('a child Sent, Raised or Dropped task names its sender and refuses the owne
     const second = TaskKey.make('task:child-settle-second')
     const third = TaskKey.make('task:child-settle-third')
     const { key: parentDraftKey, ...draft } = draftFor(project, parentKey, host, pipeline)
+    const stage = draft.stage
     project = (yield* ownerInput(journal, {
       read: project.read, line: 'Task', key: parentDraftKey, move: 'open',
       input: { _tag: 'Partition', ...draft, partition: plan([
-        part('child-settle', host.key),
-        part('child-settle-second', host.key, { _tag: 'Serial', after: [first], needs: 'Finished' }),
-        part('child-settle-third', host.key),
+        part('child-settle', stage),
+        part('child-settle-second', stage, { _tag: 'Serial', after: [first], needs: 'Finished' }),
+        part('child-settle-third', stage),
       ]) },
     })).state
     project = (yield* staffInput(journal, { read: project.read, line: 'Task', key: first, move: 'next', input: {} }, session)).state

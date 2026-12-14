@@ -3,8 +3,8 @@ import { describe, expect, test } from 'bun:test'
 import { Schema } from 'effect'
 import {
   DutyText, EventNumber, FilePath, Found, Brief, Owner, Introduction, LaunchText, LineNumber, Lines, Markdown, ModelName,
-  AiStaff, Name, PartDraft, PartitionDraft, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey,
-  StaffKey, StaffSessionKey, Starting, SubagentCount, Subscription, SubscriptionKey, Summary, TaskKey, TaskQuote, Words,
+  Address, Name, PartDraft, PartitionDraft, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey,
+  Staff, StaffKey, StaffSessionKey, Starting, SubagentCount, Subscription, SubscriptionKey, Summary, TaskKey, TaskQuote, Words,
   type ActMove, type Of,
 } from '../../../core/schema/project.ts'
 import { backEffectLines, declinedActWords, dropEffectLines, roleEffectLines, splitEffectLines } from './project-act.ts'
@@ -18,13 +18,13 @@ const partition = PartitionDraft.make({
     PartDraft.make({
       task: TaskKey.make('task:draft'), name: Name.make('Draft the plan'),
       summary: Summary.make({ lead: Words.make('Write the plan for the change.'), points: [Words.make('It names every changed file.')] }),
-      brief: Brief.make('Write the plan for the change.'), role: RoleKey.make('role:work'),
+      brief: Brief.make('Write the plan for the change.'), stage: Name.make('Build'),
       order: PartOrder.make({ _tag: 'Independent' }), why: why('It needs no earlier part.'), facts: [],
     }),
     PartDraft.make({
       task: TaskKey.make('task:check'), name: Name.make('Check the plan'),
       summary: Summary.make({ lead: Words.make('Check the plan against the guide.'), points: [Words.make('It names any unmet rule.')] }),
-      brief: Brief.make('Check the plan against the guide.'), role: RoleKey.make('role:host'),
+      brief: Brief.make('Check the plan against the guide.'), stage: Name.make('Check'),
       order: PartOrder.make({
         _tag: 'Serial', after: [TaskKey.make('task:draft')], needs: 'Result',
       }),
@@ -34,18 +34,17 @@ const partition = PartitionDraft.make({
 })
 
 describe('a split ask', () => {
-  test('names every part with its own summary, role, order and why', () => {
+  test('names every part with its own summary, stage, order and why', () => {
     const lines = splitEffectLines(
       partition,
-      (role) => role === 'role:host' ? 'Host' : 'Work',
-      (task) => task === 'task:draft' ? 'Draft the plan' : task,
+      (task: Of<typeof TaskKey>) => task === 'task:draft' ? 'Draft the plan' : task,
     )
     const text = lines.join('\n')
 
     expect(text).toContain('Why split: The brief names two separate chores.')
     expect(text).toContain('Fits the review: Each chore has its own rule to check.')
-    expect(text).toContain('1. Draft the plan · Work · Independent · summary: Write the plan for the change. It names every changed file. · why: It needs no earlier part.')
-    expect(text).toContain('2. Check the plan · Host · Serial · after Draft the plan · needs Result · summary: Check the plan against the guide. It names any unmet rule. · why: It reads the plan the first part writes.')
+    expect(text).toContain('1. Draft the plan · Build · Independent · summary: Write the plan for the change. It names every changed file. · why: It needs no earlier part.')
+    expect(text).toContain('2. Check the plan · Check · Serial · after Draft the plan · needs Result · summary: Check the plan against the guide. It names any unmet rule. · why: It reads the plan the first part writes.')
   })
 })
 
@@ -80,11 +79,12 @@ describe('a drop ask', () => {
 })
 
 const owner = Owner.make({ _tag: 'Human' })
-const worker = AiStaff.make({
+const worker = Staff.make({
   _tag: 'Staff', key: StaffKey.make('staff:worker'), name: Name.make('Worker'),
   model: ModelName.make('test-model'), launch: LaunchText.make('agent'),
-  subagents: SubagentCount.make(1), roles: [RoleKey.make('role:host')],
-  subscription: { key: SubscriptionKey.make('subscription:local') }, why: why('The fixture staff.'),
+  subagents: { _tag: 'Present', count: SubagentCount.make(1), model: ModelName.make('test-model'), roles: [RoleKey.make('role:host')] },
+  roles: [RoleKey.make('role:host')],
+  subscription: SubscriptionKey.make('subscription:local'), why: why('The fixture staff.'),
 })
 const subscription = Schema.decodeUnknownSync(Subscription)({
   key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed',
@@ -96,14 +96,14 @@ const sessions = new Map([[workerSession, Starting.make({
   startedIn: EventNumber.make(1), changedIn: EventNumber.make(1),
 })]])
 const hostRole = Schema.decodeUnknownSync(Role)({
-  key: 'role:host', _tag: 'Host', name: 'Host',
+  key: 'role:host', _tag: 'Host', name: 'Host', icon: 'https://example.test/icons/host.svg',
   responsibility: {
     number: 1, acceptedIn: 1,
     value: { summary: { lead: 'Review work.', points: ['Review work.'] }, introduction: 'Start with evidence.', duties: ['Check output'] },
   },
 })
 const pipelineRole = Schema.decodeUnknownSync(Role)({
-  key: 'role:pipeline', _tag: 'Pipeline', name: 'Pipeline',
+  key: 'role:pipeline', _tag: 'Pipeline', name: 'Pipeline', icon: 'https://example.test/icons/pipeline.svg',
   responsibility: {
     number: 1, acceptedIn: 1,
     value: { summary: { lead: 'Guide work.', points: ['Guide work.'] }, introduction: 'Read the evidence.', duties: ['Check output'] },
@@ -131,13 +131,14 @@ const declined = RelayedAct.make({
 describe('an accepted new role', () => {
   test('names the role and the duties the project accepts with it', () => {
     const text = roleEffectLines({
-      _tag: 'Role', name: Name.make('Writer'),
+      _tag: 'Role', name: Name.make('Writer'), icon: Address.Web.make('https://example.test/icons/writer.svg'),
       summary: Summary.make({ lead: Words.make('Write the release notes.'), points: [Words.make('The notes name what changed.')] }),
       introduction: Introduction.make('Own the notes from draft to release.'),
       duties: [DutyText.make('Draft the notes'), DutyText.make('Check the facts')],
     }).join('\n')
 
     expect(text).toContain('Accept the role Writer')
+    expect(text).toContain('Icon · https://example.test/icons/writer.svg')
     expect(text).toContain('Write the release notes.')
     expect(text).toContain('Own the notes from draft to release.')
     expect(text).toContain('- Draft the notes')

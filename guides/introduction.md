@@ -6,7 +6,9 @@ ticket over several repositories. The `work` CLI and the local Project page read
 journal. The page is the project dashboard; the CLI is how the host and staff act.
 
 Only the one owner can access the project. There is no identity, login, or invite for anyone
-else; a stage whose reviewer is the owner is the owner's to review.
+else. The owner reviews guidance proposals, never Task results; every task names a stage, and
+its reviewer is the role of the stage named by that stage's outgoing Completion relation, served
+by AI staff.
 
 ## The roles
 
@@ -18,20 +20,22 @@ else; a stage whose reviewer is the owner is the owner's to review.
   review children when the queue owes one.
 - **Pipeline** — the role that assesses raised work and drafts the fix for a raised finding.
   It can be served by the host staff or by its own staff.
-- **Staff** — a launched session serving one or more roles. A staff session starts attempts,
-  tracks operations, reports results and raises, asks and answers questions, and reviews when
-  assigned.
-- **Fresh review** — a child session, opened by the host, that reads the exact draft or task
-  and records checked outcomes and findings. It never changes the artifact.
+- **Staff** — one person with one session and one model, serving one or more roles. Roles in
+  its `subagents.roles` are worked by children running `subagents.model`, bounded by
+  `subagents.count`; its other roles are worked by the staff itself. A staff session starts
+  attempts, tracks operations, reports results and raises, asks and answers questions, and
+  reviews when assigned.
+- **Fresh review** — a child session, opened by the host or the reviewer staff, that reads the
+  exact draft or task and records checked outcomes and findings. It never changes the artifact.
 
 ## Three shapes of work
 
 The same records describe every deliverable; the Direction's facts, artifacts, stages, and
-standards carry what differs.
+relations and its standards carry what differs.
 
 - **Shape A, a document region.** A Direction declares a region it writes and a brief it reads.
-  A build stage writes the region, a confirm stage is reviewed by a role, and a publish
-  operation tracks the release.
+  A build stage writes the region, a Completion relation points to a confirm stage whose role
+  reviews it, and a publish operation tracks the release.
 - **Shape B, a recurring fan-out refresh.** A root run names its `basis` run. A change-set stage
   compares changed and unchanged items, generated parts carry item `facts`, and unchanged items
   are carried from the basis run's Done collection. The run declares a `budget` in `tokens` and
@@ -62,13 +66,14 @@ standards carry what differs.
    binds that same session. The owner never runs a setup or session command. When the bound host
    is Live, the owner starts work.
 5. **Send work.** The host or sender sends a task with an owner summary and a staff brief: one
-   role, one reviewer, one accepted direction version, the facts that place it, and the artifact
-   references it needs. A larger result is split by meaning and deliverable into parts.
+   `stage` of one accepted direction version (the stage's role works it, and its outgoing
+   Completion relation names its reviewer), the facts that place it, and the artifact references
+   it needs. A larger result is split by meaning and deliverable into parts.
 6. **Attempt and review.** The assignee begins, does the work, and reports the result with the
    files and findings it observed against each artifact. ReadyToReview runs the pinned Command
    rules. A fresh reviewer records the prompt outcomes and any findings. The task reaches Done,
    returns with feedback, or is raised with a checked cause and evidence.
-7. **Keep the line moving.** A return goes back to its role for another attempt. A raise goes
+7. **Keep the line moving.** A return goes back to its stage's role for another attempt. A raise goes
    to the pipeline for assessment, a fix, a retry, take-as-is, or a drop. A split parent
    collects its parts; dependent parts start under an accepted contract. A recurring run keeps
    its basis, carries unchanged items, and respects its budget. The host relays the owner's

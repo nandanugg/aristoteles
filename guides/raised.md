@@ -45,8 +45,8 @@ previous: { _tag: None }
 
 The pipeline judges each fix **Direct** or **Risky** with the same ruled tags as a relayed
 act. `Direct` is a small, scoped addition, such as a new rule scoped to some tasks;
-`Risky` changes a brief or summary, rewrites or removes a rule, or changes stages, roles or artifacts,
-and carries `why`. To submit the first fix, write
+`Risky` changes a brief, summary, `handsOver` or `expectsBack`, rewrites or removes a rule, or
+changes stages, relations, roles or artifacts, and carries `why`. To submit the first fix, write
 `{ line: Proposal, key: <proposal-key>, move: submit, input: { subject: { _tag: Fix, task: <task-key> }, risk, value } }`
 and run `work onboard submit <token> --on=<read> --file=fix.yaml`. The submitted draft goes to
 fresh review. A `Direct` fix is accepted by that review when it holds; a `Risky` fix waits for
@@ -56,13 +56,14 @@ review or the owner sends it back, read the reason with
 with `move: submit` and `input: { value, risk }` on the same proposal. If the assessment
 changes the cause, the old draft is withdrawn.
 
-## A stage reviewed by a role
+## A stage reviewed through its Completion relation
 
-Every stage's reviewer is a role served by AI staff. A break is ordinary review feedback, not
-a raise: the reviewer reports `Breaks` with its evidence and the stage returns next or back by
-the normal review derivation (work guide live-work). The owner's choices here — take as is,
-drop, accept a proposal — remain coordination decisions; they never substitute for the
-reviewer's facts.
+A task names a stage; its reviewer is the role of the stage named by that stage's outgoing
+Completion relation, served by AI staff. A break is ordinary review feedback, not a raise: the
+reviewer reports `Breaks` with its evidence and the task returns next or back by the normal
+review derivation (work guide live-work). A pass is `Done`; a fix is `back` with feedback, and
+no fix relation is stored. The owner's choices here — take as is, drop, accept a proposal —
+remain coordination decisions; they never substitute for the reviewer's facts.
 
 ## The owner's choices
 
@@ -116,7 +117,8 @@ evidence:
 A Guidance fix submits the full direction with one applicable rule added or revised. A Staff
 fix submits the staffing plan; a Contract fix submits the replacement contract. Write every
 `summary` in Pyramid order (`lead`, then supporting `points`) and never open it by repeating
-the item's own name; a `brief` is the staff instruction. This example fixes a direction:
+the item's own name; a `brief` is the staff instruction, and a relation's `handsOver` and
+`expectsBack` are staff text too. This example fixes a direction:
 
 ```yaml
 # schema: ProposalSubmission
@@ -144,14 +146,45 @@ input:
     stages:
       - name: Edit
         role: role:editor
-        reviewer: { _tag: Role, key: role:reviewer }
         brief: Edit the region.
         where: { _tag: Project }
       - name: Confirm
-        role: role:owner
-        reviewer: { _tag: Role, key: role:reviewer }
+        role: role:reviewer
         brief: Confirm the region before publishing.
         where: { _tag: Project }
+    relations:
+      - name: Send the edit
+        from: Confirm
+        to: Edit
+        kind: Delegation
+        summary:
+          lead: Confirm hands the edit to the editor and expects the region back for a check.
+          points:
+            - The editor works only the declared region artifact.
+            - The result returns with the evidence it rests on.
+        handsOver: The accepted direction, its facts, and the declared site artifact.
+        expectsBack: The edited region with the files and evidence its result rests on.
+      - name: Return the edit for confirmation
+        from: Edit
+        to: Confirm
+        kind: Completion
+        summary:
+          lead: Edit returns the region to Confirm for its check before publication.
+          points:
+            - Confirm checks the region against the pinned criteria.
+            - A pass publishes it; a break returns it with feedback.
+        handsOver: The edited region with the files and evidence its result rests on.
+        expectsBack: The review outcome and any breaks with their evidence.
+      - name: Confirm the region
+        from: Confirm
+        to: Edit
+        kind: Completion
+        summary:
+          lead: Confirm returns the checked region to Edit.
+          points:
+            - Confirm's reviewer role is the editor role.
+        handsOver: The confirmed region and its review outcome.
+        expectsBack: The region after any revision.
     standards:
       - _tag: Standard
         name: Evidence

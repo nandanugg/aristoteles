@@ -5,7 +5,7 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { reviewAs } from '../../../../src/store/task.probe.ts'
-import { cliProposal, direction, evidence } from '../../../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor } from '../../../../src/store/task.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
@@ -14,12 +14,12 @@ import {
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
-import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 
 const parentKey = TaskKey.make('task:sample')
 const stages = ['Plan the change', 'Make the change', 'Check the result'] as const
 const part = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Plan the change',
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
@@ -27,7 +27,7 @@ const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
 })
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const selected = Schema.decodeUnknownSync(Direction)({
-    ...direction, standards: [], stages: stages.map((name) => ({ ...direction.stages[0], name })),
+    ...direction, standards: [], ...stagesAndRelations(direction, stages.map((name) => ({ name, role: direction.stages[0]!.role }))),
   })
   const opened = yield* create(journal)
   const active = yield* activateTasks(journal, opened.state, selected)

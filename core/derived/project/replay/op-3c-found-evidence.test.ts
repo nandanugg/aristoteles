@@ -10,7 +10,7 @@ import {
   AttemptNumber, StaffSessionKey, TaskKey, staffedIn, unsettledAttempt,
 } from '../../../schema/project.ts'
 import { digest } from '../../../services/project.ts'
-import { host, open, ownerInput, session, staffInput, startSession, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
+import { open, ownerInput, session, staffInput, startSession, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { promptDirection, resultInput, taskKey, toWorking } from '../../../../src/store/task.probe.ts'
 import { settingsValue } from '../../../../src/store/proposal.probe.ts'
 
@@ -349,7 +349,7 @@ test('the shipped CLI keeps the observation duty through two splits', () => with
   writeFileSync(join(dir, 'output'), '7')
   const part = (key: string) => ({
     task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-    role: host.key, order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
+    stage: 'host', order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
   })
   const plan = (parts: ReturnType<typeof part>[]) => ({
     why: 'Separate the work by purpose.', reviewFit: 'The handoff can be reviewed in one pass.', parts,

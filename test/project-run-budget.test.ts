@@ -8,7 +8,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
-import { create, host, open, ownerInput, session, staffInput, startFixtureSession, withJournal, startTestServer } from '../src/store/project.probe.ts'
+import { create, host, open, ownerInput, pipeline, session, staffInput, startFixtureSession, withJournal, startTestServer } from '../src/store/project.probe.ts'
 import { startWork } from '../src/store/project-activation.probe.ts'
 import { activateTasks, draftFor, reportSessionUsage, reviewAs } from '../src/store/task.probe.ts'
 import { direction } from '../src/store/proposal.probe.ts'
@@ -50,15 +50,30 @@ const runDirection = Schema.decodeUnknownSync(Direction)({
   standards: [],
   facts: ['budget', 'concurrency', 'mode', 'Item'],
   stages: [
-    { ...direction.stages[0], name: 'Change set', brief: 'Name each item once.' },
-    { ...direction.stages[0], name: 'Work', brief: 'Do the item.' },
+    { ...direction.stages[0], name: 'Change set', role: host.key, brief: 'Name each item once.' },
+    { ...direction.stages[0], name: 'Work', role: host.key, brief: 'Do the item.' },
+    { ...direction.stages[0], name: 'Review', role: pipeline.key, brief: 'Review the item result.' },
+  ],
+  relations: [
+    { name: 'Hand off', from: 'Change set', to: 'Work', kind: 'Delegation',
+      summary: { lead: 'Hand each item to the work stage.', points: ['One item per part.'] },
+      handsOver: 'Hand over the item.', expectsBack: 'Report each item result.' },
+    { name: 'Review change set', from: 'Change set', to: 'Review', kind: 'Completion',
+      summary: { lead: 'Review the change set.', points: ['Confirm the item list.'] },
+      handsOver: 'Hand over the change set.', expectsBack: 'Report the review.' },
+    { name: 'Review work', from: 'Work', to: 'Review', kind: 'Completion',
+      summary: { lead: 'Review the item result.', points: ['Confirm the result against the direction.'] },
+      handsOver: 'Hand over the item result.', expectsBack: 'Report the review.' },
+    { name: 'Review completion', from: 'Review', to: 'Change set', kind: 'Completion',
+      summary: { lead: 'Return the review to the change set.', points: ['Start the next run from the review.'] },
+      handsOver: 'Hand the review back to the change set.', expectsBack: 'Report the next run.' },
   ],
 })
 const runKey = TaskKey.make('task:run-budget')
 const itemA = TaskKey.make('task:item-a')
 const itemB = TaskKey.make('task:item-b')
 const part = (task: Of<typeof TaskKey>, item: string) => ({
-  task, name: 'Item ' + item, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', role: host.key,
+  task, name: 'Item ' + item, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', stage: 'Work',
   order: { _tag: 'Independent' as const }, why: 'One item.', facts: [{ name: 'Item', value: item }],
 })
 const plan = (...parts: ReturnType<typeof part>[]) => ({

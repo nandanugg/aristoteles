@@ -12,7 +12,7 @@ import { recordTaskCommands, sendTask } from '../core/actions/task.ts'
 import { readOpenProject, startChild } from '../core/actions/staff-session.ts'
 import { Direction, TaskKey, parentOf } from '../core/schema/project.ts'
 import { startProjectServer } from '../adapters/web/project-server.ts'
-import { create, host, open, ownerInput, session, staffInput, startFixtureSession, withJournal } from '../src/store/project.probe.ts'
+import { create, host, open, ownerInput, pipeline, session, staffInput, startFixtureSession, withJournal } from '../src/store/project.probe.ts'
 import { activateTasks, draftFor, reviewAs } from '../src/store/task.probe.ts'
 import { startWork } from '../src/store/project-activation.probe.ts'
 import { direction } from '../src/store/proposal.probe.ts'
@@ -28,14 +28,29 @@ const runDirection = Schema.decodeUnknownSync(Direction)({
   standards: [],
   facts: ['Item', 'basis', 'mode'],
   stages: [
-    { ...direction.stages[0], name: 'Change set', brief: 'Compute the change set and report each item.' },
-    { ...direction.stages[0], name: 'Work', brief: 'Do the changed item.' },
+    { ...direction.stages[0], name: 'Change set', role: host.key, brief: 'Compute the change set and report each item.' },
+    { ...direction.stages[0], name: 'Work', role: host.key, brief: 'Do the changed item.' },
+    { ...direction.stages[0], name: 'Review', role: pipeline.key, brief: 'Review each item result.' },
+  ],
+  relations: [
+    { name: 'Hand off', from: 'Change set', to: 'Work', kind: 'Delegation',
+      summary: { lead: 'Hand each changed item to the work stage.', points: ['One item per part.'] },
+      handsOver: 'Hand over the changed items.', expectsBack: 'Report each item result.' },
+    { name: 'Review change set', from: 'Change set', to: 'Review', kind: 'Completion',
+      summary: { lead: 'Review the change set before work.', points: ['Confirm the item list.'] },
+      handsOver: 'Hand over the change set.', expectsBack: 'Report the review.' },
+    { name: 'Review work', from: 'Work', to: 'Review', kind: 'Completion',
+      summary: { lead: 'Review each item result.', points: ['Confirm the result against the direction.'] },
+      handsOver: 'Hand over the item result.', expectsBack: 'Report the review.' },
+    { name: 'Review completion', from: 'Review', to: 'Change set', kind: 'Completion',
+      summary: { lead: 'Return the review to the change set.', points: ['Start the next change set from the review.'] },
+      handsOver: 'Hand the review back to the change set.', expectsBack: 'Report the refreshed items.' },
   ],
 })
 
 const itemFacts = (item) => [{ name: 'Item', value: item }]
 const itemPart = (task, item, name = 'Item ' + item) => ({
-  task, name, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', role: host.key,
+  task, name, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', stage: 'Work',
   order: { _tag: 'Independent' }, why: 'One item.',
   facts: itemFacts(item),
 })

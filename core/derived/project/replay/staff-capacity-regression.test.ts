@@ -4,19 +4,19 @@ import { dirname } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { staffSessionOperations, type Sessions } from '../../../../adapters/live/staff-session.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
+import { acceptStaffing, direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { create, host, open, pipeline, session, staff, subscription, withJournal } from '../../../../src/store/project.probe.ts'
 import { activateTasks, send } from '../../../../src/store/task.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
 import { startChild } from '../../../actions/staff-session.ts'
-import { ReadPosition, TaskKey, staffOfSession, staffedIn, subagentCapacity, type Of, type Project , AiStaff } from '../../../schema/project.ts'
+import { Direction, ReadPosition, TaskKey, staffOfSession, staffedIn, subagentCapacity, type Of, type Project, Staff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { expectConsistent } from './derivation.probe.ts'
 
-const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: 2 })
-const queueStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:capacity-queue', roles: [maker.key], subagents: 0 })
-const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:capacity-pipeline', roles: [pipeline.key], subagents: 1 })
+const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] } })
+const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:capacity-queue', roles: [maker.key], subagents: { _tag: 'None' } })
+const pipelineStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:capacity-pipeline', roles: [pipeline.key], subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] } })
 
 const ready = (path: string) => Effect.gen(function* () {
   const journal = yield* open(path)
@@ -25,7 +25,11 @@ const ready = (path: string) => Effect.gen(function* () {
     staff: new Map([[hostStaff.key, hostStaff], [queueStaff.key, queueStaff], [pipelineStaff.key, pipelineStaff]]),
     subscriptions: new Map([[subscription.key, subscription]]),
   })
-  const active = yield* activateTasks(journal, staffed)
+  const selected = Schema.decodeUnknownSync(Direction)({
+    ...direction,
+    ...stagesAndRelations(direction, [{ name: 'Write', role: host.key, reviewer: maker.key }]),
+  })
+  const active = yield* activateTasks(journal, staffed, selected)
   const started = yield* startWork(journal, active)
   const live = started.state.sessions.get(session.key)
   if (live?._tag !== 'Live') throw new Error('Missing bound host session')
@@ -49,7 +53,8 @@ test('two separate first work attempts fill both slots, and the third is refused
       expect(state.tasks.get(key)?.phase).toMatchObject({ _tag: 'Working', attempt: { number: 1, where: 'Subagent' } })
     }
     expect(Number(subagentCapacity(state, staffOfSession(state, live)!).usedSubagents)).toBe(2)
-    expect(Number(subagentCapacity(state, staffOfSession(state, live)!).freeSubagents)).toBe(0)
+    const busyStaff = staffOfSession(state, live)!
+    expect(busyStaff.subagents._tag === 'Present' && Number(subagentCapacity(state, busyStaff).usedSubagents) === Number(busyStaff.subagents.count)).toBe(true)
 
     state = (yield* openRoot(journal, state, keys[2]!)).state
       expectConsistent(state)

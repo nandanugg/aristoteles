@@ -103,21 +103,26 @@ wait for a fresh session and begin the next numbered attempt. When the app shows
 attempt in the brief or the wait step, it opens with "observe what attempt N left and report
 it" and the three outcomes above; treat it that way even when you find the attempt yourself.
 
-A returned task joins the work queue and stays with its role: whichever staff serves that
-role now continues from the previous result and the feedback, with every break or broken
+A returned task joins the work queue and stays with its stage: whichever staff serves that
+stage's role now continues from the previous result and the feedback, with every break or broken
 promise and its evidence, and pickup checks capacity as for any start.
 
-## A stage reviewed by a role
+## A stage reviewed through its Completion relation
 
-Every stage's reviewer is a role served by AI staff, so every review waits for a fresh child of
-that role. When the deliverable is a document region, this is Shape A: `Read`/`Write`
-artifacts, a role's confirmation stage, and a publish `Operation` tracked with `work track`.
+A task names a stage; its reviewer is the role of the stage named by that stage's outgoing
+Completion relation, served by AI staff, so every review waits for a fresh child of that role.
+Every stage has exactly one outgoing `Completion`, no relation points from a stage to itself,
+and the `to` stage of that Completion is the reviewing stage whose role reviews work in the
+`from` stage. When the deliverable is a document region, this is Shape A:
+`Read`/`Write` artifacts, a confirmation stage reached by a Completion relation, and a publish
+`Operation` tracked with `work track`.
 
 The reviewer reports ordinary task review facts (work guide review): one outcome for each
-pinned criterion, with the evidence it rests on. `Holds` moves the stage to Done; `Breaks`
-returns it with that break as feedback. The owner reviews guidance proposals, never Task
-results; the owner's coordination choices (accept a proposal, take a raised result as is, drop,
-add budget) stay separate from the reviewer's facts.
+pinned criterion, with the evidence it rests on. `Holds` moves the task to Done; `Breaks`
+returns it with that break as feedback. A pass is Done and a fix is `back` with feedback; no
+fix relation is stored. The owner reviews guidance proposals, never Task results; the owner's
+coordination choices (accept a proposal, take a raised result as is, drop, add budget) stay
+separate from the reviewer's facts.
 
 ## Observation-only review commands
 

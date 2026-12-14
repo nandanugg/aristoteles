@@ -66,10 +66,10 @@ export const sessionUpdates = (
         if (proposal.subject._tag === 'Contract' && proposal.phase._tag === 'Accepted' &&
             event.from === 'Reviewing' && event.move === 'next') {
           const parent = project.tasks.get(proposal.subject.parent)
-          return !!parent && (staff.roles.includes(parent.role) ||
+          return !!parent && (staff.roles.includes(taskRole(parent)) ||
             (parent.work._tag === 'Parent' && parent.work.partition.parts.some(({ task: part }) => {
               const child = project.tasks.get(part)
-              return child !== undefined && staff.roles.includes(child.role)
+              return child !== undefined && staff.roles.includes(taskRole(child))
             })))
         }
         if (proposal.subject._tag === 'Fix' && pipeline && (event.move === 'submit' || event.move === 'sendBack' ||

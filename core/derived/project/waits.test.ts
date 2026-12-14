@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 import {
   create, host, open, ownerInput, pipeline, session, startSession, staff, staffInput, subscription, withJournal,
 } from '../../../src/store/project.probe.ts'
-import { acceptStaffing, cliProposal, proposeStaffing } from '../../../src/store/proposal.probe.ts'
+import { acceptStaffing, cliProposal, proposeStaffing, stagesAndRelations } from '../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../src/store/project-activation.probe.ts'
 import {
   activateTasks, artifactQuote, draftFor, promptDirection, resultInput, reviewAs, send,
@@ -15,19 +15,23 @@ import { Authority, submit } from '../../actions/project.ts'
 import {
   AttemptNumber, Direction, ProposalKey, StaffingPlan, StaffSessionKey, TaskKey, observationWaits, staffedIn,
   taskPromptCriteria, unsettledAttempt, type LiveSession, type Of, type Project,
-  AiStaff } from '../../schema/project.ts'
+  Staff } from '../../schema/project.ts'
 import { hostReviewQueue, hostTaskGroups } from '../../state/host-review.ts'
 import { staffWaitWords, staffWaitingWords, waitReasonWords } from '../../../adapters/words/project.ts'
 import type { Journal } from '../../services/project.ts'
 import { staffWaitReason, taskDuty, waitReason } from './waits.ts'
 
-const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: 2 })
-const queueStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
-const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
+const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] } })
+const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: { _tag: 'None' } })
+const pipelineStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] } })
 const line = (key: Of<typeof TaskKey>) => ({ line: 'Task', key } as const)
 const staged = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: [1, 2, 3, 4].map((index) => ({ ...promptDirection.stages[0], name: 'Stage ' + index, role: host.key })),
+  ...stagesAndRelations(promptDirection, [
+    ...[1, 2, 3, 4].map((index) => ({ name: 'Stage ' + index, role: host.key })),
+    { name: 'Stage maker review', role: host.key, reviewer: maker.key },
+    { name: 'Maker', role: maker.key },
+  ]),
 })
 
 // A host with two slots, a hosted maker with none, and a pipeline that reviews for itself.
@@ -61,7 +65,7 @@ const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, liv
   })
 
 const part = (task: Of<typeof TaskKey>, order: unknown) => ({
-  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Stage 1',
   order, why: 'This part fits one attempt.',
 })
 
@@ -71,7 +75,8 @@ const partition = (
 ) => {
   const { key: ignored, ...draft } = draftFor(project, parent, host, reviewer)
   return { _tag: 'Partition' as const, ...draft, partition: {
-    why: 'Keep the parts in order.', reviewFit: 'Each handoff is reviewable.', parts,
+    why: 'Keep the parts in order.', reviewFit: 'Each handoff is reviewable.',
+    parts: parts.map((part) => ({ ...part, stage: draft.stage })) as typeof parts,
   } }
 }
 
@@ -114,9 +119,9 @@ test('admission names the predecessor, the contract, and the replaced part', () 
     const replaced = (yield* ownerInput(journal, {
       ...line(parent), read: project.read, move: 'redistribute',
       input: { why: 'Replace the second part.', reviewFit: 'The whole fits one review.', parts: [
-        part(first, { _tag: 'Independent' }),
-        part(parallel, { _tag: 'Parallel' }),
-        part(replacement, { _tag: 'Serial', after: [first], needs: 'Result' }),
+        { ...part(first, { _tag: 'Independent' }), stage: 'host' },
+        { ...part(parallel, { _tag: 'Parallel' }), stage: 'host' },
+        { ...part(replacement, { _tag: 'Serial', after: [first], needs: 'Result' }), stage: 'host' },
       ] },
     })).state
     expect(waitReason(replaced, replaced.tasks.get(second)!)).toEqual({ _tag: 'Replaced' })

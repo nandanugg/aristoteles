@@ -4,11 +4,12 @@ Aristoteles coordinates project work between an owner, a host, and assigned staf
 deliverable produced against declared artifacts: a document region, a data set, a deployment, a
 ticket over several repositories. The `work` CLI and the local Project page read the same SQLite
 journal. The owner accepts reviewed directions and staffing, approves activation and the artifact
-set, and opens work. A bound host sends a leaf task, and its assigned staff and reviewer work
+set, and opens work. A bound host sends a leaf task; the role of the task's stage works it,
+and the role of the stage named by that stage's outgoing Completion relation reviews it, both
 from the same accepted versions.
 
 Only the one owner can access the project. There is no identity, login, or invite for anyone
-else, so a Human-served workflow role is served by the owner.
+else. The owner reviews guidance proposals, never Task results.
 
 ## Start from your AI CLI
 
@@ -101,6 +102,7 @@ roles:
   - _tag: Host
     key: role:host
     name: Host
+    icon: https://example.com/icons/host.svg
     responsibility:
       number: 1
       acceptedIn: 1
@@ -115,6 +117,7 @@ roles:
   - _tag: Pipeline
     key: role:pipeline
     name: Pipeline
+    icon: https://example.com/icons/pipeline.svg
     responsibility:
       number: 1
       acceptedIn: 1
@@ -129,6 +132,7 @@ roles:
   - _tag: Work
     key: role:builder
     name: Builder
+    icon: https://example.com/icons/builder.svg
     responsibility:
       number: 1
       acceptedIn: 1
@@ -145,11 +149,15 @@ staff:
   key: staff:host
   name: Host staff
   roles: [role:host, role:pipeline, role:builder]
-  subagents: 2
+  subagents:
+    _tag: Present
+    count: 2
+    model: claude-haiku-4-5
+    roles: [role:host, role:pipeline]
   model: claude-sonnet-4
   launch: "claude --model {model} --session-id {session} {prompt}"
   why: The host runs the project and its reviews.
-  subscription: { key: subscription:local }
+  subscription: subscription:local
 subscription:
   key: subscription:local
   provider: Claude
@@ -159,6 +167,13 @@ subscription:
   sessions: { _tag: Unlimited }
   estimate: { _tag: NoEstimate }
 ```
+
+Each role carries a required `icon`, an http or https URL; the page shows it, or a plain
+placeholder when the URL is unreachable. A staff's `subagents` is `None` or `Present { count,
+model, roles }`, where `roles` is a subset of the staff's own roles; roles in `subagents.roles`
+are worked by children on `subagents.model` up to `count`, and other roles by the staff itself.
+The staff's `subscription` is a subscription key string. Staffing stays per role: one staff
+member per role, so two workers are two roles.
 
 The host picks the `launch` template for its CLI; Aristoteles does not guess it.
 The template runs with `sh -c` in a new tmux pane. `{session}` is a provider
@@ -203,16 +218,16 @@ each have their own journal, page unit, port and folders.
    named by its first prompt; a tmux pane acknowledges and collects with `work session
    ack` and `work session collect`. The owner runs no setup or session command. The host
    submits direction, staffing, and responsibility proposals at the current read
-   position. A direction declares its facts and
-   artifacts, its stages, and its standards. `work status` and
-   `work onboard status` show the read basis. A fresh review records facts
-   before the owner can accept a proposal.
+   position. A direction declares its facts and artifacts, its stages, its required `relations`
+   between stages, and its standards. `work status` and `work onboard status` show the read
+   basis. A fresh review records facts before the owner can accept a proposal.
 2. Approve the instruction-file inventory and the artifact set on the page. The pasted AI runs `work` in
    its own pane or T3 Code thread; that runner is the bound host session and activation
    binds it. There is no second host launch. The owner never runs a setup or session
    command. The owner chooses **Start work** once the host session is Live.
-3. Send a leaf task with one role, one reviewer, and a pinned accepted direction.
-   Staff use `work wait` and `work brief` to read the current task, then report
+3. Send a leaf task naming one `stage` of a pinned accepted direction; the stage's role works
+   it, and the reviewer is the role of the stage named by the stage's outgoing Completion
+   relation. Staff use `work wait` and `work brief` to read the current task, then report
    their result against the task's artifacts. The engine records command outcomes.
    A fresh reviewer supplies the assigned prompt outcomes and evidence. The task
    reaches Done, returns with feedback, or reaches Raised with a checked reason

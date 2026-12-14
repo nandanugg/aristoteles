@@ -8,7 +8,7 @@ import { Schema } from 'effect'
 import { LiveSession, taskLine } from '../../../schema/project.ts'
 import {
   attemptToDrop, attemptToObserve, observationWaits, parentOf, pipelineStaff, senderOf, staffOf,
-  taskAdmission, taskDepth, taskDropDisposition, taskMembership, taskReviewStaff,
+  taskAdmission, taskDepth, taskDropDisposition, taskMembership, taskReviewStaff, taskRole,
   unsettledAttempt, liveSession, workSession,
   type Of, type Owner, type Party, type Project, type Task,
 } from '../../../schema/project.ts'
@@ -80,7 +80,7 @@ export const stepParties = (project: Project, task: Task, step: { readonly for: 
 // The authorities a task answer is asked for: the owner and the live session of each role
 // the task could owe. `nextStep` is compared for exactly this list.
 export const codeAuthorities = (project: Project, task: Task): ReadonlyArray<LiveSession | Of<typeof Owner>> => {
-  const assignee = staffOf(project, task.role)
+  const assignee = staffOf(project, taskRole(task))
   const reviewer = taskReviewStaff(project, task)
   const pipeline = pipelineStaff(project)
   const sender = senderOf(project, task)

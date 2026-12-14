@@ -1,3 +1,4 @@
+import { stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { expect, test } from 'bun:test'
 import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
@@ -34,24 +35,22 @@ const taskLine = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
 
 const serialDirection = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: ['Write the first part', 'Finish the second part'].map((name) => ({
-    ...promptDirection.stages[0], name, role: host.key,
-  })),
+  ...stagesAndRelations(promptDirection, ['Write the first part', 'Finish the second part'].map((name) => ({ name, role: host.key }))),
 })
 const pairedDirection = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: [
-    { ...promptDirection.stages[0], name: 'Write the first part', role: host.key },
-    { ...promptDirection.stages[0], name: 'Begin the handoff', role: maker.key },
-    { ...promptDirection.stages[0], name: 'Finish the handoff', role: maker.key },
-  ],
+  ...stagesAndRelations(promptDirection, [
+    { name: 'Write the first part', role: host.key },
+    { name: 'Begin the handoff', role: maker.key },
+    { name: 'Finish the handoff', role: maker.key },
+  ]),
 })
 
 const part = (
-  task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [], role = host.key,
+  task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [], stage = 'Write the first part',
 ) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-  role, order: after.length
+  stage, order: after.length
     ? { _tag: 'Serial' as const, after: after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
@@ -127,7 +126,7 @@ const openHandoff = (journal: Journal, after: readonly typeof TaskKey.Type[]) =>
   const { key, ...draft } = draftFor(active)
   const root = yield* ownerInput(journal, { ...taskLine(key), read: active.read, move: 'open', input: {
     ...draft, _tag: 'Partition',
-    partition: split(part(first), part(second, after, maker.key)),
+    partition: split(part(first), part(second, after, 'Begin the handoff')),
   } })
   return { state: root.state, worker }
 })
@@ -296,7 +295,7 @@ test('a later parent part returns to Split and collects its own parts again', ()
     const journal = yield* open(path)
     const opened = yield* openHandoff(journal, [first])
     const branch = yield* staffInput(journal, { ...taskLine(second), read: opened.state.read, move: 'split',
-      input: split(part(piece, [], maker.key), part(otherPiece, [], maker.key)) })
+      input: split(part(piece, [], 'Begin the handoff'), part(otherPiece, [], 'Begin the handoff')) })
     let state = branch.state
     const doneFirst = yield* finish(journal, state, first, file('A1\nFACT\nC1', 3), quote(3, 'C1'))
     const firstReference = { task: first, doneIn: doneFirst.event.number }

@@ -6,11 +6,9 @@ import {
   Name, QuestionText, Rationale, RoleKey, Summary, TokenCount, limitOf, type Of,
 } from './values.ts'
 
-// Who reviews a stage: the AI staff serving a role. The owner never reviews Task results;
-// the owner reviews the guidance (a proposal waiting for the owner).
+// A stage is a box: a place work sits, with its role and staff brief.
 export const Stage = Schema.Struct({
   name: Name, role: RoleKey,
-  reviewer: Schema.TaggedStruct('Role', { key: RoleKey }),
   brief: Brief,
   where: Schema.Union([
     Schema.TaggedStruct('Project', {}),
@@ -18,6 +16,14 @@ export const Stage = Schema.Struct({
     Schema.TaggedStruct('Passage', { file: FilePath, lines: Lines }),
   ]),
 })
+// A relation is an arrow between two stages of the same direction, never a self arrow. A
+// Completion relation names the stage whose role reviews the work in its `from` stage.
+export const Relation = Schema.Struct({
+  name: Name, from: Name, to: Name,
+  kind: Schema.Literals(['Delegation', 'Completion']),
+  summary: Summary, handsOver: Brief, expectsBack: Brief,
+})
+export type Relation = Of<typeof Relation>
 // A run fact's budget is the only fact value that is not one word: each dimension is either
 // Unlimited (absent) or a positive Limited limit. At least one dimension must be Limited.
 export const Budget = Schema.Struct({
@@ -81,16 +87,45 @@ export const Direction = Schema.TaggedStruct('Direction', {
   name: Name, summary: Summary, brief: Brief,
   facts: Schema.Array(Name).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   artifacts: Schema.Array(Artifact).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
-  stages: Schema.NonEmptyArray(Stage), standards: Schema.Array(Standard),
-}).check(Schema.makeFilter((direction) =>
-  new Set(direction.facts).size === direction.facts.length &&
-  new Set(direction.artifacts.map(({ name }) => name)).size === direction.artifacts.length &&
-  direction.standards.every((standard) => standard.scope._tag !== 'Where' ||
-    standard.scope.facts.every((fact) => declaredNameSet(direction).has(fact.name)))))
+  stages: Schema.NonEmptyArray(Stage),
+  relations: Schema.Array(Relation),
+  standards: Schema.Array(Standard),
+}).check(Schema.makeFilter((direction) => {
+  const stageNames = new Set(direction.stages.map(({ name }) => name))
+  return stageNames.size === direction.stages.length &&
+    direction.relations.every(({ from, to }) => from !== to && stageNames.has(from) && stageNames.has(to)) &&
+    direction.stages.every(({ name }) =>
+      direction.relations.filter(({ kind, from }) => kind === 'Completion' && from === name).length === 1) &&
+    new Set(direction.facts).size === direction.facts.length &&
+    new Set(direction.artifacts.map(({ name }) => name)).size === direction.artifacts.length &&
+    direction.standards.every((standard) => standard.scope._tag !== 'Where' ||
+      standard.scope.facts.every((fact) => declaredNameSet(direction).has(fact.name)))
+}))
 export type Direction = Of<typeof Direction>
 // The names a task may use and a Standard may scope by: declared facts and declared artifacts.
 export const declaredNames = (direction: Direction): ReadonlySet<Of<typeof Name>> => declaredNameSet(direction)
 export const DirectionVersion = itemVersionOf(Direction)
+
+type TaskStageRef = Readonly<{ stage: Of<typeof Name>; direction: Of<typeof DirectionVersion> }>
+
+const stageOf = (task: TaskStageRef): Of<typeof Stage> => {
+  const stage = task.direction.value.stages.find(({ name }) => name === task.stage)
+  if (!stage) throw new Error('The task stage is not in its direction.')
+  return stage
+}
+
+export const taskRole = (task: TaskStageRef): Of<typeof RoleKey> => stageOf(task).role
+
+// The reviewer comes from the stage's one outgoing Completion relation.
+export const taskReviewer = (task: TaskStageRef): Of<typeof RoleKey> => {
+  const stage = stageOf(task)
+  const completion = task.direction.value.relations
+    .find(({ kind, from }) => kind === 'Completion' && from === stage.name)
+  if (!completion) throw new Error('The task stage has no outgoing Completion relation.')
+  const reviewed = task.direction.value.stages.find(({ name }) => name === completion.to)
+  if (!reviewed) throw new Error('The Completion relation points to no stage.')
+  return reviewed.role
+}
 
 // Every artifact the accepted directions declare, one entry per name. The first declaration
 // keeps its metadata, so the same list reads the same on the page and in the fold.

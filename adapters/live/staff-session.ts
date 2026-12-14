@@ -4,12 +4,13 @@ import {
   acknowledgeSession, cancelSession, observeSession, readOpenProject, reportSessionUsage, reserveSession, staffAuthority, startChild,
 } from '../../core/actions/staff-session.ts'
 import { hostRole,
-  Rationale, refuse, sessionMayStart, latestSession, aiStaffByKey, aiStaffOf, staffOfSession, staffedIn, taskRole, subagentCapacity, activeWork, TokenCount,
+  Rationale, refuse, sessionMayStart, latestSession, staffByKey, staffOf, staffOfSession, staffedIn, taskRole, taskReviewer, subagentCapacity, activeWork, TokenCount,
   ReadPosition, type EventNumber, type LiveSession, type StaffSession, type Of, type Project, type Refusal, type Runner,
   type StaffSessionKey, type Staff, type StaffKey, type TaskKey, type Usage,
 } from '../../core/schema/project.ts'
 import { nameOfDatabase, projectLock, removeProjectSession } from '../../core/services/project.ts'
 import type { Committed, Journal } from '../../core/services/project.ts'
+import { staffForRole } from './staff-model.ts'
 
 export interface Sessions {
   // The provider keeps its launch intent, credentials by lifetime in private storage.
@@ -33,6 +34,9 @@ export interface StaffSessionOperations {
     session: Of<typeof StaffSessionKey>, taskKey: Of<typeof TaskKey>, work: 'Work' | 'Review', staffedIn: Of<typeof EventNumber>,
   ) => Effect.Effect<Committed, Refusal>
 }
+
+const subagentLimit = (staff: Staff): number =>
+  staff.subagents._tag === 'Present' ? Number(staff.subagents.count) : 0
 
 export const staffSessionOperations = (
   directory: string, journal: Journal, provider: Sessions, review?: Effect.Effect<Committed | null, Refusal>,
@@ -101,12 +105,12 @@ export const staffSessionOperations = (
   return {
     launch: (staff, key, basis) => locked((project) => Effect.gen(function* () {
       if (project.sessions.has(key)) return yield* stale()
-      const assigned = aiStaffByKey(project, staff)
+      const assigned = staffByKey(project, staff)
       if (!assigned) return yield* wrongMove()
       const activation = project.phase
       if ((activation._tag === 'Activating' || activation._tag === 'RollingBack' ||
           activation._tag === 'Active') &&
-          aiStaffOf(project, hostRole(project).key)?.key === assigned.key) return yield* wrongMove()
+          staffOf(project, hostRole(project).key)?.key === assigned.key) return yield* wrongMove()
       const pending = latestSession(project, assigned)
       let state = project
       if (pending?._tag === 'Starting') {
@@ -162,25 +166,26 @@ export const staffSessionOperations = (
       const staff = staffOfSession(project, session)
       if (!staff) return yield* stale()
       const task = project.tasks.get(taskKey)
-      const open = (child: Parameters<Sessions['child']>[3]) =>
-        changed(Effect.andThen(provider.child(session, staff, taskKey, child), startChild(journal, project, taskKey, session, work)))
+      const open = (child: Parameters<Sessions['child']>[3], launchStaff: Staff) =>
+        changed(Effect.andThen(provider.child(session, launchStaff, taskKey, child), startChild(journal, project, taskKey, session, work)))
       if (work === 'Review') {
+        const reviewRole = task ? taskReviewer(task) : hostRole(project).key
         // A role with its own subagents takes the review itself; only a hosted review queues.
-        if (!task || aiStaffOf(project, task.reviewer.key)?.subagents !== 0) {
+        if (!task || staffOf(project, reviewRole)?.subagents._tag !== 'None') {
           const queuedIn = yield* checkTaskReview(project, taskKey, session)
-          return yield* open({ _tag: 'Review', queuedIn })
+          return yield* open({ _tag: 'Review', queuedIn }, staffForRole(staff, reviewRole))
         }
         // Check the shared host FIFO before launching the provider's fresh child.
         const queuedIn = yield* checkTaskReviewGroup(project, taskKey, session)
-        return yield* open({ _tag: 'Review', queuedIn })
+        return yield* open({ _tag: 'Review', queuedIn }, staffForRole(staff, reviewRole))
       }
       if (task?.phase._tag !== 'Sent') return yield* wrongMove()
-      const serving = aiStaffOf(project, taskRole(task))
+      const serving = staffOf(project, taskRole(task))
       if (!serving || serving.key !== staff.key)
         return yield* Effect.fail(refuse('WrongActor', Rationale.make('This staff does not serve the assigned role.')))
-      if (subagentCapacity(project, staff).freeSubagents === 0)
+      if (Number(subagentCapacity(project, staff).usedSubagents) >= subagentLimit(staff))
         return yield* Effect.fail(refuse('NoCapacity', Rationale.make('The staff has no free subagent slot.')))
-      return yield* open({ _tag: 'Work' })
+      return yield* open({ _tag: 'Work' }, staffForRole(staff, taskRole(task)))
     })),
   }
 }

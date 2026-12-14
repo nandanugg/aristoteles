@@ -143,8 +143,7 @@ summary:
     - Concurrent writes no longer reorder queued requests.
     - A serial check proves the fixed queue.
 brief: Preserve billing order under load.
-role: role:engineer
-reviewer: { _tag: Role, key: role:reviewer }
+stage: Fix
 direction:
   kind: Direction
   name: Ship the billing fix
@@ -169,7 +168,7 @@ partition:
         points:
           - Concurrent writes no longer reorder queued requests.
       brief: Preserve billing order under load.
-      role: role:engineer
+      stage: Fix
       order: { _tag: Independent }
       why: The fix is one deliverable.
       facts:
@@ -182,7 +181,7 @@ partition:
         points:
           - The check runs after the fix is reported.
       brief: Prove billing order under load.
-      role: role:verifier
+      stage: Check
       order: { _tag: Serial, after: [task:billing-fix], needs: Result }
       why: The check uses the fix.
       facts:

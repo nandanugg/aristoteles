@@ -15,7 +15,7 @@ import {
 import {
   Brief, Name, Rationale, ReadPosition, RelayedActKey, StaffSessionKey, StoredEvent, Summary, TaskKey, Words,
   boundHostSession, relayedRisk, relayedMove, staffedIn, type Of, type Project,
-  AiStaff } from '../../../schema/project.ts'
+  Staff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { expectConsistent } from './derivation.probe.ts'
 
@@ -26,9 +26,9 @@ import { expectConsistent } from './derivation.probe.ts'
 // human drop event.
 
 const makerRole = role('maker')
-const maker = Schema.decodeUnknownSync(AiStaff)({
-  _tag: 'Staff', key: 'staff:maker', name: 'Maker', roles: [makerRole.key], subagents: 0,
-  model: 'test-model', launch: 'agent', why: 'Do the part.', subscription: { key: subscription.key },
+const maker = Schema.decodeUnknownSync(Staff)({
+  _tag: 'Staff', key: 'staff:maker', name: 'Maker', roles: [makerRole.key], subagents: { _tag: 'None' },
+  model: 'test-model', launch: 'agent', why: 'Do the part.', subscription: subscription.key,
 })
 const makerSession = StaffSessionKey.make('session:' + '2'.repeat(32))
 const parentKey = TaskKey.make('task:sample')
@@ -42,7 +42,7 @@ const part = (key: Of<typeof TaskKey>) => ({
   task: key, name: Name.make(String(key)),
   summary: Summary.make({ lead: Words.make('Do the part.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do the part.'),
-  role: makerRole.key, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'),
+  stage: 'maker', order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'),
 })
 const partition = {
   why: why('Two sections, one part each.'), reviewFit: why('One review.'),

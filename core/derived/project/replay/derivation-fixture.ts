@@ -156,8 +156,6 @@ export const fixtureFor = (project: ProjectType) => {
     ? { _tag: 'None' } : { _tag: 'Attempted', number: value.value }
   const found = (value: boolean) => value
     ? { _tag: 'Partly', evidence: [artifactQuote] } : { _tag: 'None' }
-  const task = (key: string, value: Record<string, unknown>): Encoded =>
-    ({ ...baseTask, key, questions: [], changedIn: 10, ...value })
 
   const splitPhase = (value: Attempt) => ({
     _tag: 'Split', feedback: { _tag: 'None' }, lastAttempt: lastAttempt(value),
@@ -244,15 +242,15 @@ export const fixtureFor = (project: ProjectType) => {
   }
 
   const reviewRole = {
-    key: 'role:review', _tag: 'Work', name: 'Review',
+    key: 'role:review', _tag: 'Work', name: 'Review', icon: 'https://example.test/roles/review.svg',
     responsibility: { number: 1, acceptedIn: 1,
       value: { summary: { lead: 'Review the work.', points: ['Check it against the direction.'] },
         introduction: 'Check it', duties: ['Check output'] } },
   }
   const reviewStaff = {
     _tag: 'Staff', key: 'staff:review', name: 'Reviewer', model: 'test-model',
-    launch: 'agent', subagents: 0, roles: ['role:review'],
-    subscription: { key: 'subscription:local' }, why: 'Read the evidence',
+    launch: 'agent', subagents: { _tag: 'None' }, roles: ['role:review'],
+    subscription: 'subscription:local', why: 'Read the evidence',
   }
   const addReviewStaff = (value: Encoded) => {
     value.roles.push(reviewRole)
@@ -283,6 +281,9 @@ export const fixtureFor = (project: ProjectType) => {
 
   return (facts: Facts): { readonly project: ProjectType; readonly task: Of<typeof Task>; readonly blocker: string } => {
     const value: Encoded = structuredClone(base)
+    const taskBase: Encoded = value.tasks.find(({ key }: { key: string }) => key === 'task:sample')
+    const task = (key: string, value: Record<string, unknown>): Encoded =>
+      ({ ...taskBase, key, questions: [], changedIn: 10, ...value })
     const tasks: Encoded[] = []
     const parent = facts.parent !== 'NoParent'
     const nested = facts.nested
@@ -295,9 +296,22 @@ export const fixtureFor = (project: ProjectType) => {
     if (facts.fixPending) addFix(value)
 
     const subjectWork = facts.taskWork === 'DParent' ? parentWork([part('task:part')]) : { _tag: 'Leaf' }
+    if (facts.queue) {
+      // A queued review names a distinct review stage whose role has no subagents of its
+      // own, so the hosted review runs in the host's session.
+      const direction = taskBase.direction.value
+      const stage = 'Queue review'
+      direction.stages.push({ name: stage, role: 'role:review', brief: 'Review the queued work.', where: { _tag: 'Project' } })
+      const baseCompletion = direction.relations.find((entry: Encoded) =>
+        entry.kind === 'Completion' && entry.from === taskBase.stage)
+      direction.relations = direction.relations.map((entry: Encoded) =>
+        entry.kind === 'Completion' && entry.from === taskBase.stage
+          ? { ...entry, to: stage, name: entry.name + ' queue' } : entry)
+      direction.relations.push({ ...baseCompletion, name: baseCompletion.name + ' queue back',
+        from: stage, to: taskBase.stage, kind: 'Completion' })
+    }
     const subject = task(SUBJECT, {
-      work: subjectWork, phase: subjectPhase(facts),
-      reviewer: facts.queue ? { _tag: 'Role', key: 'role:review' } : baseTask.reviewer,
+      work: subjectWork, phase: subjectPhase(facts), stage: taskBase.stage,
     })
     tasks.push(subject)
     // A parent's collected result names a real Done part; the reference has to resolve.
@@ -353,7 +367,7 @@ export const fixtureFor = (project: ProjectType) => {
     }
     if (facts.queue) {
       tasks.push(task(AHEAD, {
-        reviewer: { _tag: 'Role', key: 'role:review' }, changedIn: 12,
+        stage: taskBase.stage, changedIn: 12,
         phase: { _tag: 'Reviewing', result: result(1), outcomes: [], basis: { _tag: 'None' },
           assignment: { _tag: 'Waiting', queuedIn: 1 } },
       }))

@@ -1,7 +1,9 @@
 # Make a task
 
-A task is one deliverable for one role under one accepted direction version, with the facts
-that place it, the artifact it touches, and a review that decides it. Everything here is about
+A task is one deliverable for one stage under one accepted direction version, with the facts
+that place it, the artifact it touches, and a review that decides it. The task names a `stage`
+of its direction version; the stage's `role` is the worker role, and the reviewer is the role
+of the stage that the stage's outgoing Completion relation points to. Everything here is about
 making a task that one attempt can finish and one review can judge.
 
 ## One deliverable
@@ -16,10 +18,12 @@ brief. If the brief needs "and" to join two outcomes, it is two tasks.
 ## Send the brief
 
 `work send <token> --on=<read> --file=task.yaml` sends a root task; a part is sent inside a
-partition (work guide split). The file carries `key`, `name`, `summary`, `brief`, `role` (the
-worker's role key), `reviewer` (a work role key or the owner), the complete accepted
+partition (work guide split). The file carries `key`, `name`, `summary`, `brief`, `stage` (a
+stage name of the pinned direction version), the complete accepted
 `direction: { number, value, acceptedIn }`, and the attached `facts` that place the deliverable
-and name its artifact. Sending pins the reviewer's responsibility version when staff serves it.
+and name its artifact. The task stores no `role` or `reviewer`: its role is the stage's role,
+and its reviewer is the role of the stage named by the stage's one outgoing Completion relation.
+Sending pins the reviewer role's responsibility version when AI staff serves it.
 
 A sender's correction of a raised task uses `work send-back` with `{ summary, brief, why }`; it
 replaces both the task's owner-facing Pyramid `summary` and its staff `brief`. The owner reads
@@ -28,10 +32,10 @@ the summary; staff read the brief.
 ## A complete task file (Shape A: a region deliverable)
 
 Send a leaf task with `work send`; add `partition` when the task has parts (work guide split).
-Replace the keys, summary, brief, role, reviewer, facts, and direction with the accepted values. This
-region deliverable reads a `Read` artifact, writes one approved `Write` artifact, and has an owner-
-reviewed confirmation stage. After confirmation the attempt publishes and reports the publish
-as an `Operation`.
+Replace the keys, summary, brief, stage, facts, and direction with the accepted values. This
+region deliverable reads a `Read` artifact, writes one approved `Write` artifact, and has a
+confirmation stage reached by a Completion relation. After confirmation the attempt publishes and
+reports the publish as an `Operation`.
 
 ```yaml
 # schema: TaskDraft
@@ -43,8 +47,7 @@ summary:
     - Every regional price has one review note.
     - The published artifact is ready for the owner to read.
 brief: Publish the pricing region and its review note.
-role: role:editor
-reviewer: { _tag: Role, key: role:reviewer }
+stage: Build
 direction:
   kind: Direction
   name: Publish a region
@@ -62,11 +65,13 @@ facts:
 
 ## The right stages
 
-A direction lists ordered stages, each with a role and the brief for what it does there. The
-task pins the whole accepted direction version as guidance and stores no stage slice. Say in
-the brief which part of the direction this task delivers, and leave the other stages to their
-own tasks. A stage with no brief is a Direction fix or ordinary work with its usual evidence;
-the engine has no stage omission move.
+A direction lists ordered stages, each with a name, role, staff brief, and location, and the
+relations between them. A task names one of those stages and pins the whole accepted direction
+version as guidance; it stores no stage slice. The stage's role works the task, and the role of
+the stage that its outgoing Completion relation points to reviews the work. Say in the brief
+which part of the direction this task delivers, and leave the other stages to their own tasks.
+A stage with no brief is a Direction fix or ordinary work with its usual evidence; the engine
+has no stage omission move.
 
 ## Facts and artifacts
 
@@ -188,20 +193,30 @@ accepted version and follows it; a change comes as a new version through review.
 
 ## A direction
 
-A direction has a name, summary, brief, source, ordered stages, and standards. Use
-`{ _tag: Local }` for a local source. For company directions record the repository, merged
-commit, and folder in a Company source. Each stage carries its name, role key, brief, and
-location (Project, File, or Passage). The direction's and every Standard's `summary` follow
-the same Pyramid order for the owner; their `brief` is the staff instruction. Never open a
-summary by repeating the item's own name.
+A direction has a name, summary, brief, source, ordered stages, its required `relations` array,
+and standards. Use `{ _tag: Local }` for a local source. For company directions record the
+repository, merged commit, and folder in a Company source. Each stage carries its name, role
+key, brief, and location (Project, File, or Passage); it has no reviewer field. Each relation
+carries `name`, `from`, `to`, `kind` (`Delegation` or `Completion`), `summary`, `handsOver`, and
+`expectsBack`; `from` and `to` are unique stage names of the same direction. The direction's,
+every Standard's, and every Relation's `summary` follow the same Pyramid order for the owner;
+their `brief`, and a Relation's `handsOver` and `expectsBack`, are staff text, never shown to
+the owner where a summary exists. Never open a summary by repeating the item's own name.
 
 Put the purpose of the whole result in the Direction, a check across parts in a Standard, and one independently failing condition in a Rule.
 
-## Stages
+## Stages and relations
 
-Every stage names its role, its brief, and where the result lives.
-Stages are guidance for the whole result, in order. A task stores no stage slice; it delivers
-the part of the stages its brief names.
+Every stage names its role, its brief, and where the result lives. Stages are guidance for the
+whole result, in order. A task stores no stage slice; it delivers the part of the stages its
+brief names.
+
+A `Delegation` relation sends work to its `to` stage. Every stage has exactly one
+outgoing `Completion` relation, and no relation points from a stage to itself. The `to` stage
+of that Completion relation is the reviewing stage: its role reviews work in the `from` stage.
+The reviewer of a task at a stage is therefore the role of the stage that stage's outgoing
+Completion points to; there is no stored fix relation. A pass moves the task to `Done`, and a
+fix is `back` with feedback.
 
 ## Standards and scope
 

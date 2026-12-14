@@ -93,3 +93,4 @@ sharedBasisStale	config changes,out of order	60	300
 guidanceSync	config changes,out of order	60	300
 refusedCommit	crash,partial execution	60	300
 pendingSettle	crash,partial execution	60	300
+subagentRoles	config changes,human intervention	60	300

@@ -1,7 +1,7 @@
 import { Result, Schema } from 'effect'
 import {
   DirectionVersion, Fact, Part, partOf, Rationale, actorFor, childFacts, factValueWords, versionKey,
-  liveSession, parentOf, refuse, responsibilityOf, roleOf, sameActor, staffingVersion,
+  liveSession, parentOf, refuse, responsibilityOf, roleOf, sameActor, staffOf, staffingVersion,
   senderOf, taskBasisRun, taskDepth, taskMembership, type Of, type PartDraft, type PartitionDraft, type Project,
   type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent,
   projectPicks } from '../schema/project.ts'
@@ -47,14 +47,14 @@ export const checkSender = (
 }
 
 export const childDraft = (parent: Task, part: PartDraft) => ({
-  name: part.name, summary: part.summary, brief: part.brief, role: part.role, reviewer: parent.reviewer,
+  name: part.name, summary: part.summary, brief: part.brief, stage: part.stage,
   direction: parent.direction, facts: childFacts(parent, part),
 })
 
 const equalPart = Schema.toEquivalence(Part)
 
 // The stored part is the draft's own task, order, why and facts; the child owns its name, summary,
-// brief and role, so a correction to the child never disagrees with the parent's partition.
+// brief and stage, so a correction to the child never disagrees with the parent's partition.
 const samePart = (stored: Part, draft: PartDraft): boolean => equalPart(stored, partOf(draft))
 
 const replaceable = (task: Task) => task.phase._tag === 'Dropped' ||
@@ -120,9 +120,24 @@ export const validatePartition = (
   for (const part of partition.parts) {
     if (part.task === task.key || earlier.has(part.task))
       return invalid('Give each part a distinct task key.')
-    const role = roleOf(project, part.role)
+    const stage = task.direction.value.stages.find(({ name }) => name === part.stage)
+    if (!stage) return invalid('Name a stage of the task’s direction.')
+    const completions = task.direction.value.relations.filter(({ kind, from }) =>
+      kind === 'Completion' && from === stage.name)
+    const completion = completions[0]
+    const reviewedStage = completion && task.direction.value.stages.find(({ name }) => name === completion.to)
+    if (completions.length !== 1 || !reviewedStage)
+      return invalid('The part’s stage needs one outgoing Completion relation to a stage of its direction.')
+    const role = roleOf(project, stage.role)
     const responsibility = role && responsibilityOf(project, role.key)
     if (!role || !responsibility || responsibility.acceptedIn > read) return stale()
+    if (!staffOf(project, stage.role))
+      return invalid('A staffing plan must cover the task’s roles before work is sent.')
+    const reviewer = roleOf(project, reviewedStage.role)
+    const reviewerResponsibility = reviewer && responsibilityOf(project, reviewer.key)
+    if (!reviewer || !reviewerResponsibility || reviewerResponsibility.acceptedIn > read) return stale()
+    if (!staffOf(project, reviewedStage.role))
+      return invalid('A staffing plan must cover the task’s roles before work is sent.')
     // An unchanged item keeps the basis run's own item key. No task is opened for it; the key
     // is recorded in `previous` so the parent review resolves its Done result from the basis.
     // A changed item has the same identifying facts as its basis item; its state is what changed.
@@ -150,9 +165,9 @@ export const validatePartition = (
       if (!previous || !samePart(previous, part) || recorded.phase._tag === 'Dropped' ||
           !equalFacts(recorded.facts, childFacts(task, part)))
         return invalid('Use a fresh key for a changed part or for work replacing a dropped task.')
-      // A child's name, summary, brief and role belong to the child; the partition only places it.
+      // A child's name, summary, brief and stage belong to the child; the partition only places it.
       if (recorded.name !== part.name || JSON.stringify(recorded.summary) !== JSON.stringify(part.summary) ||
-          recorded.brief !== part.brief || recorded.role !== part.role)
+          recorded.brief !== part.brief || recorded.stage !== part.stage)
         return invalid('Correct an existing child through its own back; the partition only places it.')
       if (recorded.changedIn > read) return stale()
       continue

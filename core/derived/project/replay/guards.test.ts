@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { cliProposal, direction, evidence } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, taskKey, toWorking } from '../../../../src/store/task.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
@@ -23,7 +23,7 @@ const byPipeline = { _tag: 'Staff', session } as const
 const why = Rationale.make('The review evidence identifies the cause.')
 const quote = (file: string) => ({ _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }) as const
 const part = (key: typeof TaskKey.Type) => ({
-  task: key, name: key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+  task: key, name: key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write',
   order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
 })
 const plan = (key: typeof TaskKey.Type) => ({

@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import {
-  aiStaffOf, boundHostSession, hostRole, latestSession, openAskFor, relayedRisk, moveChangedIn,
+  staffOf, boundHostSession, hostRole, latestSession, openAskFor, relayedRisk, moveChangedIn,
   moveProblem, EventNumber, Rationale, ReadPosition, refuse,
   type Of, type Project, type ActEvent, type Refusal, type RelayedAct,
 } from '../schema/project.ts'
@@ -18,7 +18,7 @@ const invalid = (why: string) => Result.fail(refuse('InvalidInput', Rationale.ma
 // relay while it is Live; every other phase keeps the bound host session that active work uses.
 export const relayingHostSession = (project: Project) => {
   if (project.phase._tag !== 'Onboarding') return boundHostSession(project)
-  const staff = aiStaffOf(project, hostRole(project).key)
+  const staff = staffOf(project, hostRole(project).key)
   const session = staff && latestSession(project, staff)
   return session?._tag === 'Live' ? session : undefined
 }

@@ -13,7 +13,7 @@ import { Authority, CommitSubmission, submit } from '../../../actions/project.ts
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import {
   Direction, Brief, ProposalKey, Rationale, ReadPosition,
-  AiStaff } from '../../../schema/project.ts'
+  Staff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { digest } from '../../../services/project.ts'
 import {
@@ -30,7 +30,7 @@ import {
 const proposalKey = ProposalKey.make('proposal:fix')
 const proposalLine = { line: 'Proposal', key: proposalKey } as const
 const why = Rationale.make('The pending fix does not change the result.')
-const shellStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, launch: 'sh -c "sleep 90"' })
+const shellStaff = Schema.decodeUnknownSync(Staff)({ ...staff, launch: 'sh -c "sleep 90"' })
 const fixValue = Direction.make({
   ...promptDirection,
   standards: promptDirection.standards.map((standard) => ({ ...standard,

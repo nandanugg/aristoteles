@@ -10,6 +10,7 @@ import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { launchStaff, maker, sharedStaffing } from '../../../../src/store/staff-session.probe.ts'
 import { activateTasks, artifactQuote, draftFor, promptDirection, reviewAs, send, taskKey } from '../../../../src/store/task.probe.ts'
+import { stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { Authority, recordObserved, submit } from '../../../actions/project.ts'
 import { observeSession, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
@@ -49,7 +50,10 @@ const piece = TaskKey.make('task:piece')
 const taskLine = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
 const direction = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: ['Work directly', 'Hand off the work'].map((name) => ({ ...promptDirection.stages[0], name, role: host.key })),
+  ...stagesAndRelations(promptDirection, [
+    { name: 'Work directly', role: host.key },
+    { name: 'Hand off the work', role: host.key },
+  ]),
 })
 type TestPartOrder =
   | { readonly _tag: 'Independent' }
@@ -58,7 +62,7 @@ const part = (
   task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [],
 ) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-  role: host.key, order: (after.length
+  stage: 'Work directly', order: (after.length
     ? { _tag: 'Serial', after: after, needs: 'Result' }
     : { _tag: 'Independent' }) as TestPartOrder, why: 'This part fits one attempt.',
 })
@@ -560,11 +564,11 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('result collect
 
 const otherPiece = TaskKey.make('task:other-piece')
 const nestedDirection = Schema.decodeUnknownSync(Direction)({
-  ...direction, stages: [
-    direction.stages[0],
-    { ...direction.stages[1], role: maker.key },
-    { ...direction.stages[1], name: 'Finish the companion piece' },
-  ],
+  ...direction, ...stagesAndRelations(direction, [
+    { name: 'Work directly', role: host.key },
+    { name: 'Hand off the work', role: maker.key },
+    { name: 'Finish the companion piece', role: host.key },
+  ]),
 })
 const workerKey = StaffSessionKey.make('session:2')
 const citationFile = 'piece.txt'
@@ -598,7 +602,7 @@ const openNested = (journal: Journal, pinned: Direction, children: ReturnType<ty
 
 const prepareNestedReturn = (journal: Journal) => Effect.gen(function* () {
   const { state: split, worker, finish } = yield* openNested(journal, nestedDirection, [
-    { ...part(piece), role: maker.key }, part(otherPiece),
+    { ...part(piece), stage: 'Hand off the work' }, part(otherPiece),
   ])
   const sibling = yield* finish(split, direct, 'direct.txt')
   const earlier = yield* finish(sibling.state, piece, citationFile, 1, worker)
@@ -745,9 +749,12 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('nested feedbac
 
 const spare = TaskKey.make('task:spare')
 const multiDirection = Schema.decodeUnknownSync(Direction)({
-  ...nestedDirection,
-  stages: [nestedDirection.stages[0], nestedDirection.stages[2], nestedDirection.stages[1],
-    { ...nestedDirection.stages[2], name: 'Finish the spare piece' }],
+  ...nestedDirection, ...stagesAndRelations(nestedDirection, [
+    { name: 'Work directly', role: host.key },
+    { name: 'Finish the companion piece', role: host.key },
+    { name: 'Hand off the work', role: maker.key },
+    { name: 'Finish the spare piece', role: host.key },
+  ]),
   standards: [nestedDirection.standards[0], ...['First check', 'Second check'].map((name) => ({
     ...nestedDirection.standards[0], name, rules: [],
   }))],
@@ -760,7 +767,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('multiple retur
     expect(trace.states[0]?.state.batch).toEqual([])
     const journal = yield* open(path)
     const tree = yield* openNested(journal, multiDirection, [
-      part(otherPiece), { ...part(piece), role: maker.key }, part(spare),
+      part(otherPiece), { ...part(piece), stage: 'Hand off the work' }, part(spare),
     ])
     const sibling = yield* tree.finish(tree.state, direct, 'direct.txt')
     const first = yield* tree.finish(sibling.state, otherPiece, ['first.txt', 'shared.txt'])

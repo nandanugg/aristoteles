@@ -1,0 +1,80 @@
+import { expect, test } from 'bun:test'
+import { Effect, Result, Schema } from 'effect'
+import { create, open, role, staff, subscription, withJournal } from '../../../src/store/project.probe.ts'
+import { Staff, StaffingPlan, SubagentCount, capacity, subagentCapacity, validateStaffing } from '../../schema/project.ts'
+
+const maker = role('maker')
+
+test('a Staff Present subagents shape requires a positive count and roles the staff itself has', () => {
+  const valid = Schema.decodeUnknownSync(Staff)({
+    ...staff,
+    subagents: { _tag: 'Present', count: 2, model: 'child-model', roles: staff.roles },
+  })
+  expect(valid.subagents).toMatchObject({ _tag: 'Present', count: 2 })
+  expect(() => Schema.decodeUnknownSync(Staff)({
+    ...staff,
+    subagents: { _tag: 'Present', count: 0, model: 'child-model', roles: staff.roles },
+  })).toThrow()
+  expect(() => Schema.decodeUnknownSync(Staff)({
+    ...staff,
+    subagents: { _tag: 'Present', count: 1, model: 'child-model', roles: [maker.key] },
+  })).toThrow()
+  expect(() => Schema.decodeUnknownSync(Staff)({
+    ...staff,
+    subagents: { _tag: 'Present', count: 1, model: 'child-model', roles: [] },
+  })).toThrow()
+  expect(() => Schema.decodeUnknownSync(Staff)({
+    ...staff,
+    subagents: { _tag: 'Present', count: 1, model: 'child-model', roles: [staff.roles[0]!, staff.roles[0]!] },
+  })).toThrow()
+  const none = Schema.decodeUnknownSync(Staff)({ ...staff, subagents: { _tag: 'None' } })
+  expect(none.subagents).toEqual({ _tag: 'None' })
+})
+
+test('validateStaffing refuses subagent roles outside the staff’s own roles', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = (yield* create(journal)).state
+    const plan = {
+      staff: new Map([[staff.key, staff]]),
+      subscriptions: new Map([[subscription.key, subscription]]),
+    } satisfies StaffingPlan
+    expect(Result.isSuccess(validateStaffing(project, plan, 'open'))).toBe(true)
+    const outside = {
+      ...staff,
+      subagents: { _tag: 'Present' as const, count: 1, model: 'child-model', roles: [maker.key] },
+    }
+    const bad = { ...plan, staff: new Map([[staff.key, outside]]) } as unknown as StaffingPlan
+    const refused = validateStaffing(project, bad, 'open')
+    expect(Result.isFailure(refused)).toBe(true)
+    if (Result.isFailure(refused)) {
+      expect(refused.failure.code).toBe('InvalidInput')
+      expect(String(refused.failure.why)).toContain('Name only the staff’s own roles for its subagents.')
+    }
+    for (const invalidRoles of [[], [staff.roles[0]!, staff.roles[0]!]]) {
+      const badShape = {
+        ...plan,
+        staff: new Map([[staff.key, { ...staff,
+          subagents: { _tag: 'Present' as const, count: 1, model: 'child-model', roles: invalidRoles } }]]),
+      } as unknown as StaffingPlan
+      expect(Result.isFailure(validateStaffing(project, badShape, 'open'))).toBe(true)
+    }
+  })))), 10_000)
+
+test('subagent capacity reports only used subagents against Present count, never freeSubagents', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const project = (yield* create(journal)).state
+    const used = subagentCapacity(project, staff)
+    expect(used).toEqual({ usedSubagents: SubagentCount.make(0) })
+    expect('freeSubagents' in used).toBe(false)
+    const all = capacity(project, staff)!
+    expect(all).toMatchObject({ usedSubagents: 0, liveSessions: 0 })
+    expect('freeSubagents' in all).toBe(false)
+    expect(staff.subagents._tag).toBe('Present')
+    if (staff.subagents._tag === 'Present') {
+      const none = Schema.decodeUnknownSync(Staff)({ ...staff, subagents: { _tag: 'None' } })
+      expect(subagentCapacity(project, none)).toEqual({ usedSubagents: SubagentCount.make(0) })
+      expect(Number(all.usedSubagents)).toBeLessThan(Number(staff.subagents.count))
+    }
+  })))), 10_000)

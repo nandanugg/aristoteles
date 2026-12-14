@@ -57,10 +57,13 @@ test('the 3-line paste prompt opens the project and serves the setup page', asyn
       { _tag: 'Host', key: 'role:host' },
       { _tag: 'Pipeline', key: 'role:pipeline' },
     ])
+    expect(project.roles.every((role) => /^https?:\/\//u.test(role.icon))).toBe(true)
     expect(project.staffing.staff).toHaveLength(1)
     expect(project.staffing.staff[0]).toMatchObject({
       _tag: 'Staff', key: 'staff:host', name: 'Host staff',
-      roles: ['role:host', 'role:pipeline'], subagents: 2,
+      roles: ['role:host', 'role:pipeline'],
+      subagents: { _tag: 'Present', count: 2, model: 'host', roles: ['role:host', 'role:pipeline'] },
+      subscription: 'subscription:host',
     })
     expect(project.sessions).toHaveLength(1)
     browser = await openProjectPage(url.href)

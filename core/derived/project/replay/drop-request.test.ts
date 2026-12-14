@@ -5,7 +5,7 @@ import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { create, open, ownerInput, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { direction } from '../../../../src/store/proposal.probe.ts'
+import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { activateTasks, resultInput, send } from '../../../../src/store/task.probe.ts'
 import { readOpenProject } from '../../../actions/staff-session.ts'
@@ -34,7 +34,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('drop request w
     const journal = yield* open(path)
     const trace = readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
     const selected = Schema.decodeUnknownSync(Direction)({
-      ...direction, standards: [], stages: stages.map((name) => ({ ...direction.stages[0], name })),
+      ...direction, standards: [], ...stagesAndRelations(direction, stages.map((name) => ({ name, role: direction.stages[0]!.role }))),
     })
     const opened = yield* create(journal)
     const active = (yield* startWork(journal, yield* activateTasks(journal, opened.state, selected))).state

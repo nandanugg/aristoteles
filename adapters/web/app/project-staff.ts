@@ -2,10 +2,11 @@ import { html } from 'htm/preact'
 import { staffingRows, subscriptionsOf, type StaffingRow } from '../../../core/derived/project/staff-rows.ts'
 import { estimateWords, usageEstimate } from '../../../core/derived/project/usage.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
-import { addressWords, capacityWords, rowRoleWords, sessionStatusClass, threadHref } from './model.ts'
+import { addressWords, capacityWords, roleModel, rowRoleWords, sessionStatusClass, subagentsWords, threadHref } from './model.ts'
+import { roleIcon } from './role-icon.ts'
 import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState, sessionWorkWords, summaryWords, threadNotStopped } from '../../words/project.ts'
 import {
-  aiStaffOf, hostRole, runnerId, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Task,
+  hostRole, runnerId, staffOf, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Task,
 } from '../../../core/schema/project.ts'
 import type { ScreenProps } from './project-shell.ts'
 import { staffWaitChip, waitReasonChip } from './project-reasons.ts'
@@ -127,7 +128,7 @@ function StaffRoleCard({ project, row, events }: {
   const session = row._tag === 'Staffed' && row.session._tag === 'Session' ? row.session.session : undefined
   return html`<article class="card role-card" aria-label=${`Role ${role.name}`}>
     <div class="card-head">
-      <span class="role-mark">${role.name.slice(0, 1)}</span>
+      ${roleIcon({ icon: role.icon, name: role.name })}
       <span class="role-name">${role.name}</span>
       <span class="tags">${role._tag}</span>
     </div>
@@ -137,9 +138,9 @@ function StaffRoleCard({ project, row, events }: {
         <div class="kv"><span class="k">Estimate</span><span class="v">${estimateWords(undefined)}</span></div>`
         : html`
         <div class="kv"><span class="k">Staff</span><span class="v" title=${row.staff.name}>${row.staff.name}</span></div>
-        <div class="kv"><span class="k">Model</span><span class="v">${row.staff.model}</span></div>
+        <div class="kv"><span class="k">Model</span><span class="v">${roleModel(row.staff, role.key)}</span></div>
         <div class="kv"><span class="k">Launch</span><span class="v" title=${row.staff.launch}>${row.staff.launch}</span></div>
-        <div class="kv"><span class="k">Subagents</span><span class="v">${row.staff.subagents}</span></div>
+        <div class="kv"><span class="k">Subagents</span><span class="v">${subagentsWords(project, row.staff)}</span></div>
         <div class="kv"><span class="k">Roles</span><span class="v" title=${rowRoleWords(project, row).join(', ')}>
           ${rowRoleWords(project, row).length ? rowRoleWords(project, row).join(', ') : '—'}</span></div>
         <div class="kv"><span class="k">Estimate</span><span class="v">${estimateWords(row.estimate)}</span></div>
@@ -246,7 +247,7 @@ export const reviewGroupCards = (props: Parameters<typeof ReviewGroupCards>[0], 
 function StaffView({ project, history, events, openTerminal }: Pick<ScreenProps, 'project' | 'history' | 'events' | 'openTerminal'>) {
   const rows = staffingRows(project, events)
   const subscriptions = subscriptionsOf(project)
-  const host = aiStaffOf(project, hostRole(project).key)
+  const host = staffOf(project, hostRole(project).key)
   return html`<div class="staff-stage">
     <section class="staff-grid" aria-label="Roles">
       ${rows.map((row) => staffRoleCard({ project, row, events }, row.role.key))}

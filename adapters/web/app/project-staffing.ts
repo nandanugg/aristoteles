@@ -59,23 +59,57 @@ function StaffingView({ plan, project, onSend }: {
     }
     setExtra(extra.map((member) => member.key === key ? { ...member, ...patch } : member))
   }
+  const withSubagentRoles = (
+    subagents: Extract<Staff['subagents'], { readonly _tag: 'Present' }>,
+    roles: readonly Of<typeof RoleKey>[],
+  ): Staff['subagents'] => roles.length === 0 ? { _tag: 'None' } : { ...subagents,
+    roles: Schema.decodeUnknownSync(Schema.NonEmptyArray(RoleKey))([...new Set(roles)]) }
+  // Keep a staff's subagent roles a subset of its own roles when a role moves away.
+  const withRoles = (member: Staff, roles: readonly Of<typeof RoleKey>[]): Staff => {
+    const checked = Schema.decodeUnknownSync(Schema.NonEmptyArray(RoleKey))(roles)
+    return member.subagents._tag === 'Present'
+      ? { ...member, roles: checked, subagents: withSubagentRoles(member.subagents,
+          member.subagents.roles.filter((key) => checked.includes(key))) }
+      : { ...member, roles: checked }
+  }
   const moveRole = (roleKey: Of<typeof RoleKey>, staffKey: Of<typeof StaffKey>) => {
     const source = [...draft.staff.values()].find((member) => member.roles.includes(roleKey))
     if (!source || source.roles.length < 2) return
     const next = new Map(draft.staff)
-    next.set(source.key, { ...source, roles: Schema.decodeUnknownSync(Schema.NonEmptyArray(RoleKey))(
-      source.roles.filter((role) => role !== roleKey)) })
+    next.set(source.key, withRoles(source, source.roles.filter((role) => role !== roleKey)))
     const member = next.get(staffKey)
     if (member) {
-      next.set(staffKey, { ...member, roles: Schema.decodeUnknownSync(Schema.NonEmptyArray(RoleKey))(
-        [...member.roles, roleKey]) })
+      next.set(staffKey, withRoles(member, [...member.roles, roleKey]))
     } else {
       const drafted = extra.find((member) => member.key === staffKey)
       if (!drafted) return
-      next.set(staffKey, { ...drafted, roles: Schema.decodeUnknownSync(Schema.NonEmptyArray(RoleKey))([roleKey]) })
+      const checked = Schema.decodeUnknownSync(Schema.NonEmptyArray(RoleKey))([roleKey])
+      next.set(staffKey, drafted.subagents._tag === 'Present'
+        ? { ...drafted, roles: checked, subagents: withSubagentRoles(drafted.subagents,
+            drafted.subagents.roles.filter((key) => checked.includes(key))) }
+        : { ...drafted, roles: checked })
       setExtra(extra.filter((member) => member.key !== staffKey))
     }
     change({ ...draft, staff: next })
+  }
+  const subagentCount = (member: Pick<Staff, 'subagents'>): number =>
+    member.subagents._tag === 'Present' ? Number(member.subagents.count) : 0
+  const changeSubagents = (member: Staff | Omit<Staff, 'roles'>, count: number) => {
+    if (count <= 0) {
+      editStaff(member.key, { subagents: { _tag: 'None' } })
+      return
+    }
+    const current = member.subagents
+    if (current._tag === 'Present') {
+      editStaff(member.key, { subagents: { ...current, count: SubagentCount.make(count) } })
+      return
+    }
+    const memberRoles = draft.staff.get(member.key)?.roles ?? []
+    if (memberRoles.length === 0) return
+    editStaff(member.key, { subagents: {
+      _tag: 'Present', count: SubagentCount.make(count), model: member.model,
+      roles: Schema.decodeUnknownSync(Schema.NonEmptyArray(RoleKey))([...memberRoles]),
+    } })
   }
   const addStaff = () => {
     const template = staff[0]
@@ -85,8 +119,8 @@ function StaffingView({ plan, project, onSend }: {
     const key = StaffKey.make('staff:new-' + index)
     // A new staff starts with no roles; it becomes part of the plan when a role moves to it.
     const member = { _tag: 'Staff' as const, key, name: Name.make('Staff ' + index),
-      model: template.model, launch: template.launch, subagents: SubagentCount.make(0),
-      subscription: { key: [...draft.subscriptions.keys()][0]! },
+      model: template.model, launch: template.launch, subagents: { _tag: 'None' as const },
+      subscription: [...draft.subscriptions.keys()][0]!,
       why: Rationale.make('Runs the roles this plan assigns.') }
     setExtra([...extra, member])
   }
@@ -177,7 +211,10 @@ function StaffingView({ plan, project, onSend }: {
             marker-end=${`url(#${marker})`} />
         </g>`)}
       </svg>
-      ${pairs.map(({ staff: member, roles: held }) => html`<div class="staffing-pair" key=${member.key}>
+      ${pairs.map(({ staff: member, roles: held }) => {
+        const subagents = member.subagents
+        const count = subagentCount(member)
+        return html`<div class="staffing-pair" key=${member.key}>
         <div class="staffing-roles">
           ${held.map((role) => html`<div class="staffing-role-box" key=${role.key} data-staff-role=${role.key}>
             <strong>${role.name}</strong><span class="muted">${role._tag}</span>
@@ -202,30 +239,50 @@ function StaffingView({ plan, project, onSend }: {
             : html`<div class="kv"><span class="k">Model</span><span class="v">${member.model}</span></div>
               <div class="kv"><span class="k">Launch command</span><span class="v"><code>${member.launch}</code></span></div>`}
           ${editable ? html`<label class="field"><span>Subscription</span>
-            <select value=${member.subscription.key}
-              onChange=${(event: Event) => editStaff(member.key, { subscription: {
-                key: SubscriptionKey.make((event.currentTarget as HTMLSelectElement).value) } })}>
+            <select value=${member.subscription}
+              onChange=${(event: Event) => editStaff(member.key, { subscription:
+                SubscriptionKey.make((event.currentTarget as HTMLSelectElement).value) })}>
               ${[...draft.subscriptions.values()].map((subscription) => html`<option key=${subscription.key}
                 value=${subscription.key}>${subscriptionWords(subscription)}</option>`)}
             </select></label>`
-            : plan.subscriptions.get(member.subscription.key) === undefined
+            : plan.subscriptions.get(member.subscription) === undefined
               ? html`<p class="muted">The plan has no subscription for this staff.</p>`
               : html`<div class="kv"><span class="k">Subscription</span>
-                  <span class="v">${subscriptionWords(plan.subscriptions.get(member.subscription.key)!)}</span></div>`}
+                  <span class="v">${subscriptionWords(plan.subscriptions.get(member.subscription)!)}</span></div>`}
           <div class="staffing-allowance">
             ${editable ? html`<button class="btn" aria-label=${`Decrease allowed subagents for ${member.name}`}
-              disabled=${sending || member.subagents === 0}
-              onClick=${() => editStaff(member.key, { subagents: SubagentCount.make(Number(member.subagents) - 1) })}>−</button>` : null}
-            <output aria-label=${`Allowed subagents for ${member.name}`}>${member.subagents}</output>
+              disabled=${sending || subagents._tag === 'None'}
+              onClick=${() => changeSubagents(member, count - 1)}>−</button>` : null}
+            <output aria-label=${`Allowed subagents for ${member.name}`}>${count}</output>
             ${editable ? html`<button class="btn" aria-label=${`Increase allowed subagents for ${member.name}`}
               disabled=${sending}
-              onClick=${() => editStaff(member.key, { subagents: SubagentCount.make(Number(member.subagents) + 1) })}>+</button>` : null}
+              onClick=${() => changeSubagents(member, count + 1)}>+</button>` : null}
             <span>allowed subagents</span>
           </div>
+          ${subagents._tag === 'Present' ? editable
+            ? html`<label class="field"><span>Subagent model</span>
+                <input aria-label=${`Subagent model for ${member.name}`} value=${subagents.model}
+                  placeholder="Model name"
+                  onInput=${(event: Event) => editStaff(member.key, { subagents: {
+                    ...subagents, model: ModelName.make((event.currentTarget as HTMLInputElement).value) } })} /></label>
+              <fieldset class="staffing-subagent-roles"><legend>Subagent roles for ${member.name}</legend>
+                ${held.map((role) => {
+                  const checked = subagents.roles.includes(role.key)
+                  return html`<label key=${role.key}><input type="checkbox" checked=${checked}
+                    disabled=${sending} aria-label=${`Subagent role ${role.name} for ${member.name}`}
+                    onChange=${() => editStaff(member.key, { subagents: withSubagentRoles(subagents,
+                      checked ? subagents.roles.filter((key) => key !== role.key)
+                        : [...subagents.roles, role.key]) })} /> ${role.name}</label>`
+                })}
+              </fieldset>`
+            : html`<div class="kv"><span class="k">Subagent model</span><span class="v">${subagents.model}</span></div>
+              <div class="kv"><span class="k">Subagent roles</span><span class="v">${subagents.roles.map((key) =>
+                roles.find((role) => role.key === key)?.name ?? key).join(', ') || 'None'}</span></div>` : null}
           ${held.length ? html`<ul class="staffing-card-roles" aria-label="Assigned roles">
             ${held.map((role) => html`<li key=${role.key}>${role.name}</li>`)}</ul>` : null}
         </article>
-      </div>`)}
+      </div>`
+      })}
       ${unassigned.length ? html`<div class="staffing-pair">
         <div class="staffing-roles">
           ${unassigned.map((role) => html`<div class="staffing-role-box" key=${role.key} data-staff-role=${role.key}>

@@ -185,11 +185,22 @@ function DirectionBody({ direction, project }: {
       <ol class="stages">${direction.stages.map((stage, index) => html`<li class="stage" key=${index}>
         <div class="stage-head"><span class="level-tag direction">Stage</span>
           <strong>${stage.name}</strong>
-          <span class="stage-role">${roleName(project, stage.role)}</span>
-          <span class="stage-role">reviewer ${roleName(project, stage.reviewer.key)}</span></div>
+          <span class="stage-role">${roleName(project, stage.role)}</span></div>
         <p>${stage.brief}</p>
         <div class="stage-where">${stageWhere(stage)}</div>
       </li>`)}</ol>
+    </section>
+    <section aria-label="Relations">
+      <h3 class="section-title">Relations</h3>
+      ${direction.relations.length
+        ? html`<ul class="relations">${direction.relations.map((relation, index) => html`
+          <li class="relation" key=${`${relation.name}:${index}`}>
+            <div class="relation-head"><strong>${relation.name}</strong>
+              <span class="chip">${relation.kind}</span>
+              <span class="relation-ends">${relation.from} → ${relation.to}</span></div>
+            <div class="relation-summary">${summaryView({ summary: relation.summary })}</div>
+          </li>`)}</ul>`
+        : html`<p class="muted">No relation is declared.</p>`}
     </section>
     <section aria-label="Standards">
       <h3 class="section-title">Standards</h3>

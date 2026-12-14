@@ -1,7 +1,7 @@
 import { hostRole } from './roles.ts'
 import { Effect, Schema } from 'effect'
 import { applicableContract, ContractPin, type ContractValue } from './contract.ts'
-import { DirectionVersion, Fact, Rule, Stage, Standard } from './direction.ts'
+import { DirectionVersion, Fact, Rule, Standard, taskReviewer, taskRole } from './direction.ts'
 import { Evidence, Lines, PartResult, outcomeOf } from './evidence.ts'
 import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
 import { itemVersionOf } from './version.ts'
@@ -9,10 +9,10 @@ import { Partition, TASK_DEPTH_CAP, parentOf, taskAdmission, taskDepth, taskMemb
 import { Fix } from './fix.ts'
 import { Question } from './question.ts'
 import type { Project } from './records.ts'
-import { Responsibility, aiStaffOf } from './staff.ts'
+import { Responsibility, staffOf } from './staff.ts'
 import {
   AttemptNumber, Brief, ContractText, EventNumber, FileContents, FilePath, Name, VersionNumber,
-  QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, RoleKey, ShortAnswer,
+  QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, ShortAnswer,
   StaffSessionKey, StoredActor, Summary, TaskKey, recordsByKey, type Of,
 } from './values.ts'
 
@@ -239,8 +239,7 @@ const parent = {
 }
 
 const taskFields = {
-  key: TaskKey, name: Name, summary: Summary, brief: Brief, role: RoleKey,
-  reviewer: Stage.fields.reviewer,
+  key: TaskKey, name: Name, summary: Summary, brief: Brief, stage: Name,
   responsibility: itemVersionOf(Responsibility), direction: DirectionVersion,
   // The reviewer's responsibility version. A task's reviewer is always an AI staff role.
   reviewerResponsibility: itemVersionOf(Responsibility),
@@ -444,7 +443,7 @@ export const activeWork = ({ phase }: Project) =>
 export const taskStandards = (task: Task): readonly Of<typeof Standard>[] =>
   task.direction.value.standards.filter(({ scope }) =>
     scope._tag === 'Everywhere' ||
-    (scope.role._tag === 'Anyone' || scope.role.key === task.role) &&
+    (scope.role._tag === 'Anyone' || scope.role.key === taskRole(task)) &&
     scope.facts.every((required) => task.facts.some((fact) => Schema.toEquivalence(Fact)(fact, required))),
   )
 
@@ -523,10 +522,8 @@ export const taskPromptCriteria = (project: Project, task: Task) =>
 export const taskCommandRules = (project: Project, task: Task) =>
   taskReviewCriteria(project, task).filter((criterion) => criterion._tag === 'Rule')
 
-export const taskRole = (task: Task) => task.role
-
 // The AI staff a review runs in.
 export const taskReviewStaff = (project: Project, task: Task) => {
-  const reviewer = aiStaffOf(project, task.reviewer.key)
-  return reviewer?.subagents === 0 ? aiStaffOf(project, hostRole(project).key) : reviewer
+  const reviewer = staffOf(project, taskReviewer(task))
+  return reviewer?.subagents._tag === 'None' ? staffOf(project, hostRole(project).key) : reviewer
 }

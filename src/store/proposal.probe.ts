@@ -4,7 +4,7 @@ import { Authority, type AuthenticatedActor } from '../../core/actions/project.t
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { staffedIn,
-  Direction, ProposalKey, ReviewFacts, Risk, proposalReviewRules, settings,
+  Direction, Name, ProposalKey, ReviewFacts, Risk, RoleKey, proposalReviewRules, settings,
   type ProposalValue, type Refusal, StaffSessionKey, type Of, type Project, StaffingPlan,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
@@ -16,7 +16,22 @@ export const direction = Schema.decodeUnknownSync(Direction)({
   summary: { lead: 'Show the evidence for every result.', points: ['Each result names what it changed and the check that passed.'] },
   brief: 'A direction with a scoped rule.',
   source: { _tag: 'Company', repository: 'https://example.test/directions', commit: 'a'.repeat(40), folder: 'docs' },
-  stages: [{ name: 'Write', role: host.key, reviewer: { _tag: 'Role', key: pipeline.key }, brief: 'Write the document.', where: { _tag: 'Project' } }],
+  stages: [
+    { name: 'Write', role: host.key, brief: 'Write the document.', where: { _tag: 'Project' } },
+    { name: 'Review', role: pipeline.key, brief: 'Review the document.', where: { _tag: 'Project' } },
+  ],
+  relations: [
+    {
+      name: 'Write completion', from: 'Write', to: 'Review', kind: 'Completion',
+      summary: { lead: 'Review the written document.', points: ['Check the result against the direction.'] },
+      handsOver: 'Hand the document to review.', expectsBack: 'Say whether the document holds the direction.',
+    },
+    {
+      name: 'Review completion', from: 'Review', to: 'Write', kind: 'Completion',
+      summary: { lead: 'Return the review to writing.', points: ['Write the next revision from the review.'] },
+      handsOver: 'Hand the review back to writing.', expectsBack: 'Report the revised document.',
+    },
+  ],
   standards: [{
     _tag: 'Standard', name: 'Evidence', summary: { lead: 'Report what the checks show.', points: ['Cite the observation behind each claim.'] },
     brief: 'Report what the tests show.', scope: { _tag: 'Everywhere' },
@@ -27,6 +42,61 @@ export const direction = Schema.decodeUnknownSync(Direction)({
     }],
   }],
 })
+// A test direction names stages and adds one review stage per reviewer role, with one
+// Completion relation from every work stage to its reviewer. The production Direction checks
+// unique stage names, known endpoints, no self relation, and one outgoing Completion per stage.
+export type StageSpec = {
+  readonly name: string
+  readonly role: Of<typeof RoleKey>
+  readonly reviewer?: Of<typeof RoleKey>
+  readonly brief?: string
+}
+export const relation = (
+  from: string, to: string, kind: 'Delegation' | 'Completion',
+) => ({
+  name: `${from} ${kind} ${to}`, from, to, kind,
+  summary: { lead: 'Hand work along.', points: ['The relation names what crosses the gap.'] },
+  handsOver: 'Hand the result over.', expectsBack: 'Say whether the result holds.',
+})
+export const stagesAndRelations = (base: Of<typeof Direction>, specs: readonly StageSpec[]) => {
+  const stages = specs.map(({ name, role, brief }) => ({
+    ...base.stages[0]!, name, role, ...(brief === undefined ? {} : { brief }),
+  }))
+  const relations: ReturnType<typeof relation>[] = []
+  const reviews = new Map<string, string>()
+  const added: string[] = []
+  for (const spec of specs) {
+    const reviewer = spec.reviewer ?? pipeline.key
+    let to = reviews.get(reviewer)
+    if (to === undefined) {
+      const baseName = base.stages.find(({ role }) => role === reviewer)?.name
+      const preferred = baseName ?? 'Review ' + String(reviewer).replace(/^role:/u, '')
+      to = preferred
+      while (stages.some(({ name }) => name === to) || to === spec.name) to = to + ' stage'
+      stages.push({
+        ...base.stages[0]!, name: to, role: reviewer,
+        brief: reviewer === pipeline.key ? 'Review the document.' : 'Review the result.',
+      })
+      reviews.set(reviewer, to)
+      added.push(to)
+    }
+    relations.push(relation(spec.name, to, 'Completion'))
+  }
+  for (const name of added) {
+    const target = stages.find((stage) => stage.name !== name)
+    if (target) relations.push(relation(name, target.name, 'Completion'))
+  }
+  return { stages, relations }
+}
+export const stageNameFor = (
+  value: Of<typeof Direction>, role: Of<typeof RoleKey>, reviewer: Of<typeof RoleKey> = pipeline.key,
+): Of<typeof Name> => {
+  const stage = value.stages.find((candidate) => candidate.role === role &&
+    value.relations.some(({ kind, from, to }) => kind === 'Completion' && from === candidate.name &&
+      value.stages.some((target) => target.name === to && target.role === reviewer)))
+  if (!stage) throw new Error(`No stage with role ${role} reviewed by ${reviewer} in direction ${value.name}`)
+  return stage.name
+}
 export const evidence = (
   verdict: 'Holds' | 'Breaks', kind: ProposalValue['_tag'] = 'Direction', risk?: Of<typeof Risk>,
 ): ReviewFacts => Schema.decodeUnknownSync(ReviewFacts)({

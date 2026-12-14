@@ -74,7 +74,8 @@ activation; every other accept leaves `WaitingForOwner`.
   artifacts are added, never replaced. Work that depends on a changed rule or a removed artifact is
   rechecked (`core/state/guidance-changes.ts`).
 - **A person confirming.** This is a proposal waiting for the owner: the owner reviews guidance,
-  never Task results. A workflow stage's reviewer is always a Role. There is one person, the
+  never Task results. A task names its stage; its role and reviewer come from that stage and its
+  one outgoing Completion relation, and the reviewer is always a Role. There is one person, the
   owner, and no other identity.
 - **Waiting.** A part's wait is a `WaitReason` (`src/domain/project/task-tree.ts`). The owner's own
   waits are listed in `core/derived/project/owner-waits.ts`.

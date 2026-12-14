@@ -9,7 +9,7 @@ import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
-import { acceptSettings, acceptStaffing, cliProposal, evidence, settingsValue } from '../../../../src/store/proposal.probe.ts'
+import { acceptSettings, acceptStaffing, cliProposal, evidence, settingsValue, stagesAndRelations, direction } from '../../../../src/store/proposal.probe.ts'
 import { Authority, CommitSubmission, submit, type AuthenticatedActor } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
@@ -18,7 +18,7 @@ import { assignTaskReview } from '../../../actions/task-review.ts'
 import {
   ContractText, Direction, Brief, ProposalKey, Rationale, TaskKey, taskPromptCriteria,
   type Of, type Project,
-  AiStaff } from '../../../schema/project.ts'
+  Staff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { digest } from '../../../services/project.ts'
 import {
@@ -37,18 +37,18 @@ const selected = Schema.decodeUnknownSync(Direction)({
   _tag: 'Direction', name: 'Write a document', summary: { lead: 'Show the evidence', points: ['Each result names its evidence.'] },
   brief: 'A direction with a scoped rule.',
   source: { _tag: 'Company', repository: 'https://example.test/directions', commit: 'a'.repeat(40), folder: 'docs' },
-  stages: [{ name: 'Write', role: host.key, reviewer: { _tag: 'Role', key: pipeline.key }, brief: 'Write the document.', where: { _tag: 'Project' } }],
+  ...stagesAndRelations(direction, [{ name: 'Write', role: host.key }]),
   standards: [],
 })
 const part = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write',
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const promises = (version: string) => [
   ContractText.make(`${version}: the earlier part supplies its result to the later part before integration.`),
   ContractText.make(`${version}: the later part reports the integrated change to the parent review.`),
 ]
-const shellStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, launch: 'sh -c "sleep 90"' })
+const shellStaff = Schema.decodeUnknownSync(Staff)({ ...staff, launch: 'sh -c "sleep 90"' })
 const shellProjectFor = (journal: Journal) => Effect.gen(function* () {
   const opened = yield* create(journal, [], shellStaff)
   const staffed = yield* acceptStaffing(journal, opened.state, {

@@ -12,11 +12,11 @@ import { liveTaskCommands } from '../../adapters/live/task-commands.ts'
 import { projectEvents, projectSnapshot, projectSubmission } from '../../adapters/web/project.ts'
 import { agree, readyActivation, startWork } from '../../src/store/project-activation.probe.ts'
 import { pipeline, create, host, open, ownerInput, session, staffInput, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
-import { cliProposal, direction, evidence } from '../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { acceptDirection, activateTasks, boundHost, draftFor, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { runTaskCommands } from '../effects/project-commands.ts'
-import { Direction, Fact, Brief, Name, ProposalKey, ReadPosition, responsibilityOf, RoleKey, StaffSessionKey, Summary, TaskKey, Words, taskRole, taskStandards, type Project } from '../schema/project.ts'
+import { Direction, Fact, Brief, Name, ProposalKey, ReadPosition, responsibilityOf, StaffSessionKey, Summary, TaskKey, Words, taskReviewer, taskRole, taskStandards, type Project } from '../schema/project.ts'
 import { journalGuidance } from '../services/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
@@ -49,15 +49,13 @@ test('the host sends a checked brief only after work starts and its basis stays 
     expect(yield* Effect.result(projectSendCommand(journal, started.read, Bun.YAML.stringify(draft)).pipe(auth({
       ...hostAuth, session: { ...session, key: StaffSessionKey.make('session:previous-host') },
     })))).toMatchObject(refused('RetiredSession'))
-    expect(yield* Effect.result(sendDraft(journal, started, { ...draft, role: RoleKey.make('role:missing') })))
-      .toMatchObject(refused('WrongActor'))
-    expect(yield* Effect.result(sendDraft(journal, started, { ...draft, reviewer: { _tag: 'Role', key: RoleKey.make('role:missing') } })))
-      .toMatchObject(refused('WrongActor'))
+    expect(yield* Effect.result(sendDraft(journal, started, { ...draft, stage: Name.make('Missing stage') })))
+      .toMatchObject(refused('InvalidInput'))
     const sent = yield* sendDraft(journal, started)
     expect(sent.event).toMatchObject({ line: 'Task', key: draft.key, from: null, move: 'open' })
     expect(sent.event.input).not.toHaveProperty('stages')
     expect(sent.event.input).not.toHaveProperty('attachments')
-    expect(sent.event.input).toMatchObject({ _tag: 'Brief', role: host.key })
+    expect(sent.event.input).toMatchObject({ _tag: 'Brief', stage: draft.stage })
     const task = sent.state.tasks.get(draft.key)!
     expect(task.direction.number).toBe(draft.direction.number)
     expect(task).not.toHaveProperty('stages')
@@ -65,10 +63,10 @@ test('the host sends a checked brief only after work starts and its basis stays 
     expect(task).not.toHaveProperty('omitted')
     expect(taskRole(task)).toBe(host.key)
     expect(task.responsibility).toMatchObject({ number: host.responsibility.number, value: host.responsibility.value })
-    expect(task.reviewer).toEqual({ _tag: 'Role', key: pipeline.key })
+    expect(taskReviewer(task)).toBe(pipeline.key)
     expect(task.reviewerResponsibility).toMatchObject({ number: pipeline.responsibility.number, value: pipeline.responsibility.value })
     const line = { line: 'Proposal', key: ProposalKey.make('proposal:new-worker-responsibility') } as const
-    const value = { _tag: 'Responsibility', role: host.key, ...host.responsibility.value,
+    const value = { _tag: 'Responsibility', role: host.key, icon: host.icon, ...host.responsibility.value,
       summary: Summary.make({ lead: Words.make('A newer role summary'), points: [Words.make('The role describes its output.')] }) }
     const change = yield* cliProposal(journal, sent.state, { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
     const submitted = yield* cliProposal(journal, change.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
@@ -84,7 +82,8 @@ test('the host sends a checked brief only after work starts and its basis stays 
     expect(edited.state.tasks.get(draft.key)?.responsibility).toMatchObject({ number: host.responsibility.number, value: host.responsibility.value })
     const revised = yield* acceptDirection(journal, edited.state, {
       ...task.direction.value,
-      stages: [{ ...task.direction.value.stages[0], brief: Brief.make('A changed assignment.') }],
+      stages: task.direction.value.stages.map((stage) => stage.name === task.stage
+        ? { ...stage, brief: Brief.make('A changed assignment.') } : stage) as unknown as typeof task.direction.value.stages,
     }, task.direction)
     const events = yield* journal.eventsAfter(sent.state.read)
     const updates = sessionUpdates(revised, reviewHost, events, sent.state.read)
@@ -115,6 +114,24 @@ test('the host sends a checked brief only after work starts and its basis stays 
   }))),
 ))
 
+test('task open refuses an unknown stage and derives role and reviewer from its stage', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state))
+    const draft = draftFor(started)
+    expect(yield* Effect.result(sendDraft(journal, started, { ...draft, stage: Name.make('Missing') })))
+      .toMatchObject(refused('InvalidInput'))
+    const sent = yield* sendDraft(journal, started, draft)
+    const task = sent.state.tasks.get(draft.key)!
+    expect(task.stage).toBe(draft.stage)
+    expect(task).not.toHaveProperty('role')
+    expect(task).not.toHaveProperty('reviewer')
+    expect(taskRole(task)).toBe(host.key)
+    expect(taskReviewer(task)).toBe(pipeline.key)
+  }))),
+))
+
 test('staff output carries staff text and no owner summary lead', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
@@ -124,7 +141,7 @@ test('staff output carries staff text and no owner summary lead', () => withJour
     const sent = yield* sendDraft(journal, started)
     const task = sent.state.tasks.get(taskKey)!
     const line = { line: 'Proposal', key: ProposalKey.make('proposal:staff-output-responsibility') } as const
-    const value = { _tag: 'Responsibility', role: host.key, ...host.responsibility.value,
+    const value = { _tag: 'Responsibility', role: host.key, icon: host.icon, ...host.responsibility.value,
       summary: Summary.make({ lead: Words.make('Responsibility owner lead.'), points: [Words.make('Responsibility owner point.')] }),
       introduction: 'Responsibility staff introduction',
       duties: ['Responsibility staff duty'] }
@@ -145,7 +162,7 @@ test('staff output carries staff text and no owner summary lead', () => withJour
       standards: [{ ...direction.standards[0],
         summary: { lead: 'Standard owner lead.', points: ['Standard owner point.'] },
         brief: 'Standard staff brief.' }],
-      stages: [{ ...direction.stages[0], brief: 'Stage staff content.' }],
+      stages: direction.stages.map((stage, index) => index === 0 ? { ...stage, brief: 'Stage staff content.' } : stage),
     })
     const revised = yield* acceptDirection(journal, edited.state, staffDirection, task.direction)
     const live = revised.sessions.get(boundHost)
@@ -185,6 +202,10 @@ test('a Standard scopes by the task role and context facts', () => withJournal((
     const journal = yield* open(path)
     const scoped = Schema.decodeUnknownSync(Direction)({
       ...direction,
+      ...stagesAndRelations(direction, [
+        { name: 'Write', role: host.key },
+        { name: 'Pipeline work', role: pipeline.key, reviewer: pipeline.key },
+      ]),
       facts: ['Audience'],
       standards: [
         { ...direction.standards[0], name: 'Public host', scope: { _tag: 'Where', role: { _tag: 'Role', key: host.key }, facts: [{ name: 'Audience', value: 'Public' }] }, rules: [] },

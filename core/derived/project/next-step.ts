@@ -110,12 +110,12 @@ export const availableSteps = (
     const waitingParent = task.phase._tag === 'Sent' && taskStart(project, task).admission === 'Contract'
       ? parentOf(project, task.key) : undefined
     // The staff serving the parent's role writes the promises the dependent part waits for.
-    const contract = current && waitingParent && staffOf(project, waitingParent.role)?.key === current.staff
+    const contract = current && waitingParent && staffOf(project, taskRole(waitingParent))?.key === current.staff
     // A leaf raised for a broken promise names the parent contract its role must replace;
     // one open replacement is the proposal step, not a second request.
     const contractFixWork = task.work._tag === 'Parent' && task.phase._tag === 'Split' ? task.work : undefined
     const contractFixPart = current && contractFixWork !== undefined &&
-      staffOf(project, task.role)?.key === current.staff && pendingContract(project, task.key) === undefined
+      staffOf(project, taskRole(task))?.key === current.staff && pendingContract(project, task.key) === undefined
       ? contractFixWork.partition.parts.map(({ task: key }) => project.tasks.get(key)).find((part) =>
         part !== undefined && taskMembership(project, part) === 'Current' &&
         contractFixParent(project, part)?.key === task.key)

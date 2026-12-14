@@ -1,11 +1,11 @@
 import { Effect, Schema } from 'effect'
 import { applicableContract } from './contract.ts'
-import { Fact, factValueWords } from './direction.ts'
+import { Fact, factValueWords, taskRole } from './direction.ts'
 import type { QuestionRecipient } from './question.ts'
 import type { Project } from './records.ts'
 import { staffOf } from './staff.ts'
 import type { Task } from './task.ts'
-import { AttemptNumber, Brief, Name, Rationale, ReadPosition, RoleKey, StaffKey, Summary, TaskKey, type Of } from './values.ts'
+import { AttemptNumber, Brief, Name, Rationale, ReadPosition, StaffKey, Summary, TaskKey, type Of } from './values.ts'
 
 // Why a task waits: the admission gate plus the queue, capacity, session and attempt facts the
 // engine checks, in the engine's own order. The admission answers are a subset of these tags:
@@ -50,7 +50,7 @@ export const Partition = Schema.Struct({
 // open it. A part names the fact values it was generated for. Only a part's task, order, why
 // and facts are stored on the parent.
 export const PartDraft = Schema.Struct({
-  task: TaskKey, name: Name, summary: Summary, brief: Brief, role: RoleKey, order: PartOrder, why: Rationale,
+  task: TaskKey, name: Name, summary: Summary, brief: Brief, stage: Name, order: PartOrder, why: Rationale,
   facts: Schema.Array(Fact).check(Schema.makeFilter((facts) =>
     new Set(facts.map(({ name }) => name)).size === facts.length))
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
@@ -182,7 +182,7 @@ export const taskMembership = (project: Project, task: Task): 'Current' | 'Repla
 export const senderOf = (project: Project, task: Task): QuestionRecipient | undefined => {
   const parent = parentOf(project, task.key)
   if (!parent) return { _tag: 'Human' }
-  const sender = staffOf(project, parent.role)
+  const sender = staffOf(project, taskRole(parent))
   return sender ? { _tag: 'Staff', key: sender.key } : undefined
 }
 

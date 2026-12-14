@@ -6,11 +6,11 @@ import { bootstrapSocket, observeBootstrap, stopBootstrap } from '../../../../ad
 import { projectRuns } from '../../../../adapters/live/project-runs.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal } from '../../../../src/store/project.probe.ts'
-import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
+import { acceptStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
 import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
-import { TaskKey, type Of , AiStaff } from '../../../schema/project.ts'
+import { Direction, TaskKey, type Of, Staff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { digest } from '../../../services/project.ts'
 import {
@@ -21,7 +21,7 @@ import {
 // reconciled after a restart. These replays use the real run-record area, real tmux panes,
 // and the shipped `projectRuns` reconciler, not a rewritten state.
 
-const shellStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, launch: 'sh -c "sleep 90"' })
+const shellStaff = Schema.decodeUnknownSync(Staff)({ ...staff, launch: 'sh -c "sleep 90"' })
 
 const token = (run: string) => 'run.' + run + '.' + '8'.repeat(64)
 const runArea = (dir: string, _journal: Journal, _path: string) =>
@@ -95,23 +95,27 @@ const groupHead = TaskKey.make('task:group-first')
 const groupSecond = TaskKey.make('task:group-second')
 const groupThird = TaskKey.make('task:group-third')
 const groupWaiting = (journal: Journal) => Effect.gen(function* () {
-  const hostStaff = Schema.decodeUnknownSync(AiStaff)({
-    ...staff, roles: [host.key], subagents: 2, launch: 'sh -c "sleep 90"',
+  const hostStaff = Schema.decodeUnknownSync(Staff)({
+    ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] }, launch: 'sh -c "sleep 90"',
   })
-  const makerStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
-  const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({
-    ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1,
+  const makerStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: { _tag: 'None' } })
+  const pipelineStaff = Schema.decodeUnknownSync(Staff)({
+    ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] },
   })
   const opened = yield* create(journal, [maker], hostStaff)
   const staffed = yield* acceptStaffing(journal, opened.state, {
     staff: new Map([[hostStaff.key, hostStaff], [makerStaff.key, makerStaff], [pipelineStaff.key, pipelineStaff]]),
     subscriptions: new Map([[subscription.key, subscription]]),
   })
-  const active = yield* activateTasks(journal, staffed, promptDirection)
+  const selected = Schema.decodeUnknownSync(Direction)({
+    ...promptDirection,
+    ...stagesAndRelations(promptDirection, [{ name: 'Write', role: host.key, reviewer: maker.key }]),
+  })
+  const active = yield* activateTasks(journal, staffed, selected)
   let state = (yield* startWork(journal, active)).state
   const { key: ignored, ...draft } = draftFor(state, groupParent, host, maker)
   const parts = [groupHead, groupSecond, groupThird].map((key) => ({
-    task: key, name: String(key), summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+    task: key, name: String(key), summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write',
     order: { _tag: 'Independent' as const },
     why: 'This part runs beside its siblings under the parent’s contract.',
   }))

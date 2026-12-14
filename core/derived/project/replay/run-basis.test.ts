@@ -9,8 +9,8 @@ import { expect, test } from 'bun:test'
 import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
-import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { direction } from '../../../../src/store/proposal.probe.ts'
+import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
+import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { activateTasks, draftFor, reviewAs } from '../../../../src/store/task.probe.ts'
 import { Authority, submit } from '../../../actions/project.ts'
@@ -26,7 +26,7 @@ const check = 'runBasis'
 const kinds = ['success', 'fault', 'mutant'] as const
 const itemFacts = (item: string) => [{ name: 'Item', value: item }]
 const part = (task: Of<typeof TaskKey>, item: string, name = 'Item ' + item) => ({
-  task, name, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', role: host.key,
+  task, name, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', stage: 'Work',
   order: { _tag: 'Independent' as const }, why: 'One item.', facts: itemFacts(item),
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
@@ -52,10 +52,10 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
   const selected = Schema.decodeUnknownSync(Direction)({
     ...direction, name: 'Refresh the deliverable', summary: { lead: 'Refresh each item and report it.', points: ['Each item is reported with its evidence.'] },
     brief: 'Work the item the change set names.', standards: [], facts: ['Item', 'basis', 'mode'],
-    stages: [
-      { ...direction.stages[0], name: 'Change set', brief: 'Compute the change set and report each item.' },
-      { ...direction.stages[0], name: 'Work', brief: 'Do the changed item.' },
-    ],
+    ...stagesAndRelations(direction, [
+      { name: 'Change set', role: direction.stages[0]!.role, brief: 'Compute the change set and report each item.' },
+      { name: 'Work', role: direction.stages[0]!.role, brief: 'Do the changed item.' },
+    ]),
   })
   const opened = yield* create(journal)
   return (yield* startWork(journal, yield* activateTasks(journal, opened.state, selected))).state

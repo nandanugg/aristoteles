@@ -25,8 +25,8 @@ outside it. A deliverable is the result one task owes; the artifact is where it 
 
 Three shapes cover most work:
 
-- **A document region** (Shape A) is a region deliverable with `Read`/`Write` artifacts, an owner-
-  reviewed confirmation stage, and a publish `Operation`.
+- **A document region** (Shape A) is a region deliverable with `Read`/`Write` artifacts, a
+  confirmation stage whose role reviews through a Completion relation, and a publish `Operation`.
 - **A recurring fan-out refresh** (Shape B) is a root run with `basis`, a change-set stage that
   computes changed versus unchanged items, generated parts carrying item `facts`, carried
   unchanged items from the basis run's `Done` collection, and a run `budget` (`tokens`,
@@ -81,11 +81,12 @@ not acted yet.
 
 Onboarding is made of proposals. Each draft has a subject and a value:
 
-- **Direction** — the result's purpose, ordered stages, standards, rules, examples, known
-  breaks, and the fact names and artifacts a task may use.
-- **Staffing** — subscriptions and every staff assignment.
-- **Responsibility** — a role's summary, introduction, and duties.
-- **Role** — a new work role.
+- **Direction** — the result's purpose, ordered stages, its `relations` between those stages,
+  standards, rules, examples, known breaks, and the fact names and artifacts a task may use.
+- **Staffing** — subscriptions and every staff assignment, with each staff's `subagents` entry
+  or `None` and its subscription key.
+- **Responsibility** — a role's icon, summary, introduction, and duties.
+- **Role** — a new work role with its icon.
 - **Settings** — project-wide retry limit and host wait.
 - **Contract** — promises between dependent parts of one parent task.
 - **Fix** — a direction, staffing, responsibility, settings, or contract change tied to a
@@ -113,10 +114,12 @@ in the conversation.
 
 ## The review queue and groups
 
-A task review is assigned to a fresh child of the host's staff, or served by the role's own
-staff when the role has subagents. A grouped review puts every member in `members`, one
-`{ task, facts }` entry per task. One task's facts are a group of one. The group shares one
-credential and one queue position; every member gets its own outcome set.
+A task review is assigned to a fresh child of the host's staff, or worked by the reviewer
+staff itself or its children: a role in that staff's `subagents.roles` is worked by children
+running `subagents.model`, bounded by `subagents.count`, and every other role by the staff
+itself. A grouped review puts every member in `members`, one `{ task, facts }` entry per task.
+One task's facts are a group of one. The group shares one credential and one queue position;
+every member gets its own outcome set.
 
 The host queue is the ordered set of reviews waiting for the host to open a child. The page
 shows the queue and the host's next step. A review command only observes: it never changes the
@@ -125,11 +128,13 @@ it would change as a finding.
 
 ## Tasks and attempts
 
-A task is one brief for one role under one accepted direction version, with the facts that place
+A task is one brief for one stage under one accepted direction version, with the facts that place
 it and a review that decides it. Its facts name the deliverable and the artifacts it works on. A
-task has a key, name, summary, brief, role, reviewer role, direction version, facts, and questions.
-The summary is written for the owner in Pyramid order; the brief is the staff instruction. A leaf task
-is one attempt. A parent task owns a partition of parts.
+task has a key, name, summary, brief, `stage`, direction version, facts, and questions. The
+stage names a stage of the direction version: its `role` works the task, and its reviewer is the
+role of the stage named by that stage's outgoing Completion relation. Both are derived and never
+stored on the task. The summary is written for the owner in Pyramid order; the brief is the
+staff instruction. A leaf task is one attempt. A parent task owns a partition of parts.
 
 An attempt is one agent in one session producing one result for one review. The attempt record
 pins its number, actor, location, feedback, contract, and retry limit when it begins. A later
@@ -169,18 +174,20 @@ The earlier attempt it replaced was already observed when this attempt began.
 
 An ended or absent executor starts a fresh attempt from `Sent`: the return is shown with its
 feedback and previous result, and pickup begins the next numbered attempt under the current
-staff serving the role. A crash before the returned attempt reports again leaves that attempt
-unsettled; the next attempt must observe it before fresh work. This is derived from the
+staff serving the stage's role. A crash before the returned attempt reports again leaves that
+attempt unsettled; the next attempt must observe it before fresh work. This is derived from the
 attempt's own review feedback and the reviewed result it keeps — never from a separate flag.
 
 The task keeps its retry count and feedback. The next attempt reads both. A task returned to its
-role stays with that role; whichever staff serves it now continues from the result and feedback,
-and pickup checks capacity like any start.
+stage stays with that stage's role; whichever staff serves it now continues from the result and
+feedback, and pickup checks capacity like any start.
 
 ## Splits and contracts
 
 A partition has `why`, `reviewFit`, and one or more parts. Each part names its task, name,
-summary, brief, role, order, why it fits, and the `facts` of the item it works on. No part stores a stage range.
+summary, brief, `stage`, order, why it fits, and the `facts` of the item it works on. Its role
+and reviewer derive from its stage and its outgoing Completion relation. No part stores a stage
+range.
 The order is:
 
 - `Independent` — starts on its own.

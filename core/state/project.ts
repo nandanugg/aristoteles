@@ -11,7 +11,7 @@ import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
 import { hostRole,
-  EventNumber, Name, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, namedArtifacts, activeWork, validateRunFacts, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, aiStaffByKey, aiStaffOf, staffOf,
+  EventNumber, Name, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, namedArtifacts, activeWork, validateRunFacts, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, taskReviewer, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
   type LiveSession, type Of, type PartitionDraft, type Project, type ProjectEvent, type ProposalValue, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
@@ -54,9 +54,13 @@ const applyProjectMove = (project: Projection, event: ProjectEvent, history: His
         staff.roles.some((role) => !roles.has(role))) {
       return Result.fail(refuse('InvalidInput', Rationale.make('The project needs distinct roles and an assigned host.')))
     }
-    if (staff.subscription.key !== subscription.key)
+    if (staff.subscription !== subscription.key)
       return Result.fail(refuse('InvalidInput', Rationale.make('Use the listed subscription for the initial staff.')))
-    if (staff.subagents === 0) return Result.fail(refuse('StaffingMinimum', Rationale.make('The onboarding host needs a subagent.')))
+    const subagents = staff.subagents
+    const nonWork = staff.roles.map((key) => roles.get(key)!).filter(({ _tag }) => _tag !== 'Work')
+    if (nonWork.length > 0 && (subagents._tag !== 'Present' ||
+        nonWork.some(({ key }) => !subagents.roles.includes(key))))
+      return Result.fail(refuse('StaffingMinimum', Rationale.make('Host and pipeline each need access to a subagent.')))
     return Result.succeed({
       owner, roles,
       openedIn: number,
@@ -76,7 +80,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
   if (!activation) return wrongMove()
   if (activation.work.startedIn > read || project.tasks.has(key)) return stale()
   const save = (
-    draft: Pick<Task, 'name' | 'summary' | 'brief' | 'role' | 'direction' | 'facts' | 'reviewer'>,
+    draft: Pick<Task, 'name' | 'summary' | 'brief' | 'stage' | 'direction' | 'facts'>,
     work: Task['work'] | { readonly _tag: 'Parent'; readonly partition: PartitionDraft; readonly previous: readonly Of<typeof TaskKey>[]; readonly acceptedIn: Of<typeof EventNumber> },
     phase: Task['phase'], partition?: PartitionDraft,
   ): Result.Result<Project, Refusal> => {
@@ -87,17 +91,29 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
     if (runProblem) return Result.fail(refuse('InvalidInput', runProblem))
     if (namedArtifacts(draft.direction.value, draft.facts).length > 1)
       return Result.fail(refuse('InvalidInput', Rationale.make('A task may name only one artifact.')))
-    const role = roleOf(project, draft.role)
+    const stage = draft.direction.value.stages.find(({ name }) => name === draft.stage)
+    if (!stage)
+      return Result.fail(refuse('InvalidInput', Rationale.make('Name a stage of the task’s direction.')))
+    const completions = draft.direction.value.relations.filter(({ kind, from }) =>
+      kind === 'Completion' && from === stage.name)
+    const completion = completions[0]
+    const reviewed = completion && draft.direction.value.stages.find(({ name }) => name === completion.to)
+    if (completions.length !== 1 || !reviewed)
+      return Result.fail(refuse('InvalidInput', Rationale.make(
+        'The task’s stage needs one outgoing Completion relation to a stage of its direction.')))
+    const roleKey = stage.role
+    const role = roleOf(project, roleKey)
     if (!role) return wrongActor()
     const responsibility = responsibilityOf(project, role.key)
     if (!responsibility) return wrongActor()
-    if (!staffOf(project, draft.role))
+    if (!staffOf(project, roleKey))
       return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
     if (responsibility.acceptedIn > read) return stale()
-    const reviewer = roleOf(project, draft.reviewer.key)
+    const reviewerKey = reviewed.role
+    const reviewer = roleOf(project, reviewerKey)
     const reviewerResponsibility = reviewer && responsibilityOf(project, reviewer.key)
     if (!reviewer || !reviewerResponsibility) return wrongActor()
-    if (!staffOf(project, draft.reviewer.key))
+    if (!staffOf(project, reviewerKey))
       return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
     if (reviewerResponsibility.acceptedIn > read) return stale()
     if (edge(taskLine, 'null', event.move, phase._tag) !== 'Allowed') return wrongMove()
@@ -134,7 +150,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
     if (!part || !Schema.toEquivalence(Part)(part, partOf(event.input))) return wrongMove()
     return save(childDraft(parent, event.input), sent, sentPhase)
   }
-  const resolve = (draft: Omit<typeof event.input, '_tag'>): Result.Result<Pick<Task, 'name' | 'summary' | 'brief' | 'role' | 'direction' | 'facts' | 'reviewer'>, Refusal> => {
+  const resolve = (draft: Omit<typeof event.input, '_tag'>): Result.Result<Pick<Task, 'name' | 'summary' | 'brief' | 'stage' | 'direction' | 'facts'>, Refusal> => {
     const pinned = draft.direction
     const value = guidanceValue(history.guidance, pinned)
     if (!value || value._tag !== 'Direction') return Result.fail(refuse('Stale', Rationale.make(
@@ -180,7 +196,7 @@ const applySessionMove = (project: Project, event: SessionEvent): Result.Result<
       return Result.succeed({ ...project, sessions })
     }
     const activation = project.phase
-    const host = aiStaffOf(project, hostRole(project).key)
+    const host = staffOf(project, hostRole(project).key)
     if (activation._tag === 'RollingBack' && host?.key === staff) return wrongMove()
     const live: LiveSession = { _tag: 'Live', key, staff, staffedIn, startedIn: number, changedIn: number, address: event.input.address }
     sessions.set(key, live)
@@ -218,7 +234,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
     if (event.from === null) {
       if (existing) return stale()
       const { to: recipient, text, expects } = event.input
-      if (recipient._tag === 'Staff' && !aiStaffByKey(project, recipient.key)) return wrongActor()
+      if (recipient._tag === 'Staff' && !staffByKey(project, recipient.key)) return wrongActor()
       const question = { key, from: actor, to: recipient, text, state: { _tag: 'Open' }, changedIn: number } as const
       switch (expects._tag) {
         case 'ShortAnswer': return store({ ...question, expects })
@@ -283,7 +299,7 @@ const applyQuestionMove = (project: Project, event: QuestionEvent): Result.Resul
       const proposal = project.proposals.get(owner.key)
       if (!proposal || proposal.subject.value._tag !== 'Staffing') return wrongMove()
       if (event.from === null) {
-        if (actor._tag !== 'Staff' || actor.key !== aiStaffOf(project, hostRole(project).key)?.key || event.input.to._tag !== 'Human')
+        if (actor._tag !== 'Staff' || actor.key !== staffOf(project, hostRole(project).key)?.key || event.input.to._tag !== 'Human')
           return wrongActor()
         if (proposal.phase._tag !== 'Drafting' || proposal.changedIn > read ||
             [...proposal.questions.values()].some((question) => currentQuestion(proposal, question))) return stale()
@@ -442,7 +458,7 @@ const dispatchCohort = (
 ): Readonly<{ token: Of<typeof EventNumber>; members: readonly Of<typeof TaskKey>[] }> | undefined => {
   if (!before || event.line !== 'Task' || event.from !== 'Reviewing' || event.move !== 'assign') return undefined
   const task = before.tasks.get(event.key)
-  if (!task || aiStaffOf(before, task.reviewer.key)?.subagents !== 0) return undefined
+  if (!task || staffOf(before, taskReviewer(task))?.subagents._tag !== 'None') return undefined
   const [group] = hostTaskGroups(before)
   if (!group || group.head.key !== event.key || group.members.length < 2 ||
       nextHostReview(before)?.key !== event.key) return undefined

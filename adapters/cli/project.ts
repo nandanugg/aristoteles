@@ -8,7 +8,7 @@ import { onboardingProposals, onboardingSteps } from '../../core/derived/project
 import { ownerWaits } from '../../core/derived/project/owner-waits.ts'
 import { readProject, readProjectWithHistory } from '../../core/actions/staff-session.ts'
 import {
-  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, Version, aiStaffByKey, aiStaffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
+  Assessment, BudgetMinutes, EventNumber, Found, Name, Projection, Proposal, ProposalKey, ProjectName, Rationale, ReadPosition, Refusal, ReviewFacts, ReviewGroup, Runner, StaffSessionKey, StaffKey, TaskKey, TaskReviewFacts, TokenCount, Version, staffByKey, staffOf, hostRole, hostSession, latestSession, raisedReason, liveSession, pinnedContracts, projectLine, promptCriteriaIn, proposalReviewDirection, proposalReviewRules, proposalReviewText, refuse, runnerId, settingsOf, staffOfSession, staffedIn, taskDropRequest, taskPromptCriteria, taskReviewCriteria, type Of, type Project, type StoredEvent, type Submission, type Task,
 } from '../../core/schema/project.ts'
 import { currentHost, currentRunner, dbPath, guidancePath, LaunchNonce, openGuidanceStore, openProjectJournal, ProjectCredential, projectJournalMissing, projectLock, workArea, type Committed, type Journal } from '../../core/services/project.ts'
 import { runReadyTaskCommands } from '../../core/effects/project-commands.ts'
@@ -137,7 +137,7 @@ const words = (event: { readonly number: typeof EventNumber.Type }) =>
   'Committed event ' + event.number + '.'
 const commitWords = ({ event, following }: Committed) => [event, ...following].map(words)
 
-const openingShape = 'Expected owner: { _tag: Human }, roles: [exactly one Host, exactly one Pipeline, and any Work roles], staff: { key, name, model, launch, subagents, roles, subscription, why }, and subscription: { key, provider, account, plan, usageWindow, sessions, estimate }.'
+const openingShape = 'Expected owner: { _tag: Human }, roles: [exactly one Host, exactly one Pipeline, and any Work roles; each { key, _tag, name, icon: an http or https URL, responsibility }], staff: { key, name, model, launch, subagents: { _tag: None } | { _tag: Present, count, model, roles }, roles, subscription: a subscription key, why }, and subscription: { key, provider, account, plan, usageWindow, sessions, estimate }.'
 const oneLine = (text: string) => text.replaceAll(/\s+/gu, ' ').trim()
 const openingIssue = (input: unknown, message: string) => {
   if (message.includes('["roles"]') && message.startsWith('Expected <filter>')) {
@@ -220,7 +220,7 @@ const commandWords = (parsed: ReturnType<typeof parseArgs>): readonly string[] =
 const hostOpening = () => ({
   owner: { _tag: 'Human' },
   roles: [
-    { _tag: 'Host', key: 'role:host', name: 'Host',
+    { _tag: 'Host', key: 'role:host', name: 'Host', icon: 'https://example.com/icons/host.svg',
       responsibility: { number: 1, acceptedIn: 1, value: {
         summary: {
           lead: 'Sends scoped work to the role a direction names.',
@@ -228,7 +228,7 @@ const hostOpening = () => ({
         },
         introduction: 'Read the project and establish the scope.',
         duties: ['Send a task with one role drawn from an accepted direction.'] } } },
-    { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline',
+    { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline', icon: 'https://example.com/icons/pipeline.svg',
       responsibility: { number: 1, acceptedIn: 1, value: {
         summary: {
           lead: 'Finds the cause when work is raised and drafts the fix.',
@@ -239,9 +239,10 @@ const hostOpening = () => ({
   ],
   staff: {
     _tag: 'Staff', key: 'staff:host', name: 'Host staff', roles: ['role:host', 'role:pipeline'],
-    subagents: 2, model: 'host', launch: 'host',
+    subagents: { _tag: 'Present', count: 2, model: 'host', roles: ['role:host', 'role:pipeline'] },
+    model: 'host', launch: 'host',
     why: 'The host runs the project and its reviews.',
-    subscription: { key: 'subscription:host' },
+    subscription: 'subscription:host',
   },
   subscription: {
     key: 'subscription:host', provider: 'local', account: 'default', plan: 'standard',
@@ -514,7 +515,7 @@ const projectCommand = (
   }
   if (startRequest) {
     const address = yield* currentRunner(env)
-    const host = aiStaffOf(project, hostRole(project).key)
+    const host = staffOf(project, hostRole(project).key)
     if (!host) return yield* Effect.fail(invalid())
     const latest = [...project.sessions.values()].findLast((session) => session.staff === host.key)
     const existing = latest ? project.sessions.get(latest.key) : undefined
@@ -570,7 +571,7 @@ const projectCommand = (
     yield* requireOwner
     if (act === 'launch') {
       const host = hostSession(project) ?? (() => {
-        const assigned = aiStaffOf(project, hostRole(project).key)
+        const assigned = staffOf(project, hostRole(project).key)
         return assigned ? latestSession(project, assigned) : undefined
       })()
       const runner = host?._tag === 'Live' || host?._tag === 'Paused' ? host.address
@@ -589,7 +590,7 @@ const projectCommand = (
         if (phase === 'Live' || Date.now() >= deadline) break
         if (runner._tag === 'Pane' && observeBootstrap(io.cwd, key.slice(8)) === 'ended') {
           return ['Staff session ' + key, words(result.event),
-            `The session was created, but its pane exited. Check the staff launch template ${aiStaffByKey(project, staff)?.launch ?? '(unknown)'}.`]
+            `The session was created, but its pane exited. Check the staff launch template ${staffByKey(project, staff)?.launch ?? '(unknown)'}.`]
         }
         yield* Effect.promise(() => Bun.sleep(100))
       }

@@ -1,20 +1,22 @@
 # Split work
 
 The sender judges what fits the assignee's staff and model. For a root task, the owner is the
-sender. For a part, the staff serving the parent's role is the sender. The owner is the only
-person who can access the project, and staffing is AI staff only.
+sender. For a part, the staff serving the parent task's stage role is the sender. The owner is
+the only person who can access the project, and staffing is AI staff only.
 
 To send a root with parts, use `work send --on=<read> --file=split.yaml` from the owner's
-terminal. Include `partition` in the normal brief, along with the coordination `role`. For a
+terminal. Include `partition` in the normal brief, along with the parent task's `stage`. For a
 sent, raised, or already split task, use
 `work split [<token>] <task-key> --on=<read> --file=split.yaml` with the partition as the
 file's top-level record.
 
 A partition has `why`, `reviewFit`, and one or more `parts`. Split the work by meaning and
 deliverable, and say what fits in one cross-part review. Each part provides `task`, `name`, `summary`, `brief`,
-`role`, `order`, `why` it fits, and `facts` — the item values the part works on,
-including the artifact it names. The direction declares every fact name a part uses. No part
-stores a stage range. `order` is
+`stage`, `order`, `why` it fits, and `facts` — the item values the part works on,
+including the artifact it names. The direction declares every fact name a part uses. `stage` is
+a stage name of the pinned accepted direction version: the stage's role works the part, and the
+reviewer is the role of the stage named by the stage's outgoing Completion relation. Role and
+reviewer are derived, never stored on a part. No part stores a stage range. `order` is
 `{ _tag: Independent }`, `{ _tag: Serial, after: [earlier part keys], needs: Finished | Result }`,
 or `{ _tag: Parallel }`.
 
@@ -46,7 +48,7 @@ why: The brief named the wrong order.
 ```
 
 `work join-parts` merges adjacent parts into fewer parts. `work redistribute` changes the
-parts while keeping the part count. Both use a full partition file. A step in the direction
+parts while keeping the part count. Both use a full partition file. A stage in the direction
 with no brief is a Direction fix or ordinary work with its usual evidence; the engine has no
 stage omission move.
 
@@ -55,11 +57,11 @@ current Done results in partition order. When every part is Dropped, the sender 
 parent or replace the parts after clarifying scope. Use the same parent key and fresh keys
 for the new parts.
 
-When you split with an accepted direction, use its ordered stages as guidance for the whole
-result. The sender splits the work by meaning and deliverable, gives each part its own role,
-summary and brief, and place in the order, and states what fits in the parent's cross-part
-review. Write every `summary` in Pyramid order (`lead`, then supporting `points`) and never
-open it by repeating the item's own name; `brief` is the staff instruction.
+When you split with an accepted direction, use its ordered stages and relations as guidance for
+the whole result. The sender splits the work by meaning and deliverable, gives each part its
+own stage, summary and brief, and place in the order, and states what fits in the parent's
+cross-part review. Write every `summary` in Pyramid order (`lead`, then supporting `points`)
+and never open it by repeating the item's own name; `brief` is the staff instruction.
 
 ## Runs and carried items (Shape B: a recurring fan-out refresh)
 
@@ -100,8 +102,7 @@ summary:
     - Only the changed items spend work.
     - The parent review reads the changed and carried results together.
 brief: Refresh the changed catalog items and carry the unchanged ones.
-role: role:editor
-reviewer: { _tag: Role, key: role:reviewer }
+stage: Refresh
 direction:
   kind: Direction
   name: Refresh the catalog
@@ -128,7 +129,7 @@ partition:
         points:
           - Item 3 is the only entry that changed.
       brief: Publish item 3.
-      role: role:editor
+      stage: Refresh
       order: { _tag: Independent }
       why: Item 3 changed.
       facts:
@@ -141,7 +142,7 @@ partition:
         points:
           - Item 7 is the only entry that changed.
       brief: Publish item 7.
-      role: role:editor
+      stage: Refresh
       order: { _tag: Independent }
       why: Item 7 changed.
       facts:
@@ -163,7 +164,7 @@ parts:
       points:
         - Only the named region changes.
     brief: Publish the region.
-    role: role:editor
+    stage: Edit
     order: { _tag: Independent }
     why: The region is one deliverable.
     facts:
@@ -178,7 +179,7 @@ parts:
       points:
         - It cites the published region.
     brief: Publish the summary.
-    role: role:editor
+    stage: Edit
     order: { _tag: Serial, after: [task:region], needs: Result }
     why: The summary uses the published region.
     facts:
