@@ -33,7 +33,7 @@ const second = TaskKey.make('task:l2-second')
 const line = (key: Key) => ({ line: 'Task', key } as const)
 
 const observedRule = {
-  _tag: 'Rule' as const, name: 'Observed marker', text: 'Observe the live artifact.',
+  _tag: 'Rule' as const, name: 'Observed marker', brief: 'Observe the live artifact.',
   verification: { _tag: 'Command' as const, text: 'cat marker' },
   knownBreaks: [],
   examples: { holds: [{ _tag: 'MadeUp' as const, text: 'Observed.' }], breaks: [{ _tag: 'MadeUp' as const, text: 'Not observed.' }] },
@@ -41,12 +41,12 @@ const observedRule = {
 const markerDirection = (text = 'Use clear wording.'): Direction => Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
   standards: promptDirection.standards.map((standard) => ({
-    ...standard, rules: [{ ...standard.rules[0]!, text }, observedRule],
+    ...standard, rules: [{ ...standard.rules[0]!, brief: text }, observedRule],
   })),
 })
 
 const part = (task: Key, after: readonly Key[] = [], role = host.key) => ({
-  task, name: task, goal: 'Complete the part.', role,
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role,
   order: after.length
     ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const },
@@ -132,8 +132,8 @@ const latestAccepted = (project: Project): Of<typeof DirectionVersion> => {
   }
   return found ?? project.tasks.get(taskKey)!.direction
 }
-const outcomeText = (outcome: { criterion: { text: string } }) =>
-  outcome.criterion.text
+const outcomeText = (outcome: { criterion: { readonly _tag: string; readonly text?: string; readonly brief?: string } }) =>
+  String(outcome.criterion._tag === 'Contract' ? outcome.criterion.text : outcome.criterion.brief)
 
 const openParts = (journal: Journal, value: Direction, parts = [part(first), part(second)]) => Effect.gen(function* () {
   const active = (yield* startWork(journal, yield* activateTasks(journal, (yield* create(journal)).state, value))).state
@@ -468,7 +468,7 @@ test('a recheck keeps file outcomes and re-observes command outcomes', () => wit
     const phase = accepted.tasks.get(taskKey)?.phase
     if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck') throw new Error('Expected a recheck plan')
     expect(phase.basis.changed.some((criterion) =>
-      criterion._tag === 'Rule' && criterion.text === 'Use clearer wording.')).toBe(true)
+      criterion._tag === 'Rule' && criterion.brief === 'Use clearer wording.')).toBe(true)
     expect(phase.basis.unaffected.some((outcome) => outcome.evidence._tag === 'CommandOutput')).toBe(false)
     expect(phase.basis.unaffected.some((outcome) => outcome.evidence._tag === 'Quote')).toBe(true)
     expect(phase.basis.unaffected.map(outcomeText)).not.toContain('Observe the live artifact.')

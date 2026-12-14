@@ -23,7 +23,7 @@ const byPipeline = { _tag: 'Staff', session } as const
 const why = Rationale.make('The review evidence identifies the cause.')
 const quote = (file: string) => ({ _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }) as const
 const part = (key: typeof TaskKey.Type) => ({
-  task: key, name: key, goal: 'Complete the part.', role: host.key,
+  task: key, name: key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
   order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
 })
 const plan = (key: typeof TaskKey.Type) => ({
@@ -188,7 +188,7 @@ test('a parent guidance fix reaches ReadyToReview and a breaking review returns 
     const pinned = parentReviewing.direction.value
     const findingReviewer = yield* startChild(journal, pieceDone.state, chain.root, session, 'Review')
     const reported = yield* review(journal, findingReviewer.state, chain.root, {
-      outcomes: [{ _tag: 'Holds', criterion: { _tag: 'Direction', name: pinned.name, text: pinned.text },
+      outcomes: [{ _tag: 'Holds', criterion: { _tag: 'Direction', name: pinned.name, brief: pinned.brief },
         evidence: quote('piece.txt') }],
       findings: [{ text: Rationale.make('The direction does not cover this result.'), evidence: quote('piece.txt') }],
     })
@@ -204,7 +204,7 @@ test('a parent guidance fix reaches ReadyToReview and a breaking review returns 
 
     const acceptedDirection = Schema.decodeUnknownSync(Direction)({ ...promptDirection,
       standards: promptDirection.standards.map((standard) => ({ ...standard,
-        rules: standard.rules.map((rule) => ({ ...rule, text: 'Use a clearer parent result.' })),
+        rules: standard.rules.map((rule) => ({ ...rule, brief: 'Use a clearer parent result.' })),
       })),
     })
     const submitted = (yield* cliProposal(journal, assessed, { ...proposalLine, move: 'submit', input: {
@@ -237,7 +237,7 @@ test('a parent guidance fix reaches ReadyToReview and a breaking review returns 
     const parentReviewer = yield* startChild(journal, pieceRechecked.state, chain.root, session, 'Review')
     const criterion = fixed!.value
     const returned = yield* review(journal, parentReviewer.state, chain.root, {
-      outcomes: [{ _tag: 'Breaks', criterion: { _tag: 'Direction', name: criterion.name, text: criterion.text },
+      outcomes: [{ _tag: 'Breaks', criterion: { _tag: 'Direction', name: criterion.name, brief: criterion.brief },
         evidence: quote('piece.txt') }],
       findings: [],
     })
@@ -248,7 +248,7 @@ test('a parent guidance fix reaches ReadyToReview and a breaking review returns 
     expect(Number(resumed?.retryCount)).toBe(0)
     if (resumed?.phase._tag !== 'Sent') throw new Error('Expected the cited leaf to join the queue')
     expect(resumed.phase.feedback).toMatchObject({ _tag: 'Review',
-      breaks: [{ _tag: 'Breaks', criterion: { _tag: 'Direction', name: criterion.name, text: criterion.text } }],
+      breaks: [{ _tag: 'Breaks', criterion: { _tag: 'Direction', name: criterion.name, brief: criterion.brief } }],
     })
     const replay = Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))
     expect(replay).toEqual(returned.state)
@@ -280,8 +280,8 @@ test('the whole rewrites the direction text and its standard', () =>
     const done = yield* finishPart(journal, chain.state, piece, 'piece.txt')
     const whole = yield* guidanceRaised(journal, done.state, chain.root, 'piece.txt')
     const before = whole.tasks.get(chain.root)!.direction.value
-    const rewritten = { ...before, text: 'State the whole result’s purpose.',
-      standards: before.standards.map((standard) => ({ ...standard, text: 'Check agreement between the parts.' })) }
+    const rewritten = { ...before, brief: 'State the whole result’s purpose.',
+      standards: before.standards.map((standard) => ({ ...standard, brief: 'Check agreement between the parts.' })) }
     const wholeFix = yield* submitFix(journal, whole, chain.root, rewritten)
     expect(wholeFix.state.proposals.get(proposalLine.key)?.phase._tag).toBe('Reviewing')
   })))))
@@ -296,7 +296,7 @@ test('a segment parent changes one standard’s text', () =>
     const segment = yield* guidanceRaised(journal, leafDone.state, t2, 'leaf.txt')
     const before = segment.tasks.get(t2)!.direction.value
     const standardOnly = { ...before,
-      standards: before.standards.map((standard) => ({ ...standard, text: 'Check the segment across its parts.' })) }
+      standards: before.standards.map((standard) => ({ ...standard, brief: 'Check the segment across its parts.' })) }
     const segmentFix = yield* submitFix(journal, segment, t2, standardOnly)
     expect(segmentFix.state.proposals.get(proposalLine.key)?.phase._tag).toBe('Reviewing')
   })))))
@@ -309,10 +309,10 @@ test('a leaf cannot rewrite the direction text or a standard instead of one rule
     const queued = (yield* recordTaskCommands(journal, taskKey, reported.read, [])).state
     const raised = yield* guidanceRaised(journal, queued, taskKey, 'output')
     const before = raised.tasks.get(taskKey)!.direction.value
-    const rewritten = { ...before, text: 'A different direction text.' }
+    const rewritten = { ...before, brief: 'A different direction text.' }
     const refused = yield* Effect.result(submitFix(journal, raised, taskKey, rewritten))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
-    const standard = { ...before, standards: before.standards.map((entry) => ({ ...entry, text: 'A different standard.' })) }
+    const standard = { ...before, standards: before.standards.map((entry) => ({ ...entry, brief: 'A different standard.' })) }
     const alsoRefused = yield* Effect.result(submitFix(journal, raised, taskKey, standard))
     expect(alsoRefused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
   })))))

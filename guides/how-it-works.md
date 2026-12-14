@@ -125,9 +125,10 @@ it would change as a finding.
 
 ## Tasks and attempts
 
-A task is one goal for one role under one accepted direction version, with the facts that place
+A task is one brief for one role under one accepted direction version, with the facts that place
 it and a review that decides it. Its facts name the deliverable and the artifacts it works on. A
-task has a key, name, goal, role, reviewer role, direction version, facts, and questions. A leaf task
+task has a key, name, summary, brief, role, reviewer role, direction version, facts, and questions.
+The summary is written for the owner in Pyramid order; the brief is the staff instruction. A leaf task
 is one attempt. A parent task owns a partition of parts.
 
 An attempt is one agent in one session producing one result for one review. The attempt record
@@ -137,7 +138,7 @@ limit the same way.
 
 The task phases are `Sent`, `Working`, `ReadyToReview`, `Reviewing`, `Done`, `Split`, `Raised`,
 `Requested`, and `Dropped`. A leaf follows the result line; a parent collects its parts before
-review. The brief prints the goal, pinned versions, stages, criteria, phase, and feedback.
+review. `work brief` prints the staff brief, pinned versions, stages, criteria, phase, and feedback.
 
 ## Unsettled work
 
@@ -178,8 +179,8 @@ and pickup checks capacity like any start.
 
 ## Splits and contracts
 
-A partition has `why`, `reviewFit`, and one or more parts. Each part names its task, name, goal,
-role, order, why it fits, and the `facts` of the item it works on. No part stores a stage range.
+A partition has `why`, `reviewFit`, and one or more parts. Each part names its task, name,
+summary, brief, role, order, why it fits, and the `facts` of the item it works on. No part stores a stage range.
 The order is:
 
 - `Independent` — starts on its own.
@@ -200,7 +201,8 @@ its parent's facts, with the part's own values overriding a same-name fact.
 A split parent reviews the exact current Done results in partition order. `work join-parts`
 merges adjacent parts into fewer parts; `work redistribute` changes the parts while keeping the
 count. Both take the full partition. A correction or split brief for the same part uses
-`work send-back` with `{ goal, why }`.
+`work send-back` with `{ summary, brief, why }`. The correction replaces both the owner-facing
+Pyramid `summary` and the staff `brief`; the owner reads the summary and staff read the brief.
 
 Dependent parallel parts need an accepted **Contract** proposal. Each promise states what one
 part provides another, never how. A broken promise is a parent-review finding whose text is
@@ -245,7 +247,7 @@ The bound host relays the owner's instruction as an Act: the owner's words and t
 The move's bucket decides what happens:
 
 - **Direct** — applies at once as the owner's act: an answer to an owner question, a send back
-  of a proposal waiting for the owner, a raised brief correction, take as is, try again, start
+  of a proposal waiting for the owner, a raised task correction, take as is, try again, start
   work, or a settings change.
 - **Ask** — recorded as asked until the owner accepts or declines: `Drop` and `Accept`
   (a task fix, staffing, a project-wide direction, a responsibility edit, or a new role).

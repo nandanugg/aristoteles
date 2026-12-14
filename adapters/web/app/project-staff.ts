@@ -3,7 +3,7 @@ import { staffingRows, subscriptionsOf, type StaffingRow } from '../../../core/d
 import { estimateWords, usageEstimate } from '../../../core/derived/project/usage.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../../core/state/host-review.ts'
 import { addressWords, capacityWords, rowRoleWords, sessionStatusClass, threadHref } from './model.ts'
-import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState, sessionWorkWords, threadNotStopped } from '../../words/project.ts'
+import { queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState, sessionWorkWords, summaryWords, threadNotStopped } from '../../words/project.ts'
 import {
   aiStaffOf, hostRole, runnerId, staffOfSession, taskMembership, taskRole, type Project, type Role, type Staff, type StaffSession, type StoredEvent, type Task,
 } from '../../../core/schema/project.ts'
@@ -85,7 +85,7 @@ function RoleTasks({ project, role, events }: {
   if (!tasks.length) return html`<p class="muted">No task yet.</p>`
   return html`<ul class="staff-tasks" aria-label=${`Tasks of ${role.name}`}>
     ${tasks.map((task) => html`<li key=${task.key}>
-      <span class="staff-task-name" title=${task.goal}>${task.name}</span>
+      <span class="staff-task-name" title=${summaryWords(task.summary)}>${task.name}</span>
       ${waitReasonChip({ project, task, events })}
     </li>`)}
   </ul>`
@@ -217,7 +217,7 @@ function ReviewGroupCards({ project }: {
       </div>
       <p class="for" title=${actor}>${actor}</p>
       <ol class="staff-group-members">
-        ${group.members.map((member) => html`<li key=${member.key} title=${member.goal}>${member.name}</li>`)}
+        ${group.members.map((member) => html`<li key=${member.key} title=${summaryWords(member.summary)}>${member.name}</li>`)}
       </ol>
     </li>`
   })
@@ -231,7 +231,7 @@ function ReviewGroupCards({ project }: {
           <span class="chip state-waiting">Waiting</span>
         </div>
         <ol class="staff-group-members">
-          ${group.members.map((task) => html`<li key=${task.key} title=${task.goal}>${task.name}</li>`)}
+          ${group.members.map((task) => html`<li key=${task.key} title=${summaryWords(task.summary)}>${task.name}</li>`)}
         </ol>
       </li>`
     })}

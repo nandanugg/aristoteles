@@ -15,6 +15,7 @@ import { questionCard } from './project-question.ts'
 import { taskControls, taskPanel, taskStateWords } from './task.ts'
 import { kindWord, raiseLabel, waitKey } from './project-waits.ts'
 import { waitReasonWords } from '../../words/project.ts'
+import { summaryView } from './summary.ts'
 
 // The staff who holds the task, with the role it serves. The row says both, so a name is always
 // read with the role it sits in; the card's own `for` line says the same role.
@@ -47,7 +48,7 @@ function TaskLine({ task, project, history, events, submit, selectedKey, onToggl
         onClick=${() => onToggle(task.key)}>
         <span class="card-head"><strong class="task-title">${task.name}</strong>
           <span class=${`state ${task.phase._tag.toLowerCase()}`}>${taskStateWords(task.phase)}</span></span>
-        <span class="desc">${task.goal}</span>
+        <span class="desc">${summaryView({ summary: task.summary })}</span>
         <span class="for">${holderWords(project, task)}</span>
         ${reason ? html`<span class="wait-words">
           <span class="chip reason-chip">${reason.label}</span>
@@ -98,7 +99,7 @@ function BoardView({ project, history, events, submit, openDirection }: Pick<Scr
             <span class=${`chip kind-${waitKind(wait).toLowerCase()}`}>${kindWord(waitKind(wait))}</span>
             <p class="decision" title=${task.key}>${task.name}</p>
           </div>`}
-        <p class="muted">${task.goal}</p>
+        <p class="muted">${summaryView({ summary: task.summary })}</p>
       </div>
       <div class="wait-acts">
         ${taskControls({ project, task, history, events, now, submit, compact: true })}

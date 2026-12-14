@@ -25,7 +25,7 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
 })
 
 const firstPart = {
-  task: TaskKey.make('task:first'), name: 'First part', goal: 'Write the first part.',
+  task: TaskKey.make('task:first'), name: 'First part', summary: { lead: 'Write the first part.', points: ['Write the first part.'] }, brief: 'Write the first part.',
   role: 'role:host', order: { _tag: 'Parallel' }, why: 'It can run beside its sibling.',
 } as const
 
@@ -33,7 +33,7 @@ const partition = {
   why: 'Run the two parts together.', reviewFit: 'One review reads the whole change.',
   parts: [
     firstPart,
-    { task: TaskKey.make('task:second'), name: 'Second part', goal: 'Write the second part.', role: 'role:host', order: { _tag: 'Parallel' }, why: 'It can run beside the first.' },
+    { task: TaskKey.make('task:second'), name: 'Second part', summary: { lead: 'Write the second part.', points: ['Write the second part.'] }, brief: 'Write the second part.', role: 'role:host', order: { _tag: 'Parallel' }, why: 'It can run beside the first.' },
   ],
 } as const
 
@@ -49,7 +49,7 @@ const repartition = {
   why: 'Run the first part beside a new third part.', reviewFit: 'One review reads the whole change.',
   parts: [
     firstPart,
-    { task: TaskKey.make('task:third'), name: 'Third part', goal: 'Write the third part.', role: 'role:host', order: { _tag: 'Parallel' }, why: 'It can run beside the first.' },
+    { task: TaskKey.make('task:third'), name: 'Third part', summary: { lead: 'Write the third part.', points: ['Write the third part.'] }, brief: 'Write the third part.', role: 'role:host', order: { _tag: 'Parallel' }, why: 'It can run beside the first.' },
   ],
 } as const
 

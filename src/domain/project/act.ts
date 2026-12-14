@@ -5,8 +5,8 @@ import { PartitionDraft, taskDropDisposition, taskMembership } from './task-tree
 import { FoundField, attemptToDrop, raisedReason, unsettledAttempt } from './task.ts'
 import { line, Risk } from './lines.ts'
 import {
-  EventNumber, Goal, HostWait, Markdown, ProposalKey, QuestionKey, Rationale, RelayedActKey,
-  RetryLimit, StaffSessionKey, StoredActor, TaskKey, type Of,
+  Brief, EventNumber, HostWait, Markdown, ProposalKey, QuestionKey, Rationale, RelayedActKey,
+  RetryLimit, StaffSessionKey, StoredActor, Summary, TaskKey, type Of,
 } from './values.ts'
 
 // The finite ActMove is one existing line action, with its checked input; Settings opens
@@ -15,7 +15,7 @@ import {
 export const ActMove = Schema.Union([
   Schema.TaggedStruct('Answer', { owner: QuestionOwner, key: QuestionKey, answer: Answer }),
   Schema.TaggedStruct('SendBack', { proposal: ProposalKey, why: Rationale }),
-  Schema.TaggedStruct('Back', { task: TaskKey, goal: Goal, why: Rationale }),
+  Schema.TaggedStruct('Back', { task: TaskKey, summary: Summary, brief: Brief, why: Rationale }),
   Schema.TaggedStruct('TakeAsIs', { task: TaskKey, why: Rationale }),
   Schema.TaggedStruct('TryAgain', { task: TaskKey }),
   Schema.TaggedStruct('Start', {}),

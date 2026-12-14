@@ -92,7 +92,7 @@ export const criterionMultiset = (
 }
 
 // A direction's artifacts are compared by full value as a multiset: an artifact whose access,
-// count or summary changed is a removal of the old and an addition of the new, and equal
+// count or brief changed is a removal of the old and an addition of the new, and equal
 // duplicates match one-to-one.
 export type ArtifactDiff = Readonly<{
   added: readonly Artifact[]

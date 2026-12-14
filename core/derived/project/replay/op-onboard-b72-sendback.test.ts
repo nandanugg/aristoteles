@@ -23,8 +23,8 @@ const directionKey = ProposalKey.make('proposal:onboarding-direction-change')
 const actKey = RelayedActKey.make('act:onboarding-sendback')
 const line = { line: 'Proposal', key: directionKey } as const
 const why = Rationale.make('Say less about the tests.')
-const revised = (name: string, text: string) =>
-  Schema.decodeUnknownSync(Direction)({ ...direction, name: Name.make(name), text })
+const revised = (name: string, brief: string) =>
+  Schema.decodeUnknownSync(Direction)({ ...direction, name: Name.make(name), brief })
 
 // Draft the direction and submit it. An onboarding proposal goes straight to the owner: the
 // host drafts the first set, and no fresh child reviews it.

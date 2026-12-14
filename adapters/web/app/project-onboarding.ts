@@ -13,10 +13,11 @@ import { randomKey } from './keys.ts'
 import { modal } from './modal.ts'
 import { questionAnswerSubmission, questionCard } from './project-question.ts'
 import { reviewInput } from './review-input.ts'
-import { proposalStateWords } from '../../words/project.ts'
+import { proposalStateWords, summaryWords } from '../../words/project.ts'
 import { actCard } from './project-act.ts'
 import { activationPanel } from './project-activation.ts'
 import { proposalCard, proposalTitle } from './project-proposal.ts'
+import { summaryView } from './summary.ts'
 import { staffingView } from './project-staffing.ts'
 import type { ProposalReply } from './project-api.ts'
 import type { ScreenProps } from './project-shell.ts'
@@ -29,7 +30,7 @@ const stepTitle = (step: Step): string => step === 'Direction' ? 'Directions'
 const roleLabel = (role: Role): string => role._tag === 'Host' ? 'Host'
   : role._tag === 'Pipeline' ? 'Pipeline role' : role.name
 // The old principle tags: each accepted standard whose scope names this role (or everyone),
-// with the standard's own text as the hover question.
+// with the standard's owner summary as the hover question.
 const principlesFor = (project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, role: Role) => {
   const seen = new Set<string>()
   return acceptedDirections(project, guidance).flatMap((version) => version.value._tag !== 'Direction' ? [] :
@@ -39,7 +40,7 @@ const principlesFor = (project: Project, guidance: ReadonlyMap<Of<typeof Name>, 
         (scope.role._tag === 'Anyone' || scope.role.key === role.key)
       if (!applies || seen.has(String(standard.name))) return []
       seen.add(String(standard.name))
-      return [{ name: standard.name, text: standard.text }]
+      return [{ name: standard.name, summary: standard.summary }]
     }))
 }
 const waiting = (proposals: readonly Proposal[]) =>
@@ -111,13 +112,12 @@ function DirectionStep({ project, onDirection, onAccept, onNext, settled }: {
       const open = [...proposal.questions.values()].find((question) => question.state._tag === 'Open')
       const loading = proposal.phase._tag === 'Drafting' || proposal.phase._tag === 'Reviewing'
       const title = loading ? 'Assessing new direction…' : value.name
-      const summary = open ? open.text : value.summary
       return html`<button class="review-card" key=${proposal.key} id=${proposal.key} data-state=${proposal.phase._tag}
         onClick=${() => onDirection(proposal.key)}>
         <span class="review-card-top"><span class="chip review-state" data-state=${state}>${state}</span></span>
         <strong>${title}</strong>
-        ${summary && String(summary) !== String(title)
-          ? html`<span class="review-description">${summary}</span>` : null}
+        ${open ? html`<span class="review-description">${open.text}</span>`
+          : loading ? null : html`<span class="review-description">${summaryView({ summary: value.summary })}</span>`}
         ${loading ? html`<div class="review-progress" role="progressbar" aria-label=${state}></div>` : null}
       </button>`
     })}</div>`
@@ -167,11 +167,11 @@ function RoleStep({ project, guidance, onRole, onNewRole, onAccept, onNext, sett
         return html`<button class="review-card" key=${role.key} data-state=${state} onClick=${() => onRole(role)}>
           <span class="review-card-top"><span class="chip review-state" data-state=${state}>${state}</span>
             ${role._tag === 'Work' ? null : html`<span class="muted">Built in</span>`}</span>
-          <strong>${roleLabel(role)}</strong><span class="review-description">${responsibility.summary}</span>
+          <strong>${roleLabel(role)}</strong><span class="review-description">${summaryView({ summary: responsibility.summary })}</span>
           ${staff ? html`<span class="muted">Allowed subagents · ${staff.subagents}</span>` : null}
           ${principlesFor(project, guidance, role).length ? html`<div class="review-tags">
             ${principlesFor(project, guidance, role).map((principle) => html`<span class="chip" key=${principle.name}
-              title=${principle.text}>${principle.name}</span>`)}</div>` : null}
+              title=${summaryWords(principle.summary)}>${principle.name}</span>`)}</div>` : null}
           ${revising ? html`<div class="review-progress" role="progressbar" aria-label="Revising role"></div>` : null}
         </button>`
       })}
@@ -183,7 +183,7 @@ function RoleStep({ project, guidance, onRole, onNewRole, onAccept, onNext, sett
         return html`<button class="review-card" key=${proposal.key} id=${proposal.key} data-state=${proposal.phase._tag}
           onClick=${() => onNewRole(proposal)}>
           <span class="review-card-top"><span class="chip review-state" data-state=${state}>${state}</span></span>
-          <strong>${loading ? 'Assessing new role…' : value.name}</strong><span class="review-description">${value.summary}</span>
+          <strong>${loading ? 'Assessing new role…' : value.name}</strong><span class="review-description">${summaryView({ summary: value.summary })}</span>
           ${loading ? html`<div class="review-progress" role="progressbar" aria-label="Assessing role"></div>` : null}
         </button>`
       })}
@@ -232,14 +232,14 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
   return modal({
     title: Name.make(roleLabel(role)), kind: Name.make('onboarding-modal'), headingAside: null, onClose,
     children: html`<div class="review-detail">
-      <p class="role-responsibility">${responsibility.summary}</p>
+      <p class="role-responsibility">${summaryView({ summary: responsibility.summary })}</p>
       <p class="muted">${responsibility.introduction}</p>
       <ul>${responsibility.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>
       ${staffOf(project, role.key) ? html`<p class="muted">Allowed subagents · ${staffOf(project, role.key)!.subagents}</p>` : null}
       ${principlesFor(project, guidance, role).length ? html`<div class="review-tags">
         ${principlesFor(project, guidance, role).map((principle) => html`<details class="principle-tag" key=${principle.name}>
-          <summary class="chip" title=${principle.text}>${principle.name}</summary>
-          <p>${principle.text}</p></details>`)}</div>` : null}
+          <summary class="chip" title=${summaryWords(principle.summary)}>${principle.name}</summary>
+          <div>${summaryView({ summary: principle.summary })}</div></details>`)}</div>` : null}
       ${related.some(({ phase }) => phase._tag === 'Drafting' || phase._tag === 'Reviewing')
         ? html`<p class="muted" role="status">The host is revising this role.</p>` : null}
       ${directions.length ? html`<section><h3>Directions</h3><div class="review-tags">
@@ -278,13 +278,15 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
             const form = event.currentTarget
             if (!(form instanceof HTMLFormElement) || busy) return
             const fields = new FormData(form)
+            const points = String(fields.get('points') ?? '').split('\n').map((point) => point.trim()).filter(Boolean)
             const value = Schema.decodeUnknownResult(ProposalValue, { onExcessProperty: 'error' })({
               _tag: 'Responsibility', role: role.key,
-              summary: fields.get('summary'), introduction: fields.get('introduction'),
+              summary: { lead: fields.get('lead'), points },
+              introduction: fields.get('introduction'),
               duties: String(fields.get('duties') ?? '').split('\n').map((duty) => duty.trim()).filter(Boolean),
             })
             if (Result.isFailure(value) || value.success._tag !== 'Responsibility') {
-              setFailure('Supply a summary, introduction and at least one duty.')
+              setFailure('Supply a summary lead, at least one point, an introduction and at least one duty.')
               return
             }
             const key = ProposalKey.make(randomKey('proposal'))
@@ -299,7 +301,8 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
             } finally { setBusy(false) }
           }}>
             <h3>What should change?</h3>
-            <label class="field">Summary<input name="summary" value=${responsibility.summary} required /></label>
+            <label class="field">Lead<input name="lead" value=${responsibility.summary.lead} required /></label>
+            <label class="field">Points<textarea name="points" required>${responsibility.summary.points.join('\n')}</textarea></label>
             <label class="field">Introduction<textarea name="introduction" required>${responsibility.introduction}</textarea></label>
             <label class="field">Duties<textarea name="duties" required>${responsibility.duties.join('\n')}</textarea></label>
             <button class="btn primary" disabled=${busy}>Revise</button>

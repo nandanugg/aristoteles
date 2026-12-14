@@ -53,13 +53,13 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Ask`, `Judged`, `Unstaffed`, `Staffed`, `Inside`, `Outside` |
 | Tag | `Relay`, `Activation` |
 | Field | `_tag`, `accepted`, `acceptedIn`, `access`, `account`, `actor`, `acts`, `address`, `after`, `answer`, `approvedIn`, `artifacts`, `askedIn`, `assessment`, `assignment`, `cause` |
-| Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `by`, `cells`, `changed` |
+| Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `brief`, `by`, `cells`, `changed` |
 | Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `contract`, `direction`, `duties` |
 | Field | `environment`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `facts`, `feedback`, `file`, `files` |
-| Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `goal`, `hash`, `holds`, `hostWait`, `id`, `image`, `in`, `input` |
-| Field | `handle`, `introduction`, `key`, `kind`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `line`, `lines`, `max` |
+| Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `hash`, `holds`, `hostWait`, `id`, `image`, `in`, `input` |
+| Field | `handle`, `introduction`, `key`, `kind`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `lead`, `line`, `lines`, `max` |
 | Field | `members`, `minutes`, `missed`, `model`, `move`, `name`, `needs`, `number`, `observed`, `openedIn`, `options`, `order` |
-| Field | `operations`, `outcomes`, `owner`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `picks`, `plan`, `previous`, `next`, `promises` |
+| Field | `operations`, `outcomes`, `owner`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `picks`, `plan`, `points`, `previous`, `next`, `promises` |
 | Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `read` |
 | Field | `reason`, `relayedBy`, `ref`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `review`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
 | Field | `risk`, `role`, `roles`, `rows`, `rules`, `scope`, `session`, `sessions`, `share`, `source` |
@@ -95,3 +95,5 @@ table above only.
 | Wait reason | `WaitReason` = `Ready | Replaced | Predecessor { task } | Contract { parent } | ReviewQueue | Capacity { staff } | Paused { staff } | NoSession { staff } | Budget | Unsettled { task, attempt }`; admission answers are its `Ready`, `Predecessor`, `Contract` and `Replaced` tags |
 | Owner-wait badge | `WaitKind` = `System | Guidance | Relay | Question | Proposal | Activation` |
 | Project name | `ProjectName` = lowercase letters, digits and dashes, beginning with a letter, at most 64 characters (`billing-v2` yes; `Billing V2` and `2nd-try` no) |
+| Brief | `Brief` = the staff instruction text; carried as `brief` on Task, TaskDraft, PartDraft, Stage, Direction, Standard, Rule and Artifact, and on the Raised task correction (`work send-back`) and relayed `Back` move together with `summary` |
+| Summary | `Summary` = `{ lead, points }`: owner-facing text in Pyramid order, one `lead` sentence then a non-empty list of supporting `points`; carried on Direction, Standard, Responsibility and Task (and TaskDraft/PartDraft), and on the Raised task correction (`work send-back`) and relayed `Back` move together with `brief` |

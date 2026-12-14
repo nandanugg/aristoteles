@@ -22,7 +22,7 @@ const projectFor = (journal: Parameters<typeof create>[0]) => Effect.gen(functio
 })
 
 const part = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
   role: host.key, order: { _tag: 'Independent' } as const,
   why: 'This work fits the assigned staff model.',
 })

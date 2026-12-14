@@ -18,7 +18,7 @@ const check = 'roleAddition'
 const kinds = ['success', 'fault', 'mutant'] as const
 const roleKey = RoleKey.make('role:writer')
 const newRole = Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name: 'Writer', summary: 'Write results', introduction: 'Read the brief and the direction.',
+  _tag: 'Role', name: 'Writer', summary: { lead: 'Write results', points: ['Write results'] }, introduction: 'Read the brief and the direction.',
   duties: ['Write the assigned result.'],
 })
 const traceOf = (kind: (typeof kinds)[number]) =>

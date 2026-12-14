@@ -24,7 +24,8 @@ const stages = ['Plan the change', 'Make the change', 'Check the result'] as con
 type Part = {
   readonly task: Of<typeof TaskKey>
   readonly name: string
-  readonly goal: string
+  readonly summary: { readonly lead: string; readonly points: readonly string[] }
+  readonly brief: string
   readonly role: Of<typeof RoleKey>
   readonly order: { readonly _tag: 'Parallel' } | {
     readonly _tag: 'Serial'; readonly after: readonly Of<typeof TaskKey>[]; readonly needs: 'Result'
@@ -32,7 +33,7 @@ type Part = {
   readonly why: string
 }
 const base = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
   why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const part = (key: string): Part => ({ ...base(key), order: { _tag: 'Parallel' } })

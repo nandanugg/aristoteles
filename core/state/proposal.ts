@@ -180,7 +180,7 @@ const changedStandards = (before: Direction, after: Direction) => after.standard
 const sameStandardShell = (before: Of<typeof Standard>, after: Of<typeof Standard>) =>
   before.name === after.name && JSON.stringify(before.scope) === JSON.stringify(after.scope)
 
-// A segment parent changes one standard’s text or rules, keeping its name and scope.
+// A segment parent changes one standard’s brief, summary or rules, keeping its name and scope.
 const oneStandard = (task: Task, before: Direction, after: Direction) => {
   if (!sameDirection({ ...before, standards: [] }, { ...after, standards: [] })) return false
   if (after.standards.length !== before.standards.length) return false
@@ -192,13 +192,13 @@ const oneStandard = (task: Task, before: Direction, after: Direction) => {
   return sameStandardShell(prior, next) && appliesToTask(task, after, next)
 }
 
-// The whole rewrites the direction text and may include its affected standard.
+// The whole rewrites the direction brief and may include its affected standard.
 const oneDirection = (task: Task, before: Direction, after: Direction) => {
-  if (!sameDirection({ ...before, text: after.text, standards: [] }, { ...after, standards: [] })) return false
+  if (!sameDirection({ ...before, brief: after.brief, standards: [] }, { ...after, standards: [] })) return false
   if (after.standards.length !== before.standards.length) return false
   const changed = changedStandards(before, after)
   if (changed.length > 1) return false
-  if (changed.length === 0) return after.text !== before.text
+  if (changed.length === 0) return after.brief !== before.brief
   const index = changed[0]!
   const prior = before.standards[index]!
   const next = after.standards[index]!
@@ -227,7 +227,7 @@ const validFix = (
     if (!reference || !before || before._tag !== 'Direction' || !latestDirectionVersion(project, reference)) return stale()
     if (!directionChange(project, task, before, value))
       return Result.fail(refuse('InvalidInput', Rationale.make(
-        'A leaf changes one rule; a segment changes one standard’s text or rules; the whole rewrites the direction text and may include its affected standard.')))
+        'A leaf changes one rule; a segment changes one standard’s brief or rules; the whole rewrites the direction brief and may include its affected standard.')))
   }
   if (value._tag === 'Staffing') {
     const before = reference && basisValue(guidance, reference)

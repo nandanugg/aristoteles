@@ -16,7 +16,7 @@ import { openProjectPage } from './browser/project-first-task.check.js'
 const work = (key, name) => Schema.decodeUnknownSync(Role)({
   _tag: 'Work', key, name,
   responsibility: { number: 1, acceptedIn: 1, value: {
-    summary: `Does the ${name} work`, introduction: 'Read the brief.',
+    summary: { lead: `Does the ${name} work`, points: [`Does the ${name} work`] }, introduction: 'Read the brief.',
     duties: ['Do the assigned work.'],
   } },
 })

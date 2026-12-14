@@ -129,13 +129,20 @@ The `# schema:` comment is for the guide test; it is harmless YAML and may stay.
 | `settings.yaml` | `work onboard submit` | `work guide how-it-works` (Settings change) |
 
 A complete task file, so the shape is visible here too. It is a ticket over a two-item artifact
-set, with a partition and a run budget:
+set, with a partition and a run budget. Every `summary` is written for the owner in Pyramid
+order: one `lead` sentence, then a non-empty list of supporting `points`, never opening by
+repeating the item's own name. `brief` is the staff instruction.
 
 ```yaml
 # schema: TaskDraftWithPartition
 key: task:billing-fix
 name: Fix the billing queue
-goal: Preserve billing order under load.
+summary:
+  lead: Billing requests keep their order under load.
+  points:
+    - Concurrent writes no longer reorder queued requests.
+    - A serial check proves the fixed queue.
+brief: Preserve billing order under load.
 role: role:engineer
 reviewer: { _tag: Role, key: role:reviewer }
 direction:
@@ -157,7 +164,11 @@ partition:
   parts:
     - task: task:billing-fix
       name: Fix the billing queue
-      goal: Preserve billing order under load.
+      summary:
+        lead: Billing requests keep their order under load.
+        points:
+          - Concurrent writes no longer reorder queued requests.
+      brief: Preserve billing order under load.
       role: role:engineer
       order: { _tag: Independent }
       why: The fix is one deliverable.
@@ -166,7 +177,11 @@ partition:
           value: billing-service
     - task: task:billing-check
       name: Check the billing queue
-      goal: Prove billing order under load.
+      summary:
+        lead: A serial check proves that the fixed queue keeps its order.
+        points:
+          - The check runs after the fix is reported.
+      brief: Prove billing order under load.
       role: role:verifier
       order: { _tag: Serial, after: [task:billing-fix], needs: Result }
       why: The check uses the fix.
@@ -197,7 +212,7 @@ outcomes:
     criterion:
       _tag: Rule
       name: Give the rationale
-      text: State why the change is needed.
+      brief: State why the change is needed.
       verification: { _tag: Prompt, question: Does the result explain why?, source: { _tag: Quote, file: src/billing/queue.ts, lines: { first: 1, last: 1 }, text: export const order = 1 } }
       examples:
         holds: [{ _tag: MadeUp, text: A shorter queue keeps requests in order. }]
@@ -251,7 +266,12 @@ picked: 0
 
 ```yaml
 # schema: Correction
-goal: Preserve billing order under load.
+summary:
+  lead: Billing requests keep their order under load.
+  points:
+    - Concurrent writes no longer reorder queued requests.
+    - A serial check proves the fixed queue.
+brief: Preserve billing order under load.
 why: The brief named the wrong order.
 ```
 

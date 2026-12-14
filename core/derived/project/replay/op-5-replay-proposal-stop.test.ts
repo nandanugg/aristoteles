@@ -12,7 +12,7 @@ import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { Authority, CommitSubmission, submit } from '../../../actions/project.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import {
-  Direction, GuidanceText, ProposalKey, Rationale,
+  Direction, Brief, ProposalKey, Rationale,
   AiStaff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { digest } from '../../../services/project.ts'
@@ -32,7 +32,7 @@ const shellStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, launch: 'sh -c 
 const fixValue = Direction.make({
   ...promptDirection,
   standards: promptDirection.standards.map((standard) => ({ ...standard,
-    rules: standard.rules.map((rule) => ({ ...rule, text: GuidanceText.make('Use a clear result. Revision 1') })),
+    rules: standard.rules.map((rule) => ({ ...rule, brief: Brief.make('Use a clear result. Revision 1') })),
   })),
 })
 const shellProject = (journal: Journal) => Effect.gen(function* () {

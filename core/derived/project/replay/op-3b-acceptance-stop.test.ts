@@ -29,14 +29,14 @@ import { activateTasks, draftFor, reviewAs } from '../../../../src/store/task.pr
 const parentKey = TaskKey.make('task:sample')
 const first = TaskKey.make('task:first')
 const selected = Schema.decodeUnknownSync(Direction)({
-  _tag: 'Direction', name: 'Write a document', summary: 'Show the evidence',
-  text: 'A direction with a scoped rule.',
+  _tag: 'Direction', name: 'Write a document', summary: { lead: 'Show the evidence', points: ['Each result names its evidence.'] },
+  brief: 'A direction with a scoped rule.',
   source: { _tag: 'Company', repository: 'https://example.test/directions', commit: 'a'.repeat(40), folder: 'docs' },
-  stages: [{ name: 'Write', role: host.key, reviewer: { _tag: 'Role', key: host.key }, work: 'Write the document.', where: { _tag: 'Project' } }],
+  stages: [{ name: 'Write', role: host.key, reviewer: { _tag: 'Role', key: host.key }, brief: 'Write the document.', where: { _tag: 'Project' } }],
   standards: [],
 })
 const part = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const promises = (version: string) => [
@@ -166,7 +166,7 @@ test('a contract acceptance stops the assigned recheck child and releases it in 
       const phase = accepted.state.tasks.get(first)?.phase
       if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck')
         throw new Error('Expected the released recheck')
-      expect(phase.basis.changed.map(({ text }) => text)).toEqual([...promises('v3')])
+      expect(phase.basis.changed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v3')])
       // The staff session keeps its other work: only the review child stopped.
       expect(accepted.state.sessions.get(session.key)?._tag).toBe('Live')
       // The released child's credential is retired, never merged into the new basis.

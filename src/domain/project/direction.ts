@@ -2,7 +2,7 @@ import { itemVersionOf } from './version.ts'
 import { Effect, Schema } from 'effect'
 import { Command, Lines, Quote } from './evidence.ts'
 import {
-  Address, BudgetMinutes, ContextValue, ExampleText, FilePath, GitCommit, Goal, GuidanceText,
+  Address, Brief, BudgetMinutes, ContextValue, ExampleText, FilePath, GitCommit,
   Name, QuestionText, Rationale, RoleKey, Summary, TokenCount, limitOf, type Of,
 } from './values.ts'
 
@@ -11,7 +11,7 @@ import {
 export const Stage = Schema.Struct({
   name: Name, role: RoleKey,
   reviewer: Schema.TaggedStruct('Role', { key: RoleKey }),
-  work: Goal,
+  brief: Brief,
   where: Schema.Union([
     Schema.TaggedStruct('Project', {}),
     Schema.TaggedStruct('File', { file: FilePath }),
@@ -38,7 +38,7 @@ export const factValueWords = (value: Fact['value']): Of<typeof ContextValue> =>
 // read or write it, and whether it names one artifact or many. The owner approves the set at
 // activation; a task names its artifact through a fact.
 export const Artifact = Schema.Struct({
-  name: Name, summary: Summary,
+  name: Name, brief: Brief,
   access: Schema.Literals(['Read', 'Write']),
   count: Schema.Literals(['One', 'Many']),
 })
@@ -53,7 +53,7 @@ const Scope = Schema.Union([
 ])
 const RuleExample = Schema.Union([Quote, Schema.TaggedStruct('MadeUp', { text: ExampleText })])
 export const Rule = Schema.TaggedStruct('Rule', {
-  name: Name, text: GuidanceText,
+  name: Name, brief: Brief,
   verification: Schema.Union([
     Command,
     Schema.TaggedStruct('Prompt', { question: QuestionText, source: Quote }),
@@ -65,7 +65,7 @@ export const Rule = Schema.TaggedStruct('Rule', {
   }),
 })
 export const Standard = Schema.TaggedStruct('Standard', {
-  name: Name, text: GuidanceText, scope: Scope, rules: Schema.Array(Rule),
+  name: Name, summary: Summary, brief: Brief, scope: Scope, rules: Schema.Array(Rule),
 })
 const declaredNameSet = (direction: {
   readonly facts: readonly Of<typeof Name>[]
@@ -78,7 +78,7 @@ export const Direction = Schema.TaggedStruct('Direction', {
     Schema.TaggedStruct('Local', {}),
     Schema.TaggedStruct('Company', { repository: Address.Repository, commit: GitCommit, folder: FilePath }),
   ]),
-  name: Name, summary: Summary, text: GuidanceText,
+  name: Name, summary: Summary, brief: Brief,
   facts: Schema.Array(Name).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   artifacts: Schema.Array(Artifact).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   stages: Schema.NonEmptyArray(Stage), standards: Schema.Array(Standard),

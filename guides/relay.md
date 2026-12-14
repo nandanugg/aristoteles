@@ -15,7 +15,7 @@ work act withdraw <act-key> --on=<read> --why=<reason>
 ## The three buckets
 
 - **Direct** — applies at once as the owner's act: an answer to an owner question, a send back
-  of a proposal waiting for the owner, a raised brief correction, take as is, try again, start
+  of a proposal waiting for the owner, a raised task correction, take as is, try again, start
   work, or a settings change.
 - **Ask** — recorded as asked until the owner accepts or declines: `Drop` and `Accept`
   (a task fix, staffing, a project-wide direction, a responsibility edit, or a new role).
@@ -72,18 +72,26 @@ move:
   why: The owner wants the safer method.
 ```
 
-### Back (a raised brief correction)
+### Back (a raised task correction)
 
 ```yaml
 # schema: RelayedActDraft
 key: act:back
-words: The owner corrected the goal.
+words: The owner corrected the brief and summary.
 move:
   _tag: Back
   task: task:example
-  goal: Preserve billing order under load.
-  why: The owner corrected the goal.
+  summary:
+    lead: Billing requests keep their order under load.
+    points:
+      - Concurrent writes no longer reorder queued requests.
+      - A serial check proves the fixed queue.
+  brief: Preserve billing order under load.
+  why: The owner corrected the brief.
 ```
+
+`Back` carries `summary`, `brief` and `why`, and replaces both the owner-facing Pyramid
+`summary` and the staff `brief`. The owner reads the summary; staff read the brief.
 
 ### TakeAsIs
 
@@ -178,13 +186,21 @@ move:
     parts:
       - task: task:api
         name: Build the API
-        goal: Ship the API change.
+        summary:
+          lead: The API serves the new contract with its documented routes.
+          points:
+            - Only the changed endpoint behavior ships.
+        brief: Ship the API change.
         role: role:engineer
         order: { _tag: Independent }
         why: The API is one deliverable.
       - task: task:check
         name: Verify the API
-        goal: Prove the API change.
+        summary:
+          lead: A check proves the shipped API meets its contract.
+          points:
+            - It runs after the API change is reported.
+        brief: Prove the API change.
         role: role:verifier
         order: { _tag: Serial, after: [task:api], needs: Result }
         why: The check uses the API.

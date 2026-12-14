@@ -61,7 +61,7 @@ const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, liv
   })
 
 const part = (task: Of<typeof TaskKey>, order: unknown) => ({
-  task, name: task, goal: 'Complete the part.', role: host.key,
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
   order, why: 'This part fits one attempt.',
 })
 

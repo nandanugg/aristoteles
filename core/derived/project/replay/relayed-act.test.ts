@@ -5,7 +5,7 @@ import { startChild } from '../../../actions/staff-session.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  ActMove, FoundField, Goal, Markdown, Name, Rationale, ReadPosition, RelayedActKey, Risk, TaskKey,
+  ActMove, FoundField, Brief, Markdown, Name, Rationale, ReadPosition, RelayedActKey, Risk, Summary, TaskKey, Words,
   boundHostSession, relayedRisk, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -27,7 +27,9 @@ const words = (text: string) => Markdown.make(text)
 const actKey = (name: string) => RelayedActKey.make('act:' + name)
 const foundNow = Schema.decodeUnknownSync(FoundField)({ _tag: 'NotStarted', evidence: [artifactQuote] })
 const part = (key: Of<typeof TaskKey>) => ({
-  task: key, name: Name.make(String(key)), goal: Goal.make('Do the part.'),
+  task: key, name: Name.make(String(key)),
+  summary: Summary.make({ lead: Words.make('Do the part.'), points: [Words.make('It fits one attempt.')] }),
+  brief: Brief.make('Do the part.'),
   role: staff.roles[0]!, order: { _tag: 'Independent' as const },
   why: why('This fits one attempt.'), facts: [],
 })
@@ -208,7 +210,7 @@ for (const kind of kinds) test('relayed act replay — ' + kind, () => withJourn
           const reason = changed.phase.cause._tag === 'Work' ? changed.phase.cause.reason : 'TooBig'
           current = reason === 'TooBig' || reason === 'WrongTask'
             ? (yield* ownerInput(journal, { read: current.read, line: 'Task', key, move: 'back',
-              input: { goal: changed.goal, why: why('Correct the brief.') } })).state
+              input: { summary: changed.summary, brief: changed.brief, why: why('Correct the brief.') } })).state
             : (yield* staffInput(journal, { read: current.read, line: 'Task', key, move: 'assess',
               input: { missed: 'Staff', why: why('The cause.') } })).state
           break

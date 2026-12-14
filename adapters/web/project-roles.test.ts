@@ -6,7 +6,8 @@ import { responsibilityProposal } from './app/project-roles.ts'
 test('responsibility proposal input carries the checked role key', () => {
   const key = RoleKey.make('role:host')
   const fields = new FormData()
-  fields.set('summary', 'Review releases')
+  fields.set('lead', 'Review releases')
+  fields.set('points', 'Verify each release candidate.')
   fields.set('introduction', 'Check every release candidate.')
   fields.set('duties', 'Verify the build\nConfirm the release notes')
   const decoded = responsibilityProposal(key, fields)
@@ -14,7 +15,7 @@ test('responsibility proposal input carries the checked role key', () => {
   if (Result.isSuccess(decoded)) {
     expect(decoded.success).toMatchObject({
       _tag: 'Responsibility', role: key,
-      summary: 'Review releases',
+      summary: { lead: 'Review releases', points: ['Verify each release candidate.'] },
       introduction: 'Check every release candidate.',
       duties: ['Verify the build', 'Confirm the release notes'],
     })

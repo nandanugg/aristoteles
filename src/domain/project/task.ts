@@ -11,7 +11,7 @@ import { Question } from './question.ts'
 import type { Project } from './records.ts'
 import { Responsibility, aiStaffOf } from './staff.ts'
 import {
-  AttemptNumber, ContractText, EventNumber, FileContents, FilePath, Goal, Name, VersionNumber,
+  AttemptNumber, Brief, ContractText, EventNumber, FileContents, FilePath, Name, VersionNumber,
   QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, RoleKey, ShortAnswer,
   StaffSessionKey, StoredActor, Summary, TaskKey, recordsByKey, type Of,
 } from './values.ts'
@@ -56,7 +56,7 @@ export const ItemState = Schema.Union([
 ])
 export type ItemState = Of<typeof ItemState>
 export const WorkResult = Schema.Struct({
-  attempt: AttemptNumber, summary: Summary,
+  attempt: AttemptNumber, summary: ShortAnswer,
   files: WholeFiles.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   found: FoundField,
   state: ItemState.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const }))),
@@ -130,7 +130,7 @@ export const CollectedResults = Schema.TaggedStruct('CollectedResults', {
 export const SplitFeedback = Schema.Union([Schema.TaggedStruct('None', {}), Feedback({ result: CollectedResults }, 'Review')])
 export type SplitFeedback = Of<typeof SplitFeedback>
 const AttemptResult = Schema.TaggedStruct('Attempt', {
-  summary: Summary, files: WholeFiles, reportedIn: EventNumber, attempt: Attempt,
+  summary: ShortAnswer, files: WholeFiles, reportedIn: EventNumber, attempt: Attempt,
   found: FoundField, state: ItemState.pipe(Schema.withDecodingDefaultKey(Effect.succeed({ _tag: 'None' as const }))),
 })
 export const PreviousResult = Schema.Union([
@@ -239,7 +239,7 @@ const parent = {
 }
 
 const taskFields = {
-  key: TaskKey, name: Name, goal: Goal, role: RoleKey,
+  key: TaskKey, name: Name, summary: Summary, brief: Brief, role: RoleKey,
   reviewer: Stage.fields.reviewer,
   responsibility: itemVersionOf(Responsibility), direction: DirectionVersion,
   // The reviewer's responsibility version. A task's reviewer is always an AI staff role.
@@ -485,7 +485,7 @@ export const taskCriteria = (project: Project, task: Task) => {
   const depth = taskDepth(project, task)
   const rules = task.work._tag === 'Leaf' ? taskRules(task) : []
   const base = depth !== 1 && depth !== 2 ? taskRules(task)
-    : depth === 1 ? [{ _tag: task.direction.value._tag, name: task.direction.value.name, text: task.direction.value.text }, ...rules]
+    : depth === 1 ? [{ _tag: task.direction.value._tag, name: task.direction.value.name, brief: task.direction.value.brief }, ...rules]
       : [...taskStandards(task).filter((standard, index, all) =>
         all.findIndex((candidate) => Schema.toEquivalence(Standard)(candidate, standard)) === index), ...rules]
   return task.work._tag === 'Parent' ? [...base, ...contractCriteria(project, task)] : base

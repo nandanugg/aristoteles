@@ -20,8 +20,8 @@ import { openProjectPage } from './browser/project-first-task.check.js'
 const declared = Schema.decodeUnknownSync(Direction)({
   ...Schema.encodeSync(Direction)(direction),
   artifacts: [
-    { name: 'Source', summary: 'The source read', access: 'Read', count: 'Many' },
-    { name: 'Report', summary: 'The published report', access: 'Write', count: 'One' },
+    { name: 'Source', brief: 'The source read', access: 'Read', count: 'Many' },
+    { name: 'Report', brief: 'The published report', access: 'Write', count: 'One' },
   ],
 })
 const revised = (artifacts) => Schema.decodeUnknownSync(Direction)({
@@ -83,7 +83,7 @@ test('a direction acceptance on the page adds artifacts without replacing them a
     const started = (yield* startWork(journal, active)).state
     // Open work using Report, which the next direction version removes.
     const reportTask = yield* writeTask(journal, 'Report', session)
-    const v2 = revised([declared.artifacts[0], { name: 'Ledger', summary: 'The ledger write', access: 'Write', count: 'One' }])
+    const v2 = revised([declared.artifacts[0], { name: 'Ledger', brief: 'The ledger write', access: 'Write', count: 'One' }])
     const key = ProposalKey.make('proposal:artifacts-v2')
     const project = yield* waitingDirection(journal, started, key, v2)
     expect(Bun.spawnSync(['git', 'init', '-q', dirname(dirname(path))]).exitCode).toBe(0)

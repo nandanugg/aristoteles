@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { sessionUpdates } from '../derived/project/session-read.ts'
-import { sessionUpdateWords } from '../../adapters/words/project.ts'
+import { projectIntroductionWords, sessionUpdateWords } from '../../adapters/words/project.ts'
 import { acceptedDirections } from '../derived/project/next-step.ts'
 import { chromium } from 'playwright'
 import { Database } from 'bun:sqlite'
@@ -16,7 +16,7 @@ import { cliProposal, direction, evidence } from '../../src/store/proposal.probe
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { acceptDirection, activateTasks, boundHost, draftFor, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { runTaskCommands } from '../effects/project-commands.ts'
-import { Direction, Fact, Goal, Name, ProposalKey, ReadPosition, responsibilityOf, RoleKey, StaffSessionKey, Summary, TaskKey, taskRole, taskStandards, type Project } from '../schema/project.ts'
+import { Direction, Fact, Brief, Name, ProposalKey, ReadPosition, responsibilityOf, RoleKey, StaffSessionKey, Summary, TaskKey, Words, taskRole, taskStandards, type Project } from '../schema/project.ts'
 import { journalGuidance } from '../services/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
@@ -69,7 +69,7 @@ test('the host sends a checked brief only after work starts and its basis stays 
     expect(task.reviewerResponsibility).toMatchObject({ number: pipeline.responsibility.number, value: pipeline.responsibility.value })
     const line = { line: 'Proposal', key: ProposalKey.make('proposal:new-worker-responsibility') } as const
     const value = { _tag: 'Responsibility', role: host.key, ...host.responsibility.value,
-      summary: Summary.make('A newer role summary') }
+      summary: Summary.make({ lead: Words.make('A newer role summary'), points: [Words.make('The role describes its output.')] }) }
     const change = yield* cliProposal(journal, sent.state, { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
     const submitted = yield* cliProposal(journal, change.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
     const edits = submitted.state.proposals.get(line.key)!
@@ -80,26 +80,31 @@ test('the host sends a checked brief only after work starts and its basis stays 
       ...line, move: 'review', input: { facts: evidence('Holds', 'Responsibility') },
     }, { _tag: 'Review', ...line, session: reviewHost, queuedIn: edits.changedIn })
     const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
-    expect(responsibilityOf(edited.state, host.key)?.value.summary).toBe(value.summary)
+    expect(responsibilityOf(edited.state, host.key)?.value.summary).toEqual(value.summary)
     expect(edited.state.tasks.get(draft.key)?.responsibility).toMatchObject({ number: host.responsibility.number, value: host.responsibility.value })
     const revised = yield* acceptDirection(journal, edited.state, {
       ...task.direction.value,
-      stages: [{ ...task.direction.value.stages[0], work: Goal.make('A changed assignment.') }],
+      stages: [{ ...task.direction.value.stages[0], brief: Brief.make('A changed assignment.') }],
     }, task.direction)
     const events = yield* journal.eventsAfter(sent.state.read)
     const updates = sessionUpdates(revised, reviewHost, events, sent.state.read)
     const accepted = updates.filter((event) => event.line === 'Proposal' && event.move === 'accept' ||
       event.line === 'Project' && event.move === 'apply')
     expect(accepted.map(({ number }) => ReadPosition.make(number))).toEqual([edited.state.read, revised.read])
-    expect(accepted.map((event) => sessionUpdateWords(revised, reviewHost, event)).join('\n'))
-      .toContain('A newer role summary')
-    expect(accepted.map((event) => sessionUpdateWords(revised, reviewHost, event)).join('\n'))
-      .toContain('A changed assignment.')
+    const updateWords = accepted.map((event) => sessionUpdateWords(revised, reviewHost, event)).join('\n')
+    expect(updateWords).toContain('Applied responsibility for host')
+    expect(updateWords).toContain(host.responsibility.value.introduction)
+    expect(updateWords).toContain('- ' + host.responsibility.value.duties[0])
+    expect(updateWords).toContain('A changed assignment.')
+    expect(updateWords).toContain('A direction with a scoped rule.')
+    expect(updateWords).not.toContain('A newer role summary')
+    expect(updateWords).not.toContain('- The role describes its output.')
+    expect(updateWords).not.toContain('Show the evidence for every result.')
     expect(sessionUpdates(edited.state, reviewHost, events, edited.state.read)).toEqual([])
     expect(revised.tasks.get(draft.key)).toEqual(task)
     const directions = acceptedDirections(revised, journalGuidance(journal).snapshot())
     expect(directions.map(({ number }) => number)).not.toContain(task.direction.number)
-    expect(directions.flatMap(({ value }) => value.stages.map(({ work }) => work))).toContain(Goal.make('A changed assignment.'))
+    expect(directions.flatMap(({ value }) => value.stages.map(({ brief }) => brief))).toContain(Brief.make('A changed assignment.'))
     expect(yield* Effect.result(sendDraft(journal, revised, { ...draft, key: TaskKey.make('task:new') })))
       .toMatchObject(refused('Stale'))
     const before = yield* readOpenProject(journal)
@@ -107,6 +112,71 @@ test('the host sends a checked brief only after work starts and its basis stays 
     expect(words).toContain('Phase: Sent')
     expect(words).not.toContain('A changed assignment.')
     expect((yield* readOpenProject(journal)).read).toBe(before.read)
+  }))),
+))
+
+test('staff output carries staff text and no owner summary lead', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const created = yield* create(journal)
+    const active = yield* activateTasks(journal, created.state)
+    const { state: started } = yield* startWork(journal, active)
+    const sent = yield* sendDraft(journal, started)
+    const task = sent.state.tasks.get(taskKey)!
+    const line = { line: 'Proposal', key: ProposalKey.make('proposal:staff-output-responsibility') } as const
+    const value = { _tag: 'Responsibility', role: host.key, ...host.responsibility.value,
+      summary: Summary.make({ lead: Words.make('Responsibility owner lead.'), points: [Words.make('Responsibility owner point.')] }),
+      introduction: 'Responsibility staff introduction',
+      duties: ['Responsibility staff duty'] }
+    const change = yield* cliProposal(journal, sent.state, { ...line, move: 'open', input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })
+    const submitted = yield* cliProposal(journal, change.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
+    const edits = submitted.state.proposals.get(line.key)!
+    const reviewHost = submitted.state.sessions.get(boundHost)
+    if (reviewHost?._tag !== 'Live') throw new Error('Expected a live host reviewer')
+    const assigned = yield* assignProposalReview(journal, edits, reviewHost, submitted.state.read)
+    const reviewed = yield* cliProposal(journal, assigned.state, {
+      ...line, move: 'review', input: { facts: evidence('Holds', 'Responsibility') },
+    }, { _tag: 'Review', ...line, session: reviewHost, queuedIn: edits.changedIn })
+    const edited = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
+    const staffDirection = Schema.decodeUnknownSync(Direction)({
+      ...direction,
+      summary: { lead: 'Direction owner lead.', points: ['Direction owner point.'] },
+      brief: 'Direction staff brief.',
+      standards: [{ ...direction.standards[0],
+        summary: { lead: 'Standard owner lead.', points: ['Standard owner point.'] },
+        brief: 'Standard staff brief.' }],
+      stages: [{ ...direction.stages[0], brief: 'Stage staff content.' }],
+    })
+    const revised = yield* acceptDirection(journal, edited.state, staffDirection, task.direction)
+    const live = revised.sessions.get(boundHost)
+    if (live?._tag !== 'Live') throw new Error('Expected a live host session')
+    const intro = String(projectIntroductionWords(revised, journalGuidance(journal).snapshot(), live, revised.read))
+    expect(intro).toContain('Role host')
+    expect(intro).toContain('Responsibility staff introduction')
+    expect(intro).toContain('- Responsibility staff duty')
+    expect(intro).toContain('Accepted direction ' + staffDirection.name)
+    expect(intro).toContain('Direction staff brief.')
+    expect(intro).toContain('Stage staff content.')
+    expect(intro).toContain('Standard staff brief.')
+    expect(intro).not.toContain('Responsibility owner lead.')
+    expect(intro).not.toContain('- Responsibility owner point.')
+    expect(intro).not.toContain('Direction owner lead.')
+    expect(intro).not.toContain('Standard owner lead.')
+    expect(intro).not.toContain('Standard owner point.')
+    const events = yield* journal.eventsAfter(sent.state.read)
+    const accepted = sessionUpdates(revised, reviewHost, events, sent.state.read).filter((event) =>
+      event.line === 'Proposal' && event.move === 'accept' || event.line === 'Project' && event.move === 'apply')
+    const updateWords = accepted.map((event) => sessionUpdateWords(revised, reviewHost, event)).join('\n')
+    expect(updateWords).toContain('Responsibility staff introduction')
+    expect(updateWords).toContain('- Responsibility staff duty')
+    expect(updateWords).toContain('Direction staff brief.')
+    expect(updateWords).toContain('Stage staff content.')
+    expect(updateWords).not.toContain('Responsibility owner lead.')
+    expect(updateWords).not.toContain('Responsibility owner point.')
+    expect(updateWords).not.toContain('Direction owner lead.')
+    expect(updateWords).not.toContain('Direction owner point.')
+    expect(updateWords).not.toContain('Standard owner lead.')
+    expect(updateWords).not.toContain('Standard owner point.')
   }))),
 ))
 
@@ -146,7 +216,7 @@ test('a task fact must be declared by its pinned direction', () => withJournal((
     const declared = Schema.decodeUnknownSync(Direction)({
       ...direction,
       facts: ['Audience'],
-      artifacts: [{ name: 'Report', summary: 'The published report', access: 'Write', count: 'One' }],
+      artifacts: [{ name: 'Report', brief: 'The published report', access: 'Write', count: 'One' }],
     })
     const opened = yield* create(journal)
     const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, declared))
@@ -176,7 +246,7 @@ test('HTTP refuses an undeclared task fact at the fold, not only at the CLI', ()
     const declared = Schema.decodeUnknownSync(Direction)({
       ...direction,
       facts: ['Audience'],
-      artifacts: [{ name: 'Report', summary: 'The published report', access: 'Write', count: 'One' }],
+      artifacts: [{ name: 'Report', brief: 'The published report', access: 'Write', count: 'One' }],
     })
     const opened = yield* create(journal)
     const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, declared))
@@ -201,9 +271,9 @@ test('a write result names an approved Write artifact and cites it', () => withJ
       ...direction,
       facts: ['Audience'],
       artifacts: [
-        { name: 'Report', summary: 'The published report', access: 'Write', count: 'One' },
-        { name: 'Source', summary: 'The source read', access: 'Read', count: 'Many' },
-        { name: 'Draft', summary: 'An unapproved draft', access: 'Write', count: 'One' },
+        { name: 'Report', brief: 'The published report', access: 'Write', count: 'One' },
+        { name: 'Source', brief: 'The source read', access: 'Read', count: 'Many' },
+        { name: 'Draft', brief: 'An unapproved draft', access: 'Write', count: 'One' },
       ],
     })
     const opened = yield* create(journal)

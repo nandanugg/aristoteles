@@ -94,8 +94,10 @@ operation whose `previous` names the failed one, so a failure is never silently 
 fresh handle. `work track` is one status change per event: NotStarted, Running, then Succeeded
 or Failed with evidence.
 
-The same rule covers a restart after a crash, a `try-again`, a re-split or a correction (the
-brief says the work may be partly done). A re-split part inherits the parent's started attempt
+The same rule covers a restart after a crash, a `try-again`, a re-split or a correction. A
+correction replaces both the owner-facing Pyramid `summary` and the staff `brief` (staff read
+the brief; the owner reads the summary), and its brief says the work may be partly done. A
+re-split part inherits the parent's started attempt
 and must report what it found for its slice. After a confirmed crash without a checkpoint,
 wait for a fresh session and begin the next numbered attempt. When the app shows the earlier
 attempt in the brief or the wait step, it opens with "observe what attempt N left and report

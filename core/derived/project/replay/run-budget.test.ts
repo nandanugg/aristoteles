@@ -53,17 +53,17 @@ const model = (step: { readonly state: unknown }): ModelState => step.state as M
 
 const runDirection = Schema.decodeUnknownSync(Direction)({
   ...direction,
-  name: 'Meter the run', summary: 'Work the items under one budget.',
-  text: 'Work each item the run names.',
+  name: 'Meter the run', summary: { lead: 'Work the items under one budget.', points: ['Each item is reported with its evidence.'] },
+  brief: 'Work each item the run names.',
   standards: [],
   facts: ['budget', 'concurrency', 'mode', 'Item'],
   stages: [
-    { ...direction.stages[0], name: 'Change set', work: 'Name each item once.' },
-    { ...direction.stages[0], name: 'Work', work: 'Do the item.' },
+    { ...direction.stages[0], name: 'Change set', brief: 'Name each item once.' },
+    { ...direction.stages[0], name: 'Work', brief: 'Do the item.' },
   ],
 })
 const part = (task: Of<typeof TaskKey>, item: string) => ({
-  task, name: 'Item ' + item, goal: 'Do ' + item + '.', role: host.key,
+  task, name: 'Item ' + item, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', role: host.key,
   order: { _tag: 'Independent' as const }, why: 'One item.', facts: [{ name: 'Item', value: item }],
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
@@ -110,7 +110,7 @@ const openLeafRun = (
 ) => Effect.gen(function* () {
   const { key: draftKey, ...draft } = draftFor(project, key)
   return yield* Effect.result(sendTask(journal, draftKey, project.read,
-    { ...draft, name: 'Metered leaf run', goal: 'Work the leaf under a budget.', facts } as never).pipe(
+    { ...draft, name: 'Metered leaf run', summary: { lead: 'Work the leaf under a budget.', points: ['Work the leaf under a budget.'] }, brief: 'Work the leaf under a budget.', facts } as never).pipe(
       Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host' as const, session: liveSession(project) }) })))
 })
 
@@ -122,7 +122,7 @@ const openKeyedRun = (
   const { key: draftKey, ...draft } = draftFor(project, key)
   return yield* Effect.result(ownerInput(journal, {
     line: 'Task', key: draftKey, read: project.read, move: 'open',
-    input: { _tag: 'Partition', ...draft, name: 'Metered run', goal: 'Work the items under a budget.', facts, partition: plan(...parts) },
+    input: { _tag: 'Partition', ...draft, name: 'Metered run', summary: { lead: 'Work the items under a budget.', points: ['Work the items under a budget.'] }, brief: 'Work the items under a budget.', facts, partition: plan(...parts) },
   }))
 })
 
@@ -313,7 +313,7 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
       const { key: draftKey, ...draft } = draftFor(view, TaskKey.make('task:zero-run'))
       const refused = yield* Effect.result(ownerInput(journal, {
         line: 'Task', key: draftKey, read: view.read, move: 'open',
-        input: { _tag: 'Partition', ...draft, name: 'Zero run', goal: 'Refuse a zero limit.',
+        input: { _tag: 'Partition', ...draft, name: 'Zero run', summary: { lead: 'Refuse a zero limit.', points: ['Refuse a zero limit.'] }, brief: 'Refuse a zero limit.',
           facts: [{ name: 'budget', value: { tokens: { _tag: 'Limited', max: 0 as Of<typeof TokenCount> },
             minutes: { _tag: 'Unlimited' } } }],
           partition: plan(part(TaskKey.make('task:zero-a'), 'Z')) },

@@ -5,9 +5,9 @@ import {
   Markdown, Rationale, RoleKey, StoredEvents, TaskKey, proposalText, roleOf, staffOfSession,
   type ActMove, type Of, type PartitionDraft, type Project, type ProposalValue, type ReadPosition,
   type Refusal as ProjectRefusal, type RelayedAct, type StoredActor, type StoredEvent,
-  type Submission, type Evidence,
+  type Submission, type Evidence, type Summary,
 } from '../../../core/schema/project.ts'
-import { contractBasisWords, relayedActWords } from '../../words/project.ts'
+import { contractBasisWords, relayedActWords, summaryWords } from '../../words/project.ts'
 import type { ProposalReply } from './project-api.ts'
 
 const taskLabel = (project: Project, key: Of<typeof TaskKey>) => project.tasks.get(key)?.name ?? key
@@ -22,12 +22,18 @@ const evidenceWords = (evidence: Of<typeof Evidence>): string => {
   return words.replaceAll('\0', '')
 }
 
+// A summary as its Pyramid-order lines: the lead sentence, then each supporting point.
+const summaryEffectLines = (summary: Summary): readonly Of<typeof Markdown>[] => [
+  Markdown.make(summary.lead),
+  ...summary.points.map((point) => Markdown.make('- ' + point)),
+]
+
 const orderWords = (order: PartitionDraft['parts'][number]['order'], taskName: (key: Of<typeof TaskKey>) => string) =>
   order._tag === 'Independent' ? 'Independent'
     : order._tag === 'Parallel' ? 'Parallel'
       : `Serial · after ${order.after.map(taskName).join(', ')} · needs ${order.needs}`
 
-// Every part of the proposed split, with its own goal, role, order and why, so the owner's yes
+// Every part of the proposed split, with its own summary, role, order and why, so the owner's yes
 // is a yes to the work the parts will do and not only to the count.
 export const splitEffectLines = (
   partition: PartitionDraft,
@@ -37,7 +43,7 @@ export const splitEffectLines = (
   Markdown.make(`Why split: ${partition.why}`),
   Markdown.make(`Fits the review: ${partition.reviewFit}`),
   ...partition.parts.map((part, index) => Markdown.make(
-    `${index + 1}. ${part.name} · ${roleName(part.role)} · ${orderWords(part.order, taskName)} · goal: ${part.goal} · why: ${part.why}`)),
+    `${index + 1}. ${part.name} · ${roleName(part.role)} · ${orderWords(part.order, taskName)} · summary: ${summaryWords(part.summary)} · why: ${part.why}`)),
 ]
 
 // A drop carries the finding the sender looked at; the owner sees the tag and the observation,
@@ -57,7 +63,8 @@ export const backEffectLines = (
   move: Extract<ActMove, { _tag: 'Back' }>,
 ): readonly Of<typeof Markdown>[] => [
   Markdown.make(`Back ${taskName} to a corrected brief.`),
-  Markdown.make(`New goal: ${move.goal}`),
+  Markdown.make('New summary:'),
+  ...summaryEffectLines(move.summary),
   Markdown.make(`Why: ${move.why}`),
 ]
 
@@ -99,12 +106,12 @@ export const roleEffectLines = (
   value: Extract<ProposalValue, { _tag: 'Role' }>,
 ): readonly Of<typeof Markdown>[] => [
   Markdown.make(`Accept the role ${value.name}`),
-  Markdown.make(value.summary),
+  ...summaryEffectLines(value.summary),
   Markdown.make(value.introduction),
   ...value.duties.map((duty) => Markdown.make('- ' + duty)),
 ]
 
-// Accept names the exact subject and value the proposal carries: a direction's text and stages, a
+// Accept names the exact subject and value the proposal carries: a direction's summary and stages, a
 // responsibility's duties, a contract's promises or the staffing plan. A value added later (a new
 // role) falls back to its exact encoded value in actEffectValue.
 export const acceptEffectLines = (
@@ -118,14 +125,13 @@ export const acceptEffectLines = (
   switch (value._tag) {
     case 'Direction': return [
       Markdown.make(`Accept the direction ${value.name}`),
-      Markdown.make(value.summary),
-      Markdown.make(value.text),
+      ...summaryEffectLines(value.summary),
       ...value.stages.map((stage) => Markdown.make(
-        `Stage ${stage.name} · ${roleLabel(project, stage.role)} · reviewer ${roleLabel(project, stage.reviewer.key)} · ${stage.work}`)),
+        `Stage ${stage.name} · ${roleLabel(project, stage.role)} · reviewer ${roleLabel(project, stage.reviewer.key)} · ${stage.brief}`)),
     ]
     case 'Responsibility': return [
       Markdown.make(`Accept the responsibility of ${roleLabel(project, value.role)}`),
-      Markdown.make(value.summary),
+      ...summaryEffectLines(value.summary),
       Markdown.make(value.introduction),
       ...value.duties.map((duty) => Markdown.make('- ' + duty)),
     ]

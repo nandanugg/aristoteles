@@ -47,14 +47,14 @@ export const checkSender = (
 }
 
 export const childDraft = (parent: Task, part: PartDraft) => ({
-  name: part.name, goal: part.goal, role: part.role, reviewer: parent.reviewer,
+  name: part.name, summary: part.summary, brief: part.brief, role: part.role, reviewer: parent.reviewer,
   direction: parent.direction, facts: childFacts(parent, part),
 })
 
 const equalPart = Schema.toEquivalence(Part)
 
-// The stored part is the draft's own task, order, why and facts; the child owns its name, goal
-// and role, so a correction to the child never disagrees with the parent's partition.
+// The stored part is the draft's own task, order, why and facts; the child owns its name, summary,
+// brief and role, so a correction to the child never disagrees with the parent's partition.
 const samePart = (stored: Part, draft: PartDraft): boolean => equalPart(stored, partOf(draft))
 
 const replaceable = (task: Task) => task.phase._tag === 'Dropped' ||
@@ -150,8 +150,9 @@ export const validatePartition = (
       if (!previous || !samePart(previous, part) || recorded.phase._tag === 'Dropped' ||
           !equalFacts(recorded.facts, childFacts(task, part)))
         return invalid('Use a fresh key for a changed part or for work replacing a dropped task.')
-      // A child's name, goal and role belong to the child; the partition only places it.
-      if (recorded.name !== part.name || recorded.goal !== part.goal || recorded.role !== part.role)
+      // A child's name, summary, brief and role belong to the child; the partition only places it.
+      if (recorded.name !== part.name || JSON.stringify(recorded.summary) !== JSON.stringify(part.summary) ||
+          recorded.brief !== part.brief || recorded.role !== part.role)
         return invalid('Correct an existing child through its own back; the partition only places it.')
       if (recorded.changedIn > read) return stale()
       continue

@@ -16,13 +16,13 @@ import { Version } from './version.ts'
 import { actLine } from './act.ts'
 import { AiStaff, Owner, Roles, Runner, Subscription, Usage } from './staff.ts'
 import {
-  AttemptNumber, EventNumber, Goal, Name, ProposalKey, QuestionKey, Markdown, Rationale,
+  AttemptNumber, Brief, EventNumber, Name, ProposalKey, QuestionKey, Markdown, Rationale, Summary,
   RelayedActKey, RoleKey, StaffKey, StaffSessionKey, TaskKey, type Of,
 } from './values.ts'
 
 const configuration = Schema.Struct({ owner: Owner, roles: Roles, staff: AiStaff, subscription: Subscription })
 export const TaskDraft = Schema.Struct({
-  name: Name, goal: Goal, role: RoleKey,
+  name: Name, summary: Summary, brief: Brief, role: RoleKey,
   reviewer: Stage.fields.reviewer,
   direction: Version,
   facts: Schema.Array(Fact).check(Schema.makeFilter((facts) => new Set(facts.map(({ name }) => name)).size === facts.length)),
@@ -41,7 +41,7 @@ const openTask = Schema.Union([...opening.members, Schema.TaggedStruct('Part', P
 const beforeWorkProblem = Schema.Struct({
   reason: Schema.Literal('TooBig'), why: Rationale, found: FoundField,
 })
-const correction = Schema.Struct({ goal: Goal, why: Rationale })
+const correction = Schema.Struct({ summary: Summary, brief: Brief, why: Rationale })
 const empty = Schema.Record(Schema.String, Schema.Never)
 const staffing = Schema.Struct({ staffedIn: EventNumber })
 const session = Schema.Struct({ session: StaffSessionKey })

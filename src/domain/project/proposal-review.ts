@@ -5,7 +5,7 @@ import type { ProposalValue } from './proposal.ts'
 import { FilePath, LineNumber, Name, QuoteText } from './values.ts'
 import { guideText, reviewQuestion } from '../../../guides/short.ts'
 
-// Each built-in rule points at the practice file it enforces, and its text names that file so a
+// Each built-in rule points at the practice file it enforces, and its brief names that file so a
 // break tells the author which guide to reread.
 const assess = FilePath.make('guides/onboarding/assess.md')
 const guidance = FilePath.make('guides/task.md')
@@ -25,7 +25,7 @@ const checkedRule = Schema.decodeUnknownSync(Rule)
 const prompt = (
   name: string, question: string, guide: string, quote: ReturnType<typeof source>, holds: string, breaks: string,
 ) => checkedRule({
-  _tag: 'Rule', name, text: question + guideText('pointer/ReviewReread', { topic: guide }),
+  _tag: 'Rule', name, brief: question + guideText('pointer/ReviewReread', { topic: guide }),
   verification: { _tag: 'Prompt', question, source: quote }, knownBreaks: [],
   examples: {
     holds: [{ _tag: 'MadeUp', text: holds }],
@@ -62,27 +62,27 @@ export const proposalReviewDirection = {
         'The new rule demands a reason and gives no source for that requirement.'),
       prompt('D2 One condition', reviewQuestion('D2'),
         'task',
-        fromGuidance(199, 'One rule fails for one reason.'),
+        fromGuidance(215, 'One rule fails for one reason.'),
         'The rule only checks whether the output states a delivery date.',
         'The rule fails if either the delivery date or the maintainer name is missing.'),
       prompt('D3 Examples teach', reviewQuestion('D3'),
         'task',
-        fromGuidance(208, 'Examples teach: the holds excerpt passes the question and the breaks excerpt fails it.'),
+        fromGuidance(224, 'Examples teach: the holds excerpt passes the question and the breaks excerpt fails it.'),
         'For “Does this name a date?”, the holds excerpt gives 8 May and the breaks excerpt gives no date.',
         'The breaks excerpt gives 8 May and the only question asks whether the excerpt gives a date.'),
       prompt('D4 The right check', reviewQuestion('D4'),
         'task',
-        fromGuidance(205, 'A program decides a Command; only real judgment is a Prompt.'),
+        fromGuidance(221, 'A program decides a Command; only real judgment is a Prompt.'),
         'A command parses the JSON and a prompt judges whether the summary explains the decision.',
         'A prompt asks whether the JSON parses even though a parser can decide it.'),
       prompt('D5 The right scope', reviewQuestion('D5'),
         'task',
-        fromGuidance(194, 'A Standard\'s scope names the role and the context facts it applies to.'),
+        fromGuidance(210, 'A Standard\'s scope names the role and the context facts it applies to.'),
         'The source requires a check for the builder role writing the deployment artifact. The Standard scopes it to that role and the declared Write artifact.',
         'The Standard also applies to the review role and to an artifact the direction never declares.'),
       prompt('D6 Stages follow the work', reviewQuestion('D6'),
         'task',
-        fromGuidance(187, 'Every stage names its role, its work, and where the result lives.'),
+        fromGuidance(202, 'Every stage names its role, its brief, and where the result lives.'),
         'Build, verify and publish follow the project workflow and name the builder, verifier and publisher.',
         'Publishing precedes verification and the verification stage names no role.'),
       prompt('D7 Conflicts shown', reviewQuestion('D7'),
@@ -92,7 +92,7 @@ export const proposalReviewDirection = {
         'The draft picks JSON and omits the deployment guide’s YAML requirement.'),
       prompt('D8 Known breaks honest', reviewQuestion('D8'),
         'task',
-        fromGuidance(211, 'An existing failure is a known break with its source location.'),
+        fromGuidance(227, 'An existing failure is a known break with its source location.'),
         'The draft records the missing date already present in old.md at line 4 as a known break.',
         'The draft omits that baseline failure or attributes it to the first task under the new direction.'),
       prompt('D9 Coverage', reviewQuestion('D9'),
@@ -102,7 +102,7 @@ export const proposalReviewDirection = {
         'The draft only describes format and leaves the missing deployment and localization coverage implicit.'),
       prompt('D10 Guidance placement', reviewQuestion('D10'),
         'task',
-        fromGuidance(183, 'Put the purpose of the whole result in the Direction, a check across parts in a Standard, and one independently failing condition in a Rule.'),
+        fromGuidance(198, 'Put the purpose of the whole result in the Direction, a check across parts in a Standard, and one independently failing condition in a Rule.'),
         'The Direction says the report helps the owner decide whether to upgrade. A Standard checks that the feature and migration parts agree. A Rule asks whether each migration entry names its rollback step.',
         'The draft puts agreement between the feature and migration parts in a Rule assigned to the author of one part.'),
     ],
@@ -147,7 +147,7 @@ export const proposalReviewDirection = {
 export const guidanceFixReviewRule = prompt('F1 Direct scope', reviewQuestion('F1'),
   'raised',
   fromRaised(47, '`Direct` is a small, scoped addition, such as a new rule scoped to some tasks;'),
-  'The fix adds one rule scoped to the builder role and changes no goal, stage, role, artifact or existing rule.',
+  'The fix adds one rule scoped to the builder role and changes no brief, summary, stage, role, artifact or existing rule.',
   'The fix rewrites an existing rule and removes a stage while judging itself Direct.')
 
 export const proposalReviewRules = (

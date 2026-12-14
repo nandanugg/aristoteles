@@ -13,7 +13,7 @@ import {
   create, open, ownerInput, role, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import {
-  Goal, Name, Rationale, ReadPosition, RelayedActKey, StaffSessionKey, StoredEvent, TaskKey,
+  Brief, Name, Rationale, ReadPosition, RelayedActKey, StaffSessionKey, StoredEvent, Summary, TaskKey, Words,
   boundHostSession, relayedRisk, relayedMove, staffedIn, type Of, type Project,
   AiStaff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -39,7 +39,9 @@ const partAct = RelayedActKey.make('act:part')
 const rootAct = RelayedActKey.make('act:root')
 const why = (text: string) => Rationale.make(text)
 const part = (key: Of<typeof TaskKey>) => ({
-  task: key, name: Name.make(String(key)), goal: Goal.make('Do the part.'),
+  task: key, name: Name.make(String(key)),
+  summary: Summary.make({ lead: Words.make('Do the part.'), points: [Words.make('It fits one attempt.')] }),
+  brief: Brief.make('Do the part.'),
   role: makerRole.key, order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'),
 })
 const partition = {

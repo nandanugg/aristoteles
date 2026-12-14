@@ -26,7 +26,7 @@ const check = 'runBasis'
 const kinds = ['success', 'fault', 'mutant'] as const
 const itemFacts = (item: string) => [{ name: 'Item', value: item }]
 const part = (task: Of<typeof TaskKey>, item: string, name = 'Item ' + item) => ({
-  task, name, goal: 'Do ' + item + '.', role: host.key,
+  task, name, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', role: host.key,
   order: { _tag: 'Independent' as const }, why: 'One item.', facts: itemFacts(item),
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
@@ -50,11 +50,11 @@ const model = (step: { readonly state: unknown }): ModelState => step.state as M
 
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const selected = Schema.decodeUnknownSync(Direction)({
-    ...direction, name: 'Refresh the deliverable', summary: 'Refresh each item and report it.',
-    text: 'Work the item the change set names.', standards: [], facts: ['Item', 'basis', 'mode'],
+    ...direction, name: 'Refresh the deliverable', summary: { lead: 'Refresh each item and report it.', points: ['Each item is reported with its evidence.'] },
+    brief: 'Work the item the change set names.', standards: [], facts: ['Item', 'basis', 'mode'],
     stages: [
-      { ...direction.stages[0], name: 'Change set', work: 'Compute the change set and report each item.' },
-      { ...direction.stages[0], name: 'Work', work: 'Do the changed item.' },
+      { ...direction.stages[0], name: 'Change set', brief: 'Compute the change set and report each item.' },
+      { ...direction.stages[0], name: 'Work', brief: 'Do the changed item.' },
     ],
   })
   const opened = yield* create(journal)
@@ -67,7 +67,7 @@ const openRun = (journal: Journal, project: Project, key: Of<typeof TaskKey>, ba
   return yield* ownerInput(journal, {
     line: 'Task', key, read: project.read, move: 'open',
     input: {
-      _tag: 'Partition', ...draft, name: 'Replay run', goal: 'Refresh the changed items.',
+      _tag: 'Partition', ...draft, name: 'Replay run', summary: { lead: 'Refresh the changed items.', points: ['Refresh the changed items.'] }, brief: 'Refresh the changed items.',
       facts: [...(basis === undefined ? [] : [{ name: 'basis', value: basis }]), { name: 'mode', value: 'incremental' }],
       partition: plan(...parts),
     },
@@ -105,7 +105,7 @@ const reviewParent = (journal: Journal, project: Project, key: Of<typeof TaskKey
       throw new Error('Expected the parent to collect its parts')
     const task = project.tasks.get(key)
     if (!task) throw new Error('Missing the parent')
-    const criterion = { _tag: 'Direction' as const, name: task.direction.value.name, text: task.direction.value.text }
+    const criterion = { _tag: 'Direction' as const, name: task.direction.value.name, brief: task.direction.value.brief }
     const evidence = { _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text, source: { _tag: 'None' as const } }
     const assigned = (yield* startChild(journal, project, key, session, 'Review')).state
     return (yield* submit(journal, { ...line(key), read: assigned.read, move: 'review',

@@ -24,13 +24,14 @@ const stages = ['Plan the change', 'Make the change', 'Check the result'] as con
 type Part = {
   readonly task: Of<typeof TaskKey>
   readonly name: string
-  readonly goal: string
+  readonly summary: { readonly lead: string; readonly points: readonly string[] }
+  readonly brief: string
   readonly role: Of<typeof RoleKey>
   readonly order: { readonly _tag: 'Parallel' }
   readonly why: string
 }
 const part = (key: string): Part => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, goal: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
   order: { _tag: 'Parallel' },
   why: 'This part runs beside its sibling under the parent’s contract.',
 })
@@ -116,14 +117,14 @@ test('a contract recheck asks only for the current contract’s promises and com
       throw new Error('Expected the pinned part to recheck')
     // The current version's promises are the only ones to check. The part's Done outcomes
     // never named the withdrawn version, so nothing is dropped; the new ones are all new.
-    expect(rechecked.basis.changed.map((criterion) => criterion.text)).toEqual([...promises('v2')])
+    expect(rechecked.basis.changed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v2')])
     expect(rechecked.basis.removed).toEqual([])
     expect(rechecked.basis.unaffected).toEqual([])
 
     const ready = yield* recordTaskCommands(journal, first, state.read, [])
     const assigned = yield* startChild(journal, ready.state, first, session, 'Review')
     const criteria = taskReviewCriteria(assigned.state, assigned.state.tasks.get(first)!)
-    expect(criteria.filter(({ _tag }) => _tag === 'Contract').map(({ text }) => text)).toEqual([...promises('v2')])
+    expect(criteria.filter(({ _tag }) => _tag === 'Contract').map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v2')])
     const line = { line: 'Task', key: first } as const
     const quote = { _tag: 'Quote', file: 'first.txt', text: '7', lines: { first: 1, last: 1 }, source: { _tag: 'None' } } as const
     const review = (facts: unknown) => submit(journal, { ...line, read: assigned.state.read, move: 'review', input: { facts } })
@@ -207,8 +208,8 @@ test('a completed contract recheck leaves the parent’s criteria on the current
     expect(parent.phase._tag).toBe('Reviewing')
     // The parent’s criteria come from the accepted contract, not the parts’ attempt pins.
     const parentCriteria = taskReviewCriteria(state, parent)
-    expect(parentCriteria.filter(({ _tag }) => _tag === 'Contract').map(({ text }) => text)).toEqual([...promises('v2')])
-    expect(parentCriteria.some(({ _tag, text }) => _tag === 'Contract' && text.startsWith('v1:'))).toBe(false)
+    expect(parentCriteria.filter(({ _tag }) => _tag === 'Contract').map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v2')])
+    expect(parentCriteria.some((criterion) => criterion._tag === 'Contract' && criterion.text.startsWith('v1:'))).toBe(false)
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(state)
   })))))
 
@@ -231,8 +232,8 @@ test('another accepted contract rechecks the completed part from its Done outcom
     const phase = state.tasks.get(first)?.phase
     if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck')
       throw new Error('Expected the reviewed part to recheck')
-    expect(phase.basis.changed.map(({ text }) => text)).toEqual([...promises('v3')])
-    expect(phase.basis.removed.map(({ text }) => text)).toEqual([...promises('v2')])
+    expect(phase.basis.changed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v3')])
+    expect(phase.basis.removed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v2')])
     expect(phase.basis).not.toHaveProperty('contract')
     // The unreviewed sibling never carried V2, so no V3 recheck reaches it.
     expect(state.tasks.get(second)?.phase._tag).toBe('Sent')

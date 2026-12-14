@@ -103,7 +103,7 @@ const receiptFor = (dir) => ({
   database: pathToFileURL(join(dir, '.work', 'test', 'journal.db')),
   reportedIn: 1,
   slot: 0,
-  rule: { name: 'A', text: 'The command passes.', verification: { _tag: 'Command', text: 'true' } },
+  rule: { name: 'A', brief: 'The command passes.', verification: { _tag: 'Command', text: 'true' } },
 })
 const encode = (receipt) => JSON.stringify({
   ...receipt, directory: receipt.directory.href, database: receipt.database.href,

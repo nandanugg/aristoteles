@@ -78,7 +78,7 @@ const facts = (project: Project, key: Of<typeof TaskKey>, file = key + '.txt') =
 const partition = (parts: readonly Of<typeof TaskKey>[], project: Project, parent: Of<typeof TaskKey>) => {
   const { key: ignored, ...draft } = draftFor(project, parent, host, maker)
   const part = (task: Of<typeof TaskKey>) => ({
-    task, name: task, goal: 'Complete the part.',
+    task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
     role: host.key, order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
   })
   return {

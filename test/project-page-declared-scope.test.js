@@ -16,8 +16,8 @@ const declared = Schema.decodeUnknownSync(Direction)({
   ...direction,
   facts: ['Audience', 'System'],
   artifacts: [
-    { name: 'Report', summary: 'The published report', access: 'Write', count: 'One' },
-    { name: 'Source', summary: 'The repository the report reads', access: 'Read', count: 'Many' },
+    { name: 'Report', brief: 'The published report', access: 'Write', count: 'One' },
+    { name: 'Source', brief: 'The repository the report reads', access: 'Read', count: 'Many' },
   ],
 })
 const gitOwner = (dir) => {

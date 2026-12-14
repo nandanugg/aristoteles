@@ -52,7 +52,7 @@ outcomes:
     criterion:
       _tag: Rule
       name: Give the rationale
-      text: State why the change is needed.
+      brief: State why the change is needed.
       verification:
         _tag: Prompt
         question: Does the result explain why?

@@ -322,9 +322,20 @@ exec sleep 90
     expect(await ok(['wait'], { token: hostToken })).toContain('Session introduction for ' + local.name)
     live = await launchStaff(worker)
     expect(live.introduction).toContain('Role ' + pipeline.name)
-    expect(live.introduction).toContain(pipeline.responsibility.value.summary)
-    expect(live.introduction).toContain(pipeline.responsibility.value.duties[0])
+    expect(live.introduction).not.toContain(pipeline.responsibility.value.summary.lead)
+    for (const point of pipeline.responsibility.value.summary.points)
+      expect(live.introduction).not.toContain('- ' + point)
+    expect(live.introduction).toContain(pipeline.responsibility.value.introduction)
+    for (const duty of pipeline.responsibility.value.duties)
+      expect(live.introduction).toContain('- ' + duty)
     expect(live.introduction).toContain('Accepted direction ' + drafted.name)
+    expect(live.introduction).toContain(drafted.brief)
+    for (const stage of drafted.stages)
+      expect(live.introduction).toContain(stage.brief)
+    expect(live.introduction).not.toContain(drafted.summary.lead)
+    expect(live.introduction).not.toContain(drafted.standards[0].summary.lead)
+    for (const point of drafted.standards[0].summary.points)
+      expect(live.introduction).not.toContain('- ' + point)
     const project = await state()
     const acceptedProposal = project.proposals.find(({ key }) => key === 'proposal:direction')
     const accepted = {
@@ -336,7 +347,7 @@ exec sleep 90
     const prompt = acceptedValue.standards[0].rules[1]
     writeFileSync(join(dir, 'sample.md'), 'Local first result\n')
     const task = async (key, name) => {
-      put('task.yaml', { key, name, goal: 'Write the local result', role: pipeline.key, reviewer: { _tag: 'Role', key: project.roles.find(({ _tag }) => _tag === 'Pipeline').key },
+      put('task.yaml', { key, name, summary: { lead: 'Write the local result', points: ['Write the local result'] }, brief: 'Write the local result', role: pipeline.key, reviewer: { _tag: 'Role', key: project.roles.find(({ _tag }) => _tag === 'Pipeline').key },
         direction: accepted, facts: [] })
       await apply(['send', await basis(), '--file=task.yaml'], hostToken, name + ' open')
     }
@@ -348,7 +359,7 @@ exec sleep 90
       return apply(['report', key, await basis(), '--file=report.yaml'], live.token, label)
     }
     const workBrief = await ok(['wait'], live)
-    for (const rule of acceptedValue.standards[0].rules) expect(workBrief).toContain(rule.text)
+    for (const rule of acceptedValue.standards[0].rules) expect(workBrief).toContain(rule.brief)
     const beforeCrash = await report(key, {}, 'begin')
     const finish = async (attempt, result, outcome, work = { key, name, returned: true }) => {
       const { key, name, returned: expectingReturn = true, found } = work
@@ -362,9 +373,9 @@ exec sleep 90
       await apply(['wait'], live.token, 'assign task review')
       const child = await fresh(before)
       expect(await ok(['wait'], { token: child.token })).toContain('Clear wording')
-      const { name: directionName, text } = acceptedValue
+      const { name: directionName, brief } = acceptedValue
       put('facts.yaml', { outcomes: [
-        { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionName, text }, evidence: taskEvidence(result) },
+        { _tag: 'Holds', criterion: { _tag: 'Direction', name: directionName, brief }, evidence: taskEvidence(result) },
         { _tag: outcome, criterion: prompt, evidence: taskEvidence(result) },
       ], findings: [] })
       await apply(['review', key, await basis(), '--file=facts.yaml'], child.token, 'task review')
@@ -441,7 +452,7 @@ exec sleep 90
     const fixDraft = {
       ...drafted, standards: drafted.standards.map((standard) => ({
         ...standard, rules: standard.rules.map((rule) => rule.name === prompt.name
-          ? { ...rule, text: 'Make the result clear and concise.' } : rule),
+          ? { ...rule, brief: 'Make the result clear and concise.' } : rule),
       })),
     }
     put('fix.yaml', { line: 'Proposal', key: 'proposal:fix', move: 'submit', input: { subject: { _tag: 'Fix', task: raisedKey }, risk: { _tag: 'Risky', why: 'It rewrites a rule.' }, value: fixDraft } })
@@ -462,11 +473,11 @@ exec sleep 90
     expect((await call(['wait'], { token: fixReviewer.token })).code).toBe(1)
 
     const treePart = (key, title, order = { _tag: 'Independent' }) => ({
-      task: key, name: title, goal: 'Complete the assigned part.',
+      task: key, name: title, summary: { lead: 'Complete the assigned part.', points: ['Complete the assigned part.'] }, brief: 'Complete the assigned part.',
       role: pipeline.key, order, why: 'This part fits one attempt.',
     })
     put('split.yaml', { key: 'task:tree',
-      name: 'Stage partition', goal: 'Work through the direction in order.', role: pipeline.key,
+      name: 'Stage partition', summary: { lead: 'Work through the direction in order.', points: ['Work through the direction in order.'] }, brief: 'Work through the direction in order.', role: pipeline.key,
       reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [],
     partition: {
       why: 'Separate preparation from the remaining work.', reviewFit: 'Review the handoff in one pass.',
@@ -477,7 +488,7 @@ exec sleep 90
     // around two or three parts; nothing is opened.
     const looped = (parts) => ({
       key: 'task:tree',
-      name: 'Stage partition', goal: 'Work through the direction in order.', role: pipeline.key,
+      name: 'Stage partition', summary: { lead: 'Work through the direction in order.', points: ['Work through the direction in order.'] }, brief: 'Work through the direction in order.', role: pipeline.key,
       reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [],
       partition: { why: 'Separate the work.', reviewFit: 'Review the handoff in one pass.', parts },
     })

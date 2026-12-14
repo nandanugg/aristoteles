@@ -76,7 +76,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
   if (!activation) return wrongMove()
   if (activation.work.startedIn > read || project.tasks.has(key)) return stale()
   const save = (
-    draft: Pick<Task, 'name' | 'goal' | 'role' | 'direction' | 'facts' | 'reviewer'>,
+    draft: Pick<Task, 'name' | 'summary' | 'brief' | 'role' | 'direction' | 'facts' | 'reviewer'>,
     work: Task['work'] | { readonly _tag: 'Parent'; readonly partition: PartitionDraft; readonly previous: readonly Of<typeof TaskKey>[]; readonly acceptedIn: Of<typeof EventNumber> },
     phase: Task['phase'], partition?: PartitionDraft,
   ): Result.Result<Project, Refusal> => {
@@ -134,7 +134,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
     if (!part || !Schema.toEquivalence(Part)(part, partOf(event.input))) return wrongMove()
     return save(childDraft(parent, event.input), sent, sentPhase)
   }
-  const resolve = (draft: Omit<typeof event.input, '_tag'>): Result.Result<Pick<Task, 'name' | 'goal' | 'role' | 'direction' | 'facts' | 'reviewer'>, Refusal> => {
+  const resolve = (draft: Omit<typeof event.input, '_tag'>): Result.Result<Pick<Task, 'name' | 'summary' | 'brief' | 'role' | 'direction' | 'facts' | 'reviewer'>, Refusal> => {
     const pinned = draft.direction
     const value = guidanceValue(history.guidance, pinned)
     if (!value || value._tag !== 'Direction') return Result.fail(refuse('Stale', Rationale.make(

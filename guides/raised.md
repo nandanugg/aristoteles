@@ -45,7 +45,7 @@ previous: { _tag: None }
 
 The pipeline judges each fix **Direct** or **Risky** with the same ruled tags as a relayed
 act. `Direct` is a small, scoped addition, such as a new rule scoped to some tasks;
-`Risky` changes the goal, rewrites or removes a rule, or changes stages, roles or artifacts,
+`Risky` changes a brief or summary, rewrites or removes a rule, or changes stages, roles or artifacts,
 and carries `why`. To submit the first fix, write
 `{ line: Proposal, key: <proposal-key>, move: submit, input: { subject: { _tag: Fix, task: <task-key> }, risk, value } }`
 and run `work onboard submit <token> --on=<read> --file=fix.yaml`. The submitted draft goes to
@@ -65,6 +65,11 @@ drop, accept a proposal — remain coordination decisions; they never substitute
 reviewer's facts.
 
 ## The owner's choices
+
+The sender can correct a `TooBig` or `WrongTask` raised brief with
+`work send-back <task-key> --on=<read> --file=brief.yaml` and `{ summary, brief, why }`. The
+correction replaces both the owner-facing Pyramid `summary` and the staff `brief`; the owner
+reads the summary and staff read the brief.
 
 The owner can take a finished result as is with
 `work take-as-is <task-key> --on=<read> --why=<reason>`. As sender of the root task, the owner
@@ -109,8 +114,9 @@ evidence:
 ## A complete fix proposal
 
 A Guidance fix submits the full direction with one applicable rule added or revised. A Staff
-fix submits the staffing plan; a Contract fix submits the replacement contract. This example
-fixes a direction:
+fix submits the staffing plan; a Contract fix submits the replacement contract. Write every
+`summary` in Pyramid order (`lead`, then supporting `points`) and never open it by repeating
+the item's own name; a `brief` is the staff instruction. This example fixes a direction:
 
 ```yaml
 # schema: ProposalSubmission
@@ -123,34 +129,42 @@ input:
   value:
     _tag: Direction
     name: Publish a region
-    summary: Show the artifact and the evidence
-    text: A direction with a scoped rule and an artifact.
+    summary:
+      lead: Readers see the region with the evidence that supports it.
+      points:
+        - Each claim names its source.
+        - The region stays unpublished until it is confirmed.
+    brief: A direction with a scoped rule and an artifact.
     source: { _tag: Local }
     artifacts:
       - name: Site
-        summary: The published region
+        brief: The published region
         access: Write
         count: One
     stages:
       - name: Edit
         role: role:editor
         reviewer: { _tag: Role, key: role:reviewer }
-        work: Edit the region.
+        brief: Edit the region.
         where: { _tag: Project }
       - name: Confirm
         role: role:owner
         reviewer: { _tag: Role, key: role:reviewer }
-        work: Confirm the region before publishing.
+        brief: Confirm the region before publishing.
         where: { _tag: Project }
     standards:
       - _tag: Standard
         name: Evidence
-        text: Report what the tests show.
+        summary:
+          lead: Every claim names the check and source behind it.
+          points:
+            - Tests show what the change does.
+        brief: Report what the tests show.
         scope: { _tag: Everywhere }
         rules:
           - _tag: Rule
             name: Give the rationale
-            text: State why the change is needed.
+            brief: State why the change is needed.
             verification:
               _tag: Prompt
               question: Does the result explain why?

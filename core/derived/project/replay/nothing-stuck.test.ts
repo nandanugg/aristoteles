@@ -11,7 +11,7 @@ import { open, ownerInput, staffInput, withJournal } from '../../../../src/store
 import { draftFor, promptDirection, taskKey, toWorking } from '../../../../src/store/task.probe.ts'
 import { readOpenProject } from '../../../actions/staff-session.ts'
 import { runTaskCommands, type TaskCommands } from '../../../effects/project-commands.ts'
-import { Direction, Goal, Name, PartDraft, Rationale, RoleKey, TaskKey, type Of } from '../../../schema/project.ts'
+import { Direction, Brief, Name, PartDraft, Rationale, RoleKey, Summary, TaskKey, Words, type Of } from '../../../schema/project.ts'
 import { readTrace, registeredChecks } from './driver.ts'
 import { expectConsistent } from './derivation.probe.ts'
 
@@ -130,7 +130,9 @@ test('the stuck-shown witnesses show every stuck task', () => {
 })
 
 const partOf = (task: string, after: readonly string[], role: Of<typeof RoleKey>): Of<typeof PartDraft> => ({
-  task: TaskKey.make(task), name: Name.make('Part ' + task.replace('task:', '')), goal: Goal.make('Do the part.'), role,
+  task: TaskKey.make(task), name: Name.make('Part ' + task.replace('task:', '')),
+  summary: Summary.make({ lead: Words.make('Do the part.'), points: [Words.make('It fits one attempt.')] }),
+  brief: Brief.make('Do the part.'), role,
   order: (after.length
     ? { _tag: 'Serial' as const, after: after.map((key) => TaskKey.make(key)), needs: 'Result' as const }
     : { _tag: 'Independent' as const }) as Of<typeof PartDraft>['order'],
@@ -176,7 +178,7 @@ const commandDirection = (text: string): Direction => Schema.decodeUnknownSync(D
   ...promptDirection,
   standards: promptDirection.standards.map((standard) => ({
     ...standard,
-    rules: [{ ...standard.rules[0]!, name: 'Observed', text: 'The marker holds.', verification: { _tag: 'Command', text } }],
+    rules: [{ ...standard.rules[0]!, name: 'Observed', brief: 'The marker holds.', verification: { _tag: 'Command', text } }],
   })),
 })
 

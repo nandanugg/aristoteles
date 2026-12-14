@@ -5,9 +5,9 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Schema } from 'effect'
 import {
-  Answer, AnswerKind, Assessment, Found, Goal, LaunchText, Markdown, Operation, Owner, PartitionDraft,
+  Answer, AnswerKind, Assessment, Found, Brief, LaunchText, Markdown, Operation, Owner, PartitionDraft,
   ProposalSubmission, ProposalValue, QuestionKey, QuestionOwner, Rationale, RelayedActDraft, Rule,
-  AiStaff, ReviewSubmission, Roles, Subscription, TaskDraft, TaskDraftWithPartition, TaskKey,
+  AiStaff, ReviewSubmission, Roles, Subscription, Summary, TaskDraft, TaskDraftWithPartition, TaskKey,
   TaskReviewFacts, WorkResult,
 } from '../core/schema/project.ts'
 
@@ -21,7 +21,7 @@ const ProjectSkills = Schema.Struct({
 const Opening = Schema.Struct({ owner: Owner, roles: Roles, staff: AiStaff, subscription: Subscription })
 const LaunchTemplate = Schema.Struct({ launch: LaunchText })
 const QuestionDraft = Schema.Struct({ key: QuestionKey, owner: QuestionOwner, text: Markdown, expects: AnswerKind })
-const Correction = Schema.Struct({ goal: Goal, why: Rationale })
+const Correction = Schema.Struct({ summary: Summary, brief: Brief, why: Rationale })
 const TaskFile = (schema) =>
   Schema.Struct({ key: TaskKey, ...schema.fields })
 const schemas = {

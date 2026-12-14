@@ -31,7 +31,7 @@ import {
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
 import { resolveProjectFromArgv } from './work-project.ts'
-import { contractBasisWords, pageServerDownWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords, TaskBriefText, taskCriterionWords, threadNotStoppedRefusal, threadStartedUnrecordedRefusal } from '../words/project.ts'
+import { contractBasisWords, criterionBrief, pageServerDownWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords, TaskBriefText, taskCriterionWords, threadNotStoppedRefusal, threadStartedUnrecordedRefusal } from '../words/project.ts'
 
 // Raw argv stays at the CLI boundary. Each command checks its flags before decoding input.
 const parseArgs = (argv: readonly string[]) => {
@@ -102,7 +102,7 @@ export const taskReviewWaitText = (
       JSON.stringify(task.phase, null, 2),
       ...(recheck ? [
         `Recheck of Done at ${recheck.result.doneIn} under direction version ${recheck.direction.number}`,
-        ...recheck.removed.map((criterion) => `Removed guidance: ${taskCriterionWords(view, task, criterion)}: ${criterion.text}`),
+        ...recheck.removed.map((criterion) => `Removed guidance: ${taskCriterionWords(view, task, criterion)}: ${criterionBrief(criterion)}`),
       ] : []),
       'Criteria this review checks:',
       ...criteria.map((criterion) => JSON.stringify(criterion)),
@@ -222,11 +222,19 @@ const hostOpening = () => ({
   roles: [
     { _tag: 'Host', key: 'role:host', name: 'Host',
       responsibility: { number: 1, acceptedIn: 1, value: {
-        summary: 'Send scoped work', introduction: 'Read the project and establish the scope.',
+        summary: {
+          lead: 'Sends scoped work to the role a direction names.',
+          points: ['Keeps each task tied to one accepted direction.', 'Relays the owner’s acts to the journal.'],
+        },
+        introduction: 'Read the project and establish the scope.',
         duties: ['Send a task with one role drawn from an accepted direction.'] } } },
     { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline',
       responsibility: { number: 1, acceptedIn: 1, value: {
-        summary: 'Review raised work', introduction: 'Read the raised result and its evidence.',
+        summary: {
+          lead: 'Finds the cause when work is raised and drafts the fix.',
+          points: ['Assesses raised results from their recorded evidence.', 'Sends a missing change through proposal review.'],
+        },
+        introduction: 'Read the raised result and its evidence.',
         duties: ['Record the cause of a raised finding.'] } } },
   ],
   staff: {

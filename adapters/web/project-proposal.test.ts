@@ -7,7 +7,7 @@ import { proposalTitle } from './app/project-proposal.ts'
 test('a Role proposal is titled by the name it carries', () => {
   const value = Schema.decodeUnknownSync(ProposalValue)({
     _tag: 'Role', name: 'Writer',
-    summary: 'Writes the project’s documentation',
+    summary: { lead: 'Writes the project’s documentation', points: ['The handbook covers each project area.'] },
     introduction: 'Turn the project’s guidance into clear pages.',
     duties: ['Write the handbook'],
   })

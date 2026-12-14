@@ -105,7 +105,11 @@ roles:
       number: 1
       acceptedIn: 1
       value:
-        summary: Send scoped work
+        summary:
+          lead: Sends scoped work to the role a direction names.
+          points:
+            - Keeps each task tied to one accepted direction.
+            - Relays the owner’s acts to the journal.
         introduction: Read the project and establish the scope.
         duties: [Send a task with one role drawn from an accepted direction.]
   - _tag: Pipeline
@@ -115,7 +119,11 @@ roles:
       number: 1
       acceptedIn: 1
       value:
-        summary: Review raised work
+        summary:
+          lead: Finds the cause when work is raised and drafts the fix.
+          points:
+            - Assesses raised results from their recorded evidence.
+            - Sends a missing change through proposal review.
         introduction: Read the raised result and its evidence.
         duties: [Record the cause of a raised finding.]
   - _tag: Work
@@ -125,7 +133,11 @@ roles:
       number: 1
       acceptedIn: 1
       value:
-        summary: Build the deliverable
+        summary:
+          lead: Turns an accepted direction into its declared deliverable.
+          points:
+            - Builds the assigned artifact against the direction.
+            - Reports the files and evidence its result rests on.
         introduction: Read the brief and the accepted direction.
         duties: [Build the assigned deliverable against its artifacts.]
 staff:

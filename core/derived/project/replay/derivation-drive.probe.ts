@@ -105,7 +105,7 @@ const finding = { _tag: 'Finished', evidence: [{ _tag: 'Quote', file: 'output', 
 }] } as const
 
 const part = (task: Task, key: string) => ({
-  task: TaskKey.make(key), name: task.name, goal: task.goal, role: task.role,
+  task: TaskKey.make(key), name: task.name, summary: task.summary, brief: task.brief, role: task.role,
   order: { _tag: 'Independent' as const }, why: 'One attempt.',
 })
 
@@ -147,7 +147,8 @@ export const drive = (
         })) }
       if (raisedReason(phase) === 'TooBig' || raisedReason(phase) === 'WrongTask')
         return { step, result: apply(taskEvent(project, task, { _tag: 'Human' }, 'Raised', 'back', {
-          goal: task.goal, why: 'Rewrite the brief.',
+          summary: { lead: 'Rewrite the brief for one attempt.', points: ['Keep the work to one attempt.'] },
+          brief: task.brief, why: 'Rewrite the brief.',
         })) }
       return { step, result: apply(taskEvent(project, task, { _tag: 'Human' }, 'Raised', 'drop', {
         why: 'Drop the raised work.', found: finding,

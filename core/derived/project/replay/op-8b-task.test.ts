@@ -18,7 +18,7 @@ import { cliProposal, evidence } from '../../../../src/store/proposal.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { observeSession } from '../../../actions/staff-session.ts'
 import {
-  Goal, Name, PartOrder, PartDraft, ProposalKey, ProposalValue, Rationale, responsibilityOf,
+  Brief, Name, Summary, Words, PartOrder, PartDraft, ProposalKey, ProposalValue, Rationale, responsibilityOf,
   AttemptNumber, RoleKey, StaffSessionKey, staffedIn, TaskKey, taskAdmission, unsettledAttempt, observationWaits,
   hostRole, staffOf, type Of, type Project,
 } from '../../../schema/project.ts'
@@ -62,7 +62,7 @@ test('a sent task pins the accepted responsibility, and the brief shows it', () 
     const host = hostRole(started)
     const previous = responsibilityOf(started, host.key)!
     const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Responsibility', role: host.key,
-      summary: 'Write clearer results', introduction: 'Read the result first',
+      summary: { lead: 'Write clearer results', points: ['Write clearer results'] }, introduction: 'Read the result first',
       duties: ['Write the result', 'Name the evidence'] })
     const accepted = yield* acceptResponsibility(journal, started, value, ProposalKey.make('proposal:responsibility-host'))
     const current = responsibilityOf(accepted, host.key)!
@@ -93,7 +93,9 @@ const part = (
   key: string, role: Of<typeof RoleKey>,
   order: Of<typeof PartOrder> = { _tag: 'Independent' },
 ): Of<typeof PartDraft> => ({
-  task: TaskKey.make('task:' + key), name: Name.make('Part ' + key), goal: Goal.make('Complete the part.'),
+  task: TaskKey.make('task:' + key), name: Name.make('Part ' + key),
+  summary: Summary.make({ lead: Words.make('Complete the part.'), points: [Words.make('It fits one attempt.')] }),
+  brief: Brief.make('Complete the part.'),
   role, order, why: Rationale.make('This part fits one attempt.'), facts: [],
 })
 

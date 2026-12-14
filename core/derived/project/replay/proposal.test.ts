@@ -22,7 +22,7 @@ const fixtures = join(import.meta.dir, 'traces')
 const key = ProposalKey.make('proposal:document')
 const line = { line: 'Proposal', key } as const
 const second = { ...session, key: StaffSessionKey.make('session:2') }
-const purpose = `"text": ${JSON.stringify(direction.text)}`
+const purpose = `"brief": ${JSON.stringify(direction.brief)}`
 const purposeLine = proposalText(direction).split('\n').findIndex((line) => line.includes(purpose)) + 1
 const misplaced = { _tag: 'Quote', file: 'proposal.json', lines: { first: purposeLine, last: purposeLine }, text: purpose }
 

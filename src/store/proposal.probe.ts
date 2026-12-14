@@ -13,13 +13,15 @@ import { ownerAuthority } from './question.probe.ts'
 
 export const direction = Schema.decodeUnknownSync(Direction)({
   _tag: 'Direction', name: 'Write a document',
-  summary: 'Show the evidence', text: 'A direction with a scoped rule.',
+  summary: { lead: 'Show the evidence for every result.', points: ['Each result names what it changed and the check that passed.'] },
+  brief: 'A direction with a scoped rule.',
   source: { _tag: 'Company', repository: 'https://example.test/directions', commit: 'a'.repeat(40), folder: 'docs' },
-  stages: [{ name: 'Write', role: host.key, reviewer: { _tag: 'Role', key: pipeline.key }, work: 'Write the document.', where: { _tag: 'Project' } }],
+  stages: [{ name: 'Write', role: host.key, reviewer: { _tag: 'Role', key: pipeline.key }, brief: 'Write the document.', where: { _tag: 'Project' } }],
   standards: [{
-    _tag: 'Standard', name: 'Evidence', text: 'Report what the tests show.', scope: { _tag: 'Everywhere' },
+    _tag: 'Standard', name: 'Evidence', summary: { lead: 'Report what the checks show.', points: ['Cite the observation behind each claim.'] },
+    brief: 'Report what the tests show.', scope: { _tag: 'Everywhere' },
     rules: [{
-      _tag: 'Rule', name: 'Tests pass', text: 'Run the tests.',
+      _tag: 'Rule', name: 'Tests pass', brief: 'Run the tests.',
       verification: { _tag: 'Command', text: 'bun test' },
       knownBreaks: [], examples: { holds: [{ _tag: 'MadeUp', text: 'All tests pass.' }], breaks: [{ _tag: 'MadeUp', text: 'One test fails.' }] },
     }],
