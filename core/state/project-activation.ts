@@ -1,6 +1,6 @@
 import { Result } from 'effect'
 import { hostRole, declaredArtifacts, artifactApprovalProblem, newApprovedArtifacts,
-  Rationale, RoleKey, pickOf, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleOf, roleKeyFor, aiStaffOf, acceptedDirections, staffingVersion, guidanceKey, withPick,
+  Rationale, RoleKey, pickOf, projectLine, approvedProposals, boundHostSession, edge, hostSession, refuse, roleOf, roleKeyFor, staffOf, acceptedDirections, staffingVersion, guidanceKey, withPick,
   type Of, type ProjectPhase, type ProjectEvent, type Project, type Refusal } from '../schema/project.ts'
 import type { History } from './history.ts'
 import { applyProposalValue, applySharedVersion } from './proposal.ts'
@@ -55,7 +55,7 @@ export const applyProjectPhase = (
   }
   if (phase._tag === 'Onboarding' && from === 'Onboarding') {
     const proposals = approvedProposals(project, history.guidance)
-    const staff = aiStaffOf(project, hostRole(project).key)
+    const staff = staffOf(project, hostRole(project).key)
     if (!proposals || !staff) return wrong()
     if (project.changedIn > read || proposals.some(({ acceptedIn }) => acceptedIn > read)) return stale()
     // The whole draft set is checked here. Only the versions in force name roles: a superseded
@@ -63,10 +63,7 @@ export const applyProjectPhase = (
     const named = new Set<Of<typeof RoleKey>>()
     for (const { value } of acceptedDirections(project, history.guidance)) {
       if (value._tag !== 'Direction') continue
-      for (const stage of value.stages) {
-        named.add(stage.role)
-        named.add(stage.reviewer.key)
-      }
+      for (const stage of value.stages) named.add(stage.role)
     }
     const staffing = staffingVersion(project)?.value
     if (staffing?._tag === 'Staffing') for (const member of staffing.staff.values())
@@ -110,7 +107,7 @@ export const applyProjectPhase = (
   if ((phase._tag !== 'Active' && phase._tag !== 'Started') || from !== phase._tag) return wrong()
   if (project.changedIn > read) return stale()
   if (phase._tag !== 'Active') return wrong()
-  const host = aiStaffOf(project, hostRole(project).key)
+  const host = staffOf(project, hostRole(project).key)
   return phase.work._tag === 'NotStarted' && (boundHostSession(project) || [...project.sessions.values()].some((session) =>
     session.staff === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn))
     ? commit({ ...phase, _tag: 'Started', work: { _tag: 'Started', startedIn: number } }) : wrong()

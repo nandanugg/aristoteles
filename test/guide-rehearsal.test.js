@@ -123,7 +123,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
       expect((yield* readOpenProject(journal)).phase._tag).toBe('Active')
 
       // Start work, then rehearse a run/artifact example with the host token already bound
-      // to its pane. The guide says to replace the keys, summary, brief, role, reviewer, facts, and
+      // to its pane. The guide says to replace the keys, summary, brief, stage, facts, and
       // direction with the project's accepted values.
       const activated = yield* readOpenProject(journal)
       const working = yield* ownerInput(journal, {
@@ -135,8 +135,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
       Object.assign(task, {
         key: 'task:region',
         summary: { lead: 'Publish the pricing region and its review note.', points: ['Publish the pricing region and its review note.'] }, brief: 'Publish the pricing region and its review note.',
-        role: 'role:builder',
-        reviewer: { _tag: 'Role', key: 'role:reviewer' },
+        stage: acceptedDirection.subject.value.stages[0].name,
         direction: {
           kind: 'Direction',
           name: acceptedDirection.subject.value.name,

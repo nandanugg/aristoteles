@@ -16,7 +16,7 @@ import type { Journal } from '../../../services/project.ts'
 import { fold, historyOf } from '../../../state/project.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { cliProposal, direction, evidence } from '../../../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, taskKey } from '../../../../src/store/task.probe.ts'
 
 // Brief 2b G4: returns carry the whole reason and the previous result, and their
@@ -31,14 +31,12 @@ const taskLine = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
 
 const serialDirection = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: ['Write the first part', 'Finish the second part'].map((name) => ({
-    ...promptDirection.stages[0], name, role: host.key,
-  })),
+  ...stagesAndRelations(promptDirection, ['Write the first part', 'Finish the second part'].map((name) => ({ name, role: host.key }))),
 })
 const serialPart = (
   task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [],
 ) => ({
-  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write the first part',
   order: after.length
     ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
@@ -172,7 +170,7 @@ const promises = (version: string) => [
   ContractText.make(`${version}: the later part reports the integrated change to the parent review.`),
 ]
 const parallelPart = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Plan the change',
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const contractPlan = (...parts: ReturnType<typeof parallelPart>[]) => ({
@@ -180,7 +178,7 @@ const contractPlan = (...parts: ReturnType<typeof parallelPart>[]) => ({
 })
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const selected = Schema.decodeUnknownSync(Direction)({
-    ...direction, standards: [], stages: stages.map((name) => ({ ...direction.stages[0], name })),
+    ...direction, standards: [], ...stagesAndRelations(direction, stages.map((name) => ({ name, role: direction.stages[0]!.role }))),
   })
   const opened = yield* create(journal)
   const active = yield* activateTasks(journal, opened.state, selected)

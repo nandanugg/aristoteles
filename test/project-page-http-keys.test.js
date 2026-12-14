@@ -83,6 +83,7 @@ test('the page draws and submits without crypto.randomUUID', () =>
       yield* Effect.promise(() => page.getByRole('tab', { name: 'Roles', exact: true }).dispatchEvent('click'))
       const card = page.locator('section[aria-label="Roles"] button.review-card').first()
       yield* Effect.promise(() => card.dispatchEvent('click'))
+      yield* Effect.promise(() => page.locator('.modal input[name="icon"]').fill('https://example.test/icons/host-next.svg'))
       yield* Effect.promise(() => page.locator('.modal input[name="lead"]').fill('The role after the http add'))
       yield* Effect.promise(() => page.locator('.modal textarea[name="points"]').fill('The role owns its output.'))
       yield* Effect.promise(() => page.locator('.modal').getByRole('button', { name: 'Revise', exact: true }).dispatchEvent('click'))
@@ -90,6 +91,7 @@ test('the page draws and submits without crypto.randomUUID', () =>
       const roleProposal = (yield* readOpenProject(journal)).proposals.get(responsibilityKey)
       expect(roleProposal?.subject.value).toMatchObject({
         _tag: 'Responsibility',
+        icon: 'https://example.test/icons/host-next.svg',
         summary: { lead: 'The role after the http add', points: ['The role owns its output.'] },
       })
       yield* Effect.promise(() => page.keyboard.press('Escape'))

@@ -5,7 +5,7 @@ import { Effect, Schema } from 'effect'
 import { projectActivationFiles, projectActivationOperations, resumeProjectActivation } from '../../../../adapters/live/activation.ts'
 import { restoreFile } from '../../../../adapters/live/markers.ts'
 import { agree, approvedText, newerText, readyActivation } from '../../../../src/store/project-activation.probe.ts'
-import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
+import { acceptStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
@@ -17,7 +17,7 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import {
   Direction, Rationale, ReadPosition, StaffSessionKey, TaskKey, staffedIn,
   taskReviewCriteria, type LiveSession, type Project, type Of,
-  AiStaff } from '../../../schema/project.ts'
+  Staff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { nameOfDatabase, projectOriginals } from '../../../services/project.ts'
 import { activateTasks, draftFor, promptDirection, send } from '../../../../src/store/task.probe.ts'
@@ -30,7 +30,7 @@ import { hostTaskGroups as groups } from '../../../state/host-review.ts'
 
 const staged = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: [1, 2, 3, 4].map((index) => ({ ...promptDirection.stages[0], name: 'Stage ' + index, role: host.key })),
+  ...stagesAndRelations(promptDirection, [1, 2, 3, 4].map((index) => ({ name: 'Stage ' + index, role: host.key, reviewer: maker.key }))),
 })
 const line = (key: Of<typeof TaskKey>) => ({ line: 'Task', key } as const)
 
@@ -99,7 +99,7 @@ const partition = (parts: readonly Of<typeof TaskKey>[], project: Project, paren
   return {
     ...draft, _tag: 'Partition' as const,
     partition: { why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.',
-      parts: parts.map((task) => ({ task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+      parts: parts.map((task) => ({ task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Stage 1',
         order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.' })) },
   }
 }
@@ -125,10 +125,10 @@ const groupReview = (journal: Journal, project: Project, key: Of<typeof TaskKey>
 test('groupReportRestart releases the whole group when the serving child dies and files each fact after', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: 2 })
-    const queueStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
-    const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({
-      ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1,
+    const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] } })
+    const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: { _tag: 'None' } })
+    const pipelineStaff = Schema.decodeUnknownSync(Staff)({
+      ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] },
     })
     const created = yield* create(journal, [maker], hostStaff)
     const staffed = yield* acceptStaffing(journal, created.state, {

@@ -221,6 +221,25 @@ button { font: inherit; color: inherit; }
   color: #fff;
   background: var(--blue);
 }
+.role-icon-slot { display: inline-flex; flex: none; }
+.role-icon-slot .role-mark { display: none; }
+.role-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: inline-block;
+  flex: none;
+  object-fit: cover;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.review-card-head, .role-modal-head { display: flex; align-items: center; gap: 8px; }
+.review-card-head > strong { font-size: 1.03rem; }
+.relation-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+.relation-ends { color: var(--muted); font-size: 13px; }
+.relation-summary { margin-top: 3px; }
+.staffing-subagent-roles { border: 0; padding: 0; margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.staffing-subagent-roles legend { font-size: 12px; color: var(--muted); padding: 0; margin-bottom: 3px; }
 .task .card-head, .role-card .card-head {
   background: var(--blue-tint);
   border-bottom-color: var(--blue-line);

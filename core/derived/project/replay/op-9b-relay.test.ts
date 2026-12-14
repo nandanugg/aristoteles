@@ -1,3 +1,4 @@
+import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 // Brief 9b M2: a relayed drop settles an unsettled Dropped task. The owner is the sender of
 // a root task; the relay move names the dropped phase and the owner's HTTP yes applies it.
 // A companion case settles a dropped serial predecessor through the shipped CLI and starts
@@ -13,7 +14,7 @@ import { Authority } from '../../../actions/project.ts'
 import { observeSession, readOpenProject } from '../../../actions/staff-session.ts'
 import { ordinaryMove } from '../../../state/required-following.ts'
 import {
-  AttemptNumber, Found, Brief, Name, Summary, Words, PartDraft, PartOrder, Rationale, RelayedActKey, StaffSessionKey,
+  AttemptNumber, Direction, Found, Brief, Name, Summary, Words, PartDraft, PartOrder, Rationale, RelayedActKey, StaffSessionKey,
   TaskKey, observationWaits, relayedMove, staffedIn, moveProblem, taskAdmission,
   unsettledAttempt, type LiveSession, type Of, type Project,
 } from '../../../schema/project.ts'
@@ -29,7 +30,11 @@ const replacementKey = StaffSessionKey.make('session:' + '9'.repeat(32))
 
 const activeProject = (journal: Journal) => Effect.gen(function* () {
   const opened = yield* create(journal)
-  const active = yield* activateTasks(journal, opened.state)
+  const selected = Schema.decodeUnknownSync(Direction)({
+    ...direction,
+    ...stagesAndRelations(direction, [{ name: 'Write', role: host.key, reviewer: host.key }]),
+  })
+  const active = yield* activateTasks(journal, opened.state, selected)
   return (yield* startWork(journal, active)).state
 })
 
@@ -133,7 +138,7 @@ test('the owner’s relayed drop settles an unsettled root task', () => withJour
 const part = (key: Of<typeof TaskKey>, name: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }): Of<typeof PartDraft> => ({
   task: key, name: Name.make(name),
   summary: Summary.make({ lead: Words.make('Complete the part.'), points: [Words.make('It fits one attempt.')] }),
-  brief: Brief.make('Complete the part.'), role: host.key,
+  brief: Brief.make('Complete the part.'), stage: Name.make('Write'),
   order, why: Rationale.make('This part fits one attempt.'), facts: [],
 })
 

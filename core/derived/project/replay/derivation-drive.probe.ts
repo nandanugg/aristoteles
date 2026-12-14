@@ -105,7 +105,7 @@ const finding = { _tag: 'Finished', evidence: [{ _tag: 'Quote', file: 'output', 
 }] } as const
 
 const part = (task: Task, key: string) => ({
-  task: TaskKey.make(key), name: task.name, summary: task.summary, brief: task.brief, role: task.role,
+  task: TaskKey.make(key), name: task.name, summary: task.summary, brief: task.brief, stage: task.stage,
   order: { _tag: 'Independent' as const }, why: 'One attempt.',
 })
 
@@ -203,7 +203,7 @@ const driveContract = (
     return Result.fail(refuse('WrongMove', Rationale.make('No parent contract.')))
   const key = ProposalKey.make('proposal:driven-fix')
   const value = { _tag: 'Contract' as const, promises: ['The parts keep their new promise.'], basis: { _tag: 'None' as const } }
-  const actor = liveFor(project, staffOf(project, parent.role)?.key)
+  const actor = liveFor(project, staffOf(project, taskRole(parent))?.key)
   if (!actor) return Result.fail(refuse('WrongActor', Rationale.make('No parent role session.')))
   const number = eventNumber(project)
   const open = Schema.decodeUnknownSync(ProposalEvent)({

@@ -13,7 +13,7 @@ import type { Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { cliProposal, direction, evidence } from '../../../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { launchStaff, maker, sharedStaffing } from '../../../../src/store/staff-session.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, send, taskKey } from '../../../../src/store/task.probe.ts'
 
@@ -27,15 +27,15 @@ const origin = ReadPosition.make(0)
 
 const pairedDirection = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: [
-    { ...promptDirection.stages[0], name: 'Write the first part', role: host.key },
-    { ...promptDirection.stages[0], name: 'Begin the handoff', role: maker.key },
-    { ...promptDirection.stages[0], name: 'Finish the handoff', role: maker.key },
-  ],
+  ...stagesAndRelations(promptDirection, [
+    { name: 'Write the first part', role: host.key },
+    { name: 'Begin the handoff', role: maker.key },
+    { name: 'Finish the handoff', role: maker.key },
+  ]),
 })
-const part = (task: Of<typeof TaskKey>, after: readonly Of<typeof TaskKey>[] = [], role = host.key) => ({
+const part = (task: Of<typeof TaskKey>, after: readonly Of<typeof TaskKey>[] = [], stage = 'Write the first part') => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-  role, order: after.length
+  stage, order: after.length
     ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
@@ -92,7 +92,7 @@ const openHandoff = (journal: Journal, after: readonly Of<typeof TaskKey>[]) => 
   const { key, ...draft } = draftFor(active)
   const root = yield* ownerInput(journal, { ...taskLine(key), read: active.read, move: 'open', input: {
     ...draft, _tag: 'Partition',
-    partition: split(part(first), part(second, after, maker.key)),
+    partition: split(part(first), part(second, after, 'Begin the handoff')),
   } })
   return { state: root.state, worker }
 })
@@ -129,7 +129,8 @@ test('a Done return queues and pickup checks the one free slot', () =>
     const b = yield* finish(journal, picked.state, second, file('B1\nFACT\nC1', 1), quote(2, 'FACT'), opened.worker)
     const unrelated = yield* send(journal, b.state.read, piece, maker)
     const busy = yield* startChild(journal, unrelated.state, piece, opened.worker, 'Work')
-    expect(Number(subagentCapacity(busy.state, staffOfSession(busy.state, opened.worker)!).freeSubagents)).toBe(0)
+    const freedStaff = staffOfSession(busy.state, opened.worker)!
+    expect(freedStaff.subagents._tag === 'Present' && Number(subagentCapacity(busy.state, freedStaff).usedSubagents) === Number(freedStaff.subagents.count)).toBe(true)
     const paused = yield* observeSession(journal, busy.state, opened.worker.key, 'Paused')
     const review = yield* assigned(journal, paused.state, taskKey)
     const cited = { ...quote(1, 'B1'), source: { _tag: 'Part', task: second, doneIn: b.event.number } }
@@ -151,7 +152,7 @@ const promises = (version: string) => [
   ContractText.make(`${version}: the earlier part supplies its result to the later part before integration.`),
 ]
 const contractPart = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Plan the change',
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const plan = (...parts: ReturnType<typeof contractPart>[]) => ({
@@ -159,7 +160,7 @@ const plan = (...parts: ReturnType<typeof contractPart>[]) => ({
 })
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const selected = Schema.decodeUnknownSync(Direction)({
-    ...direction, standards: [], stages: stages.map((name) => ({ ...direction.stages[0], name })),
+    ...direction, standards: [], ...stagesAndRelations(direction, stages.map((name) => ({ name, role: direction.stages[0]!.role }))),
   })
   const opened = yield* create(journal)
   const active = yield* activateTasks(journal, opened.state, selected)

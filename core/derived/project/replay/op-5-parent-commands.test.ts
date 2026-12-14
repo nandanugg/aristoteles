@@ -10,7 +10,7 @@ import { runTaskCommands } from '../../../effects/project-commands.ts'
 import {
   Direction, EventNumber, ReadPosition, TaskKey, taskPromptCriteria,
   type LiveSession, type Of, type Project,
-  AiStaff } from '../../../schema/project.ts'
+  Staff } from '../../../schema/project.ts'
 import { digest, type Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
@@ -18,7 +18,7 @@ import { projectTaskWords } from '../../../../adapters/words/project.ts'
 import { liveTaskCommands } from '../../../../adapters/live/task-commands.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
-  create, host, open, ownerInput, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
+  create, open, ownerInput, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs } from '../../../../src/store/task.probe.ts'
 
@@ -51,7 +51,7 @@ const markerDirection = (): Direction => Schema.decodeUnknownSync(Direction)({
   })),
 })
 const part = (task: Key) => ({
-  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write',
   order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
 const split = (...parts: ReturnType<typeof part>[]) => ({
@@ -99,7 +99,7 @@ const recorded = (project: Project, key: Key) => {
   if (phase?._tag !== 'Reviewing' || !phase.outcomes[0]) throw new Error('Expected a recorded command outcome')
   return phase.outcomes[0]
 }
-const shellStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, launch: 'sh -c "sleep 90"' })
+const shellStaff = Schema.decodeUnknownSync(Staff)({ ...staff, launch: 'sh -c "sleep 90"' })
 const nested = (journal: Journal) => Effect.gen(function* () {
   const opened = yield* create(journal, [], shellStaff)
   const staffed = yield* acceptStaffing(journal, opened.state, {

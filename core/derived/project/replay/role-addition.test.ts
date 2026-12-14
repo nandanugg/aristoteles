@@ -2,29 +2,31 @@ import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { assignProposalReview } from '../../../actions/proposal.ts'
-import { activateTasks, send } from '../../../../src/store/task.probe.ts'
+import { acceptDirection, activateTasks, send } from '../../../../src/store/task.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { acceptStaffing, cliProposal, evidence, proposeStaffing } from '../../../../src/store/proposal.probe.ts'
+import { acceptStaffing, cliProposal, direction, evidence, proposeStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import {
-  create, open, session, staff, startFixtureSession, subscription, withJournal,
+  create, host, open, pipeline, session, staff, startFixtureSession, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import {
-  ProposalKey, ProposalValue, projectStaff, RoleKey, StaffingPlan, TaskKey,
+  Direction, ProposalKey, ProposalValue, projectStaff, RoleKey, StaffingPlan, TaskKey,
   type Of, type Project,
-  AiStaff } from '../../../schema/project.ts'
+  Staff } from '../../../schema/project.ts'
 import { readTrace } from './driver.ts'
 
 const check = 'roleAddition'
 const kinds = ['success', 'fault', 'mutant'] as const
 const roleKey = RoleKey.make('role:writer')
 const newRole = Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name: 'Writer', summary: { lead: 'Write results', points: ['Write results'] }, introduction: 'Read the brief and the direction.',
+  _tag: 'Role', name: 'Writer', icon: 'https://example.test/roles/writer.svg', summary: { lead: 'Write results', points: ['Write results'] }, introduction: 'Read the brief and the direction.',
   duties: ['Write the assigned result.'],
 })
 const traceOf = (kind: (typeof kinds)[number]) =>
   readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
 const coverAll = (project: Project): Of<typeof StaffingPlan> => {
-  const assigned = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [...project.roles.keys()] })
+  const roles = [...project.roles.keys()]
+  const assigned = Schema.decodeUnknownSync(Staff)({ ...staff, roles,
+    subagents: { _tag: 'Present', count: 2, model: staff.model, roles: roles.filter((key) => key === 'role:host' || key === 'role:pipeline') } })
   return { staff: new Map([[staff.key, assigned]]), subscriptions: new Map([[subscription.key, subscription]]) }
 }
 const roleFor = (modeled: unknown) => {
@@ -66,7 +68,20 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
             { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })
           const accepted = yield* cliProposal(journal, reviewed.state, { ...line, move: 'accept', input: {} })
           expect(accepted.state.roles.get(roleKey)).toMatchObject({ _tag: 'Work', name: 'Writer' })
-          state = accepted.state
+          const prior = [...accepted.state.proposals.values()].findLast(({ phase, subject }) =>
+            phase._tag === 'Accepted' && subject.value._tag === 'Direction')
+          const current = prior?.phase._tag === 'Accepted' && prior.subject.value._tag === 'Direction'
+            ? { kind: 'Direction' as const, name: prior.subject.value.name, number: prior.phase.number }
+            : undefined
+          const selected = Schema.decodeUnknownSync(Direction)({
+            ...direction,
+            ...stagesAndRelations(direction, [
+              { name: 'host', role: host.key },
+              { name: 'pipeline', role: pipeline.key },
+              { name: 'writer', role: roleKey },
+            ]),
+          })
+          state = yield* acceptDirection(journal, accepted.state, selected, current)
           added = true
           break
         }
@@ -112,7 +127,8 @@ for (const kind of kinds) test('role addition witness — ' + kind, () => withJo
           const key = roleFor(step.state.lastRole)
           const remaining = [...state.roles.keys()].filter((item) => item !== key)
           if (!state.roles.has(key) || remaining.length === 0) break
-          const assigned = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: remaining })
+          const assigned = Schema.decodeUnknownSync(Staff)({ ...staff, roles: remaining,
+            subagents: { _tag: 'Present', count: 2, model: staff.model, roles: remaining.filter((key) => key === 'role:host' || key === 'role:pipeline') } })
           const refused = yield* Effect.result(proposeStaffing(journal, state, {
             staff: new Map([[staff.key, assigned]]), subscriptions: new Map([[subscription.key, subscription]]),
           }, ProposalKey.make('proposal:omit-' + ++plans)))

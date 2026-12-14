@@ -10,7 +10,7 @@ import { openPageProject, receiveProjectPayload } from '../../../../adapters/web
 import { dropRequiresFinding } from '../../../../adapters/web/app/task.ts'
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
 import {
-  create, open, ownerInput, session, staffInput, startSession, withJournal,
+  create, open, ownerInput, pipeline, session, staffInput, startSession, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import { activateTasks, artifactQuote, draftFor, send, taskKey } from '../../../../src/store/task.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
@@ -19,8 +19,8 @@ import { assignProposalReview } from '../../../actions/proposal.ts'
 import { observeSession } from '../../../actions/staff-session.ts'
 import {
   Brief, Name, Summary, Words, PartOrder, PartDraft, ProposalKey, ProposalValue, Rationale, responsibilityOf,
-  AttemptNumber, RoleKey, StaffSessionKey, staffedIn, TaskKey, taskAdmission, unsettledAttempt, observationWaits,
-  hostRole, staffOf, type Of, type Project,
+  AttemptNumber, StaffSessionKey, staffedIn, TaskKey, taskAdmission, unsettledAttempt, observationWaits,
+  hostRole, staffOf, taskReviewer, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { taskDuty, waitReason } from '../../../derived/project/waits.ts'
@@ -61,7 +61,7 @@ test('a sent task pins the accepted responsibility, and the brief shows it', () 
     const started = (yield* startWork(journal, active)).state
     const host = hostRole(started)
     const previous = responsibilityOf(started, host.key)!
-    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Responsibility', role: host.key,
+    const value = Schema.decodeUnknownSync(ProposalValue)({ _tag: 'Responsibility', role: host.key, icon: host.icon,
       summary: { lead: 'Write clearer results', points: ['Write clearer results'] }, introduction: 'Read the result first',
       duties: ['Write the result', 'Name the evidence'] })
     const accepted = yield* acceptResponsibility(journal, started, value, ProposalKey.make('proposal:responsibility-host'))
@@ -77,8 +77,8 @@ test('a sent task pins the accepted responsibility, and the brief shows it', () 
     const project = committed.state
     const task = project.tasks.get(taskKey)!
     expect(task.responsibility).toEqual(current)
-    expect(task.reviewer).toEqual({ _tag: 'Role', key: task.reviewer.key })
-    expect(task.reviewerResponsibility).toEqual(responsibilityOf(project, task.reviewer.key)!)
+    expect(taskReviewer(task)).toBe(pipeline.key)
+    expect(task.reviewerResponsibility).toEqual(responsibilityOf(project, taskReviewer(task))!)
     const brief = projectTaskWords(project, task)
     expect(brief).toContain(`responsibility version ${current.number}`)
     expect(brief).toContain('Name the evidence')
@@ -90,13 +90,13 @@ test('a sent task pins the accepted responsibility, and the brief shows it', () 
 )
 
 const part = (
-  key: string, role: Of<typeof RoleKey>,
+  key: string, stage: Of<typeof PartDraft>['stage'],
   order: Of<typeof PartOrder> = { _tag: 'Independent' },
 ): Of<typeof PartDraft> => ({
   task: TaskKey.make('task:' + key), name: Name.make('Part ' + key),
   summary: Summary.make({ lead: Words.make('Complete the part.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Complete the part.'),
-  role, order, why: Rationale.make('This part fits one attempt.'), facts: [],
+  stage, order, why: Rationale.make('This part fits one attempt.'), facts: [],
 })
 
 const plan = (parts: readonly Of<typeof PartDraft>[]) => ({
@@ -116,7 +116,7 @@ test('a dropped unsettled task owes its sender the finding, and the successor st
     project = (yield* ownerInput(journal, {
       line: 'Task', key, read: project.read, move: 'open',
       input: { _tag: 'Partition', ...draft, partition: plan([
-        part('first', draft.role), part('second', draft.role, { _tag: 'Serial', after: [first], needs: 'Finished' }),
+        part('first', draft.stage), part('second', draft.stage, { _tag: 'Serial', after: [first], needs: 'Finished' }),
       ]) },
     })).state
     project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'next', input: {} }, session)).state

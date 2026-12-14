@@ -7,7 +7,7 @@ import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { heldTasks } from '../../core/derived/project/session-read.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, unsettledAttempt, type ActMove, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
@@ -193,7 +193,7 @@ export const projectTaskWords = (
     `Direction: ${task.direction.value.name} (version ${task.direction.number})`,
     `Role: ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} (responsibility version ${task.responsibility.number})`,
     ...task.responsibility.value.duties,
-    `Reviewer ${roleOf(project, task.reviewer.key)?.name ?? task.reviewer.key}` +
+    `Reviewer ${roleOf(project, taskReviewer(task))?.name ?? taskReviewer(task)}` +
       ` (responsibility version ${task.reviewerResponsibility.number})`,
     ...task.reviewerResponsibility.value.duties,
     ...task.direction.value.stages.map((stage) => `${stage.name}: ${stage.brief}`),
@@ -236,7 +236,7 @@ export const projectTaskWords = (
       ...task.work.partition.parts.map((part) => {
         const child = project.tasks.get(part.task)
         const name = child?.name ?? part.task
-        const role = child ? roleOf(project, child.role)?.name ?? child.role : part.task
+        const role = child ? roleOf(project, taskRole(child))?.name ?? taskRole(child) : part.task
         const facts = child?.facts.length ? ' · ' + child.facts.map(({ name, value }) => name + '=' + factValueWords(value)).join(', ') : ''
         return `${name} (${part.task}) · ${role} · ${part.order._tag}${part.order._tag === 'Serial' ? ' · after ' + part.order.after.join(', ') + ' (' + part.order.needs + ')' : ''} · ${part.why}${facts}`
       }),

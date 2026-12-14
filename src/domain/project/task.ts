@@ -1,7 +1,7 @@
 import { hostRole } from './roles.ts'
 import { Effect, Schema } from 'effect'
 import { applicableContract, ContractPin, type ContractValue } from './contract.ts'
-import { DirectionVersion, Fact, Rule, Stage, Standard } from './direction.ts'
+import { DirectionVersion, Fact, Rule, Standard, taskReviewer, taskRole } from './direction.ts'
 import { Evidence, Lines, PartResult, outcomeOf } from './evidence.ts'
 import { ReviewCriterion, TaskPromptOutcome, ReviewAssignment, reviewing } from './review.ts'
 import { itemVersionOf } from './version.ts'
@@ -12,7 +12,7 @@ import type { Project } from './records.ts'
 import { Responsibility, staffOf } from './staff.ts'
 import {
   AttemptNumber, Brief, ContractText, EventNumber, FileContents, FilePath, Name, VersionNumber,
-  QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, RoleKey, ShortAnswer,
+  QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, ShortAnswer,
   StaffSessionKey, StoredActor, Summary, TaskKey, recordsByKey, type Of,
 } from './values.ts'
 
@@ -443,7 +443,7 @@ export const activeWork = ({ phase }: Project) =>
 export const taskStandards = (task: Task): readonly Of<typeof Standard>[] =>
   task.direction.value.standards.filter(({ scope }) =>
     scope._tag === 'Everywhere' ||
-    (scope.role._tag === 'Anyone' || scope.role.key === task.role) &&
+    (scope.role._tag === 'Anyone' || scope.role.key === taskRole(task)) &&
     scope.facts.every((required) => task.facts.some((fact) => Schema.toEquivalence(Fact)(fact, required))),
   )
 
@@ -521,27 +521,6 @@ export const taskPromptCriteria = (project: Project, task: Task) =>
 // outcome is that part's review moment, so a parent review runs its own rules again (B15).
 export const taskCommandRules = (project: Project, task: Task) =>
   taskReviewCriteria(project, task).filter((criterion) => criterion._tag === 'Rule')
-
-type TaskStageRef = Pick<Task, 'stage' | 'direction'>
-
-const taskStage = (task: TaskStageRef): Of<typeof Stage> => {
-  const stage = task.direction.value.stages.find(({ name }) => name === task.stage)
-  if (!stage) throw new Error('The task stage is not in its direction.')
-  return stage
-}
-
-export const taskRole = (task: TaskStageRef): Of<typeof RoleKey> => taskStage(task).role
-
-// The reviewer comes from the stage's one outgoing Completion relation.
-export const taskReviewer = (task: TaskStageRef): Of<typeof RoleKey> => {
-  const stage = taskStage(task)
-  const completion = task.direction.value.relations
-    .find(({ kind, from }) => kind === 'Completion' && from === stage.name)
-  if (!completion) throw new Error('The task stage has no outgoing Completion relation.')
-  const reviewed = task.direction.value.stages.find(({ name }) => name === completion.to)
-  if (!reviewed) throw new Error('The Completion relation points to no stage.')
-  return reviewed.role
-}
 
 // The AI staff a review runs in.
 export const taskReviewStaff = (project: Project, task: Task) => {

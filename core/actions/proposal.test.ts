@@ -103,7 +103,8 @@ test('a fix review brief carries the judgement and F1 only for a Direct fix', ()
 test('proposal queue launches the host’s fresh child and retains the reviewed version at acceptance', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
-    const opened = yield* create(journal, [], { ...staff, subagents: SubagentCount.make(1) })
+    const opened = yield* create(journal, [], { ...staff,
+      subagents: { _tag: 'Present', count: SubagentCount.make(1), model: staff.model, roles: staff.roles } })
     // A proposal review is the post-activation path; onboarding drafts go straight to the owner.
     const live = yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
     const drafted = yield* cliProposal(journal, live.state, ask(), staffAuthorityOf())
@@ -231,7 +232,7 @@ test('only the owner changes a responsibility, which takes effect after review a
     const staffed = yield* activateTasks(journal, (yield* create(journal)).state)
     const live = yield* startFixtureSession(journal, staffed)
     const previous = responsibilityOf(live.state, hostRole(live.state).key)!
-    const value = { _tag: 'Responsibility', ...previous.value, role: hostRole(live.state).key, summary: Summary.make({ lead: Words.make('New owner wording'), points: [Words.make('The role names its owner-facing work.')] }) }
+    const value = { _tag: 'Responsibility', ...previous.value, role: hostRole(live.state).key, icon: hostRole(live.state).icon, summary: Summary.make({ lead: Words.make('New owner wording'), points: [Words.make('The role names its owner-facing work.')] }) }
     expect(yield* Effect.result(cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } }, staffAuthorityOf())))
       .toMatchObject(missing('WrongActor'))
     const draft = yield* cliProposal(journal, live.state, { ...ask(), input: { subject: { _tag: 'Onboarding' }, value, previous: { _tag: 'None' } } })

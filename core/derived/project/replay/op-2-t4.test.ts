@@ -14,7 +14,7 @@ import { currentCollectedFiles } from '../../../state/parent-review.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, toWorking, taskKey } from '../../../../src/store/task.probe.ts'
-import { direction } from '../../../../src/store/proposal.probe.ts'
+import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 
 const historyAt = (journal: Journal) =>
   Effect.map(journal.eventsAfter(ReadPosition.make(0)), (events) => Result.getOrThrow(historyOf(events, journalGuidance(journal).snapshot())))
@@ -27,16 +27,14 @@ const taskLine = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
 
 const serialDirection = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: ['Write the first part', 'Finish the second part'].map((name) => ({
-    ...promptDirection.stages[0], name, role: host.key,
-  })),
+  ...stagesAndRelations(promptDirection, ['Write the first part', 'Finish the second part'].map((name) => ({ name, role: host.key }))),
 })
 
 const part = (
-  task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [], role = host.key,
+  task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [], stage = 'Write the first part',
 ) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-  role, order: after.length
+  stage, order: after.length
     ? { _tag: 'Serial' as const, after: after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })

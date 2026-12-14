@@ -9,10 +9,10 @@ import { expect, test } from 'bun:test'
 import { journalGuidance } from '../../../services/project.ts'
 import { join } from 'node:path'
 import { Clock, Effect, Result, Schema } from 'effect'
-import { create, host, open, ownerInput, staffInput, startFixtureSession, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, open, ownerInput, staffInput, startFixtureSession, withJournal } from '../../../../src/store/project.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { activateTasks, draftFor, reviewAs } from '../../../../src/store/task.probe.ts'
-import { direction } from '../../../../src/store/proposal.probe.ts'
+import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../../../actions/task.ts'
@@ -57,13 +57,13 @@ const runDirection = Schema.decodeUnknownSync(Direction)({
   brief: 'Work each item the run names.',
   standards: [],
   facts: ['budget', 'concurrency', 'mode', 'Item'],
-  stages: [
-    { ...direction.stages[0], name: 'Change set', brief: 'Name each item once.' },
-    { ...direction.stages[0], name: 'Work', brief: 'Do the item.' },
-  ],
+  ...stagesAndRelations(direction, [
+    { name: 'Change set', role: direction.stages[0]!.role, brief: 'Name each item once.' },
+    { name: 'Work', role: direction.stages[0]!.role, brief: 'Do the item.' },
+  ]),
 })
 const part = (task: Of<typeof TaskKey>, item: string) => ({
-  task, name: 'Item ' + item, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', role: host.key,
+  task, name: 'Item ' + item, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', stage: 'Work',
   order: { _tag: 'Independent' as const }, why: 'One item.', facts: [{ name: 'Item', value: item }],
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({

@@ -7,9 +7,10 @@ brief, the deliverable and artifact it names, and the checks in its direction.
   in the direction.
 - Check that the brief, its artifact references, and the evidence are sufficient to do and review
   the work.
-- Compare the judgment required with the staff model and available sessions and subagents
-  (work guide staffing). If the task is overscoped, identify how its work should be
-  split by meaning and deliverable (work guide split).
+- Compare the judgment required with the staff model, available sessions, and subagents
+  (count, model, and the roles those children work; work guide staffing). If the task is
+  overscoped, identify how its work should be split by meaning and deliverable (work guide
+  split).
 - Look for causes in the direction or task scope when review repeatedly returns work. The
   pipeline reports its evidence and proposed guidance changes. The owner edits and accepts the
   role responsibility through the proposal review flow.
@@ -24,24 +25,30 @@ its `summary`, `introduction` and `duties`; its `introduction` and `duties` are 
 instruction. A `brief` is the staff instruction on a task, stage, direction, standard, rule or
 artifact.
 
+Every role also carries its `icon`: an http or https URL the host finds. The owner sees that
+icon on the role, or a plain placeholder when the URL is unreachable. Role and Responsibility
+proposals both require `icon`; the host changes a role's icon through the normal role or
+responsibility proposal flow.
+
 A sharper responsibility belongs to a responsibility proposal. A staffing change belongs to
 the staffing proposal. The owner decides between them after reviewing the evidence.
 
-Every role is served by AI staff; staffing admits no person. A stage's reviewer is a role
-served by AI staff. The owner reviews guidance proposals, not Task results. There is no
-identity, login, or invite for anyone else, ever.
+Every role is served by AI staff; staffing admits no person. A task names a `stage`; its
+worker role is that stage's `role`, and its reviewer is the role of the stage named by the
+stage's outgoing Completion relation. Both are served by AI staff. The owner reviews guidance
+proposals, not Task results. There is no identity, login, or invite for anyone else, ever.
 
 ## A role that is not there yet
 
 The assessment comes first. When its evidence shows work that no existing role owns, propose a
-new Work role. The proposal value is a Role: its name and the same summary, introduction, and
-duties a responsibility proposal carries. The proposal key names the new role key, so
-`proposal:builder` adds `role:builder`. R1–R3 review the value like a responsibility.
+new Work role. The proposal value is a Role: its name, its `icon`, and the same summary,
+introduction, and duties a responsibility proposal carries. The proposal key names the new role
+key, so `proposal:builder` adds `role:builder`. R1–R3 review the value like a responsibility.
 
 Accepting the Role adds one role to the project. It never changes or removes another role; an
 accepted Responsibility proposal edits a role, and no proposal deletes one. The new role is
-uncovered until a staffing proposal assigns it to staff. No task may be sent to an uncovered
-role.
+uncovered until a staffing proposal assigns it to staff. No task may be sent to a stage whose
+role has no staff.
 
 ## A complete responsibility proposal
 
@@ -56,6 +63,7 @@ input:
   value:
     _tag: Responsibility
     role: role:builder
+    icon: https://example.com/icons/builder.svg
     summary:
       lead: Turns an accepted direction into its declared deliverable.
       points:
@@ -81,6 +89,7 @@ input:
   value:
     _tag: Role
     name: Builder
+    icon: https://example.com/icons/builder.svg
     summary:
       lead: Turns an accepted direction into its declared deliverable.
       points:

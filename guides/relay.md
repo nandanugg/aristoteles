@@ -191,7 +191,7 @@ move:
           points:
             - Only the changed endpoint behavior ships.
         brief: Ship the API change.
-        role: role:engineer
+        stage: Build
         order: { _tag: Independent }
         why: The API is one deliverable.
       - task: task:check
@@ -201,7 +201,7 @@ move:
           points:
             - It runs after the API change is reported.
         brief: Prove the API change.
-        role: role:verifier
+        stage: Check
         order: { _tag: Serial, after: [task:api], needs: Result }
         why: The check uses the API.
   risk: { _tag: Risky, why: The split changes the result's boundary. }

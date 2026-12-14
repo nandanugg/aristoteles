@@ -2,10 +2,15 @@ import { Result, Schema } from 'effect'
 import { fixKind, staffForFix } from './raised.ts'
 import { nextHostEntry } from './host-review.ts'
 import { hostRole,
-  ContractSubject, ContractValue, Direction, EventNumber, Name, ProjectProposal, type AcceptedContract, Proposal, ProposalKey, ProposalValue, Rationale, RoleKey, Standard, Version, acceptedContract, raisedReason, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, proposalItem, proposalVersion, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, aiStaffOf, staffOf, subagentCapacity, taskDepth, taskStandards, versionKey,
-  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, roleOf, admittedRole, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, staffOfSession, taskRules, proposalSubjectWithValue, proposalReviewText, type Of, type Task, type Project, type ProposalEvent, type Refusal,
+  ContractSubject, ContractValue, Direction, EventNumber, Name, ProjectProposal, type AcceptedContract, Proposal, ProposalKey, ProposalValue, Rationale, RoleKey, Standard, Version, acceptedContract, raisedReason, actorFor, basisMatches, currentQuestion, partitionBasis, pinnedValue, proposalItem, proposalVersion, quoteIn, RetryCount, VersionNumber, edge, liveSession, proposalLine, refuse, sameActor, settings, settingsOf, staffOf, subagentCapacity, taskDepth, taskRole, taskStandards, versionKey,
+  validateStaffing, reviewOutcome, ruleCoverage, proposalReviewRules, roleOf, admittedRole, roleKeyFor, activeWork, latestSession, pendingFix, pipelineStaff, staffOfSession, taskRules, proposalSubjectWithValue, proposalReviewText, type Of, type Staff, type Task, type Project, type ProposalEvent, type Refusal,
   guidanceKey, pickOf, projectPicks, withPick } from '../schema/project.ts'
 import { noHistory, type History } from './history.ts'
+
+const subagentRoom = (project: Project, staff: Staff): boolean => {
+  const limit = staff.subagents._tag === 'Present' ? Number(staff.subagents.count) : 0
+  return Number(subagentCapacity(project, staff).usedSubagents) < limit
+}
 
 const wrongMove = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not apply to the proposal’s phase.')))
 const wrongActor = () => Result.fail(refuse('WrongActor', Rationale.make('Use the current proposer, owner or assigned reviewer.')))
@@ -98,8 +103,7 @@ function validateValue(
     return unknown === undefined ? Result.succeed(value)
       : Result.fail(refuse('Stale', Rationale.make(`The guidance item ${unknown.kind}/${unknown.name} is not in the shared store.`)))
   }
-  const unknown = value.stages.flatMap(({ role, reviewer }) =>
-    [role, reviewer.key])
+  const unknown = value.stages.map(({ role }) => role)
     .find((key) => admittedRole(project, key) === undefined)
   return unknown === undefined ? Result.succeed(value)
     : Result.fail(refuse('InvalidInput', Rationale.make(`Name a role the project admits: ${unknown}.`)))
@@ -136,7 +140,7 @@ const writesContract = (project: Project, parent: Task, actor: Of<typeof Proposa
   const acting = actorFor(project, actor)
   if (acting?._tag !== 'Staff') return false
   if (pipelineStaff(project)?.key === acting.key && parent.phase._tag === 'Raised') return true
-  return staffOf(project, parent.role)?.key === acting.key
+  return staffOf(project, taskRole(parent))?.key === acting.key
 }
 
 const directionRef = (task: Task): Version =>
@@ -265,7 +269,7 @@ const applyPickedValue = (
   const key = RoleKey.make(String(version.name))
   const existing = project.roles.get(key)
   return { ...picked, roles: new Map(project.roles).set(key, {
-    key, _tag: existing?._tag ?? 'Work', name: value.name,
+    key, _tag: existing?._tag ?? 'Work', name: value.name, icon: value.icon,
     responsibility: { number: version.number, acceptedIn,
       value: { summary: value.summary, introduction: value.introduction, duties: value.duties } },
   }) }
@@ -275,7 +279,7 @@ const applyPickedValue = (
 const roleValueOf = (project: Project, value: ProposalValue): ProposalValue => {
   if (value._tag !== 'Responsibility') return value
   const role = project.roles.get(value.role)
-  return role ? { _tag: 'Role', name: role.name,
+  return role ? { _tag: 'Role', name: role.name, icon: value.icon,
     summary: value.summary, introduction: value.introduction, duties: value.duties } : value
 }
 
@@ -594,12 +598,12 @@ export const applyProposalMove = (
       }
       return move({ _tag: 'Reviewing', assignment: { _tag: 'Waiting', queuedIn: phase.assignment.queuedIn } })
     }
-    const reviewer = aiStaffOf(project, hostRole(project).key)
+    const reviewer = staffOf(project, hostRole(project).key)
     if (!session || actor._tag !== 'Session' || !reviewer || reviewer.key !== session.staff)
       return Result.fail(refuse('RetiredSession', Rationale.make('Review from the assigned host’s live session.')))
     if (event.move === 'assign') {
       if (phase.assignment._tag !== 'Waiting') return wrongMove()
-      if (!subagentCapacity(project, reviewer).freeSubagents)
+      if (!subagentRoom(project, reviewer))
         return Result.fail(refuse('NoCapacity', Rationale.make('The onboarding host has no free subagent slot.')))
       const head = nextHostEntry(project)
       if (head?._tag !== 'Proposal' || head.proposal.key !== key)

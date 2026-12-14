@@ -5,21 +5,23 @@ import { Effect, Result, Schema } from 'effect'
 import { projectActivationFiles } from '../../adapters/live/activation.ts'
 import { assignProposalReview } from './proposal.ts'
 import { agree, startWork } from '../../src/store/project-activation.probe.ts'
-import { activateTasks, send } from '../../src/store/task.probe.ts'
-import { acceptStaffing, cliProposal, direction, evidence, proposeStaffing } from '../../src/store/proposal.probe.ts'
-import { create, open, pipeline, session, staff, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
+import { acceptDirection, activateTasks, send } from '../../src/store/task.probe.ts'
+import { acceptStaffing, cliProposal, direction, evidence, proposeStaffing, stagesAndRelations } from '../../src/store/proposal.probe.ts'
+import { create, host, open, pipeline, session, staff, startFixtureSession, subscription, withJournal } from '../../src/store/project.probe.ts'
 import {
-  Direction, ProposalKey, ProposalValue, responsibilityOf, RoleKey, StaffingPlan, TaskKey,
+  Direction, ProposalKey, ProposalValue, responsibilityOf, RoleKey, StaffingPlan, TaskKey, taskRole,
   type Of, type Project,
-  AiStaff } from '../schema/project.ts'
+  Staff } from '../schema/project.ts'
 
 const roleKey = RoleKey.make('role:writer')
 const newRole = Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name: 'Writer', summary: { lead: 'Write results', points: ['Write results'] }, introduction: 'Read the brief and the direction.',
+  _tag: 'Role', name: 'Writer', icon: 'https://example.test/roles/writer.svg', summary: { lead: 'Write results', points: ['Write results'] }, introduction: 'Read the brief and the direction.',
   duties: ['Write the assigned result.'],
 })
 const coverAll = (project: Project): Of<typeof StaffingPlan> => {
-  const assigned = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [...project.roles.keys()] })
+  const roles = [...project.roles.keys()]
+  const assigned = Schema.decodeUnknownSync(Staff)({ ...staff, roles,
+    subagents: { _tag: 'Present', count: 2, model: staff.model, roles: roles.filter((key) => key === host.key || key === pipeline.key) } })
   return { staff: new Map([[staff.key, assigned]]), subscriptions: new Map([[subscription.key, subscription]]) }
 }
 const proposeRole = (journal: Parameters<typeof cliProposal>[0], project: Project, key: Of<typeof ProposalKey>) => Effect.gen(function* () {
@@ -37,12 +39,13 @@ const proposeRole = (journal: Parameters<typeof cliProposal>[0], project: Projec
 })
 
 const roleFor = (name: 'Writer' | 'Publisher') => Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name, summary: { lead: 'Write or publish results', points: ['Write or publish results'] }, introduction: 'Read the brief and the direction.',
+  _tag: 'Role', name, icon: `https://example.test/roles/${name.toLowerCase()}.svg`, summary: { lead: 'Write or publish results', points: ['Write or publish results'] }, introduction: 'Read the brief and the direction.',
   duties: ['Carry the assigned stage.'],
 })
 const publisherKey = RoleKey.make('role:publisher')
 const rolePlan = (keys: readonly Of<typeof RoleKey>[]) => {
-  const assigned = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: keys })
+  const assigned = Schema.decodeUnknownSync(Staff)({ ...staff, roles: keys,
+    subagents: { _tag: 'Present', count: 2, model: staff.model, roles: keys.filter((key) => key === host.key || key === pipeline.key) } })
   return { staff: new Map([[staff.key, assigned]]), subscriptions: new Map([[subscription.key, subscription]]) }
 }
 const opened = (journal: Parameters<typeof cliProposal>[0], project: Project, key: Of<typeof ProposalKey>, value: unknown) =>
@@ -67,10 +70,10 @@ test('onboarding drafts may name live role proposals and activation admits them'
     const publisher = roleFor('Publisher')
     const directionValue = Schema.decodeUnknownSync(Direction)({
       ...direction,
-      stages: [
-        { ...direction.stages[0], name: 'Write', role: writer, reviewer: { _tag: 'Role', key: pipeline.key } },
-        { ...direction.stages[0], name: 'Publish', role: publisherKey, reviewer: { _tag: 'Role', key: pipeline.key } },
-      ],
+      ...stagesAndRelations(direction, [
+        { name: 'Write', role: writer },
+        { name: 'Publish', role: publisherKey },
+      ]),
     })
     const directionKey = ProposalKey.make('proposal:onboarding-direction')
     const writerKey = ProposalKey.make('proposal:writer')
@@ -106,10 +109,10 @@ test('activation refuses a direction role whose Role proposal was removed', () =
     const publisher = roleFor('Publisher')
     const directionValue = Schema.decodeUnknownSync(Direction)({
       ...direction,
-      stages: [
-        { ...direction.stages[0], name: 'Write', role: writer, reviewer: { _tag: 'Role', key: pipeline.key } },
-        { ...direction.stages[0], name: 'Publish', role: publisherKey, reviewer: { _tag: 'Role', key: pipeline.key } },
-      ],
+      ...stagesAndRelations(direction, [
+        { name: 'Write', role: writer },
+        { name: 'Publish', role: publisherKey },
+      ]),
     })
     const directionKey = ProposalKey.make('proposal:onboarding-direction')
     const writerKey = ProposalKey.make('proposal:writer')
@@ -142,7 +145,7 @@ test('activation uses only in-force directions, so a new direction recovers a re
     const created = yield* create(journal)
     const roleKey = RoleKey.make('role:x')
     const v1Value = Schema.decodeUnknownSync(Direction)({
-      ...direction, stages: [{ ...direction.stages[0], role: roleKey, reviewer: { _tag: 'Role', key: pipeline.key } }],
+      ...direction, ...stagesAndRelations(direction, [{ name: 'Write', role: roleKey }]),
     })
     const v1Key = ProposalKey.make('proposal:direction-v1')
     const v2Key = ProposalKey.make('proposal:direction-v2')
@@ -189,7 +192,7 @@ test('a direction naming an unknown role is InvalidInput, not WrongActor', () =>
     const created = yield* create(journal)
     const ghost = Schema.decodeUnknownSync(Direction)({
       ...direction,
-      stages: [{ ...direction.stages[0], role: RoleKey.make('role:ghost') }],
+      ...stagesAndRelations(direction, [{ name: 'Write', role: RoleKey.make('role:ghost') }]),
     })
     const refused = yield* Effect.result(cliProposal(journal, created.state, {
       line: 'Proposal', key: ProposalKey.make('proposal:ghost-direction'), move: 'open',
@@ -209,10 +212,24 @@ test('a work role is added by an accepted proposal and needs staffing before a t
     const active = yield* startWork(journal, yield* activateTasks(journal, created.state))
     const live = yield* startFixtureSession(journal, active.state)
 
-    const accepted = yield* proposeRole(journal, live.state, ProposalKey.make('proposal:writer'))
-    const added = accepted.state.roles.get(roleKey)
+    const proposedRole = yield* proposeRole(journal, live.state, ProposalKey.make('proposal:writer'))
+    const added = proposedRole.state.roles.get(roleKey)
     expect(added).toMatchObject({ _tag: 'Work', name: 'Writer', key: roleKey })
     expect(String(added?.responsibility.value.summary.lead)).toBe('Write results')
+    const prior = [...proposedRole.state.proposals.values()].findLast(({ phase, subject }) =>
+      phase._tag === 'Accepted' && subject.value._tag === 'Direction')
+    const previous = prior?.phase._tag === 'Accepted' && prior.subject.value._tag === 'Direction'
+      ? { kind: 'Direction' as const, name: prior.subject.value.name, number: prior.phase.number }
+      : undefined
+    const directed = yield* acceptDirection(journal, proposedRole.state, Schema.decodeUnknownSync(Direction)({
+      ...direction,
+      ...stagesAndRelations(direction, [
+        { name: 'host', role: host.key },
+        { name: 'pipeline', role: pipeline.key },
+        { name: 'Write', role: roleKey },
+      ]),
+    }), previous)
+    const accepted = { state: directed }
 
     // A role key that already exists is refused at open, not only at the owner's acceptance.
     const collision = yield* Effect.result(cliProposal(journal, accepted.state, {
@@ -230,7 +247,7 @@ test('a work role is added by an accepted proposal and needs staffing before a t
 
     // A staffing plan that omits the new role cannot be proposed, so no role is removed.
     const keep = coverAll(accepted.state)
-    const missing = { staff: new Map([[staff.key, Schema.decodeUnknownSync(AiStaff)({ ...staff,
+    const missing = { staff: new Map([[staff.key, Schema.decodeUnknownSync(Staff)({ ...staff,
       roles: [...accepted.state.roles.keys()].filter((key) => key !== roleKey) })]]) }
     const refusedPlan = yield* Effect.result(proposeStaffing(journal, accepted.state,
       { ...missing, subscriptions: keep.subscriptions }, ProposalKey.make('proposal:drop-writer')))
@@ -239,12 +256,12 @@ test('a work role is added by an accepted proposal and needs staffing before a t
 
     const staffed = yield* acceptStaffing(journal, accepted.state, coverAll(accepted.state))
     const sent = yield* send(journal, staffed.read, TaskKey.make('task:writer-after'), writer)
-    expect(sent.state.tasks.get(TaskKey.make('task:writer-after'))?.role).toBe(roleKey)
+    expect(taskRole(sent.state.tasks.get(TaskKey.make('task:writer-after'))!)).toBe(roleKey)
     // Adding the role and the staffing changed no other role.
     expect([...staffed.roles.keys()].map(String)).toEqual(['role:host', 'role:pipeline', 'role:writer'])
 
     // The new role is edited by a Responsibility proposal and stays in the map.
-    const responsibility = { _tag: 'Responsibility' as const, role: roleKey,
+    const responsibility = { _tag: 'Responsibility' as const, role: roleKey, icon: 'https://example.test/roles/writer.svg',
       summary: { lead: 'Write clearer results', points: ['The role owns its output.'] },
       introduction: 'Read the brief and the direction.', duties: ['Write the assigned result.'] }
     const line = { line: 'Proposal', key: ProposalKey.make('proposal:writer-responsibility') } as const

@@ -9,7 +9,7 @@ import {
   boundHostSession, relayedRisk, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
-import { create, open, ownerInput, session, staff, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { acceptSettings, settingsValue } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
@@ -30,7 +30,7 @@ const part = (key: Of<typeof TaskKey>) => ({
   task: key, name: Name.make(String(key)),
   summary: Summary.make({ lead: Words.make('Do the part.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do the part.'),
-  role: staff.roles[0]!, order: { _tag: 'Independent' as const },
+  stage: Name.make('Write'), order: { _tag: 'Independent' as const },
   why: why('This fits one attempt.'), facts: [],
 })
 const partitionFor = (cycle: number) => ({

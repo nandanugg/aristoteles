@@ -11,7 +11,7 @@ import { open, ownerInput, staffInput, withJournal } from '../../../../src/store
 import { draftFor, promptDirection, taskKey, toWorking } from '../../../../src/store/task.probe.ts'
 import { readOpenProject } from '../../../actions/staff-session.ts'
 import { runTaskCommands, type TaskCommands } from '../../../effects/project-commands.ts'
-import { Direction, Brief, Name, PartDraft, Rationale, RoleKey, Summary, TaskKey, Words, type Of } from '../../../schema/project.ts'
+import { Direction, Brief, Name, PartDraft, Rationale, Summary, TaskKey, Words, type Of } from '../../../schema/project.ts'
 import { readTrace, registeredChecks } from './driver.ts'
 import { expectConsistent } from './derivation.probe.ts'
 
@@ -129,10 +129,10 @@ test('the stuck-shown witnesses show every stuck task', () => {
     stuckAndShown(state).some((stuck) => !stuck.shown))).toBe(true)
 })
 
-const partOf = (task: string, after: readonly string[], role: Of<typeof RoleKey>): Of<typeof PartDraft> => ({
+const partOf = (task: string, after: readonly string[], stage: Of<typeof PartDraft>['stage']): Of<typeof PartDraft> => ({
   task: TaskKey.make(task), name: Name.make('Part ' + task.replace('task:', '')),
   summary: Summary.make({ lead: Words.make('Do the part.'), points: [Words.make('It fits one attempt.')] }),
-  brief: Brief.make('Do the part.'), role,
+  brief: Brief.make('Do the part.'), stage,
   order: (after.length
     ? { _tag: 'Serial' as const, after: after.map((key) => TaskKey.make(key)), needs: 'Result' as const }
     : { _tag: 'Independent' as const }) as Of<typeof PartDraft>['order'],
@@ -145,14 +145,14 @@ test('the Serial earlier-parts rule refuses a self part and a loop when the part
     const working = yield* toWorking(journal)
     expectConsistent(working.state)
     const project = yield* readOpenProject(journal)
-    const role = [...project.roles.values()][0]!.key
     const parent = TaskKey.make('task:tree')
     const { key: ignored, ...draft } = draftFor(project, parent)
+    const stage = draft.stage
     const submit = (keys: readonly (readonly [string, readonly string[]])[]) => ownerInput(journal, {
       read: working.state.read, line: 'Task', key: parent, move: 'open',
       input: {
         _tag: 'Partition', ...draft,
-        partition: { why: 'One part each.', reviewFit: 'One review.', parts: keys.map(([key, after]) => partOf(key, after, role)) },
+        partition: { why: 'One part each.', reviewFit: 'One review.', parts: keys.map(([key, after]) => partOf(key, after, stage)) },
       },
     })
     const cases = [

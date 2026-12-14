@@ -5,6 +5,7 @@ artifacts it reads and writes. Use one real unit of work and its review as the e
 (work guide roles).
 
 Compare the judgment the work needs with the staff's model, sessions, and subagents.
+Their count, model, and the roles they work shape the allowance.
 Back a usage estimate with named evidence, or write No estimate.
 
 ## Recorded usage
@@ -26,19 +27,28 @@ exactly once.
 
 The host staff is written in the opening file (work guide onboarding). Every assignment is
 AI staff: a key, name, its list of assigned roles as role keys such as `role:host`,
-`subagents`, `model`, `launch`, `why`, and a `subscription` reference. The subscription record
-has a key, provider, account, plan, usage window, a session limit or Unlimited, and an estimate
-or `NoEstimate`. Staffing admits no person; the project owner is a party, not a staff member.
+`subagents`, `model`, `launch`, `why`, and a `subscription` key string such as
+`subscription:local`. `subagents` is either `{ _tag: None }` or
+`{ _tag: Present, count, model, roles }`: `count` is at least 1, and `subagents.roles` is a
+subset of the staff's own `roles`. A role in `subagents.roles` is worked by child sessions
+running `subagents.model`; every other role is worked by the staff itself. Capacity reads
+`subagents.count`. A staff member is one person with one session and one model, and staffing
+stays per role: one staff member per role, so two workers are two roles, not one role with two
+staff. The subscription record has a key, provider, account, plan, usage window, a session
+limit or Unlimited, and an estimate or `NoEstimate`. Staffing admits no person; the project
+owner is a party, not a staff member.
 
-Every stage's reviewer is a role served by AI staff. The owner reviews guidance proposals
-(directions, roles, staffing, settings, contracts and fixes), never a Task result.
+A stage names its role; a task names a stage, so its role is that stage's role and its
+reviewer is the role of the stage named by that stage's outgoing Completion relation. Both are
+roles served by AI staff. The owner reviews guidance proposals (directions, roles, staffing,
+settings, contracts and fixes), never a Task result.
 
 State in `why` what the model must judge for its roles, and name the evidence for a usage
 estimate. An estimate without evidence is `NoEstimate`.
 
 A run's `budget` (`tokens`, `minutes`) and its `concurrency` live in the direction's facts, not
-in the staff record. The staffing choice decides whether the assigned staff has the sessions and
-subagents to honor them.
+in the staff record. The staffing choice decides whether the assigned staff has the sessions,
+subagents, and model to honor them.
 
 ## When the fit is wrong
 
@@ -103,11 +113,15 @@ input:
         key: staff:host
         name: Host staff
         roles: [role:host, role:pipeline, role:builder, role:reviewer]
-        subagents: 2
+        subagents:
+          _tag: Present
+          count: 2
+          model: claude-haiku-4-5
+          roles: [role:host, role:pipeline]
         model: claude-sonnet-4
         launch: "claude --model {model} --session-id {session} {prompt}"
         why: The host runs the project and its reviews.
-        subscription: { key: subscription:local }
+        subscription: subscription:local
     subscriptions:
       - key: subscription:local
         provider: Claude

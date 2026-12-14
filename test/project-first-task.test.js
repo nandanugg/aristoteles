@@ -128,8 +128,10 @@ exec sleep 90
     git(dir, 'config', 'user.name', owner.name)
     writeFileSync(join(dir, 'AGENTS.md'), 'Review the local output.\n')
     writeFileSync(join(dir, 'aristoteles.yaml'), 'models:\n  local:\n    skills: .claude/skills\n')
-    const local = { ...staff, roles: [host.key], launch: launch + ' {session}' }
-    const worker = { ...local, key: 'staff:pipeline', name: 'Pipeline staff', roles: [pipeline.key] }
+    const local = { ...staff, roles: [host.key], launch: launch + ' {session}',
+      subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] } }
+    const worker = { ...local, key: 'staff:pipeline', name: 'Pipeline staff', roles: [pipeline.key],
+      subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [pipeline.key] } }
     put('project.yaml', { owner, roles: [host, pipeline], staff: local, subscription })
     await ok(['skill', 'install'])
     expect(existsSync(join(dir, '.claude/skills/aristoteles/SKILL.md'))).toBe(true)
@@ -195,6 +197,17 @@ exec sleep 90
     const drafted = { ...direction, source: { _tag: 'Local' },
       stages: ['Prepare the result', 'Write the result', 'Check the result'].map((name) =>
         ({ ...direction.stages[0], role: pipeline.key, name })),
+      relations: [
+        { name: 'Hand off', from: 'Prepare the result', to: 'Write the result', kind: 'Delegation',
+          summary: { lead: 'Hand off the prepared result.', points: ['Keep the work in order.'] },
+          handsOver: 'Hand over the prepared result.', expectsBack: 'Report the written result.' },
+        { name: 'Review prepared', from: 'Prepare the result', to: 'Check the result', kind: 'Completion',
+          summary: { lead: 'Review the prepared result.', points: ['Confirm the result before writing.'] },
+          handsOver: 'Hand over the prepared result.', expectsBack: 'Report each check.' },
+        { name: 'Review written', from: 'Write the result', to: 'Check the result', kind: 'Completion',
+          summary: { lead: 'Review the written result.', points: ['Confirm the result before publishing.'] },
+          handsOver: 'Hand over the written result.', expectsBack: 'Report each check.' },
+      ],
       standards: [{ ...direction.standards[0], rules: [
         { ...rule, verification: { _tag: 'Command', text: 'test -f sample.md' } },
         { ...rule, name: 'Clear wording',
@@ -347,7 +360,7 @@ exec sleep 90
     const prompt = acceptedValue.standards[0].rules[1]
     writeFileSync(join(dir, 'sample.md'), 'Local first result\n')
     const task = async (key, name) => {
-      put('task.yaml', { key, name, summary: { lead: 'Write the local result', points: ['Write the local result'] }, brief: 'Write the local result', role: pipeline.key, reviewer: { _tag: 'Role', key: project.roles.find(({ _tag }) => _tag === 'Pipeline').key },
+      put('task.yaml', { key, name, summary: { lead: 'Write the local result', points: ['Write the local result'] }, brief: 'Write the local result', stage: 'Write the result',
         direction: accepted, facts: [] })
       await apply(['send', await basis(), '--file=task.yaml'], hostToken, name + ' open')
     }
@@ -474,11 +487,11 @@ exec sleep 90
 
     const treePart = (key, title, order = { _tag: 'Independent' }) => ({
       task: key, name: title, summary: { lead: 'Complete the assigned part.', points: ['Complete the assigned part.'] }, brief: 'Complete the assigned part.',
-      role: pipeline.key, order, why: 'This part fits one attempt.',
+      stage: 'Write the result', order, why: 'This part fits one attempt.',
     })
     put('split.yaml', { key: 'task:tree',
-      name: 'Stage partition', summary: { lead: 'Work through the direction in order.', points: ['Work through the direction in order.'] }, brief: 'Work through the direction in order.', role: pipeline.key,
-      reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [],
+      name: 'Stage partition', summary: { lead: 'Work through the direction in order.', points: ['Work through the direction in order.'] }, brief: 'Work through the direction in order.', stage: 'Write the result',
+      direction: accepted, facts: [],
     partition: {
       why: 'Separate preparation from the remaining work.', reviewFit: 'Review the handoff in one pass.',
       parts: [treePart('task:prepare', 'Prepare'),
@@ -488,8 +501,8 @@ exec sleep 90
     // around two or three parts; nothing is opened.
     const looped = (parts) => ({
       key: 'task:tree',
-      name: 'Stage partition', summary: { lead: 'Work through the direction in order.', points: ['Work through the direction in order.'] }, brief: 'Work through the direction in order.', role: pipeline.key,
-      reviewer: { _tag: 'Role', key: pipeline.key }, direction: accepted, facts: [],
+      name: 'Stage partition', summary: { lead: 'Work through the direction in order.', points: ['Work through the direction in order.'] }, brief: 'Work through the direction in order.', stage: 'Write the result',
+      direction: accepted, facts: [],
       partition: { why: 'Separate the work.', reviewFit: 'Review the handoff in one pass.', parts },
     })
     const serial = (key, title, after) => treePart(key, title, { _tag: 'Serial', after, needs: 'Result' })

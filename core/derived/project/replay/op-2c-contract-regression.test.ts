@@ -7,17 +7,17 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { reviewAs } from '../../../../src/store/task.probe.ts'
-import { cliProposal, direction, evidence } from '../../../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor } from '../../../../src/store/task.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import {
-  ContractText, Direction, ProposalKey, ReadPosition, RoleKey, TaskKey, taskReviewCriteria,
+  ContractText, Direction, ProposalKey, ReadPosition, TaskKey, taskReviewCriteria,
   type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { fold, foldWithHistory } from '../../../state/project.ts'
-import { create, host, open, ownerInput, session, staffInput, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
+import { create, open, ownerInput, session, staffInput, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { taskReviewWaitText } from '../../../../adapters/cli/project.ts'
 
 // Codex review 4 · Brief 2C findings 4 and 5. B18's diff matches promise content, so an
@@ -32,12 +32,12 @@ type Part = {
   readonly name: string
   readonly summary: { readonly lead: string; readonly points: readonly string[] }
   readonly brief: string
-  readonly role: Of<typeof RoleKey>
+  readonly stage: string
   readonly order: { readonly _tag: 'Parallel' }
   readonly why: string
 }
 const part = (key: string): Part => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Plan the change',
   order: { _tag: 'Parallel' },
   why: 'This part runs beside its sibling under the parent’s contract.',
 })
@@ -46,7 +46,7 @@ const plan = (...parts: readonly Part[]) => ({
 })
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const selected = Schema.decodeUnknownSync(Direction)({
-    ...direction, standards: [], stages: stages.map((name) => ({ ...direction.stages[0], name })),
+    ...direction, standards: [], ...stagesAndRelations(direction, stages.map((name) => ({ name, role: direction.stages[0]!.role }))),
   })
   const opened = yield* create(journal)
   const active = yield* activateTasks(journal, opened.state, selected)

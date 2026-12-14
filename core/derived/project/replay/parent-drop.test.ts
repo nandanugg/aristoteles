@@ -4,8 +4,8 @@
 import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
-import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
-import { direction } from '../../../../src/store/proposal.probe.ts'
+import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
+import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { activateTasks, draftFor, resultInput, reviewAs } from '../../../../src/store/task.probe.ts'
 import { Authority, submit } from '../../../actions/project.ts'
@@ -21,13 +21,13 @@ const check = 'parentDrop'
 const stages = ['Plan the change', 'Make the change', 'Check the result'] as const
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const selected = Schema.decodeUnknownSync(Direction)({
-    ...direction, standards: [], stages: stages.map((name) => ({ ...direction.stages[0], name })),
+    ...direction, standards: [], ...stagesAndRelations(direction, stages.map((name) => ({ name, role: direction.stages[0]!.role }))),
   })
   const opened = yield* create(journal)
   return (yield* startWork(journal, yield* activateTasks(journal, opened.state, selected))).state
 })
 const part = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Plan the change',
   order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({

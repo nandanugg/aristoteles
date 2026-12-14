@@ -11,7 +11,8 @@ import { cliProposal, direction } from '../src/store/proposal.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
 const role = Schema.decodeUnknownSync(ProposalValue)({
-  _tag: 'Role', name: 'Checker', summary: { lead: 'Checks the result against the direction.', points: ['It names every unmet check.'] },
+  _tag: 'Role', name: 'Checker', icon: 'https://example.test/icons/checker.svg',
+  summary: { lead: 'Checks the result against the direction.', points: ['It names every unmet check.'] },
   introduction: 'Read every result before it is accepted.', duties: ['Check the result'],
 })
 
@@ -60,6 +61,8 @@ test('the owner walks Directions to Staffing through the locked steps', () =>
       yield* Effect.promise(() => card.click())
       const dialog = page.getByRole('dialog', { name: 'Direction', exact: true })
       yield* Effect.promise(() => dialog.getByRole('region', { name: 'Stages' }).waitFor())
+      yield* Effect.promise(() => dialog.getByRole('region', { name: 'Relations' }).waitFor())
+      yield* Effect.promise(() => dialog.getByText('Write completion', { exact: true }).waitFor())
       yield* Effect.promise(() => dialog.getByRole('region', { name: 'Standards' }).waitFor())
       yield* Effect.promise(() => dialog.getByRole('textbox', { name: 'What should change?', exact: true }).waitFor())
       yield* Effect.promise(() => page.keyboard.press('Escape'))
@@ -75,7 +78,7 @@ test('the owner walks Directions to Staffing through the locked steps', () =>
       expect(yield* Effect.promise(() => tab('Staffing').isDisabled())).toBe(true)
 
       // The role cards keep the role record, its subagent allowance and the new role in progress.
-      yield* Effect.promise(() => section('Roles').getByText('Allowed subagents · 2', { exact: true }).first().waitFor())
+      yield* Effect.promise(() => section('Roles').getByText(/Model · test-model · Allowed subagents · 2/u).first().waitFor())
       yield* Effect.promise(() => section('Roles').getByText('Pipeline role', { exact: true }).waitFor())
       yield* Effect.promise(() => page.locator('[id="proposal:checker"]').getByText('Checker', { exact: true }).waitFor())
       // The onboarding modal card uses the old mapped chip too.
@@ -104,6 +107,9 @@ test('the owner walks Directions to Staffing through the locked steps', () =>
       yield* Effect.promise(() => section('Staffing').getByText('Host’s proposed arrangement', { exact: true }).waitFor())
       yield* Effect.promise(() => section('Staffing').getByRole('region', { name: 'Staffing arrangement' }).waitFor())
       yield* Effect.promise(() => section('Staffing').getByText('The host proposes the staffing.', { exact: true }).waitFor())
+      yield* Effect.promise(() => section('Staffing').getByText('Subagent model', { exact: true }).waitFor())
+      yield* Effect.promise(() => section('Staffing').getByText('test-model', { exact: true }).first().waitFor())
+      yield* Effect.promise(() => section('Staffing').getByText('host, pipeline', { exact: true }).waitFor())
       expect(yield* Effect.promise(() => section('Staffing').getByRole('button', { name: 'Send the staffing for review', exact: true }).count())).toBe(0)
       expect(yield* Effect.promise(() => tab('Activation').isDisabled())).toBe(true)
       expect(yield* Effect.promise(() => page.locator('.board-page').count())).toBe(0)

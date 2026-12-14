@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 import { assignProposalReview } from '../../actions/proposal.ts'
 import { ContractText, Direction, ProposalKey, ReadPosition, TaskKey, acceptedContract, applicableContract, basisPartition, taskReviewCriteria, type Of, type Project } from '../../schema/project.ts'
 import type { Journal } from '../../services/project.ts'
-import { cliProposal, direction, evidence } from '../../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, stagesAndRelations } from '../../../src/store/proposal.probe.ts'
 import { create, open, ownerInput, session, withJournal } from '../../../src/store/project.probe.ts'
 import { activateTasks, draftFor } from '../../../src/store/task.probe.ts'
 import { startWork } from '../../../src/store/project-activation.probe.ts'
@@ -17,7 +17,8 @@ const stages = ['Plan the change', 'Make the change', 'Check the result'] as con
 
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const selected = Schema.decodeUnknownSync(Direction)({
-    ...direction, standards: [], stages: stages.map((name) => ({ ...direction.stages[0], name })),
+    ...direction, standards: [],
+    ...stagesAndRelations(direction, stages.map((name) => ({ name, role: direction.stages[0]!.role }))),
   })
   const opened = yield* create(journal)
   const active = yield* activateTasks(journal, opened.state, selected)
@@ -26,14 +27,14 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
 
 const firstPart = {
   task: TaskKey.make('task:first'), name: 'First part', summary: { lead: 'Write the first part.', points: ['Write the first part.'] }, brief: 'Write the first part.',
-  role: 'role:host', order: { _tag: 'Parallel' }, why: 'It can run beside its sibling.',
+  stage: 'Plan the change', order: { _tag: 'Parallel' }, why: 'It can run beside its sibling.',
 } as const
 
 const partition = {
   why: 'Run the two parts together.', reviewFit: 'One review reads the whole change.',
   parts: [
     firstPart,
-    { task: TaskKey.make('task:second'), name: 'Second part', summary: { lead: 'Write the second part.', points: ['Write the second part.'] }, brief: 'Write the second part.', role: 'role:host', order: { _tag: 'Parallel' }, why: 'It can run beside the first.' },
+    { task: TaskKey.make('task:second'), name: 'Second part', summary: { lead: 'Write the second part.', points: ['Write the second part.'] }, brief: 'Write the second part.', stage: 'Make the change', order: { _tag: 'Parallel' }, why: 'It can run beside the first.' },
   ],
 } as const
 
@@ -49,7 +50,7 @@ const repartition = {
   why: 'Run the first part beside a new third part.', reviewFit: 'One review reads the whole change.',
   parts: [
     firstPart,
-    { task: TaskKey.make('task:third'), name: 'Third part', summary: { lead: 'Write the third part.', points: ['Write the third part.'] }, brief: 'Write the third part.', role: 'role:host', order: { _tag: 'Parallel' }, why: 'It can run beside the first.' },
+    { task: TaskKey.make('task:third'), name: 'Third part', summary: { lead: 'Write the third part.', points: ['Write the third part.'] }, brief: 'Write the third part.', stage: 'Check the result', order: { _tag: 'Parallel' }, why: 'It can run beside the first.' },
   ],
 } as const
 

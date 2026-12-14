@@ -6,6 +6,7 @@ import { recordTaskCommands } from '../../core/actions/task.ts'
 import { staffingRows } from '../../core/derived/project/staff-rows.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../core/state/host-review.ts'
 import { reviewGroupCards, reviewQueue, staffView } from './app/project-staff.ts'
+import { roleModel, subagentsWords } from './app/model.ts'
 import {
   queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState, reviewQueueWords,
   staffWaitingWords,
@@ -15,7 +16,7 @@ import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../src/store/project.probe.ts'
 import { maker } from '../../src/store/staff-session.probe.ts'
-import { acceptStaffing, cliProposal, proposeStaffing } from '../../src/store/proposal.probe.ts'
+import { acceptStaffing, cliProposal, proposeStaffing, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { startWork } from '../../src/store/project-activation.probe.ts'
 import {
@@ -23,9 +24,8 @@ import {
 } from '../../src/store/task.probe.ts'
 import type { Journal } from '../../core/services/project.ts'
 import {
-  Address, Direction, ProposalKey, Rationale, ReadPosition, Staff, StaffingPlan, StaffSessionKey, TaskKey, staffedIn,
-  type LiveSession, type Of, type Project,
-  AiStaff } from '../../core/schema/project.ts'
+  Address, Direction, ProposalKey, Rationale, ReadPosition, Staff, StaffingPlan, StaffSessionKey, TaskKey,
+  staffedIn, type LiveSession, type Of, type Project } from '../../core/schema/project.ts'
 
 test('staff screen derives one row for each project role, including roles sharing staff', () =>
   withJournal(async (path) => {
@@ -60,13 +60,20 @@ test('a review assigned to staff with its own subagents is not a host group', ()
   }))
 
 // A host with two slots and a maker role whose reviewer has none, so its review is hosted.
-const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: 2 })
-const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
-const queueStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
+const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key],
+  subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] } })
+const pipelineStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key],
+  subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] } })
+const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key],
+  subagents: { _tag: 'None' } })
 const line = (key: Of<typeof TaskKey>) => ({ line: 'Task', key } as const)
 const staged = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: [1, 2, 3, 4].map((index) => ({ ...promptDirection.stages[0], name: 'Stage ' + index, role: host.key })),
+  ...stagesAndRelations(promptDirection, [
+    ...[1, 2, 3, 4].map((index) => ({ name: 'Stage ' + index, role: host.key, reviewer: maker.key })),
+    { name: 'Maker work', role: maker.key, reviewer: host.key },
+    { name: 'Maker review', role: maker.key, reviewer: maker.key },
+  ]),
 })
 
 const ready = (path: string) => Effect.gen(function* () {
@@ -438,3 +445,23 @@ test('a staff card names no session or a paused session, and nothing when ready'
     const paused = (yield* observeSession(journal, project, session.key, 'Paused')).state
     expect(chipText(staffWaitChip({ project: paused, staff: hostStaff }))).toBe('Session paused')
   })))))
+
+test('staff cards show subagents Present count, subagent model and the model for each role', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const boss = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:boss', name: 'Boss',
+      model: 'parent-model',
+      roles: [host.key, pipeline.key, maker.key],
+      subagents: { _tag: 'Present', count: 2, model: 'child-model', roles: [host.key, pipeline.key] } })
+    const created = (yield* create(journal, [maker], boss)).state
+    const { history } = yield* readProjectWithHistory(journal)
+    const view = staffView({ project: created, history, events: [], openTerminal: () => {} })
+    expect(roleModel(boss, host.key)).toBe('child-model')
+    expect(roleModel(boss, maker.key)).toBe('parent-model')
+    expect(subagentsWords(created, boss)).toBe('2 · child-model · host, pipeline')
+    const text = renderedText(view)
+    expect(text).toContain('2 · child-model · host, pipeline')
+    expect(text).toContain('child-model')
+    expect(text).toContain('parent-model')
+  })))),
+)

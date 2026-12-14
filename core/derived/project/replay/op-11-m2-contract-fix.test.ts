@@ -4,20 +4,20 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import { startChild } from '../../../actions/staff-session.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { reviewAs } from '../../../../src/store/task.probe.ts'
-import { cliProposal, direction, evidence } from '../../../../src/store/proposal.probe.ts'
+import { cliProposal, direction, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor } from '../../../../src/store/task.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { assignProposalReview } from '../../../actions/proposal.ts'
 import { sharedStaffing, maker } from '../../../../src/store/staff-session.probe.ts'
 import {
-  ContractText, Direction, LiveSession, ProposalKey, Rationale, RoleKey, StaffKey, StaffSessionKey, TaskKey,
+  ContractText, Direction, LiveSession, ProposalKey, Rationale, StaffKey, StaffSessionKey, TaskKey,
   acceptedContract, fixDuty, staffedIn, taskPromptCriteria, type Of, type Project,
 } from '../../../schema/project.ts'
 import { fixKind } from '../../../state/raised.ts'
 import { availableSteps } from '../next-step.ts'
 import type { Journal } from '../../../services/project.ts'
 import {
-  host, open, ownerInput, pipeline, session, staffInput, startSession, withJournal,
+  open, ownerInput, pipeline, session, staffInput, startSession, withJournal,
 } from '../../../../src/store/project.probe.ts'
 
 // Brief 11 M2: a leaf that broke a promise cannot draft a contract of its own. The shown
@@ -38,12 +38,12 @@ type Part = {
   readonly name: string
   readonly summary: { readonly lead: string; readonly points: readonly string[] }
   readonly brief: string
-  readonly role: Of<typeof RoleKey>
+  readonly stage: string
   readonly order: { readonly _tag: 'Parallel' }
   readonly why: string
 }
 const base = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Plan the change',
   why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const part = (key: string): Part => ({ ...base(key), order: { _tag: 'Parallel' } })
@@ -52,7 +52,7 @@ const plan = (...parts: readonly Part[]) => ({
 })
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const selected = Schema.decodeUnknownSync(Direction)({
-    ...direction, standards: [], stages: stages.map((name) => ({ ...direction.stages[0], name })),
+    ...direction, standards: [], ...stagesAndRelations(direction, [...stages.map((name) => ({ name, role: direction.stages[0]!.role })), { name: 'Maker', role: maker.key, reviewer: pipeline.key }]),
   })
   const staffed = yield* sharedStaffing(journal)
   const active = yield* activateTasks(journal, staffed, selected)

@@ -1,7 +1,7 @@
 import { Effect, Result } from 'effect'
 import {
-  aiStaffOf,
-  Rationale, ReadPosition, refuse, liveSession, staffedIn, TokenCount, type LiveSession, type Of, type Runner, type Project, type Refusal, type Staff,
+  staffOf,
+  Rationale, ReadPosition, refuse, liveSession, staffedIn, taskReviewer, TokenCount, type LiveSession, type Of, type Runner, type Project, type Refusal, type Staff,
   type StaffSessionKey, type EventNumber, type StoredEvent, type TaskKey, type Usage,
 } from '../schema/project.ts'
 import { journalGuidance, type Committed, type Journal } from '../services/project.ts'
@@ -102,7 +102,7 @@ export const startChild = (
     return recordObserved(journal, actor, project.read, { line: 'Task', key, from: 'Sent', move: 'next', input: { ...input, where: 'Subagent' } })
   const task = project.tasks.get(key)
   // A role with its own subagents takes the review itself; only a hosted review queues.
-  if (!task || aiStaffOf(project, task.reviewer.key)?.subagents !== 0)
+  if (!task || staffOf(project, taskReviewer(task))?.subagents._tag !== 'None')
     return assignTaskReview(journal, project, key, session)
   const group = hostTaskGroups(project).find(({ members }) => members.some(({ key: member }) => member === key))
   return group && group.head.key === key

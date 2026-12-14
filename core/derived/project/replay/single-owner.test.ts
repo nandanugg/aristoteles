@@ -21,7 +21,7 @@ import {
 } from '../../../../src/store/project.probe.ts'
 import { ownerAuthority } from '../../../../src/store/question.probe.ts'
 import {
-  AiStaff, Markdown, ProposalKey, Rationale, RelayedActKey, StaffingPlan, TaskKey, hostRole, staffOf,
+  Staff, Markdown, ProposalKey, Rationale, RelayedActKey, StaffingPlan, TaskKey, hostRole, staffOf,
   type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -34,7 +34,7 @@ const kinds = ['success', 'fault', 'mutant'] as const
 const actOrder = ['Accept', 'Settings', 'Start', 'Relay', 'Budget'] as const
 
 const maker = role('maker')
-const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key, pipeline.key, maker.key], subagents: 2 })
+const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key, pipeline.key, maker.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key, pipeline.key, maker.key] } })
 const plan: StaffingPlan = {
   staff: new Map([[hostStaff.key, hostStaff]]),
   subscriptions: new Map([[subscription.key, subscription]]),

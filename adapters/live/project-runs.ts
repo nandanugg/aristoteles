@@ -7,7 +7,7 @@ import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '
 import { acknowledgeSession, readOpenProject, reserveSession } from '../../core/actions/staff-session.ts'
 import {
   Address, EventNumber, FilePath, LaunchText, Name, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
-  pendingContract, pendingFix, refuse, aiStaffOf, runnerId, staffOfSession, staffedIn, subscriptionOfSession, type Of, Runner as EngineRunner, type Project, type Refusal, type Staff, type StaffSession, type StoredEvent,
+  pendingContract, pendingFix, refuse, staffOf, runnerId, staffOfSession, staffedIn, subscriptionOfSession, taskReviewer, type Of, type RoleKey, Runner as EngineRunner, type Project, type Refusal, type Staff, type StaffSession, type StoredEvent,
 } from '../../core/schema/project.ts'
 import {
   currentHost, currentRunner, digest, HostCredential, LaunchNonce, LaunchVerifier, nameOfDatabase, projectLock,
@@ -21,6 +21,7 @@ import { bootstrapPane, observeBootstrap, paneObserved } from './bootstrap.ts'
 import { launchNextReview, type Reviews } from './proposal.ts'
 import { runnerFor, runners } from './runner.ts'
 import { staffSessionOperations, type Sessions } from './staff-session.ts'
+import { staffForRole } from './staff-model.ts'
 import { readSessionUsage } from './usage-store.ts'
 import { guideText } from '../../guides/registry.ts'
 import type { ProjectName } from '../../core/schema/project.ts'
@@ -182,7 +183,7 @@ export const projectRuns = (
   const picked = Effect.runSync(Effect.result(currentRunner(env)))
   const fallbackRunner: Of<typeof EngineRunner> | null = Result.isSuccess(picked) ? picked.success : null
   const hostRunner = (project: Project): Of<typeof EngineRunner> => {
-    const staff = aiStaffOf(project, hostRole(project).key)
+    const staff = staffOf(project, hostRole(project).key)
     const recorded = [...project.sessions.values()]
       .flatMap((session) => session.staff === staff?.key &&
         (session._tag === 'Live' || session._tag === 'Paused') ? [session] : [])
@@ -376,19 +377,25 @@ export const projectRuns = (
       const assigned = staffOfSession(latest, session)
       if (!assigned) continue
       const fresh = taskHeld
-        ? child(session, assigned, { _tag: 'Task', key: head }, intent.queuedIn)
+        ? child(latest, session, assigned, { _tag: 'Task', key: head }, intent.queuedIn)
         : proposalHeld && proposal !== undefined
-          ? child(session, assigned, { _tag: 'Proposal', key: proposal.key }, intent.queuedIn)
+          ? child(latest, session, assigned, { _tag: 'Proposal', key: proposal.key }, intent.queuedIn)
           : undefined
       if (fresh === undefined) continue
       const replaced = yield* Effect.result(fresh)
       if (Result.isSuccess(replaced)) yield* perform(() => clearStop(key))
     }
   })
-  const child = (session: Extract<AuthenticatedActor, { _tag: 'Staff' }>['session'], staff: Staff,
+  const roleOfLine = (project: Project, line: Extract<Of<typeof Run>, { _tag: 'Review' }>['line']): Of<typeof RoleKey> => {
+    if (line._tag === 'Proposal') return hostRole(project).key
+    const task = project.tasks.get(line.key)
+    if (!task) throw new Error('The assigned review task is not in the project.')
+    return taskReviewer(task)
+  }
+  const child = (project: Project, session: Extract<AuthenticatedActor, { _tag: 'Staff' }>['session'], staff: Staff,
     line: Extract<Of<typeof Run>, { _tag: 'Review' }>['line'], queuedIn: Of<typeof EventNumber>) => perform(() => {
-    launch(session.address, newKey(), { _tag: 'Review', session: { _tag: 'Session', key: session.key }, line, queuedIn }, staff,
-      guideText('pointer/ReviewWait'))
+    launch(session.address, newKey(), { _tag: 'Review', session: { _tag: 'Session', key: session.key }, line, queuedIn },
+      staffForRole(staff, roleOfLine(project, line)), guideText('pointer/ReviewWait'))
   })
   // The exact child one planned stop may take: a task review's one group child, or the one
   // proposal review bound to its own line. A record whose pane already ended is re-stopped
@@ -425,7 +432,7 @@ export const projectRuns = (
       const phase = project.tasks.get(head)?.phase
       if (phase?._tag !== 'Reviewing' || phase.assignment._tag !== 'Assigned' ||
           phase.assignment.queuedIn !== stopped.queuedIn) return
-      yield* child(session, assigned, { _tag: 'Task', key: head }, stopped.queuedIn)
+      yield* child(project, session, assigned, { _tag: 'Task', key: head }, stopped.queuedIn)
     })
   const reviews: Reviews = {
     reconcile: (project) => Effect.gen(function* () {
@@ -470,7 +477,7 @@ export const projectRuns = (
         const session = project.sessions.get(actor.key)
         const assigned = session && staffOfSession(project, session)
         if (session?._tag === 'Live' && assigned) {
-          yield* child(session, assigned, { _tag: 'Task', key: cohort[0]!.key }, queuedIn)
+          yield* child(project, session, assigned, { _tag: 'Task', key: cohort[0]!.key }, queuedIn)
           continue
         }
         // Only an ended session may return its assignment to Waiting; a paused or starting
@@ -484,7 +491,8 @@ export const projectRuns = (
         }
       }
     }),
-    open: (proposal, session, staff, review) => child(session, staff, { _tag: 'Proposal', key: proposal.key }, review),
+    open: (proposal, session, staff, review) => Effect.flatMap(readOpenProject(journal), (project) =>
+      child(project, session, staff, { _tag: 'Proposal', key: proposal.key }, review)),
   }
   const sessions: Sessions = {
     reconcile,
@@ -520,7 +528,8 @@ export const projectRuns = (
       return yield* perform(() => observeOf(runner, named(key), address, session, project, events, ended))
     }),
     child: (session, staff, key, assignment) => assignment._tag === 'Review'
-      ? child(session, staff, { _tag: 'Task', key }, assignment.queuedIn)
+      ? Effect.flatMap(readOpenProject(journal), (project) =>
+        child(project, session, staff, { _tag: 'Task', key }, assignment.queuedIn))
       : Effect.fail(refuse('Unavailable', Rationale.make('Use the assigned staff session to begin task work.'))),
   }
   return {

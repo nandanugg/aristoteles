@@ -8,8 +8,8 @@ import { Authority, submit } from '../../core/actions/project.ts'
 import { boundHostSession, staffedIn,
   LiveSession, Owner, ReadPosition, Role, Subscription, Rationale, refuse,
   type EventNumber, type Runner, type Refusal, type Project, type StaffKey, type StaffSessionKey,
-  aiStaffByKey, type Of, type Projection, type StoredActor,
-  AiStaff, ProjectName } from '../../core/schema/project.ts'
+  staffByKey, type Of, type Projection, type StoredActor,
+  Staff, ProjectName } from '../../core/schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
 import { openProjectJournal } from './project.ts'
 import { startProjectServer } from '../../adapters/web/project-server.ts'
@@ -17,6 +17,7 @@ import { startProjectServer } from '../../adapters/web/project-server.ts'
 export const role = (name: 'host' | 'pipeline' | 'maker') => Schema.decodeUnknownSync(Role)({
   key: 'role:' + name, _tag: name === 'host' ? 'Host' : name === 'pipeline' ? 'Pipeline' : 'Work',
   name,
+  icon: `https://example.test/roles/${name}.svg`,
   responsibility: {
     number: 1, acceptedIn: 1,
     value: {
@@ -33,9 +34,10 @@ export const subscription = Schema.decodeUnknownSync(Subscription)({
   key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed', usageWindow: 300,
   sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' },
 })
-export const staff = Schema.decodeUnknownSync(AiStaff)({
-  _tag: 'Staff', key: 'staff:worker', name: 'Worker', roles: [host.key, pipeline.key], subagents: 2,
-  model: 'test-model', launch: 'agent', why: 'Read the evidence', subscription: { key: subscription.key },
+export const staff = Schema.decodeUnknownSync(Staff)({
+  _tag: 'Staff', key: 'staff:worker', name: 'Worker', roles: [host.key, pipeline.key],
+  subagents: { _tag: 'Present', count: 2, model: 'test-model', roles: [host.key, pipeline.key] },
+  model: 'test-model', launch: 'agent', why: 'Read the evidence', subscription: subscription.key,
 })
 export const session = Schema.decodeUnknownSync(LiveSession)({
   _tag: 'Live', key: 'session:' + '1'.repeat(32), staff: staff.key, staffedIn: 1, startedIn: 1, changedIn: 1, address: { _tag: 'Pane', id: '%2' },
@@ -48,7 +50,7 @@ export const staffInput = (journal: Journal, input: unknown, live = session) =>
   submit(journal, input).pipe(Effect.provideService(Authority, {
     actor: Effect.succeed({ _tag: 'Staff', session: live } as const),
   }))
-export const create = (journal: Journal, roles: readonly Of<typeof Role>[] = [], initialStaff = staff) => ownerInput(journal, { read: 0, line: 'Project', move: 'open', input: { owner, roles: [host, pipeline, ...roles], staff: Schema.encodeSync(AiStaff)(initialStaff), subscription } })
+export const create = (journal: Journal, roles: readonly Of<typeof Role>[] = [], initialStaff = staff) => ownerInput(journal, { read: 0, line: 'Project', move: 'open', input: { owner, roles: [host, pipeline, ...roles], staff: Schema.encodeSync(Staff)(initialStaff), subscription } })
 export const startFixtureSession = (journal: Journal, state: Projection, live = session) => {
   if (!state) throw new Error('Open the test project first')
   const bound = boundHostSession(state)
@@ -87,7 +89,7 @@ export const startSession = (
     readonly address: Of<typeof Runner>; readonly staffedIn: Of<typeof EventNumber>
   },
 ): Effect.Effect<Committed, Refusal> => Effect.gen(function* () {
-  const staff = aiStaffByKey(project, session.staff)
+  const staff = staffByKey(project, session.staff)
   if (!staff) return yield* Effect.fail(refuse('WrongActor', Rationale.make('Staffing does not include that staff.')))
   const address = session.key
   const reserved = yield* reserveSession(journal, project, address, staff, session.staffedIn)

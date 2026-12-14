@@ -5,7 +5,7 @@ import { Effect, Result, Schema } from 'effect'
 import { dirname } from 'node:path'
 import { startProjectServer } from '../adapters/web/project-server.ts'
 import { readOpenProject } from '../core/actions/staff-session.ts'
-import { AiStaff, Role, validateStaffing } from '../core/schema/project.ts'
+import { Role, Staff, validateStaffing } from '../core/schema/project.ts'
 import {
   create, open, owner, staff, startFixtureSession, subscription, withJournal,
 } from '../src/store/project.probe.ts'
@@ -14,7 +14,7 @@ import { acceptDirection, promptDirection } from '../src/store/task.probe.ts'
 import { openProjectPage } from './browser/project-first-task.check.js'
 
 const work = (key, name) => Schema.decodeUnknownSync(Role)({
-  _tag: 'Work', key, name,
+  _tag: 'Work', key, name, icon: 'https://example.test/icons/' + name.toLowerCase() + '.svg',
   responsibility: { number: 1, acceptedIn: 1, value: {
     summary: { lead: `Does the ${name} work`, points: [`Does the ${name} work`] }, introduction: 'Read the brief.',
     duties: ['Do the assigned work.'],
@@ -29,8 +29,9 @@ test('a new staff takes a role and the staffing checker accepts the sent plan', 
     const created = yield* create(journal, [writer, checker])
     const host = created.state.roles.get('role:host')
     const pipeline = created.state.roles.get('role:pipeline')
-    const rani = Schema.decodeUnknownSync(AiStaff)({ ...Schema.encodeSync(AiStaff)(staff),
-      key: 'staff:rani', name: 'Rani', roles: [writer.key, checker.key] })
+    const rani = Schema.decodeUnknownSync(Staff)({ ...Schema.encodeSync(Staff)(staff),
+      key: 'staff:rani', name: 'Rani', roles: [writer.key, checker.key],
+      subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [writer.key, checker.key] } })
     const plan = {
       staff: new Map([[staff.key, { ...staff, roles: [host.key, pipeline.key] }], [rani.key, rani]]),
       subscriptions: new Map([[subscription.key, subscription]]),

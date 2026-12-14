@@ -33,18 +33,22 @@ const orderWords = (order: PartitionDraft['parts'][number]['order'], taskName: (
     : order._tag === 'Parallel' ? 'Parallel'
       : `Serial · after ${order.after.map(taskName).join(', ')} · needs ${order.needs}`
 
-// Every part of the proposed split, with its own summary, role, order and why, so the owner's yes
-// is a yes to the work the parts will do and not only to the count.
+// Every part of the proposed split, with its own summary, stage, order and why, so the owner's
+// yes is a yes to the work the parts will do and not only to the count. The second argument may
+// be the task-name resolver (or a legacy role resolver, ignored now that a part names its stage).
 export const splitEffectLines = (
   partition: PartitionDraft,
-  roleName: (key: Of<typeof RoleKey>) => string,
-  taskName: (key: Of<typeof TaskKey>) => string,
-): readonly Of<typeof Markdown>[] => [
-  Markdown.make(`Why split: ${partition.why}`),
-  Markdown.make(`Fits the review: ${partition.reviewFit}`),
-  ...partition.parts.map((part, index) => Markdown.make(
-    `${index + 1}. ${part.name} · ${roleName(part.role)} · ${orderWords(part.order, taskName)} · summary: ${summaryWords(part.summary)} · why: ${part.why}`)),
-]
+  taskNameOrRoleName: ((key: Of<typeof TaskKey>) => string) | ((key: Of<typeof RoleKey>) => string),
+  taskNameMaybe?: (key: Of<typeof TaskKey>) => string,
+): readonly Of<typeof Markdown>[] => {
+  const taskName = taskNameMaybe ?? taskNameOrRoleName as (key: Of<typeof TaskKey>) => string
+  return [
+    Markdown.make(`Why split: ${partition.why}`),
+    Markdown.make(`Fits the review: ${partition.reviewFit}`),
+    ...partition.parts.map((part, index) => Markdown.make(
+      `${index + 1}. ${part.name} · ${part.stage} · ${orderWords(part.order, taskName)} · summary: ${summaryWords(part.summary)} · why: ${part.why}`)),
+  ]
+}
 
 // A drop carries the finding the sender looked at; the owner sees the tag and the observation,
 // not only the reason the sender typed.
@@ -106,6 +110,7 @@ export const roleEffectLines = (
   value: Extract<ProposalValue, { _tag: 'Role' }>,
 ): readonly Of<typeof Markdown>[] => [
   Markdown.make(`Accept the role ${value.name}`),
+  Markdown.make(`Icon · ${value.icon}`),
   ...summaryEffectLines(value.summary),
   Markdown.make(value.introduction),
   ...value.duties.map((duty) => Markdown.make('- ' + duty)),
@@ -127,10 +132,11 @@ export const acceptEffectLines = (
       Markdown.make(`Accept the direction ${value.name}`),
       ...summaryEffectLines(value.summary),
       ...value.stages.map((stage) => Markdown.make(
-        `Stage ${stage.name} · ${roleLabel(project, stage.role)} · reviewer ${roleLabel(project, stage.reviewer.key)} · ${stage.brief}`)),
+        `Stage ${stage.name} · ${roleLabel(project, stage.role)} · ${stage.brief}`)),
     ]
     case 'Responsibility': return [
       Markdown.make(`Accept the responsibility of ${roleLabel(project, value.role)}`),
+      Markdown.make(`Icon · ${value.icon}`),
       ...summaryEffectLines(value.summary),
       Markdown.make(value.introduction),
       ...value.duties.map((duty) => Markdown.make('- ' + duty)),
@@ -173,8 +179,7 @@ export const actEffectLines = (project: Project, move: Of<typeof ActMove>): read
       Markdown.make(`Why: ${move.why}`),
     ]
     case 'Split':
-      return splitEffectLines(move.partition,
-        (key) => roleLabel(project, key), (key) => taskLabel(project, key))
+      return splitEffectLines(move.partition, (key: Of<typeof TaskKey>) => taskLabel(project, key))
   }
 }
 

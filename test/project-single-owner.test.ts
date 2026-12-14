@@ -17,14 +17,15 @@ import {
   answerYaml, cliQuestion, ownerAuthority, questionKey, staffAuthorityOf,
 } from '../src/store/question.probe.ts'
 import {
-  AiStaff, Direction, Markdown, ProposalKey, Rationale, RelayedActKey, StaffingPlan, Submission, TaskKey,
+  Direction, Markdown, ProposalKey, Rationale, RelayedActKey, Staff, StaffingPlan, Submission, TaskKey,
   boundHostSession, taskPromptCriteria, validateOpening, validateStaffing,
   type Of, type Project, type StaffingPlan as StaffingPlanValue,
 } from '../core/schema/project.ts'
 import type { Journal } from '../core/services/project.ts'
 
 const maker = role('maker')
-const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key, pipeline.key, maker.key], subagents: 2 })
+const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key, pipeline.key, maker.key],
+  subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key, pipeline.key, maker.key] } })
 const plan: StaffingPlanValue = {
   staff: new Map([[hostStaff.key, hostStaff]]),
   subscriptions: new Map([[subscription.key, subscription]]),

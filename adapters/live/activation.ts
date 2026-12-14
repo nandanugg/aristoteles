@@ -7,7 +7,7 @@ import type { AuthenticatedActor } from '../../core/actions/project.ts'
 import { observeActivation } from '../../core/actions/project-activation.ts'
 import { acknowledgeSession, cancelSession, observeSession, readOpenProject, readProject, reserveSession } from '../../core/actions/staff-session.ts'
 import { hostRole,
-  Address, ApprovedFiles, Rationale, ReadPosition, StaffSessionKey, aiStaffOf, hostSession, hostReplacement, staffedIn, staffOfSession, subscriptionOfSession, refuse,
+  Address, ApprovedFiles, Rationale, ReadPosition, StaffSessionKey, staffOf, hostSession, hostReplacement, staffedIn, staffOfSession, subscriptionOfSession, refuse,
   type ApprovedFile, type Of, type Pane, type Project, type Refusal, type Staff,
 } from '../../core/schema/project.ts'
 import {
@@ -148,7 +148,7 @@ export const projectActivationOperations = (
       yield* protectedIO(() => { projectLaunch(key) })
       const phase = project.phase
       if (phase._tag !== 'Activating' && phase._tag !== 'Active') return yield* Effect.fail(wrong())
-      const staff = aiStaffOf(project, hostRole(project).key)
+      const staff = staffOf(project, hostRole(project).key)
       if (!staff) return yield* Effect.fail(wrong())
       const previous = hostSession(project)
       let state = project
@@ -235,7 +235,7 @@ export const projectActivationOperations = (
       }
       yield* protectedIO(() => {
         for (const previous of project.sessions.values()) {
-          if (previous._tag === 'Ended' && previous.staff === aiStaffOf(project, hostRole(project).key)?.key && previous.startedIn > phase.approvedIn)
+          if (previous._tag === 'Ended' && previous.staff === staffOf(project, hostRole(project).key)?.key && previous.startedIn > phase.approvedIn)
             removeProjectSession(dir, journal.directory, previous.key, nameOfDatabase(journal.database))
         }
       })

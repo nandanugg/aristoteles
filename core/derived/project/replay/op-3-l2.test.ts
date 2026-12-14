@@ -14,12 +14,12 @@ import { runProjectCli } from '../../../../adapters/cli/project.ts'
 import {
   Direction, DirectionVersion, ReadPosition, SubagentCount, TaskKey, acceptedVersion, taskPromptCriteria,
   type LiveSession, type Of, type Project, type StaffingPlan,
-  AiStaff } from '../../../schema/project.ts'
+  Staff } from '../../../schema/project.ts'
 import { digest, type Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
-import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
+import { acceptStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
 import {
   acceptDirection, activateTasks, draftFor, promptDirection, resultInput, reviewAs, taskKey, toWorking,
@@ -45,8 +45,8 @@ const markerDirection = (text = 'Use clear wording.'): Direction => Schema.decod
   })),
 })
 
-const part = (task: Key, after: readonly Key[] = [], role = host.key) => ({
-  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role,
+const part = (task: Key, after: readonly Key[] = [], stage = 'Write') => ({
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage,
   order: after.length
     ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const },
@@ -162,12 +162,12 @@ const openNested = (journal: Journal, value: Direction, parts = [part(first), pa
 })
 
 // A hosted reviewer (no subagents of its own) groups the waiting reviews of one direction.
-const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: SubagentCount.make(2) })
-const hostedReviewer = Schema.decodeUnknownSync(AiStaff)({
-  ...staff, key: 'staff:queue', roles: [maker.key], subagents: SubagentCount.make(0),
+const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: { _tag: 'Present', count: SubagentCount.make(2), model: staff.model, roles: [host.key] } })
+const hostedReviewer = Schema.decodeUnknownSync(Staff)({
+  ...staff, key: 'staff:queue', roles: [maker.key], subagents: { _tag: 'None' },
 })
-const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({
-  ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: SubagentCount.make(1),
+const pipelineStaff = Schema.decodeUnknownSync(Staff)({
+  ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: { _tag: 'Present', count: SubagentCount.make(1), model: staff.model, roles: [pipeline.key] },
 })
 const hostedPlan: StaffingPlan = {
   staff: new Map([[hostStaff.key, hostStaff], [hostedReviewer.key, hostedReviewer], [pipelineStaff.key, pipelineStaff]]),
@@ -175,7 +175,7 @@ const hostedPlan: StaffingPlan = {
 }
 const hostedDirection: Direction = Schema.decodeUnknownSync(Direction)({
   ...markerDirection(),
-  stages: [1, 2, 3].map((index) => ({ ...promptDirection.stages[0]!, name: 'Stage ' + index, role: host.key })),
+  ...stagesAndRelations(markerDirection(), [1, 2, 3].map((index) => ({ name: 'Stage ' + index, role: host.key, reviewer: maker.key }))),
 })
 const openHosted = (journal: Journal) => Effect.gen(function* () {
   const created = yield* create(journal, [maker], hostStaff)
@@ -185,7 +185,7 @@ const openHosted = (journal: Journal) => Effect.gen(function* () {
   if (live?._tag !== 'Live') throw new Error('Expected the bound host session')
   const { key, ...draft } = draftFor(active, undefined, host, maker)
   const root = yield* ownerInput(journal, { ...line(key), read: active.read, move: 'open', input: {
-    ...draft, _tag: 'Partition', partition: split(part(first), part(second)),
+    ...draft, _tag: 'Partition', partition: split(part(first, [], 'Stage 1'), part(second, [], 'Stage 1')),
   } })
   return { root: key, state: root.state, live }
 })

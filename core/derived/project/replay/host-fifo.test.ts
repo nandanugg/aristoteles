@@ -3,7 +3,7 @@ import { journalGuidance } from '../../../services/project.ts'
 import { dirname, join, resolve } from 'node:path'
 import { Effect, Result, Schema } from 'effect'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { acceptStaffing, cliProposal, evidence } from '../../../../src/store/proposal.probe.ts'
+import { acceptStaffing, cliProposal, evidence, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal } from '../../../../src/store/project.probe.ts'
 import { activateTasks, draftFor, promptDirection, send } from '../../../../src/store/task.probe.ts'
 import { maker } from '../../../../src/store/staff-session.probe.ts'
@@ -15,7 +15,7 @@ import { recordTaskCommands } from '../../../actions/task.ts'
 import {
   ContractText, Direction, EventNumber, ProposalKey, ReadPosition, StaffSessionKey, TaskKey, staffOfSession, staffedIn, subagentCapacity, taskReviewCriteria,
   type LiveSession, type Project, type Task, type Of,
-  AiStaff } from '../../../schema/project.ts'
+  Staff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { mayAssignTaskReview } from '../../../derived/project/review.ts'
 import { hostTaskGroups, hostTaskQueue, nextHostReview } from '../../../state/host-review.ts'
@@ -33,12 +33,12 @@ const kinds = ['success', 'fault', 'mutant'] as const
 const fixture = (check: string, kind: typeof kinds[number]) =>
   join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz')
 
-const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: 2 })
-const queueStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
-const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
+const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] } })
+const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: { _tag: 'None' } })
+const pipelineStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] } })
 const staged = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: [1, 2, 3, 4].map((index) => ({ ...promptDirection.stages[0], name: 'Stage ' + index, role: host.key })),
+  ...stagesAndRelations(promptDirection, [1, 2, 3, 4].map((index) => ({ name: 'Stage ' + index, role: host.key, reviewer: maker.key }))),
 })
 const line = (key: Of<typeof TaskKey>) => ({ line: 'Task', key } as const)
 const queueWait = 'Wait for review in the host queue. The host opens the review.'
@@ -87,7 +87,7 @@ const partition = (parts: readonly Of<typeof TaskKey>[], project: Project, paren
   const { key: ignored, ...draft } = draftFor(project, parent, host, maker)
   const part = (task: Of<typeof TaskKey>) => ({
     task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-    role: host.key, order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
+    stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
   })
   return {
     ...draft, _tag: 'Partition' as const,
@@ -400,7 +400,7 @@ test('a released review returns at its original queue entry', () =>
 
 const fifoPart = (task: Of<typeof TaskKey>) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-  role: host.key, order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
+  stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
 })
 const contractLine = (key: string) => ({ line: 'Proposal', key: ProposalKey.make(key) } as const)
 const contractValue = (text: string) => ({
@@ -545,7 +545,7 @@ test('the host FIFO traces replay the derived queue and its dispatch guard', () 
       input: partition([directPart, nestedParent], state, orderParent) })).state
     state = (yield* staffInput(journal, { read: state.read, ...line(nestedParent), move: 'split',
       input: { why: 'Split the stage by meaning.', reviewFit: 'Each part fits one review.',
-        parts: [{ task: nestedPart, name: nestedPart, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+        parts: [{ task: nestedPart, name: nestedPart, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Stage 1',
           order: { _tag: 'Independent' }, why: 'This part fits one attempt.' }] } })).state
     state = (yield* openRoot(journal, state, rootTask)).state
     expectConsistent(state)

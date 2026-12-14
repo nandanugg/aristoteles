@@ -4,7 +4,7 @@
 // records, so the CLI and the page read one model.
 import {
   capacity, Markdown, roleOf, taskRole,
-  type Of, type Project, type StaffSession, type Task,
+  type Of, type Project, type Role, type Staff, type StaffSession, type Task,
 } from '../../../core/schema/project.ts'
 import { estimateWords } from '../../../core/derived/project/usage.ts'
 export { addressWords, threadHref } from '../../words/project.ts'
@@ -18,8 +18,27 @@ import type { StaffingRow } from '../../../core/derived/project/staff-rows.ts'
 export const capacityWords = (value: NonNullable<ReturnType<typeof capacity>>): readonly Of<typeof Markdown>[] => [
   Markdown.make(`${value.liveSessions} live · ${value.sessionLimit._tag === 'Limited'
     ? value.sessionLimit.max + ' sessions' : 'unlimited sessions'}`),
-  Markdown.make(`${value.usedSubagents}/${value.usedSubagents + value.freeSubagents} subagents in use`),
+  Markdown.make(`${value.usedSubagents} subagents in use`),
 ]
+
+// The model that works a role: a subagent's model when the role is in its subagent roles,
+// else the staff member's own model.
+export const roleModel = (staff: Staff, role: Role['key']): string =>
+  staff.subagents._tag === 'Present' && staff.subagents.roles.includes(role)
+    ? staff.subagents.model : staff.model
+
+export const subagentLimit = (staff: Staff): number =>
+  staff.subagents._tag === 'Present' ? Number(staff.subagents.count) : 0
+
+// A staff member's subagents as the owner reads them: none, or the count, model and the role
+// names the subagents work.
+export const subagentRolesWords = (project: Project, staff: Staff): string => {
+  if (staff.subagents._tag === 'None') return ''
+  const roles = staff.subagents.roles.map((key) => roleOf(project, key)?.name ?? key).join(', ')
+  return `${staff.subagents.model}${roles ? ` · ${roles}` : ''}`
+}
+export const subagentsWords = (project: Project, staff: Staff): string =>
+  staff.subagents._tag === 'None' ? 'None' : `${staff.subagents.count} · ${subagentRolesWords(project, staff)}`
 
 // A session's state as the old status colours, and the words for where it runs. The staff
 // screen, the role directory and the terminal view share them.

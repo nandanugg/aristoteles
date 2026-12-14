@@ -1,3 +1,4 @@
+import { stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { expect, test } from 'bun:test'
 import { journalGuidance } from '../../../services/project.ts'
 import { Effect, Result, Schema } from 'effect'
@@ -26,13 +27,11 @@ const taskLine = (key: typeof TaskKey.Type) => ({ line: 'Task', key } as const)
 
 const serialDirection = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: ['Write the first part', 'Finish the second part'].map((name) => ({
-    ...promptDirection.stages[0], name, role: host.key,
-  })),
+  ...stagesAndRelations(promptDirection, ['Write the first part', 'Finish the second part'].map((name) => ({ name, role: host.key }))),
 })
 
 const part = (task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = []) => ({
-  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key, order: after.length
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write the first part', order: after.length
     ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })

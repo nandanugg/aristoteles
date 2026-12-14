@@ -6,30 +6,34 @@ import { openPageProject, receiveProjectPayload } from '../../../../adapters/web
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, pipeline, role, session, staff, staffInput, subscription, startFixtureSession, startSession, withJournal } from '../../../../src/store/project.probe.ts'
-import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
+import { acceptStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor, promptDirection, reportReview, resultInput, reviewAs, send } from '../../../../src/store/task.probe.ts'
 import { observeSession } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
   Direction, EventNumber, ReadPosition, StaffSessionKey, TaskKey, staffedIn, subagentCapacity,
   type LiveSession, type Project,
-  AiStaff } from '../../../schema/project.ts'
+  Staff } from '../../../schema/project.ts'
 import { picked } from './itf.probe.ts'
 import { integer, readTrace, record, registeredChecks } from './driver.ts'
 
 const check = 'reviewSlot'
 const kinds = ['success', 'fault', 'mutant'] as const
 const workRole = role('maker')
-const hostStaff = AiStaff.make({ ...staff, roles: [host.key], subagents: Schema.decodeUnknownSync(AiStaff.fields.subagents)(1) })
-const ownStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:own', roles: [pipeline.key], subagents: 1 })
-const queuedStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [workRole.key], subagents: 0 })
+const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [host.key] } })
+const ownStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:own', roles: [pipeline.key], subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] } })
+const queuedStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [workRole.key], subagents: { _tag: 'None' } })
 const ownKey = StaffSessionKey.make('session:own')
 const firstHost = { ...session, staff: hostStaff.key }
 const ownSession = { ...session, key: ownKey, staff: ownStaff.key }
 const lines = [1, 2, 3, 4].map((key) => ({ line: 'Task', key: TaskKey.make('task:slot-' + key) } as const))
 const direction = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: [promptDirection.stages[0], { ...promptDirection.stages[0], role: pipeline.key }],
+  ...stagesAndRelations(promptDirection, [
+    { name: 'Write work', role: host.key, reviewer: workRole.key },
+    { name: 'Write pipeline', role: host.key, reviewer: pipeline.key },
+    { name: 'Pipeline work', role: pipeline.key, reviewer: pipeline.key },
+  ]),
 })
 const fixture = (kind: typeof kinds[number]) => join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz')
 
@@ -59,7 +63,7 @@ for (const kind of kinds) test('task review slots — ' + kind, () => withJourna
     state = (yield* ownerInput(journal, { read: state.read, line: 'Task', key: orderParent, move: 'open', input: {
       ...parentDraft, _tag: 'Partition',
       partition: { why: 'Separate the work by meaning.', reviewFit: 'One review fits the part.',
-        parts: [{ task: lines[1]!.key, name: 'Slot part', summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+        parts: [{ task: lines[1]!.key, name: 'Slot part', summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: parentDraft.stage,
           order: { _tag: 'Independent' }, why: 'This part fits one attempt.' }] },
     } })).state
     const opened = new Map<number, ReturnType<typeof reviewAs>>()
@@ -106,7 +110,8 @@ for (const kind of kinds) test('task review slots — ' + kind, () => withJourna
             .toBe(record(modeled).value === 0 ? hostStaff.key : ownStaff.key)
         }
       }
-      const occupied = [hostStaff, ownStaff].map((by, i) => subagentCapacity(project, by).freeSubagents ? null : [0, 2][i])
+      const occupied = [hostStaff, ownStaff].map((by, i) =>
+        Number(subagentCapacity(project, by).usedSubagents) < (by.subagents._tag === 'Present' ? Number(by.subagents.count) : 0) ? null : [0, 2][i])
         .filter((by) => by !== null)
       expect(occupied).toEqual(expected.busy as number[])
     }

@@ -3,9 +3,9 @@ import { join } from 'node:path'
 import { Effect, Schema } from 'effect'
 import { projectTaskWords } from '../../../../adapters/words/project.ts'
 import {
-  create, host, open, ownerInput, session, staffInput, startSession, withJournal,
+  create, open, ownerInput, session, staffInput, startSession, withJournal,
 } from '../../../../src/store/project.probe.ts'
-import { direction } from '../../../../src/store/proposal.probe.ts'
+import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import {
   activateTasks, artifactQuote, draftFor, taskKey, toWorking,
@@ -21,7 +21,7 @@ import { expectConsistent } from './derivation.probe.ts'
 import { picked } from './itf.probe.ts'
 
 const part = (key: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', role: host.key,
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'First',
   order, why: 'This part fits one attempt.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
@@ -29,7 +29,7 @@ const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
 })
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const selected = Schema.decodeUnknownSync(Direction)({
-    ...direction, standards: [], stages: ['First', 'Second', 'Third'].map((name) => ({ ...direction.stages[0], name })),
+    ...direction, standards: [], ...stagesAndRelations(direction, ['First', 'Second', 'Third'].map((name) => ({ name, role: direction.stages[0]!.role }))),
   })
   const opened = yield* create(journal)
   return (yield* startWork(journal, yield* activateTasks(journal, opened.state, selected))).state

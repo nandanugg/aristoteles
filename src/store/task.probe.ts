@@ -10,7 +10,7 @@ import { hostRole, staffedIn, staffingVersion,
 import type { Journal } from '../../core/services/project.ts'
 import { startWork } from './project-activation.probe.ts'
 import { startSession, create, host, ownerInput, pipeline, session, staff, staffInput, subscription, startFixtureSession } from './project.probe.ts'
-import { acceptSettings, acceptStaffing, cliProposal, direction, evidence } from './proposal.probe.ts'
+import { acceptSettings, acceptStaffing, cliProposal, direction, evidence, stageNameFor, stagesAndRelations } from './proposal.probe.ts'
 
 export const taskKey = TaskKey.make('task:sample')
 export const taskLine = { line: 'Task', key: taskKey } as const
@@ -52,9 +52,10 @@ export const activateTasks = (
   const staffed = staffingVersion(project) ? project : yield* acceptStaffing(journal, project,
     { staff: new Map([[staff.key, staff]]), subscriptions: new Map([[subscription.key, subscription]]) })
   const selected = value ?? Schema.decodeUnknownSync(Direction)({
-    ...direction, standards: [], stages: rolesOf(staffed).map((role) => ({
-      ...direction.stages[0], role: role.key,
-    })),
+    ...direction, standards: [],
+    ...stagesAndRelations(direction, rolesOf(staffed).map((role) => ({
+      name: String(role.name), role: role.key,
+    }))),
   })
   const ready = yield* acceptDirection(journal, staffed, selected)
   const line = { line: 'Project' } as const
@@ -72,7 +73,7 @@ export const draftFor = (project: Project, key = taskKey, role = host, reviewer 
     throw new Error('Missing task direction')
   return Schema.decodeUnknownSync(Schema.Struct({ key: TaskKey, ...TaskDraft.fields }))({
     key, name: 'First work', summary: { lead: 'Supply a result.', points: ['The result is checked against the direction.'] },
-    brief: 'Supply a result', role: role.key, reviewer: { _tag: 'Role', key: reviewer.key },
+    brief: 'Supply a result', stage: stageNameFor(accepted.subject.value, role.key, reviewer.key),
     direction: { kind: 'Direction', name: accepted.subject.value.name, number: accepted.phase.number },
     facts: [],
   })

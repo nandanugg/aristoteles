@@ -12,8 +12,10 @@ The owner edits and accepts responsibility proposals.
 
 Name the deliverable and each artifact the project reads or writes: a document region, a data set,
 a repository path, a live runtime. An artifact is declared once in the Direction with its access
-(`Read` or `Write`) and whether it names one artifact or many. Only the owner can access the
-project, so a workflow role served by a person is served by the owner.
+(`Read` or `Write`) and whether it names one artifact or many. Only the one owner can access the
+project; the owner reviews guidance proposals, never Task results. Every task names a stage, and
+its reviewer is the role of the stage named by that stage's outgoing Completion relation, served
+by AI staff.
 
 ## What the assessment reports
 
@@ -27,9 +29,10 @@ Name the topics the assessment covered and omitted, so the owner sees the gaps.
 Where two sources disagree, show both and ask the owner.
 
 The three shapes need different evidence. For a document region, name the region, the brief it
-reads, and who confirms it. For a recurring refresh, name the basis run, the items that change,
-and the budget the run needs. For a live-runtime ticket, name each repository artifact, the
-operations the runtime tracks, and the review stages the owner serves.
+reads, and the confirmation stage whose role reviews it through a Completion relation. For a
+recurring refresh, name the basis run, the items that change, and the budget the run needs. For a
+live-runtime ticket, name each repository artifact, the operations the runtime tracks, and the
+stages and Completion relations by which the work is reviewed.
 
 ## Where the rest lives
 

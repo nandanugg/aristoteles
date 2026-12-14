@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { applicableContract } from './contract.ts'
-import { Fact, factValueWords } from './direction.ts'
+import { Fact, factValueWords, taskRole } from './direction.ts'
 import type { QuestionRecipient } from './question.ts'
 import type { Project } from './records.ts'
 import { staffOf } from './staff.ts'
@@ -182,7 +182,7 @@ export const taskMembership = (project: Project, task: Task): 'Current' | 'Repla
 export const senderOf = (project: Project, task: Task): QuestionRecipient | undefined => {
   const parent = parentOf(project, task.key)
   if (!parent) return { _tag: 'Human' }
-  const sender = staffOf(project, parent.role)
+  const sender = staffOf(project, taskRole(parent))
   return sender ? { _tag: 'Staff', key: sender.key } : undefined
 }
 

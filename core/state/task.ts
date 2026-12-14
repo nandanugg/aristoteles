@@ -7,8 +7,8 @@ import { collectParts, quoteAt, resolveResult, reusable } from './parent-review.
 import { completedResultOf, latestApplicable, recheckPlan, staleCollection, supersedePlan } from './guidance-changes.ts'
 import { reviewMove, reviewTask } from './task-review.ts'
 import {
-  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, artifactAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, budgetAddProblem, carriedResults, carriedKeys, reviewReturn, raisedReason, aiStaffOf, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedMove, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot, workSession,
-  type LeafTask, type Of, type ParentTask, type PreviousResult, type Project, type Refusal, type ReviewFeedback, type Task, type TaskEvent, type TaskPhase, type TaskState, type Timestamp,
+  Attempt, AttemptNumber, ContractPin, EventNumber, FoundField, Operation, Rationale, artifactAdmissionProblem, ReadPosition, RetryCount, ReviewAssignment, applicableContract, budgetAddProblem, carriedResults, carriedKeys, reviewReturn, raisedReason, staffOf, attemptToDrop, attemptToObserve, edge, liveSession, parentOf, partitionOf, refuse, relayedMove, settingsOf, staffOfSession, subagentCapacity, taskDropDisposition, taskDropNotice, taskDropRequest, taskMembership, taskLine, taskCommandRules, activeWork, staffedIn, taskRole, taskReviewer, taskReviewStaff, taskStart, unsettledAttempt, activeRunCount, budgetSpent, runConcurrency, runLimit, runRoot, workSession,
+  type LeafTask, type Of, type ParentTask, type PreviousResult, type Project, type Refusal, type ReviewFeedback, type Staff, type Task, type TaskEvent, type TaskPhase, type TaskState, type Timestamp,
 } from '../schema/project.ts'
 
 const wrongMove = () => Result.fail(refuse('WrongMove', Rationale.make('That move does not follow the current task phase.')))
@@ -16,6 +16,10 @@ const wrongActor = () => Result.fail(refuse('WrongActor', Rationale.make('The ac
 const retired = () => Result.fail(refuse('RetiredSession', Rationale.make('Use the current live task session.')))
 const noChild = () => Result.fail(refuse('NoCapacity', Rationale.make('The staff has no free subagent slot.')))
 const stale = () => Result.fail(refuse('Stale', Rationale.make('The task changed after it was read. Run work wait before trying again.')))
+const subagentFull = (project: Project, staff: Staff): boolean => {
+  const limit = staff.subagents._tag === 'Present' ? Number(staff.subagents.count) : 0
+  return Number(subagentCapacity(project, staff).usedSubagents) >= limit
+}
 
 // A dependent parallel start pins the exact accepted contract it was admitted under.
 const contractFor = (project: Project, task: Task, read: Of<typeof ReadPosition>): Of<typeof ContractPin> => {
@@ -505,7 +509,7 @@ export const applyTaskMove = (
             fix: { _tag: 'Unassessed' },
           })
         }
-        const staff = aiStaffOf(project, taskRole(task))
+        const staff = staffOf(project, taskRole(task))
         if (!session || actor._tag !== 'Session') return retired()
         if (read < session.startedIn) return stale()
         if (!staff || staff.key !== session.staff) return wrongActor()
@@ -519,7 +523,7 @@ export const applyTaskMove = (
           found: event.input.found, retained: { _tag: 'NoResult' }, fix: { _tag: 'Unassessed' },
         })
       }
-      const staff = aiStaffOf(project, taskRole(task))
+      const staff = staffOf(project, taskRole(task))
       if (!session || actor._tag !== 'Session') return retired()
       if (read < session.startedIn) return stale()
       if (!staff || staff.key !== session.staff) return wrongActor()
@@ -550,7 +554,7 @@ export const applyTaskMove = (
           budgetSpent(limitBudget, runSpentTokens(history, root.key), elapsedMs)._tag === 'Used')
         return Result.fail(refuse('WrongMove', Rationale.make(
           'The run budget is spent. Raise Budget for the owner to addBudget, take as is, or drop.')))
-      if (where === 'Subagent' && subagentCapacity(project, staff).freeSubagents === 0) return noChild()
+      if (where === 'Subagent' && subagentFull(project, staff)) return noChild()
       const next = before.lastAttempt._tag === 'None' ? 1 : before.lastAttempt.number + 1
       if (!Schema.is(AttemptNumber)(next)) return wrongMove()
       const latest = latestApplicable(project, history.guidance, task)
@@ -731,14 +735,14 @@ export const applyTaskMove = (
         if (!session || actor._tag !== 'Session' || read < session.startedIn) return retired()
         const reviewer = taskReviewStaff(project, task)
         if (!reviewer || reviewer.key !== session.staff) return wrongActor()
-        const hostedReview = aiStaffOf(project, task.reviewer.key)?.subagents === 0
+        const hostedReview = staffOf(project, taskReviewer(task))?.subagents._tag === 'None'
         // The group's token comes from the dispatch batch, not from the projection a
         // single assign leaves behind. A member that is not part of such a batch is only
         // a lone hosted group of one.
         if (dispatch !== undefined) {
           if (!hostedReview) return wrongMove()
           if (hostGroupRunning(project, task) === 'Idle' &&
-              subagentCapacity(project, reviewer).freeSubagents === 0) return noChild()
+              subagentFull(project, reviewer)) return noChild()
           return assign({ _tag: 'Assigned', actor, queuedIn: dispatch })
         }
         if (hostedReview) {
@@ -747,7 +751,7 @@ export const applyTaskMove = (
               nextHostReview(project)?.key !== task.key)
             return Result.fail(refuse('WrongMove', Rationale.make('Wait for review in the host queue. The host opens the review.')))
         }
-        if (subagentCapacity(project, reviewer).freeSubagents === 0) return noChild()
+        if (subagentFull(project, reviewer)) return noChild()
         return assign({ _tag: 'Assigned', actor, queuedIn: before.assignment.queuedIn })
       }
       const { assignment } = before
@@ -766,7 +770,7 @@ export const applyTaskMove = (
             ? staffOfSession(project, working) : undefined
           if (!staff) return retired()
           if (attempt.where === 'Subagent' && session && staff.key !== session.staff &&
-              subagentCapacity(project, staff).freeSubagents === 0) return noChild()
+              subagentFull(project, staff)) return noChild()
           return enterLeaf({ ...phase, attempt: pinnedAttempt(project, task, attempt, read) },
             { retryCount: RetryCount.make(task.retryCount + 1) })
         }

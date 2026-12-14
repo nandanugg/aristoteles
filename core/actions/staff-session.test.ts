@@ -39,8 +39,9 @@ test('shared staff covers both roles and a stale staffing plan or a duplicate li
     const plan = initialStaffing()
     const [host, other] = [...plan.staff.values()]
     if (!host || !other) throw new Error('Expected AI staff')
-    const equalRoles: Staff = { ...other, roles: host.roles }
-    const noSubagents = { ...host!, subagents: SubagentCount.make(0) }
+    const equalRoles: Staff = { ...other, roles: host.roles,
+      subagents: { _tag: 'Present', count: SubagentCount.make(2), model: staff.model, roles: host.roles } }
+    const noSubagents = { ...host!, subagents: { _tag: 'None' as const } }
     expect(yield* Effect.result(acceptStaffing(journal, project, { ...plan, staff: new Map([[noSubagents.key, noSubagents], [other.key, other]]) })))
       .toMatchObject(rejected('StaffingMinimum'))
     expect(yield* Effect.result(acceptStaffing(journal, project, { ...plan, staff: new Map([[host.key, host], [equalRoles.key, equalRoles]]) })))
@@ -48,7 +49,7 @@ test('shared staff covers both roles and a stale staffing plan or a duplicate li
     const launched = yield* launchStaff(journal, project, 0, 1)
     const current = yield* readOpenProject(journal)
     const subscription = {
-      ...plan.subscriptions.get(staff.subscription.key)!, sessions: { _tag: 'Limited', max: SessionCount.make(1) },
+      ...plan.subscriptions.get(staff.subscription)!, sessions: { _tag: 'Limited', max: SessionCount.make(1) },
     } as const
     const fewer: StaffingPlan = { ...plan, subscriptions: new Map([[subscription.key, subscription]]) }
     yield* acceptStaffing(journal, current, fewer)

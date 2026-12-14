@@ -78,7 +78,7 @@ test('the CLI reference is generated from the command definitions and inputs', (
   expect(reference).toContain('work report <token> <task> --on=<read> --file=report.yaml')
   expect(reference).toContain('input: WorkResult { attempt, summary, files, found, state }')
   expect(textOf(['split'])).toContain('input: Partition { why, reviewFit, parts }')
-  expect(textOf(['send'])).toContain('input: TaskDraftWithPartition { name, summary, brief, role, reviewer, direction, facts, partition }')
+  expect(textOf(['send'])).toContain('input: TaskDraftWithPartition { name, summary, brief, stage, direction, facts, partition }')
   expect(textOf(['onboard', 'open'])).toContain('input: opening { owner, roles, staff, subscription }')
   expect(textOf(['review'])).toContain('input: facts { outcomes, findings }')
   expect(textOf(['review'])).toContain('input: members [ { task, facts } ]')
@@ -105,6 +105,28 @@ test('the shipped topics describe the owner summary and the staff brief', () => 
   expect(task).toContain('A Standard has a `summary` for the owner and a `brief` for the staff')
   expect(readFileSync(join(ROOT, 'guides/onboarding/draft.md'), 'utf8')).toContain('Write every `summary` in Pyramid order')
   expect(readFileSync(join(ROOT, 'guides/roles.md'), 'utf8')).toContain('write it in Pyramid order with one `lead` sentence')
+})
+
+test('the shipped topics describe stages, relations, role icons and staff subagents', () => {
+  const task = readFileSync(join(ROOT, 'guides/task.md'), 'utf8')
+  expect(task).toContain('stage: Build')
+  expect(task).toContain('required `relations` array')
+  expect(task).toContain('no reviewer field')
+  expect(task).toContain('outgoing `Completion` relation')
+  expect(task).not.toContain('reviewer: { _tag: Role')
+  const onboarding = readFileSync(join(ROOT, 'guides/onboarding/draft.md'), 'utf8')
+  expect(onboarding).toContain('icon: https://example.com/icons/host.svg')
+  expect(onboarding).toContain('_tag: Present')
+  expect(onboarding).toContain('subscription: subscription:local')
+  expect(onboarding).toContain('relations:')
+  const staffing = readFileSync(join(ROOT, 'guides/staffing.md'), 'utf8')
+  expect(staffing).toContain('{ _tag: None }')
+  expect(staffing).toContain('{ _tag: Present, count, model, roles }')
+  expect(staffing).toContain('subscription: subscription:local')
+  const roles = readFileSync(join(ROOT, 'guides/roles.md'), 'utf8')
+  expect(roles).toContain('icon:')
+  for (const file of ['guides/task.md', 'guides/split.md', 'guides/cli.md', 'guides/relay.md'])
+    expect(readFileSync(join(ROOT, file), 'utf8'), file).toContain('stage:')
 })
 
 test('the shipped usage guides state the read-only view and the named owner report', () => {
@@ -144,13 +166,14 @@ test('work <command> prints its short guide with its output, and --noguide print
     const opening = {
       owner: { _tag: 'Human' },
       roles: [
-        { _tag: 'Host', key: 'role:host', name: 'Host', responsibility: { number: 1, acceptedIn: 1,
+        { _tag: 'Host', key: 'role:host', name: 'Host', icon: 'https://example.test/icons/host.svg', responsibility: { number: 1, acceptedIn: 1,
           value: { summary: { lead: 'Send work', points: ['Send work'] }, introduction: 'Read the project.', duties: ['Send a task.'] } } },
-        { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline', responsibility: { number: 1, acceptedIn: 1,
+        { _tag: 'Pipeline', key: 'role:pipeline', name: 'Pipeline', icon: 'https://example.test/icons/pipeline.svg', responsibility: { number: 1, acceptedIn: 1,
           value: { summary: { lead: 'Review raised work', points: ['Review raised work'] }, introduction: 'Read the evidence.', duties: ['Record the cause.'] } } },
       ],
-      staff: { _tag: 'Staff', key: 'staff:host', name: 'Host staff', roles: ['role:host'], subagents: 2,
-        model: 'test-model', launch: 'sleep 1', why: 'The host runs the project.', subscription: { key: 'subscription:local' } },
+      staff: { _tag: 'Staff', key: 'staff:host', name: 'Host staff', roles: ['role:host'],
+        subagents: { _tag: 'Present', count: 2, model: 'test-model', roles: ['role:host'] },
+        model: 'test-model', launch: 'sleep 1', why: 'The host runs the project.', subscription: 'subscription:local' },
       subscription: { key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed', usageWindow: 300,
         sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' } },
     }

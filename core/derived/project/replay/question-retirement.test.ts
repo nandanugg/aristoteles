@@ -12,7 +12,7 @@ import {
 import { fold } from '../../../state/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { create, host, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, open, ownerInput, session, staffInput, withJournal } from '../../../../src/store/project.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs } from '../../../../src/store/task.probe.ts'
 import { questionsFor } from '../next-step.ts'
 
@@ -25,7 +25,7 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
 
 const part = (key: string) => ({
   task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-  role: host.key, order: { _tag: 'Independent' } as const,
+  stage: 'Write', order: { _tag: 'Independent' } as const,
   why: 'This work fits the assigned staff model.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({

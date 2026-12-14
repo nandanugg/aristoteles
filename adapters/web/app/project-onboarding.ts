@@ -17,6 +17,8 @@ import { proposalStateWords, summaryWords } from '../../words/project.ts'
 import { actCard } from './project-act.ts'
 import { activationPanel } from './project-activation.ts'
 import { proposalCard, proposalTitle } from './project-proposal.ts'
+import { roleModel, subagentLimit, subagentRolesWords } from './model.ts'
+import { roleIcon } from './role-icon.ts'
 import { summaryView } from './summary.ts'
 import { staffingView } from './project-staffing.ts'
 import type { ProposalReply } from './project-api.ts'
@@ -167,8 +169,10 @@ function RoleStep({ project, guidance, onRole, onNewRole, onAccept, onNext, sett
         return html`<button class="review-card" key=${role.key} data-state=${state} onClick=${() => onRole(role)}>
           <span class="review-card-top"><span class="chip review-state" data-state=${state}>${state}</span>
             ${role._tag === 'Work' ? null : html`<span class="muted">Built in</span>`}</span>
-          <strong>${roleLabel(role)}</strong><span class="review-description">${summaryView({ summary: responsibility.summary })}</span>
-          ${staff ? html`<span class="muted">Allowed subagents · ${staff.subagents}</span>` : null}
+          <span class="review-card-head">${roleIcon({ icon: role.icon, name: role.name })}<strong>${roleLabel(role)}</strong></span>
+          <span class="review-description">${summaryView({ summary: responsibility.summary })}</span>
+          ${staff ? html`<span class="muted">Model · ${roleModel(staff, role.key)} · Allowed subagents · ${subagentLimit(staff)}${staff.subagents._tag === 'Present'
+            ? ` · ${subagentRolesWords(project, staff)}` : ''}</span>` : null}
           ${principlesFor(project, guidance, role).length ? html`<div class="review-tags">
             ${principlesFor(project, guidance, role).map((principle) => html`<span class="chip" key=${principle.name}
               title=${summaryWords(principle.summary)}>${principle.name}</span>`)}</div>` : null}
@@ -183,7 +187,9 @@ function RoleStep({ project, guidance, onRole, onNewRole, onAccept, onNext, sett
         return html`<button class="review-card" key=${proposal.key} id=${proposal.key} data-state=${proposal.phase._tag}
           onClick=${() => onNewRole(proposal)}>
           <span class="review-card-top"><span class="chip review-state" data-state=${state}>${state}</span></span>
-          <strong>${loading ? 'Assessing new role…' : value.name}</strong><span class="review-description">${summaryView({ summary: value.summary })}</span>
+          <span class="review-card-head">${roleIcon({ icon: value.icon, name: value.name })}
+            <strong>${loading ? 'Assessing new role…' : value.name}</strong></span>
+          <span class="review-description">${summaryView({ summary: value.summary })}</span>
           ${loading ? html`<div class="review-progress" role="progressbar" aria-label="Assessing role"></div>` : null}
         </button>`
       })}
@@ -232,10 +238,14 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
   return modal({
     title: Name.make(roleLabel(role)), kind: Name.make('onboarding-modal'), headingAside: null, onClose,
     children: html`<div class="review-detail">
+      <div class="role-modal-head">${roleIcon({ icon: role.icon, name: role.name })}
+        <strong>${roleLabel(role)}</strong></div>
       <p class="role-responsibility">${summaryView({ summary: responsibility.summary })}</p>
       <p class="muted">${responsibility.introduction}</p>
       <ul>${responsibility.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>
-      ${staffOf(project, role.key) ? html`<p class="muted">Allowed subagents · ${staffOf(project, role.key)!.subagents}</p>` : null}
+      ${staffOf(project, role.key) ? html`<p class="muted">Model · ${roleModel(staffOf(project, role.key)!, role.key)} ·
+        Allowed subagents · ${subagentLimit(staffOf(project, role.key)!)}${staffOf(project, role.key)!.subagents._tag === 'Present'
+          ? ` · ${subagentRolesWords(project, staffOf(project, role.key)!)}` : ''}</p>` : null}
       ${principlesFor(project, guidance, role).length ? html`<div class="review-tags">
         ${principlesFor(project, guidance, role).map((principle) => html`<details class="principle-tag" key=${principle.name}>
           <summary class="chip" title=${summaryWords(principle.summary)}>${principle.name}</summary>
@@ -280,13 +290,13 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
             const fields = new FormData(form)
             const points = String(fields.get('points') ?? '').split('\n').map((point) => point.trim()).filter(Boolean)
             const value = Schema.decodeUnknownResult(ProposalValue, { onExcessProperty: 'error' })({
-              _tag: 'Responsibility', role: role.key,
+              _tag: 'Responsibility', role: role.key, icon: fields.get('icon'),
               summary: { lead: fields.get('lead'), points },
               introduction: fields.get('introduction'),
               duties: String(fields.get('duties') ?? '').split('\n').map((duty) => duty.trim()).filter(Boolean),
             })
             if (Result.isFailure(value) || value.success._tag !== 'Responsibility') {
-              setFailure('Supply a summary lead, at least one point, an introduction and at least one duty.')
+              setFailure('Supply an icon URL, a summary lead, at least one point, an introduction and at least one duty.')
               return
             }
             const key = ProposalKey.make(randomKey('proposal'))
@@ -301,6 +311,7 @@ function RoleModal({ role, project, guidance, submit, openDirection, onClose }: 
             } finally { setBusy(false) }
           }}>
             <h3>What should change?</h3>
+            <label class="field">Icon URL<input name="icon" type="url" value=${role.icon} required /></label>
             <label class="field">Lead<input name="lead" value=${responsibility.summary.lead} required /></label>
             <label class="field">Points<textarea name="points" required>${responsibility.summary.points.join('\n')}</textarea></label>
             <label class="field">Introduction<textarea name="introduction" required>${responsibility.introduction}</textarea></label>
@@ -335,7 +346,8 @@ function StaffingStep({ project, submit, onAccept }: {
   const gate = assigned.length !== roleKeys.length || new Set(assigned).size !== assigned.length
     ? 'Assign each project role exactly once.'
     : [...plan.staff.values()].some((staff) =>
-      staff.roles.some((key) => roleOf(project, key)?._tag !== 'Work') && staff.subagents === 0)
+      staff.roles.some((key) => roleOf(project, key)?._tag !== 'Work' &&
+        (staff.subagents._tag === 'None' || !staff.subagents.roles.includes(key))))
       ? 'Host and pipeline each need access to a subagent.'
       : null
   const questionProposal = waitingProposal ?? draft ?? proposals.find(({ phase }) => phase._tag === 'Reviewing')

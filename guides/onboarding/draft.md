@@ -7,8 +7,9 @@ Plain `work session start --project=<name>` opens a
 fresh project with the host's own staff card and the default Host and Pipeline roles, then
 starts the page. The first page the owner sees is Set up -> Directions; she never fills an
 opening form. The host's own staff card is `staff:host`, named `Host staff`, serving both
-default roles with two subagents and one local subscription. A direction, a role change, and
-a staffing change are then proposals the host drafts and the owner reviews on the page.
+default roles with a `subagents` entry that counts two child sessions on their own model and
+one local subscription. A direction, a role change, and a staffing change are then proposals
+the host drafts and the owner reviews on the page.
 
 A host that needs other roles, staff, or subscription values may open the project explicitly
 with `work onboard open --file=project.yaml`; `work session start` in the host runner opens the page. Run
@@ -32,17 +33,22 @@ owner's name, so there is no Git user name to match.
 Write every `summary` in Pyramid order: `lead` is one sentence with the main point, then
 `points` is a non-empty list of supporting sentences. Never open a summary by repeating the
 item's own name; start with what the thing does. A `summary` is for the owner; a `brief` is the
-staff instruction on a task, stage, direction, standard, rule or artifact. A role keeps its
-`summary`, `introduction` and `duties`; its `introduction` and `duties` are the staff
-instruction.
+staff instruction on a task, stage, direction, standard, rule or artifact. A relation has a
+`summary` for the owner and `handsOver` and `expectsBack` as its staff text (two `Brief` values),
+never shown to the owner where the summary exists. A role keeps its `summary`, `introduction`
+and `duties`; its `introduction` and `duties` are the staff instruction. A role also carries
+its `icon`: an http or https URL the host finds. The owner sees the icon, or a plain
+placeholder when the URL is unreachable. The host changes it through the normal role or
+responsibility proposal flow.
 
 The opening file has `owner`, `roles` (exactly one Host and one Pipeline; a Work role may be
 listed too), `staff` (the initial AI staff assigned to the host), and `subscription`. Use the
 checked records. Opening needs only the Host and Pipeline roles; a Work role that the assessment
 shows is added later as a Role proposal. A later staffing proposal assigns that Work role to AI
-staff; staffing admits no person. Every stage's reviewer is a role served by AI staff; the
-owner reviews guidance proposals, not Task results. There is no identity, login, or invite for
-anyone else, ever.
+staff; staffing admits no person. A task names a stage; its role is that stage's role, and its
+reviewer is the role of the stage named by the stage's outgoing Completion relation, served by
+AI staff. The owner reviews guidance proposals, not Task results. There is no identity, login,
+or invite for anyone else, ever.
 This complete example needs only the CLI values replaced:
 
 ```yaml
@@ -52,6 +58,7 @@ roles:
   - _tag: Host
     key: role:host
     name: Host
+    icon: https://example.com/icons/host.svg
     responsibility:
       number: 1
       acceptedIn: 1
@@ -66,6 +73,7 @@ roles:
   - _tag: Pipeline
     key: role:pipeline
     name: Pipeline
+    icon: https://example.com/icons/pipeline.svg
     responsibility:
       number: 1
       acceptedIn: 1
@@ -80,6 +88,7 @@ roles:
   - _tag: Work
     key: role:builder
     name: Builder
+    icon: https://example.com/icons/builder.svg
     responsibility:
       number: 1
       acceptedIn: 1
@@ -91,11 +100,12 @@ roles:
             - Reports the files and evidence its result rests on.
         introduction: Read the brief and the accepted direction.
         duties: [Build the assigned deliverable against its artifacts.]
-  # A Work role for confirmation work and stage review. It is staffed below with the other
-  # roles, so a task may name it as its reviewer.
+  # A Work role for confirmation work. It is staffed below, and the Confirm stage's Completion
+  # relation points to it; tasks use the Build stage and derive their reviewer from it.
   - _tag: Work
     key: role:reviewer
     name: Reviewer
+    icon: https://example.com/icons/reviewer.svg
     responsibility:
       number: 1
       acceptedIn: 1
@@ -112,11 +122,15 @@ staff:
   key: staff:host
   name: Host staff
   roles: [role:host, role:pipeline, role:builder, role:reviewer]
-  subagents: 2
+  subagents:
+    _tag: Present
+    count: 2
+    model: claude-haiku-4-5
+    roles: [role:host, role:pipeline]
   model: claude-sonnet-4
   launch: "claude --model {model} --session-id {session} {prompt}"
   why: The host runs the project and its reviews.
-  subscription: { key: subscription:local }
+  subscription: subscription:local
 subscription:
   key: subscription:local
   provider: Claude
@@ -130,9 +144,14 @@ subscription:
 Use the same role shape with `_tag: Pipeline`. A Work role may be listed the same way when it is
 already known at opening. The initial staff has `_tag: Staff`, `key`, `name`, its list of assigned
 `roles` as role keys such as
-`role:host`, `subagents`, `model`, `launch`, `why`, and `subscription`. The staff's
-`subscription` is a `{ key: subscription:example }` reference. The host launches the staff
-session with `work session launch <staff-key>`.
+`role:host`, `subagents`, `model`, `launch`, `why`, and `subscription`. `subagents` is either
+`{ _tag: None }` or `{ _tag: Present, count, model, roles }`: `count` is at least 1, and
+`subagents.roles` is a subset of the staff's own `roles`. A role listed in `subagents.roles` is
+worked by child sessions running `subagents.model`; every other role is worked by the staff
+itself. Capacity reads `subagents.count`. A staff member is still one person with one session
+and one model; staffing stays per role, one staff member per role, so two workers are two roles.
+The staff's `subscription` is a subscription key string such as `subscription:local`. The host
+launches the staff session with `work session launch <staff-key>`.
 
 The `launch` template is CLI-specific and runs with `sh -c` in a new tmux pane. `{session}` is
 a provider session UUID; `{model}` and `{prompt}` are shell-quoted. When the template has no
@@ -158,13 +177,14 @@ itself in its own pane, then collects its own credential. The owner never runs i
 ## Adding a work role after the assessment
 
 The assessment shows the work the project needs. When that work does not fit the Host or
-Pipeline, propose a Work role as a Role value. The value carries the role's name and the same
-responsibility fields as a responsibility change:
+Pipeline, propose a Work role as a Role value. The value carries the role's name, its `icon`
+(an http or https URL), and the same responsibility fields as a responsibility change:
 
 ```yaml
 # schema: ProposalValue
 _tag: Role
 name: Builder
+icon: https://example.com/icons/builder.svg
 summary:
   lead: Turns an accepted direction into its declared deliverable.
   points:
@@ -178,14 +198,17 @@ A Role proposal carries the built-in rules R1–R3 from `work onboard rules` (a 
 object, no method, and the output it owns); the owner checks them on the page. The proposal
 key names the new role key: `proposal:builder` adds `role:builder`. Accepting it adds one entry to
 the roles map; it never changes or removes an existing role. A role is edited only by a
-Responsibility proposal and is never deleted.
+Responsibility proposal and is never deleted. Both Role and Responsibility proposals carry the
+role's `icon`; the owner sees that icon on the page, or a plain placeholder when its URL is
+unreachable.
 
-The new role is uncovered until a staffing proposal assigns it to AI staff. No task may be sent
-to an uncovered role, so propose the staffing change after the role is accepted. A role given in
-the opening file counts the same way and needs staffing before tasks use it. A stage's reviewer
-may be the owner instead of a role; the work role of a task always needs AI staff. Otherwise a
-stage's reviewer is a work role. Pipeline assesses raised work and drafts its fix; it is not a
-stage reviewer.
+The new role is uncovered until a staffing proposal assigns it to AI staff. No stage may be
+worked while its role has no staff, so propose the staffing change after the role is accepted.
+A role given in the opening file counts the same way and needs staffing before tasks use it.
+A task's role and reviewer are both derived from its stage and that stage's outgoing Completion
+relation, and both are roles served by AI staff; the owner reviews guidance proposals, not Task
+results. Pipeline assesses raised work and drafts its fix; it is not the role of a stage unless a
+direction names it as a stage's role and a Completion points to that stage.
 
 ## The page and activation
 
@@ -208,17 +231,24 @@ resume`, `relaunch`, or `rollback` is a recovery path for the host when activati
 ## Propose the structure
 
 Before drafting a large direction, the host proposes the project's structure to the owner as
-options and asks: how many directions the work takes, how the standards are grouped, and which
-roles review which stages. Ask with a Question addressed to the owner and wait for the answer.
-The owner chooses the structure; the host does not pick one itself.
+options and asks: how many directions the work takes, how the standards are grouped, how the
+stages are ordered and related, which roles work them, and where each Completion points. Ask
+with a Question addressed to the owner and wait for the answer. The owner chooses the
+structure; the host does not pick one itself.
 
 ## Drafting proposals
 
 A direction declares its fact names and its artifacts (`name`, `brief`, `access: Read | Write`,
-`count: One | Many`) beside its stages (each with a `brief`) and standards (each with a
-`summary` for the owner and a `brief` for the staff). Write every summary in Pyramid order and
-never open it by repeating the item's own name. Only a declared fact may appear on a task
-or scope a Standard, and every artifact reference must name a declared artifact. Draft and submit the
+`count: One | Many`) beside its stages (each with a name, `role`, `brief`, and `where`), its
+required `relations` array, and standards (each with a `summary` for the owner and a `brief`
+for the staff). Each relation is `{ name, from, to, kind, summary, handsOver, expectsBack }`:
+`from` and `to` are unique stage names of the same direction, `kind` is `Delegation` or
+`Completion`, `summary` is owner-facing Pyramid text, and `handsOver` and `expectsBack` are
+staff text (`Brief`). Every stage that is the `to` of a `Delegation` has exactly one outgoing
+`Completion` relation, and the `to` stage of that Completion is the stage whose role reviews
+work in the `from` stage. Write every summary in Pyramid order and never open it by repeating
+the item's own name. Only a declared fact may appear on a task or scope a Standard, and every
+artifact reference must name a declared artifact. Draft and submit the
 directions, staffing, responsibility changes, and role proposals through the journal.
 Use `work status` or `work onboard status` to find the read basis and
 `work onboard show <proposal-key>` to inspect a draft. A staffing consultation is a Question
@@ -230,7 +260,7 @@ draft.
 # schema: QuestionDraft
 key: question:staffing-basis
 owner: { _tag: Proposal, key: proposal:staffing }
-text: Which model should serve the reviewer role?
+text: Which model should serve the confirmation stage's role?
 expects: { _tag: ShortAnswer }
 ```
 
@@ -272,14 +302,35 @@ input:
     stages:
       - name: Build
         role: role:builder
-        reviewer: { _tag: Role, key: role:reviewer }
         brief: Build the deliverable from the source.
         where: { _tag: Project }
       - name: Confirm
         role: role:reviewer
-        reviewer: { _tag: Role, key: role:reviewer }
         brief: Confirm the deliverable before it is published.
         where: { _tag: Project }
+    relations:
+      - name: Send the build
+        from: Confirm
+        to: Build
+        kind: Delegation
+        summary:
+          lead: Confirm hands the build to the builder and expects the deliverable back for a check.
+          points:
+            - The builder works only the declared deliverable and source artifacts.
+            - The result returns to Confirm with the evidence it rests on.
+        handsOver: The accepted direction, its facts, and the declared source artifact.
+        expectsBack: The deliverable with the files and evidence its result rests on.
+      - name: Return the build for confirmation
+        from: Build
+        to: Confirm
+        kind: Completion
+        summary:
+          lead: Build returns the deliverable to Confirm for its check before publication.
+          points:
+            - Confirm checks the delivered artifact against the pinned criteria.
+            - A pass publishes the result; a break returns it with feedback.
+        handsOver: The built deliverable with the files and evidence its result rests on.
+        expectsBack: The review outcome and any breaks with their evidence.
     standards:
       - _tag: Standard
         name: Evidence
@@ -306,14 +357,15 @@ input:
 After the draft exists, submit the exact candidate with `move: submit` and
 `input: { value: <the same value>, risk: { _tag: None } }` under the same `line`, `key`, and `move` file shape.
 
-A responsibility value uses `_tag: Responsibility`, the role key, and the responsibility's
-owner summary, staff introduction, and duties. Write the summary in Pyramid order and never
-open it by repeating the role's own name.
+A responsibility value uses `_tag: Responsibility`, the role key, the role's `icon`, and the
+responsibility's owner summary, staff introduction, and duties. Write the summary in Pyramid
+order and never open it by repeating the role's own name.
 
 ```yaml
 # schema: ProposalValue
 _tag: Responsibility
 role: role:builder
+icon: https://example.com/icons/builder.svg
 summary:
   lead: Turns an accepted direction into its declared deliverable.
   points:

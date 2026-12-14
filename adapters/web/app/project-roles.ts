@@ -1,11 +1,12 @@
 import { html } from 'htm/preact'
 import { useState } from 'preact/hooks'
 import { Result, Schema } from 'effect'
-import { ProposalKey, ProposalValue, responsibilityOf, rolesOf, Rationale, refuse, taskMembership, type Project, type Refusal as ProjectRefusal, type Role, type Submission } from '../../../core/schema/project.ts'
+import { ProposalKey, ProposalValue, responsibilityOf, rolesOf, Rationale, refuse, taskMembership, taskRole, type Project, type Refusal as ProjectRefusal, type Role, type Submission } from '../../../core/schema/project.ts'
 import type { ProposalReply } from './project-api.ts'
 import { staffingRows } from '../../../core/derived/project/staff-rows.ts'
 import { randomKey } from './keys.ts'
-import { sessionStatusClass } from './model.ts'
+import { roleModel, sessionStatusClass } from './model.ts'
+import { roleIcon } from './role-icon.ts'
 import { summaryView } from './summary.ts'
 
 const ROLE_CSS = `.role-directory { display: grid; gap: 1rem; }
@@ -39,6 +40,7 @@ const decodeProposal = Schema.decodeUnknownResult(ProposalValue, { onExcessPrope
 // edits the role record directly.
 export const responsibilityProposal = (role: Role['key'], fields: FormData) => decodeProposal({
   _tag: 'Responsibility', role,
+  icon: fields.get('icon'),
   summary: {
     lead: fields.get('lead'),
     points: String(fields.get('points') ?? '').split('\n').map((point) => point.trim()).filter(Boolean),
@@ -68,16 +70,16 @@ function RoleCard({ project, submit }: {
       const value = (responsibilityOf(project, role.key) ?? role.responsibility).value
       const row = rows.find((candidate) => candidate.role.key === role.key)
       const tasks = [...project.tasks.values()].filter((task) =>
-        task.role === role.key && taskMembership(project, task) === 'Current')
+        taskRole(task) === role.key && taskMembership(project, task) === 'Current')
       const assignedStaff = row?._tag === 'Staffed' ? row.staff : undefined
       const session = row?._tag === 'Staffed' && row.session._tag === 'Session' ? row.session.session : undefined
       return html`<details class="role-directory-card" key=${role.key}>
-        <summary><span class="role-mark">${role.name.slice(0, 1)}</span><span><strong>${role.name}</strong>
+        <summary>${roleIcon({ icon: role.icon, name: role.name })}<span><strong>${role.name}</strong>
           <small>${role._tag} · ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}</small></span><span class="role-disclosure">Details</span></summary>
         <div class="role-directory-content">
           <p class="role-introduction">${value.introduction}</p>
           <div class="role-assignment"><span class="k">Staff</span><strong>${assignedStaff?.name ?? 'Unstaffed'}</strong>
-            ${assignedStaff ? html`<span>${assignedStaff.model}</span>` : null}
+            ${assignedStaff ? html`<span>${roleModel(assignedStaff, role.key)}</span>` : null}
             ${session ? html`<span class=${`status ${sessionStatusClass(session)}`}>${session._tag}</span>` : null}
           </div>
           <h3>Responsibilities</h3><div>${summaryView({ summary: value.summary })}</div><ul>${value.duties.map((duty) => html`<li key=${duty}>${duty}</li>`)}</ul>
@@ -88,7 +90,7 @@ function RoleCard({ project, submit }: {
           const fields = new FormData(form)
           const proposal = responsibilityProposal(role.key, fields)
           if (Result.isFailure(proposal) || proposal.success._tag !== 'Responsibility') {
-            setFailure(refuse('InvalidInput', Rationale.make('Supply a summary lead, at least one point, an introduction and at least one duty.')))
+            setFailure(refuse('InvalidInput', Rationale.make('Supply an icon URL, a summary lead, at least one point, an introduction and at least one duty.')))
             return
           }
           const value = proposal.success
@@ -104,6 +106,7 @@ function RoleCard({ project, submit }: {
           } finally { setBusy(false) }
         }}>
           <h3>Propose a responsibility change</h3>
+          <label class="field">Icon URL<input name="icon" type="url" value=${role.icon} required /></label>
           <label class="field">Lead<input name="lead" value=${value.summary.lead} required /></label>
           <label class="field">Points<textarea name="points" required>${value.summary.points.join('\n')}</textarea></label>
           <label class="field">Introduction<textarea name="introduction" required>${value.introduction}</textarea></label>

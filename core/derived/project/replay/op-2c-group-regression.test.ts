@@ -6,7 +6,7 @@ import { Effect, Result, Schema } from 'effect'
 import { bootstrapSocket } from '../../../../adapters/live/bootstrap.ts'
 import { projectSubmission } from '../../../../adapters/web/project.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
-import { acceptStaffing } from '../../../../src/store/proposal.probe.ts'
+import { acceptStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
@@ -19,7 +19,7 @@ import { digest } from '../../../services/project.ts'
 import {
   Direction, ReadPosition, StaffSessionKey, TaskKey, staffedIn, taskReviewCriteria,
   type LiveSession, type Project, type Of,
-  AiStaff } from '../../../schema/project.ts'
+  Staff } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { hostTaskGroups, nextHostReview } from '../../../state/host-review.ts'
 import { fold } from '../../../state/project.ts'
@@ -29,12 +29,12 @@ import { assignTaskReview } from '../../../actions/task-review.ts'
 // the CLI, the shared submission handler and replay; stopping the group's head returns the
 // remaining members to the queue at the group's place in the same append.
 
-const hostStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, roles: [host.key], subagents: 2 })
-const queueStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: 0 })
-const pipelineStaff = Schema.decodeUnknownSync(AiStaff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: 1 })
+const hostStaff = Schema.decodeUnknownSync(Staff)({ ...staff, roles: [host.key], subagents: { _tag: 'Present', count: 2, model: staff.model, roles: [host.key] } })
+const queueStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:queue', roles: [maker.key], subagents: { _tag: 'None' } })
+const pipelineStaff = Schema.decodeUnknownSync(Staff)({ ...staff, key: 'staff:pipeline', roles: [pipeline.key], subagents: { _tag: 'Present', count: 1, model: staff.model, roles: [pipeline.key] } })
 const staged = Schema.decodeUnknownSync(Direction)({
   ...promptDirection,
-  stages: [1, 2, 3, 4].map((index) => ({ ...promptDirection.stages[0], name: 'Stage ' + index, role: host.key })),
+  ...stagesAndRelations(promptDirection, [1, 2, 3, 4].map((index) => ({ name: 'Stage ' + index, role: host.key, reviewer: maker.key }))),
 })
 const line = (key: Of<typeof TaskKey>) => ({ line: 'Task', key } as const)
 
@@ -79,7 +79,7 @@ const partition = (parts: readonly Of<typeof TaskKey>[], project: Project, paren
   const { key: ignored, ...draft } = draftFor(project, parent, host, maker)
   const part = (task: Of<typeof TaskKey>) => ({
     task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-    role: host.key, order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
+    stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
   })
   return {
     ...draft, _tag: 'Partition' as const,

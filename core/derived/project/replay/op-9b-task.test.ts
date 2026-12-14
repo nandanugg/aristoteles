@@ -13,12 +13,12 @@ import { observeSession, readOpenProject, startChild } from '../../../actions/st
 import { Authority, submit } from '../../../actions/project.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  AttemptNumber, Direction, Brief, Name, Summary, Words, PartDraft, PartOrder, Rationale, RoleKey, StaffSessionKey, TaskKey,
+  AttemptNumber, Direction, Brief, Name, Summary, Words, PartDraft, PartOrder, Rationale, StaffSessionKey, TaskKey,
   attemptToDrop, staffedIn, unsettledAttempt, type Of, type Project,
 } from '../../../schema/project.ts'
 import { digest } from '../../../services/project.ts'
 import type { Journal } from '../../../services/project.ts'
-import { direction } from '../../../../src/store/proposal.probe.ts'
+import { direction, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
 import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
@@ -28,20 +28,20 @@ import {
 
 const finding = (tag: 'Finished' | 'NotStarted' | 'Partly') => ({ _tag: tag, evidence: [artifactQuote] }) as const
 const part = (
-  key: string, role: Of<typeof RoleKey>,
+  key: string, stage: Of<typeof PartDraft>['stage'],
   order: Of<typeof PartOrder> = { _tag: 'Independent' },
 ): Of<typeof PartDraft> => ({
   task: TaskKey.make('task:' + key), name: Name.make('Part ' + key),
   summary: Summary.make({ lead: Words.make('Complete the part.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Complete the part.'),
-  role, order, why: Rationale.make('This part fits one attempt.'), facts: [],
+  stage, order, why: Rationale.make('This part fits one attempt.'), facts: [],
 })
 const plan = (parts: readonly Of<typeof PartDraft>[]) => ({
   why: 'Separate the work by purpose.', reviewFit: 'The handoff can be reviewed in one pass.', parts,
 })
 const customDirection = Schema.decodeUnknownSync(Direction)({
   ...direction, standards: [],
-  stages: ['First', 'Second', 'Third'].map((name) => ({ ...direction.stages[0], name })),
+  ...stagesAndRelations(direction, ['First', 'Second', 'Third'].map((name) => ({ name, role: direction.stages[0]!.role }))),
 })
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const opened = yield* create(journal)
@@ -133,8 +133,8 @@ test('a Sent part that inherits an unsettled attempt must report it to be droppe
       input: {
         _tag: 'Partition', ...draft,
         partition: plan([
-          part('inh-first', host.key),
-          part('inh-second', host.key, { _tag: 'Serial', after: [TaskKey.make('task:inh-first')], needs: 'Finished' }),
+          part('inh-first', Name.make('First')),
+          part('inh-second', Name.make('First'), { _tag: 'Serial', after: [TaskKey.make('task:inh-first')], needs: 'Finished' }),
         ]),
       },
     })).state
@@ -146,7 +146,7 @@ test('a Sent part that inherits an unsettled attempt must report it to be droppe
     }, live)).state
     project = (yield* staffInput(journal, {
       read: project.read, line: 'Task', key: first, move: 'split',
-      input: plan([part('inh-left', host.key), part('inh-right', host.key)]),
+      input: plan([part('inh-left', Name.make('First')), part('inh-right', Name.make('First'))]),
     }, live)).state
     const left = TaskKey.make('task:inh-left')
     const right = TaskKey.make('task:inh-right')
@@ -188,7 +188,7 @@ test('a parent review drop is shown as a request, through HTTP and the session w
     const { key, ...draft } = draftFor(project, parentKey, host, pipeline)
     project = (yield* ownerInput(journal, {
       read: project.read, line: 'Task', key, move: 'open',
-      input: { _tag: 'Partition', ...draft, partition: plan([part('review-first', host.key), part('review-second', host.key)]) },
+      input: { _tag: 'Partition', ...draft, partition: plan([part('review-first', Name.make('First')), part('review-second', Name.make('First'))]) },
     })).state
     const first = TaskKey.make('task:review-first')
     const second = TaskKey.make('task:review-second')
@@ -303,7 +303,7 @@ test('a raised task that already reported its attempt drops without a second fin
     const { key, ...draft } = draftFor(project, parentKey, host, pipeline)
     project = (yield* ownerInput(journal, {
       read: project.read, line: 'Task', key, move: 'open',
-      input: { _tag: 'Partition', ...draft, partition: plan([part('brief-raise', host.key), part('brief-other', host.key)]) },
+      input: { _tag: 'Partition', ...draft, partition: plan([part('brief-raise', Name.make('First')), part('brief-other', Name.make('First'))]) },
     })).state
     project = (yield* staffInput(journal, { read: project.read, line: 'Task', key: task, move: 'next', input: {} }, live)).state
     project = (yield* observeSession(journal, project, live.key, 'Ended')).state

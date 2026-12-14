@@ -39,7 +39,7 @@ const storedValue = (project: Project, proposal: Proposal): Proposal['subject'][
   if (value._tag === 'Contract' || value._tag === 'Pick') return undefined
   if (value._tag !== 'Responsibility') return value
   const role = project.roles.get(value.role)
-  return role ? { _tag: 'Role', name: role.name,
+  return role ? { _tag: 'Role', name: role.name, icon: value.icon,
     summary: value.summary, introduction: value.introduction, duties: value.duties } : undefined
 }
 
@@ -122,7 +122,7 @@ export const appendOpeningGuidance = (
       })
     for (const role of project.roles.values()) {
       yield* keep('Role', Name.make(String(role.key)), {
-        _tag: 'Role', name: role.name,
+        _tag: 'Role', name: role.name, icon: role.icon,
         summary: role.responsibility.value.summary,
         introduction: role.responsibility.value.introduction,
         duties: role.responsibility.value.duties,

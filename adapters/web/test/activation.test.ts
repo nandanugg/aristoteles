@@ -11,6 +11,7 @@ const phase = (value: object) => value as ProjectPhase
 const role = Schema.decodeUnknownSync(ProposalValue)({
   _tag: 'Role',
   name: 'writer',
+  icon: 'https://example.test/icons/writer.svg',
   summary: { lead: 'Writes the release notes.', points: ['The notes name what changed.'] },
   introduction: 'The writer keeps the release notes current.',
   duties: ['Draft the notes.', 'Check every link.'],
