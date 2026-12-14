@@ -3,15 +3,15 @@ import { Effect, Result, Schema } from 'effect'
 import { Authority } from '../../core/actions/project.ts'
 import { readOpenProject } from '../../core/actions/staff-session.ts'
 import {
-  ProposalKey, Refusal, settingsOf, settingsVersion, type Submission,
+  ProposalKey, ReadPosition, Refusal, settingsOf, settingsVersion, type Submission,
 } from '../../core/schema/project.ts'
 import { journalGuidance, type Journal } from '../../core/services/project.ts'
-import { create, open, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
-import { settingsValue } from '../../src/store/proposal.probe.ts'
+import { create, open, session, startFixtureSession, withJournal } from '../../src/store/project.probe.ts'
+import { cliProposal, settingsValue } from '../../src/store/proposal.probe.ts'
 import { activateTasks } from '../../src/store/task.probe.ts'
-import { ownerAuthority } from '../../src/store/question.probe.ts'
+import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { projectSubmission } from './project.ts'
-import { settingsProposal, settingsSubmit } from './app/project-gear.ts'
+import { settingsDraft, settingsProposal, settingsRemove, settingsSubmit } from './app/project-gear.ts'
 
 const form = (retryLimit: string, hostWait: string) => {
   const fields = new FormData()
@@ -47,8 +47,20 @@ test('the gear change applies at once and shows the new version', () => withJour
     const journal = yield* open(path)
     const opened = yield* create(journal)
     const active = yield* startFixtureSession(journal, yield* activateTasks(journal, opened.state))
-    const failure = yield* Effect.promise(() => settingsSubmit(active.state, form('2', '5'), pageSubmit(journal)))
+    const before = yield* journal.eventsAfter(ReadPosition.make(0))
+    const submissions: Submission[] = []
+    const submit = (input: Submission) => {
+      submissions.push(input)
+      return pageSubmit(journal)(input)
+    }
+    const failure = yield* Effect.promise(() => settingsSubmit(active.state, form('2', '5'), submit))
     expect(failure).toBeNull()
+    const added = (yield* journal.eventsAfter(ReadPosition.make(before.at(-1)?.number ?? 0)))
+      .map(({ line, move }) => [line, move])
+    expect(added).toEqual([
+      ['Proposal', 'open'], ['Proposal', 'accept'], ['Project', 'apply'],
+    ])
+    expect(submissions.map(({ line, move }) => [line, move])).toEqual([['Proposal', 'open']])
     const applied = yield* readOpenProject(journal)
     expect(settingsVersion(applied, journalGuidance(journal).snapshot())).toMatchObject({
       number: 1, value: { _tag: 'Settings', retryLimit: 2, hostWait: 5 },
@@ -90,5 +102,39 @@ test('a Settings proposal opened during onboarding keeps its owner submission pa
     const reviewed = yield* readOpenProject(journal)
     expect(reviewed.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
     expect(settingsVersion(reviewed, journalGuidance(journal).snapshot())).toBeUndefined()
+  }))),
+))
+
+test('the onboarding gear edits its Settings draft and removes a staff draft', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const live = yield* startFixtureSession(journal, opened.state)
+    const key = ProposalKey.make('proposal:settings-staff-draft')
+    const line = { line: 'Proposal', key } as const
+    const staffAuth = staffAuthorityOf(session)
+    yield* cliProposal(journal, live.state, { ...line, move: 'open', input: {
+      subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: settingsValue(2, 5),
+    } }, staffAuth)
+    const blocked = yield* readOpenProject(journal)
+    expect(blocked.proposals.get(key)?.phase._tag).toBe('Drafting')
+    expect(blocked.proposals.get(key)?.proposer._tag).toBe('Session')
+    expect(settingsDraft(blocked)?.key).toBe(key)
+    const refused = yield* Effect.result(cliProposal(journal, blocked, { ...line, move: 'remove', input: {} }, staffAuth))
+    expect(Result.isFailure(refused) && refused.failure.code).toBe('WrongActor')
+    const failure = yield* Effect.promise(() => settingsRemove(blocked, pageSubmit(journal)))
+    expect(failure).toBeNull()
+    const removed = yield* readOpenProject(journal)
+    expect(removed.proposals.get(key)?.phase._tag).toBe('Removed')
+    expect(settingsDraft(removed)).toBeUndefined()
+    // The onboarding gear still opens and submits a Settings proposal for review by the owner.
+    const again = yield* Effect.promise(() => settingsSubmit(removed, form('2', '5'), pageSubmit(journal)))
+    expect(again).toBeNull()
+    const proposed = yield* readOpenProject(journal)
+    const settingsLines = [...proposed.proposals.values()].filter(({ subject }) => subject.value._tag === 'Settings')
+    const pending = settingsLines.filter(({ phase }) => phase._tag !== 'Removed')
+    expect(pending).toHaveLength(1)
+    expect(pending[0]?.phase._tag).toBe('WaitingForOwner')
+    expect(pending[0]?.subject.value).toMatchObject({ _tag: 'Settings', retryLimit: 2, hostWait: 5 })
   }))),
 ))
