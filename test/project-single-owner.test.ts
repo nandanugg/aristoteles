@@ -4,11 +4,12 @@
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { Authority, submit, type AuthenticatedActor } from '../core/actions/project.ts'
+import { assignProposalReview } from '../core/actions/proposal.ts'
 import { recordTaskCommands, taskBrief } from '../core/actions/task.ts'
 import { observeSession, startChild } from '../core/actions/staff-session.ts'
 import { readyProject, startWork } from '../src/store/project-activation.probe.ts'
 import { activateTasks, artifactQuote, promptDirection, reviewAs, send } from '../src/store/task.probe.ts'
-import { acceptStaffing, proposeSettings, settingsValue } from '../src/store/proposal.probe.ts'
+import { acceptStaffing, cliProposal, direction, evidence, proposeSettings, settingsValue } from '../src/store/proposal.probe.ts'
 import {
   create, host, open, owner, pipeline, role, session, staff, subscription, withJournal, ownerInput,
 } from '../src/store/project.probe.ts'
@@ -16,7 +17,7 @@ import {
   answerYaml, cliQuestion, ownerAuthority, questionKey, staffAuthorityOf,
 } from '../src/store/question.probe.ts'
 import {
-  AiStaff, Markdown, ProposalKey, Rationale, RelayedActKey, StaffingPlan, Submission, TaskKey,
+  AiStaff, Direction, Markdown, ProposalKey, Rationale, RelayedActKey, StaffingPlan, Submission, TaskKey,
   boundHostSession, taskPromptCriteria, validateOpening, validateStaffing,
   type Of, type Project, type StaffingPlan as StaffingPlanValue,
 } from '../core/schema/project.ts'
@@ -66,6 +67,42 @@ test('a settings acceptance belongs to the owner', () => withJournal((path) =>
       expect(code(yield* Effect.result(submit(journal, moveInput).pipe(as(actor))))).toBe('WrongActor')
     project = (yield* submit(journal, moveInput).pipe(as(ownerAuthority))).state
     expect(project.proposals.get(proposed.key)?.phase._tag).toBe('Accepted')
+  })))))
+
+test('a proposal coordination move belongs to the owner', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    let project = yield* ownerProject(journal)
+    let round = 0
+    for (const [move, input] of [
+      ['sendBack', { why: Rationale.make('Again.') }], ['remove', {}],
+    ] as const) {
+      round += 1
+      const live = boundHostSession(project)
+      if (!live) throw new Error('Missing the host session')
+      const value = Schema.decodeUnknownSync(Direction)({
+        ...direction, name: 'Owner direction ' + round,
+      })
+      const key = ProposalKey.make('proposal:owner-' + move)
+      const line = { line: 'Proposal' as const, key }
+      const drafted = yield* cliProposal(journal, project, { ...line, move: 'open', input: {
+        subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
+      } })
+      const submitted = yield* cliProposal(journal, drafted.state, { ...line, move: 'submit',
+        input: { value, risk: { _tag: 'None' } } })
+      const proposal = submitted.state.proposals.get(key)
+      if (!proposal) throw new Error('Missing the direction proposal')
+      const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
+      const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
+        input: { facts: evidence('Holds', 'Direction') } },
+      { _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn })
+      project = reviewed.state
+      expect(project.proposals.get(key)?.phase._tag).toBe('WaitingForOwner')
+      const moveInput = { read: project.read, line: 'Proposal' as const, key, move, input }
+      for (const actor of [staffAuthorityOf(session), hostIn(project)])
+        expect(code(yield* Effect.result(submit(journal, moveInput).pipe(as(actor))))).toBe('WrongActor')
+      project = (yield* submit(journal, moveInput).pipe(as(ownerAuthority))).state
+    }
   })))))
 
 test('activation next belongs to the owner', () => withJournal((path) =>
