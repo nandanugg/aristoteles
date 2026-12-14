@@ -365,6 +365,7 @@ exec sleep 900
         relation('Hand off', 'Prepare the result', 'Write the result', 'Delegation'),
         relation('Review prepared', 'Prepare the result', 'Check the result', 'Completion'),
         relation('Review written', 'Write the result', 'Check the result', 'Completion'),
+        relation('Check completion', 'Check the result', 'Prepare the result', 'Completion'),
       ],
       standards: [{
         _tag: 'Standard', name: 'Local evidence', summary: { lead: 'Show the evidence.', points: ['Each claim cites the file it came from.'] }, brief: 'Show the evidence.', scope: { _tag: 'Everywhere' },

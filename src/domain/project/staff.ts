@@ -48,7 +48,8 @@ export const Staff = Schema.TaggedStruct('Staff', {
     Schema.TaggedStruct('Present', {
       count: SubagentCount.check(Schema.isGreaterThanOrEqualTo(1)),
       model: ModelName,
-      roles: Schema.Array(RoleKey),
+      roles: Schema.NonEmptyArray(RoleKey).check(Schema.makeFilter((roles) =>
+        new Set(roles).size === roles.length)),
     }),
   ]),
   roles: Schema.NonEmptyArray(RoleKey), subscription: SubscriptionKey, why: Rationale,
@@ -238,7 +239,9 @@ const validatePlanRoles = (
     if (!plan.subscriptions.get(member.subscription))
       return invalid(Rationale.make('Use the listed subscriptions.'))
     if (member.subagents._tag === 'Present' &&
-        member.subagents.roles.some((role) => !member.roles.includes(role)))
+        (member.subagents.roles.length === 0 ||
+          new Set(member.subagents.roles).size !== member.subagents.roles.length ||
+          member.subagents.roles.some((role) => !member.roles.includes(role))))
       return invalid(Rationale.make('Name only the staff’s own roles for its subagents.'))
     for (const key of member.roles) {
       const role = roles.get(key)

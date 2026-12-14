@@ -64,6 +64,9 @@ const runDirection = Schema.decodeUnknownSync(Direction)({
     { name: 'Review work', from: 'Work', to: 'Review', kind: 'Completion',
       summary: { lead: 'Review the item result.', points: ['Confirm the result against the direction.'] },
       handsOver: 'Hand over the item result.', expectsBack: 'Report the review.' },
+    { name: 'Review completion', from: 'Review', to: 'Change set', kind: 'Completion',
+      summary: { lead: 'Return the review to the change set.', points: ['Start the next run from the review.'] },
+      handsOver: 'Hand the review back to the change set.', expectsBack: 'Report the next run.' },
   ],
 })
 const runKey = TaskKey.make('task:run-budget')

@@ -244,9 +244,9 @@ required `relations` array, and standards (each with a `summary` for the owner a
 for the staff). Each relation is `{ name, from, to, kind, summary, handsOver, expectsBack }`:
 `from` and `to` are unique stage names of the same direction, `kind` is `Delegation` or
 `Completion`, `summary` is owner-facing Pyramid text, and `handsOver` and `expectsBack` are
-staff text (`Brief`). Every stage that is the `to` of a `Delegation` has exactly one outgoing
-`Completion` relation, and the `to` stage of that Completion is the stage whose role reviews
-work in the `from` stage. Write every summary in Pyramid order and never open it by repeating
+staff text (`Brief`). Every stage has exactly one outgoing `Completion` relation, no relation
+points from a stage to itself, and the `to` stage of that Completion is the stage whose role
+reviews work in the `from` stage. Write every summary in Pyramid order and never open it by repeating
 the item's own name. Only a declared fact may appear on a task or scope a Standard, and every
 artifact reference must name a declared artifact. Draft and submit the
 directions, staffing, responsibility changes, and role proposals through the journal.
@@ -331,6 +331,16 @@ input:
             - A pass publishes the result; a break returns it with feedback.
         handsOver: The built deliverable with the files and evidence its result rests on.
         expectsBack: The review outcome and any breaks with their evidence.
+      - name: Confirm the deliverable
+        from: Confirm
+        to: Build
+        kind: Completion
+        summary:
+          lead: Confirm returns the checked deliverable to Build.
+          points:
+            - Confirm's reviewer role is the builder role.
+        handsOver: The confirmed deliverable and its review outcome.
+        expectsBack: The deliverable after any revision.
     standards:
       - _tag: Standard
         name: Evidence

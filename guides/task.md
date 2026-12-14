@@ -211,10 +211,10 @@ Every stage names its role, its brief, and where the result lives. Stages are gu
 whole result, in order. A task stores no stage slice; it delivers the part of the stages its
 brief names.
 
-A `Delegation` relation sends work to its `to` stage, and every stage that receives work (is
-the `to` of a Delegation) has exactly one outgoing `Completion` relation. The `to` stage of that
-Completion relation is the reviewing stage: its role reviews work in the `from` stage. The
-reviewer of a task at a stage is therefore the role of the stage that stage's outgoing
+A `Delegation` relation sends work to its `to` stage. Every stage has exactly one
+outgoing `Completion` relation, and no relation points from a stage to itself. The `to` stage
+of that Completion relation is the reviewing stage: its role reviews work in the `from` stage.
+The reviewer of a task at a stage is therefore the role of the stage that stage's outgoing
 Completion points to; there is no stored fix relation. A pass moves the task to `Done`, and a
 fix is `back` with feedback.
 

@@ -114,23 +114,13 @@ test('the host sends a checked brief only after work starts and its basis stays 
   }))),
 ))
 
-test('task open refuses an unknown or unreviewed stage and derives role and reviewer from its stage', () => withJournal((path) =>
+test('task open refuses an unknown stage and derives role and reviewer from its stage', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
-    const staged = Schema.decodeUnknownSync(Direction)({
-      ...direction,
-      standards: [],
-      stages: [
-        ...direction.stages,
-        { name: 'Unreviewed', role: host.key, brief: 'Work without an outgoing Completion.', where: { _tag: 'Project' } },
-      ],
-    })
-    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, staged))
+    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state))
     const draft = draftFor(started)
     expect(yield* Effect.result(sendDraft(journal, started, { ...draft, stage: Name.make('Missing') })))
-      .toMatchObject(refused('InvalidInput'))
-    expect(yield* Effect.result(sendDraft(journal, started, { ...draft, stage: Name.make('Unreviewed') })))
       .toMatchObject(refused('InvalidInput'))
     const sent = yield* sendDraft(journal, started, draft)
     const task = sent.state.tasks.get(draft.key)!

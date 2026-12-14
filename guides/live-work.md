@@ -111,9 +111,9 @@ promise and its evidence, and pickup checks capacity as for any start.
 
 A task names a stage; its reviewer is the role of the stage named by that stage's outgoing
 Completion relation, served by AI staff, so every review waits for a fresh child of that role.
-Every stage that receives work (is the `to` of a `Delegation`) has exactly one outgoing
-`Completion`, and the `to` stage of that Completion is the reviewing stage whose role reviews
-work in the `from` stage. When the deliverable is a document region, this is Shape A:
+Every stage has exactly one outgoing `Completion`, no relation points from a stage to itself,
+and the `to` stage of that Completion is the reviewing stage whose role reviews work in the
+`from` stage. When the deliverable is a document region, this is Shape A:
 `Read`/`Write` artifacts, a confirmation stage reached by a Completion relation, and a publish
 `Operation` tracked with `work track`.
 

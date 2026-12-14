@@ -20,11 +20,18 @@ export const direction = Schema.decodeUnknownSync(Direction)({
     { name: 'Write', role: host.key, brief: 'Write the document.', where: { _tag: 'Project' } },
     { name: 'Review', role: pipeline.key, brief: 'Review the document.', where: { _tag: 'Project' } },
   ],
-  relations: [{
-    name: 'Write completion', from: 'Write', to: 'Review', kind: 'Completion',
-    summary: { lead: 'Review the written document.', points: ['Check the result against the direction.'] },
-    handsOver: 'Hand the document to review.', expectsBack: 'Say whether the document holds the direction.',
-  }],
+  relations: [
+    {
+      name: 'Write completion', from: 'Write', to: 'Review', kind: 'Completion',
+      summary: { lead: 'Review the written document.', points: ['Check the result against the direction.'] },
+      handsOver: 'Hand the document to review.', expectsBack: 'Say whether the document holds the direction.',
+    },
+    {
+      name: 'Review completion', from: 'Review', to: 'Write', kind: 'Completion',
+      summary: { lead: 'Return the review to writing.', points: ['Write the next revision from the review.'] },
+      handsOver: 'Hand the review back to writing.', expectsBack: 'Report the revised document.',
+    },
+  ],
   standards: [{
     _tag: 'Standard', name: 'Evidence', summary: { lead: 'Report what the checks show.', points: ['Cite the observation behind each claim.'] },
     brief: 'Report what the tests show.', scope: { _tag: 'Everywhere' },
@@ -37,7 +44,7 @@ export const direction = Schema.decodeUnknownSync(Direction)({
 })
 // A test direction names stages and adds one review stage per reviewer role, with one
 // Completion relation from every work stage to its reviewer. The production Direction checks
-// unique stage names, known endpoints, and one outgoing Completion per Delegation target.
+// unique stage names, known endpoints, no self relation, and one outgoing Completion per stage.
 export type StageSpec = {
   readonly name: string
   readonly role: Of<typeof RoleKey>
@@ -57,6 +64,7 @@ export const stagesAndRelations = (base: Of<typeof Direction>, specs: readonly S
   }))
   const relations: ReturnType<typeof relation>[] = []
   const reviews = new Map<string, string>()
+  const added: string[] = []
   for (const spec of specs) {
     const reviewer = spec.reviewer ?? pipeline.key
     let to = reviews.get(reviewer)
@@ -64,14 +72,19 @@ export const stagesAndRelations = (base: Of<typeof Direction>, specs: readonly S
       const baseName = base.stages.find(({ role }) => role === reviewer)?.name
       const preferred = baseName ?? 'Review ' + String(reviewer).replace(/^role:/u, '')
       to = preferred
-      while (stages.some(({ name }) => name === to)) to = to + ' stage'
+      while (stages.some(({ name }) => name === to) || to === spec.name) to = to + ' stage'
       stages.push({
         ...base.stages[0]!, name: to, role: reviewer,
         brief: reviewer === pipeline.key ? 'Review the document.' : 'Review the result.',
       })
       reviews.set(reviewer, to)
+      added.push(to)
     }
     relations.push(relation(spec.name, to, 'Completion'))
+  }
+  for (const name of added) {
+    const target = stages.find((stage) => stage.name !== name)
+    if (target) relations.push(relation(name, target.name, 'Completion'))
   }
   return { stages, relations }
 }

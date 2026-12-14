@@ -24,7 +24,7 @@ const base = {
   facts: [],
   artifacts: [],
   stages: [stage('Write'), stage('Review', 'role:pipeline')],
-  relations: [completion('Write', 'Review')],
+  relations: [completion('Write', 'Review'), completion('Review', 'Write')],
   standards: [],
 }
 const decode = (value: unknown) => Schema.decodeUnknownSync(Direction)(value)
@@ -38,31 +38,55 @@ test('a Direction stage has a role and no reviewer, and its Completion names the
 })
 
 test('a Direction refuses duplicate stage names', () => {
-  expect(() => decode({ ...base, stages: [stage('Write'), stage('Write', 'role:pipeline')], relations: [] })).toThrow()
+  expect(() => decode({
+    ...base,
+    stages: [stage('Write'), stage('Write', 'role:pipeline')],
+    relations: [completion('Write', 'Write')],
+  })).toThrow()
 })
 
 test('a Direction refuses a relation to a stage outside the direction', () => {
-  expect(() => decode({ ...base, relations: [completion('Write', 'Ghost')] })).toThrow()
-})
-
-test('a Delegation target needs exactly one outgoing Completion', () => {
   expect(() => decode({
     ...base,
     stages: [stage('Write'), stage('Review', 'role:pipeline')],
-    relations: [delegation('Write', 'Review')],
+    relations: [completion('Write', 'Review'), completion('Review', 'Ghost')],
+  })).toThrow()
+})
+
+test('every stage needs exactly one outgoing Completion', () => {
+  expect(() => decode({
+    ...base,
+    stages: [stage('Write'), stage('Review', 'role:pipeline')],
+    relations: [completion('Write', 'Review')],
   })).toThrow()
   expect(() => decode({
     ...base,
     stages: [stage('Write'), stage('Review', 'role:pipeline'), stage('Check', 'role:maker')],
     relations: [
-      delegation('Write', 'Review'),
-      completion('Review', 'Check', 'Review to Check'),
-      completion('Review', 'Write', 'Review to Write'),
+      completion('Write', 'Review'),
+      completion('Write', 'Check', 'Second Write completion'),
+      completion('Review', 'Write'),
     ],
   })).toThrow()
   expect(decode({
     ...base,
     stages: [stage('Write'), stage('Review', 'role:pipeline'), stage('Check', 'role:maker')],
-    relations: [delegation('Write', 'Review'), completion('Review', 'Check')],
-  }).relations).toHaveLength(2)
+    relations: [
+      completion('Write', 'Review'),
+      completion('Review', 'Check'),
+      completion('Check', 'Write'),
+      delegation('Write', 'Review'),
+    ],
+  }).relations).toHaveLength(4)
+})
+
+test('a Direction refuses a self relation', () => {
+  expect(() => decode({
+    ...base,
+    relations: [completion('Write', 'Write'), completion('Review', 'Write')],
+  })).toThrow()
+  expect(() => decode({
+    ...base,
+    relations: [delegation('Write', 'Write'), completion('Review', 'Write')],
+  })).toThrow()
 })

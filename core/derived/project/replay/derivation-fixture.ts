@@ -302,9 +302,13 @@ export const fixtureFor = (project: ProjectType) => {
       const direction = taskBase.direction.value
       const stage = 'Queue review'
       direction.stages.push({ name: stage, role: 'role:review', brief: 'Review the queued work.', where: { _tag: 'Project' } })
+      const baseCompletion = direction.relations.find((entry: Encoded) =>
+        entry.kind === 'Completion' && entry.from === taskBase.stage)
       direction.relations = direction.relations.map((entry: Encoded) =>
         entry.kind === 'Completion' && entry.from === taskBase.stage
           ? { ...entry, to: stage, name: entry.name + ' queue' } : entry)
+      direction.relations.push({ ...baseCompletion, name: baseCompletion.name + ' queue back',
+        from: stage, to: taskBase.stage, kind: 'Completion' })
     }
     const subject = task(SUBJECT, {
       work: subjectWork, phase: subjectPhase(facts), stage: taskBase.stage,

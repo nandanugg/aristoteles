@@ -175,6 +175,16 @@ input:
             - A pass publishes it; a break returns it with feedback.
         handsOver: The edited region with the files and evidence its result rests on.
         expectsBack: The review outcome and any breaks with their evidence.
+      - name: Confirm the region
+        from: Confirm
+        to: Edit
+        kind: Completion
+        summary:
+          lead: Confirm returns the checked region to Edit.
+          points:
+            - Confirm's reviewer role is the editor role.
+        handsOver: The confirmed region and its review outcome.
+        expectsBack: The region after any revision.
     standards:
       - _tag: Standard
         name: Evidence

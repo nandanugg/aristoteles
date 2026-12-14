@@ -16,8 +16,8 @@ export const Stage = Schema.Struct({
     Schema.TaggedStruct('Passage', { file: FilePath, lines: Lines }),
   ]),
 })
-// A relation is an arrow between two stages of the same direction. A Completion relation
-// names the stage whose role reviews the work received by its `from` stage.
+// A relation is an arrow between two stages of the same direction, never a self arrow. A
+// Completion relation names the stage whose role reviews the work in its `from` stage.
 export const Relation = Schema.Struct({
   name: Name, from: Name, to: Name,
   kind: Schema.Literals(['Delegation', 'Completion']),
@@ -92,10 +92,10 @@ export const Direction = Schema.TaggedStruct('Direction', {
   standards: Schema.Array(Standard),
 }).check(Schema.makeFilter((direction) => {
   const stageNames = new Set(direction.stages.map(({ name }) => name))
-  const receives = new Set(direction.relations.filter(({ kind }) => kind === 'Delegation').map(({ to }) => to))
   return stageNames.size === direction.stages.length &&
-    direction.relations.every(({ from, to }) => stageNames.has(from) && stageNames.has(to)) &&
-    [...receives].every((stage) => direction.relations.filter(({ kind, from }) => kind === 'Completion' && from === stage).length === 1) &&
+    direction.relations.every(({ from, to }) => from !== to && stageNames.has(from) && stageNames.has(to)) &&
+    direction.stages.every(({ name }) =>
+      direction.relations.filter(({ kind, from }) => kind === 'Completion' && from === name).length === 1) &&
     new Set(direction.facts).size === direction.facts.length &&
     new Set(direction.artifacts.map(({ name }) => name)).size === direction.artifacts.length &&
     direction.standards.every((standard) => standard.scope._tag !== 'Where' ||

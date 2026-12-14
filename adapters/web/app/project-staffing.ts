@@ -59,12 +59,17 @@ function StaffingView({ plan, project, onSend }: {
     }
     setExtra(extra.map((member) => member.key === key ? { ...member, ...patch } : member))
   }
+  const withSubagentRoles = (
+    subagents: Extract<Staff['subagents'], { readonly _tag: 'Present' }>,
+    roles: readonly Of<typeof RoleKey>[],
+  ): Staff['subagents'] => roles.length === 0 ? { _tag: 'None' } : { ...subagents,
+    roles: Schema.decodeUnknownSync(Schema.NonEmptyArray(RoleKey))([...new Set(roles)]) }
   // Keep a staff's subagent roles a subset of its own roles when a role moves away.
   const withRoles = (member: Staff, roles: readonly Of<typeof RoleKey>[]): Staff => {
     const checked = Schema.decodeUnknownSync(Schema.NonEmptyArray(RoleKey))(roles)
     return member.subagents._tag === 'Present'
-      ? { ...member, roles: checked, subagents: {
-          ...member.subagents, roles: member.subagents.roles.filter((key) => checked.includes(key)) } }
+      ? { ...member, roles: checked, subagents: withSubagentRoles(member.subagents,
+          member.subagents.roles.filter((key) => checked.includes(key))) }
       : { ...member, roles: checked }
   }
   const moveRole = (roleKey: Of<typeof RoleKey>, staffKey: Of<typeof StaffKey>) => {
@@ -80,8 +85,8 @@ function StaffingView({ plan, project, onSend }: {
       if (!drafted) return
       const checked = Schema.decodeUnknownSync(Schema.NonEmptyArray(RoleKey))([roleKey])
       next.set(staffKey, drafted.subagents._tag === 'Present'
-        ? { ...drafted, roles: checked, subagents: {
-            ...drafted.subagents, roles: drafted.subagents.roles.filter((key) => checked.includes(key)) } }
+        ? { ...drafted, roles: checked, subagents: withSubagentRoles(drafted.subagents,
+            drafted.subagents.roles.filter((key) => checked.includes(key))) }
         : { ...drafted, roles: checked })
       setExtra(extra.filter((member) => member.key !== staffKey))
     }
@@ -100,8 +105,10 @@ function StaffingView({ plan, project, onSend }: {
       return
     }
     const memberRoles = draft.staff.get(member.key)?.roles ?? []
+    if (memberRoles.length === 0) return
     editStaff(member.key, { subagents: {
-      _tag: 'Present', count: SubagentCount.make(count), model: member.model, roles: memberRoles,
+      _tag: 'Present', count: SubagentCount.make(count), model: member.model,
+      roles: Schema.decodeUnknownSync(Schema.NonEmptyArray(RoleKey))([...memberRoles]),
     } })
   }
   const addStaff = () => {
@@ -263,9 +270,9 @@ function StaffingView({ plan, project, onSend }: {
                   const checked = subagents.roles.includes(role.key)
                   return html`<label key=${role.key}><input type="checkbox" checked=${checked}
                     disabled=${sending} aria-label=${`Subagent role ${role.name} for ${member.name}`}
-                    onChange=${() => editStaff(member.key, { subagents: { ...subagents,
-                      roles: checked ? subagents.roles.filter((key) => key !== role.key)
-                        : [...subagents.roles, role.key] } })} /> ${role.name}</label>`
+                    onChange=${() => editStaff(member.key, { subagents: withSubagentRoles(subagents,
+                      checked ? subagents.roles.filter((key) => key !== role.key)
+                        : [...subagents.roles, role.key]) })} /> ${role.name}</label>`
                 })}
               </fieldset>`
             : html`<div class="kv"><span class="k">Subagent model</span><span class="v">${subagents.model}</span></div>

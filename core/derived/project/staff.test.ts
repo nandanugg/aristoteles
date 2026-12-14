@@ -19,6 +19,14 @@ test('a Staff Present subagents shape requires a positive count and roles the st
     ...staff,
     subagents: { _tag: 'Present', count: 1, model: 'child-model', roles: [maker.key] },
   })).toThrow()
+  expect(() => Schema.decodeUnknownSync(Staff)({
+    ...staff,
+    subagents: { _tag: 'Present', count: 1, model: 'child-model', roles: [] },
+  })).toThrow()
+  expect(() => Schema.decodeUnknownSync(Staff)({
+    ...staff,
+    subagents: { _tag: 'Present', count: 1, model: 'child-model', roles: [staff.roles[0]!, staff.roles[0]!] },
+  })).toThrow()
   const none = Schema.decodeUnknownSync(Staff)({ ...staff, subagents: { _tag: 'None' } })
   expect(none.subagents).toEqual({ _tag: 'None' })
 })
@@ -42,6 +50,14 @@ test('validateStaffing refuses subagent roles outside the staff’s own roles', 
     if (Result.isFailure(refused)) {
       expect(refused.failure.code).toBe('InvalidInput')
       expect(String(refused.failure.why)).toContain('Name only the staff’s own roles for its subagents.')
+    }
+    for (const invalidRoles of [[], [staff.roles[0]!, staff.roles[0]!]]) {
+      const badShape = {
+        ...plan,
+        staff: new Map([[staff.key, { ...staff,
+          subagents: { _tag: 'Present' as const, count: 1, model: 'child-model', roles: invalidRoles } }]]),
+      } as unknown as StaffingPlan
+      expect(Result.isFailure(validateStaffing(project, badShape, 'open'))).toBe(true)
     }
   })))), 10_000)
 

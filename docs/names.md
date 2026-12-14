@@ -77,7 +77,7 @@ table above only.
 | Type | Ruled names |
 | --- | --- |
 | Guidance item | `Version` = `{ kind, name, number }`, a reference to one accepted guidance version; a `Pick` names the versions an onboarding project follows |
-| Relation | `Relation` = `{ name, from, to, kind, summary, handsOver, expectsBack }`: an arrow between two unique stage names of one direction; `kind` is `Delegation | Completion`, and a Completion names the stage whose role reviews work in its `from` stage |
+| Relation | `Relation` = `{ name, from, to, kind, summary, handsOver, expectsBack }`: an arrow between two unique stage names of one direction, never a stage to itself; `kind` is `Delegation | Completion`, every stage has exactly one outgoing Completion, and a Completion names the stage whose role reviews work in its `from` stage |
 | Part order | `PartOrder` = `Independent | Serial { after, needs } | Parallel` |
 | Return reason | `ReturnReason` = `Break | Reuse | BrokenPromise | Recheck` |
 | Work feedback | `Feedback<Result>` = `Review { ...result, breaks } | BrokenPromise { promises }`; `ReturnReason` reuses it with `Break` |

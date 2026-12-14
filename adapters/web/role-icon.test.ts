@@ -15,7 +15,7 @@ const role = (key: string, name: string, icon: string) => Schema.decodeUnknownSy
   },
 })
 
-test('a role icon renders from its URL and falls back to the initial mark when the URL breaks', () =>
+test('a role icon falls back to the initial mark on a broken URL and recovers on the same card', () =>
   withJournal(async (path) => {
     const dir = dirname(dirname(path))
     expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)
@@ -57,6 +57,22 @@ test('a role icon renders from its URL and falls back to the initial mark when t
           image.style.display === 'none' && mark.style.display === 'inline-flex'
       })
       expect(await broken.locator('.role-mark').textContent()).toBe('B')
+      // Fixing the URL on the same card lets onLoad restore the image and hide the mark.
+      await page.evaluate((src) => {
+        const item = [...document.querySelectorAll('section[aria-label="Roles"] .gear-item')]
+          .find((node) => node.textContent?.includes('Broken'))
+        const image = item?.querySelector('img.role-icon')
+        if (image instanceof HTMLImageElement) image.src = src
+      }, goodIcon)
+      await page.waitForFunction((src) => {
+        const item = [...document.querySelectorAll('section[aria-label="Roles"] .gear-item')]
+          .find((node) => node.textContent?.includes('Broken'))
+        const image = item?.querySelector('img.role-icon')
+        const mark = item?.querySelector('.role-mark')
+        return image instanceof HTMLImageElement && image.getAttribute('src') === src &&
+          image.complete && image.naturalWidth > 0 && image.style.display !== 'none' &&
+          mark instanceof HTMLElement && mark.style.display === 'none'
+      }, goodIcon)
     } finally {
       await browser.close()
       server.stop()

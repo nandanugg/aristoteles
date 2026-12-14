@@ -207,6 +207,9 @@ exec sleep 90
         { name: 'Review written', from: 'Write the result', to: 'Check the result', kind: 'Completion',
           summary: { lead: 'Review the written result.', points: ['Confirm the result before publishing.'] },
           handsOver: 'Hand over the written result.', expectsBack: 'Report each check.' },
+        { name: 'Check completion', from: 'Check the result', to: 'Prepare the result', kind: 'Completion',
+          summary: { lead: 'Return the check to preparation.', points: ['Start the next pass from what the check found.'] },
+          handsOver: 'Hand the check back to preparation.', expectsBack: 'Report what changed.' },
       ],
       standards: [{ ...direction.standards[0], rules: [
         { ...rule, verification: { _tag: 'Command', text: 'test -f sample.md' } },
