@@ -35,6 +35,7 @@ const pairedDirection = Schema.decodeUnknownSync(Direction)({
 })
 const part = (task: Of<typeof TaskKey>, after: readonly Of<typeof TaskKey>[] = [], stage = 'Write the first part') => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
+ reviewer: 'role:pipeline',
  labels: [], artifact: { _tag: 'None' as const },  stage, order: after.length
     ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
@@ -154,7 +155,8 @@ const promises = (version: string) => [
   ContractText.make(`${version}: the earlier part supplies its result to the later part before integration.`),
 ]
 const contractPart = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const plan = (...parts: ReturnType<typeof contractPart>[]) => ({

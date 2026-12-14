@@ -38,10 +38,10 @@ staff. The subscription record has a key, account, plan, usage window, a session
 Unlimited, and an estimate or `NoEstimate`; the page and CLI show it as `<plan> · <account>`.
 Staffing admits no person; the project owner is a party, not a staff member.
 
-A stage names its role; a task names a stage, so its role is that stage's role and its
-reviewer is the role of the stage named by that stage's outgoing Completion relation. Both are
-roles served by AI staff. The owner reviews guidance proposals (directions, roles, staffing,
-settings, contracts and fixes), never a Task result.
+A stage names its role; a task names a stage for its worker role, and the sender chooses its
+`reviewer` role (any role, including its own for self-review). Both are roles served by AI
+staff. The owner reviews guidance proposals (directions, roles, staffing, settings, contracts
+and fixes), never a Task result.
 
 State in `why` what the model must judge for its roles, and name the evidence for a usage
 estimate. An estimate without evidence is `NoEstimate`.

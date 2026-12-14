@@ -36,7 +36,8 @@ const serialDirection = Schema.decodeUnknownSync(Direction)({
 const serialPart = (
   task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [],
 ) => ({
-  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Write the first part',
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Write the first part',
   order: after.length
     ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
@@ -172,7 +173,8 @@ const promises = (version: string) => [
   ContractText.make(`${version}: the later part reports the integrated change to the parent review.`),
 ]
 const parallelPart = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const contractPlan = (...parts: ReturnType<typeof parallelPart>[]) => ({

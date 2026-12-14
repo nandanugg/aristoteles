@@ -18,13 +18,13 @@ const partition = PartitionDraft.make({
     PartDraft.make({
       task: TaskKey.make('task:draft'), name: Name.make('Draft the plan'),
       summary: Summary.make({ lead: Words.make('Write the plan for the change.'), points: [Words.make('It names every changed file.')] }),
-      brief: Brief.make('Write the plan for the change.'), stage: Name.make('Build'),
+      brief: Brief.make('Write the plan for the change.'), stage: Name.make('Build'), reviewer: RoleKey.make('role:pipeline'),
       order: PartOrder.make({ _tag: 'Independent' }), why: why('It needs no earlier part.'), labels: [], artifact: { _tag: 'None' },
     }),
     PartDraft.make({
       task: TaskKey.make('task:check'), name: Name.make('Check the plan'),
       summary: Summary.make({ lead: Words.make('Check the plan against the guide.'), points: [Words.make('It names any unmet rule.')] }),
-      brief: Brief.make('Check the plan against the guide.'), stage: Name.make('Check'),
+      brief: Brief.make('Check the plan against the guide.'), stage: Name.make('Check'), reviewer: RoleKey.make('role:pipeline'),
       order: PartOrder.make({
         _tag: 'Serial', after: [TaskKey.make('task:draft')], needs: 'Result',
       }),

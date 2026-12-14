@@ -19,7 +19,8 @@ import { create, open, ownerInput, session, staffInput, withJournal } from '../.
 const parentKey = TaskKey.make('task:sample')
 const stages = ['Plan the change', 'Make the change', 'Check the result'] as const
 const part = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({

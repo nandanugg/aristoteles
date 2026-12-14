@@ -115,7 +115,8 @@ const groupWaiting = (journal: Journal) => Effect.gen(function* () {
   let state = (yield* startWork(journal, active)).state
   const { key: ignored, ...draft } = draftFor(state, groupParent, host, maker)
   const parts = [groupHead, groupSecond, groupThird].map((key) => ({
-    task: key, name: String(key), summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Write',
+    task: key, name: String(key), summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: maker.key,
+    labels: [], artifact: { _tag: 'None' as const }, stage: 'Write',
     order: { _tag: 'Independent' as const },
     why: 'This part runs beside its siblings under the parent’s contract.',
   }))

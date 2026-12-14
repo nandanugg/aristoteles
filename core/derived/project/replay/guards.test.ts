@@ -24,6 +24,7 @@ const why = Rationale.make('The review evidence identifies the cause.')
 const quote = (file: string) => ({ source: { _tag: 'None' as const }, observed: { _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7' } }) as const
 const part = (key: typeof TaskKey.Type) => ({
   task: key, name: key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write',
+  reviewer: 'role:pipeline',
   labels: [], artifact: { _tag: 'None' as const }, order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
 })
 const plan = (key: typeof TaskKey.Type) => ({

@@ -29,7 +29,7 @@ const base = {
 }
 const decode = (value: unknown) => Schema.decodeUnknownSync(Direction)(value)
 
-test('a Direction stage has a role and no reviewer, and its Completion names the reviewing stage', () => {
+test('a Direction stage has a role and no reviewer', () => {
   const decoded = decode(base)
   expect(decoded.stages[0]).not.toHaveProperty('reviewer')
   expect(() => Schema.decodeUnknownSync(Stage, { onExcessProperty: 'error' })(
@@ -53,28 +53,15 @@ test('a Direction refuses a relation to a stage outside the direction', () => {
   })).toThrow()
 })
 
-test('every stage needs exactly one outgoing Completion', () => {
-  expect(() => decode({
-    ...base,
-    stages: [stage('Write'), stage('Review', 'role:pipeline')],
-    relations: [completion('Write', 'Review')],
-  })).toThrow()
-  expect(() => decode({
+test('Direction relations impose no completion count', () => {
+  expect(decode({ ...base, relations: [] }).relations).toHaveLength(0)
+  expect(decode({
     ...base,
     stages: [stage('Write'), stage('Review', 'role:pipeline'), stage('Check', 'role:maker')],
     relations: [
       completion('Write', 'Review'),
       completion('Write', 'Check', 'Second Write completion'),
       completion('Review', 'Write'),
-    ],
-  })).toThrow()
-  expect(decode({
-    ...base,
-    stages: [stage('Write'), stage('Review', 'role:pipeline'), stage('Check', 'role:maker')],
-    relations: [
-      completion('Write', 'Review'),
-      completion('Review', 'Check'),
-      completion('Check', 'Write'),
       delegation('Write', 'Review'),
     ],
   }).relations).toHaveLength(4)

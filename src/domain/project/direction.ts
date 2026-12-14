@@ -17,7 +17,8 @@ export const Stage = Schema.Struct({
   ]),
 })
 // A relation is an arrow between two stages of the same direction, never a self arrow. A
-// Completion relation names the stage whose role reviews the work in its `from` stage.
+// Completion relation marks a confirmation hand-off in the flow; the task's reviewer is the
+// sender's own choice, not derived from relations.
 export const Relation = Schema.Struct({
   name: Name, from: Name, to: Name,
   kind: Schema.Literals(['Delegation', 'Completion']),
@@ -110,8 +111,6 @@ export const Direction = Schema.TaggedStruct('Direction', {
   const stageNames = new Set(direction.stages.map(({ name }) => name))
   return stageNames.size === direction.stages.length &&
     direction.relations.every(({ from, to }) => from !== to && stageNames.has(from) && stageNames.has(to)) &&
-    direction.stages.every(({ name }) =>
-      direction.relations.filter(({ kind, from }) => kind === 'Completion' && from === name).length === 1) &&
     new Set(direction.labels).size === direction.labels.length &&
     new Set(direction.artifacts.map(({ name }) => name)).size === direction.artifacts.length &&
     direction.standards.every((standard) => standard.scope._tag !== 'Where' ||
@@ -133,16 +132,9 @@ const stageOf = (task: TaskStageRef): Of<typeof Stage> => {
 
 export const taskRole = (task: TaskStageRef): Of<typeof RoleKey> => stageOf(task).role
 
-// The reviewer comes from the stage's one outgoing Completion relation.
-export const taskReviewer = (task: TaskStageRef): Of<typeof RoleKey> => {
-  const stage = stageOf(task)
-  const completion = task.direction.value.relations
-    .find(({ kind, from }) => kind === 'Completion' && from === stage.name)
-  if (!completion) throw new Error('The task stage has no outgoing Completion relation.')
-  const reviewed = task.direction.value.stages.find(({ name }) => name === completion.to)
-  if (!reviewed) throw new Error('The Completion relation points to no stage.')
-  return reviewed.role
-}
+// The sender chose the reviewer when sending the task; it is stored, not derived.
+export const taskReviewer = (task: Readonly<{ reviewer: Of<typeof RoleKey> }>): Of<typeof RoleKey> =>
+  task.reviewer
 
 // Every artifact the accepted directions declare, one entry per name. The first declaration
 // keeps its metadata, so the same list reads the same on the page and in the fold.

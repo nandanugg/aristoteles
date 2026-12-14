@@ -52,6 +52,7 @@ const itemLabels = (item) => [{ name: 'Item', value: item }]
 const itemPart = (task, item, name = 'Item ' + item) => ({
   task, name, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', stage: 'Work',
   order: { _tag: 'Independent' }, why: 'One item.',
+  reviewer: 'role:pipeline',
   labels: itemLabels(item), artifact: { _tag: 'None' },
 })
 const runSettings = (basis) => ({

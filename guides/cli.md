@@ -144,6 +144,7 @@ summary:
     - A serial check proves the fixed queue.
 brief: Preserve billing order under load.
 stage: Fix
+reviewer: role:reviewer
 direction:
   kind: Direction
   name: Ship the billing fix
@@ -173,6 +174,7 @@ partition:
           - Concurrent writes no longer reorder queued requests.
       brief: Preserve billing order under load.
       stage: Fix
+      reviewer: role:reviewer
       order: { _tag: Independent }
       why: The fix is one deliverable.
       labels:
@@ -187,6 +189,7 @@ partition:
           - The check runs after the fix is reported.
       brief: Prove billing order under load.
       stage: Check
+      reviewer: role:reviewer
       order: { _tag: Serial, after: [task:billing-fix], needs: Result }
       why: The check uses the fix.
       labels:

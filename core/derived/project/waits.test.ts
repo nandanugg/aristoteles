@@ -66,6 +66,7 @@ const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, liv
 
 const part = (task: Of<typeof TaskKey>, order: unknown) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Stage 1',
+  reviewer: 'role:pipeline',
   labels: [], artifact: { _tag: 'None' as const },
   order, why: 'This part fits one attempt.',
 })
@@ -77,7 +78,7 @@ const partition = (
   const { key: ignored, ...draft } = draftFor(project, parent, host, reviewer)
   return { _tag: 'Partition' as const, ...draft, partition: {
     why: 'Keep the parts in order.', reviewFit: 'Each handoff is reviewable.',
-    parts: parts.map((part) => ({ ...part, stage: draft.stage })) as typeof parts,
+    parts: parts.map((part) => ({ ...part, stage: draft.stage, reviewer: draft.reviewer })) as typeof parts,
   } }
 }
 

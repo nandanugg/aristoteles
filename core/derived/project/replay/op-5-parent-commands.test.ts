@@ -52,6 +52,7 @@ const markerDirection = (): Direction => Schema.decodeUnknownSync(Direction)({
 })
 const part = (task: Key) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write',
+  reviewer: 'role:pipeline',
   labels: [], artifact: { _tag: 'None' as const }, order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
 const split = (...parts: ReturnType<typeof part>[]) => ({

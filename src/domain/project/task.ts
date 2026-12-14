@@ -13,7 +13,7 @@ import type { Project } from './records.ts'
 import { Responsibility, staffOf } from './staff.ts'
 import {
   AttemptNumber, Brief, ContractText, EventNumber, FileContents, FilePath, Name,
-  QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, ShortAnswer,
+  QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, RoleKey, ShortAnswer,
   StaffSessionKey, StoredActor, Summary, TaskKey, recordsByKey, type Of,
 } from './values.ts'
 
@@ -243,8 +243,9 @@ const parent = {
 
 const taskFields = {
   key: TaskKey, name: Name, summary: Summary, brief: Brief, stage: Name,
+  reviewer: RoleKey.pipe(Schema.annotate({ description: 'The role the sender chose to review this task.' })),
   responsibility: itemVersionOf(Responsibility), direction: DirectionVersion,
-  // The reviewer's responsibility version. A task's reviewer is always an AI staff role.
+  // The chosen reviewer's responsibility version. A task's reviewer is always an AI staff role.
   reviewerResponsibility: itemVersionOf(Responsibility),
   labels: Schema.Array(Label).check(Schema.makeFilter((labels) =>
     new Set(labels.map(({ name }) => name)).size === labels.length))

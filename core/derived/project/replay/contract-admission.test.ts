@@ -39,7 +39,8 @@ type Part = {
   readonly why: string
 }
 const base = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
   why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const part = (key: string): Part => ({ ...base(key), order: { _tag: 'Parallel' } })

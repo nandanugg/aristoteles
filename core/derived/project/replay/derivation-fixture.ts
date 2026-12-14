@@ -284,7 +284,8 @@ export const fixtureFor = (project: ProjectType) => {
     const value: Encoded = structuredClone(base)
     const taskBase: Encoded = value.tasks.find(({ key }: { key: string }) => key === 'task:sample')
     const task = (key: string, value: Record<string, unknown>): Encoded =>
-      ({ ...taskBase, key, questions: [], changedIn: 10, ...value })
+      ({ ...taskBase, key, questions: [], changedIn: 10,
+        ...(facts.queue ? { reviewer: 'role:review' } : {}), ...value })
     const tasks: Encoded[] = []
     const parent = facts.parent !== 'NoParent'
     const nested = facts.nested

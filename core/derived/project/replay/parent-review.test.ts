@@ -62,6 +62,7 @@ const part = (
   task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [],
 ) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
+ reviewer: 'role:pipeline',
  labels: [], artifact: { _tag: 'None' as const },  stage: 'Work directly', order: (after.length
     ? { _tag: 'Serial', after: after, needs: 'Result' }
     : { _tag: 'Independent' }) as TestPartOrder, why: 'This part fits one attempt.',

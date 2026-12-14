@@ -81,7 +81,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
   if (!activation) return wrongMove()
   if (activation.startedIn > read || project.tasks.has(key)) return stale()
   const save = (
-    draft: Pick<Task, 'name' | 'summary' | 'brief' | 'stage' | 'direction' | 'labels' | 'artifact' | 'run'>,
+    draft: Pick<Task, 'name' | 'summary' | 'brief' | 'stage' | 'reviewer' | 'direction' | 'labels' | 'artifact' | 'run'>,
     work: Task['work'] | { readonly _tag: 'Parent'; readonly partition: PartitionDraft; readonly previous: readonly Of<typeof TaskKey>[]; readonly acceptedIn: Of<typeof EventNumber> },
     phase: Task['phase'], partition?: PartitionDraft,
   ): Result.Result<Project, Refusal> => {
@@ -92,13 +92,6 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
     const stage = draft.direction.value.stages.find(({ name }) => name === draft.stage)
     if (!stage)
       return Result.fail(refuse('InvalidInput', Rationale.make('Name a stage of the task’s direction.')))
-    const completions = draft.direction.value.relations.filter(({ kind, from }) =>
-      kind === 'Completion' && from === stage.name)
-    const completion = completions[0]
-    const reviewed = completion && draft.direction.value.stages.find(({ name }) => name === completion.to)
-    if (completions.length !== 1 || !reviewed)
-      return Result.fail(refuse('InvalidInput', Rationale.make(
-        'The task’s stage needs one outgoing Completion relation to a stage of its direction.')))
     const roleKey = stage.role
     const role = roleOf(project.roles, roleKey)
     if (!role) return wrongActor()
@@ -107,7 +100,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
     if (!staffOf(project, roleKey))
       return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
     if (responsibility.acceptedIn > read) return stale()
-    const reviewerKey = reviewed.role
+    const reviewerKey = draft.reviewer
     const reviewer = roleOf(project.roles, reviewerKey)
     const reviewerResponsibility = reviewer && responsibilityOf(project, reviewer.key)
     if (!reviewer || !reviewerResponsibility) return wrongActor()
@@ -148,7 +141,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
     if (!part || !Schema.toEquivalence(Part)(part, partOf(event.input))) return wrongMove()
     return save(childDraft(parent, event.input), sent, sentPhase)
   }
-  const resolve = (draft: Omit<typeof event.input, '_tag'>): Result.Result<Pick<Task, 'name' | 'summary' | 'brief' | 'stage' | 'direction' | 'labels' | 'artifact' | 'run'>, Refusal> => {
+  const resolve = (draft: Omit<typeof event.input, '_tag'>): Result.Result<Pick<Task, 'name' | 'summary' | 'brief' | 'stage' | 'reviewer' | 'direction' | 'labels' | 'artifact' | 'run'>, Refusal> => {
     const pinned = draft.direction
     const value = guidanceValue(history.guidance, pinned)
     if (!value || value._tag !== 'Direction') return Result.fail(refuse('Stale', Rationale.make(

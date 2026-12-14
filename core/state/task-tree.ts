@@ -110,21 +110,15 @@ export const validatePartition = (
     if (!stage) return invalid('Name a stage of the task’s direction.')
     const problem = labelArtifactProblem(task.direction.value, part)
     if (problem) return invalid(problem)
-    const completions = task.direction.value.relations.filter(({ kind, from }) =>
-      kind === 'Completion' && from === stage.name)
-    const completion = completions[0]
-    const reviewedStage = completion && task.direction.value.stages.find(({ name }) => name === completion.to)
-    if (completions.length !== 1 || !reviewedStage)
-      return invalid('The part’s stage needs one outgoing Completion relation to a stage of its direction.')
     const role = roleOf(project.roles, stage.role)
     const responsibility = role && responsibilityOf(project, role.key)
     if (!role || !responsibility || responsibility.acceptedIn > read) return stale()
     if (!staffOf(project, stage.role))
       return invalid('A staffing plan must cover the task’s roles before work is sent.')
-    const reviewer = roleOf(project.roles, reviewedStage.role)
+    const reviewer = roleOf(project.roles, part.reviewer)
     const reviewerResponsibility = reviewer && responsibilityOf(project, reviewer.key)
     if (!reviewer || !reviewerResponsibility || reviewerResponsibility.acceptedIn > read) return stale()
-    if (!staffOf(project, reviewedStage.role))
+    if (!staffOf(project, part.reviewer))
       return invalid('A staffing plan must cover the task’s roles before work is sent.')
     // An unchanged item keeps the basis run's own item key. No task is opened for it; the key
     // is recorded in `previous` so the parent review resolves its Done result from the basis.
@@ -155,7 +149,7 @@ export const validatePartition = (
         return invalid('Use a fresh key for a changed part or for work replacing a dropped task.')
       // A child's name, summary, brief and stage belong to the child; the partition only places it.
       if (recorded.name !== part.name || JSON.stringify(recorded.summary) !== JSON.stringify(part.summary) ||
-          recorded.brief !== part.brief || recorded.stage !== part.stage)
+          recorded.brief !== part.brief || recorded.stage !== part.stage || recorded.reviewer !== part.reviewer)
         return invalid('Correct an existing child through its own back; the partition only places it.')
       if (recorded.changedIn > read) return stale()
       continue

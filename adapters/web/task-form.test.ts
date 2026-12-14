@@ -100,7 +100,7 @@ test('a settled Sent attempt is not announced on the page or in the words', () =
   })))),
 )
 
-test('the task page shows its stage and derived worker and reviewer, with no stored reviewer', () =>
+test('the task page shows its stage, worker and chosen reviewer', () =>
   withJournal(async (path) => {
     const dir = dirname(dirname(path))
     expect(Bun.spawnSync(['git', 'init', '-q', dir]).exitCode).toBe(0)

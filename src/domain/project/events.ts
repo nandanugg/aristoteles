@@ -16,13 +16,14 @@ import { Version } from './version.ts'
 import { actLine } from './act.ts'
 import { Owner, Roles, Runner, Staff, Subscription, Usage } from './staff.ts'
 import {
-  AttemptNumber, Brief, EventNumber, Name, ProposalKey, QuestionKey, Markdown, Rationale, Summary,
+  AttemptNumber, Brief, EventNumber, Name, ProposalKey, QuestionKey, Markdown, Rationale, RoleKey, Summary,
   RelayedActKey, StaffKey, StaffSessionKey, TaskKey, type Of,
 } from './values.ts'
 
 const configuration = Schema.Struct({ owner: Owner, roles: Roles, staff: Staff, subscription: Subscription })
 export const TaskDraft = Schema.Struct({
   name: Name, summary: Summary, brief: Brief, stage: Name,
+  reviewer: RoleKey.pipe(Schema.annotate({ description: 'The role the sender chooses to review this task.' })),
   direction: Version,
   labels: Schema.Array(Label).check(Schema.makeFilter((labels) =>
     new Set(labels.map(({ name }) => name)).size === labels.length))

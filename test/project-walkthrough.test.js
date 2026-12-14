@@ -720,7 +720,8 @@ exec sleep 900
 
     await browser.step('W31 first-task', async () => {
       await sendTask({ key: 'task:first', name: 'Local first result', summary: { lead: 'Write the local result', points: ['Write the local result'] }, brief: 'Write the local result',
-        stage: 'Write the result', direction: accepted, labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } }, 'first task')
+        stage: 'Write the result', direction: accepted, reviewer: 'role:pipeline',
+        labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } }, 'first task')
       await browser.read((await state()).read)
       await phase('Local first result', writer.name, 'Sent')
       const card = page.getByRole('article', { name: 'Local first result', exact: true })
@@ -837,7 +838,8 @@ exec sleep 900
 
     await browser.step('W34 task-take', async () => {
       await sendTask({ key: 'task:take', name: 'Take the wrong task', summary: { lead: 'Take the wrong local task', points: ['Take the wrong local task'] }, brief: 'Take the wrong local task',
-        stage: 'Write the result', direction: accepted, labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } }, 'task take')
+        stage: 'Write the result', direction: accepted, reviewer: 'role:pipeline',
+        labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } }, 'task take')
       await report({ key: 'task:take' }, {}, 'take begin')
       await report({ key: 'task:take' }, { attempt: 1, reason: 'WrongTask',
         evidence: [taskEvidence('Local first result')] }, 'take raise')
@@ -867,7 +869,8 @@ exec sleep 900
 
     await browser.step('W36a task-as-is-raise', async () => {
       await sendTask({ key: 'task:as-is', name: 'Finished import', summary: { lead: 'Import the local result', points: ['Import the local result'] }, brief: 'Import the local result',
-        stage: 'Write the result', direction: accepted, labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } }, 'task as-is')
+        stage: 'Write the result', direction: accepted, reviewer: 'role:pipeline',
+        labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } }, 'task as-is')
       await report({ key: 'task:as-is' }, {}, 'as-is begin')
       await reportResult({ key: 'task:as-is' }, 1, 'Local first result')
       await phase('Finished import', writer.name, 'Reviewing')
@@ -906,7 +909,8 @@ exec sleep 900
 
     await browser.step('W37a task-again-raise', async () => {
       await sendTask({ key: 'task:again', name: 'Retry the import', summary: { lead: 'Retry the local import', points: ['Retry the local import'] }, brief: 'Retry the local import',
-        stage: 'Write the result', direction: accepted, labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } }, 'task again')
+        stage: 'Write the result', direction: accepted, reviewer: 'role:pipeline',
+        labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } }, 'task again')
       await report({ key: 'task:again' }, {}, 'again begin')
       await reportResult({ key: 'task:again' }, 1, 'Local first result')
       await phase('Retry the import', writer.name, 'Reviewing')
@@ -953,7 +957,8 @@ exec sleep 900
 
     await browser.step('W38a relay-raise', async () => {
       await sendTask({ key: 'task:relay', name: 'Relay the result', summary: { lead: 'Relay the local result', points: ['Relay the local result'] }, brief: 'Relay the local result',
-        stage: 'Write the result', direction: accepted, labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } }, 'task relay')
+        stage: 'Write the result', direction: accepted, reviewer: 'role:pipeline',
+        labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } }, 'task relay')
       await report({ key: 'task:relay' }, {}, 'relay begin')
       await reportResult({ key: 'task:relay' }, 1, 'Local first result')
       await phase('Relay the result', writer.name, 'Reviewing')
@@ -1009,10 +1014,12 @@ exec sleep 900
       await browser.go('board', screen.board)
       const part = (key, name, order = { _tag: 'Independent' }) => ({
         task: key, name, summary: { lead: 'Complete the assigned part.', points: ['Complete the assigned part.'] }, brief: 'Complete the assigned part.', stage: 'Write the result', order,
-        why: 'This part fits one attempt.', labels: [], artifact: { _tag: 'None' },
+        why: 'This part fits one attempt.', reviewer: 'role:pipeline',
+        labels: [], artifact: { _tag: 'None' },
       })
       put('task.yaml', { key: 'task:tree', name: 'Stage partition', summary: { lead: 'Work through the direction in order.', points: ['Work through the direction in order.'] }, brief: 'Work through the direction in order.',
-        stage: 'Write the result', direction: accepted, labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' },
+        stage: 'Write the result', direction: accepted, reviewer: 'role:pipeline',
+        labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' },
         partition: { why: 'Separate preparation from the remaining work.',
           reviewFit: 'Review the handoff in one pass.',
           parts: [part('task:prepare', 'Prepare'),
@@ -1066,7 +1073,8 @@ exec sleep 900
         expects: { _tag: 'ShortAnswer' } })
       await apply(['question', 'owner', await basis(), '--file=question.yaml'], hostToken, 'project question')
       await sendTask({ key: 'task:waits', name: 'Waits evidence', summary: { lead: 'Show the waits list.', points: ['Show the waits list.'] }, brief: 'Show the waits list.',
-        stage: 'Write the result', direction: accepted, labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } }, 'waits task')
+        stage: 'Write the result', direction: accepted, reviewer: 'role:pipeline',
+        labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } }, 'waits task')
       await report({ key: 'task:waits' }, {}, 'waits begin')
       await report({ key: 'task:waits' }, { attempt: 1, reason: 'Interference',
         evidence: [taskEvidence('Local first result')] }, 'waits raise')
@@ -1235,7 +1243,8 @@ exec sleep 900
       expect(await page.evaluate(() => window.__walkthroughNoReload)).toBe(true)
       await browser.go('board', screen.board)
       await sendTask({ key: 'task:live', name: 'Live update task', summary: { lead: 'Appear without a reload', points: ['Appear without a reload'] }, brief: 'Appear without a reload',
-        stage: 'Write the result', direction: accepted, labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } }, 'live task')
+        stage: 'Write the result', direction: accepted, reviewer: 'role:pipeline',
+        labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } }, 'live task')
       await phase('Live update task', writer.name, 'Sent')
       expect(await page.evaluate(() => window.__walkthroughNoReload)).toBe(true)
       await browser.go('waits', screen.waits)

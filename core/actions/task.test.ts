@@ -114,7 +114,7 @@ test('the host sends a checked brief only after work starts and its basis stays 
   }))),
 ))
 
-test('task open refuses an unknown stage and derives role and reviewer from its stage', () => withJournal((path) =>
+test('task open refuses an unknown stage and stores the sender’s chosen reviewer', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
@@ -126,9 +126,24 @@ test('task open refuses an unknown stage and derives role and reviewer from its 
     const task = sent.state.tasks.get(draft.key)!
     expect(task.stage).toBe(draft.stage)
     expect(task).not.toHaveProperty('role')
-    expect(task).not.toHaveProperty('reviewer')
+    expect(task.reviewer).toBe(pipeline.key)
     expect(taskRole(task)).toBe(host.key)
     expect(taskReviewer(task)).toBe(pipeline.key)
+  }))),
+))
+
+test('the sender chooses a task’s reviewer, including self-review', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state))
+    const draft = draftFor(started)
+    const self = { ...draft, key: TaskKey.make('task:self-review'), reviewer: host.key }
+    const sent = yield* sendDraft(journal, started, self)
+    const task = sent.state.tasks.get(self.key)!
+    expect(task.reviewer).toBe(host.key)
+    expect(taskReviewer(task)).toBe(host.key)
+    expect(task.reviewerResponsibility).toMatchObject({ number: host.responsibility.number, value: host.responsibility.value })
   }))),
 ))
 

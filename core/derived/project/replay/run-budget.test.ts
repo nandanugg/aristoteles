@@ -67,6 +67,7 @@ const modeLabel = Schema.decodeUnknownSync(Label)({ name: 'mode', value: 'Fast' 
 const itemLabel = (item: string) => Schema.decodeUnknownSync(Label)({ name: 'Item', value: item })
 const part = (task: Of<typeof TaskKey>, item: string) => ({
   task, name: 'Item ' + item, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', stage: 'Work',
+  reviewer: 'role:pipeline',
   labels: [itemLabel(item)], artifact: { _tag: 'None' as const },
   order: { _tag: 'Independent' as const }, why: 'One item.',
 })

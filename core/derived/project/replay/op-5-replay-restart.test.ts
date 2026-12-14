@@ -99,7 +99,8 @@ const partition = (parts: readonly Of<typeof TaskKey>[], project: Project, paren
   return {
     ...draft, _tag: 'Partition' as const,
     partition: { why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.',
-      parts: parts.map((task) => ({ task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Stage 1',
+      parts: parts.map((task) => ({ task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: draft.reviewer,
+      labels: [], artifact: { _tag: 'None' as const }, stage: 'Stage 1',
         order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.' })) },
   }
 }

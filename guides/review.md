@@ -8,10 +8,10 @@ reviews it on the page or in the conversation. Run the command printed by `work 
 fresh child. A review judges one deliverable against the artifact it names; the direction
 declares both.
 
-A task names a `stage`; its reviewer is the role of the stage named by that stage's outgoing
-Completion relation, served by AI staff. A pass moves the task to `Done`; a fix is `back` with
-feedback, with no fix relation stored. The owner reviews guidance proposals, never Task
-results: a hold or a break on a result is the reviewer's.
+A task names a `stage` for its worker role and the sender chooses its `reviewer` role (any
+role, including the worker's own for self-review), served by AI staff. A pass moves the task to
+`Done`; a fix is `back` with feedback, with no fix relation stored. The owner reviews guidance
+proposals, never Task results: a hold or a break on a result is the reviewer's.
 
 Quote exact passages in the reviewed file images. A task report gives one outcome for each
 criterion printed by wait, with the complete pinned criterion in the outcome's `criterion`
@@ -34,8 +34,8 @@ A finding carries `{ text, evidence }` and names a problem the criteria do not c
 
 A live-runtime ticket reviews one deliverable over a multi-repo artifact set. Each part reads or
 writes its own artifact, the outcomes cite the artifact they observed, and the operations the parts
-started are part of the evidence. Every task's reviewer comes from its stage's outgoing Completion
-relation and is a role served by AI staff.
+started are part of the evidence. Every task's reviewer is the sender's chosen role, stored on the task, and is a role served by
+AI staff.
 
 ## Carried results in a run
 

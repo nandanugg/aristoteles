@@ -27,7 +27,7 @@ the result one task owes; the artifact is where it lands.
 Three shapes cover most work:
 
 - **A document region** (Shape A) is a region deliverable with `Read`/`Write` artifacts, a
-  confirmation stage whose role reviews through a Completion relation, and a publish `Operation`.
+  confirmation stage in the flow, a sender-chosen reviewer, and a publish `Operation`.
 - **A recurring fan-out refresh** (Shape B) is a root run whose `run` names its `basis`, a
   change-set stage that computes changed versus unchanged items, generated parts carrying item
   `labels`, carried unchanged items from the basis run's `Done` collection, and a run `budget`
@@ -133,10 +133,10 @@ A task is one brief for one stage under one accepted direction version, with the
 place it and a review that decides it. Its `labels` place the deliverable and its `artifact`
 names the artifact it works on. A task has a key, name, summary, brief, `stage`, direction
 version, labels, artifact, run settings (`run: None | Run { basis, budget, concurrency }`), and
-questions. The stage names a stage of the direction version: its `role` works the task, and its
-reviewer is the role of the stage named by that stage's outgoing Completion relation. Both are
-derived and never stored on the task. The summary is written for the owner in Pyramid order;
-the brief is the staff instruction. A leaf task is one attempt. A parent task owns a partition
+questions. The stage names a stage of the direction version: its `role` works the task, and
+the sender chooses the task's stored `reviewer` role (any role, including its own for
+self-review). The summary is written for the owner in Pyramid order; the brief is the staff
+instruction. A leaf task is one attempt. A parent task owns a partition
 of parts. A part inherits its parent's labels (own labels override by name), states its
 artifact explicitly, and has no run settings (`run: None`).
 
@@ -189,9 +189,9 @@ feedback, and pickup checks capacity like any start.
 ## Splits and contracts
 
 A partition has `why`, `reviewFit`, and one or more parts. Each part names its task, name,
-summary, brief, `stage`, order, why it fits, its `labels` (the item values it works on), and
-its explicit `artifact`; it has no `run`. Its role and reviewer derive from its stage and its
-outgoing Completion relation. No part stores a stage range.
+summary, brief, `stage`, `reviewer`, order, why it fits, its `labels` (the item values it works
+on), and its explicit `artifact`; it has no `run`. Its role comes from its stage and its
+`reviewer` is the sender's chosen role stored on the child task. No part stores a stage range.
 The order is:
 
 - `Independent` — starts on its own.

@@ -108,15 +108,14 @@ A returned task joins the work queue and stays with its stage: whichever staff s
 stage's role now continues from the previous result and the feedback, with every break or broken
 promise and its evidence, and pickup checks capacity as for any start.
 
-## A stage reviewed through its Completion relation
+## A task and its chosen reviewer
 
-A task names a stage; its reviewer is the role of the stage named by that stage's outgoing
-Completion relation, served by AI staff, so every review waits for a fresh child of that role.
-Every stage has exactly one outgoing `Completion`, no relation points from a stage to itself,
-and the `to` stage of that Completion is the reviewing stage whose role reviews work in the
-`from` stage. When the deliverable is a document region, this is Shape A:
-`Read`/`Write` artifacts, a confirmation stage reached by a Completion relation, and a publish
-`Operation` tracked with `work track`.
+A task names a stage for its worker role and the sender chooses its `reviewer` role, served by
+AI staff (any role, including the worker's own for self-review), so every review waits for a
+fresh child of that role. Relations describe the flow: no relation points from a stage to
+itself, and Completion relations impose no completion count. When the deliverable is a document
+region, this is Shape A: `Read`/`Write` artifacts, a confirmation stage, a chosen reviewer, and
+a publish `Operation` tracked with `work track`.
 
 The reviewer reports ordinary task review facts (work guide review): one outcome for each
 pinned criterion, with the evidence it rests on. `Holds` moves the task to Done; `Breaks`

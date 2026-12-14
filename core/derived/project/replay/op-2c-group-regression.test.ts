@@ -79,7 +79,8 @@ const partition = (parts: readonly Of<typeof TaskKey>[], project: Project, paren
   const { key: ignored, ...draft } = draftFor(project, parent, host, maker)
   const part = (task: Of<typeof TaskKey>) => ({
     task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
- labels: [], artifact: { _tag: 'None' as const },    stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
+    reviewer: draft.reviewer,
+    labels: [], artifact: { _tag: 'None' as const }, stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
   })
   return {
     ...draft, _tag: 'Partition' as const,

@@ -196,6 +196,7 @@ move:
             - Only the changed endpoint behavior ships.
         brief: Ship the API change.
         stage: Build
+        reviewer: role:reviewer
         order: { _tag: Independent }
         why: The API is one deliverable.
         labels: []
@@ -208,6 +209,7 @@ move:
             - It runs after the API change is reported.
         brief: Prove the API change.
         stage: Check
+        reviewer: role:reviewer
         order: { _tag: Serial, after: [task:api], needs: Result }
         why: The check uses the API.
         labels: []

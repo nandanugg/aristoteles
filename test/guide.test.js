@@ -204,9 +204,10 @@ test('the shipped topics describe the owner summary and the staff brief', () => 
 test('the shipped topics describe stages, relations, role icons and staff subagents', () => {
   const task = readFileSync(join(ROOT, 'guides/task.md'), 'utf8')
   expect(task).toContain('stage: Build')
+  expect(task).toContain('reviewer: role:reviewer')
   expect(task).toContain('required `relations` array')
   expect(task).toContain('no reviewer field')
-  expect(task).toContain('outgoing `Completion` relation')
+  expect(task).toContain('Relations impose no completion count')
   expect(task).not.toContain('reviewer: { _tag: Role')
   const onboarding = readFileSync(join(ROOT, 'guides/onboarding/draft.md'), 'utf8')
   expect(onboarding).toContain('icon: https://example.com/icons/host.svg')

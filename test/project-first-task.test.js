@@ -364,7 +364,8 @@ exec sleep 90
     writeFileSync(join(dir, 'sample.md'), 'Local first result\n')
     const task = async (key, name) => {
       put('task.yaml', { key, name, summary: { lead: 'Write the local result', points: ['Write the local result'] }, brief: 'Write the local result', stage: 'Write the result',
-        direction: accepted, labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } })
+        direction: accepted, reviewer: 'role:pipeline',
+        labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' } })
       await apply(['send', await basis(), '--file=task.yaml'], hostToken, name + ' open')
     }
     const key = 'task:first'
@@ -490,11 +491,13 @@ exec sleep 90
 
     const treePart = (key, title, order = { _tag: 'Independent' }) => ({
       task: key, name: title, summary: { lead: 'Complete the assigned part.', points: ['Complete the assigned part.'] }, brief: 'Complete the assigned part.',
-      stage: 'Write the result', order, why: 'This part fits one attempt.', labels: [], artifact: { _tag: 'None' },
+      stage: 'Write the result', order, why: 'This part fits one attempt.', reviewer: 'role:pipeline',
+      labels: [], artifact: { _tag: 'None' },
     })
     put('split.yaml', { key: 'task:tree',
       name: 'Stage partition', summary: { lead: 'Work through the direction in order.', points: ['Work through the direction in order.'] }, brief: 'Work through the direction in order.', stage: 'Write the result',
-      direction: accepted, labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' },
+      direction: accepted, reviewer: 'role:pipeline',
+      labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' },
     partition: {
       why: 'Separate preparation from the remaining work.', reviewFit: 'Review the handoff in one pass.',
       parts: [treePart('task:prepare', 'Prepare'),
@@ -505,7 +508,8 @@ exec sleep 90
     const looped = (parts) => ({
       key: 'task:tree',
       name: 'Stage partition', summary: { lead: 'Work through the direction in order.', points: ['Work through the direction in order.'] }, brief: 'Work through the direction in order.', stage: 'Write the result',
-      direction: accepted, labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' },
+      direction: accepted, reviewer: 'role:pipeline',
+      labels: [], artifact: { _tag: 'None' }, run: { _tag: 'None' },
       partition: { why: 'Separate the work.', reviewFit: 'Review the handoff in one pass.', parts },
     })
     const serial = (key, title, after) => treePart(key, title, { _tag: 'Serial', after, needs: 'Result' })

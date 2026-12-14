@@ -348,7 +348,8 @@ test('the shipped CLI keeps the observation duty through two splits', () => with
   writeFileSync(join(dir, 'output'), '7')
   const part = (key: string) => ({
     task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-    stage: 'host', labels: [], artifact: { _tag: 'None' as const }, order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
+    stage: 'host', reviewer: 'role:pipeline',
+    labels: [], artifact: { _tag: 'None' as const }, order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
   })
   const plan = (parts: ReturnType<typeof part>[]) => ({
     why: 'Separate the work by purpose.', reviewFit: 'The handoff can be reviewed in one pass.', parts,

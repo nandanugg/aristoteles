@@ -12,15 +12,15 @@ file's top-level record.
 
 A partition has `why`, `reviewFit`, and one or more `parts`. Split the work by meaning and
 deliverable, and say what fits in one cross-part review. Each part provides `task`, `name`,
-`summary`, `brief`, `stage`, `order`, `why` it fits, `labels`, and `artifact`. A part's
-`labels` are the item values it works on: it inherits its parent's labels, and its own labels
-override a same-name parent label. Its `artifact` is stated explicitly as
+`summary`, `brief`, `stage`, `reviewer`, `order`, `why` it fits, `labels`, and `artifact`. A
+part's `labels` are the item values it works on: it inherits its parent's labels, and its own
+labels override a same-name parent label. Its `artifact` is stated explicitly as
 `{ _tag: None }` or `{ _tag: Named, name, instance }`, never inherited. `PartDraft` has no
 `run` field: only a root task's `run` carries settings. The direction declares every label
 name a part uses. `stage` is a stage name of the pinned accepted direction version: the
-stage's role works the part, and the reviewer is the role of the stage named by the stage's
-outgoing Completion relation. Role and reviewer are derived, never stored on a part. No part
-stores a stage range. `order` is `{ _tag: Independent }`,
+stage's role works the part, and the sender chooses the part's `reviewer` role (any role,
+including the worker's own for self-review). The child task stores that reviewer choice; it is
+not derived from a Completion relation. No part stores a stage range. `order` is `{ _tag: Independent }`,
 `{ _tag: Serial, after: [earlier part keys], needs: Finished | Result }`, or
 `{ _tag: Parallel }`.
 
@@ -109,6 +109,7 @@ summary:
     - The parent review reads the changed and carried results together.
 brief: Refresh the changed catalog items and carry the unchanged ones.
 stage: Refresh
+reviewer: role:reviewer
 direction:
   kind: Direction
   name: Refresh the catalog
@@ -136,6 +137,7 @@ partition:
           - Item 3 is the only entry that changed.
       brief: Publish item 3.
       stage: Refresh
+      reviewer: role:reviewer
       order: { _tag: Independent }
       why: Item 3 changed.
       labels:
@@ -150,6 +152,7 @@ partition:
           - Item 7 is the only entry that changed.
       brief: Publish item 7.
       stage: Refresh
+      reviewer: role:reviewer
       order: { _tag: Independent }
       why: Item 7 changed.
       labels:
@@ -173,6 +176,7 @@ parts:
         - Only the named region changes.
     brief: Publish the region.
     stage: Edit
+    reviewer: role:reviewer
     order: { _tag: Independent }
     why: The region is one deliverable.
     labels:
@@ -189,6 +193,7 @@ parts:
         - It cites the published region.
     brief: Publish the summary.
     stage: Edit
+    reviewer: role:reviewer
     order: { _tag: Serial, after: [task:region], needs: Result }
     why: The summary uses the published region.
     labels:

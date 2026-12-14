@@ -5,8 +5,8 @@ deliverable produced against declared artifacts: a document region, a data set, 
 ticket over several repositories. The `work` CLI and the local Project page read the same SQLite
 journal. The owner accepts reviewed directions and staffing, approves activation and the artifact
 set, and opens work. A bound host sends a leaf task; the role of the task's stage works it,
-and the role of the stage named by that stage's outgoing Completion relation reviews it, both
-from the same accepted versions.
+and the sender chooses the reviewer role stored on the task (any role, including its own for
+self-review), both from the same accepted versions.
 
 Only the one owner can access the project. There is no identity, login, or invite for anyone
 else. The owner reviews guidance proposals, never Task results.
@@ -228,9 +228,10 @@ each have their own journal, page unit, port and folders.
    binds it. There is no second host launch. The owner never runs a setup or session
    command. The owner chooses **Start work** once the host session is Live.
 3. Send a leaf task naming one `stage` of a pinned accepted direction; the stage's role works
-   it, and the reviewer is the role of the stage named by the stage's outgoing Completion
-   relation. A task carries its `labels`, its explicit `artifact`, and its `run` (`None` or
-   `Run { basis, budget, concurrency }`); a part states its artifact and has no `run`. Staff
+   it, and the sender chooses its `reviewer` role (any role, including self-review). A task
+   carries its `labels`, its explicit `artifact`, and its `run` (`None` or
+   `Run { basis, budget, concurrency }`); a part states its reviewer and artifact and has no
+   `run`. Staff
    use `work wait` and `work brief` to read the current task, then report their result
    against the task's artifact. The engine records command outcomes.
    A fresh reviewer supplies the assigned prompt outcomes and evidence. The task

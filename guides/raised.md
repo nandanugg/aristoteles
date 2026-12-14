@@ -59,12 +59,12 @@ review or the owner sends it back, read the reason with
 with `move: submit` and `input: { value, risk }` on the same proposal. If the assessment
 changes the cause, the old draft is withdrawn.
 
-## A stage reviewed through its Completion relation
+## A task and its chosen reviewer
 
-A task names a stage; its reviewer is the role of the stage named by that stage's outgoing
-Completion relation, served by AI staff. A break is ordinary review feedback, not a raise: the
-reviewer reports `Breaks` with its evidence and the task returns next or back by the normal
-review derivation (work guide live-work). A pass is `Done`; a fix is `back` with feedback, and
+A task names a stage for its worker role and the sender chooses its `reviewer` role (any role,
+including the worker's own for self-review), served by AI staff. A break is ordinary review
+feedback, not a raise: the reviewer reports `Breaks` with its evidence and the task returns
+next or back by the normal review derivation (work guide live-work). A pass is `Done`; a fix is `back` with feedback, and
 no fix relation is stored. The owner's choices here — take as is, drop, accept a proposal —
 remain coordination decisions; they never substitute for the reviewer's facts.
 
@@ -186,7 +186,7 @@ input:
         summary:
           lead: Confirm returns the checked region to Edit.
           points:
-            - Confirm's reviewer role is the editor role.
+            - Confirm checks the editor's deliverable.
         handsOver: The confirmed region and its review outcome.
         expectsBack: The region after any revision.
     standards:

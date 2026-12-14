@@ -51,6 +51,7 @@ const part = (task: Key, after: readonly Key[] = [], stage = 'Write') => ({
   order: after.length
     ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const },
+  reviewer: 'role:pipeline',
   labels: [], artifact: { _tag: 'None' as const },
   why: 'This part fits one attempt.',
 })
@@ -188,8 +189,9 @@ const openHosted = (journal: Journal) => Effect.gen(function* () {
   const live = active.sessions.get(session.key)
   if (live?._tag !== 'Live') throw new Error('Expected the bound host session')
   const { key, ...draft } = draftFor(active, undefined, host, maker)
+  const reviewer = (item: ReturnType<typeof part>) => ({ ...item, reviewer: maker.key })
   const root = yield* ownerInput(journal, { ...line(key), read: active.read, move: 'open', input: {
-    ...draft, _tag: 'Partition', partition: split(part(first, [], 'Stage 1'), part(second, [], 'Stage 1')),
+    ...draft, _tag: 'Partition', partition: split(reviewer(part(first, [], 'Stage 1')), reviewer(part(second, [], 'Stage 1'))),
   } })
   return { root: key, state: root.state, live }
 })

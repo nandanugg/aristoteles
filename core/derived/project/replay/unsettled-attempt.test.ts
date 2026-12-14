@@ -24,6 +24,7 @@ import { picked } from './itf.probe.ts'
 
 const part = (key: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }, stage = 'First') => ({
   task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage,
+ reviewer: 'role:pipeline',
  labels: [], artifact: { _tag: 'None' as const },  order, why: 'This part fits one attempt.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({

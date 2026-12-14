@@ -87,7 +87,8 @@ const partition = (parts: readonly Of<typeof TaskKey>[], project: Project, paren
   const { key: ignored, ...draft } = draftFor(project, parent, host, maker)
   const part = (task: Of<typeof TaskKey>) => ({
     task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
- labels: [], artifact: { _tag: 'None' as const },    stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
+    reviewer: draft.reviewer,
+    labels: [], artifact: { _tag: 'None' as const }, stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
   })
   return {
     ...draft, _tag: 'Partition' as const,
@@ -400,7 +401,8 @@ test('a released review returns at its original queue entry', () =>
 
 const fifoPart = (task: Of<typeof TaskKey>) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
- labels: [], artifact: { _tag: 'None' as const },  stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
+  reviewer: maker.key,
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
 })
 const contractLine = (key: string) => ({ line: 'Proposal', key: ProposalKey.make(key) } as const)
 const contractValue = (text: string) => ({
@@ -545,7 +547,8 @@ test('the host FIFO traces replay the derived queue and its dispatch guard', () 
       input: partition([directPart, nestedParent], state, orderParent) })).state
     state = (yield* staffInput(journal, { read: state.read, ...line(nestedParent), move: 'split',
       input: { why: 'Split the stage by meaning.', reviewFit: 'Each part fits one review.',
-        parts: [{ task: nestedPart, name: nestedPart, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Stage 1',
+        parts: [{ task: nestedPart, name: nestedPart, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: maker.key,
+        labels: [], artifact: { _tag: 'None' as const }, stage: 'Stage 1',
           order: { _tag: 'Independent' }, why: 'This part fits one attempt.' }] } })).state
     state = (yield* openRoot(journal, state, rootTask)).state
     expectConsistent(state)

@@ -73,10 +73,10 @@ const foundNow = Schema.decodeUnknownSync(FoundField)({ _tag: 'NotStarted', evid
 const partitionFor = (name: string) => ({ why: why('One part per section.'), reviewFit: why('One review.'), parts: [
   { task: TaskKey.make('task:' + name + '-a'), name: Name.make('Part A'), summary: Summary.make({ lead: Words.make('Do part A.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part A.'),
-    stage: Name.make('Write'), order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), labels: [], artifact: { _tag: 'None' as const } },
+    stage: Name.make('Write'), reviewer: RoleKey.make('role:pipeline'), order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), labels: [], artifact: { _tag: 'None' as const } },
   { task: TaskKey.make('task:' + name + '-b'), name: Name.make('Part B'), summary: Summary.make({ lead: Words.make('Do part B.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part B.'),
-    stage: Name.make('Write'), order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), labels: [], artifact: { _tag: 'None' as const } },
+    stage: Name.make('Write'), reviewer: RoleKey.make('role:pipeline'), order: { _tag: 'Independent' as const }, why: why('This fits one attempt.'), labels: [], artifact: { _tag: 'None' as const } },
 ] as const })
 const dropMove = (found: Of<typeof FoundField> = { _tag: 'None' }) =>
   ({ _tag: 'Drop', task: taskKey, why: why('Stop.'), found } as const)
@@ -559,7 +559,7 @@ test('an ask to split a Working task is refused at relay with the phase reason',
       { _tag: 'Split', task: taskKey, partition: { why: why('One part.'), reviewFit: why('One review.'), parts: [
         { task: TaskKey.make('task:split-a'), name: Name.make('Part A'), summary: Summary.make({ lead: Words.make('Do part A.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do part A.'),
-          stage: Name.make('Write'), order: { _tag: 'Independent' }, why: why('Fits one attempt.'), labels: [], artifact: { _tag: 'None' as const } },
+          stage: Name.make('Write'), reviewer: RoleKey.make('role:pipeline'), order: { _tag: 'Independent' }, why: why('Fits one attempt.'), labels: [], artifact: { _tag: 'None' as const } },
       ] }, risk: risky('A split changes the tree.') }))
     expect(code(refused)).toBe('InvalidInput')
     expect(String(Result.isFailure(refused) ? refused.failure.why : undefined)).toContain('Working')
@@ -609,10 +609,10 @@ test('a judged split is asked and applies only on the owner’s yes', () => with
       input: { attempt: 1, reason: 'TooBig', evidence: [artifactQuote] } })).state
     const partition = { why: why('One part per section.'), reviewFit: why('One review.'), parts: [
       { task: TaskKey.make('task:part-a'), name: Name.make('Part A'), summary: Summary.make({ lead: Words.make('Do part A.'), points: [Words.make('It fits one attempt.')] }),
-  brief: Brief.make('Do part A.'), stage: Name.make('Write'),
+  brief: Brief.make('Do part A.'), stage: Name.make('Write'), reviewer: RoleKey.make('role:pipeline'),
         order: { _tag: 'Independent' }, why: why('This fits one attempt.'), labels: [], artifact: { _tag: 'None' as const } },
       { task: TaskKey.make('task:part-b'), name: Name.make('Part B'), summary: Summary.make({ lead: Words.make('Do part B.'), points: [Words.make('It fits one attempt.')] }),
-  brief: Brief.make('Do part B.'), stage: Name.make('Write'),
+  brief: Brief.make('Do part B.'), stage: Name.make('Write'), reviewer: RoleKey.make('role:pipeline'),
         order: { _tag: 'Independent' }, why: why('This fits one attempt.'), labels: [], artifact: { _tag: 'None' as const } },
     ] } as const
     const asked = yield* relay(journal, raised, actKey('split'), { _tag: 'Split', task: taskKey, partition },

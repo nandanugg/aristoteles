@@ -2,8 +2,8 @@
 
 A task is one deliverable for one stage under one accepted direction version, with the labels
 that place it, the artifact it names, its optional run settings, and a review that decides it.
-The task names a `stage` of its direction version; the stage's `role` is the worker role, and
-the reviewer is the role of the stage that the stage's outgoing Completion relation points to.
+The task names a `stage` of its direction version and the `reviewer` role the sender chooses
+(any role, including the worker's own for self-review). The stage's `role` is the worker role.
 Everything here is about making a task that one attempt can finish and one review can judge.
 
 ## One deliverable
@@ -19,13 +19,12 @@ brief. If the brief needs "and" to join two outcomes, it is two tasks.
 
 `work send <token> --on=<read> --file=task.yaml` sends a root task; a part is sent inside a
 partition (work guide split). The file carries `key`, `name`, `summary`, `brief`, `stage` (a
-stage name of the pinned direction version), the complete accepted
-`direction: { number, value, acceptedIn }`, `labels`, `artifact`, and `run`. All of `labels`,
-`artifact`, and `run` are required: use `labels: []`, `artifact: { _tag: None }`, or
-`run: { _tag: None }` when the task has none. The task stores no `role` or `reviewer`: its role
-is the stage's role, and its reviewer is the role of the stage named by the stage's one
-outgoing Completion relation. Sending pins the reviewer role's responsibility version when AI
-staff serves it.
+stage name of the pinned direction version), `reviewer` (the role the sender chooses to review
+this task), the complete accepted `direction: { number, value, acceptedIn }`, `labels`,
+`artifact`, and `run`. All of `labels`, `artifact`, `run`, and `reviewer` are required: use
+`labels: []`, `artifact: { _tag: None }`, or `run: { _tag: None }` when the task has none. The
+task stores its stage's role as its worker role and the sender's `reviewer` choice. Sending
+pins the worker and reviewer roles' responsibility versions when AI staff serves them.
 
 A sender's correction of a raised task uses `work send-back` with `{ summary, brief, why }`; it
 replaces both the task's owner-facing Pyramid `summary` and its staff `brief`. The owner reads
@@ -50,6 +49,7 @@ summary:
     - The published artifact is ready for the owner to read.
 brief: Publish the pricing region and its review note.
 stage: Build
+reviewer: role:reviewer
 direction:
   kind: Direction
   name: Publish a region
@@ -67,9 +67,10 @@ run: { _tag: None }
 
 A direction lists ordered stages, each with a name, role, staff brief, and location, and the
 relations between them. A task names one of those stages and pins the whole accepted direction
-version as guidance; it stores no stage slice. The stage's role works the task, and the role of
-the stage that its outgoing Completion relation points to reviews the work. Say in the brief
-which part of the direction this task delivers, and leave the other stages to their own tasks.
+version as guidance; it stores no stage slice. The stage's role works the task, and the sender
+chooses its `reviewer` role when sending it (any role, including its own for self-review). Say
+in the brief which part of the direction this task delivers, and leave the other stages to
+their own tasks.
 A stage with no brief is a Direction fix or ordinary work with its usual evidence; the engine
 has no stage omission move.
 
@@ -220,12 +221,11 @@ Every stage names its role, its brief, and where the result lives. Stages are gu
 whole result, in order. A task stores no stage slice; it delivers the part of the stages its
 brief names.
 
-A `Delegation` relation sends work to its `to` stage. Every stage has exactly one
-outgoing `Completion` relation, and no relation points from a stage to itself. The `to` stage
-of that Completion relation is the reviewing stage: its role reviews work in the `from` stage.
-The reviewer of a task at a stage is therefore the role of the stage that stage's outgoing
-Completion points to; there is no stored fix relation. A pass moves the task to `Done`, and a
-fix is `back` with feedback.
+A `Delegation` relation sends work to its `to` stage; a `Completion` relation records a
+confirmation hand-off in the flow. Relations impose no completion count, and no relation points
+from a stage to itself. The sender chooses the reviewer when sending a task; that choice is
+stored on the task and is never derived from a Completion relation. There is no stored fix
+relation. A pass moves the task to `Done`, and a fix is `back` with feedback.
 
 ## Standards and scope
 

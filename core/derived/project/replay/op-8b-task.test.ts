@@ -96,7 +96,7 @@ const part = (
   task: TaskKey.make('task:' + key), name: Name.make('Part ' + key),
   summary: Summary.make({ lead: Words.make('Complete the part.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Complete the part.'),
-  stage, order, why: Rationale.make('This part fits one attempt.'), labels: [], artifact: { _tag: 'None' as const },
+  stage, reviewer: pipeline.key, order, why: Rationale.make('This part fits one attempt.'), labels: [], artifact: { _tag: 'None' as const },
 })
 
 const plan = (parts: readonly Of<typeof PartDraft>[]) => ({

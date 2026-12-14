@@ -47,10 +47,10 @@ record, and a list of Work role records under `work`. A Role is `{ key, name, ic
 responsibility }` and carries no `_tag`; its place under `host`, `pipeline`, or `work` names its
 kind. Use the checked records. Opening needs only the host and pipeline roles; a work role that
 the assessment shows is added later as a Role proposal. A later staffing proposal assigns that
-work role to AI staff; staffing admits no person. A task names a stage; its role is that stage's
-role, and its reviewer is the role of the stage named by the stage's outgoing Completion
-relation, served by AI staff. The owner reviews guidance proposals, not Task results. There is
-no identity, login, or invite for anyone else, ever.
+work role to AI staff; staffing admits no person. A task names a stage for its worker role, and
+the sender chooses its `reviewer` role (any role, including its own for self-review), served by
+AI staff. The owner reviews guidance proposals, not Task results. There is no identity, login,
+or invite for anyone else, ever.
 This complete example needs only the CLI values replaced:
 
 ```yaml
@@ -102,8 +102,8 @@ roles:
               - Reports the files and evidence its result rests on.
           introduction: Read the brief and the accepted direction.
           duties: [Build the assigned deliverable against its artifacts.]
-    # A work role for confirmation work. It is staffed below, and the Confirm stage's Completion
-    # relation points to it; tasks use the Build stage and derive their reviewer from it.
+    # A work role for confirmation work. It is staffed below; a task names the Confirm stage and
+    # may choose role:reviewer as its reviewer.
     - key: role:reviewer
       name: Reviewer
       icon: https://example.com/icons/reviewer.svg
@@ -206,10 +206,10 @@ unreachable.
 The new role is uncovered until a staffing proposal assigns it to AI staff. No stage may be
 worked while its role has no staff, so propose the staffing change after the role is accepted.
 A role given in the opening file counts the same way and needs staffing before tasks use it.
-A task's role and reviewer are both derived from its stage and that stage's outgoing Completion
-relation, and both are roles served by AI staff; the owner reviews guidance proposals, not Task
-results. Pipeline assesses raised work and drafts its fix; it is not the role of a stage unless a
-direction names it as a stage's role and a Completion points to that stage.
+A task's worker role comes from its stage, and its reviewer is the role the sender chooses
+(any role, including the worker's own for self-review); both are roles served by AI staff. The
+owner reviews guidance proposals, not Task results. Pipeline assesses raised work and drafts its
+fix; it is not the role of a stage unless a direction names it as a stage's role.
 
 ## The page and activation
 
@@ -233,9 +233,9 @@ resume`, `relaunch`, or `rollback` is a recovery path for the host when activati
 
 Before drafting a large direction, the host proposes the project's structure to the owner as
 options and asks: how many directions the work takes, how the standards are grouped, how the
-stages are ordered and related, which roles work them, and where each Completion points. Ask
-with a Question addressed to the owner and wait for the answer. The owner chooses the
-structure; the host does not pick one itself.
+stages are ordered and related, and which roles work them. Ask with a Question addressed to the
+owner and wait for the answer. The owner chooses the structure; the host does not pick one
+itself.
 
 ## Drafting proposals
 
@@ -246,10 +246,10 @@ with a `summary` for the owner and a `brief` for the staff). Each relation is `{
 kind, summary, handsOver, expectsBack }`:
 `from` and `to` are unique stage names of the same direction, `kind` is `Delegation` or
 `Completion`, `summary` is owner-facing Pyramid text, and `handsOver` and `expectsBack` are
-staff text (`Brief`). Every stage has exactly one outgoing `Completion` relation, no relation
-points from a stage to itself, and the `to` stage of that Completion is the stage whose role
-reviews work in the `from` stage. Write every summary in Pyramid order and never open it by repeating
-the item's own name. Only a declared label may appear on a task or scope a Standard, and every
+staff text (`Brief`). Relations impose no completion count and no relation points from a stage
+to itself. The sender chooses each task's `reviewer` role when sending it; it is stored on the
+task and never derived from a relation. Write every summary in Pyramid order and never open it
+by repeating the item's own name. Only a declared label may appear on a task or scope a Standard, and every
 artifact reference must name a declared artifact. Draft and submit the
 directions, staffing, responsibility changes, and role proposals through the journal.
 Use `work status` or `work onboard status` to find the read basis and
@@ -340,7 +340,7 @@ input:
         summary:
           lead: Confirm returns the checked deliverable to Build.
           points:
-            - Confirm's reviewer role is the builder role.
+            - Confirm checks the builder's deliverable.
         handsOver: The confirmed deliverable and its review outcome.
         expectsBack: The deliverable after any revision.
     standards:

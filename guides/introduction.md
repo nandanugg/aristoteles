@@ -6,9 +6,9 @@ ticket over several repositories. The `work` CLI and the local Project page read
 journal. The page is the project dashboard; the CLI is how the host and staff act.
 
 Only the one owner can access the project. There is no identity, login, or invite for anyone
-else. The owner reviews guidance proposals, never Task results; every task names a stage, and
-its reviewer is the role of the stage named by that stage's outgoing Completion relation, served
-by AI staff.
+else. The owner reviews guidance proposals, never Task results; every task names a stage and
+the sender chooses its reviewer role (any role, including its own for self-review), served by
+AI staff.
 
 ## The roles
 
@@ -34,8 +34,9 @@ The same records describe every deliverable; the Direction's labels, artifacts, 
 relations and its standards carry what differs.
 
 - **Shape A, a document region.** A Direction declares a region it writes and a brief it reads.
-  A build stage writes the region, a Completion relation points to a confirm stage whose role
-  reviews it, and a publish operation tracks the release.
+  A build stage writes the region, a confirm stage and Completion relation describe the
+  confirmation hand-off, the sender names the reviewer, and a publish operation tracks the
+  release.
 - **Shape B, a recurring fan-out refresh.** A root run's `run` names its `basis` and carries a
   `budget` in `tokens` and `minutes` and a `concurrency`. A change-set stage compares changed and
   unchanged items, generated parts carry item `labels`, and unchanged items are carried from the
@@ -66,9 +67,9 @@ relations and its standards carry what differs.
    binds that same session. The owner never runs a setup or session command. When the bound host
    is Live, the owner starts work.
 5. **Send work.** The host or sender sends a task with an owner summary and a staff brief: one
-   `stage` of one accepted direction version (the stage's role works it, and its outgoing
-   Completion relation names its reviewer), the `labels` that place it, the `artifact` it names,
-   and its `run` settings when it is a root run. A larger result is split by meaning and
+   `stage` of one accepted direction version (the stage's role works it), the `reviewer` role
+   the sender chooses (any role, including self), the `labels` that place it, the `artifact` it
+   names, and its `run` settings when it is a root run. A larger result is split by meaning and
    deliverable into parts.
 6. **Attempt and review.** The assignee begins, does the work, and reports the result with the
    files and findings it observed against each artifact. ReadyToReview runs the pinned Command

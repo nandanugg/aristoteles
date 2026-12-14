@@ -118,7 +118,8 @@ const startReplacement = (journal: Journal, project: Project) =>
   }), ({ state }) => state)
 
 const chainPart = (key: Of<typeof TaskKey>) => ({
-  task: key, name: key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Write',
+  task: key, name: key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Write',
   order: { _tag: 'Independent' }, why: 'This part fits one attempt.',
 })
 const chainPlan = (key: Of<typeof TaskKey>) => ({

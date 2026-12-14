@@ -141,6 +141,7 @@ test('a fake host onboards using only work guide topics and their examples', () 
           name: acceptedDirection.subject.value.name,
           number: acceptedDirection.phase.number,
         },
+        reviewer: 'role:pipeline',
         labels: [
           { name: 'item', value: 'pricing-region' },
           { name: 'region', value: 'eu' },

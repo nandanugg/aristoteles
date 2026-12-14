@@ -74,7 +74,8 @@ const itemA = TaskKey.make('task:item-a')
 const itemB = TaskKey.make('task:item-b')
 const part = (task: Of<typeof TaskKey>, item: string) => ({
   task, name: 'Item ' + item, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', stage: 'Work',
-  order: { _tag: 'Independent' as const }, why: 'One item.', labels: [{ name: 'Item', value: item }],
+  order: { _tag: 'Independent' as const }, why: 'One item.', reviewer: 'role:pipeline',
+  labels: [{ name: 'Item', value: item }],
   artifact: { _tag: 'None' as const },
 })
 const plan = (...parts: ReturnType<typeof part>[]) => ({

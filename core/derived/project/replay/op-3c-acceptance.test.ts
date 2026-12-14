@@ -55,7 +55,8 @@ const groupSelected = Schema.decodeUnknownSync(Direction)({
   standards: [],
 })
 const part = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', labels: [], artifact: { _tag: 'None' as const }, stage: 'Write',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Write',
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const promises = (version: string) => [
@@ -100,7 +101,7 @@ const openParent = (journal: Journal, project: Project, key = parentKey, suffix 
       line: 'Task', key: draftKey, read: project.read, move: 'open',
       input: { _tag: 'Partition', ...draft, partition: {
         why: 'Run the independent parts together.', reviewFit: 'The handoff fits one review.',
-        parts: [part('first' + suffix), part('second' + suffix)].map((item) => ({ ...item, stage: draft.stage })),
+        parts: [part('first' + suffix), part('second' + suffix)].map((item) => ({ ...item, stage: draft.stage, reviewer: draft.reviewer })),
       } },
     })).state
   })

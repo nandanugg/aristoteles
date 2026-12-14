@@ -5,7 +5,7 @@ import type { QuestionRecipient } from './question.ts'
 import type { Project } from './records.ts'
 import { staffOf } from './staff.ts'
 import type { Task } from './task.ts'
-import { AttemptNumber, Brief, Name, Rationale, ReadPosition, StaffKey, Summary, TaskKey, type Of } from './values.ts'
+import { AttemptNumber, Brief, Name, Rationale, ReadPosition, RoleKey, StaffKey, Summary, TaskKey, type Of } from './values.ts'
 
 // Why a task waits: the admission gate plus the queue, capacity, session and attempt facts the
 // engine checks, in the engine's own order. The admission answers are a subset of these tags:
@@ -51,7 +51,9 @@ export const Partition = Schema.Struct({
 // open it. A part names the labels it was generated for and states its artifact explicitly;
 // only a part's task, order and why are stored on the parent.
 export const PartDraft = Schema.Struct({
-  task: TaskKey, name: Name, summary: Summary, brief: Brief, stage: Name, order: PartOrder, why: Rationale,
+  task: TaskKey, name: Name, summary: Summary, brief: Brief, stage: Name,
+  reviewer: RoleKey.pipe(Schema.annotate({ description: 'The role the sender chooses to review this part.' })),
+  order: PartOrder, why: Rationale,
   labels: Schema.Array(Label).check(Schema.makeFilter((labels) =>
     new Set(labels.map(({ name }) => name)).size === labels.length))
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed([])),
@@ -89,6 +91,7 @@ export const childLabels = (
 // A part's child draft merges its parent's labels, takes its own artifact and has no run.
 export const childDraft = (parent: Task, part: PartDraft) => ({
   name: part.name, summary: part.summary, brief: part.brief, stage: part.stage,
+  reviewer: part.reviewer,
   direction: parent.direction, labels: childLabels(parent, part), artifact: part.artifact,
   run: { _tag: 'None' as const },
 })

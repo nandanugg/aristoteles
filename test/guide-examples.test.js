@@ -103,7 +103,7 @@ test('guide direction examples carry relations and task examples name a stage', 
   for (const { path, value } of tasks) {
     expect(typeof value.stage, path + ' task stage').toBe('string')
     expect('role' in value, path + ' task has no role').toBe(false)
-    expect('reviewer' in value, path + ' task has no reviewer').toBe(false)
+    expect(typeof value.reviewer, path + ' task reviewer').toBe('string')
   }
 })
 test('guide examples carry the new role, label, artifact, run and evidence shapes', () => {
@@ -133,6 +133,7 @@ test('guide examples carry the new role, label, artifact, run and evidence shape
     expect('artifact' in value, path + ' task artifact').toBe(true)
     expect('run' in value, path + ' task run').toBe(true)
     for (const part of value.partition?.parts ?? []) {
+      expect(typeof part.reviewer, path + ' part reviewer').toBe('string')
       expect(Array.isArray(part.labels), path + ' part labels').toBe(true)
       expect('artifact' in part, path + ' part artifact').toBe(true)
       expect('facts' in part, path + ' part has no facts').toBe(false)

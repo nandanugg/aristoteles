@@ -29,6 +29,7 @@ const modeLabel = Schema.decodeUnknownSync(Label)({ name: 'mode', value: 'increm
 const runBudget = { tokens: { _tag: 'Limited' as const, max: TokenCount.make(1000) }, minutes: { _tag: 'Unlimited' as const } }
 const part = (task: Of<typeof TaskKey>, item: string, name = 'Item ' + item) => ({
   task, name, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', stage: 'Work',
+  reviewer: 'role:pipeline',
   labels: [itemLabel(item)], artifact: { _tag: 'None' as const },
   order: { _tag: 'Independent' as const }, why: 'One item.',
 })

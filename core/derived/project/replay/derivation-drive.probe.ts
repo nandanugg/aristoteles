@@ -107,6 +107,7 @@ const finding = { _tag: 'Finished', evidence: [{
 
 const part = (task: Task, key: string) => ({
   task: TaskKey.make(key), name: task.name, summary: task.summary, brief: task.brief, stage: task.stage,
+  reviewer: 'role:pipeline',
   labels: [], artifact: { _tag: 'None' as const },
   order: { _tag: 'Independent' as const }, why: 'One attempt.',
 })
