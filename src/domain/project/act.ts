@@ -5,13 +5,13 @@ import { PartitionDraft, taskDropDisposition, taskMembership } from './task-tree
 import { FoundField, attemptToDrop, raisedReason, unsettledAttempt } from './task.ts'
 import { line, Risk } from './lines.ts'
 import {
-  EventNumber, Goal, Markdown, ProposalKey, QuestionKey, Rationale, RelayedActKey,
-  StaffSessionKey, StoredActor, TaskKey, type Of,
+  EventNumber, Goal, HostWait, Markdown, ProposalKey, QuestionKey, Rationale, RelayedActKey,
+  RetryLimit, StaffSessionKey, StoredActor, TaskKey, type Of,
 } from './values.ts'
 
-// The finite ActMove is exactly one existing line move, with its checked input. Only the
-// judged split move carries the host's risk judgement; every other move's destination
-// and risk follow its bucket (B24).
+// The finite ActMove is one existing line action, with its checked input; Settings opens
+// and accepts the Settings draft on the owner's behalf. Only the judged split move carries
+// the host's risk judgement; every other move's destination and risk follow its bucket (B24).
 export const ActMove = Schema.Union([
   Schema.TaggedStruct('Answer', { owner: QuestionOwner, key: QuestionKey, answer: Answer }),
   Schema.TaggedStruct('SendBack', { proposal: ProposalKey, why: Rationale }),
@@ -21,6 +21,8 @@ export const ActMove = Schema.Union([
   Schema.TaggedStruct('Start', {}),
   Schema.TaggedStruct('Drop', { task: TaskKey, why: Rationale, found: FoundField }),
   Schema.TaggedStruct('Accept', { proposal: ProposalKey }),
+  // The owner's settings change: its values and the owner's reason.
+  Schema.TaggedStruct('Settings', { retryLimit: RetryLimit, hostWait: HostWait, why: Rationale }),
   Schema.TaggedStruct('Split', { task: TaskKey, partition: PartitionDraft, risk: Risk }),
 ])
 export type ActMove = Of<typeof ActMove>
@@ -68,6 +70,7 @@ export type Bucket = 'Direct' | 'Ask' | 'Judged'
 export const moveBucket = (move: ActMove): Bucket => {
   switch (move._tag) {
     case 'Answer': case 'SendBack': case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Start':
+    case 'Settings':
       return 'Direct'
     case 'Drop': case 'Accept': return 'Ask'
     case 'Split': return 'Judged'
@@ -110,7 +113,7 @@ export const moveChangedIn = (project: Project, move: ActMove): Of<typeof EventN
     case 'SendBack': case 'Accept': return proposalOf(project, move)?.changedIn
     case 'Back': case 'TakeAsIs': case 'TryAgain': case 'Drop': case 'Split':
       return project.tasks.get(move.task)?.changedIn
-    case 'Start': return project.changedIn
+    case 'Start': case 'Settings': return project.changedIn
   }
 }
 
@@ -157,6 +160,9 @@ export const moveProblem = (project: Project, move: ActMove): Of<typeof Rational
         return invalid(`The proposal is ${proposal.phase._tag}; only a proposal waiting for the owner can be accepted.`)
       return undefined
     }
+    case 'Settings':
+      return project.phase._tag === 'Active' || project.phase._tag === 'Started'
+        ? undefined : invalid('A relayed settings change applies only after activation.')
     case 'Drop': {
       const task = project.tasks.get(move.task)
       if (!task) return invalid('The task does not exist.')

@@ -8,8 +8,9 @@ import { Authority, submit } from '../actions/project.ts'
 import { recordTaskCommands } from '../actions/task.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
-  ActMove, Direction, FoundField, Goal, Markdown, ModelName, Name, ProposalKey, QuestionKey, Rationale, ReadPosition,
-  Partition, ProposalValue, RelayedActKey, responsibilityOf, Risk, RoleKey, ShortAnswer, StaffingPlan, staffingPlanOf, staffingVersion, TaskKey, actLine, boundHostSession,
+  ActMove, Direction, FoundField, Goal, HostWait, Markdown, ModelName, Name, ProposalKey, QuestionKey, Rationale, ReadPosition,
+  Partition, ProposalValue, RelayedActKey, RetryLimit, responsibilityOf, Risk, RoleKey, ShortAnswer, StaffingPlan, staffingPlanOf, staffingVersion, TaskKey, actLine, boundHostSession,
+  settingsOf, settingsVersion,
   type Of, type Project,
 } from '../schema/project.ts'
 import type { Journal } from '../services/project.ts'
@@ -127,6 +128,30 @@ test('a direct Start relay opens work from Active', () => withJournal((path) =>
     const committed = yield* relay(journal, active, actKey('start'), { _tag: 'Start' })
     expect(committed.state.phase).toMatchObject({ _tag: 'Started' })
     expect(committed.following.map(({ line, move }) => [line, move])).toEqual([['Project', 'start']])
+  }))),
+))
+
+test('a relayed Settings act opens and accepts the settings change at once', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const state = (yield* working(journal)).state
+    const move = { _tag: 'Settings' as const, retryLimit: RetryLimit.make(2), hostWait: HostWait.make(5),
+      why: why('Reviews need a second try.') }
+    const committed = yield* relay(journal, state, actKey('settings'), move,
+      { text: 'Set retries to two and host wait to five minutes.' })
+    expect(committed.following.map(({ line, move: name }) => [line, name])).toEqual([
+      ['Proposal', 'open'], ['Proposal', 'accept'], ['Project', 'apply'],
+    ])
+    expect(committed.state.acts.get(actKey('settings'))).toMatchObject({
+      move, phase: { _tag: 'Applied', in: committed.following[1]!.number },
+    })
+    expect(settingsVersion(committed.state, journalGuidance(journal).snapshot())).toMatchObject({
+      number: 2, value: { _tag: 'Settings', retryLimit: 2, hostWait: 5 },
+    })
+    expect(settingsOf(committed.state, journalGuidance(journal).snapshot())).toMatchObject({ retryLimit: 2, hostWait: 5 })
+    const proposalKey = committed.following[0]?.line === 'Proposal' ? committed.following[0].key : undefined
+    expect(proposalKey).toBeDefined()
+    expect(proposalKey && committed.state.proposals.get(proposalKey)?.phase._tag).toBe('Accepted')
   }))),
 ))
 

@@ -1,7 +1,7 @@
 import { Result } from 'effect'
 import {
-  ActMove, DirectionVersion, EventNumber, Name, ProposalValue, Rationale, ReadPosition, acceptedVersion, budgetSpent, guidanceKey, newApprovedArtifacts, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership, workSession,
-  type Of, type Project, type Proposal, type ProposalKey, type StoredEvent, type Task, type TaskKey, type Timestamp, type Version,
+  ActMove, DirectionVersion, EventNumber, Name, ProposalKey, ProposalValue, Rationale, ReadPosition, acceptedVersion, budgetSpent, guidanceKey, newApprovedArtifacts, parentOf, pendingContract, pendingFix, runLimit, TASK_DEPTH_CAP, taskCommandRules, taskDepth, taskMembership, workSession,
+  type Of, type Project, type Proposal, type StoredEvent, type Task, type TaskKey, type Timestamp, type Version,
 } from '../schema/project.ts'
 import { addedBudget, runOpenedAt, runSpentTokens, type History } from './history.ts'
 import { reviewCohort, reviewCohortOf } from './host-review.ts'
@@ -30,7 +30,22 @@ const splitFrom = (phase: Of<typeof Task>['phase']['_tag'] | undefined) => {
   }
 }
 
-// The exact ordinary move a stored act applies. The move's own guard still decides it.
+// A Settings act is the owner's acceptance of a fresh Settings draft. The draft is named by
+// the Act event number the caller is folding: the state after that event reads at that number.
+const settingsProposalKey = (project: Project) =>
+  ProposalKey.make('proposal:relay-' + String(project.read))
+
+const settingsOpenMove = (project: Project, move: Extract<ActMove, { _tag: 'Settings' }>): MoveInput => ({
+  line: 'Proposal', key: settingsProposalKey(project), from: null, move: 'open', input: {
+    subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' },
+    value: { _tag: 'Settings', retryLimit: move.retryLimit, hostWait: move.hostWait },
+  },
+})
+
+const settingsAcceptMove = (key: Of<typeof ProposalKey>): MoveInput =>
+  ({ line: 'Proposal', key, from: 'Drafting', move: 'accept', input: {} })
+
+// The exact ordinary move a stored act applies, or the Settings draft open and its accept.
 export const ordinaryMove = (project: Project, move: Of<typeof ActMove>): MoveInput => {
   switch (move._tag) {
     case 'Answer':
@@ -54,9 +69,19 @@ export const ordinaryMove = (project: Project, move: Of<typeof ActMove>): MoveIn
     }
     case 'Accept':
       return { line: 'Proposal', key: move.proposal, from: 'WaitingForOwner', move: 'accept', input: {} }
+    case 'Settings':
+      return settingsOpenMove(project, move)
     case 'Split':
       return { line: 'Task', key: move.task, from: splitFrom(project.tasks.get(move.task)?.phase._tag), move: 'split', input: move.partition }
   }
+}
+
+// Every ordinary move an act applies. A Settings act opens its Settings draft and accepts
+// it in the same batch; the acceptance is the existing draft-accept path.
+export const relayedMoves = (project: Project, move: Of<typeof ActMove>): readonly MoveInput[] => {
+  if (move._tag !== 'Settings') return [ordinaryMove(project, move)]
+  const open = settingsOpenMove(project, move)
+  return [open, settingsAcceptMove(settingsProposalKey(project))]
 }
 
 // A split parent collects the exact Done results of its current direct parts as soon as the last
@@ -258,7 +283,7 @@ const followingMovesFor = (
   if (event.line === 'Act') {
     const act = project.acts.get(event.key)
     if (act?.phase._tag !== 'Applied' || (event.from !== null && event.move !== 'accept')) return undefined
-    return [ordinaryMove(project, act.move)]
+    return relayedMoves(project, act.move)
   }
   if (event.line === 'Session') {
     const input = { session: event.key }

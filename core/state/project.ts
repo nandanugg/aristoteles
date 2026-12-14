@@ -1,4 +1,4 @@
-import { companionKind, questionRetirement, requiredFollowing, ordinaryMove, type MoveInput } from './required-following.ts'
+import { companionKind, questionRetirement, requiredFollowing, relayedMoves, type MoveInput } from './required-following.ts'
 import { meterEvent, noGuidance, noHistory, type Completed, type History } from './history.ts'
 import { returnedParts } from './parent-review.ts'
 import { acceptedDirection, changedPartition, childDraft, validatePartition } from './task-tree.ts'
@@ -309,14 +309,19 @@ const precheckActMove = (
   // A direct move is applied at once, so its guard runs against the host's read.
   // An asked move is checked when the owner says yes, not when the host relays it.
   if (act.phase._tag !== 'Applied') return Result.succeed(project)
-  const number = EventNumber.make(event.number + 1)
-  const positioned = { ...project, read: ReadPosition.make(event.number) }
-  const applied = applyStoredEvent(
-    positioned,
-    { ...ordinaryMove(project, act.move), number, actor: { _tag: 'Human' }, read: event.read, at: event.at },
-    history,
-  )
-  return Result.isFailure(applied) ? Result.fail(applied.failure) : Result.succeed(project)
+  // The move and every companion it opens in this batch are checked in order; a Settings
+  // act opens its draft and accepts it as two events.
+  let current: Project = { ...project, read: ReadPosition.make(event.number) }
+  let read = event.read
+  for (const move of relayedMoves(current, act.move)) {
+    const number = EventNumber.make(Number(readPosition(current)) + 1)
+    const applied = applyStoredEvent(current,
+      { ...move, number, actor: { _tag: 'Human' }, read, at: event.at }, history)
+    if (Result.isFailure(applied)) return Result.fail(applied.failure)
+    current = applied.success
+    read = current.read
+  }
+  return Result.succeed(project)
 }
 
 const applyStoredEvent = (

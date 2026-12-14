@@ -42,7 +42,11 @@ const relaying = (
   if (existing) return wrongMove('An ask for that exact move is already open as ' + existing.key + '.')
   return Result.succeed({
     key, move, words, risk, relayedBy: actor.key, askedIn: number,
-    phase: risk._tag === 'Direct' ? { _tag: 'Applied', in: EventNumber.make(number + 1) } : { _tag: 'Asked' },
+    // A Settings act opens its settings draft and accepts it in the same append, so its
+    // acceptance is the second following event; every other direct act applies on the next.
+    phase: risk._tag === 'Direct'
+      ? { _tag: 'Applied', in: EventNumber.make(number + (move._tag === 'Settings' ? 2 : 1)) }
+      : { _tag: 'Asked' },
     changedIn: number,
   })
 }
