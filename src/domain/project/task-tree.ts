@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { applicableContract } from './contract.ts'
-import { Label, Named, taskRole } from './direction.ts'
+import { type Direction, declaredLabels, Label, Named, taskRole } from './direction.ts'
 import type { QuestionRecipient } from './question.ts'
 import type { Project } from './records.ts'
 import { staffOf } from './staff.ts'
@@ -62,6 +62,20 @@ export const PartDraft = Schema.Struct({
 export const PartitionDraft = Schema.Struct({
   why: Rationale, reviewFit: Rationale, parts: Schema.NonEmptyArray(PartDraft),
 })
+// One admission wording for a task or part draft: its labels and named artifact must be
+// declared by its own direction. The direction is the single declaration of both.
+export const labelArtifactProblem = (
+  direction: Direction,
+  draft: Readonly<{ labels: readonly Of<typeof Label>[]; artifact: Of<typeof PartDraft>['artifact'] }>,
+): Of<typeof Rationale> | undefined => {
+  const declared = declaredLabels(direction)
+  if (!draft.labels.every(({ name }) => declared.has(name)))
+    return Rationale.make('A label is not declared by its direction. Add it to the direction or use a declared label.')
+  const { artifact } = draft
+  if (artifact._tag === 'Named' && !direction.artifacts.some(({ name }) => name === artifact.name))
+    return Rationale.make('An artifact is not declared by its direction. Add it to the direction or use a declared artifact.')
+  return undefined
+}
 export const partOf = ({ task, order, why }: Of<typeof PartDraft>): Of<typeof Part> =>
   ({ task, order, why })
 // A child inherits its parent's labels; the part's own labels override a same-name parent label.

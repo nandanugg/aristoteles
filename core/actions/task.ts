@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { Rationale, refuse, declaredLabels, guidanceKey, liveSession, activeWork, boundHostSession, staffOfSession, taskRole, taskReviewer, taskLine, type CommandOutcome, type Of, type Refusal, type Project, type StoredEvent, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
+import { Rationale, refuse, guidanceKey, labelArtifactProblem, liveSession, activeWork, boundHostSession, staffOfSession, taskRole, taskReviewer, taskLine, type CommandOutcome, type Of, type Refusal, type Project, type StoredEvent, type Task, type TaskKey, type TaskDraft, type TaskDraftWithPartition, type ReadPosition } from '../schema/project.ts'
 import type { Committed, Journal } from '../services/project.ts'
 import type { History } from '../state/history.ts'
 import { Authority, recordObserved, submit } from './project.ts'
@@ -15,15 +15,8 @@ export const sendTask = (
   const direction = value?._tag === 'Direction' ? value : undefined
   if (!direction)
     return yield* Effect.fail(refuse('Stale', Rationale.make('The task direction is not in the shared guidance store.')))
-  const declared = declaredLabels(direction)
-  if (!input.labels.every((label) => declared.has(label.name)))
-    return yield* Effect.fail(refuse('InvalidInput', Rationale.make(
-      'A task label is not declared by its direction. Add it to the direction or use a declared label.')))
-  const artifact = input.artifact
-  if (artifact._tag === 'Named' &&
-      !direction.artifacts.some(({ name }) => name === artifact.name))
-    return yield* Effect.fail(refuse('InvalidInput', Rationale.make(
-      'A task names an artifact its direction does not declare.')))
+  const problem = labelArtifactProblem(direction, input)
+  if (problem) return yield* Effect.fail(refuse('InvalidInput', problem))
   return yield* submit(journal, { read, line: 'Task', key, move: 'open',
     input: 'partition' in input ? { ...input, _tag: 'Partition' } : { ...input, _tag: 'Brief' },
   })

@@ -11,7 +11,7 @@ import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
 import { hostRole,
-  EventNumber, Name, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredLabels, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, taskReviewer, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
+  EventNumber, Name, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, labelArtifactProblem, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, taskReviewer, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
   type LiveSession, type Of, type PartitionDraft, type Project, type ProjectEvent, type ProposalValue, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
@@ -85,14 +85,8 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
     work: Task['work'] | { readonly _tag: 'Parent'; readonly partition: PartitionDraft; readonly previous: readonly Of<typeof TaskKey>[]; readonly acceptedIn: Of<typeof EventNumber> },
     phase: Task['phase'], partition?: PartitionDraft,
   ): Result.Result<Project, Refusal> => {
-    if (!draft.labels.every(({ name }) => declaredLabels(draft.direction.value).has(name)))
-      return Result.fail(refuse('InvalidInput', Rationale.make(
-        'A task label is not declared by its direction. Add it to the direction or use a declared label.')))
-    const artifact = draft.artifact
-    if (artifact._tag === 'Named' &&
-        !draft.direction.value.artifacts.some(({ name }) => name === artifact.name))
-      return Result.fail(refuse('InvalidInput', Rationale.make(
-        'A task names an artifact its direction does not declare.')))
+    const problem = labelArtifactProblem(draft.direction.value, draft)
+    if (problem) return Result.fail(refuse('InvalidInput', problem))
     if (parentOf(project, key) !== undefined && draft.run._tag !== 'None')
       return Result.fail(refuse('InvalidInput', Rationale.make('Only a root task carries run settings.')))
     const stage = draft.direction.value.stages.find(({ name }) => name === draft.stage)

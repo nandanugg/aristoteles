@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import {
-  DirectionVersion, Label, Named, Part, partOf, Rationale, actorFor, childLabels, itemLabels, versionKey,
+  DirectionVersion, Label, Named, Part, partOf, Rationale, actorFor, childLabels, itemLabels, labelArtifactProblem, versionKey,
   liveSession, parentOf, refuse, responsibilityOf, roleOf, sameActor, staffOf, staffingVersion,
   senderOf, taskBasisRun, taskDepth, taskMembership, type Of, type PartDraft, type PartitionDraft, type Project,
   type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent,
@@ -112,12 +112,8 @@ export const validatePartition = (
       return invalid('Give each part a distinct task key.')
     const stage = task.direction.value.stages.find(({ name }) => name === part.stage)
     if (!stage) return invalid('Name a stage of the task’s direction.')
-    if (!part.labels.every(({ name }) => task.direction.value.labels.includes(name)))
-      return invalid('A part label is not declared by its direction. Add it to the direction or use a declared label.')
-    const artifact = part.artifact
-    if (artifact._tag === 'Named' &&
-        !task.direction.value.artifacts.some(({ name }) => name === artifact.name))
-      return invalid('A part names an artifact its direction does not declare.')
+    const problem = labelArtifactProblem(task.direction.value, part)
+    if (problem) return invalid(problem)
     const completions = task.direction.value.relations.filter(({ kind, from }) =>
       kind === 'Completion' && from === stage.name)
     const completion = completions[0]
