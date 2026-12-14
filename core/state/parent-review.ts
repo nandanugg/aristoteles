@@ -544,10 +544,15 @@ export const namedPart = (
 // A part's own review captured this exact observation. A parent's whole-only capture is bound
 // to the parts that observed the same bytes at their own review; another sibling's Done
 // reference never obtains a return from genuine output (C7).
-const capturedBy = (review: CollectedReview, evidence: Of<typeof Evidence>): boolean =>
-  review.completion.outcomes.some((outcome) =>
-    outcome.evidence.observed._tag === 'CommandOutput' && outcome.evidence.source._tag !== 'Part' &&
-    sameObservation(outcome.evidence, evidence) === 'Same')
+const capturedBy = (review: CollectedReview, evidence: Of<typeof Evidence>): boolean => {
+  const observed = evidence.observed
+  if (observed._tag !== 'CommandOutput') return false
+  return review.completion.outcomes.some((outcome) => {
+    const held = outcome.evidence
+    if (held.observed._tag !== 'CommandOutput' || held.source._tag === 'Part') return false
+    return sameObservation(held.observed, observed) === 'Same'
+  })
+}
 
 // The part a routed command break returns: the named exact result and the observation it
 // captured. A name that resolves to a sibling which never saw these bytes routes nowhere.

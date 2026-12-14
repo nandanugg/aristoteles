@@ -34,21 +34,14 @@ export const CommandEvidence = Schema.Struct({
   observed: CommandOutput,
 }).pipe(Schema.annotate({ description: 'A command observation captured for a command outcome.' }))
 export type CommandEvidence = Of<typeof CommandEvidence>
-type Observation = Of<typeof Evidence>
-export const sameObservation = (left: Observation, right: Observation): 'Same' | 'Different' => {
-  if (left.observed._tag !== right.observed._tag) return 'Different'
-  if (left.observed._tag === 'CommandOutput' && right.observed._tag === 'CommandOutput')
-    return left.observed.command.text === right.observed.command.text &&
-      left.observed.exit === right.observed.exit &&
-      left.observed.stdout === right.observed.stdout &&
-      left.observed.stderr === right.observed.stderr ? 'Same' : 'Different'
-  if (left.observed._tag === 'Quote' && right.observed._tag === 'Quote')
-    return left.observed.file === right.observed.file &&
-      left.observed.lines.first === right.observed.lines.first &&
-      left.observed.lines.last === right.observed.lines.last &&
-      left.observed.text === right.observed.text ? 'Same' : 'Different'
-  return 'Different'
-}
+// One command observation is the same as another when its command bytes match. Prompt
+// evidence is a passage, never compared by this command-only equality.
+export const sameObservation = (
+  left: CommandEvidence['observed'],
+  right: CommandEvidence['observed'],
+): 'Same' | 'Different' =>
+  left.command.text === right.command.text && left.exit === right.exit &&
+    left.stdout === right.stdout && left.stderr === right.stderr ? 'Same' : 'Different'
 const holds = 'Holds'
 const breaks = 'Breaks'
 export const outcomeOf = <const Fields extends Schema.Struct.Fields>(fields: Fields) => Schema.Union([

@@ -83,18 +83,20 @@ export const reviewTask = (
     if (result._tag === 'Attempt') return quotedFile(evidence)
     return current ? findCurrentQuote(current.success, sources, evidence)?.file.file : quotedFile(evidence)
   }
-  const supported = (evidence: Of<typeof Evidence>, currentClaim: boolean) => evidence.observed._tag === 'Quote'
-    ? !!(currentClaim ? heldFile(evidence) : quotedFile(evidence))
+  const supported = (evidence: Of<typeof Evidence>, currentClaim: boolean) => {
+    const observed = evidence.observed
+    if (observed._tag === 'Quote') return !!(currentClaim ? heldFile(evidence) : quotedFile(evidence))
+    if (observed._tag !== 'CommandOutput') return false
     // A command observation is a receipt of its moment: only the capture this review took
     // counts. A parent's break or finding names the part it returns, which routes the return;
     // a claim that holds returns nothing, so it cites the parent's own capture without a name.
     // The bytes must be this review's own, never a part's older capture. A leaf cites the
     // observation its own review captured. The command text never proves bytes by itself.
-    : evidence.observed._tag === 'CommandOutput' &&
-      phase.outcomes.some((outcome) => sameObservation(outcome.evidence, evidence) === 'Same') &&
+    return phase.outcomes.some((outcome) => sameObservation(outcome.evidence.observed, observed) === 'Same') &&
       (result._tag === 'CollectedResults'
         ? currentClaim || (evidence.source._tag === 'Part' && namedPart(collected.success, evidence) !== undefined)
         : evidence.source._tag !== 'Part')
+  }
   if (facts.outcomes.some((outcome) => !supported(outcome.evidence, outcome._tag === 'Holds')) ||
       facts.findings.some(({ evidence }) => !supported(evidence, false))) {
     return Result.fail(refuse('InvalidEvidence', Rationale.make('Cite a passage in the result or its captured command output.')))
