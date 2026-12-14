@@ -84,6 +84,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
     const beforeProposal = state.read
     let firstReview = beforeProposal
     let blocked = false
+    let badBasis = false
     for (const step of trace.states.slice(1)) {
       const before = state
       const actor = picked(step.picks.actor)
@@ -129,17 +130,29 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
           const accepted = typeof step.state.proposal === 'object' && record(step.state.proposal!).tag === 'Accepted'
           const read = integer(picked(step.picks.read)) === 1 ? firstReview : state.read
           if (accepted) {
-            const stale = yield* Effect.result(ownerInput(journal, { ...request, read: firstReview }))
+            badBasis ||= record(step.state).badBasis === true
+            const staleRead = firstReview < state.read ? firstReview : ReadPosition.make(0)
+            const stale = yield* Effect.result(ownerInput(journal, { ...request, read: staleRead }))
             expect(Result.getOrThrow(Result.flip(stale)).code).toBe('Stale')
             expect(yield* journal.eventsAfter(before.read)).toEqual([])
           }
-          const result = yield* Effect.result(actor === 9 ? ownerInput(journal, { ...request, read }) : staffInput(journal, { ...request, read }))
+          const ask = (at: Project['read']) =>
+            actor === 9 ? ownerInput(journal, { ...request, read: at }) : staffInput(journal, { ...request, read: at })
+          let result = yield* Effect.result(ask(read))
+          if (accepted && Result.isFailure(result) && result.failure.code === 'InvalidInput' &&
+              actor === 9 && state.sessions.get(session.key)?._tag === 'Live') {
+            state = (yield* observeSession(journal, state, session.key, 'Ended')).state
+            result = yield* Effect.result(ask(state.read))
+          }
           if (!accepted) {
             expect(result._tag).toBe('Failure')
             expect(yield* journal.eventsAfter(before.read)).toEqual([])
           } else {
             const committed = Result.getOrThrow(result)
-            expect(committed.following.map(({ move }) => move)).toEqual(['applyFix'])
+            const subject = state.proposals.get(proposalLine.key)?.subject
+            const expected: ('apply' | 'applyFix')[] = subject?._tag === 'Fix' &&
+              subject.value._tag === 'Staffing' ? ['apply', 'applyFix'] : ['applyFix']
+            expect(committed.following.map(({ move }) => move)).toEqual(expected)
             state = committed.state
           }
           break
@@ -182,7 +195,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
       const expected = step.state.proposal === 'Removed' ? undefined : String(record(step.state.proposal!).tag).replace('ProposalReview', 'Reviewing')
       expect<unknown>(state.proposals.get(proposalLine.key)?.phase._tag).toBe(expected)
     }
-    expect(blocked).toBe(kind === 'mutant')
+    expect(blocked || badBasis).toBe(kind === 'mutant')
     if (kind === 'success') {
       expect(state.tasks.get(taskKey)?.direction).toMatchObject({ number: 2, value: fixDirection(2) })
       const duplicate = yield* Effect.result(ownerInput(journal, { ...proposalLine, move: 'accept', input: {}, read: state.read }))

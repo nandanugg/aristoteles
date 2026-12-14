@@ -59,6 +59,9 @@ proposal's Reviewing `next` as `review`.
 | Question | Open, Answered, Dropped | `open`, `answer`, `drop` |
 | Proposal | Drafting, Reviewing, WaitingForOwner, Accepted, Removed | `open`, `submit`, `assign`, `release`, `next`, `sendBack`, `accept`, `remove` |
 
+The Proposal line's `accept` leaves `Drafting` directly only for a Settings change after
+activation; every other accept leaves `WaitingForOwner`.
+
 ### The flows to reuse
 
 - **Approval.** A proposal (Direction, Staffing, Role, Settings, Contract or Fix) is drafted and

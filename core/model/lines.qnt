@@ -130,7 +130,8 @@ module lines {
   type ProposalKey = ProposalPhase[PhaseKey, PhaseKey]
   type ProposalMove = ProposalNext | Submit | SendBack | Accept | Remove | ReleaseProposalReview
   pure val proposalLine: Line[ProposalKey, ProposalMove] = Map(
-    Drafting(NoPayload) -> { owes: Proposer, moves: Set((Submit, ProposalReview(NoPayload)), (Submit, WaitingForOwner(NoPayload))) },
+    Drafting(NoPayload) -> { owes: Proposer, moves: Set((Submit, ProposalReview(NoPayload)), (Submit, WaitingForOwner(NoPayload)),
+      (Accept, Accepted(NoPayload))) },
     ProposalReview(NoPayload) -> { owes: Reviewer, moves: Set((ProposalNext, ProposalReview(NoPayload)), (ReleaseProposalReview, ProposalReview(NoPayload)),
       (ProposalNext, WaitingForOwner(NoPayload)), (ProposalNext, Accepted(NoPayload)), (SendBack, Drafting(NoPayload))) },
     WaitingForOwner(NoPayload) -> { owes: Owner, moves: Set((SendBack, Drafting(NoPayload)),
