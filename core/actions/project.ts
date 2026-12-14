@@ -144,11 +144,16 @@ export const commitProjectMove = (
         if (Result.isFailure(planned)) return Result.fail(planned.failure)
         // A relayed act's move carries its ordinary consequences in the same batch.
         const moveCompanions = (): Result.Result<readonly MoveInput[], Refusal> => {
-          const [move] = following
-          if (entry.line !== 'Act' || following.length !== 1 || !move) return Result.succeed([])
-          const applied = applyEvent(primary, move, nextHistory)
-          return Result.isFailure(applied) ? Result.fail(applied.failure)
-            : Result.succeed(requiredFollowing(move, applied.success, nextHistory) ?? [])
+          if (entry.line !== 'Act' || !following.length) return Result.succeed([])
+          let simulated = primary
+          const extra: MoveInput[] = []
+          for (const move of following) {
+            const applied = applyEvent(simulated, move, nextHistory)
+            if (Result.isFailure(applied)) return Result.fail(applied.failure)
+            simulated = applied.success
+            extra.push(...(requiredFollowing(move, simulated, nextHistory) ?? []))
+          }
+          return Result.succeed(extra)
         }
         const companions = Result.flatMap(moveCompanions(), (extra) => {
           const grown = append(extra)
@@ -478,7 +483,14 @@ const moveFor = (
         ? moved({ ...request, from: 'Drafting', input: {} })
         : moved({ ...request, from: 'WaitingForOwner', input: {} })
     }
-    case 'accept':
+    case 'accept': {
+      // A Settings change is accepted from its own draft; every other accept waits for
+      // the owner after its review.
+      const stage = project.proposals.get(request.key)
+      const from = stage?.phase._tag === 'Drafting' && stage.subject.value._tag === 'Settings'
+        ? 'Drafting' : 'WaitingForOwner'
+      return moved({ ...request, from })
+    }
     case 'sendBack': return moved({ ...request, from: 'WaitingForOwner' })
     case 'review': {
       const { line, key, input: { facts } } = request

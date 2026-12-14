@@ -15,7 +15,7 @@ import {
   create, host, open, ownerInput, pipeline, session, staff, staffInput, startSession, subscription, withJournal,
 } from '../../src/store/project.probe.ts'
 import { maker } from '../../src/store/staff-session.probe.ts'
-import { acceptStaffing, cliProposal, proposeStaffing, settingsValue } from '../../src/store/proposal.probe.ts'
+import { acceptStaffing, cliProposal, proposeStaffing } from '../../src/store/proposal.probe.ts'
 import { staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { startWork } from '../../src/store/project-activation.probe.ts'
 import {
@@ -332,14 +332,16 @@ test('the queue marks the host’s own task and proposal, never the rows it revi
       line: 'Proposal', key: reviewed, move: 'submit',
       input: { value: { ...Schema.encodeSync(StaffingPlan)(plan), _tag: 'Staffing' }, risk: { _tag: 'None' } },
     })).state
-    // The host's own proposal: it proposes a settings change the host then reviews.
-    const settings = settingsValue(2, 10)
+    // The host's own proposal: it proposes a direction the host then reviews.
+    const ownDirection = Schema.decodeUnknownSync(Direction)({
+      ...promptDirection, name: 'Host direction', text: 'Guide the host review.',
+    })
     state = (yield* cliProposal(journal, state, {
       line: 'Proposal', key: proposed, move: 'open',
-      input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: settings },
+      input: { subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value: ownDirection },
     }, staffAuthorityOf(live))).state
     state = (yield* cliProposal(journal, state, {
-      line: 'Proposal', key: proposed, move: 'submit', input: { value: settings, risk: { _tag: 'None' } },
+      line: 'Proposal', key: proposed, move: 'submit', input: { value: ownDirection, risk: { _tag: 'None' } },
     }, staffAuthorityOf(live))).state
     const rows = reviewQueueRows(state)
     const ownTask = rows.find((row) => row._tag === 'Task' && row.task.key === own)

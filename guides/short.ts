@@ -80,8 +80,6 @@ export const REVIEW_QUESTIONS = {
   C1: 'Does every promise state what one part provides another, and nothing about how?',
   C2: 'Can the parent’s review check each promise against the parts’ results?',
   C3: 'Do the promises cover every dependency between the parallel parts?',
-  G1: 'Does the retry limit match the rework this project’s work needs, with the evidence for it stated?',
-  G2: 'Does the host wait leave time for a real pane answer without hiding a pane that never answers?',
   S1: 'Does each staff’s model match the judgment its roles need, with the reason stated?',
   S2: 'Is each usage estimate backed by named evidence, or “No estimate”?',
   F1: 'Direct only if the change adds scope (a new rule scoped to some tasks) and changes no goal, stage, role, artifact or existing rule.',

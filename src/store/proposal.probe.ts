@@ -4,7 +4,7 @@ import { Authority, type AuthenticatedActor } from '../../core/actions/project.t
 import { assignProposalReview } from '../../core/actions/proposal.ts'
 import { observeSession, readOpenProject } from '../../core/actions/staff-session.ts'
 import { staffedIn,
-  Direction, hostRole, ProposalKey, ReviewFacts, Risk, proposalReviewRules, settings, staffOf,
+  Direction, ProposalKey, ReviewFacts, Risk, proposalReviewRules, settings,
   type ProposalValue, type Refusal, StaffSessionKey, type Of, type Project, StaffingPlan,
 } from '../../core/schema/project.ts'
 import type { Journal } from '../../core/services/project.ts'
@@ -45,29 +45,16 @@ export const proposeStaffing = (
 export const settingsValue = (retryLimit: number, hostWait = 10): Of<typeof settings> =>
   Schema.decodeUnknownSync(settings)({ _tag: 'Settings', retryLimit, hostWait })
 
-// A fixture drafts, submits and reviews a Settings proposal through the same checked path the
-// page and CLI use, and leaves it waiting for the owner.
+// A fixture opens a Settings draft through the same checked path the page and CLI use; after
+// activation the owner accepts that draft directly.
 export const proposeSettings = (
   journal: Journal, project: Project, value: Of<typeof settings>, key = ProposalKey.make('proposal:settings-' + project.read),
 ): Effect.Effect<{ readonly state: Project; readonly key: Of<typeof ProposalKey> }, Refusal> => Effect.gen(function* () {
-  const reviewer = staffOf(project, hostRole(project).key)
-  const live = [...project.sessions.values()].find((item) => item._tag === 'Live' && item.staff === reviewer?.key)
-  if (live?._tag !== 'Live') throw new Error('Missing host session for the settings review')
   const line = { line: 'Proposal', key } as const
   const opened = yield* cliProposal(journal, project, { ...line, move: 'open', input: {
     subject: { _tag: 'Onboarding' }, previous: { _tag: 'None' }, value,
   } })
-  const submitted = yield* cliProposal(journal, opened.state, { ...line, move: 'submit', input: { value, risk: { _tag: 'None' } } })
-  const proposal = submitted.state.proposals.get(key)
-  if (!proposal) throw new Error('Missing settings proposal')
-  // An onboarding settings change goes straight to the owner; after activation a fresh child
-  // still serves it.
-  if (proposal.phase._tag === 'WaitingForOwner') return { state: submitted.state, key }
-  const assigned = yield* assignProposalReview(journal, proposal, live, submitted.state.read)
-  const reviewed = yield* cliProposal(journal, assigned.state, { ...line, move: 'review',
-    input: { facts: evidence('Holds', 'Settings') } },
-    { _tag: 'Review', session: live, ...line, queuedIn: proposal.changedIn })
-  return { state: reviewed.state, key }
+  return { state: opened.state, key }
 })
 
 export const acceptSettings = (

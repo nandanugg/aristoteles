@@ -12,7 +12,6 @@ const guidance = FilePath.make('guides/task.md')
 const roles = FilePath.make('guides/roles.md')
 const contract = FilePath.make('guides/contract.md')
 const staffing = FilePath.make('guides/staffing.md')
-const settings = FilePath.make('guides/how-it-works.md')
 const raised = FilePath.make('guides/raised.md')
 const source = (file: typeof FilePath.Type, line: typeof LineNumber.Type, text: typeof QuoteText.Type) =>
   ({ _tag: 'Quote', file, lines: { first: line, last: line }, text } as const)
@@ -21,7 +20,6 @@ const fromGuidance = (line: number, text: string) => source(guidance, LineNumber
 const fromRoles = (line: number, text: string) => source(roles, LineNumber.make(line), QuoteText.make(text))
 const fromContract = (line: number, text: string) => source(contract, LineNumber.make(line), QuoteText.make(text))
 const fromStaffing = (line: number, text: string) => source(staffing, LineNumber.make(line), QuoteText.make(text))
-const fromSettings = (line: number, text: string) => source(settings, LineNumber.make(line), QuoteText.make(text))
 const fromRaised = (line: number, text: string) => source(raised, LineNumber.make(line), QuoteText.make(text))
 const checkedRule = Schema.decodeUnknownSync(Rule)
 const prompt = (
@@ -127,18 +125,6 @@ export const proposalReviewDirection = {
         'One promise covers the schema and another covers the load function the report part calls.',
         'The promises cover the schema but omit the load function that the report part also needs.'),
     ],
-    Settings: [
-      prompt('G1 Retry limit fits the work', reviewQuestion('G1'),
-        'how-it-works',
-        fromSettings(230, 'Change the retry limit when reviews show a task reworked beyond what its work needs'),
-        'The draft sets one retry and cites the repeated rework of the last three reviews.',
-        'The draft doubles the retry limit and gives no review that showed the need.'),
-      prompt('G2 The wait is honest', reviewQuestion('G2'),
-        'how-it-works',
-        fromSettings(216, '`hostWait` is how many whole minutes the host waits for a launched pane\'s words before'),
-        'The draft sets ten minutes and keeps the launch wait reporting a pane that does not answer.',
-        'The draft sets a day and the host stops reading the pane’s launch result.'),
-    ],
     Staffing: [
       prompt('S1 Judgment fit', reviewQuestion('S1'),
         'staffing',
@@ -167,7 +153,8 @@ export const guidanceFixReviewRule = prompt('F1 Direct scope', reviewQuestion('F
 export const proposalReviewRules = (
   kind: ProposalValue['_tag'], risk?: Risk,
 ): readonly typeof Rule.Type[] => {
-  if (kind === 'Pick') return []
+  // A Settings change is the owner's own act, so it has no review rules.
+  if (kind === 'Pick' || kind === 'Settings') return []
   return risk?._tag === 'Direct'
     ? [...proposalReviewDirection.rules[kind], guidanceFixReviewRule]
     : proposalReviewDirection.rules[kind]

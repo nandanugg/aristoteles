@@ -489,6 +489,14 @@ export const applyProposalMove = (
       actor._tag === 'Human' && stage.subject._tag === 'Onboarding'
       ? move({ _tag: 'Removed' }) : wrongMove()
   }
+  // A Settings change is the owner's own act. The owner accepts a Drafting Settings draft
+  // directly, only after activation; every other draft keeps its submit/review path.
+  if (event.from === 'Drafting' && event.move === 'accept') {
+    if (actor._tag !== 'Human') return wrongActor()
+    if (stage.subject.value._tag !== 'Settings') return wrongMove()
+    if (project.phase._tag !== 'Active' && project.phase._tag !== 'Started') return wrongMove()
+    return acceptStage()
+  }
   if (event.from === 'Drafting') {
     const proposer = actorFor(project, stage.proposer)
     if (stage.subject._tag === 'Fix') {
@@ -550,6 +558,9 @@ export const applyProposalMove = (
         }))
     }
     if (risk._tag !== 'None') return wrongMove()
+    // After onboarding a Settings change is accepted from its draft, never submitted for
+    // a fresh review; an onboarding Settings draft keeps the direct owner path.
+    if (value._tag === 'Settings' && project.phase._tag !== 'Onboarding') return wrongMove()
     const collision = roleCollision(project, key, value)
     if (collision) return Result.fail(refuse('InvalidInput', collision))
     // A Settings draft carries a complete value. Submitting it again re-bases it on the current
@@ -640,7 +651,8 @@ export const applyProposalMove = (
     if (!Schema.is(RetryCount)(retries)) return wrongMove()
     return move({ _tag: 'Drafting', feedback: { _tag: 'Review', facts } }, { retryCount: retries })
   }
-  if (event.from !== 'WaitingForOwner' || actor._tag !== 'Human') return wrongActor()
+  if (actor._tag !== 'Human') return wrongActor()
+  if (event.from !== 'WaitingForOwner') return wrongMove()
   if (event.move === 'sendBack') return move({ _tag: 'Drafting', feedback: { _tag: 'Owner', why: event.input.why } })
   if (event.move !== 'accept') return wrongMove()
   return acceptStage()

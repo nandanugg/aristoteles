@@ -14,14 +14,14 @@ import {
   acceptStaffing, cliProposal, evidence, proposeSettings, settingsValue,
 } from '../../../../src/store/proposal.probe.ts'
 import {
-  activateTasks, promptDirection,
+  activateTasks, promptDirection, send,
 } from '../../../../src/store/task.probe.ts'
 import {
   create, host, open, pipeline, role, session, staff, subscription, withJournal,
 } from '../../../../src/store/project.probe.ts'
 import { ownerAuthority } from '../../../../src/store/question.probe.ts'
 import {
-  AiStaff, Markdown, ProposalKey, Rationale, RelayedActKey, StaffingPlan, hostRole, staffOf,
+  AiStaff, Markdown, ProposalKey, Rationale, RelayedActKey, StaffingPlan, TaskKey, hostRole, staffOf,
   type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -149,13 +149,13 @@ for (const kind of kinds) test('single owner witness — ' + kind, () => withJou
         case 'Relay': {
           let key = pendingAct.get(act)
           if (key === undefined) {
-            const proposed = yield* proposeSettings(journal, project,
-              settingsValue(3, 6), ProposalKey.make('proposal:single-owner-relay-' + stepIndex))
-            project = proposed.state
+            const task = TaskKey.make('task:single-owner-relay-' + stepIndex)
+            project = (yield* send(journal, project.read, task)).state
             key = RelayedActKey.make('act:single-owner-' + stepIndex)
             const relayed = yield* submit(journal, { read: project.read, line: 'Act', key, move: 'relay',
-              input: { words: Markdown.make('Accept the settings change.'),
-                move: { _tag: 'Accept', proposal: proposed.key } } }).pipe(as(hostActor(project)))
+              input: { words: Markdown.make('Drop the task.'),
+                move: { _tag: 'Drop', task, why: Rationale.make('Not needed.'), found: { _tag: 'None' } } } })
+              .pipe(as(hostActor(project)))
             project = relayed.state
             pendingAct.set(act, key)
           }

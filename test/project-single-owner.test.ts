@@ -51,24 +51,21 @@ const ownerProject = (journal: Journal, direction = promptDirection) => Effect.g
   return yield* activateTasks(journal, staffed, direction)
 })
 
-test('a proposal coordination move belongs to the owner', () => withJournal((path) =>
+test('a settings acceptance belongs to the owner', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = (yield* create(journal)).state
     let project = yield* activateTasks(journal, opened, promptDirection)
-    let round = 0
-    for (const [move, input] of [
-      ['accept', {}], ['sendBack', { why: Rationale.make('Again.') }], ['remove', {}],
-    ] as const) {
-      round += 1
-      const proposed = yield* proposeSettings(journal, project, settingsValue(round + 1, 8),
-        ProposalKey.make('proposal:owner-' + move))
-      project = proposed.state
-      const moveInput = { read: project.read, line: 'Proposal' as const, key: proposed.key, move, input }
-      for (const actor of [staffAuthorityOf(session), hostIn(project)])
-        expect(code(yield* Effect.result(submit(journal, moveInput).pipe(as(actor))))).toBe('WrongActor')
-      project = (yield* submit(journal, moveInput).pipe(as(ownerAuthority))).state
-    }
+    const proposed = yield* proposeSettings(journal, project, settingsValue(2, 8),
+      ProposalKey.make('proposal:owner-accept'))
+    project = proposed.state
+    expect(project.proposals.get(proposed.key)?.phase._tag).toBe('Drafting')
+    const moveInput = { read: project.read, line: 'Proposal' as const, key: proposed.key,
+      move: 'accept' as const, input: {} }
+    for (const actor of [staffAuthorityOf(session), hostIn(project)])
+      expect(code(yield* Effect.result(submit(journal, moveInput).pipe(as(actor))))).toBe('WrongActor')
+    project = (yield* submit(journal, moveInput).pipe(as(ownerAuthority))).state
+    expect(project.proposals.get(proposed.key)?.phase._tag).toBe('Accepted')
   })))))
 
 test('activation next belongs to the owner', () => withJournal((path) =>
@@ -97,11 +94,12 @@ test('a wide relay decision belongs to the owner', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* ownerProject(journal)
-    const proposed = yield* proposeSettings(journal, project, settingsValue(4, 8), ProposalKey.make('proposal:relay'))
-    project = proposed.state
+    project = (yield* startWork(journal, project)).state
+    const task = TaskKey.make('task:owner-relay')
+    project = (yield* send(journal, project.read, task)).state
     const relay = (key: Of<typeof RelayedActKey>) => submit(journal, { read: project.read, line: 'Act', key,
-      move: 'relay', input: { words: Markdown.make('Accept the settings change.'),
-        move: { _tag: 'Accept', proposal: proposed.key } } }).pipe(as(hostIn(project)))
+      move: 'relay', input: { words: Markdown.make('Drop the task.'),
+        move: { _tag: 'Drop', task, why: Rationale.make('Not needed.'), found: { _tag: 'None' } } } }).pipe(as(hostIn(project)))
     let key = RelayedActKey.make('act:decline')
     project = (yield* relay(key)).state
     for (const actor of [staffAuthorityOf(session), hostIn(project)])
@@ -116,7 +114,7 @@ test('a wide relay decision belongs to the owner', () => withJournal((path) =>
         input: {} }).pipe(as(actor))))).toBe('WrongActor')
     project = (yield* submit(journal, { read: project.read, line: 'Act', key, move: 'accept',
       input: {} }).pipe(as(ownerAuthority))).state
-    expect(project.proposals.get(proposed.key)?.phase._tag).toBe('Accepted')
+    expect(project.tasks.get(task)?.phase._tag).toBe('Dropped')
   })))))
 
 test('a task coordination move belongs to the owner', () => withJournal((path) =>
