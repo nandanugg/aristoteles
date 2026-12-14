@@ -122,7 +122,7 @@ const codeAnswer = (
     const observation = start.observation.map(ref).sort()
     const answer = {
       admission: admission(value), observationWait: observation,
-      mayStart: start.mayStart === 'Ready',
+      mayStart: start.admission === 'Ready' && start.observation.length === 0,
     }
     if (mutation === 'admissionReady') return { ...answer, admission: 'AReady' }
     // Only the observation gate drifts back to the raw predecessor read; admission stays.
@@ -421,7 +421,7 @@ const postFoldMismatch = (
   const codeAdmission = {
     admission: 'A' + start.admission,
     observationWait: start.observation.map(ref).sort(),
-    mayStart: start.mayStart === 'Ready',
+    mayStart: start.admission === 'Ready' && start.observation.length === 0,
   }
   for (const field of ['admission', 'observationWait', 'mayStart'] as const)
     if (canon(modelAdmission[field]) !== canon(codeAdmission[field]))

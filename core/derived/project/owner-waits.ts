@@ -4,12 +4,12 @@
 import { raisedReason,
   Rationale, unsettledAttempt,
   type Assessment, type EventNumber, type LiveSession, type Of, type Owner, type Project,
-  type RaiseReason, type StoredEvent, type Task, type Timestamp,
+  type StoredEvent, type Task, type Timestamp,
 } from '../../schema/project.ts'
 import { availableSteps, type AvailableStep } from './next-step.ts'
 import type { History } from '../../state/history.ts'
 
-const raisedReasonWord = (reason: Of<typeof RaiseReason>): string => {
+const raisedReasonWord = (reason: ReturnType<typeof raisedReason>): string => {
   switch (reason) {
     case 'Tries': return 'the tries ran out'
     case 'Misses': return 'the result missed the rule again'

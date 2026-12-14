@@ -1,26 +1,16 @@
 import { Result, Schema } from 'effect'
 import {
-  DirectionVersion, Fact, Part, partOf, Rationale, actorFor, childFacts, factValueWords, versionKey,
+  DirectionVersion, Label, Named, Part, partOf, Rationale, actorFor, childLabels, itemLabels, labelArtifactProblem, versionKey,
   liveSession, parentOf, refuse, responsibilityOf, roleOf, sameActor, staffOf, staffingVersion,
   senderOf, taskBasisRun, taskDepth, taskMembership, type Of, type PartDraft, type PartitionDraft, type Project,
   type ReadPosition, type Refusal, type StoredActor, type Task, type TaskEvent,
   projectPicks } from '../schema/project.ts'
+export { childDraft } from '../schema/project.ts'
 
-const equalFacts = Schema.toEquivalence(Schema.Array(Fact))
+const equalLabels = Schema.toEquivalence(Schema.Array(Label))
+const equalArtifact = Schema.toEquivalence(Schema.Union([Schema.TaggedStruct('None', {}), Named]))
 const invalid = (why: string) => Result.fail(refuse('InvalidInput', Rationale.make(why)))
 const stale = () => Result.fail(refuse('Stale', Rationale.make('Read the current task partition and its parts again.')))
-
-// Run-control facts describe the run itself, never the item it names.
-const RUN_CONTROL_FACTS: ReadonlySet<string> = new Set(['basis', 'budget', 'concurrency', 'mode'])
-const factIdentity = (facts: readonly Of<typeof Fact>[], keep: (name: string) => boolean): Of<typeof Rationale> =>
-  Rationale.make(JSON.stringify(facts.filter(({ name }) => keep(String(name)))
-    .map(({ name, value }) => [String(name), factValueWords(value)] as [string, string])
-    .sort((left, right) => left[0] < right[0] ? -1 : left[0] > right[0] ? 1
-      : left[1] < right[1] ? -1 : left[1] > right[1] ? 1 : 0)))
-// The facts that identify an item: everything the app's diff compares, without the run's own
-// controls. A changed item keeps this identity; its recorded state is what changed.
-export const itemIdentityFacts = (facts: readonly Of<typeof Fact>[]): Of<typeof Rationale> =>
-  factIdentity(facts, (name) => !RUN_CONTROL_FACTS.has(name))
 
 export const acceptedDirection = (project: Project, direction: Of<typeof DirectionVersion>) => {
   const pick = projectPicks(project).get(versionKey({ kind: 'Direction', name: direction.value.name }))
@@ -46,15 +36,11 @@ export const checkSender = (
   return Result.succeed(undefined)
 }
 
-export const childDraft = (parent: Task, part: PartDraft) => ({
-  name: part.name, summary: part.summary, brief: part.brief, stage: part.stage,
-  direction: parent.direction, facts: childFacts(parent, part),
-})
-
 const equalPart = Schema.toEquivalence(Part)
 
-// The stored part is the draft's own task, order, why and facts; the child owns its name, summary,
-// brief and stage, so a correction to the child never disagrees with the parent's partition.
+// The stored part is the draft's own task, order, why and labels; the child owns its name,
+// summary, brief, stage and artifact, so a correction to the child never disagrees with the
+// parent's partition.
 const samePart = (stored: Part, draft: PartDraft): boolean => equalPart(stored, partOf(draft))
 
 const replaceable = (task: Task) => task.phase._tag === 'Dropped' ||
@@ -77,7 +63,7 @@ export const validatePartition = (
 ): Result.Result<CheckedPartition, Refusal> => {
   const depth = taskDepth(project, task)
   if (depth === 4 || depth === 'Invalid') return invalid('A task tree has at most four levels.')
-  // A run names its previous run in its basis fact. Without it a carried item has no source,
+  // A run names its previous run in its run basis. Without it a carried item has no source,
   // and a replaced or unfinished basis is never a current run.
   const basis = taskBasisRun(project, task)
   if (basis._tag === 'Unavailable')
@@ -87,12 +73,12 @@ export const validatePartition = (
   const prior = project.tasks.get(task.key)?.work
   const old = prior?._tag === 'Parent' ? prior.partition.parts : []
   const oldKeys = new Set(old.map(({ task }) => task))
-  // A root task with no basis fact can still name an existing item key in its partition; that
+  // A root task with no basis can still name an existing item key in its partition; that
   // key has no source to carry from without a basis run.
   if (!run && parentOf(project, task.key) === undefined &&
       partition.parts.some((part) => part.task !== task.key && !oldKeys.has(part.task) && project.tasks.has(part.task)))
     return Result.fail(refuse('InvalidInput', Rationale.make(
-      'A carried item needs a basis run. Send this run with the basis fact.')))
+      'A carried item needs a basis run. Send this run with a run basis.')))
   if (move === 'joinParts' && partition.parts.length >= old.length)
     return invalid('Join adjacent parts into fewer parts.')
   if (move === 'redistribute' && partition.parts.length !== old.length)
@@ -104,13 +90,13 @@ export const validatePartition = (
   if (run) {
     const items = new Map<string, 'Carried' | 'Fresh'>()
     for (const part of partition.parts) {
-      const identity = String(itemIdentityFacts(childFacts(task, part)))
+      const identity = String(itemLabels(childLabels(task, part)))
       const isCarried = !oldKeys.has(part.task) && run.parts.has(part.task)
       const seen = items.get(identity)
       if (seen !== undefined) {
         if (seen !== (isCarried ? 'Carried' : 'Fresh'))
           return invalid('An item cannot be both carried and changed in the same run.')
-        return invalid('Give each item once with its own facts. A duplicate item is not a change set.')
+        return invalid('Give each item once with its own labels. A duplicate item is not a change set.')
       }
       items.set(identity, isCarried ? 'Carried' : 'Fresh')
     }
@@ -122,29 +108,25 @@ export const validatePartition = (
       return invalid('Give each part a distinct task key.')
     const stage = task.direction.value.stages.find(({ name }) => name === part.stage)
     if (!stage) return invalid('Name a stage of the task’s direction.')
-    const completions = task.direction.value.relations.filter(({ kind, from }) =>
-      kind === 'Completion' && from === stage.name)
-    const completion = completions[0]
-    const reviewedStage = completion && task.direction.value.stages.find(({ name }) => name === completion.to)
-    if (completions.length !== 1 || !reviewedStage)
-      return invalid('The part’s stage needs one outgoing Completion relation to a stage of its direction.')
-    const role = roleOf(project, stage.role)
+    const problem = labelArtifactProblem(task.direction.value, part)
+    if (problem) return invalid(problem)
+    const role = roleOf(project.roles, stage.role)
     const responsibility = role && responsibilityOf(project, role.key)
     if (!role || !responsibility || responsibility.acceptedIn > read) return stale()
     if (!staffOf(project, stage.role))
       return invalid('A staffing plan must cover the task’s roles before work is sent.')
-    const reviewer = roleOf(project, reviewedStage.role)
+    const reviewer = roleOf(project.roles, part.reviewer)
     const reviewerResponsibility = reviewer && responsibilityOf(project, reviewer.key)
     if (!reviewer || !reviewerResponsibility || reviewerResponsibility.acceptedIn > read) return stale()
-    if (!staffOf(project, reviewedStage.role))
+    if (!staffOf(project, part.reviewer))
       return invalid('A staffing plan must cover the task’s roles before work is sent.')
     // An unchanged item keeps the basis run's own item key. No task is opened for it; the key
     // is recorded in `previous` so the parent review resolves its Done result from the basis.
-    // A changed item has the same identifying facts as its basis item; its state is what changed.
+    // A changed item has the same identifying labels as its basis item; its state is what changed.
     const basisPart = run && !oldKeys.has(part.task) ? run.parts.get(part.task) : undefined
     if (basisPart) {
-      if (itemIdentityFacts(childFacts(task, part)) !== itemIdentityFacts(basisPart.facts))
-        return invalid('A carried basis item keeps its facts. Give changed work a fresh key.')
+      if (itemLabels(childLabels(task, part)) !== itemLabels(basisPart.labels))
+        return invalid('A carried basis item keeps its labels. Give changed work a fresh key.')
       if (basisPart.phase._tag !== 'Done' || taskMembership(project, basisPart) !== 'Current')
         return Result.fail(refuse('InvalidInput', Rationale.make(
           'A carried item needs its basis result Done and current. Give the item fresh work if it changed.')))
@@ -163,11 +145,11 @@ export const validatePartition = (
     if (recorded) {
       const previous = old.find(({ task }) => task === part.task)
       if (!previous || !samePart(previous, part) || recorded.phase._tag === 'Dropped' ||
-          !equalFacts(recorded.facts, childFacts(task, part)))
+          !equalLabels(recorded.labels, childLabels(task, part)) || !equalArtifact(recorded.artifact, part.artifact))
         return invalid('Use a fresh key for a changed part or for work replacing a dropped task.')
       // A child's name, summary, brief and stage belong to the child; the partition only places it.
       if (recorded.name !== part.name || JSON.stringify(recorded.summary) !== JSON.stringify(part.summary) ||
-          recorded.brief !== part.brief || recorded.stage !== part.stage)
+          recorded.brief !== part.brief || recorded.stage !== part.stage || recorded.reviewer !== part.reviewer)
         return invalid('Correct an existing child through its own back; the partition only places it.')
       if (recorded.changedIn > read) return stale()
       continue

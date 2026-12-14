@@ -60,7 +60,7 @@ const currentBasis = (project: Project, basis: Version): boolean => {
 // A Role proposal names its own role key. Refuse a collision at open/submit, not only at
 // the owner's final acceptance, so a reviewed proposal cannot wait on an impossible key.
 const roleCollision = (project: Project, key: Of<typeof ProposalKey>, value: ProposalValue) =>
-  value._tag === 'Role' && project.roles.has(roleKeyFor(key))
+  value._tag === 'Role' && roleOf(project.roles, roleKeyFor(key)) !== undefined
     ? Rationale.make('Choose a proposal key whose role key is not already in the project.')
     : undefined
 
@@ -90,7 +90,7 @@ function validateValue(
       : Result.succeed(value)
   if (value._tag === 'Staffing') return Result.map(validateStaffing(project, value, move), (plan) => ({ ...plan, _tag: 'Staffing' }))
   if (value._tag === 'Responsibility') {
-    const role = roleOf(project, value.role)
+    const role = roleOf(project.roles, value.role)
     return role ? Result.succeed(value) : wrongMove()
   }
   if (value._tag === 'Contract') return Result.succeed(value)
@@ -267,18 +267,22 @@ const applyPickedValue = (
   if (value._tag === 'Staffing') return { ...picked, staffing: value }
   if (value._tag !== 'Role') return picked
   const key = RoleKey.make(String(version.name))
-  const existing = project.roles.get(key)
-  return { ...picked, roles: new Map(project.roles).set(key, {
-    key, _tag: existing?._tag ?? 'Work', name: value.name, icon: value.icon,
+  const role = {
+    key, name: value.name, icon: value.icon,
     responsibility: { number: version.number, acceptedIn,
       value: { summary: value.summary, introduction: value.introduction, duties: value.duties } },
-  }) }
+  }
+  if (project.roles.host.key === key)
+    return { ...picked, roles: { ...project.roles, host: role } }
+  if (project.roles.pipeline.key === key)
+    return { ...picked, roles: { ...project.roles, pipeline: role } }
+  return { ...picked, roles: { ...project.roles, work: new Map(project.roles.work).set(key, role) } }
 }
 
 // A proposed responsibility edit carries no role name; the Role item it versions does.
 const roleValueOf = (project: Project, value: ProposalValue): ProposalValue => {
   if (value._tag !== 'Responsibility') return value
-  const role = project.roles.get(value.role)
+  const role = roleOf(project.roles, value.role)
   return role ? { _tag: 'Role', name: role.name, icon: value.icon,
     summary: value.summary, introduction: value.introduction, duties: value.duties } : value
 }

@@ -15,7 +15,7 @@ import { openProjectJournal } from './project.ts'
 import { startProjectServer } from '../../adapters/web/project-server.ts'
 
 export const role = (name: 'host' | 'pipeline' | 'maker') => Schema.decodeUnknownSync(Role)({
-  key: 'role:' + name, _tag: name === 'host' ? 'Host' : name === 'pipeline' ? 'Pipeline' : 'Work',
+  key: 'role:' + name,
   name,
   icon: `https://example.test/roles/${name}.svg`,
   responsibility: {
@@ -31,7 +31,7 @@ export const human: StoredActor = { _tag: 'Human' }
 export const host = role('host')
 export const pipeline = role('pipeline')
 export const subscription = Schema.decodeUnknownSync(Subscription)({
-  key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed', usageWindow: 300,
+  key: 'subscription:local', account: 'test', plan: 'fixed', usageWindow: 300,
   sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' },
 })
 export const staff = Schema.decodeUnknownSync(Staff)({
@@ -50,7 +50,7 @@ export const staffInput = (journal: Journal, input: unknown, live = session) =>
   submit(journal, input).pipe(Effect.provideService(Authority, {
     actor: Effect.succeed({ _tag: 'Staff', session: live } as const),
   }))
-export const create = (journal: Journal, roles: readonly Of<typeof Role>[] = [], initialStaff = staff) => ownerInput(journal, { read: 0, line: 'Project', move: 'open', input: { owner, roles: [host, pipeline, ...roles], staff: Schema.encodeSync(Staff)(initialStaff), subscription } })
+export const create = (journal: Journal, roles: readonly Of<typeof Role>[] = [], initialStaff = staff) => ownerInput(journal, { read: 0, line: 'Project', move: 'open', input: { owner, roles: { host, pipeline, work: roles }, staff: Schema.encodeSync(Staff)(initialStaff), subscription } })
 export const startFixtureSession = (journal: Journal, state: Projection, live = session) => {
   if (!state) throw new Error('Open the test project first')
   const bound = boundHostSession(state)

@@ -1,5 +1,6 @@
 import { dirname } from 'node:path'
 import { journalGuidance } from '../../../services/project.ts'
+import { recheckUnaffected } from '../guidance-changes.ts'
 import { chromium } from 'playwright'
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
@@ -32,12 +33,16 @@ type Part = {
   readonly name: string
   readonly summary: { readonly lead: string; readonly points: readonly string[] }
   readonly brief: string
+  readonly labels: readonly unknown[]
+  readonly artifact: { readonly _tag: 'None' }
   readonly stage: string
+  readonly reviewer: string
   readonly order: { readonly _tag: 'Parallel' }
   readonly why: string
 }
 const part = (key: string): Part => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Plan the change',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
   order: { _tag: 'Parallel' },
   why: 'This part runs beside its sibling under the parent’s contract.',
 })
@@ -91,7 +96,7 @@ const quoted = (criteria: readonly { readonly _tag: string }[], file: string) =>
   .filter(({ _tag }) => _tag === 'Contract')
   .map((criterion) => ({
     _tag: 'Holds' as const, criterion,
-    evidence: { _tag: 'Quote' as const, file, text: '7', lines: { first: 1, last: 1 }, source: { _tag: 'None' } },
+    evidence: { source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file, text: '7', lines: { first: 1, last: 1 } } },
   }))
 const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string) =>
   Effect.gen(function* () {
@@ -100,7 +105,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>,
     const reported = yield* staffInput(journal, {
       line: 'Task', key, read: working.read, move: 'next',
       input: {
-        attempt: 1, summary: 'Checked result',
+        attempt: 1, answer: 'Checked result',
         files: [{ path: file, image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }],
       },
     })
@@ -136,7 +141,7 @@ test('B18 treats an unchanged promise as unchanged across contract versions and 
     if (rechecked?._tag !== 'ReadyToReview' || rechecked.basis._tag !== 'Recheck') throw new Error('No recheck')
     expect(rechecked.basis.changed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([promises('v3')[0]!])
     expect(rechecked.basis.removed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([promises('v2')[0]!])
-    expect(rechecked.basis.unaffected.flatMap((outcome) =>
+    expect(recheckUnaffected(state, state.tasks.get(first)!, rechecked.basis).flatMap((outcome) =>
       'criterion' in outcome && outcome.criterion._tag === 'Contract' ? [outcome.criterion.text] : []))
       .toEqual([promises('v2')[1]!])
     // The carried outcome needs no re-supply; the rewritten promise alone completes the check.

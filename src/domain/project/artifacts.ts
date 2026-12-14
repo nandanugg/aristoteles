@@ -1,25 +1,22 @@
-import type { Artifact, Direction, Fact } from './direction.ts'
+import type { Direction, Named } from './direction.ts'
 import type { Evidence } from './evidence.ts'
 import { Rationale } from './values.ts'
 import type { Name } from './values.ts'
 import type { Of } from './values.ts'
 
-// A task names its artifact through a fact whose name matches a declared artifact. A direction
-// may declare an artifact without the task naming it; a write result must name one when the
-// direction declares any artifact at all.
-export const namedArtifacts = (direction: Direction, facts: readonly Of<typeof Fact>[]): readonly Artifact[] =>
-  direction.artifacts.filter((artifact) => facts.some((fact) => fact.name === artifact.name))
-
 // The one admission check for a report or a review: a write names an approved Write artifact,
 // and every evidence citation names the task's artifact. The owner approves the artifact set at
-// activation; the engine never reads an app's own list.
+// activation; the engine never reads an app's own list. A direction may declare an artifact
+// without the task naming it; a write result must name one when the direction declares any
+// artifact at all.
 export const artifactAdmissionProblem = (
-  direction: Direction, facts: readonly Of<typeof Fact>[], evidence: readonly Of<typeof Evidence>[],
+  direction: Direction, artifactValue: Readonly<{ readonly _tag: 'None' }> | Named,
+  evidence: readonly Of<typeof Evidence>[],
   approved: readonly Of<typeof Name>[], writing: boolean,
 ): Of<typeof Rationale> | undefined => {
-  const artifacts = namedArtifacts(direction, facts)
-  if (artifacts.length > 1) return Rationale.make('A task may name only one artifact.')
-  const artifact = artifacts[0]
+  const artifact = artifactValue._tag === 'Named'
+    ? direction.artifacts.find((candidate) => candidate.name === artifactValue.name)
+    : undefined
   if (writing && direction.artifacts.length > 0 && artifact === undefined)
     return Rationale.make('A write result must name the artifact it changes.')
   if (writing && artifact !== undefined && artifact.access !== 'Write')

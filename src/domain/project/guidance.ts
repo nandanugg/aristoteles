@@ -10,8 +10,8 @@ import { Name, ProposalKey as ProposalKeyValue, type Of } from './values.ts'
 type DirectionVersion = Of<typeof DirectionVersionSchema>
 type ProposalKey = Of<typeof ProposalKeyValue>
 
-// A criterion that changed in place: the same standard position, reworded. The changed and
-// removed lists still carry both sides for the engine's recheck; a view shows this pair once.
+// A criterion that changed in place: the same standard position, reworded. It appears only
+// in the rewritten pair, never again in changed or removed.
 export type RewrittenCriterion = Readonly<{ was: ReviewCriterion; now: ReviewCriterion }>
 
 // The value a reference names. The shared snapshot holds every committed version, so an
@@ -20,6 +20,8 @@ export const guidanceValue = (
   guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, version: Version,
 ): ProposalValue | undefined => guidance.get(guidanceKey(version))
 
+// `changed` lists added criteria and `removed` lists removed criteria; a rewritten criterion
+// appears only in `rewritten` as its before/after pair, never duplicated in the other lists.
 export type GuidanceDiff = Readonly<{
   changed: readonly ReviewCriterion[]
   removed: readonly ReviewCriterion[]
@@ -71,6 +73,8 @@ export const criterionMultiset = (
     }
   }
   const rewritten: RewrittenCriterion[] = []
+  const rewrittenNow = new Set<number>()
+  const rewrittenWas = new Set<number>()
   if (slots !== undefined) {
     const used = new Set<number>()
     for (const now of changed) {
@@ -80,12 +84,15 @@ export const criterionMultiset = (
         !used.has(position) && slots.before[index] === slot)
       if (at < 0) continue
       used.add(at)
+      rewrittenWas.add(at)
+      rewrittenNow.add(now.index)
       rewritten.push({ was: remaining[at]!.criterion, now: now.criterion })
     }
   }
+  // A rewritten criterion is listed once as a pair, never again as an addition or removal.
   return {
-    changed: changed.map(({ criterion }) => criterion),
-    removed: remaining.map(({ criterion }) => criterion),
+    changed: changed.filter(({ index }) => !rewrittenNow.has(index)).map(({ criterion }) => criterion),
+    removed: remaining.filter((_, position) => !rewrittenWas.has(position)).map(({ criterion }) => criterion),
     unaffected,
     rewritten,
   }
@@ -97,22 +104,17 @@ export const criterionMultiset = (
 export type ArtifactDiff = Readonly<{
   added: readonly Artifact[]
   removed: readonly Artifact[]
-  unchanged: readonly Artifact[]
 }>
 
 export const directionArtifactDiff = (before: readonly Artifact[], after: readonly Artifact[]): ArtifactDiff => {
   const remaining = [...before]
-  const unchanged: Artifact[] = []
   const added: Artifact[] = []
   for (const artifact of after) {
     const index = remaining.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(artifact))
     if (index < 0) added.push(artifact)
-    else {
-      remaining.splice(index, 1)
-      unchanged.push(artifact)
-    }
+    else remaining.splice(index, 1)
   }
-  return { added, removed: remaining, unchanged }
+  return { added, removed: remaining }
 }
 
 // What a direction proposal changes about its artifact set: the basis version's artifacts
@@ -120,7 +122,7 @@ export const directionArtifactDiff = (before: readonly Artifact[], after: readon
 export const proposalArtifactDiff = (
   _project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>, proposal: Proposal,
 ): ArtifactDiff => {
-  if (proposal.subject.value._tag !== 'Direction') return { added: [], removed: [], unchanged: [] }
+  if (proposal.subject.value._tag !== 'Direction') return { added: [], removed: [] }
   const item = proposalItem(proposal)
   const basis = proposal.basis._tag === 'Version' ? proposal.basis.version : item && proposalVersion(proposal)
   const before = basis ? guidanceValue(guidance, basis) : undefined

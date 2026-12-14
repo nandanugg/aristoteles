@@ -1,5 +1,5 @@
-// The direction dialog shows the declared fact names and artifact set the owner accepts. A task
-// may name only those facts; the shipped send command refuses an undeclared one.
+// The direction dialog shows the declared label names and artifact set the owner accepts. A task
+// may name only those labels; the shipped send command refuses an undeclared one.
 import { expect, test } from 'bun:test'
 import { dirname } from 'node:path'
 import { Effect, Schema } from 'effect'
@@ -14,7 +14,7 @@ import { openProjectPage } from './browser/project-first-task.check.js'
 
 const declared = Schema.decodeUnknownSync(Direction)({
   ...direction,
-  facts: ['Audience', 'System'],
+  labels: ['Audience', 'System'],
   artifacts: [
     { name: 'Report', brief: 'The published report', access: 'Write', count: 'One' },
     { name: 'Source', brief: 'The repository the report reads', access: 'Read', count: 'Many' },
@@ -41,7 +41,7 @@ const waitingDirection = (journal, project, key) => Effect.gen(function* () {
   { _tag: 'Review', session, ...line, queuedIn: proposal.changedIn })).state
 })
 
-test('the direction dialog shows the declared facts and artifact set', () =>
+test('the direction dialog shows the declared labels and artifact set', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const dir = dirname(dirname(path))
@@ -59,10 +59,10 @@ test('the direction dialog shows the declared facts and artifact set', () =>
       const card = browser.page.locator(`[id=${JSON.stringify(key)}]`)
       yield* Effect.promise(() => card.dispatchEvent('click'))
       const dialog = browser.page.getByRole('dialog', { name: 'Direction', exact: true })
-      const facts = dialog.getByRole('region', { name: 'Facts and artifacts' })
-      yield* Effect.promise(() => facts.getByText('Audience', { exact: true }).waitFor())
-      yield* Effect.promise(() => facts.getByText('System', { exact: true }).waitFor())
-      const artifacts = facts.getByRole('list', { name: 'Declared artifacts' })
+      const labels = dialog.getByRole('region', { name: 'Labels and artifacts' })
+      yield* Effect.promise(() => labels.getByText('Audience', { exact: true }).waitFor())
+      yield* Effect.promise(() => labels.getByText('System', { exact: true }).waitFor())
+      const artifacts = labels.getByRole('list', { name: 'Declared artifacts' })
       yield* Effect.promise(() => artifacts.getByText('Report', { exact: true }).waitFor())
       yield* Effect.promise(() => artifacts.getByText('Source', { exact: true }).waitFor())
       yield* Effect.promise(() => artifacts.getByText('Write', { exact: true }).waitFor())

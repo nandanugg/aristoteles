@@ -3,11 +3,12 @@ import { guideText } from '../../guides/registry.ts'
 import { addedBudget, noHistory, runSpentTokens, type History } from '../../core/state/history.ts'
 import { collectedReview, currentCollectedFiles, type CollectedReview, type CurrentCollection } from '../../core/state/parent-review.ts'
 import { acceptedDirections } from '../../core/derived/project/next-step.ts'
+import { recheckUnaffected } from '../../core/derived/project/guidance-changes.ts'
 import { taskCarriedResults } from '../../core/derived/project/task-tree.ts'
 import { heldTasks } from '../../core/derived/project/session-read.ts'
 import { sessionWaits, staffWaitReason, taskDutyOf, waitReason, type StaffWaitReason } from '../../core/derived/project/waits.ts'
 import { hostReviewQueue } from '../../core/state/host-review.ts'
-import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, factValueWords, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
+import { Address, AttemptNumber, DirectionVersion, EventNumber, FileContents, Introduction, ItemState, LineNumber, Markdown, Name, ProposalSubject, Quote, Rationale, RoleKey, Summary, Words, acceptedContract, actorFor, attemptToObserve, basisPartition, inheritedAttempt, observationWaits, parentOf, pendingFix, raisedReason, runLimit, runRoot, relayedRisk, responsibilityOf, roleOf, sameActor, staffByKey, staffOf, staffOfSession, moveTask, workSession, settingsOf, runnerId, taskAdmission, taskDropNotice, taskDropRequest, taskMembership, taskReviewCriteria, taskRole, taskReviewer, unsettledAttempt, type ActMove, type Budget, type ContractText, type ContractValue, type Evidence, type PreviousResult, type ProposalValue, type RelayedAct, type ReviewCriterion, type LiveSession, type Of, type Operation, type Project, type Proposal, type Question, type QuestionEvent, type ReadPosition, type Refusal, type ReviewFacts, type Runner, type StaffSession, type TaskReviewFacts, type StoredEvent, type Task, type Party, type Staff, type StaffKey, type WaitReason } from '../../core/schema/project.ts'
 import { operationFailures, taskOperations } from '../../core/derived/project/operations.ts'
 
 // The task brief is the adapter's own checked text: the engine never stores it.
@@ -33,8 +34,9 @@ const observationWords = (attempt: Of<typeof AttemptNumber>, subject = ''): read
   '  Partly done: report what stands first, then finish it.',
 ]
 
-const artifactWords = (evidence: Of<typeof Quote> | Of<typeof Evidence>) =>
-  'source' in evidence && evidence.source._tag === 'Artifact' ? ` · artifact ${evidence.source.name}` : ''
+const sourceWords = (source: Of<typeof Evidence>['source']): string =>
+  source._tag === 'Artifact' ? ` · artifact ${source.name}`
+    : source._tag === 'Part' ? ` (source ${source.task} at ${source.doneIn})` : ''
 
 // One operation line names its kind and handle, its status, and the evidence a failure
 // rests on. The list is the attempt's own record; a Running operation is never hidden.
@@ -49,10 +51,17 @@ const failureWords = (events: readonly StoredEvent[]): readonly string[] => {
   return failures.length === 0 ? [] : ['Operation failures by kind: ' +
     failures.map(({ kind, failures: count }) => `${kind} ×${count}`).join(', ')]
 }
-const taskEvidenceWords = (evidence: Of<typeof Quote> | Of<typeof Evidence>) => evidence._tag === 'Quote'
-  ? `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} ${evidence.text}${artifactWords(evidence)}${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
-  : `${evidence.command.text} (exit ${evidence.exit}) ${evidence.stdout}${evidence.stderr}${artifactWords(evidence)}` +
-    `${'source' in evidence && evidence.source._tag === 'Part' ? ` (source ${evidence.source.task} at ${evidence.source.doneIn})` : ''}`
+const taskEvidenceWords = (evidence: Of<typeof Quote> | Of<typeof Evidence>): string => {
+  if (!('observed' in evidence)) {
+    const { file, lines, text } = evidence
+    return `${file}:${lines.first}–${lines.last} ${text}`
+  }
+  const { observed, source } = evidence
+  const observedWords = observed._tag === 'Quote'
+    ? `${observed.file}:${observed.lines.first}–${observed.lines.last} ${observed.text}`
+    : `${observed.command.text} (exit ${observed.exit}) ${observed.stdout}${observed.stderr}`
+  return observedWords + sourceWords(source)
+}
 // An item records how its Done result was observed: a fixed ref or a moving snapshot.
 const itemStateWords = (state: Of<typeof ItemState>): string =>
   state._tag === 'Revision' ? `Revision ${state.ref}` : state._tag
@@ -108,7 +117,7 @@ const brokenPromiseWords = (
 
 const previousWords = (previous: Of<typeof PreviousResult>): readonly string[] =>
   previous._tag === 'Present' ? [
-    `Previous result: ${previous.result.summary}`,
+    `Previous result: ${previous.result.answer}`,
     ...previous.result.files.flatMap((file) => {
       const text = file.image._tag === 'Present' ? file.image.contents : file.image.previousContents
       return [`Previous ${file.path}${file.image._tag === 'Deleted' ? ' (deleted)' : ''}:`,
@@ -124,7 +133,7 @@ const collectedWords = (items: readonly CollectedReview[]): readonly string[] =>
       ? [`Item state ${reference.task}: ${itemStateWords(completion.result.state)}`] : []),
     ...completion.outcomes.map((outcome) =>
       `${criterionWords(outcome.criterion)}: ${outcome._tag} · ${taskEvidenceWords(outcome.evidence)}` +
-      `${outcome.evidence._tag === 'CommandOutput' && outcome.evidence.source._tag !== 'Part'
+      `${outcome.evidence.observed._tag === 'CommandOutput' && outcome.evidence.source._tag !== 'Part'
         ? ` (source ${reference.task} at ${reference.doneIn})` : ''}`),
     ...collectedWords(inputs),
   ])
@@ -190,28 +199,37 @@ export const projectTaskWords = (
     }),
     `Task ${task.key}: ${task.name}`,
     `Brief: ${task.brief}`,
+    ...(task.labels.length ? [`Labels: ${task.labels.map(({ name, value }) => `${name}=${value}`).join(' · ')}`] : []),
+    ...(task.artifact._tag === 'Named' ? [`Artifact: ${task.artifact.name} · ${task.artifact.instance}`] : []),
     `Direction: ${task.direction.value.name} (version ${task.direction.number})`,
-    `Role: ${roleOf(project, taskRole(task))?.name ?? taskRole(task)} (responsibility version ${task.responsibility.number})`,
+    `Role: ${roleOf(project.roles, taskRole(task))?.name ?? taskRole(task)} (responsibility version ${task.responsibility.number})`,
     ...task.responsibility.value.duties,
-    `Reviewer ${roleOf(project, taskReviewer(task))?.name ?? taskReviewer(task)}` +
+    `Reviewer ${roleOf(project.roles, taskReviewer(task))?.name ?? taskReviewer(task)}` +
       ` (responsibility version ${task.reviewerResponsibility.number})`,
     ...task.reviewerResponsibility.value.duties,
     ...task.direction.value.stages.map((stage) => `${stage.name}: ${stage.brief}`),
     ...taskReviewCriteria(project, task).map((rule) => `${taskCriterionWords(project, task, rule)}: ${criterionBrief(rule)}`),
     `Phase: ${phase._tag}`,
     ...(() => {
-      // Run facts live on the root; every part reads its run's one limit.
+      // A root task carries its run settings; every part reads its run's one limit.
       const root = runRoot(project, task)
-      const declared = root.facts.filter(({ name }) =>
-        name === 'budget' || name === 'concurrency' || name === 'mode')
+      const run = root.run
       const limit = runLimit(root, addedBudget(history, root.key))
       const limitWords = limit === undefined ? ''
         : [
           limit.tokens._tag === 'Limited' ? `${limit.tokens.max} tokens` : 'unlimited tokens',
           limit.minutes._tag === 'Limited' ? `${limit.minutes.max}m` : 'unlimited minutes',
         ].join(' · ')
+      const budgetWords = (budget: Budget) => [
+        budget.tokens._tag === 'Limited' ? `${budget.tokens.max} tokens` : 'unlimited tokens',
+        budget.minutes._tag === 'Limited' ? `${budget.minutes.max}m` : 'unlimited minutes',
+      ].join(' · ')
       return [
-        ...declared.map(({ name, value }) => `Run ${name}: ${factValueWords(value)}`),
+        ...(run._tag === 'Run' ? [
+          `Run basis: ${run.basis._tag === 'Previous' ? run.basis.task : 'None'}`,
+          `Run budget: ${budgetWords(run.budget)}`,
+          `Run concurrency: ${run.concurrency}`,
+        ] : []),
         ...(limit === undefined ? []
           : [`Run budget used: ${runSpentTokens(history, root.key)} tokens · limit ${limitWords}`]),
       ]
@@ -236,9 +254,10 @@ export const projectTaskWords = (
       ...task.work.partition.parts.map((part) => {
         const child = project.tasks.get(part.task)
         const name = child?.name ?? part.task
-        const role = child ? roleOf(project, taskRole(child))?.name ?? taskRole(child) : part.task
-        const facts = child?.facts.length ? ' · ' + child.facts.map(({ name, value }) => name + '=' + factValueWords(value)).join(', ') : ''
-        return `${name} (${part.task}) · ${role} · ${part.order._tag}${part.order._tag === 'Serial' ? ' · after ' + part.order.after.join(', ') + ' (' + part.order.needs + ')' : ''} · ${part.why}${facts}`
+        const role = child ? roleOf(project.roles, taskRole(child))?.name ?? taskRole(child) : part.task
+        const labels = child?.labels.length ? ' · ' + child.labels.map(({ name, value }) => name + '=' + value).join(', ') : ''
+        const artifact = child?.artifact._tag === 'Named' ? ` · artifact ${child.artifact.name}=${child.artifact.instance}` : ''
+        return `${name} (${part.task}) · ${role} · ${part.order._tag}${part.order._tag === 'Serial' ? ' · after ' + part.order.after.join(', ') + ' (' + part.order.needs + ')' : ''} · ${part.why}${labels}${artifact}`
       }),
       ...taskCarriedResults(project, task).map((part) =>
         `Carried ${part.name} (${part.key}) · Done at ${part.changedIn}` +
@@ -271,7 +290,7 @@ export const projectTaskWords = (
         ? [phase.cause.why] : phase.cause.evidence.map(taskEvidenceWords)),
       ...(phase.found._tag === 'None'
         ? [] : [`Found: ${phase.found._tag} · ${phase.found.evidence.map(taskEvidenceWords).join('; ')}`]),
-      ...(retained?._tag === 'Attempt' ? [`Finished result: ${retained.summary}`] : []),
+      ...(retained?._tag === 'Attempt' ? [`Finished result: ${retained.answer}`] : []),
       ...(phase.fix._tag !== 'Unassessed' ? [
         `Assessment: ${phase.fix.assessment.missed} · ${phase.fix.assessment.why}`,
         ...(phase.fix.assessment.missed === 'MovingArtifact' ? ['Work from the artifact’s current state.'] : []),
@@ -282,10 +301,10 @@ export const projectTaskWords = (
     ] : []),
     ...(phase._tag === 'Done' && phase.accepted._tag === 'Owner' ? [`Taken as is: ${phase.accepted.why}`] : []),
     ...(recheck ? [
-      `Recheck of Done at ${recheck.result.doneIn} under direction version ${recheck.direction.number}`,
+      `Recheck of Done under direction version ${recheck.direction.number}`,
       ...recheck.changed.map((criterion) => `To check: ${taskCriterionWords(project, task, criterion)}: ${criterionBrief(criterion)}`),
       ...recheck.removed.map((criterion) => `Removed guidance: ${taskCriterionWords(project, task, criterion)}: ${criterionBrief(criterion)}`),
-      ...recheck.unaffected.map((outcome) =>
+      ...recheckUnaffected(project, task, recheck).map((outcome) =>
         `Unaffected outcome: ${taskCriterionWords(project, task, outcome.criterion)} · ${outcome._tag}`),
     ] : []),
     ...(phase._tag === 'Dropped' ? [`Dropped: ${phase.why}`,
@@ -370,7 +389,7 @@ export const projectIntroductionWords = (
   const staff = staffOfSession(project, session)
   if (!staff) return Introduction.make('The session’s staffing version is missing.')
   const roles = staff.roles.flatMap((assigned) => {
-    const role = roleOf(project, assigned)
+    const role = roleOf(project.roles, assigned)
     if (!role) return []
     const responsibility = responsibilityOf(project, role.key) ?? role.responsibility
     const { introduction, duties } = responsibility.value
@@ -458,7 +477,7 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
             const { value } = proposal.subject
             const { number } = proposal.phase
             if (value._tag === 'Responsibility')
-              return [`Applied responsibility for ${roleOf(project, value.role)?.name ?? value.role} (version ${number})`,
+              return [`Applied responsibility for ${roleOf(project.roles, value.role)?.name ?? value.role} (version ${number})`,
                 value.introduction, ...value.duties.map((duty) => '- ' + duty)].join('\n')
             if (value._tag === 'Role')
               return [`Added role ${value.name} (version ${number})`,
@@ -603,10 +622,14 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
           return [`Task ${event.key} ${changes}`, ...reviewFactsWords(event.input.facts)].join('\n')
         }
         if (event.move === 'raise') {
-          const reason = '_tag' in event.input && event.input._tag === 'Budget' ? 'Budget' : event.input.reason
-          const detail = '_tag' in event.input && (event.input._tag === 'Budget' || event.input._tag === 'Brief')
-            ? [event.input.why] : event.input.evidence.map(taskEvidenceWords)
-          return [`Task ${event.key} raised · ${reason}`, ...detail].join('\n')
+          const input = event.input
+          const reason = '_tag' in input && input._tag === 'Budget' ? 'Budget'
+            : '_tag' in input && input._tag === 'Brief' ? 'TooBig'
+              : 'reason' in input ? input.reason : undefined
+          const detail = '_tag' in input && (input._tag === 'Budget' || input._tag === 'Brief')
+            ? [input.why]
+            : 'evidence' in input ? input.evidence.map(taskEvidenceWords) : []
+          return [`Task ${event.key} raised · ${reason ?? 'Review'}`, ...detail].join('\n')
         }
         if (event.move === 'restart') return `Task ${event.key} sent for a fresh attempt.`
         if (event.from === 'Working' && event.move === 'track') {
@@ -803,7 +826,7 @@ export const reviewQueueState = (row: ReturnType<typeof reviewQueueRows>[number]
 export const reviewQueueDetail = (
   project: Project, row: ReturnType<typeof reviewQueueRows>[number],
 ): Of<typeof Name> => row._tag === 'Task'
-  ? roleOf(project, row.role)?.name ?? Name.make(row.role)
+  ? roleOf(project.roles, row.role)?.name ?? Name.make(row.role)
   : Name.make(row.subject._tag)
 
 // The same rows as one line each for `work wait`. The adjacent queue positions stay on the

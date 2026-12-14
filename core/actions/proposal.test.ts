@@ -306,7 +306,7 @@ test('the page receives the committed review assignment dispatched by a submissi
     const draftStart = performance.now()
     const drafted = yield* cliProposal(journal, live.state, ask())
     yield* seen(draftStart)
-    const body: Submission = { read: drafted.state.read, ...first, move: 'submit', input: { value: direction, risk: { _tag: 'None' } } }
+    const body: Submission = { read: drafted.state.read, ...first, _tag: 'submit', move: 'submit', input: { value: direction, risk: { _tag: 'None' } } }
     submitted = performance.now()
     const response = yield* projectSubmission(journal, new Request('http://localhost/project', {
       method: 'POST', body: JSON.stringify(body),
@@ -408,7 +408,7 @@ test('the browser moves from the owner-ready direction to work under its bound h
     yield* Effect.promise(() => page.getByRole('button', { name: 'Start work' }).click())
     yield* Effect.promise(() => page.getByText('Step · Work is open.').waitFor())
     const afterWork = yield* readOpenProject(journal)
-    expect(afterWork.phase).toMatchObject({ _tag: 'Started', work: { _tag: 'Started', startedIn: expect.any(Number) } })
+    expect(afterWork.phase).toMatchObject({ _tag: 'Started', startedIn: expect.any(Number) })
     expect(boundHostSession(afterWork)?.key).toBe(host)
   }))),
 ), 30_000)

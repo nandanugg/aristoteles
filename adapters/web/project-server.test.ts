@@ -57,7 +57,7 @@ test('the page serves an empty journal and accepts the opening', () => withJourn
       headers: { origin: server.url.origin, 'content-type': 'application/json' },
       body: JSON.stringify({
         read: 0, line: 'Project', move: 'open', input: {
-          owner, roles: [host, pipeline], staff: Schema.encodeSync(Staff)(staff), subscription,
+          owner, roles: { host, pipeline, work: [] }, staff: Schema.encodeSync(Staff)(staff), subscription,
         },
       }),
     })
@@ -91,7 +91,7 @@ test('the shipped page accepts a staff report with its own credential', () => wi
       },
       body: JSON.stringify({
         read, line: 'Task', key: taskKey, move: 'next',
-        input: { attempt: 1, summary: 'VM a has 3 cores.' },
+        input: { attempt: 1, answer: 'VM a has 3 cores.' },
       }),
     })
     expect(response.status).toBe(200)
@@ -100,7 +100,7 @@ test('the shipped page accepts a staff report with its own credential', () => wi
     const phase = after.tasks.get(taskKey)?.phase
     expect(phase?._tag === 'ReadyToReview' || phase?._tag === 'Reviewing').toBe(true)
     expect(phase).toMatchObject({
-      result: { _tag: 'Attempt', files: [], summary: 'VM a has 3 cores.' },
+      result: { _tag: 'Attempt', files: [], answer: 'VM a has 3 cores.' },
     })
   } finally {
     server.stop()
@@ -108,7 +108,7 @@ test('the shipped page accepts a staff report with its own credential', () => wi
   }
 }))
 
-// Finding 1/B12 through the shipped CLI: a summary-only report is a result, and the review's
+// Finding 1/B12 through the shipped CLI: an answer-only report is a result, and the review's
 // command observation proves it without any reported file.
 test('the shipped CLI reports a fileless result and the page carries its command evidence', () => withJournal(async (path) => {
   const dir = dirname(dirname(path))
@@ -123,7 +123,7 @@ test('the shipped CLI reports a fileless result and the page carries its command
   const mux = (...args: string[]) => Bun.spawnSync(['tmux', '-f', '/dev/null', '-L', bootstrapSocket(dir), ...args])
   expect(mux('new-session', '-d', '-s', 'boot-' + runKey, 'sleep 60').exitCode).toBe(0)
   try {
-    writeFileSync(join(dir, 'report.yaml'), 'attempt: 1\nsummary: VM a has 3 cores.\n')
+    writeFileSync(join(dir, 'report.yaml'), 'attempt: 1\nanswer: VM a has 3 cores.\n')
     const printed: string[] = []
     const status = await Effect.runPromise(Effect.promise(() => runProjectCli(
       ['report', token, taskKey, '--on=' + read, '--file=report.yaml'],
@@ -139,8 +139,8 @@ test('the shipped CLI reports a fileless result and the page carries its command
     const phase = after.tasks.get(taskKey)?.phase
     expect(phase).toMatchObject({
       _tag: 'Reviewing',
-      result: { _tag: 'Attempt', files: [], summary: 'VM a has 3 cores.' },
-      outcomes: [{ _tag: 'Holds', evidence: { _tag: 'CommandOutput', exit: 0, stdout: '3' } }],
+      result: { _tag: 'Attempt', files: [], answer: 'VM a has 3 cores.' },
+      outcomes: [{ _tag: 'Holds', evidence: { observed: { _tag: 'CommandOutput', exit: 0, stdout: '3' } } }],
     })
   } finally { mux('kill-server') }
 }))
@@ -157,7 +157,7 @@ test('the served page poll resumes the capture its reporter left behind', () => 
     const journal = yield* open(path)
     const working = yield* toWorking(journal, withCommand('cat output'))
     const ready = yield* staffInput(journal, { line: 'Task', key: taskKey, read: working.state.read, move: 'next',
-      input: { attempt: 1, summary: 'Waiting after an interrupted append.' } })
+      input: { attempt: 1, answer: 'Waiting after an interrupted append.' } })
     const db = new Database(join(path, 'journal.db'))
     try {
       db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
@@ -171,7 +171,7 @@ test('the served page poll resumes the capture its reporter left behind', () => 
   writeFileSync(join(dir, 'output'), '5')
   const server = await startTestServer(path, {}, 0)
   try {
-    let row: { phase: { _tag: string; outcomes?: readonly { evidence: { stdout?: string } }[] } } | undefined
+    let row: { phase: { _tag: string; outcomes?: readonly { evidence: { observed?: { stdout?: string } } }[] } } | undefined
     for (let index = 0; index < 40 && row?.phase._tag !== 'Reviewing'; index++) {
       const snapshot: { project: { tasks: readonly { key: string, phase: { _tag: string } }[] } } =
         await (await fetch(new URL('api/project/snapshot', server.url))).json()
@@ -179,7 +179,7 @@ test('the served page poll resumes the capture its reporter left behind', () => 
       if (row?.phase._tag !== 'Reviewing') await Bun.sleep(35)
     }
     expect(row?.phase).toMatchObject({
-      _tag: 'Reviewing', outcomes: [{ evidence: { _tag: 'CommandOutput', exit: 0, stdout: '3' } }],
+      _tag: 'Reviewing', outcomes: [{ evidence: { observed: { _tag: 'CommandOutput', exit: 0, stdout: '3' } } }],
     })
   } finally { server.stop() }
 }))
@@ -189,7 +189,7 @@ test('the served page poll resumes the capture its reporter left behind', () => 
 // the installed `work wait` runs with the staff's live credential while the page keeps
 // polling. One invocation produces one capture; the second scheduler refuses instead of
 // queueing behind the held command.
-type Phase = { _tag: string; outcomes?: readonly { evidence?: { stdout?: string } }[] }
+type Phase = { _tag: string; outcomes?: readonly { evidence?: { observed?: { stdout?: string } } }[] }
 const servedPhase = async (server: Awaited<ReturnType<typeof startProjectServer>>): Promise<Phase | undefined> => {
   const snapshot: { project: { tasks: readonly { key: string; phase: Phase }[] } } =
     await (await fetch(new URL('api/project/snapshot', server.url))).json()
@@ -209,7 +209,7 @@ const fixturesUnderGit = (dir: string) => {
 }
 const reportFile = (dir: string) =>
   writeFileSync(join(dir, 'report.yaml'),
-    "attempt: 1\nsummary: Result\nfiles:\n  - path: output\n    image:\n      _tag: Present\n      contents: '7'\n    changed:\n      - first: 1\n        last: 1\n")
+    "attempt: 1\nanswer: Result\nfiles:\n  - path: output\n    image:\n      _tag: Present\n      contents: '7'\n    changed:\n      - first: 1\n        last: 1\n")
 
 test('the served page and the installed work wait never run one command twice', () => withJournal(async (path) => {
   const dir = dirname(dirname(path))
@@ -230,7 +230,7 @@ test('the served page and the installed work wait never run one command twice', 
     const response = await fetch(new URL('api/project/submissions', server.url), {
       method: 'POST',
       headers: { origin: server.url.origin, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-      body: JSON.stringify({ read, line: 'Task', key: taskKey, move: 'next', input: { attempt: 1, summary: 'Observed VM.' } }),
+      body: JSON.stringify({ read, line: 'Task', key: taskKey, move: 'next', input: { attempt: 1, answer: 'Observed VM.' } }),
     })
     expect(response.status).toBe(200)
     const runs = join(dir, 'runs')
@@ -252,7 +252,7 @@ test('the served page and the installed work wait never run one command twice', 
     expect((await servedPhase(server))?._tag).toBe('ReadyToReview')
     writeFileSync(join(dir, 'release'), '')
     expect(await waitForPhase(server, 'Reviewing')).toMatchObject({
-      outcomes: [{ _tag: 'Holds', evidence: { _tag: 'CommandOutput', exit: 0, stdout: '3' } }],
+      outcomes: [{ _tag: 'Holds', evidence: { observed: { _tag: 'CommandOutput', exit: 0, stdout: '3' } } }],
     })
     expect(readFileSync(runs, 'utf8')).toBe('run\n')
     const events = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(
@@ -295,7 +295,7 @@ test('a killed CLI runner releases its command guard and the page runs the captu
     const server = await startTestServer(path, {}, 0)
     try {
       expect(await waitForPhase(server, 'Reviewing')).toMatchObject({
-        outcomes: [{ _tag: 'Holds', evidence: { _tag: 'CommandOutput', exit: 0, stdout: '3' } }],
+        outcomes: [{ _tag: 'Holds', evidence: { observed: { _tag: 'CommandOutput', exit: 0, stdout: '3' } } }],
       })
       expect(readFileSync(runs, 'utf8')).toBe('run\nrun\n')
       const events = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(

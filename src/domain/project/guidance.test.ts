@@ -23,9 +23,9 @@ describe('criterionMultiset', () => {
       before: ['Clear wording\u00000'], after: ['Clear wording\u00000'],
     })
     expect(diff.rewritten).toEqual([{ was: rule, now: after }])
-    // The engine's recheck still sees both sides and reopens the work.
-    expect(diff.changed).toEqual([after])
-    expect(diff.removed).toEqual([rule])
+    // A rewrite is listed once as a pair, never again as an addition or removal.
+    expect(diff.changed).toEqual([])
+    expect(diff.removed).toEqual([])
     expect(diff.unaffected).toEqual([])
   })
 

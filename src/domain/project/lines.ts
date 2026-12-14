@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { EventNumber, Rationale, ReadPosition, StoredActor, Timestamp, type Of } from './values.ts'
 
 // The same judged bucket the relay's split uses: a Direct act applies, a Risky act asks.
@@ -49,6 +49,10 @@ export const edge = <Table extends Edges<Table>>(
 }
 
 const entry = { number: EventNumber, actor: StoredActor, read: ReadPosition, at: Timestamp }
+// A public request carries its move tag: the tag names the move the request carries and is
+// filled from the move when an older client submits only line, move and input.
+const requestTag = <const Tag extends string>(tag: Tag) =>
+  Schema.Literal(tag).pipe(Schema.withDecodingDefaultKey(Effect.succeed(tag)))
 export const protocol = <const Fields extends Schema.Struct.Fields, const Table extends Edges<Table>>(
   fields: Fields, states: Table,
 ) => {
@@ -65,7 +69,25 @@ export const protocol = <const Fields extends Schema.Struct.Fields, const Table 
       const input: Input['input'] = definition.submission.input
       const name: Input['move'] = definition.submission.move
       return {
-        schema: Schema.Struct({ read: ReadPosition, ...fields, move: Schema.Literal(name), input }),
+        schema: Schema.Struct({
+          _tag: requestTag(name), read: ReadPosition, ...fields,
+          move: Schema.Literal(name), input,
+        }),
+        party: definition.owes ?? states[phase].owes,
+      }
+    },
+    requestAs<Phase extends keyof Table,
+      Input extends { readonly input: Schema.Top; readonly move: string },
+      const Tag extends string, Arm extends Schema.Top>(
+      phase: Phase, definition: Table[NoInfer<Phase>]['moves'][keyof Table[NoInfer<Phase>]['moves']] & { readonly submission: Input },
+      input: Arm, tag: Tag,
+    ) {
+      const name: Input['move'] = definition.submission.move
+      return {
+        schema: Schema.Struct({
+          _tag: requestTag(tag), read: ReadPosition, ...fields,
+          move: Schema.Literal(name), input,
+        }),
         party: definition.owes ?? states[phase].owes,
       }
     },

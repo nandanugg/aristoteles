@@ -74,7 +74,7 @@ export const availableSteps = (
     switch (taskLine[phase._tag].owes) {
       case 'Assignee':
         if (phase._tag === 'Working') return phase.attempt.actor.key === current.key
-        // A run's own facts hold its items like any other start refusal: no pickup past
+        // A run's own settings hold its items like any other start refusal: no pickup past
         // its concurrency or its spent budget.
         {
           const root = runRoot(project, task)
@@ -82,7 +82,8 @@ export const availableSteps = (
           if (limit !== undefined && activeRunCount(project, root) >= limit) return false
           if (events.length > 0 && runBudgetStatus(project, task, events, now, history).spent._tag === 'Used') return false
         }
-        return taskStart(project, task).mayStart === 'Ready' &&
+        const start = taskStart(project, task)
+        return start.admission === 'Ready' && start.observation.length === 0 &&
           staffOf(project, taskRole(task))?.key === current.staff
       default:
         return false
@@ -131,7 +132,7 @@ export const availableSteps = (
     else if (authority._tag === 'Human' && (
         (task.phase._tag === 'Raised' && !pendingFix(project, task.key) &&
           (sender?._tag === 'Human' || takeAsIsEligibility(task.phase) === 'Allowed' ||
-            raisedReason(task.phase) === 'Budget')) ||
+            task.phase.cause._tag === 'Budget')) ||
         (parentOf(project, task.key) === undefined &&
           (task.phase._tag === 'Sent' || task.phase._tag === 'Working' || task.phase._tag === 'Split') &&
           runBudgetStatus(project, task, events, now, history).spent._tag === 'Used')))

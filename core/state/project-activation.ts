@@ -68,7 +68,7 @@ export const applyProjectPhase = (
     const staffing = staffingVersion(project)?.value
     if (staffing?._tag === 'Staffing') for (const member of staffing.staff.values())
       for (const role of member.roles) named.add(role)
-    const missing = [...named].filter((key) => roleOf(project, key) === undefined).sort()
+    const missing = [...named].filter((key) => roleOf(project.roles, key) === undefined).sort()
     if (missing.length) {
       const removed = new Set([...project.proposals.values()].flatMap(({ key, phase, subject }) =>
         phase._tag === 'Removed' && subject.value._tag === 'Role' ? [roleKeyFor(key)] : []))
@@ -101,14 +101,14 @@ export const applyProjectPhase = (
     const approved = approvedProposals(project, history.guidance)
     const approvedThen = approvedProposals(project, history.guidance, phase.approvedIn)
     if (!approved || !approvedThen || !sameApprovedProposals(approvedThen, approved)) return stale()
-    return commit({ ...phase, _tag: 'Active', work: { _tag: 'NotStarted' } })
+    return commit({ ...phase, _tag: 'Active' })
   }
   if (phase._tag === 'RollingBack' && from === 'RollingBack') return commit({ _tag: 'Onboarding' })
   if ((phase._tag !== 'Active' && phase._tag !== 'Started') || from !== phase._tag) return wrong()
   if (project.changedIn > read) return stale()
   if (phase._tag !== 'Active') return wrong()
   const host = staffOf(project, hostRole(project).key)
-  return phase.work._tag === 'NotStarted' && (boundHostSession(project) || [...project.sessions.values()].some((session) =>
-    session.staff === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn))
-    ? commit({ ...phase, _tag: 'Started', work: { _tag: 'Started', startedIn: number } }) : wrong()
+  return boundHostSession(project) || [...project.sessions.values()].some((session) =>
+    session.staff === host?.key && session._tag === 'Ended' && session.startedIn > phase.approvedIn)
+    ? commit({ ...phase, _tag: 'Started', startedIn: number }) : wrong()
 }

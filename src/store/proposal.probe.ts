@@ -42,9 +42,10 @@ export const direction = Schema.decodeUnknownSync(Direction)({
     }],
   }],
 })
-// A test direction names stages and adds one review stage per reviewer role, with one
-// Completion relation from every work stage to its reviewer. The production Direction checks
-// unique stage names, known endpoints, no self relation, and one outgoing Completion per stage.
+// A test direction names stages and adds one review stage per reviewer role, with a
+// Completion relation from every work stage to its reviewer for the fixture's stageNameFor.
+// Production Direction checks unique stage names, known endpoints and no self relation;
+// relations impose no completion count and a task's reviewer is the sender's stored choice.
 export type StageSpec = {
   readonly name: string
   readonly role: Of<typeof RoleKey>

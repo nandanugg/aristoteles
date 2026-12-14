@@ -18,7 +18,7 @@ const project = () => {
   expect(Bun.spawnSync(['git', '-C', dir, 'config', 'user.name', 'Owner']).exitCode).toBe(0)
   writeFileSync(join(dir, 'project.yaml'), Bun.YAML.stringify({
     owner,
-    roles: [host, pipeline],
+    roles: { host, pipeline, work: [] },
     staff: { ...staff, roles: [host.key, pipeline.key], launch: 'sleep 1' },
     subscription,
   }))

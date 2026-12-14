@@ -24,7 +24,8 @@ import { picked } from './itf.probe.ts'
 
 const part = (key: string, order: Of<typeof PartOrder> = { _tag: 'Independent' }, stage = 'First') => ({
   task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage,
-  order, why: 'This part fits one attempt.',
+ reviewer: 'role:pipeline',
+ labels: [], artifact: { _tag: 'None' as const },  order, why: 'This part fits one attempt.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
   why: 'Separate the work by purpose.', reviewFit: 'The handoff can be reviewed in one pass.', parts,
@@ -195,7 +196,7 @@ test('a result or raise after an unsettled attempt reports its finding', () =>
     const actor = live(pickedUp, next.key)
     expect(attemptToObserve(pickedUp, pickedUp.tasks.get(taskKey)!)).toBe(AttemptNumber.make(1))
     expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: taskKey, read: pickedUp.read,
-      move: 'next', input: { attempt: 2, summary: 'Observed the earlier attempt.' } }, actor)))
+      move: 'next', input: { attempt: 2, answer: 'Observed the earlier attempt.' } }, actor)))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: taskKey, read: pickedUp.read,
       move: 'raise', input: { attempt: 2, reason: 'TooBig', evidence: [artifactQuote] } }, actor)))
@@ -205,10 +206,10 @@ test('a result or raise after an unsettled attempt reports its finding', () =>
     actor))).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
     // A finding without the observation it is based on proves nothing.
     expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: taskKey, read: pickedUp.read,
-      move: 'next', input: { attempt: 2, summary: 'Observed the earlier attempt.', found: { _tag: 'Finished' } } },
+      move: 'next', input: { attempt: 2, answer: 'Observed the earlier attempt.', found: { _tag: 'Finished' } } },
     actor))).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
     const reported = (yield* staffInput(journal, { line: 'Task', key: taskKey, read: pickedUp.read,
-      move: 'next', input: { attempt: 2, summary: 'Observed the earlier attempt.', found: finding('Finished') } },
+      move: 'next', input: { attempt: 2, answer: 'Observed the earlier attempt.', found: finding('Finished') } },
     actor)).state
     expect(reported.tasks.get(taskKey)?.phase)
       .toMatchObject({ _tag: 'ReadyToReview', result: { found: { _tag: 'Finished' } } })
@@ -472,13 +473,13 @@ test('a re-split after a started attempt keeps the observation duty', () =>
     const picked = (yield* pickup(journal, split, child, live(split))).state
     expect(picked.tasks.get(child)?.phase._tag).toBe('Working')
     expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: child, read: picked.read, move: 'next',
-      input: { attempt: 1, summary: 'The part observed the parent attempt.' } }, live(picked))))
+      input: { attempt: 1, answer: 'The part observed the parent attempt.' } }, live(picked))))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: child, read: picked.read, move: 'next',
-      input: { attempt: 1, summary: 'The part observed the parent attempt.', found: { _tag: 'Partly' } } },
+      input: { attempt: 1, answer: 'The part observed the parent attempt.', found: { _tag: 'Partly' } } },
     live(picked)))).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
     const reported = (yield* staffInput(journal, { line: 'Task', key: child, read: picked.read, move: 'next',
-      input: { attempt: 1, summary: 'The part observed the parent attempt.', found: finding('Partly') } },
+      input: { attempt: 1, answer: 'The part observed the parent attempt.', found: finding('Partly') } },
     live(picked))).state
     expect(reported.tasks.get(child)?.phase).toMatchObject({ _tag: 'ReadyToReview', result: { found: { _tag: 'Partly' } } })
   })))),
@@ -531,7 +532,7 @@ test('a started drop from ReadyToReview carries its finding and settles', () =>
     ))
     project = (yield* pickup(journal, project, first, live(project))).state
     project = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'next',
-      input: { attempt: 1, summary: 'The part observed the artifact.' } }, live(project))).state
+      input: { attempt: 1, answer: 'The part observed the artifact.' } }, live(project))).state
     expect(project.tasks.get(first)?.phase).toMatchObject({ _tag: 'ReadyToReview' })
     expect(attemptToDrop(project, project.tasks.get(first)!)).toBe(AttemptNumber.make(1))
     expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'drop',
@@ -569,10 +570,10 @@ test('the observation duty reaches a grandchild of the split tree', () =>
     const picked = (yield* pickup(journal, nested, deep, live(nested))).state
     expect(attemptToObserve(picked, picked.tasks.get(deep)!)).toBe(AttemptNumber.make(1))
     expect(yield* Effect.result(staffInput(journal, { line: 'Task', key: deep, read: picked.read, move: 'next',
-      input: { attempt: 1, summary: 'Looks done.' } }, live(picked))))
+      input: { attempt: 1, answer: 'Looks done.' } }, live(picked))))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     const reported = (yield* staffInput(journal, { line: 'Task', key: deep, read: picked.read, move: 'next',
-      input: { attempt: 1, summary: 'Looks done.', found: finding('Finished') } }, live(picked))).state
+      input: { attempt: 1, answer: 'Looks done.', found: finding('Finished') } }, live(picked))).state
     expect(reported.tasks.get(deep)?.phase)
       .toMatchObject({ _tag: 'ReadyToReview', result: { found: { _tag: 'Finished' } } })
   })))),

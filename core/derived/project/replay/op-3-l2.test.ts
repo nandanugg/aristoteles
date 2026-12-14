@@ -17,6 +17,7 @@ import {
   Staff } from '../../../schema/project.ts'
 import { digest, type Journal } from '../../../services/project.ts'
 import { fold } from '../../../state/project.ts'
+import { recheckUnaffected } from '../guidance-changes.ts'
 import { startWork } from '../../../../src/store/project-activation.probe.ts'
 import { create, host, open, ownerInput, pipeline, session, staff, staffInput, subscription, withJournal, startTestServer } from '../../../../src/store/project.probe.ts'
 import { acceptStaffing, stagesAndRelations } from '../../../../src/store/proposal.probe.ts'
@@ -50,6 +51,8 @@ const part = (task: Key, after: readonly Key[] = [], stage = 'Write') => ({
   order: after.length
     ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const },
+  reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const },
   why: 'This part fits one attempt.',
 })
 const split = (...parts: ReturnType<typeof part>[]) => ({
@@ -58,14 +61,16 @@ const split = (...parts: ReturnType<typeof part>[]) => ({
 const image = (contents: string, changed: number, path: string) => ({
   path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
-const quote = (line: number, contents: string, path = 'plan.txt') => ({ _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
+const quote = (line: number, contents: string, path = 'plan.txt') => ({
+  source: { _tag: 'None' as const },
+  observed: { _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents },
 })
 
 const begin = (journal: Journal, project: Project, key: Key, live: LiveSession = session) =>
   staffInput(journal, { ...line(key), read: project.read, move: 'next', input: {} }, live)
 const report = (journal: Journal, project: Project, key: Key, file: ReturnType<typeof image>, attempt: number, live = session) =>
   staffInput(journal, { ...line(key), read: project.read, move: 'next', input: {
-    attempt, summary: 'Observed the artifact', files: [file],
+    attempt, answer: 'Observed the artifact', files: [file],
   } }, live)
 
 // Work the row, then observe its command rule at the given live marker value.
@@ -184,8 +189,9 @@ const openHosted = (journal: Journal) => Effect.gen(function* () {
   const live = active.sessions.get(session.key)
   if (live?._tag !== 'Live') throw new Error('Expected the bound host session')
   const { key, ...draft } = draftFor(active, undefined, host, maker)
+  const reviewer = (item: ReturnType<typeof part>) => ({ ...item, reviewer: maker.key })
   const root = yield* ownerInput(journal, { ...line(key), read: active.read, move: 'open', input: {
-    ...draft, _tag: 'Partition', partition: split(part(first, [], 'Stage 1'), part(second, [], 'Stage 1')),
+    ...draft, _tag: 'Partition', partition: split(reviewer(part(first, [], 'Stage 1')), reviewer(part(second, [], 'Stage 1'))),
   } })
   return { root: key, state: root.state, live }
 })
@@ -245,11 +251,13 @@ test('a parent break cites this review’s observation and returns the named par
     state = yield* observe(journal, opened.parent)
     expect(state.tasks.get(opened.parent)?.phase).toMatchObject({ _tag: 'Reviewing' })
     const seen = recorded(state, opened.parent).evidence
-    expect(seen).toMatchObject({ _tag: 'CommandOutput', exit: 0, stdout: '5' })
+    expect(seen.observed).toMatchObject({ _tag: 'CommandOutput', exit: 0, stdout: '5' })
     const source = { _tag: 'Part' as const, task: second, doneIn: state.tasks.get(second)!.changedIn }
     const root = yield* assigned(journal, state, opened.parent)
     // An observation no review recorded cannot prove a break.
-    const invented = { _tag: 'CommandOutput' as const, source: { _tag: 'None' as const }, command: observedRule.verification, exit: 0, stdout: '9', stderr: '' }
+    const invented = { source: { _tag: 'None' as const }, observed: {
+      _tag: 'CommandOutput' as const, command: observedRule.verification, exit: 0, stdout: '9', stderr: '',
+    } }
     const refused = yield* Effect.result(reviewed(journal, root, opened.parent, factsFor(root, opened.parent, invented, 'Breaks')))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(root.read)).toEqual([])
@@ -321,7 +329,7 @@ test('a parent break cites only this review’s capture', () => withJournal((pat
     const root = yield* assigned(journal, state, opened.parent)
     const source = { _tag: 'Part' as const, task: first, doneIn: state.tasks.get(first)!.changedIn }
     // Fresh bytes from the same command are not this review's capture.
-    const fresh = { ...seen, stdout: '9', source }
+    const fresh = { ...seen, source, observed: { ...seen.observed, stdout: '9' } }
     expect(yield* Effect.result(reviewed(journal, root, opened.parent,
       factsFor(root, opened.parent, fresh, 'Breaks'))))
       .toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
@@ -378,7 +386,7 @@ test('the shipped review route takes only the parent review’s own capture', ()
       directory: journal.directory.href, key: opened.parent, read: root.read, queuedIn: phase.assignment.queuedIn,
       unnamed: factsFor(root, opened.parent, seen, 'Breaks'),
       older: factsFor(root, opened.parent, { ...secondSeen, source }, 'Breaks'),
-      forged: factsFor(root, opened.parent, { ...seen, stdout: '9', source }, 'Breaks'),
+      forged: factsFor(root, opened.parent, { ...seen, source, observed: { ...seen.observed, stdout: '9' } }, 'Breaks'),
       exact: factsFor(root, opened.parent, { ...seen, source }, 'Breaks'),
     }
   })))
@@ -430,12 +438,12 @@ test('a command outcome is the receipt of its moment, never a fresh claim', () =
     yield* staffInput(journal, resultInput(working.state.read))
     const ready = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
     const observed = recorded(ready, taskKey).evidence
-    expect(observed).toMatchObject({ _tag: 'CommandOutput', stdout: '3' })
+    expect(observed.observed).toMatchObject({ _tag: 'CommandOutput', stdout: '3' })
     writeFileSync(join(directory, 'marker'), '1')
 
     const reviewer = yield* assigned(journal, ready, taskKey)
     const refused = yield* Effect.result(reviewed(journal, reviewer, taskKey,
-      factsFor(reviewer, taskKey, { ...observed, stdout: '1' })))
+      factsFor(reviewer, taskKey, { ...observed, observed: { ...observed.observed, stdout: '1' } })))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(yield* journal.eventsAfter(reviewer.read)).toEqual([])
 
@@ -469,9 +477,10 @@ test('a recheck keeps file outcomes and re-observes command outcomes', () => wit
     if (phase?._tag !== 'ReadyToReview' || phase.basis._tag !== 'Recheck') throw new Error('Expected a recheck plan')
     expect(phase.basis.changed.some((criterion) =>
       criterion._tag === 'Rule' && criterion.brief === 'Use clearer wording.')).toBe(true)
-    expect(phase.basis.unaffected.some((outcome) => outcome.evidence._tag === 'CommandOutput')).toBe(false)
-    expect(phase.basis.unaffected.some((outcome) => outcome.evidence._tag === 'Quote')).toBe(true)
-    expect(phase.basis.unaffected.map(outcomeText)).not.toContain('Observe the live artifact.')
+    const unaffected = recheckUnaffected(accepted, accepted.tasks.get(taskKey)!, phase.basis)
+    expect(unaffected.some((outcome) => outcome.evidence.observed._tag === 'CommandOutput')).toBe(false)
+    expect(unaffected.some((outcome) => outcome.evidence.observed._tag === 'Quote')).toBe(true)
+    expect(unaffected.map(outcomeText)).not.toContain('Observe the live artifact.')
   })))), 30_000)
 
 // B15/finding 12: reuse requires the exact consumed basis. A later result whose image does not
@@ -518,13 +527,13 @@ test('a fileless result enters ordinary review and its command observations prov
     const journal = yield* open(path)
     const working = yield* toWorking(journal, markerDirection())
     const reported = yield* staffInput(journal, { ...line(taskKey), read: working.state.read, move: 'next',
-      input: { attempt: 1, summary: 'VM a has 3 cores.' } })
+      input: { attempt: 1, answer: 'VM a has 3 cores.' } })
     expect(reported.state.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'ReadyToReview', result: { _tag: 'Attempt', files: [], summary: 'VM a has 3 cores.' },
+      _tag: 'ReadyToReview', result: { _tag: 'Attempt', files: [], answer: 'VM a has 3 cores.' },
     })
     const ready = (yield* runTaskCommands(journal, taskKey, liveTaskCommands(directory))).state
     const seen = recorded(ready, taskKey).evidence
-    expect(seen).toMatchObject({ _tag: 'CommandOutput', stdout: '3' })
+    expect(seen.observed).toMatchObject({ _tag: 'CommandOutput', stdout: '3' })
     const done = yield* reviewed(journal, yield* assigned(journal, ready, taskKey), taskKey, factsFor(ready, taskKey, seen))
     expect(done.state.tasks.get(taskKey)?.phase).toMatchObject({ _tag: 'Done' })
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done.state)
@@ -538,12 +547,12 @@ test('work report without a files field triggers its command rules', () => withJ
     const journal = yield* open(path)
     const working = yield* toWorking(journal, markerDirection())
     yield* projectReportCommand(journal, String(taskKey), working.state.read,
-      'attempt: 1\nsummary: VM a has 3 cores.\n', liveTaskCommands(directory)).pipe(
+      'attempt: 1\nanswer: VM a has 3 cores.\n', liveTaskCommands(directory)).pipe(
       Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Staff', session } as const) }))
     const after = yield* readOpenProject(journal)
     const phase = after.tasks.get(taskKey)?.phase
     if (phase?._tag !== 'Reviewing') throw new Error('Expected the report’s commands to open the review')
-    expect(phase.outcomes[0]?.evidence).toMatchObject({ _tag: 'CommandOutput', stdout: '3' })
+    expect(phase.outcomes[0]?.evidence).toMatchObject({ observed: { _tag: 'CommandOutput', stdout: '3' } })
   })))), 30_000)
 
 // Finding 11: a capture is a receipt of the image it observed. Reusing it after the workspace
@@ -557,7 +566,7 @@ test('a reused capture is refused when the workspace image changed', () => withJ
     const working = yield* toWorking(journal, markerDirection())
     const commands = liveTaskCommands(directory)
     const reported = (yield* staffInput(journal, { ...line(taskKey), read: working.state.read, move: 'next',
-      input: { attempt: 1, summary: 'Checked the artifact', files: [image('7\n8', 1, 'plan.txt')] } })).state
+      input: { attempt: 1, answer: 'Checked the artifact', files: [image('7\n8', 1, 'plan.txt')] } })).state
     const db = new Database(join(path, 'journal.db'))
     try {
       db.exec("CREATE TRIGGER interrupted BEFORE INSERT ON project_event BEGIN SELECT RAISE(ABORT, 'lost write'); END")
@@ -579,7 +588,7 @@ const finishFileless = (journal: Journal, project: Project, key: Key, marker = '
   const directory = fileURLToPath(journal.directory)
   writeFileSync(join(directory, 'marker'), marker)
   yield* staffInput(journal, { ...line(key), read: written.read, move: 'next',
-    input: { attempt: Number(phase.attempt.number), summary: 'Observed the artifact' } })
+    input: { attempt: Number(phase.attempt.number), answer: 'Observed the artifact' } })
   const ready = (yield* runTaskCommands(journal, key, liveTaskCommands(directory))).state
   const seen = recorded(ready, key).evidence
   return yield* reviewed(journal, yield* assigned(journal, ready, key), key, factsFor(ready, key, seen))
@@ -629,7 +638,9 @@ test('a parent breaks a fileless part on this review’s observation', () => wit
     const seen = recorded(observed, opened.parent).evidence
     const reviewing = yield* assigned(journal, observed, opened.parent)
     // An observation no review recorded cannot prove a break.
-    const invented = { _tag: 'CommandOutput' as const, source: { _tag: 'None' as const }, command: observedRule.verification, exit: 0, stdout: '9', stderr: '' }
+    const invented = { source: { _tag: 'None' as const }, observed: {
+      _tag: 'CommandOutput' as const, command: observedRule.verification, exit: 0, stdout: '9', stderr: '',
+    } }
     const refused = yield* Effect.result(reviewed(journal, reviewing, opened.parent,
       factsFor(reviewing, opened.parent, invented, 'Breaks')))
     expect(refused).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })

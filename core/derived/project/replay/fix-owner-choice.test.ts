@@ -173,7 +173,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
           const result = yield* Effect.result(staffInput(journal, { ...taskLine, move: 'tryAgain', input: {}, read: state.read }))
           const retries = integer(step.state.retries)
           const current = state.tasks.get(taskKey)
-          if (current?.phase._tag === 'Raised' && current.automaticRetry === 'Used') {
+          if (current?.phase._tag === 'Raised' && current.automaticRetry._tag === 'Used') {
             expect(Result.getOrThrow(Result.flip(result)).code).toBe('WrongMove')
             expect(yield* journal.eventsAfter(before.read)).toEqual([])
             blocked = retries > 1
@@ -197,7 +197,7 @@ for (const kind of ['success', 'fault', 'mutant'] as const) test('Raised fix own
       const task = state.tasks.get(taskKey)
       expect(task?.phase._tag).toBe(step.state.phase === 'SentAgain' ? 'Sent' : 'Raised')
       if (task?.phase._tag === 'Raised')
-        expect(task.automaticRetry).toBe(integer(step.state.retries) === 0 ? 'Available' : 'Used')
+        expect(task.automaticRetry).toEqual(integer(step.state.retries) === 0 ? { _tag: 'Available' } : { _tag: 'Used' })
       const expected = step.state.proposal === 'Removed' ? undefined : String(record(step.state.proposal!).tag).replace('ProposalReview', 'Reviewing')
       expect<unknown>(state.proposals.get(proposalLine.key)?.phase._tag).toBe(expected)
     }
@@ -303,7 +303,7 @@ for (const retained of [false, true]) test('page take as is requires an actual f
     expect(events).toHaveLength(retained ? 1 : 0)
     const current = Result.getOrThrow(fold(events, state, journalGuidance(journal).snapshot()))
     expect(current?.tasks.get(taskKey)?.phase).toMatchObject(retained
-      ? { _tag: 'Done', accepted: { _tag: 'Owner', why }, result: { summary: 'Result' } }
+      ? { _tag: 'Done', accepted: { _tag: 'Owner', why }, result: { answer: 'Result' } }
       : { _tag: 'Raised', retained: { _tag: 'NoResult' } })
   })))))
 

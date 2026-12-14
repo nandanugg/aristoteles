@@ -26,8 +26,8 @@ export const ProjectPhase = Schema.Union([
   Schema.TaggedStruct('Onboarding', {}),
   Schema.TaggedStruct('Activating', approved),
   Schema.TaggedStruct('RollingBack', { ...approved, why: Rationale }),
-  Schema.TaggedStruct('Active', { ...approved, work: Schema.TaggedStruct('NotStarted', {}) }),
-  Schema.TaggedStruct('Started', { ...approved, work: Schema.TaggedStruct('Started', { startedIn: EventNumber }) }),
+  Schema.TaggedStruct('Active', { ...approved }),
+  Schema.TaggedStruct('Started', { ...approved, startedIn: EventNumber }),
 ])
 export type ProjectPhase = Of<typeof ProjectPhase>
 

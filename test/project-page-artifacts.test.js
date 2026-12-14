@@ -11,7 +11,7 @@ import { openProjectPage } from './browser/project-first-task.check.js'
 
 const declared = Schema.decodeUnknownSync(Direction)({
   ...direction,
-  facts: ['Audience'],
+  labels: ['Audience'],
   artifacts: [
     { name: 'Report', brief: 'The published report', access: 'Write', count: 'One' },
     { name: 'Source', brief: 'The source read', access: 'Read', count: 'Many' },

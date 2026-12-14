@@ -21,6 +21,11 @@ export const capacityWords = (value: NonNullable<ReturnType<typeof capacity>>): 
   Markdown.make(`${value.usedSubagents} subagents in use`),
 ]
 
+// A role's position in the project's role record: Host or Pipeline, else a Work role.
+export const roleKindWords = (project: Project, role: Role): 'Host' | 'Pipeline' | 'Work' =>
+  role.key === project.roles.host.key ? 'Host'
+    : role.key === project.roles.pipeline.key ? 'Pipeline' : 'Work'
+
 // The model that works a role: a subagent's model when the role is in its subagent roles,
 // else the staff member's own model.
 export const roleModel = (staff: Staff, role: Role['key']): string =>
@@ -34,7 +39,7 @@ export const subagentLimit = (staff: Staff): number =>
 // names the subagents work.
 export const subagentRolesWords = (project: Project, staff: Staff): string => {
   if (staff.subagents._tag === 'None') return ''
-  const roles = staff.subagents.roles.map((key) => roleOf(project, key)?.name ?? key).join(', ')
+  const roles = staff.subagents.roles.map((key) => roleOf(project.roles, key)?.name ?? key).join(', ')
   return `${staff.subagents.model}${roles ? ` · ${roles}` : ''}`
 }
 export const subagentsWords = (project: Project, staff: Staff): string =>
@@ -50,9 +55,9 @@ export const sessionStatusClass = (session: StaffSession): string =>
 
 // A staff row's words: the role names it serves.
 export const rowRoleWords = (project: Project, row: StaffingRow): readonly Of<typeof Markdown>[] =>
-  row._tag === 'Unstaffed' ? [] : row.staff.roles.map((key) => Markdown.make(roleOf(project, key)?.name ?? key))
+  row._tag === 'Unstaffed' ? [] : row.staff.roles.map((key) => Markdown.make(roleOf(project.roles, key)?.name ?? key))
 
 export const taskRoleName = (project: Project, task: Task): string => {
   const key = taskRole(task)
-  return roleOf(project, key)?.name ?? key
+  return roleOf(project.roles, key)?.name ?? key
 }

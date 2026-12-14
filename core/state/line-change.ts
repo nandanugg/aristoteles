@@ -10,6 +10,10 @@ const entriesUnchanged = <K, V>(before: ReadonlyMap<K, V>, after: ReadonlyMap<K,
   return true
 }
 
+const rolesUnchanged = (before: Project['roles'], after: Project['roles']): boolean =>
+  before.host === after.host && before.pipeline === after.pipeline &&
+  entriesUnchanged(before.work, after.work)
+
 const questionChange = (before: Project, after: Project, event: QuestionEvent): boolean => {
   const { owner, key, from, move, number } = event
   let previous = before.questions
@@ -49,7 +53,7 @@ export const lineChange = (before: Projection, after: Project, event: StoredEven
 
   if (event.line !== 'Project' && (before.phase !== after.phase || before.changedIn !== after.changedIn ||
       before.staffing !== after.staffing ||
-      !entriesUnchanged(before.roles, after.roles) ||
+      !rolesUnchanged(before.roles, after.roles) ||
       before.owner !== after.owner || before.openedIn !== after.openedIn)) return 'Blocked'
 
   switch (event.line) {

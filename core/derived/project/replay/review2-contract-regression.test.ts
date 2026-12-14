@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { journalGuidance } from '../../../services/project.ts'
+import { recheckUnaffected } from '../guidance-changes.ts'
 import { Effect, Result, Schema } from 'effect'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import { startChild } from '../../../actions/staff-session.ts'
@@ -26,12 +27,16 @@ type Part = {
   readonly name: string
   readonly summary: { readonly lead: string; readonly points: readonly string[] }
   readonly brief: string
+  readonly labels: readonly unknown[]
+  readonly artifact: { readonly _tag: 'None' }
   readonly stage: string
+  readonly reviewer: string
   readonly order: { readonly _tag: 'Parallel' }
   readonly why: string
 }
 const part = (key: string): Part => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Plan the change',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
   order: { _tag: 'Parallel' },
   why: 'This part runs beside its sibling under the parent’s contract.',
 })
@@ -87,7 +92,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>,
     const reported = yield* staffInput(journal, {
       line: 'Task', key, read: working.read, move: 'next',
       input: {
-        attempt: 1, summary: 'Checked result',
+        attempt: 1, answer: 'Checked result',
         files: [{ path: file, image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }],
       },
     })
@@ -119,14 +124,14 @@ test('a contract recheck asks only for the current contract’s promises and com
     // never named the withdrawn version, so nothing is dropped; the new ones are all new.
     expect(rechecked.basis.changed.map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v2')])
     expect(rechecked.basis.removed).toEqual([])
-    expect(rechecked.basis.unaffected).toEqual([])
+    expect(recheckUnaffected(state, state.tasks.get(first)!, rechecked.basis)).toEqual([])
 
     const ready = yield* recordTaskCommands(journal, first, state.read, [])
     const assigned = yield* startChild(journal, ready.state, first, session, 'Review')
     const criteria = taskReviewCriteria(assigned.state, assigned.state.tasks.get(first)!)
     expect(criteria.filter(({ _tag }) => _tag === 'Contract').map((criterion) => criterion._tag === 'Contract' ? criterion.text : '')).toEqual([...promises('v2')])
     const line = { line: 'Task', key: first } as const
-    const quote = { _tag: 'Quote', file: 'first.txt', text: '7', lines: { first: 1, last: 1 }, source: { _tag: 'None' } } as const
+    const quote = { source: { _tag: 'None' as const }, observed: { _tag: 'Quote', file: 'first.txt', text: '7', lines: { first: 1, last: 1 } } } as const
     const review = (facts: unknown) => submit(journal, { ...line, read: assigned.state.read, move: 'review', input: { facts } })
       .pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(assigned.state, line)) }))
 
@@ -153,17 +158,18 @@ test('a contract recheck asks only for the current contract’s promises and com
   })))))
 
 const facts = (criteria: readonly { readonly _tag: string }[], quote: {
-  readonly _tag: 'Quote'; readonly file: string; readonly text: string;
-  readonly lines: { readonly first: number; readonly last: number };
-  readonly source: { readonly _tag: 'None' }
+  readonly source: { readonly _tag: 'None' };
+  readonly observed: {
+    readonly _tag: 'Quote'; readonly file: string; readonly text: string;
+    readonly lines: { readonly first: number; readonly last: number }
+  }
 }) => criteria.filter(({ _tag }) => _tag === 'Contract').map((criterion) => ({
   _tag: 'Holds' as const, criterion, evidence: quote,
 }))
 
 // B18: a completed recheck stores no reviewed pin. The Done outcomes are the proof, and the
 // parent’s criteria are the current accepted contract, not a part’s historical attempt pin.
-const quoteFor = (file: string) => ({ _tag: 'Quote' as const, file, text: '7', lines: { first: 1, last: 1 }, source: { _tag: 'None' as const },
-})
+const quoteFor = (file: string) => ({ source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file, text: '7', lines: { first: 1, last: 1 } } })
 const completeRecheck = (journal: Journal, project: Project, key: Of<typeof TaskKey>, file: string) =>
   Effect.gen(function* () {
     const ready = yield* recordTaskCommands(journal, key, project.read, [])

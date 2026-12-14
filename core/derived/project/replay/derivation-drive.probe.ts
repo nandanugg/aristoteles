@@ -101,11 +101,14 @@ const leafContractWrong = (task: Task): boolean => {
     phase.fix.assessment.missed === 'Guidance'
 }
 
-const finding = { _tag: 'Finished', evidence: [{ _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' },
+const finding = { _tag: 'Finished', evidence: [{
+  source: { _tag: 'None' }, observed: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7' },
 }] } as const
 
 const part = (task: Task, key: string) => ({
   task: TaskKey.make(key), name: task.name, summary: task.summary, brief: task.brief, stage: task.stage,
+  reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const },
   order: { _tag: 'Independent' as const }, why: 'One attempt.',
 })
 
@@ -126,7 +129,7 @@ export const drive = (
         : apply(taskEvent(project, task, phase._tag === 'Working' ? phase.attempt.actor : assigneeActor(project, task),
           'Working', 'next', {
             attempt: phase._tag === 'Working' ? phase.attempt.number : 1,
-            summary: 'Result', files: [], found: observed ? finding : { _tag: 'None' },
+            answer: 'Result', files: [], found: observed ? finding : { _tag: 'None' },
           })) }
     case 'Assign':
       return { step, result: apply(taskEvent(project, task, reviewActor(project, task), 'Reviewing', 'assign', {

@@ -45,7 +45,7 @@ test('the project opens with one Host and one Pipeline in the role map', () => w
       expect(yield* journal.eventsAfter(start)).toEqual([])
     }
     const { state } = yield* create(journal)
-    expect(state.roles).toEqual(new Map([[host.key, host], [pipeline.key, pipeline]]))
+    expect(state.roles).toEqual({ host, pipeline, work: new Map() })
   }))),
 ))
 

@@ -1,11 +1,11 @@
 import { Effect, Schema } from 'effect'
 import { applicableContract } from './contract.ts'
-import { Fact, factValueWords, taskRole } from './direction.ts'
+import { type Direction, declaredLabels, Label, Named, taskRole } from './direction.ts'
 import type { QuestionRecipient } from './question.ts'
 import type { Project } from './records.ts'
 import { staffOf } from './staff.ts'
 import type { Task } from './task.ts'
-import { AttemptNumber, Brief, Name, Rationale, ReadPosition, StaffKey, Summary, TaskKey, type Of } from './values.ts'
+import { AttemptNumber, Brief, Name, Rationale, ReadPosition, RoleKey, StaffKey, Summary, TaskKey, type Of } from './values.ts'
 
 // Why a task waits: the admission gate plus the queue, capacity, session and attempt facts the
 // engine checks, in the engine's own order. The admission answers are a subset of these tags:
@@ -39,7 +39,8 @@ export const PartOrder = Schema.Union([
   Schema.TaggedStruct('Parallel', {}),
 ])
 // A part is the task its parent owns, its order, and the sender's reason for cutting it.
-// The child task owns its own name, summary, brief, role and facts; the partition never copies them.
+// The child task owns its own name, summary, brief, stage, labels and artifact; the partition
+// never copies them.
 export const Part = Schema.Struct({
   task: TaskKey, order: PartOrder, why: Rationale,
 })
@@ -47,27 +48,53 @@ export const Partition = Schema.Struct({
   why: Rationale, reviewFit: Rationale, parts: Schema.Array(Part),
 })
 // The split, join and redistribute input names each new child's own fields, so the fold can
-// open it. A part names the fact values it was generated for. Only a part's task, order, why
-// and facts are stored on the parent.
+// open it. A part names the labels it was generated for and states its artifact explicitly;
+// only a part's task, order and why are stored on the parent.
 export const PartDraft = Schema.Struct({
-  task: TaskKey, name: Name, summary: Summary, brief: Brief, stage: Name, order: PartOrder, why: Rationale,
-  facts: Schema.Array(Fact).check(Schema.makeFilter((facts) =>
-    new Set(facts.map(({ name }) => name)).size === facts.length))
-    .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  task: TaskKey, name: Name, summary: Summary, brief: Brief, stage: Name,
+  reviewer: RoleKey.pipe(Schema.annotate({ description: 'The role the sender chooses to review this part.' })),
+  order: PartOrder, why: Rationale,
+  labels: Schema.Array(Label).check(Schema.makeFilter((labels) =>
+    new Set(labels.map(({ name }) => name)).size === labels.length))
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed([])),
+      Schema.annotate({ description: 'The part label values; a part label overrides a same-name parent label.' })),
+  artifact: Schema.Union([Schema.TaggedStruct('None', {}), Named])
+    .pipe(Schema.annotate({ description: 'The declared artifact this part works on, with its instance, or None.' })),
 })
 export const PartitionDraft = Schema.Struct({
   why: Rationale, reviewFit: Rationale, parts: Schema.NonEmptyArray(PartDraft),
 })
+// One admission wording for a task or part draft: its labels and named artifact must be
+// declared by its own direction. The direction is the single declaration of both.
+export const labelArtifactProblem = (
+  direction: Direction,
+  draft: Readonly<{ labels: readonly Of<typeof Label>[]; artifact: Of<typeof PartDraft>['artifact'] }>,
+): Of<typeof Rationale> | undefined => {
+  const declared = declaredLabels(direction)
+  if (!draft.labels.every(({ name }) => declared.has(name)))
+    return Rationale.make('A label is not declared by its direction. Add it to the direction or use a declared label.')
+  const { artifact } = draft
+  if (artifact._tag === 'Named' && !direction.artifacts.some(({ name }) => name === artifact.name))
+    return Rationale.make('An artifact is not declared by its direction. Add it to the direction or use a declared artifact.')
+  return undefined
+}
 export const partOf = ({ task, order, why }: Of<typeof PartDraft>): Of<typeof Part> =>
   ({ task, order, why })
-// A child inherits its parent's facts; the part's own facts override a same-name parent fact.
-export const childFacts = (
-  parent: Pick<Task, 'facts'>, part: Pick<PartDraft, 'facts'>,
-): readonly Of<typeof Fact>[] => {
-  const facts = new Map(parent.facts.map((fact) => [fact.name, fact]))
-  for (const fact of part.facts) facts.set(fact.name, fact)
-  return [...facts.values()]
+// A child inherits its parent's labels; the part's own labels override a same-name parent label.
+export const childLabels = (
+  parent: Pick<Task, 'labels'>, part: Pick<PartDraft, 'labels'>,
+): readonly Of<typeof Label>[] => {
+  const labels = new Map(parent.labels.map((label) => [label.name, label]))
+  for (const label of part.labels) labels.set(label.name, label)
+  return [...labels.values()]
 }
+// A part's child draft merges its parent's labels, takes its own artifact and has no run.
+export const childDraft = (parent: Task, part: PartDraft) => ({
+  name: part.name, summary: part.summary, brief: part.brief, stage: part.stage,
+  reviewer: part.reviewer,
+  direction: parent.direction, labels: childLabels(parent, part), artifact: part.artifact,
+  run: { _tag: 'None' as const },
+})
 export const partitionOf = (
   { why, reviewFit, parts }: { why: Of<typeof Rationale>; reviewFit: Of<typeof Rationale>; parts: readonly Of<typeof PartDraft>[] },
 ): Of<typeof Partition> => ({ why, reviewFit, parts: parts.map(partOf) })
@@ -76,10 +103,10 @@ export type Partition = Of<typeof Partition>
 export type PartDraft = Of<typeof PartDraft>
 export type PartitionDraft = Of<typeof PartitionDraft>
 
-// A run's item identity is its fact values. The stage returns the change set with one entry
-// per item; two entries with the same facts name the same item.
-export const itemFacts = (facts: readonly Of<typeof Fact>[]): Of<typeof Rationale> =>
-  Rationale.make(JSON.stringify(facts.map(({ name, value }) => [String(name), factValueWords(value)] as [string, string])
+// A run's item identity is its label values. The stage returns the change set with one entry
+// per item; two entries with the same labels name the same item.
+export const itemLabels = (labels: readonly Of<typeof Label>[]): Of<typeof Rationale> =>
+  Rationale.make(JSON.stringify(labels.map(({ name, value }) => [String(name), String(value)] as [string, string])
     .sort((left, right) => left[0] < right[0] ? -1 : left[0] > right[0] ? 1
       : left[1] < right[1] ? -1 : left[1] > right[1] ? 1 : 0)))
 
@@ -87,12 +114,9 @@ export const parentOf = (project: Project, child: Of<typeof TaskKey>): Task | un
   [...project.tasks.values()].find(({ work }) => work._tag === 'Parent' &&
     (work.partition.parts.some(({ task }) => task === child) || work.previous.includes(child)))
 
-// A run names its previous run in the `basis` fact. The value is a task key; a run is a root
-// task, so a nested part's `basis` fact is ordinary item data, never a run link.
-export const taskBasis = (task: Task): Of<typeof TaskKey> | undefined => {
-  const value = task.facts.find(({ name }) => name === 'basis')?.value
-  return value !== undefined && Schema.is(TaskKey)(value) ? TaskKey.make(value) : undefined
-}
+// A root task names its previous run in the run basis. A part has no run, so it has no basis.
+export const taskBasis = (task: Task): Of<typeof TaskKey> | undefined =>
+  task.run._tag === 'Run' && task.run.basis._tag === 'Previous' ? task.run.basis.task : undefined
 
 export type TaskBasis =
   | { readonly _tag: 'None' }
@@ -102,13 +126,11 @@ export type TaskBasis =
 // The basis run a root task names, resolved to its current Done item results.
 export const taskBasisRun = (project: Project, task: Task): TaskBasis => {
   if (parentOf(project, task.key) !== undefined) return { _tag: 'None' }
-  if (!task.facts.some(({ name }) => name === 'basis')) return { _tag: 'None' }
-  const key = taskBasis(task)
-  if (key === undefined)
-    return { _tag: 'Unavailable', why: Rationale.make('A run needs a current Done basis run. Name its key in the basis fact.') }
+  if (task.run._tag !== 'Run' || task.run.basis._tag !== 'Previous') return { _tag: 'None' }
+  const key = task.run.basis.task
   const run = project.tasks.get(key)
   if (!run)
-    return { _tag: 'Unavailable', why: Rationale.make('A run needs a current Done basis run. Name its key in the basis fact.') }
+    return { _tag: 'Unavailable', why: Rationale.make('A run needs a current Done basis run. Name a current Done run as its basis.') }
   if (run.key === task.key)
     return { _tag: 'Unavailable', why: Rationale.make('A run cannot use itself as its basis.') }
   if (run.phase._tag !== 'Done')

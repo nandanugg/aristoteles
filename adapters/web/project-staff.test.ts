@@ -35,8 +35,9 @@ test('staff screen derives one row for each project role, including roles sharin
     })))
     const project = committed.state
     const rows = staffingRows(project)
-    expect(rows.map(({ role }) => role.key)).toEqual([...project.roles.keys()])
-    expect(new Set(rows.map(({ role }) => role.key)).size).toBe(project.roles.size)
+    const roles = [project.roles.host, project.roles.pipeline, ...project.roles.work.values()]
+    expect(rows.map(({ role }) => role.key)).toEqual(roles.map((role) => role.key))
+    expect(new Set(rows.map(({ role }) => role.key)).size).toBe(roles.length)
     expect(rows.filter((row) => row._tag === 'Staffed').length).toBe(2)
   }))
 
@@ -189,7 +190,7 @@ const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, liv
     let state = (yield* send(journal, project.read, key, host, maker)).state
     state = (yield* staffInput(journal, { read: state.read, ...line(key), move: 'next', input: {} }, live)).state
     state = (yield* staffInput(journal, { read: state.read, ...line(key), move: 'next', input: {
-      attempt: 1, summary: 'Result',
+      attempt: 1, answer: 'Result',
       files: [{ path: key + '.txt', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
     } }, live)).state
     return (yield* recordTaskCommands(journal, key, state.read, [])).state
@@ -386,7 +387,7 @@ test('a host reviewing another worker’s task sees no <- you', () =>
     state = (yield* send(journal, state.read, other, maker, maker)).state
     state = (yield* staffInput(journal, { read: state.read, ...line(other), move: 'next', input: {} }, worker)).state
     state = (yield* staffInput(journal, { read: state.read, ...line(other), move: 'next', input: {
-      attempt: 1, summary: 'Result',
+      attempt: 1, answer: 'Result',
       files: [{ path: other + '.txt', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
     } }, worker)).state
     state = (yield* recordTaskCommands(journal, other, state.read, [])).state

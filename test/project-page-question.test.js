@@ -72,7 +72,7 @@ exec sleep 90
     async start() {
       expect(Bun.spawnSync(['git', 'init', '-q'], { cwd: dir }).exitCode).toBe(0)
       expect(Bun.spawnSync(['git', 'config', 'user.name', owner.name], { cwd: dir }).exitCode).toBe(0)
-      put('project.yaml', { owner, roles: [host, pipeline], staff: local, subscription })
+      put('project.yaml', { owner, roles: { host, pipeline, work: [] }, staff: local, subscription })
       await ok(['onboard', 'open', '--project=test', '--file=project.yaml'])
       const started = await ok(['start', '--detach'])
       trackPageServer(db, dir)

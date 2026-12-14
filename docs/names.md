@@ -38,10 +38,10 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Fix`, `Finished`, `Guidance`, `Holds`, `Host`, `Human`, `Independent`, `InvalidEvidence`, `InvalidInput`, `Limited`, `Live` |
 | Tag | `Leaf`, `Local`, `MadeUp`, `Many`, `ManyChoices`, `Markdown`, `Marked`, `Matrix`, `Misses`, `MovingArtifact`, `NoCapacity` |
 | Tag | `NoEstimate`, `NoResult`, `NoRule`, `None`, `NotReported`, `NotStarted`, `Onboarding`, `One`, `OneChoice`, `Open`, `Owner` |
-| Tag | `Parallel`, `Parent`, `Part`, `Partition`, `Partly`, `Passage`, `Paused`, `Pick`, `Pipeline`, `Present`, `Project`, `Prompt` |
+| Tag | `Named`, `Parallel`, `Parent`, `Part`, `Partition`, `Partly`, `Passage`, `Paused`, `Pick`, `Pipeline`, `Present`, `Previous`, `Project`, `Prompt` |
 | Tag | `Proposal`, `Proposer`, `Question`, `Quote`, `Raised`, `ReadyToReview`, `Recipient`, `Refusal`, `Refused`, `Removed`, `Result` |
 | Tag | `Reported`, `Repository`, `Responsibility`, `Retained`, `RetiredSession`, `Reuse`, `Recheck`, `Review`, `ReviewStopped`, `Reviewed`, `Reviewer`, `Reviewing`, `Revision`, `RollingBack` |
-| Tag | `Role`, `Rule`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `Settings`, `ShortAnswer`, `Snapshot`, `Split`, `Staff`, `Staffing` |
+| Tag | `Role`, `Rule`, `Run`, `Sender`, `Sent`, `Serial`, `Session`, `SessionEnded`, `Settings`, `ShortAnswer`, `Snapshot`, `Split`, `Staff`, `Staffing` |
 | Tag | `StaffingMinimum`, `Stale`, `Standard`, `Started`, `Starting`, `Subagent`, `System`, `Task`, `TooBig` |
 | Tag | `Tries`, `Succeeded`, `Unassessed`, `Unavailable`, `Unlimited`, `Unmarked`, `Used`, `Version`, `Waiting`, `WaitingForOwner`, `Where` |
 | Tag | `Read`, `Write`, `Work`, `Working`, `WrongActor`, `WrongMove`, `WrongTask` |
@@ -52,22 +52,25 @@ positions (the items' own `queuedIn` event numbers). `next` is the same everyday
 | Tag | `Pane`, `Thread`, `Environment`, `Runner`, `Web` |
 | Tag | `Ask`, `Judged`, `Unstaffed`, `Staffed`, `Inside`, `Outside` |
 | Tag | `Relay`, `Activation` |
-| Field | `_tag`, `accepted`, `acceptedIn`, `access`, `account`, `actor`, `acts`, `address`, `after`, `answer`, `approvedIn`, `artifacts`, `askedIn`, `assessment`, `assignment`, `cause` |
+| Field | `_tag`, `accepted`, `acceptedIn`, `access`, `account`, `actor`, `acts`, `address`, `after`, `answer`, `approvedIn`, `artifact`, `artifacts`, `askedIn`, `assessment`, `assignment`, `budget`, `cause` |
 | Field | `at`, `attempt`, `automaticRetry`, `basis`, `before`, `breaks`, `brief`, `by`, `cells`, `changed` |
-| Field | `changedIn`, `code`, `columns`, `command`, `commit`, `contents`, `contract`, `direction`, `duties` |
+| Field | `changedIn`, `code`, `columns`, `command`, `commit`, `concurrency`, `contents`, `contract`, `direction`, `duties` |
 | Field | `environment`, `estimate`, `evidence`, `examples`, `exit`, `expects`, `expectsBack`, `facts`, `feedback`, `file`, `files` |
-| Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `handsOver`, `hash`, `holds`, `hostWait`, `icon`, `id`, `image`, `in`, `input` |
-| Field | `handle`, `introduction`, `key`, `kind`, `knownBreaks`, `last`, `lastAttempt`, `launch`, `lead`, `line`, `lines`, `max` |
+| Field | `findings`, `first`, `fix`, `folder`, `found`, `from`, `handsOver`, `hash`, `holds`, `host`, `hostWait`, `icon`, `id`, `image`, `in`, `input` |
+| Field | `handle`, `instance`, `introduction`, `key`, `kind`, `knownBreaks`, `labels`, `last`, `lastAttempt`, `launch`, `lead`, `line`, `lines`, `max` |
 | Field | `members`, `minutes`, `missed`, `model`, `move`, `name`, `needs`, `number`, `observed`, `openedIn`, `options`, `order` |
-| Field | `operations`, `outcomes`, `owner`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `picks`, `plan`, `points`, `previous`, `next`, `promises` |
-| Field | `previousContents`, `proposal`, `proposals`, `proposer`, `provider`, `question`, `questions`, `queuedIn`, `read` |
-| Field | `reason`, `relations`, `relayedBy`, `ref`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `review`, `reviewFit`, `reviewerResponsibility` |
-| Field | `risk`, `role`, `roles`, `rows`, `rules`, `scope`, `session`, `sessions`, `share`, `source` |
+| Field | `operations`, `outcomes`, `owner`, `parent`, `partition`, `parts`, `path`, `phase`, `picked`, `picks`, `pipeline`, `plan`, `points`, `previous`, `next`, `promises` |
+| Field | `previousContents`, `proposal`, `proposals`, `proposer`, `question`, `questions`, `queuedIn`, `read` |
+| Field | `reason`, `relations`, `relayedBy`, `ref`, `repaired`, `reportedIn`, `repository`, `responsibility`, `result`, `retained`, `retryCount`, `retryLimit`, `review`, `reviewFit`, `reviewer`, `reviewerResponsibility` |
+| Field | `risk`, `role`, `roles`, `rows`, `rules`, `run`, `scope`, `session`, `sessions`, `share`, `source` |
 | Field | `staff`, `staffedIn`, `staffing`, `stage`, `stages`, `standards`, `startedIn`, `state`, `status`, `stderr`, `stdout` |
 | Field | `subagents`, `subject`, `subscription`, `subscriptions`, `summary`, `task`, `tasks`, `text`, `thread`, `to`, `tokens`, `usage`, `usageWindow` |
 | Field | `value`, `verification`, `version`, `where`, `why`, `words`, `work`, `count` |
 | Field | `criterion`, `doneIn`, `results` |
-| Field | `removed`, `unaffected` |
+| Field | `removed` |
+
+`Host`, `Pipeline`, and `Work` remain tags for line parties and raised causes; a `Role` carries no
+`_tag`, since its place under `Roles.host`, `Roles.pipeline`, or `Roles.work` names it.
 
 ## Types
 
@@ -77,19 +80,23 @@ table above only.
 | Type | Ruled names |
 | --- | --- |
 | Guidance item | `Version` = `{ kind, name, number }`, a reference to one accepted guidance version; a `Pick` names the versions an onboarding project follows |
-| Relation | `Relation` = `{ name, from, to, kind, summary, handsOver, expectsBack }`: an arrow between two unique stage names of one direction, never a stage to itself; `kind` is `Delegation | Completion`, every stage has exactly one outgoing Completion, and a Completion names the stage whose role reviews work in its `from` stage |
+| Relation | `Relation` = `{ name, from, to, kind, summary, handsOver, expectsBack }`: an arrow between two unique stage names of one direction, never a stage to itself; `kind` is `Delegation | Completion`, and relations impose no completion count (the sender chooses a task's reviewer) |
+| Roles | `Roles` = `{ host, pipeline, work }`: one Host role, one Pipeline role, and a map of Work roles; a `Role` = `{ key, name, icon, responsibility }` has no `_tag` |
 | Part order | `PartOrder` = `Independent | Serial { after, needs } | Parallel` |
 | Return reason | `ReturnReason` = `Break | Reuse | BrokenPromise | Recheck` |
 | Work feedback | `Feedback<Result>` = `Review { ...result, breaks } | BrokenPromise { promises }`; `ReturnReason` reuses it with `Break` |
 | Review facts | `ReviewFacts = reviewFactsOf(PromptRule, Quote)`; `TaskReviewFacts = reviewFactsOf(PromptCriterion, Evidence)` |
-| Task evidence | `Evidence` = `Quote { source } | CommandOutput { source }`; `source` = `None | Part { task, doneIn } | Artifact { name }` |
+| Task evidence | `Evidence` = `{ source, observed: Quote | CommandOutput }`; `source` = `None | Part { task, doneIn } | Artifact { name }`; command outcomes observe `CommandOutput` with source `None | Artifact` |
 | Item state | `ItemState` = `None | Revision { ref } | Snapshot { evidence }`; recorded with a Done result |
 | Grouped review | `ReviewGroup` = a non-empty `ReviewMember` list, one entry per task; `ReviewMember` = `{ task, facts }` |
+| Label | `Label` = `{ name, value: ContextValue }`: one named context value; Direction.labels declares the names, Task.labels and Standard Where labels hold values with unique names within the direction's declared labels, and PartDraft labels inherit the parent's labels with same-name overrides |
+| Task artifact | `Task.artifact` = `None | Named { name, instance }`; `name` is a declared Direction artifact and `instance` is one ContextValue; a part states its artifact explicitly, never inherits it |
+| Run | `Task.run` = `None | Run { basis, budget, concurrency }`; `basis` = `None | Previous { task }`; `budget` is at least one Limited dimension and `concurrency` is at least 1; a part's run is always None |
 | Returned result | `Sent.previous` = `PreviousResult` = `None | Present { result }` |
 | Operation | `Operation` = `{ kind, handle, status, previous }`; `OperationStatus` = `NotStarted | Running | Succeeded | Failed { evidence }`; `previous` = `None | Present { handle }` |
 | Token count | `TokenCount` = a non-negative integer count of measured tokens |
 | Limit | `Limit<T>` = `Unlimited | Limited { max }`: one shape for every dimension that is absent or capped |
-| Run budget | `Budget` = `{ tokens, minutes }`; `BudgetMinutes` = a non-negative integer (`countFrom(0)`, at least 1 where it is a limit); `BudgetState` = tagged `Available | Used`; `ConcurrencyLimit` = positive integer (`countFrom(1)`); each budget dimension is `Limit<TokenCount>` or `Limit<BudgetMinutes>` with `max >= 1` on a limit, and at least one dimension is `Limited` |
+| Run budget | `Budget` = `{ tokens, minutes }`; `BudgetMinutes` = a non-negative integer (`countFrom(0)`, at least 1 where it is a limit); `Availability` = tagged `Available | Used` for the budget meter and `Task.automaticRetry`; `ConcurrencyLimit` = positive integer (`countFrom(1)`); `ActiveRunCount` = non-negative integer (`countFrom(0)`) count of current Working work items under a run root; each budget dimension is `Limit<TokenCount>` or `Limit<BudgetMinutes>` with `max >= 1` on a limit, and at least one dimension is `Limited` |
 | Session usage | `Usage` = `NotReported | Reported { tokens }` |
 | Runner | `Runner` = `Pane { id } | Thread { thread, environment }`: where a session runs, named by its address tag; `runnerId` returns the checked `Address.Runner` |
 | Address | `AddressKind` = `Pane | Thread | Environment | Runner | Repository | Web`: one checked address per transport; `Web` is an http/https URL (`Address.Web`), used for a role's `icon` |

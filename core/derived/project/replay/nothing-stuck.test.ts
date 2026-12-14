@@ -11,7 +11,7 @@ import { open, ownerInput, staffInput, withJournal } from '../../../../src/store
 import { draftFor, promptDirection, taskKey, toWorking } from '../../../../src/store/task.probe.ts'
 import { readOpenProject } from '../../../actions/staff-session.ts'
 import { runTaskCommands, type TaskCommands } from '../../../effects/project-commands.ts'
-import { Direction, Brief, Name, PartDraft, Rationale, Summary, TaskKey, Words, type Of } from '../../../schema/project.ts'
+import { Direction, Brief, Name, PartDraft, Rationale, RoleKey, Summary, TaskKey, Words, type Of } from '../../../schema/project.ts'
 import { readTrace, registeredChecks } from './driver.ts'
 import { expectConsistent } from './derivation.probe.ts'
 
@@ -132,11 +132,11 @@ test('the stuck-shown witnesses show every stuck task', () => {
 const partOf = (task: string, after: readonly string[], stage: Of<typeof PartDraft>['stage']): Of<typeof PartDraft> => ({
   task: TaskKey.make(task), name: Name.make('Part ' + task.replace('task:', '')),
   summary: Summary.make({ lead: Words.make('Do the part.'), points: [Words.make('It fits one attempt.')] }),
-  brief: Brief.make('Do the part.'), stage,
+  brief: Brief.make('Do the part.'), stage, reviewer: RoleKey.make('role:pipeline'),
   order: (after.length
     ? { _tag: 'Serial' as const, after: after.map((key) => TaskKey.make(key)), needs: 'Result' as const }
     : { _tag: 'Independent' as const }) as Of<typeof PartDraft>['order'],
-  why: Rationale.make('One attempt.'), facts: [],
+  why: Rationale.make('One attempt.'), labels: [], artifact: { _tag: 'None' as const },
 })
 
 test('the Serial earlier-parts rule refuses a self part and a loop when the partition is proposed', () => withJournal((path) =>
@@ -192,7 +192,7 @@ test('a held command guard is refused, and the released receipt runs once', () =
     const working = yield* toWorking(journal, commandDirection('cat marker'))
     const ready = (yield* staffInput(journal, {
       line: 'Task', key: taskKey, read: working.state.read, move: 'next',
-      input: { attempt: 1, summary: 'Wrote the marker' },
+      input: { attempt: 1, answer: 'Wrote the marker' },
     })).state
     const commands: TaskCommands = {
       files: () => Effect.void,

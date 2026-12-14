@@ -36,7 +36,8 @@ const serialDirection = Schema.decodeUnknownSync(Direction)({
 const serialPart = (
   task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [],
 ) => ({
-  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write the first part',
+  task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Write the first part',
   order: after.length
     ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
@@ -47,7 +48,9 @@ const serialSplit = (...parts: ReturnType<typeof serialPart>[]) => ({
 const file = (contents: string, changed: number, path = shared) => ({
   path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
-const quote = (line: number, contents: string, path = shared) => ({ _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
+const quote = (line: number, contents: string, path = shared) => ({
+  source: { _tag: 'None' as const },
+  observed: { _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents },
 })
 
 const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
@@ -55,7 +58,7 @@ const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
 const report = (
   journal: Journal, project: Project, key: typeof TaskKey.Type, result: ReturnType<typeof file>, attempt: number,
 ) => staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {
-  attempt, summary: 'Checked result', files: [result],
+  attempt, answer: 'Checked result', files: [result],
 } })
 const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) => {
   const phase = project.tasks.get(key)?.phase
@@ -136,7 +139,7 @@ test('B10: a returned result shows in the brief and wait words and survives pick
     const sent = returned.state.tasks.get(second)!
     if (sent.phase._tag !== 'Sent') throw new Error('Expected the returned task to wait in Sent')
     expect(sent.phase.previous).toMatchObject({
-      _tag: 'Present', result: { summary: 'Checked result', files: [{ path: 'b.txt' }] },
+      _tag: 'Present', result: { answer: 'Checked result', files: [{ path: 'b.txt' }] },
     })
     const history = yield* historyAt(journal)
     // The brief and the words `work wait` print come from the same text.
@@ -146,7 +149,7 @@ test('B10: a returned result shows in the brief and wait words and survives pick
     const picked = yield* begin(journal, returned.state, second)
     const working = picked.state.tasks.get(second)!
     if (working.phase._tag !== 'Working') throw new Error('Expected the returned task to start work')
-    expect(working.phase.previous).toMatchObject({ _tag: 'Present', result: { summary: 'Checked result' } })
+    expect(working.phase.previous).toMatchObject({ _tag: 'Present', result: { answer: 'Checked result' } })
     expect(projectTaskWords(picked.state, working, null, history)).toContain('ONLYINPRIORRESULT')
     expect(yield* brief(journal, second)).toContain('ONLYINPRIORRESULT')
 
@@ -170,7 +173,8 @@ const promises = (version: string) => [
   ContractText.make(`${version}: the later part reports the integrated change to the parent review.`),
 ]
 const parallelPart = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Plan the change',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const contractPlan = (...parts: ReturnType<typeof parallelPart>[]) => ({
@@ -220,7 +224,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>,
     const reported = yield* staffInput(journal, {
       line: 'Task', key, read: working.read, move: 'next',
       input: {
-        attempt: 1, summary: 'Checked result',
+        attempt: 1, answer: 'Checked result',
         files: [{ path, image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }],
       },
     })
@@ -248,7 +252,7 @@ test('a single returned part keeps every broken promise in its event, feedback a
 
     const parentLine = { line: 'Task', key: parentKey } as const
     const assignedReview = yield* startChild(journal, project, parentKey, session, 'Review')
-    const cite = { _tag: 'Quote' as const, file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }
+    const cite = { source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7' } }
     const [firstPromise, secondPromise] = promises('v1') as [Of<typeof ContractText>, Of<typeof ContractText>]
     const raised = yield* submit(journal, {
       ...parentLine, read: assignedReview.state.read, move: 'review', input: { facts: {
@@ -341,8 +345,8 @@ test('a superseded quote is returned as the current owner’s text', () =>
     const evidence = { ...quote(1, 'OLD-TEXT'), source: { _tag: 'Part', task: first, doneIn: a.event.number } }
     const returned = yield* reviewed(journal, reviewer, taskKey, rootFacts(reviewer, evidence, 'Breaks'))
 
-    const current = { _tag: 'Quote' as const, file: shared, lines: { first: 1, last: 1 }, text: 'NEW-TEXT',
-      source: { _tag: 'Part', task: second, doneIn: b.event.number } }
+    const current = { source: { _tag: 'Part' as const, task: second, doneIn: b.event.number },
+      observed: { _tag: 'Quote' as const, file: shared, lines: { first: 1, last: 1 }, text: 'NEW-TEXT' } }
     expect(returned.following).toContainEqual(expect.objectContaining({
       key: second, from: 'Done', move: 'back',
       input: expect.objectContaining({

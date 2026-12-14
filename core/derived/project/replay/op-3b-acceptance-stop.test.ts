@@ -36,7 +36,8 @@ const selected = Schema.decodeUnknownSync(Direction)({
   standards: [],
 })
 const part = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Write',
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const promises = (version: string) => [
@@ -85,7 +86,7 @@ const finishPart = (journal: Journal, project: Project) => Effect.gen(function* 
   let state = (yield* staffInput(journal, { line: 'Task', key: first, read: project.read, move: 'next', input: {} })).state
   state = (yield* staffInput(journal, {
     line: 'Task', key: first, read: state.read, move: 'next',
-    input: { attempt: 1, summary: 'Checked result', files: [{ path: 'first.txt',
+    input: { attempt: 1, answer: 'Checked result', files: [{ path: 'first.txt',
       image: { _tag: 'Present' as const, contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }] },
   })).state
   state = (yield* recordTaskCommands(journal, first, state.read, [])).state

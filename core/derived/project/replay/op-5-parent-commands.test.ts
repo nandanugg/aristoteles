@@ -52,7 +52,8 @@ const markerDirection = (): Direction => Schema.decodeUnknownSync(Direction)({
 })
 const part = (task: Key) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write',
-  order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
+  reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, order: { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
 const split = (...parts: ReturnType<typeof part>[]) => ({
   why: 'Place the work with the staff who do it.', reviewFit: 'The result fits one review.', parts,
@@ -64,7 +65,7 @@ const begin = (journal: Journal, project: Project, key: Key, live: LiveSession =
   staffInput(journal, { ...line(key), read: project.read, move: 'next', input: {} }, live)
 const report = (journal: Journal, project: Project, key: Key, file: ReturnType<typeof image>, attempt: number) =>
   staffInput(journal, { ...line(key), read: project.read, move: 'next', input: {
-    attempt, summary: 'Observed the artifact', files: [file],
+    attempt, answer: 'Observed the artifact', files: [file],
   } })
 const workPart = (journal: Journal, project: Project, key: Key) => Effect.gen(function* () {
   const started = project.tasks.get(key)?.phase?._tag === 'Working' ? project : (yield* begin(journal, project, key)).state
@@ -203,7 +204,7 @@ test('a parent Holds citing its own command capture needs no part name', () => w
     const seen = yield* observeParent(journal, dir, path, state)
     state = seen.state
     const own = recorded(state, parent).evidence
-    expect(own).toMatchObject({ _tag: 'CommandOutput', exit: 0, stdout: '7' })
+    expect(own.observed).toMatchObject({ _tag: 'CommandOutput', exit: 0, stdout: '7' })
     const kill = seen.kill
     try {
       const reviewKey = '7'.repeat(32)
@@ -235,7 +236,7 @@ test('a parent whose own command fails raises with that capture instead of 400',
     const seen = yield* observeParent(journal, dir, path, state)
     state = seen.state
     const own = recorded(state, parent).evidence
-    expect(own).toMatchObject({ _tag: 'CommandOutput', exit: 1, stdout: 'bad' })
+    expect(own.observed).toMatchObject({ _tag: 'CommandOutput', exit: 1, stdout: 'bad' })
     const kill = seen.kill
     try {
       const reviewKey = '6'.repeat(32)
@@ -247,8 +248,8 @@ test('a parent whose own command fails raises with that capture instead of 400',
         // capture is the break. It is the parent's observation, so the review raises.
         const said = yield* Effect.promise(() => post(server, token(reviewKey), {
           read: state.read, ...line(parent), move: 'review',
-          input: { facts: factsFor(state, parent, { _tag: 'Quote', source: { _tag: 'None' }, file: first + '.txt',
-            lines: { first: 1, last: 1 }, text: '7' }) },
+          input: { facts: factsFor(state, parent, { source: { _tag: 'None' }, observed: {
+            _tag: 'Quote', file: first + '.txt', lines: { first: 1, last: 1 }, text: '7' } }) },
         }))
         expect(said.status).toBe(200)
         const raised = yield* readOpenProject(journal)
@@ -285,7 +286,7 @@ test('unnamed, forged and wrong-part command citations are still refused', () =>
           // A break must name the part it returns to; the parent's own capture has no name.
           factsFor(state, parent, own, 'Breaks'),
           // The bytes must be this review's own capture, never an invented output.
-          factsFor(state, parent, { ...own, stdout: 'forged', source }),
+          factsFor(state, parent, { ...own, source, observed: { ...own.observed, stdout: 'forged' } }),
           // A named part must hold the exact Done this citation names.
           factsFor(state, parent, { ...own, source: { _tag: 'Part', ...wrongDone } }, 'Breaks'),
           // A part's older capture cannot stand for the parent's own observation.
@@ -353,7 +354,7 @@ test('a parent capture relabelled with a sibling’s Done reference returns no p
     const seen = yield* observeParent(journal, dir, path, state)
     state = seen.state
     const own = recorded(state, parent).evidence
-    expect(own).toMatchObject({ _tag: 'CommandOutput', exit: 0, stdout: '7' })
+    expect(own.observed).toMatchObject({ _tag: 'CommandOutput', exit: 0, stdout: '7' })
     const kill = seen.kill
     try {
       const reviewKey = '4'.repeat(32)
@@ -397,7 +398,7 @@ test('a parent’s failing own capture raises instead of returning a named part'
     const seen = yield* observeParent(journal, dir, path, state)
     state = seen.state
     const own = recorded(state, parent).evidence
-    expect(own).toMatchObject({ _tag: 'CommandOutput', exit: 1, stdout: 'bad' })
+    expect(own.observed).toMatchObject({ _tag: 'CommandOutput', exit: 1, stdout: 'bad' })
     const kill = seen.kill
     try {
       const reviewKey = '3'.repeat(32)

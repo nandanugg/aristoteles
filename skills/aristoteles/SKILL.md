@@ -14,8 +14,9 @@ a question, tell the owner what is missing. The owner never runs a setup or sess
 launched staff run their own ack and collect. `--noguide` silences the per-command guides.
 
 Work is a deliverable produced against declared artifacts, not one app's documents. A direction
-declares the facts and artifacts, the stages, the relations between those stages, and the
-standards; a task names one stage of its direction version and the artifact it works on, its role
-is that stage's role, its reviewer is the role of the stage named by the stage's outgoing
-Completion relation, and evidence cites that artifact. Only the one owner can access the
-project. The owner reviews guidance proposals, never Task results.
+declares its `labels` and artifacts, the stages, the relations between those stages, and the
+standards; a task names one stage of its direction version, its `labels`, and its explicit
+`artifact` (`None` or `Named { name, instance }`), with its optional root `run` settings; its
+role is that stage's role, the sender chooses its stored `reviewer` role (any role, including
+its own for self-review), and evidence is `{ source, observed }` citing that artifact. Only the one
+owner can access the project. The owner reviews guidance proposals, never Task results.

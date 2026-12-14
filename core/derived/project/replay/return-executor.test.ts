@@ -35,7 +35,8 @@ const pairedDirection = Schema.decodeUnknownSync(Direction)({
 })
 const part = (task: Of<typeof TaskKey>, after: readonly Of<typeof TaskKey>[] = [], stage = 'Write the first part') => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-  stage, order: after.length
+ reviewer: 'role:pipeline',
+ labels: [], artifact: { _tag: 'None' as const },  stage, order: after.length
     ? { _tag: 'Serial' as const, after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
@@ -45,14 +46,16 @@ const split = (...parts: ReturnType<typeof part>[]) => ({
 const file = (contents: string, changed: number, path = shared) => ({
   path, image: { _tag: 'Present' as const, contents }, changed: [{ first: changed, last: changed }],
 })
-const quote = (line: number, contents: string, path = shared) => ({ _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
+const quote = (line: number, contents: string, path = shared) => ({
+  source: { _tag: 'None' as const },
+  observed: { _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents },
 })
 const begin = (journal: Journal, project: Project, key: Of<typeof TaskKey>, live = session) =>
   staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {} }, live)
 const report = (journal: Journal, project: Project, key: Of<typeof TaskKey>, result: ReturnType<typeof file>,
   attempt: number, live = session) =>
   staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {
-    attempt, summary: 'Checked result', files: [result],
+    attempt, answer: 'Checked result', files: [result],
   } }, live)
 const assigned = (journal: Journal, project: Project, key: Of<typeof TaskKey>) =>
   Effect.map(startChild(journal, project, key, session, 'Review'), ({ state }) => state)
@@ -152,7 +155,8 @@ const promises = (version: string) => [
   ContractText.make(`${version}: the earlier part supplies its result to the later part before integration.`),
 ]
 const contractPart = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Plan the change',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const plan = (...parts: ReturnType<typeof contractPart>[]) => ({

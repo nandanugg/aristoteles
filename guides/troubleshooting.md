@@ -21,8 +21,9 @@ project's files to guess an input shape.
   that every file path names an existing file.
 - **`InvalidEvidence`** — a finding or result is missing the observation it rests on. A started
   attempt needs `found: Finished | NotStarted | Partly` with evidence; a review needs one
-  outcome per criterion and evidence for every finding. Evidence names the artifact it observed
-  with `source: { _tag: Artifact, name }`.
+  outcome per criterion and evidence for every finding. Evidence is `{ source, observed }`: the
+  observed value is a `Quote` or `CommandOutput`, and `source` names the artifact it observed
+  with `{ _tag: Artifact, name }` (or `{ _tag: None }` for the review's own observation).
 - **`RetiredSession`** — the session or review has ended or been replaced. Run `work wait` with
   the current credential; a new assignment needs a new launch, not a retry.
 - **`NoCapacity`** — the staff has no free subagent slot for this launch or review. Wait for a
@@ -31,7 +32,7 @@ project's files to guess an input shape.
   `work guide staffing` and the current accepted planning.
 - **`Unavailable`** — the command is valid but the subject cannot do it now, for example a
   task that is not raised or a question that is already answered.
-- **`InvalidInput · The file is not a format 68 project journal`** — the database file belongs
+- **`InvalidInput · The file is not a format 72 project journal`** — the database file belongs
   to another format or another application. Use a fresh file or the current project's journal.
   Do not edit the database by hand.
 
@@ -41,9 +42,9 @@ project's files to guess an input shape.
   a new operation whose `previous` names the failed handle; never reuse the failed handle.
 - **An operation is still `Running`** and the attempt died — the next attempt's `found` must
   state what happened to it: `Finished`, `NotStarted`, or `Partly` with the observation.
-- **The run raises `Budget`** — the run spent its `budget` (`tokens`, `minutes`). The owner
-  extends it with `work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`; a staff
-  session or non-owner gets `WrongActor`.
+- **The run raises with cause `Budget`** — the run spent its `run` budget (`tokens`, `minutes`).
+  The owner extends it with `work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`; a
+  staff session or non-owner gets `WrongActor`.
 - **A task keeps coming back** — check `retryLimit` in the accepted Settings: it is the number
   of send-backs before the next break raises `Tries`. A running attempt keeps the limit it began
   under, so an accepted change applies to the next attempt.

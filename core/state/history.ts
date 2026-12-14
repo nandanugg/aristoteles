@@ -5,8 +5,12 @@ import {
 } from '../schema/project.ts'
 
 // The journal owns history: every Done result is resolved by its own event. The map's
-// entry names the task that completed; the immutable result does not repeat its own key.
-export type Completed = Readonly<{ task: Of<typeof TaskKey>; result: CompletedResult }>
+// key is the Done event number; the entry names the task and holds the outcome-bearing
+// result without repeating its own key.
+export type Completed = Readonly<{
+  task: Of<typeof TaskKey>
+  result: Omit<CompletedResult, 'doneIn'>
+}>
 
 // The run meter is pure fold state, never stored on the Project: each session's latest
 // reported total, the instant each root run opened, the tokens credited to each run, the
@@ -22,16 +26,21 @@ export type RunMeter = Readonly<{
 }>
 // The guidance snapshot is the fold's read of the shared store: item key -> latest
 // ProposalValue. The fold cannot open SQLite, so the caller supplies one snapshot per fold.
-export type History = ReadonlyMap<Of<typeof EventNumber>, Completed> & RunMeter & {
-  readonly guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
-}
+export type History = Readonly<{
+  completed: ReadonlyMap<Of<typeof EventNumber>, Completed>
+  meter: RunMeter
+  guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>
+}>
 
 const emptyMeter: RunMeter = {
   reported: new Map(), openedAt: new Map(), spent: new Map(), added: new Map(), lastHeld: new Map(),
 }
 export const noGuidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = new Map()
-export const noHistory: History = Object.assign(new Map<Of<typeof EventNumber>, Completed>(),
-  emptyMeter, { guidance: noGuidance })
+export const noHistory: History = {
+  completed: new Map<Of<typeof EventNumber>, Completed>(),
+  meter: emptyMeter,
+  guidance: noGuidance,
+}
 
 // The one reading of a session event's reported total: a manual report and a Paused/Ended
 // observation both state the provider's measured total; a Live observation states none.
@@ -90,11 +99,11 @@ export const addedAfter = (
 // run holding one of that session's tasks; an addBudget extends its root's limit; a start
 // records the tasks a session holds so a later report at Paused/Ended still credits them.
 export const meterEvent = (project: Project, history: History, event: StoredEvent): RunMeter | undefined => {
-  let reported = history.reported
-  let openedAt = history.openedAt
-  let spent = history.spent
-  let added = history.added
-  let lastHeld = history.lastHeld
+  let reported = history.meter.reported
+  let openedAt = history.meter.openedAt
+  let spent = history.meter.spent
+  let added = history.meter.added
+  let lastHeld = history.meter.lastHeld
   let changed = false
   if (event.line === 'Task' && event.from === null) {
     openedAt = new Map(openedAt).set(event.key, event.at)
@@ -160,9 +169,9 @@ export const resolveResult = (
       doneIn: current.changedIn, result: current.phase.result,
       outcomes: current.phase.outcomes, accepted: current.phase.accepted,
     }
-  const past = history.get(reference.doneIn)
+  const past = history.completed.get(reference.doneIn)
   return past && past.task === reference.task && past.result.result.reportedIn < reference.doneIn
-    ? past.result : undefined
+    ? { ...past.result, doneIn: reference.doneIn } : undefined
 }
 
 // The latest Done a task reported before a position. A recheck compares the completed result it
@@ -170,20 +179,20 @@ export const resolveResult = (
 export const completionBefore = (
   history: History, task: Of<typeof PartResult>['task'], before: Of<typeof EventNumber>,
 ): CompletedResult | undefined => {
-  let found: Completed | undefined
-  for (const completion of history.values())
-    if (completion.task === task && completion.result.doneIn < before &&
-        (!found || completion.result.doneIn > found.result.doneIn)) found = completion
-  return found?.result
+  let found: Readonly<{ doneIn: Of<typeof EventNumber>; completion: Completed }> | undefined
+  for (const [doneIn, completion] of history.completed)
+    if (completion.task === task && doneIn < before &&
+        (!found || doneIn > found.doneIn)) found = { doneIn, completion }
+  return found && { ...found.completion.result, doneIn: found.doneIn }
 }
 
 // The tokens credited to one run by the sessions that held its tasks.
 export const runSpentTokens = (history: History, root: Of<typeof TaskKey>): Of<typeof TokenCount> =>
-  history.spent.get(root) ?? TokenCount.make(0)
+  history.meter.spent.get(root) ?? TokenCount.make(0)
 
 // The instant a run root opened, read from its own open event.
 export const runOpenedAt = (history: History, root: Of<typeof TaskKey>): Of<typeof Timestamp> | undefined =>
-  history.openedAt.get(root)
+  history.meter.openedAt.get(root)
 
 export const addedBudget = (history: History, root: Of<typeof TaskKey>): Budget =>
-  history.added.get(root) ?? noBudget
+  history.meter.added.get(root) ?? noBudget

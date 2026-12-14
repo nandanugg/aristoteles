@@ -70,7 +70,7 @@ export const projectReportCommand = (
   const report = yield* checkedTaskInput(Schema.Union([taskLine.Working.moves.next.submission.input, taskLine.Working.moves.raise.submission.input, taskLine.Sent.moves.raise.submission.input, taskLine.Sent.moves.next.submission.input]),
     yield* loadTaskYaml(yaml))
   if (Schema.is(taskLine.Sent.moves.raise.submission.input)(report))
-    return yield* submitChecked(journal, { read, line: 'Task', key: taskKey, move: 'tooBig', input: report })
+    return yield* submitChecked(journal, { read, line: 'Task', key: taskKey, _tag: 'tooBig', move: 'tooBig', input: report })
   const committed = yield* reportWork(journal, taskKey, read, report)
   // A result opens its pinned commands whether or not it reports any file. A failure to run
   // or append command evidence leaves the accepted report available for recovery.
@@ -116,7 +116,7 @@ export const projectBriefCommand = (journal: Journal, key: string) => Effect.gen
 export const projectUsageWords = (
   project: Project, events: readonly StoredEvent[],
 ): readonly Of<typeof FileContents>[] => usageOf(project, events).flatMap(({ subscription, models, estimate }) => [
-  `${subscription.key} · ${subscription.provider} ${subscription.plan} · ${subscription.account} · ` +
+  `${subscription.key} · ${subscription.plan} · ${subscription.account} · ` +
   `${subscription.usageWindow}-minute window`,
   ...(models.length
     ? models.map((row) => `  ${row.model} · ${row.tokens} tokens`)

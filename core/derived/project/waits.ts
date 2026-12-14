@@ -4,7 +4,7 @@
 // is silent (B30); a held command guard is an effects-layer transient and is refused, not waited
 // on (see the S5 fix report, D8).
 import {
-  TaskKey, activeRunCount, attemptToObserve, latestSession, parentOf, raisedReason, runConcurrency, runRoot, senderOf, staffOf,
+  TaskKey, activeRunCount, attemptToObserve, latestSession, parentOf, runConcurrency, runRoot, senderOf, staffOf,
   subagentCapacity, taskLine, taskMembership, taskReviewStaff, taskReviewer, taskRole, taskStart, unsettledAttempt,
   type Of, type Party, type Project, type Staff, type StoredEvent, type Task, type Timestamp, type WaitReason,
 } from '../../schema/project.ts'
@@ -96,7 +96,7 @@ export const waitReason = (
   }
   // A part of a run raised for its spent budget waits on the owner, not on a predecessor.
   const parent = parentOf(project, task.key)
-  if (task.phase._tag === 'Sent' && parent?.phase._tag === 'Raised' && raisedReason(parent.phase) === 'Budget')
+  if (task.phase._tag === 'Sent' && parent?.phase._tag === 'Raised' && parent.phase.cause._tag === 'Budget')
     return { _tag: 'Budget' }
   // Admission is the start gate: the engine checks it on the move out of Sent, so only a
   // Sent part waits on a predecessor or a contract here.
@@ -136,7 +136,7 @@ export const waitReason = (
   if (waitingReview(task) && staff && subagentFull(project, staff))
     return { _tag: 'Capacity', staff: staff.key }
 
-  // A run's own facts hold its items: the pickup is refused at its concurrency limit
+  // A run's own settings hold its items: the pickup is refused at its concurrency limit
   // (NoCapacity) or when its budget is spent (Raised(Budget) is the owner's way out).
   if (task.phase._tag === 'Sent' && staff) {
     const root = runRoot(project, task)

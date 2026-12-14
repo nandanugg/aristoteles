@@ -44,14 +44,14 @@ const writeTask = (journal, named, live) => Effect.gen(function* () {
   const key = TaskKey.make('task:' + named.toLowerCase())
   const { key: _key, ...base } = draftFor(project)
   yield* sendTask(journal, key, project.read, {
-    ...base, facts: [{ name: Name.make(named), value: ContextValue.make('shared') }],
+    ...base, labels: [], artifact: { _tag: 'Named', name: Name.make(named), instance: ContextValue.make('shared') },
   }).pipe(Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host', session: live }) }))
   const begun = yield* staffInput(journal, {
     read: (yield* readOpenProject(journal)).read, line: 'Task', key, move: 'next', input: {},
   }, live)
   const reported = yield* staffInput(journal, {
     read: begun.state.read, line: 'Task', key, move: 'next',
-    input: { attempt: 1, summary: 'Result', found: { _tag: 'Partly', evidence: [
+    input: { attempt: 1, answer: 'Result', found: { _tag: 'Partly', evidence: [
       { ...artifactQuote, source: { _tag: 'Artifact', name: Name.make(named) } }] },
     files: [{ path: 'artifact', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }] },
   }, live)

@@ -28,9 +28,9 @@ A contract is accepted by a fresh review with no owner gate. A broken promise is
 parent-review finding whose text is exactly one promise, and the parent's return carries
 every broken promise with its evidence. It raises the parent with `ContractWrong`, which you
 fix with a new `Contract` proposal through the same path. A partition change needs a new
-contract: the earlier accepted version no longer admits dependent starts. A task names a stage;
-its reviewer is the role of the stage named by that stage's outgoing Completion relation, served
-by AI staff. The owner reviews guidance proposals, not Task results.
+contract: the earlier accepted version no longer admits dependent starts. A task names a stage
+for its worker role and the sender chooses its `reviewer` role (any role, including its own for
+self-review), served by AI staff. The owner reviews guidance proposals, not Task results.
 
 Wait prints `work onboard submit` when a dependent part waits for its promises. Submit the
 contract as an ordinary proposal. A dependent parallel part starts only under the latest

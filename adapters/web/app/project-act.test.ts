@@ -3,8 +3,8 @@ import { describe, expect, test } from 'bun:test'
 import { Schema } from 'effect'
 import {
   DutyText, EventNumber, FilePath, Found, Brief, Owner, Introduction, LaunchText, LineNumber, Lines, Markdown, ModelName,
-  Address, Name, PartDraft, PartitionDraft, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey,
-  Staff, StaffKey, StaffSessionKey, Starting, SubagentCount, Subscription, SubscriptionKey, Summary, TaskKey, TaskQuote, Words,
+  Address, Evidence, Name, PartDraft, PartitionDraft, PartOrder, Project, ReadPosition, QuoteText, Rationale, RelayedAct, RelayedActKey, Role, RoleKey,
+  Staff, StaffKey, StaffSessionKey, Starting, SubagentCount, Subscription, SubscriptionKey, Summary, TaskKey, Words,
   type ActMove, type Of,
 } from '../../../core/schema/project.ts'
 import { backEffectLines, declinedActWords, dropEffectLines, roleEffectLines, splitEffectLines } from './project-act.ts'
@@ -18,17 +18,17 @@ const partition = PartitionDraft.make({
     PartDraft.make({
       task: TaskKey.make('task:draft'), name: Name.make('Draft the plan'),
       summary: Summary.make({ lead: Words.make('Write the plan for the change.'), points: [Words.make('It names every changed file.')] }),
-      brief: Brief.make('Write the plan for the change.'), stage: Name.make('Build'),
-      order: PartOrder.make({ _tag: 'Independent' }), why: why('It needs no earlier part.'), facts: [],
+      brief: Brief.make('Write the plan for the change.'), stage: Name.make('Build'), reviewer: RoleKey.make('role:pipeline'),
+      order: PartOrder.make({ _tag: 'Independent' }), why: why('It needs no earlier part.'), labels: [], artifact: { _tag: 'None' },
     }),
     PartDraft.make({
       task: TaskKey.make('task:check'), name: Name.make('Check the plan'),
       summary: Summary.make({ lead: Words.make('Check the plan against the guide.'), points: [Words.make('It names any unmet rule.')] }),
-      brief: Brief.make('Check the plan against the guide.'), stage: Name.make('Check'),
+      brief: Brief.make('Check the plan against the guide.'), stage: Name.make('Check'), reviewer: RoleKey.make('role:pipeline'),
       order: PartOrder.make({
         _tag: 'Serial', after: [TaskKey.make('task:draft')], needs: 'Result',
       }),
-      why: why('It reads the plan the first part writes.'), facts: [],
+      why: why('It reads the plan the first part writes.'), labels: [], artifact: { _tag: 'None' },
     }),
   ],
 })
@@ -48,11 +48,13 @@ describe('a split ask', () => {
   })
 })
 
-const quote = TaskQuote.make({
-  _tag: 'Quote', file: FilePath.make('src/board.ts'),
-  lines: Lines.make({ first: LineNumber.make(4), last: LineNumber.make(5) }),
-  text: QuoteText.make('export const done = true'),
+const quote = Schema.decodeUnknownSync(Evidence)({
   source: { _tag: 'None' },
+  observed: {
+    _tag: 'Quote', file: FilePath.make('src/board.ts'),
+    lines: Lines.make({ first: LineNumber.make(4), last: LineNumber.make(5) }),
+    text: QuoteText.make('export const done = true'),
+  },
 })
 
 describe('a drop ask', () => {
@@ -87,7 +89,7 @@ const worker = Staff.make({
   subscription: SubscriptionKey.make('subscription:local'), why: why('The fixture staff.'),
 })
 const subscription = Schema.decodeUnknownSync(Subscription)({
-  key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed',
+  key: 'subscription:local', account: 'test', plan: 'fixed',
   usageWindow: 300, sessions: { _tag: 'Unlimited' }, estimate: { _tag: 'NoEstimate' },
 })
 const workerSession = StaffSessionKey.make('session:worker')
@@ -96,21 +98,21 @@ const sessions = new Map([[workerSession, Starting.make({
   startedIn: EventNumber.make(1), changedIn: EventNumber.make(1),
 })]])
 const hostRole = Schema.decodeUnknownSync(Role)({
-  key: 'role:host', _tag: 'Host', name: 'Host', icon: 'https://example.test/icons/host.svg',
+  key: 'role:host', name: 'Host', icon: 'https://example.test/icons/host.svg',
   responsibility: {
     number: 1, acceptedIn: 1,
     value: { summary: { lead: 'Review work.', points: ['Review work.'] }, introduction: 'Start with evidence.', duties: ['Check output'] },
   },
 })
 const pipelineRole = Schema.decodeUnknownSync(Role)({
-  key: 'role:pipeline', _tag: 'Pipeline', name: 'Pipeline', icon: 'https://example.test/icons/pipeline.svg',
+  key: 'role:pipeline', name: 'Pipeline', icon: 'https://example.test/icons/pipeline.svg',
   responsibility: {
     number: 1, acceptedIn: 1,
     value: { summary: { lead: 'Guide work.', points: ['Guide work.'] }, introduction: 'Read the evidence.', duties: ['Check output'] },
   },
 })
 const project = { ...Schema.decodeUnknownSync(Project)({
-  owner, roles: [hostRole, pipelineRole],
+  owner, roles: { host: hostRole, pipeline: pipelineRole, work: [] },
   openedIn: EventNumber.make(1),
   staffing: { _tag: 'Staffing', staff: [worker], subscriptions: [subscription] },
   picks: [],

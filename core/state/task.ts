@@ -542,7 +542,7 @@ export const applyTaskMove = (
           'Observe what ' + waiting + ' attempt ' + (attempt ?? 1) +
           ' left and report it before this part starts.')))
       }
-      // A run's own facts gate its items: no start past its concurrency or its spent budget.
+      // A run's own settings gate its items: no start past its concurrency or its spent budget.
       const root = runRoot(project, task)
       const limit = runConcurrency(root)
       if (limit !== undefined && activeRunCount(project, root) >= limit)
@@ -584,7 +584,7 @@ export const applyTaskMove = (
           ...(event.input.found._tag === 'None' ? [] : event.input.found.evidence),
           ...event.input.evidence,
         ]
-        const problem = artifactAdmissionProblem(task.direction.value, task.facts, cited, approved, false)
+        const problem = artifactAdmissionProblem(task.direction.value, task.artifact, cited, approved, false)
         if (problem !== undefined) return Result.fail(refuse('InvalidInput', problem))
         return enterLeaf({
           _tag: 'Raised', attempt: { _tag: 'Attempted', number: attempt.number, operations: attempt.operations },
@@ -622,7 +622,7 @@ export const applyTaskMove = (
       const direction = (latest ?? task.direction).value
       const approved = project.phase._tag === 'Onboarding' ? [] : project.phase.artifacts
       const cited = event.input.found._tag === 'None' ? [] : event.input.found.evidence
-      const problem = artifactAdmissionProblem(direction, task.facts, cited, approved,
+      const problem = artifactAdmissionProblem(direction, task.artifact, cited, approved,
         event.input.files.length > 0)
       if (problem !== undefined) return Result.fail(refuse('InvalidInput', problem))
       if (runningOperation(attempt) !== undefined) return settleRunning()
@@ -631,11 +631,12 @@ export const applyTaskMove = (
       if (event.input.state._tag === 'Snapshot') {
         const { evidence } = event.input.state
         const artifactProblem = artifactAdmissionProblem(
-          direction, task.facts, [evidence], approved, false)
-        const quoteProblem = evidence._tag !== 'Quote' ? undefined
+          direction, task.artifact, [evidence], approved, false)
+        const observed = evidence.observed
+        const quoteProblem = observed._tag !== 'Quote' ? undefined
           : evidence.source._tag === 'Part'
             ? Rationale.make('Cite this task’s own observation, not a part result.')
-            : !event.input.files.some((file) => quoteAt(file, evidence) === 'Found')
+            : !event.input.files.some((file) => quoteAt(file, observed) === 'Found')
               ? Rationale.make('Cite a passage in the reported files.')
               : undefined
         if (artifactProblem !== undefined || quoteProblem !== undefined)
@@ -647,7 +648,7 @@ export const applyTaskMove = (
           'Report a file with citable work, or raise the work problem instead.')))
       return enterLeaf({
         _tag: 'ReadyToReview', basis: { _tag: 'None' },
-        result: { _tag: 'Attempt', summary: event.input.summary, files: event.input.files, attempt, reportedIn: number,
+        result: { _tag: 'Attempt', answer: event.input.answer, files: event.input.files, attempt, reportedIn: number,
           found: event.input.found, state: event.input.state },
       }, latest ? { direction: latest } : {})
     }

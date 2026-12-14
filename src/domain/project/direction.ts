@@ -2,8 +2,8 @@ import { itemVersionOf } from './version.ts'
 import { Effect, Schema } from 'effect'
 import { Command, Lines, Quote } from './evidence.ts'
 import {
-  Address, Brief, BudgetMinutes, ContextValue, ExampleText, FilePath, GitCommit,
-  Name, QuestionText, Rationale, RoleKey, Summary, TokenCount, limitOf, type Of,
+  Address, Brief, BudgetMinutes, ConcurrencyLimit, ContextValue, ExampleText, FilePath, GitCommit,
+  Name, QuestionText, Rationale, RoleKey, Summary, TaskKey, TokenCount, limitOf, type Of,
 } from './values.ts'
 
 // A stage is a box: a place work sits, with its role and staff brief.
@@ -17,32 +17,52 @@ export const Stage = Schema.Struct({
   ]),
 })
 // A relation is an arrow between two stages of the same direction, never a self arrow. A
-// Completion relation names the stage whose role reviews the work in its `from` stage.
+// Completion relation marks a confirmation hand-off in the flow; the task's reviewer is the
+// sender's own choice, not derived from relations.
 export const Relation = Schema.Struct({
   name: Name, from: Name, to: Name,
   kind: Schema.Literals(['Delegation', 'Completion']),
   summary: Summary, handsOver: Brief, expectsBack: Brief,
 })
 export type Relation = Of<typeof Relation>
-// A run fact's budget is the only fact value that is not one word: each dimension is either
-// Unlimited (absent) or a positive Limited limit. At least one dimension must be Limited.
+// A run's budget is tokens and wall minutes, each either Unlimited (absent) or a positive
+// Limited limit. At least one dimension must be Limited.
 export const Budget = Schema.Struct({
-  tokens: limitOf(TokenCount.check(Schema.isGreaterThanOrEqualTo(1))),
-  minutes: limitOf(BudgetMinutes.check(Schema.isGreaterThanOrEqualTo(1))),
+  tokens: limitOf(TokenCount.check(Schema.isGreaterThanOrEqualTo(1)))
+    .pipe(Schema.annotate({ description: 'The run token limit, or Unlimited.' })),
+  minutes: limitOf(BudgetMinutes.check(Schema.isGreaterThanOrEqualTo(1)))
+    .pipe(Schema.annotate({ description: 'The run wall-minute limit, or Unlimited.' })),
 }).check(Schema.makeFilter(({ tokens, minutes }) => tokens._tag === 'Limited' || minutes._tag === 'Limited'))
+  .pipe(Schema.annotate({ description: 'A run budget with at least one limited dimension.' }))
 export type Budget = Of<typeof Budget>
-export const Fact = Schema.Struct({ name: Name, value: Schema.Union([ContextValue, Budget]) })
-export type Fact = Of<typeof Fact>
-// One wording for a fact value, for every surface that prints a fact beside its name.
-export const factValueWords = (value: Fact['value']): Of<typeof ContextValue> => {
-  if (typeof value === 'string') return ContextValue.make(value)
-  const tokens = value.tokens._tag === 'Limited' ? `${value.tokens.max} tokens` : 'unlimited tokens'
-  const minutes = value.minutes._tag === 'Limited' ? `${value.minutes.max}m` : 'unlimited minutes'
-  return ContextValue.make(`${tokens}, ${minutes}`)
-}
-// An artifact is declared by the Direction like a fact: what it is, whether this project may
-// read or write it, and whether it names one artifact or many. The owner approves the set at
-// activation; a task names its artifact through a fact.
+// A label is one named context value declared by the Direction and set on a task or standard.
+export const Label = Schema.Struct({
+  name: Name.pipe(Schema.annotate({ description: 'The label name declared by the direction.' })),
+  value: ContextValue.pipe(Schema.annotate({ description: 'The label value.' })),
+}).pipe(Schema.annotate({ description: 'One named task or standard context value.' }))
+export type Label = Of<typeof Label>
+// The artifact a task names, with the instance it writes or reads.
+export const Named = Schema.TaggedStruct('Named', {
+  name: Name.pipe(Schema.annotate({ description: 'The declared artifact name.' })),
+  instance: ContextValue.pipe(Schema.annotate({ description: 'The artifact instance this task works on.' })),
+}).pipe(Schema.annotate({ description: 'A task names one declared artifact and its instance.' }))
+export type Named = Of<typeof Named>
+// The earlier run a run is based on.
+export const Previous = Schema.TaggedStruct('Previous', {
+  task: TaskKey.pipe(Schema.annotate({ description: 'The key of the earlier root run.' })),
+}).pipe(Schema.annotate({ description: 'A run basis naming the earlier root run.' }))
+export type Previous = Of<typeof Previous>
+// A run's settings: its basis, budget and concurrency limit.
+export const Run = Schema.TaggedStruct('Run', {
+  basis: Schema.Union([Schema.TaggedStruct('None', {}), Previous])
+    .pipe(Schema.annotate({ description: 'The earlier run this run builds on, or None.' })),
+  budget: Budget.pipe(Schema.annotate({ description: 'The run budget.' })),
+  concurrency: ConcurrencyLimit.pipe(Schema.annotate({ description: 'The most work items the run may hold at once (at least 1).' })),
+}).pipe(Schema.annotate({ description: 'The run settings of a root task.' }))
+export type Run = Of<typeof Run>
+// An artifact is declared by the Direction: what it is, whether this project may read or
+// write it, and whether it names one artifact or many. The owner approves the set at
+// activation; a task names its artifact through Task.artifact.
 export const Artifact = Schema.Struct({
   name: Name, brief: Brief,
   access: Schema.Literals(['Read', 'Write']),
@@ -53,9 +73,11 @@ export const ScopeRole = Schema.Union([
   Schema.TaggedStruct('Anyone', {}),
   Schema.TaggedStruct('Role', { key: RoleKey }),
 ])
+const Labels = Schema.Array(Label).check(Schema.makeFilter((labels) =>
+  new Set(labels.map(({ name }) => name)).size === labels.length))
 const Scope = Schema.Union([
   Schema.TaggedStruct('Everywhere', {}),
-  Schema.TaggedStruct('Where', { role: ScopeRole, facts: Schema.Array(Fact) }),
+  Schema.TaggedStruct('Where', { role: ScopeRole, labels: Labels.pipe(Schema.annotate({ description: 'The labels this standard applies to.' })) }),
 ])
 const RuleExample = Schema.Union([Quote, Schema.TaggedStruct('MadeUp', { text: ExampleText })])
 export const Rule = Schema.TaggedStruct('Rule', {
@@ -73,19 +95,14 @@ export const Rule = Schema.TaggedStruct('Rule', {
 export const Standard = Schema.TaggedStruct('Standard', {
   name: Name, summary: Summary, brief: Brief, scope: Scope, rules: Schema.Array(Rule),
 })
-const declaredNameSet = (direction: {
-  readonly facts: readonly Of<typeof Name>[]
-  readonly artifacts: readonly { readonly name: Of<typeof Name> }[]
-}): ReadonlySet<Of<typeof Name>> =>
-  new Set([...direction.facts, ...direction.artifacts.map(({ name }) => name)])
-
 export const Direction = Schema.TaggedStruct('Direction', {
   source: Schema.Union([
     Schema.TaggedStruct('Local', {}),
     Schema.TaggedStruct('Company', { repository: Address.Repository, commit: GitCommit, folder: FilePath }),
   ]),
   name: Name, summary: Summary, brief: Brief,
-  facts: Schema.Array(Name).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  labels: Schema.Array(Name).pipe(Schema.withDecodingDefaultKey(Effect.succeed([])),
+    Schema.annotate({ description: 'The label names a task or standard may use.' })),
   artifacts: Schema.Array(Artifact).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   stages: Schema.NonEmptyArray(Stage),
   relations: Schema.Array(Relation),
@@ -94,16 +111,15 @@ export const Direction = Schema.TaggedStruct('Direction', {
   const stageNames = new Set(direction.stages.map(({ name }) => name))
   return stageNames.size === direction.stages.length &&
     direction.relations.every(({ from, to }) => from !== to && stageNames.has(from) && stageNames.has(to)) &&
-    direction.stages.every(({ name }) =>
-      direction.relations.filter(({ kind, from }) => kind === 'Completion' && from === name).length === 1) &&
-    new Set(direction.facts).size === direction.facts.length &&
+    new Set(direction.labels).size === direction.labels.length &&
     new Set(direction.artifacts.map(({ name }) => name)).size === direction.artifacts.length &&
     direction.standards.every((standard) => standard.scope._tag !== 'Where' ||
-      standard.scope.facts.every((fact) => declaredNameSet(direction).has(fact.name)))
+      standard.scope.labels.every((label) => direction.labels.includes(label.name)))
 }))
 export type Direction = Of<typeof Direction>
-// The names a task may use and a Standard may scope by: declared facts and declared artifacts.
-export const declaredNames = (direction: Direction): ReadonlySet<Of<typeof Name>> => declaredNameSet(direction)
+// The label names a task may use and a Standard may scope by.
+export const declaredLabels = (direction: Direction): ReadonlySet<Of<typeof Name>> =>
+  new Set(direction.labels)
 export const DirectionVersion = itemVersionOf(Direction)
 
 type TaskStageRef = Readonly<{ stage: Of<typeof Name>; direction: Of<typeof DirectionVersion> }>
@@ -116,16 +132,9 @@ const stageOf = (task: TaskStageRef): Of<typeof Stage> => {
 
 export const taskRole = (task: TaskStageRef): Of<typeof RoleKey> => stageOf(task).role
 
-// The reviewer comes from the stage's one outgoing Completion relation.
-export const taskReviewer = (task: TaskStageRef): Of<typeof RoleKey> => {
-  const stage = stageOf(task)
-  const completion = task.direction.value.relations
-    .find(({ kind, from }) => kind === 'Completion' && from === stage.name)
-  if (!completion) throw new Error('The task stage has no outgoing Completion relation.')
-  const reviewed = task.direction.value.stages.find(({ name }) => name === completion.to)
-  if (!reviewed) throw new Error('The Completion relation points to no stage.')
-  return reviewed.role
-}
+// The sender chose the reviewer when sending the task; it is stored, not derived.
+export const taskReviewer = (task: Readonly<{ reviewer: Of<typeof RoleKey> }>): Of<typeof RoleKey> =>
+  task.reviewer
 
 // Every artifact the accepted directions declare, one entry per name. The first declaration
 // keeps its metadata, so the same list reads the same on the page and in the fold.

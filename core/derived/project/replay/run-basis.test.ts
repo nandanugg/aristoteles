@@ -17,17 +17,21 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import { collectParts } from '../../../state/parent-review.ts'
-import { Direction, ShortAnswer, TaskKey, type Of, type Project } from '../../../schema/project.ts'
+import { ConcurrencyLimit, Direction, Label, ShortAnswer, TaskKey, TokenCount, type Of, type Project } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
 import { readTrace } from './driver.ts'
 import { expectConsistent } from './derivation.probe.ts'
 
 const check = 'runBasis'
 const kinds = ['success', 'fault', 'mutant'] as const
-const itemFacts = (item: string) => [{ name: 'Item', value: item }]
+const itemLabel = (item: string) => Schema.decodeUnknownSync(Label)({ name: 'Item', value: item })
+const modeLabel = Schema.decodeUnknownSync(Label)({ name: 'mode', value: 'incremental' })
+const runBudget = { tokens: { _tag: 'Limited' as const, max: TokenCount.make(1000) }, minutes: { _tag: 'Unlimited' as const } }
 const part = (task: Of<typeof TaskKey>, item: string, name = 'Item ' + item) => ({
   task, name, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', stage: 'Work',
-  order: { _tag: 'Independent' as const }, why: 'One item.', facts: itemFacts(item),
+  reviewer: 'role:pipeline',
+  labels: [itemLabel(item)], artifact: { _tag: 'None' as const },
+  order: { _tag: 'Independent' as const }, why: 'One item.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
   why: 'The change set names each item once.',
@@ -51,7 +55,7 @@ const model = (step: { readonly state: unknown }): ModelState => step.state as M
 const projectFor = (journal: Journal) => Effect.gen(function* () {
   const selected = Schema.decodeUnknownSync(Direction)({
     ...direction, name: 'Refresh the deliverable', summary: { lead: 'Refresh each item and report it.', points: ['Each item is reported with its evidence.'] },
-    brief: 'Work the item the change set names.', standards: [], facts: ['Item', 'basis', 'mode'],
+    brief: 'Work the item the change set names.', standards: [], labels: ['Item', 'mode'],
     ...stagesAndRelations(direction, [
       { name: 'Change set', role: direction.stages[0]!.role, brief: 'Compute the change set and report each item.' },
       { name: 'Work', role: direction.stages[0]!.role, brief: 'Do the changed item.' },
@@ -68,7 +72,9 @@ const openRun = (journal: Journal, project: Project, key: Of<typeof TaskKey>, ba
     line: 'Task', key, read: project.read, move: 'open',
     input: {
       _tag: 'Partition', ...draft, name: 'Replay run', summary: { lead: 'Refresh the changed items.', points: ['Refresh the changed items.'] }, brief: 'Refresh the changed items.',
-      facts: [...(basis === undefined ? [] : [{ name: 'basis', value: basis }]), { name: 'mode', value: 'incremental' }],
+      labels: [modeLabel], artifact: { _tag: 'None' },
+      run: { _tag: 'Run', basis: basis === undefined ? { _tag: 'None' } : { _tag: 'Previous', task: basis },
+        budget: runBudget, concurrency: ConcurrencyLimit.make(2) },
       partition: plan(...parts),
     },
   })
@@ -77,8 +83,7 @@ const openRun = (journal: Journal, project: Project, key: Of<typeof TaskKey>, ba
 const revision = (ref: string) => ({ _tag: 'Revision' as const, ref: ShortAnswer.make(ref) })
 const snapshot = (file: string, text: string) => ({
   _tag: 'Snapshot' as const,
-  evidence: { _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text,
-    source: { _tag: 'None' as const } },
+  evidence: { source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text } },
 })
 const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>, item: string,
   state: unknown = revision('v-' + item)) => Effect.gen(function* () {
@@ -88,7 +93,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>,
   const reported = (yield* staffInput(journal, {
     ...line(key), read: started.read, move: 'next',
     input: {
-      attempt: Number(running.attempt.number), summary: 'Finished ' + item, state,
+      attempt: Number(running.attempt.number), answer: 'Finished ' + item, state,
       files: [{ path: 'output-' + item, image: { _tag: 'Present', contents: item }, changed: [{ first: 1, last: 1 }] }],
     },
   })).state
@@ -106,7 +111,7 @@ const reviewParent = (journal: Journal, project: Project, key: Of<typeof TaskKey
     const task = project.tasks.get(key)
     if (!task) throw new Error('Missing the parent')
     const criterion = { _tag: 'Direction' as const, name: task.direction.value.name, brief: task.direction.value.brief }
-    const evidence = { _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text, source: { _tag: 'None' as const } }
+    const evidence = { source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file, lines: { first: 1, last: 1 }, text } }
     const assigned = (yield* startChild(journal, project, key, session, 'Review')).state
     return (yield* submit(journal, { ...line(key), read: assigned.read, move: 'review',
       input: { facts: { outcomes: [{ _tag: 'Holds', criterion, evidence }], findings: [] } } })
@@ -169,9 +174,11 @@ const drive = (journal: Journal, project: Project, action: string, env: Env, key
         if (run?.work._tag !== 'Parent') throw new Error('Expected the run to split')
         const stored = run.work.partition.parts[0]
         if (!stored) throw new Error('Expected one stored part')
-        expect('facts' in stored).toBe(false)
+        expect('labels' in stored).toBe(false)
+        expect('artifact' in stored).toBe(false)
         const child = state.tasks.get(a)
-        expect(child?.facts).toEqual(expect.arrayContaining([{ name: 'Item', value: 'A' }, { name: 'mode', value: 'incremental' }]))
+        expect(child?.labels).toEqual(expect.arrayContaining([{ name: 'Item', value: 'A' }, { name: 'mode', value: 'incremental' }]))
+        expect(child?.artifact).toEqual({ _tag: 'None' })
         expect(child?.phase._tag).toBe('Sent')
         return undefined
       }
@@ -295,7 +302,7 @@ for (const kind of kinds) test('run basis witness — ' + kind, () => withJourna
     }
   })))))
 
-test('a snapshot state is validated like a finding and a changed part keeps its facts', () =>
+test('a snapshot state is validated like a finding and a changed part keeps its labels', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* bases(journal, yield* projectFor(journal)).pipe(Effect.map(({ project }) => project))
@@ -308,7 +315,7 @@ test('a snapshot state is validated like a finding and a changed part keeps its 
     const report = (state: unknown) => staffInput(journal, {
       ...line(item), read: started.read, move: 'next',
       input: {
-        attempt: Number(running.attempt.number), summary: 'Observed the item', state,
+        attempt: Number(running.attempt.number), answer: 'Observed the item', state,
         files: [{ path: 'output-state', image: { _tag: 'Present', contents: 'state' }, changed: [{ first: 1, last: 1 }] }],
       },
     })
@@ -321,15 +328,15 @@ test('a snapshot state is validated like a finding and a changed part keeps its 
       .toBe('Snapshot')
   })))))
 
-test('an existing child keeps its facts; a re-split with mutated facts is refused', () =>
+test('an existing child keeps its labels; a re-split with mutated labels is refused', () =>
   withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* projectFor(journal)
     const run = TaskKey.make('task:facts-run')
     const item = TaskKey.make('task:facts-item')
     project = (yield* openRun(journal, project, run, undefined, part(item, 'A'))).state
-    // The part's own facts are merged over the parent's when the child opens.
-    expect(project.tasks.get(item)?.facts).toEqual(expect.arrayContaining([{ name: 'Item', value: 'A' }]))
+    // The part's own labels are merged over the parent's when the child opens.
+    expect(project.tasks.get(item)?.labels).toEqual(expect.arrayContaining([{ name: 'Item', value: 'A' }]))
     const fresh = TaskKey.make('task:facts-fresh')
     const resplit = yield* Effect.result(ownerInput(journal, {
       line: 'Task', key: run, read: project.read, move: 'split',

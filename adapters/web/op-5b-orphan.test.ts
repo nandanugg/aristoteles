@@ -32,7 +32,7 @@ const runRecord = (dir: string, _path: string, token: string, _directory: string
   }))
   return runKey
 }
-type Phase = { _tag: string; outcomes?: readonly { _tag: string; evidence?: { stdout?: string } }[] }
+type Phase = { _tag: string; outcomes?: readonly { _tag: string; evidence?: { observed?: { stdout?: string } } }[] }
 const servedPhase = async (server: Awaited<ReturnType<typeof startProjectServer>>): Promise<Phase | undefined> => {
   const snapshot: { project: { tasks: readonly { key: string; phase: Phase }[] } } =
     await (await fetch(new URL('api/project/snapshot', server.url))).json()
@@ -48,7 +48,7 @@ const waitForPhase = async (server: Awaited<ReturnType<typeof startProjectServer
 }
 const reportFile = (dir: string) =>
   writeFileSync(join(dir, 'report.yaml'),
-    "attempt: 1\nsummary: Result\nfiles:\n  - path: output\n    image:\n      _tag: Present\n      contents: '7'\n    changed:\n      - first: 1\n        last: 1\n")
+    "attempt: 1\nanswer: Result\nfiles:\n  - path: output\n    image:\n      _tag: Present\n      contents: '7'\n    changed:\n      - first: 1\n        last: 1\n")
 
 // Finding 2/C9: the observation shell has a lifetime of its own. Kill the installed CLI runner
 // with SIGKILL while its shell waits on a file gate, keep the gate and start the shipped page.
@@ -109,7 +109,7 @@ test('a killed runner never leaves a second live observation beside the page\'s 
       expect((await servedPhase(server))?._tag).toBe('ReadyToReview')
       rmSync(join(dir, 'hold'))
       expect(await waitForPhase(server, 'Reviewing')).toMatchObject({
-        outcomes: [{ _tag: 'Holds', evidence: { _tag: 'CommandOutput', exit: 0, stdout: '3' } }],
+        outcomes: [{ _tag: 'Holds', evidence: { observed: { _tag: 'CommandOutput', exit: 0, stdout: '3' } } }],
       })
       const events = await Effect.runPromise(Effect.scoped(open(path, 'Read').pipe(
         Effect.flatMap((journal) => journal.eventsAfter(ReadPosition.make(0))))))

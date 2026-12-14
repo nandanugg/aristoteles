@@ -44,7 +44,8 @@ const part = (
   task: typeof TaskKey.Type, after: readonly typeof TaskKey.Type[] = [], stage = 'Write the first part',
 ) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-  stage, order: after.length
+ reviewer: 'role:pipeline',
+ labels: [], artifact: { _tag: 'None' as const },  stage, order: after.length
     ? { _tag: 'Serial' as const, after: after, needs: 'Result' as const }
     : { _tag: 'Independent' as const }, why: 'This part fits one attempt.',
 })
@@ -58,7 +59,9 @@ const deleted = (previousContents: string, changed: number, path = shared) => ({
   path, image: { _tag: 'Deleted' as const, previousContents }, changed: [{ first: changed, last: changed }],
 })
 type TestFile = ReturnType<typeof file> | ReturnType<typeof deleted>
-const quote = (line: number, contents: string, path = shared) => ({ _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents, source: { _tag: 'None' as const },
+const quote = (line: number, contents: string, path = shared) => ({
+  source: { _tag: 'None' as const },
+  observed: { _tag: 'Quote' as const, file: path, lines: { first: line, last: line }, text: contents },
 })
 
 const begin = (journal: Journal, project: Project, key: typeof TaskKey.Type, live = session) =>
@@ -67,7 +70,7 @@ const report = (
   journal: Journal, project: Project, key: typeof TaskKey.Type, result: TestFile,
   attempt: number, live = session,
 ) => staffInput(journal, { ...taskLine(key), read: project.read, move: 'next', input: {
-  attempt, summary: 'Checked result', files: [result],
+  attempt, answer: 'Checked result', files: [result],
 } }, live)
 const assigned = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
   Effect.map(startChild(journal, project, key, session, 'Review'), ({ state }) => state)
@@ -155,10 +158,11 @@ test('B2: the same journal suffix projects the same result from the fold it buil
     const correct = Result.getOrThrow(continueFolded(suffix, folded)).state
     expect(correct).toEqual(repaired.state)
     // A base assembled outside the fold is refused, so a caller's Done map cannot steer the suffix.
-    const tampered = { state: folded.state, history: Object.assign(new Map(folded.history), {
-      reported: folded.history.reported, openedAt: folded.history.openedAt, spent: folded.history.spent, added: folded.history.added,
-      lastHeld: folded.history.lastHeld, guidance: folded.history.guidance,
-    }) }
+    const copied = { ...folded.history }
+    expect(copied.completed.size).toBe(folded.history.completed.size)
+    expect(copied.meter.spent).toBe(folded.history.meter.spent)
+    expect(copied.guidance).toBe(folded.history.guidance)
+    const tampered = { state: folded.state, history: copied }
     expect(continueFolded(suffix, tampered)).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
   })))))
 

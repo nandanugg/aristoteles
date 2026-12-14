@@ -1,11 +1,11 @@
 import { DateTime, Result } from 'effect'
 import {
   Rationale, Timestamp, TokenCount, BudgetMinutes, WindowShare, Markdown,
-  BudgetState, ModelName, budgetSpent, noBudget, runLimit, runRoot,
+  Availability, ModelName, budgetSpent, noBudget, runLimit, runRoot,
   type Budget, type Of, type Project, type Staff, type StaffSession, type StaffSessionKey,
   type StoredEvent, type Subscription, type SubscriptionKey, type Task,
 } from '../../schema/project.ts'
-import { staffingPlanOf, staffOfSession, subscriptionOfSession } from '../../schema/project.ts'
+import { staffOfSession, subscriptionOfSession } from '../../schema/project.ts'
 import { addedAfter, addedBudget, noHistory, runOpenedAt, runSpentTokens, type History } from '../../state/history.ts'
 import { foldWithHistory } from '../../state/project.ts'
 
@@ -28,7 +28,7 @@ export type RunSpend = Readonly<{
 export type RunBudget = Readonly<{
   readonly limit: Budget
   readonly used: RunSpend
-  readonly spent: Of<typeof BudgetState>
+  readonly spent: Of<typeof Availability>
 }>
 const foldedHistory = (events: readonly StoredEvent[]): History => {
   const folded = foldWithHistory(events)
@@ -224,7 +224,7 @@ const usageOfSubscription = (
 // per-model totals and its estimate or NoEstimate. The journal's events supply the
 // observation times; the project's session records supply the model and tokens.
 export const usageOf = (project: Project, events: readonly StoredEvent[] = []): readonly SubscriptionUsage[] =>
-  [...staffingPlanOf(project).subscriptions.values()].map((subscription) =>
+  [...project.staffing.subscriptions.values()].map((subscription) =>
     usageOfSubscription(project, subscription, events))
 
 // The estimate the staff screen, the gear and the CLI show for one subscription. A reported

@@ -14,7 +14,7 @@ import { recordTaskCommands } from '../../actions/task.ts'
 import { Authority, submit } from '../../actions/project.ts'
 import {
   AttemptNumber, Direction, ProposalKey, StaffingPlan, StaffSessionKey, TaskKey, observationWaits, staffedIn,
-  taskPromptCriteria, unsettledAttempt, type LiveSession, type Of, type Project,
+  taskAdmission, taskPromptCriteria, taskStart, unsettledAttempt, type LiveSession, type Of, type Project,
   Staff } from '../../schema/project.ts'
 import { hostReviewQueue, hostTaskGroups } from '../../state/host-review.ts'
 import { staffWaitWords, staffWaitingWords, waitReasonWords } from '../../../adapters/words/project.ts'
@@ -58,7 +58,7 @@ const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, liv
   Effect.gen(function* () {
     let state = (yield* staffInput(journal, { read: project.read, ...line(key), move: 'next', input: {} }, live)).state
     state = (yield* staffInput(journal, { read: state.read, ...line(key), move: 'next', input: {
-      attempt: 1, summary: 'Result',
+      attempt: 1, answer: 'Result',
       files: [{ path: key + '.txt', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
     } }, live)).state
     return (yield* recordTaskCommands(journal, key, state.read, [])).state
@@ -66,6 +66,8 @@ const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, liv
 
 const part = (task: Of<typeof TaskKey>, order: unknown) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Stage 1',
+  reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const },
   order, why: 'This part fits one attempt.',
 })
 
@@ -76,7 +78,7 @@ const partition = (
   const { key: ignored, ...draft } = draftFor(project, parent, host, reviewer)
   return { _tag: 'Partition' as const, ...draft, partition: {
     why: 'Keep the parts in order.', reviewFit: 'Each handoff is reviewable.',
-    parts: parts.map((part) => ({ ...part, stage: draft.stage })) as typeof parts,
+    parts: parts.map((part) => ({ ...part, stage: draft.stage, reviewer: draft.reviewer })) as typeof parts,
   } }
 }
 
@@ -421,7 +423,7 @@ test('a dropped returned part is already settled for its successor', () => withJ
       } } })).state
     state = (yield* startChild(journal, state, first, live, 'Work')).state
     state = (yield* staffInput(journal, { read: state.read, ...line(first), move: 'next', input: {
-      attempt: 1, summary: 'Result',
+      attempt: 1, answer: 'Result',
       files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
     } }, live)).state
     state = (yield* recordTaskCommands(journal, first, state.read, [])).state
@@ -714,3 +716,17 @@ test('every wait names who ends it and why, and a stuck staff is always shown', 
       line.includes('This session') && line.includes('A resume or an end moves it.'))).toBe(true)
   })))),
 )
+
+test('taskStart derives admission and observation inputs without storing a mayStart answer', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const created = yield* create(journal)
+    const active = (yield* startWork(journal, yield* activateTasks(journal, created.state))).state
+    const key = TaskKey.make('task:start-derivation')
+    const sent = (yield* send(journal, active.read, key)).state
+    const task = sent.tasks.get(key)!
+    const start = taskStart(sent, task)
+    expect(start).toEqual({ admission: taskAdmission(sent, task), observation: observationWaits(sent, task) })
+    expect('mayStart' in start).toBe(false)
+    expect(start.admission === 'Ready' && start.observation.length === 0).toBe(true)
+  })))), 10_000)

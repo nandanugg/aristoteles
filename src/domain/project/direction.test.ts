@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { Schema } from 'effect'
-import { Direction, Stage } from './direction.ts'
+import { Direction, Named, Run, Stage } from './direction.ts'
 
 const stage = (name: string, role = 'role:host') => ({
   name, role, brief: 'Do the work.', where: { _tag: 'Project' as const },
@@ -21,15 +21,15 @@ const base = {
   name: 'Write a document',
   summary: { lead: 'Write the document.', points: ['The result is reviewed.'] },
   brief: 'Write the document.',
-  facts: [],
-  artifacts: [],
+  labels: [],
+  artilabels: [], artifact: { _tag: 'None' as const },
   stages: [stage('Write'), stage('Review', 'role:pipeline')],
   relations: [completion('Write', 'Review'), completion('Review', 'Write')],
   standards: [],
 }
 const decode = (value: unknown) => Schema.decodeUnknownSync(Direction)(value)
 
-test('a Direction stage has a role and no reviewer, and its Completion names the reviewing stage', () => {
+test('a Direction stage has a role and no reviewer', () => {
   const decoded = decode(base)
   expect(decoded.stages[0]).not.toHaveProperty('reviewer')
   expect(() => Schema.decodeUnknownSync(Stage, { onExcessProperty: 'error' })(
@@ -53,28 +53,15 @@ test('a Direction refuses a relation to a stage outside the direction', () => {
   })).toThrow()
 })
 
-test('every stage needs exactly one outgoing Completion', () => {
-  expect(() => decode({
-    ...base,
-    stages: [stage('Write'), stage('Review', 'role:pipeline')],
-    relations: [completion('Write', 'Review')],
-  })).toThrow()
-  expect(() => decode({
+test('Direction relations impose no completion count', () => {
+  expect(decode({ ...base, relations: [] }).relations).toHaveLength(0)
+  expect(decode({
     ...base,
     stages: [stage('Write'), stage('Review', 'role:pipeline'), stage('Check', 'role:maker')],
     relations: [
       completion('Write', 'Review'),
       completion('Write', 'Check', 'Second Write completion'),
       completion('Review', 'Write'),
-    ],
-  })).toThrow()
-  expect(decode({
-    ...base,
-    stages: [stage('Write'), stage('Review', 'role:pipeline'), stage('Check', 'role:maker')],
-    relations: [
-      completion('Write', 'Review'),
-      completion('Review', 'Check'),
-      completion('Check', 'Write'),
       delegation('Write', 'Review'),
     ],
   }).relations).toHaveLength(4)
@@ -88,5 +75,50 @@ test('a Direction refuses a self relation', () => {
   expect(() => decode({
     ...base,
     relations: [delegation('Write', 'Write'), completion('Review', 'Write')],
+  })).toThrow()
+})
+
+test('a Direction declares unique labels and a Standard scope uses declared labels', () => {
+  expect(decode({ ...base, labels: ['Audience'] }).labels.map(String)).toEqual(['Audience'])
+  expect(() => decode({ ...base, labels: ['Audience', 'Audience'] })).toThrow()
+  expect(decode({
+    ...base,
+    labels: ['Audience'],
+    standards: [{
+      _tag: 'Standard', name: 'Scoped', summary: { lead: 'Only public work.', points: ['Check the audience.'] },
+      brief: 'Apply to internal work.', scope: {
+        _tag: 'Where', role: { _tag: 'Anyone' }, labels: [{ name: 'Audience', value: 'Public' }],
+      }, rules: [],
+    }],
+  }).standards).toHaveLength(1)
+  expect(() => decode({
+    ...base,
+    labels: ['Audience'],
+    standards: [{
+      _tag: 'Standard', name: 'Scoped', summary: { lead: 'Only public work.', points: ['Check the audience.'] },
+      brief: 'Apply to internal work.', scope: {
+        _tag: 'Where', role: { _tag: 'Anyone' }, labels: [{ name: 'Region', value: 'EU' }],
+      }, rules: [],
+    }],
+  })).toThrow()
+})
+
+test('a task artifact is a Named name and instance, and a run needs a limited budget and concurrency', () => {
+  const named = Schema.decodeUnknownSync(Named)({ _tag: 'Named', name: 'Report', instance: 'published.md' })
+  expect({ _tag: named._tag, name: String(named.name), instance: String(named.instance) })
+    .toEqual({ _tag: 'Named', name: 'Report', instance: 'published.md' })
+  expect(() => Schema.decodeUnknownSync(Named)({ _tag: 'Named', name: 'Report' })).toThrow()
+  const run = Schema.decodeUnknownSync(Run)({
+    _tag: 'Run', basis: { _tag: 'Previous', task: 'task:prior' },
+    budget: { tokens: { _tag: 'Limited', max: 5 }, minutes: { _tag: 'Unlimited' } }, concurrency: 1,
+  })
+  expect(run.basis).toMatchObject({ _tag: 'Previous', task: 'task:prior' })
+  expect(() => Schema.decodeUnknownSync(Run)({
+    _tag: 'Run', basis: { _tag: 'None' },
+    budget: { tokens: { _tag: 'Unlimited' }, minutes: { _tag: 'Unlimited' } }, concurrency: 1,
+  })).toThrow()
+  expect(() => Schema.decodeUnknownSync(Run)({
+    _tag: 'Run', basis: { _tag: 'None' },
+    budget: { tokens: { _tag: 'Limited', max: 5 }, minutes: { _tag: 'Unlimited' } }, concurrency: 0,
   })).toThrow()
 })

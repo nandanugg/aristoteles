@@ -11,14 +11,18 @@ sent, raised, or already split task, use
 file's top-level record.
 
 A partition has `why`, `reviewFit`, and one or more `parts`. Split the work by meaning and
-deliverable, and say what fits in one cross-part review. Each part provides `task`, `name`, `summary`, `brief`,
-`stage`, `order`, `why` it fits, and `facts` — the item values the part works on,
-including the artifact it names. The direction declares every fact name a part uses. `stage` is
-a stage name of the pinned accepted direction version: the stage's role works the part, and the
-reviewer is the role of the stage named by the stage's outgoing Completion relation. Role and
-reviewer are derived, never stored on a part. No part stores a stage range. `order` is
-`{ _tag: Independent }`, `{ _tag: Serial, after: [earlier part keys], needs: Finished | Result }`,
-or `{ _tag: Parallel }`.
+deliverable, and say what fits in one cross-part review. Each part provides `task`, `name`,
+`summary`, `brief`, `stage`, `reviewer`, `order`, `why` it fits, `labels`, and `artifact`. A
+part's `labels` are the item values it works on: it inherits its parent's labels, and its own
+labels override a same-name parent label. Its `artifact` is stated explicitly as
+`{ _tag: None }` or `{ _tag: Named, name, instance }`, never inherited. `PartDraft` has no
+`run` field: only a root task's `run` carries settings. The direction declares every label
+name a part uses. `stage` is a stage name of the pinned accepted direction version: the
+stage's role works the part, and the sender chooses the part's `reviewer` role (any role,
+including the worker's own for self-review). The child task stores that reviewer choice; it is
+not derived from a Completion relation. No part stores a stage range. `order` is `{ _tag: Independent }`,
+`{ _tag: Serial, after: [earlier part keys], needs: Finished | Result }`, or
+`{ _tag: Parallel }`.
 
 A Serial `Finished` part starts when every named part is Done or Dropped; a Serial `Result`
 part starts only when every named part is Done, so a Dropped one blocks. A `Parallel` part
@@ -65,28 +69,30 @@ and never open it by repeating the item's own name; `brief` is the staff instruc
 
 ## Runs and carried items (Shape B: a recurring fan-out refresh)
 
-A run is a root task whose facts include `basis`: the task key of the previous run. The
-direction declares `basis` as a fact and names a change-set stage; the app's own command does
-the diffing outside Aristoteles. Submit that stage's result as the partition of the run. The
-run may also declare `budget` (`tokens`, `minutes`) and `concurrency`, which bound the
-generated parts; carried items spend neither.
+A run is a root task whose `run` is `{ _tag: Run, basis, budget, concurrency }`. Its `basis` is
+`{ _tag: Previous, task }` naming the earlier root run's task key, or `{ _tag: None }` for an
+ordinary fan-out. The direction names a change-set stage; the app's own command does the
+diffing outside Aristoteles. Submit that stage's result as the partition of the run. The run's
+`budget` (`tokens`, `minutes`) and `concurrency` bound the generated parts; carried items spend
+neither. A part task has `run: { _tag: None }`, and `PartDraft` has no `run` field.
 
-The change set names every item once by its facts:
+The change set names every item once by its labels:
 
-- a **changed** item gets a fresh `task` key and its item facts; the engine opens one part
-  for it. Its facts still identify the same item, so they may equal the basis item's facts;
+- a **changed** item gets a fresh `task` key and its item labels; the engine opens one part
+  for it. Its labels still identify the same item, so they may equal the basis item's labels;
   what changed is its **state**, recorded with the Done result as
   `{ _tag: Revision, ref }` (a fixed revision, diffable) or `{ _tag: Snapshot, evidence }`
   (an item without a revision, observed as a Snapshot);
-- an **unchanged** item keeps the basis run's item key and the same facts; the engine records
+- an **unchanged** item keeps the basis run's item key and the same labels; the engine records
   that key in the parent's `previous` and carries its Done result from the basis run's Done
   collection with **no task and no tokens**.
 
-A part's facts inherit its parent's facts, with the part's own values overriding a same-name
-fact. The basis run must be a current Done root run with item results. A missing or replaced
+A part's labels inherit its parent's labels, with the part's own values overriding a same-name
+label. The basis run must be a current Done root run with item results. A missing or replaced
 basis, a duplicate item, one item both carried and changed, and a carried key whose basis
 result is not Done are all refused. An empty change set is allowed: it names every carried
-item, opens no task, and the run collects them at once.
+item, opens no task, and the run collects them at once. `mode` is an ordinary label when a
+direction uses it; it is not a run setting and has no engine meaning.
 
 The parent review judges the whole run: the generated changed parts and the carried Done
 results together. A carried item already passed its own review, so the parent cannot return it;
@@ -103,21 +109,22 @@ summary:
     - The parent review reads the changed and carried results together.
 brief: Refresh the changed catalog items and carry the unchanged ones.
 stage: Refresh
+reviewer: role:reviewer
 direction:
   kind: Direction
   name: Refresh the catalog
   number: 1
-facts:
-  - name: basis
-    value: task:catalog-run-1
+labels:
   - name: mode
     value: incremental
-  - name: budget
-    value: { tokens: { _tag: Limited, max: 40000 }, minutes: { _tag: Limited, max: 30 } }
-  - name: concurrency
-    value: "2"
   - name: Catalog
     value: catalog-v2
+artifact: { _tag: Named, name: catalog, instance: catalog-v2 }
+run:
+  _tag: Run
+  basis: { _tag: Previous, task: task:catalog-run-1 }
+  budget: { tokens: { _tag: Limited, max: 40000 }, minutes: { _tag: Limited, max: 30 } }
+  concurrency: 2
 partition:
   why: Only two catalog items changed since the basis run.
   reviewFit: The parent reviews the changed items beside the carried Done results.
@@ -130,11 +137,13 @@ partition:
           - Item 3 is the only entry that changed.
       brief: Publish item 3.
       stage: Refresh
+      reviewer: role:reviewer
       order: { _tag: Independent }
       why: Item 3 changed.
-      facts:
+      labels:
         - name: Item
           value: "3"
+      artifact: { _tag: Named, name: catalog, instance: catalog-item-3 }
     - task: task:catalog-item-7
       name: Refresh item 7
       summary:
@@ -143,11 +152,13 @@ partition:
           - Item 7 is the only entry that changed.
       brief: Publish item 7.
       stage: Refresh
+      reviewer: role:reviewer
       order: { _tag: Independent }
       why: Item 7 changed.
-      facts:
+      labels:
         - name: Item
           value: "7"
+      artifact: { _tag: Named, name: catalog, instance: catalog-item-7 }
 ```
 
 ## A complete partition file
@@ -165,13 +176,15 @@ parts:
         - Only the named region changes.
     brief: Publish the region.
     stage: Edit
+    reviewer: role:reviewer
     order: { _tag: Independent }
     why: The region is one deliverable.
-    facts:
+    labels:
       - name: Region
         value: pricing
       - name: Site
         value: website
+    artifact: { _tag: Named, name: Site, instance: website }
   - task: task:summary
     name: Write the summary
     summary:
@@ -180,9 +193,11 @@ parts:
         - It cites the published region.
     brief: Publish the summary.
     stage: Edit
+    reviewer: role:reviewer
     order: { _tag: Serial, after: [task:region], needs: Result }
     why: The summary uses the published region.
-    facts:
+    labels:
       - name: Region
         value: pricing
+    artifact: { _tag: Named, name: summary, instance: pricing-summary }
 ```

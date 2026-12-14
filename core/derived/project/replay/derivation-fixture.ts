@@ -97,7 +97,8 @@ export const OUTER = 'task:outer'
 export const BLOCKER = 'task:blocker'
 export const AHEAD = 'task:ahead'
 const LIVE = 'session:11111111111111111111111111111111'
-const artifactQuote = { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' },
+const artifactQuote = {
+  source: { _tag: 'None' }, observed: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: '7' },
 } as const
 
 const reasonOf = (reason: string): string => {
@@ -131,7 +132,7 @@ export const fixtureFor = (project: ProjectType) => {
   }
 
   const result = (n: number) => ({
-    _tag: 'Attempt', summary: 'Result', files: [], reportedIn: 5,
+    _tag: 'Attempt', answer: 'Result', files: [], reportedIn: 5,
     attempt: { ...workingAttempt, number: n }, found: { _tag: 'None' }, state: { _tag: 'None' },
   })
   const collectedResult = () => ({
@@ -242,7 +243,7 @@ export const fixtureFor = (project: ProjectType) => {
   }
 
   const reviewRole = {
-    key: 'role:review', _tag: 'Work', name: 'Review', icon: 'https://example.test/roles/review.svg',
+    key: 'role:review', name: 'Review', icon: 'https://example.test/roles/review.svg',
     responsibility: { number: 1, acceptedIn: 1,
       value: { summary: { lead: 'Review the work.', points: ['Check it against the direction.'] },
         introduction: 'Check it', duties: ['Check output'] } },
@@ -253,7 +254,7 @@ export const fixtureFor = (project: ProjectType) => {
     subscription: 'subscription:local', why: 'Read the evidence',
   }
   const addReviewStaff = (value: Encoded) => {
-    value.roles.push(reviewRole)
+    value.roles.work.push(reviewRole)
     const plans = [value.staffing, ...value.proposals
       .filter(({ subject }: Encoded) => subject._tag === 'Onboarding' && subject.value._tag === 'Staffing')
       .map(({ subject }: Encoded) => subject.value)]
@@ -283,7 +284,8 @@ export const fixtureFor = (project: ProjectType) => {
     const value: Encoded = structuredClone(base)
     const taskBase: Encoded = value.tasks.find(({ key }: { key: string }) => key === 'task:sample')
     const task = (key: string, value: Record<string, unknown>): Encoded =>
-      ({ ...taskBase, key, questions: [], changedIn: 10, ...value })
+      ({ ...taskBase, key, questions: [], changedIn: 10,
+        ...(facts.queue ? { reviewer: 'role:review' } : {}), ...value })
     const tasks: Encoded[] = []
     const parent = facts.parent !== 'NoParent'
     const nested = facts.nested

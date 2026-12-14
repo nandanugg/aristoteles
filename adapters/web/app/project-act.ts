@@ -11,13 +11,14 @@ import { contractBasisWords, relayedActWords, summaryWords } from '../../words/p
 import type { ProposalReply } from './project-api.ts'
 
 const taskLabel = (project: Project, key: Of<typeof TaskKey>) => project.tasks.get(key)?.name ?? key
-const roleLabel = (project: Project, key: Of<typeof RoleKey>) => roleOf(project, key)?.name ?? key
+const roleLabel = (project: Project, key: Of<typeof RoleKey>) => roleOf(project.roles, key)?.name ?? key
 
 const evidenceWords = (evidence: Of<typeof Evidence>): string => {
-  const source = evidence.source._tag === 'Part' ? ` (from ${evidence.source.task} at ${evidence.source.doneIn})` : ''
-  const words = evidence._tag === 'CommandOutput'
-    ? `${evidence.command.text} · exit ${evidence.exit} · ${evidence.stdout}${evidence.stderr ? ' · ' + evidence.stderr : ''}${source}`
-    : `${evidence.file}:${evidence.lines.first}–${evidence.lines.last} · ${evidence.text}${source}`
+  const source = evidence.source._tag === 'Part' ? ` (from ${evidence.source.task} at ${evidence.source.doneIn})`
+    : evidence.source._tag === 'Artifact' ? ` · artifact ${evidence.source.name}` : ''
+  const words = evidence.observed._tag === 'CommandOutput'
+    ? `${evidence.observed.command.text} · exit ${evidence.observed.exit} · ${evidence.observed.stdout}${evidence.observed.stderr ? ' · ' + evidence.observed.stderr : ''}${source}`
+    : `${evidence.observed.file}:${evidence.observed.lines.first}–${evidence.observed.lines.last} · ${evidence.observed.text}${source}`
   // A command's captured output is not a Markdown word; the journal's NUL filter still holds.
   return words.replaceAll('\0', '')
 }
@@ -267,8 +268,8 @@ function ActCard({ act, project, read, submit }: {
     if (busy) return
     setBusy(true)
     const result = await submit(move === 'accept'
-      ? { read, line: 'Act', key: act.key, move, input: {} }
-      : { read, line: 'Act', key: act.key, move, input: { why: Rationale.make(why) } })
+      ? { read, line: 'Act', key: act.key, _tag: 'accept', move: 'accept', input: {} }
+      : { read, line: 'Act', key: act.key, _tag: 'decline', move: 'decline', input: { why: Rationale.make(why) } })
     setFailure(Result.isFailure(result) ? result.failure : null)
     setBusy(false)
   }

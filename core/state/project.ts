@@ -11,7 +11,7 @@ import { hostTaskGroups, nextHostReview, reviewCohort } from './host-review.ts'
 import { applyActMove } from './act.ts'
 import { Result, Schema } from 'effect'
 import { hostRole,
-  EventNumber, Name, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, declaredNames, namedArtifacts, activeWork, validateRunFacts, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, taskReviewer, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
+  EventNumber, Name, ReadPosition, Rationale, RetryCount, Part, partOf, partitionOf, labelArtifactProblem, activeWork, actorFor, boundHostSession, liveSession, parentOf, responsibilityOf, roleOf, taskLine, taskMembership, taskBasisRun, taskReviewer, StoredEvent, answerFor, currentQuestion, edge, questionLine, refuse, sessionLine, sessionMayStart, sameActor, staffByKey, staffOf,
   type LiveSession, type Of, type PartitionDraft, type Project, type ProjectEvent, type ProposalValue, type QuestionEvent, type SessionEvent, type Task, type TaskEvent, type TaskKey, type Projection, type Question, type Refusal,
 } from '../schema/project.ts'
 
@@ -49,17 +49,18 @@ const applyProjectMove = (project: Projection, event: ProjectEvent, history: His
     if (read !== 0) return stale()
     const { input } = event
     const { owner, roles, staff, subscription } = input
-    if (!staff.roles.some((key) => roles.get(key)?._tag === 'Host') ||
+    const roleKeys = new Set([roles.host.key, roles.pipeline.key, ...roles.work.keys()])
+    if (!staff.roles.includes(roles.host.key) ||
         new Set(staff.roles).size !== staff.roles.length ||
-        staff.roles.some((role) => !roles.has(role))) {
+        staff.roles.some((role) => !roleKeys.has(role))) {
       return Result.fail(refuse('InvalidInput', Rationale.make('The project needs distinct roles and an assigned host.')))
     }
     if (staff.subscription !== subscription.key)
       return Result.fail(refuse('InvalidInput', Rationale.make('Use the listed subscription for the initial staff.')))
     const subagents = staff.subagents
-    const nonWork = staff.roles.map((key) => roles.get(key)!).filter(({ _tag }) => _tag !== 'Work')
+    const nonWork = staff.roles.filter((key) => key === roles.host.key || key === roles.pipeline.key)
     if (nonWork.length > 0 && (subagents._tag !== 'Present' ||
-        nonWork.some(({ key }) => !subagents.roles.includes(key))))
+        nonWork.some((key) => !subagents.roles.includes(key))))
       return Result.fail(refuse('StaffingMinimum', Rationale.make('Host and pipeline each need access to a subagent.')))
     return Result.succeed({
       owner, roles,
@@ -78,39 +79,29 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
   const { key, actor, number, read } = event
   const activation = activeWork(project)
   if (!activation) return wrongMove()
-  if (activation.work.startedIn > read || project.tasks.has(key)) return stale()
+  if (activation.startedIn > read || project.tasks.has(key)) return stale()
   const save = (
-    draft: Pick<Task, 'name' | 'summary' | 'brief' | 'stage' | 'direction' | 'facts'>,
+    draft: Pick<Task, 'name' | 'summary' | 'brief' | 'stage' | 'reviewer' | 'direction' | 'labels' | 'artifact' | 'run'>,
     work: Task['work'] | { readonly _tag: 'Parent'; readonly partition: PartitionDraft; readonly previous: readonly Of<typeof TaskKey>[]; readonly acceptedIn: Of<typeof EventNumber> },
     phase: Task['phase'], partition?: PartitionDraft,
   ): Result.Result<Project, Refusal> => {
-    if (!draft.facts.every(({ name }) => declaredNames(draft.direction.value).has(name)))
-      return Result.fail(refuse('InvalidInput', Rationale.make(
-        'A task fact is not declared by its direction. Add it to the direction or use a declared fact.')))
-    const runProblem = validateRunFacts(draft.facts)
-    if (runProblem) return Result.fail(refuse('InvalidInput', runProblem))
-    if (namedArtifacts(draft.direction.value, draft.facts).length > 1)
-      return Result.fail(refuse('InvalidInput', Rationale.make('A task may name only one artifact.')))
+    const problem = labelArtifactProblem(draft.direction.value, draft)
+    if (problem) return Result.fail(refuse('InvalidInput', problem))
+    if (parentOf(project, key) !== undefined && draft.run._tag !== 'None')
+      return Result.fail(refuse('InvalidInput', Rationale.make('Only a root task carries run settings.')))
     const stage = draft.direction.value.stages.find(({ name }) => name === draft.stage)
     if (!stage)
       return Result.fail(refuse('InvalidInput', Rationale.make('Name a stage of the task’s direction.')))
-    const completions = draft.direction.value.relations.filter(({ kind, from }) =>
-      kind === 'Completion' && from === stage.name)
-    const completion = completions[0]
-    const reviewed = completion && draft.direction.value.stages.find(({ name }) => name === completion.to)
-    if (completions.length !== 1 || !reviewed)
-      return Result.fail(refuse('InvalidInput', Rationale.make(
-        'The task’s stage needs one outgoing Completion relation to a stage of its direction.')))
     const roleKey = stage.role
-    const role = roleOf(project, roleKey)
+    const role = roleOf(project.roles, roleKey)
     if (!role) return wrongActor()
     const responsibility = responsibilityOf(project, role.key)
     if (!responsibility) return wrongActor()
     if (!staffOf(project, roleKey))
       return Result.fail(refuse('InvalidInput', Rationale.make('A staffing plan must cover the task’s roles before work is sent.')))
     if (responsibility.acceptedIn > read) return stale()
-    const reviewerKey = reviewed.role
-    const reviewer = roleOf(project, reviewerKey)
+    const reviewerKey = draft.reviewer
+    const reviewer = roleOf(project.roles, reviewerKey)
     const reviewerResponsibility = reviewer && responsibilityOf(project, reviewer.key)
     if (!reviewer || !reviewerResponsibility) return wrongActor()
     if (!staffOf(project, reviewerKey))
@@ -119,10 +110,10 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
     if (edge(taskLine, 'null', event.move, phase._tag) !== 'Allowed') return wrongMove()
     const task = {
       ...draft, work, phase, key, responsibility, reviewerResponsibility,
-      questions: new Map(), retryCount: RetryCount.make(0), automaticRetry: 'Available', changedIn: number,
+      questions: new Map(), retryCount: RetryCount.make(0), automaticRetry: { _tag: 'Available' as const }, changedIn: number,
     } as Task
-    // A root run names its previous run in its basis fact; a nested part's basis fact is item
-    // data. The basis must already be a current Done run when this task is opened.
+    // A root run names its previous run in its run basis; a part has no run and no basis.
+    // The basis must already be a current Done run when this task is opened.
     const basis = taskBasisRun(project, task)
     if (basis._tag === 'Unavailable')
       return Result.fail(refuse('InvalidInput', Rationale.make(
@@ -150,7 +141,7 @@ const openTask = (project: Project, event: Extract<TaskEvent, { from: null }>, h
     if (!part || !Schema.toEquivalence(Part)(part, partOf(event.input))) return wrongMove()
     return save(childDraft(parent, event.input), sent, sentPhase)
   }
-  const resolve = (draft: Omit<typeof event.input, '_tag'>): Result.Result<Pick<Task, 'name' | 'summary' | 'brief' | 'stage' | 'direction' | 'facts'>, Refusal> => {
+  const resolve = (draft: Omit<typeof event.input, '_tag'>): Result.Result<Pick<Task, 'name' | 'summary' | 'brief' | 'stage' | 'reviewer' | 'direction' | 'labels' | 'artifact' | 'run'>, Refusal> => {
     const pinned = draft.direction
     const value = guidanceValue(history.guidance, pinned)
     if (!value || value._tag !== 'Direction') return Result.fail(refuse('Stale', Rationale.make(
@@ -201,7 +192,7 @@ const applySessionMove = (project: Project, event: SessionEvent): Result.Result<
     const live: LiveSession = { _tag: 'Live', key, staff, staffedIn, startedIn: number, changedIn: number, address: event.input.address }
     sessions.set(key, live)
     if (activation._tag === 'Started' && host?.key === staff &&
-        startedIn < activation.work.startedIn) return wrongMove()
+        startedIn < activation.startedIn) return wrongMove()
     return Result.succeed({ ...project, sessions })
   }
   if (event.move === 'report') {
@@ -401,7 +392,7 @@ const completedIn = (
   if (task?.phase._tag !== 'Done') return undefined
   const { result, outcomes, accepted } = task.phase
   return new Map([[event.number, immutable<Completed>({
-    task: task.key, result: { doneIn: event.number, result, outcomes, accepted },
+    task: task.key, result: { result, outcomes, accepted },
   })]])
 }
 
@@ -412,14 +403,11 @@ export const withCompletion = (history: History, project: Project, event: Stored
   const completed = completedIn(project, event)
   const meter = meterEvent(project, history, event)
   if (!completed && meter === undefined) return history
-  return Object.assign(new Map([...history, ...(completed ?? [])]), {
-    reported: meter?.reported ?? history.reported,
-    openedAt: meter?.openedAt ?? history.openedAt,
-    spent: meter?.spent ?? history.spent,
-    added: meter?.added ?? history.added,
-    lastHeld: meter?.lastHeld ?? history.lastHeld,
+  return {
+    completed: completed ? new Map([...history.completed, ...completed]) : history.completed,
+    meter: meter ?? history.meter,
     guidance: history.guidance,
-  })
+  }
 }
 
 const sameStoredEvent = Schema.toEquivalence(StoredEvent)
@@ -441,10 +429,9 @@ const foldedFrom = new WeakMap<Folded, History>()
 const headsFrom = new WeakMap<Folded, ReadonlyMap<string, Of<typeof TaskKey>>>()
 
 const sealed = (state: Projection, history: History, heads: ReadonlyMap<string, Of<typeof TaskKey>>): Folded => {
-  const folded = { state, history: Object.assign(new Map(history), {
-    reported: history.reported, openedAt: history.openedAt, spent: history.spent, added: history.added,
-    lastHeld: history.lastHeld, guidance: history.guidance,
-  }) }
+  // The published history gets its own completed map, so a reader cannot change the suffix
+  // the fold continues from; the meter and guidance entries stay the immutable fold values.
+  const folded = { state, history: { ...history, completed: new Map(history.completed) } }
   foldedFrom.set(folded, history)
   headsFrom.set(folded, new Map(heads))
   return folded
@@ -611,8 +598,7 @@ export const foldWithHistory = (
   events: readonly StoredEvent[], before: Projection = null,
   guidance: ReadonlyMap<Of<typeof Name>, ProposalValue> = noGuidance,
 ): Result.Result<Folded, Refusal> => {
-  return foldJournal(events, before,
-    Object.assign(new Map(), noHistory, { guidance }), new Map())
+  return foldJournal(events, before, { ...noHistory, guidance }, new Map())
 }
 
 // Extend a fold with later journal events. Only a fold's own result carries the Done
@@ -636,10 +622,7 @@ export const continueFoldedWithGuidance = (
   const heads = headsFrom.get(before)
   if (history === undefined || heads === undefined)
     return Result.fail(refuse('InvalidInput', Rationale.make('Continue the fold from the journal result it built.')))
-  const seeded = Object.assign(new Map(history), {
-    reported: history.reported, openedAt: history.openedAt, spent: history.spent, added: history.added,
-    lastHeld: history.lastHeld, guidance,
-  })
+  const seeded: History = { ...history, guidance }
   return foldJournal(events, before.state, seeded, heads)
 }
 

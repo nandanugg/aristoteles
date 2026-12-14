@@ -275,7 +275,7 @@ test('the real cooperative stop ends a thread and closes its Requested work', as
       input: { why: Rationale.make('The owner ends the session.'), found: { _tag: 'None' } } })
     const stopped = yield* staffInput(fixture.journal, { read: requested.state.read, line: 'Task', key: task, move: 'stopped',
       input: { _tag: 'Work', attempt: 1, found: { _tag: 'NotStarted',
-        evidence: [{ _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: 'no change', source: { _tag: 'None' } }] } } }, live)
+        evidence: [{ source: { _tag: 'None' }, observed: { _tag: 'Quote', file: 'output', lines: { first: 1, last: 1 }, text: 'no change' } }] } } }, live)
     const runs = projectRuns(project, fixture.journal, { T3CODE_HOME: home })
     const ended = yield* runs.sessions.observe(threadKey)
     return { ended, stopped, task }

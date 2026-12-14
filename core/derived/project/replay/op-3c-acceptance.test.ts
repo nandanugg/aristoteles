@@ -55,7 +55,8 @@ const groupSelected = Schema.decodeUnknownSync(Direction)({
   standards: [],
 })
 const part = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Write',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Write',
   order: { _tag: 'Parallel' as const }, why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const promises = (version: string) => [
@@ -100,7 +101,7 @@ const openParent = (journal: Journal, project: Project, key = parentKey, suffix 
       line: 'Task', key: draftKey, read: project.read, move: 'open',
       input: { _tag: 'Partition', ...draft, partition: {
         why: 'Run the independent parts together.', reviewFit: 'The handoff fits one review.',
-        parts: [part('first' + suffix), part('second' + suffix)].map((item) => ({ ...item, stage: draft.stage })),
+        parts: [part('first' + suffix), part('second' + suffix)].map((item) => ({ ...item, stage: draft.stage, reviewer: draft.reviewer })),
       } },
     })).state
   })
@@ -135,7 +136,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>,
   let state = (yield* staffInput(journal, { line: 'Task', key, read: project.read, move: 'next', input: {} })).state
   state = (yield* staffInput(journal, {
     line: 'Task', key, read: state.read, move: 'next',
-    input: { attempt: 1, summary: 'Checked result', files: [{ path: 'first.txt',
+    input: { attempt: 1, answer: 'Checked result', files: [{ path: 'first.txt',
       image: { _tag: 'Present' as const, contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }] },
   })).state
   state = (yield* recordTaskCommands(journal, key, state.read, [])).state
@@ -216,7 +217,7 @@ const reviewFacts = (project: Project, key: Of<typeof TaskKey>) => {
   return {
     outcomes: taskPromptCriteria(project, task).map((criterion) => ({
       _tag: 'Holds' as const, criterion,
-      evidence: { _tag: 'Quote' as const, file: 'first.txt', text: '7', lines: { first: 1, last: 1 }, source: { _tag: 'None' } },
+      evidence: { source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file: 'first.txt', text: '7', lines: { first: 1, last: 1 } } },
     })),
     findings: [],
   }

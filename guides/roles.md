@@ -34,8 +34,8 @@ A sharper responsibility belongs to a responsibility proposal. A staffing change
 the staffing proposal. The owner decides between them after reviewing the evidence.
 
 Every role is served by AI staff; staffing admits no person. A task names a `stage`; its
-worker role is that stage's `role`, and its reviewer is the role of the stage named by the
-stage's outgoing Completion relation. Both are served by AI staff. The owner reviews guidance
+worker role is that stage's `role`, and the sender chooses its `reviewer` role (any role,
+including its own for self-review). Both are served by AI staff. The owner reviews guidance
 proposals, not Task results. There is no identity, login, or invite for anyone else, ever.
 
 ## A role that is not there yet

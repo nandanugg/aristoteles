@@ -1,6 +1,6 @@
 import {
   Direction, DirectionVersion, acceptedContract, criterionMultiset, directionArtifactDiff, directionInLineage,
-  guidanceDiff, latestDirection, namedArtifacts, outcomesFor, ProposalKey, parentOf, taskCriteria, taskDepth,
+  guidanceDiff, latestDirection, outcomesFor, ProposalKey, parentOf, taskCriteria, taskDepth,
   taskMembership,
   type AcceptedContract, type CompletedResult, type Of, type Project, type RecheckBasis, type ReviewCriterion,
   type Task, type TaskOutcome, type Artifact, type Version, type Name, type ProposalValue,
@@ -14,7 +14,7 @@ export type RecheckPlan = Readonly<{ direction: DirectionValue; basis: RecheckBa
 // A command observation is a receipt of its moment, so a recheck re-observes it instead of
 // carrying it as an unaffected outcome. A file quote keeps the image its result pinned.
 const reusedOutcomes = (outcomes: readonly TaskOutcome[]): readonly TaskOutcome[] =>
-  outcomes.filter(({ evidence }) => evidence._tag !== 'CommandOutput')
+  outcomes.filter(({ evidence }) => evidence.observed._tag !== 'CommandOutput')
 
 // The one comparison every recheck kind makes: the outcomes this review can carry prove the
 // criteria they name; every other current criterion is checked again, including an unchanged
@@ -28,9 +28,10 @@ const isPromptCriterion = (criterion: ReviewCriterion): boolean =>
 const removedArtifactUsed = (
   task: Task, before: DirectionValue, after: DirectionValue,
 ): boolean => {
+  const named = task.artifact
+  if (named._tag !== 'Named') return false
   const removed = directionArtifactDiff(before.value.artifacts, after.value.artifacts).removed
-  return namedArtifacts(before.value, task.facts)
-    .some((artifact) => removed.some((candidate) => JSON.stringify(candidate) === JSON.stringify(artifact)))
+  return removed.some((artifact) => artifact.name === named.name)
 }
 const checkList = (
   outcomes: readonly TaskOutcome[], current: readonly ReviewCriterion[],
@@ -76,9 +77,8 @@ const applicableCriteria = (
 }
 
 // One mechanism for every recheck kind: compare the current criteria with the criteria the
-// Done outcomes can carry. The three lists are computed once, here; the reviewer only checks
-// the changed and new ones. Nothing is compared by position, so duplicates count by
-// multiplicity.
+// Done outcomes can carry. The unchanged outcomes stay derived from the old Done outcomes and
+// the current criteria. Nothing is compared by position, so duplicates count by multiplicity.
 export const recheckPlan = (
   project: Project, guidance: ReadonlyMap<Of<typeof Name>, ProposalValue>,
   task: Task, completed: CompletedResult,
@@ -93,9 +93,8 @@ export const recheckPlan = (
   return {
     direction: latest,
     basis: {
-      _tag: 'Recheck', result: completed, direction: latest,
+      _tag: 'Recheck', outcomes: [...completed.outcomes], doneIn: completed.doneIn, direction: latest,
       changed: [...diff.changed], removed: [...diff.removed],
-      unaffected: [...diff.kept],
     },
   }
 }
@@ -123,7 +122,7 @@ export const supersedePlan = (
   // acceptance supersedes too, and an acceptance that changes nothing applicable does not.
   const current = applicableCriteria(project, task, latest, accepted?._tag === 'Contract' ? accepted.contract : undefined)
   const dropped = directionArtifactDiff(old.direction.value.artifacts, latest.value.artifacts).removed
-  const diff = checkList(old.result.outcomes, current, latest.value.artifacts, dropped)
+  const diff = checkList(old.outcomes, current, latest.value.artifacts, dropped)
   // The open basis already names this exact comparison: no newer acceptance changed it.
   if (!removedArtifactUsed(task, task.direction, latest) &&
       sameCriteria(diff.changed, old.changed) && sameCriteria(diff.removed, old.removed)) return undefined
@@ -132,7 +131,6 @@ export const supersedePlan = (
     basis: {
       ...old, direction: latest,
       changed: [...diff.changed], removed: [...diff.removed],
-      unaffected: [...diff.kept],
     },
   }
 }
@@ -158,7 +156,7 @@ export const affectedDone = (
     directionInLineage(project, task.direction, basis, accepted) === 'Inside' &&
     (() => {
       const diff = guidanceDiff(project, task, task.direction, version)
-      return diff.changed.length > 0 || diff.removed.length > 0 ||
+      return diff.changed.length > 0 || diff.removed.length > 0 || diff.rewritten.length > 0 ||
         removedArtifactUsed(task, task.direction, version)
     })())
   const all = [...direct]
@@ -181,7 +179,7 @@ export const latestApplicable = (
   const latest = latestDirection(project, guidance, task.direction)
   if (latest.number === task.direction.number) return undefined
   const diff = guidanceDiff(project, task, task.direction, latest)
-  return diff.changed.length === 0 && diff.removed.length === 0 &&
+  return diff.changed.length === 0 && diff.removed.length === 0 && diff.rewritten.length === 0 &&
     !removedArtifactUsed(task, task.direction, latest) ? undefined : latest
 }
 
@@ -207,10 +205,19 @@ export const supersededRecheck = (
   const latest = latestDirection(project, guidance, phase.basis.direction)
   if (sameAccepted(latest, phase.basis.direction)) return undefined
   const diff = guidanceDiff(project, task, phase.basis.direction, latest)
-  return diff.changed.length === 0 && diff.removed.length === 0 &&
+  return diff.changed.length === 0 && diff.removed.length === 0 && diff.rewritten.length === 0 &&
     !removedArtifactUsed(task, phase.basis.direction, latest) ? undefined : phase.basis
 }
 
 export const recheckPhaseOf = (task: Task): RecheckBasis | undefined =>
   (task.phase._tag === 'ReadyToReview' || task.phase._tag === 'Reviewing') && task.phase.basis._tag === 'Recheck'
     ? task.phase.basis : undefined
+
+// The old Done outcomes the next review can still carry: those matching the current criteria
+// with reusable evidence, derived from the recheck's stored outcomes and the current basis.
+export const recheckUnaffected = (
+  project: Project, task: Task, basis: RecheckBasis,
+): readonly TaskOutcome[] => {
+  const current = applicableCriteria(project, task, task.direction)
+  return checkList(basis.outcomes, current, task.direction.value.artifacts).kept
+}

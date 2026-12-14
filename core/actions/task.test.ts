@@ -16,7 +16,7 @@ import { cliProposal, direction, evidence, stagesAndRelations } from '../../src/
 import { ownerAuthority, staffAuthorityOf } from '../../src/store/question.probe.ts'
 import { acceptDirection, activateTasks, boundHost, draftFor, resultInput, send, taskKey, taskLine, toWorking } from '../../src/store/task.probe.ts'
 import { runTaskCommands } from '../effects/project-commands.ts'
-import { Direction, Fact, Brief, Name, ProposalKey, ReadPosition, responsibilityOf, StaffSessionKey, Summary, TaskKey, Words, taskReviewer, taskRole, taskStandards, type Project } from '../schema/project.ts'
+import { Direction, Label, Named, Brief, Name, ProposalKey, ReadPosition, responsibilityOf, StaffSessionKey, Summary, TaskKey, Words, taskReviewer, taskRole, taskStandards, type Project } from '../schema/project.ts'
 import { journalGuidance } from '../services/project.ts'
 import { Authority, type AuthenticatedActor } from './project.ts'
 import { assignProposalReview } from './proposal.ts'
@@ -114,7 +114,7 @@ test('the host sends a checked brief only after work starts and its basis stays 
   }))),
 ))
 
-test('task open refuses an unknown stage and derives role and reviewer from its stage', () => withJournal((path) =>
+test('task open refuses an unknown stage and stores the sender’s chosen reviewer', () => withJournal((path) =>
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     const opened = yield* create(journal)
@@ -126,9 +126,24 @@ test('task open refuses an unknown stage and derives role and reviewer from its 
     const task = sent.state.tasks.get(draft.key)!
     expect(task.stage).toBe(draft.stage)
     expect(task).not.toHaveProperty('role')
-    expect(task).not.toHaveProperty('reviewer')
+    expect(task.reviewer).toBe(pipeline.key)
     expect(taskRole(task)).toBe(host.key)
     expect(taskReviewer(task)).toBe(pipeline.key)
+  }))),
+))
+
+test('the sender chooses a task’s reviewer, including self-review', () => withJournal((path) =>
+  Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const opened = yield* create(journal)
+    const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state))
+    const draft = draftFor(started)
+    const self = { ...draft, key: TaskKey.make('task:self-review'), reviewer: host.key }
+    const sent = yield* sendDraft(journal, started, self)
+    const task = sent.state.tasks.get(self.key)!
+    expect(task.reviewer).toBe(host.key)
+    expect(taskReviewer(task)).toBe(host.key)
+    expect(task.reviewerResponsibility).toMatchObject({ number: host.responsibility.number, value: host.responsibility.value })
   }))),
 ))
 
@@ -206,11 +221,11 @@ test('a Standard scopes by the task role and context facts', () => withJournal((
         { name: 'Write', role: host.key },
         { name: 'Pipeline work', role: pipeline.key, reviewer: pipeline.key },
       ]),
-      facts: ['Audience'],
+      labels: ['Audience'],
       standards: [
-        { ...direction.standards[0], name: 'Public host', scope: { _tag: 'Where', role: { _tag: 'Role', key: host.key }, facts: [{ name: 'Audience', value: 'Public' }] }, rules: [] },
-        { ...direction.standards[0], name: 'Pipeline check', scope: { _tag: 'Where', role: { _tag: 'Role', key: pipeline.key }, facts: [] }, rules: [] },
-        { ...direction.standards[0], name: 'Internal work', scope: { _tag: 'Where', role: { _tag: 'Anyone' }, facts: [{ name: 'Audience', value: 'Internal' }] }, rules: [] },
+        { ...direction.standards[0], name: 'Public host', scope: { _tag: 'Where', role: { _tag: 'Role', key: host.key }, labels: [{ name: 'Audience', value: 'Public' }] }, rules: [] },
+        { ...direction.standards[0], name: 'Pipeline check', scope: { _tag: 'Where', role: { _tag: 'Role', key: pipeline.key }, labels: [] }, rules: [] },
+        { ...direction.standards[0], name: 'Internal work', scope: { _tag: 'Where', role: { _tag: 'Anyone' }, labels: [{ name: 'Audience', value: 'Internal' }] }, rules: [] },
         { ...direction.standards[0], name: 'Everywhere', scope: { _tag: 'Everywhere' }, rules: [] },
       ],
     })
@@ -222,8 +237,8 @@ test('a Standard scopes by the task role and context facts', () => withJournal((
     const pipelineDraft = draftFor(started, pipelineKey, pipeline, pipeline)
     const names = (project: Project, key: typeof TaskKey.Type) =>
       taskStandards(project.tasks.get(key)!).map(({ name }) => String(name))
-    const hostTask = yield* sendDraft(journal, started, { ...hostDraft, facts: [
-      Schema.decodeUnknownSync(Fact)({ name: 'Audience', value: 'Public' }),
+    const hostTask = yield* sendDraft(journal, started, { ...hostDraft, labels: [
+      Schema.decodeUnknownSync(Label)({ name: 'Audience', value: 'Public' }),
     ] })
     expect(names(hostTask.state, hostKey)).toEqual(['Public host', 'Everywhere'])
     const pipelineTask = yield* sendDraft(journal, hostTask.state, pipelineDraft)
@@ -236,28 +251,27 @@ test('a task fact must be declared by its pinned direction', () => withJournal((
     const journal = yield* open(path)
     const declared = Schema.decodeUnknownSync(Direction)({
       ...direction,
-      facts: ['Audience'],
+      labels: ['Audience'],
       artifacts: [{ name: 'Report', brief: 'The published report', access: 'Write', count: 'One' }],
     })
     const opened = yield* create(journal)
     const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, declared))
     const live = yield* startFixtureSession(journal, started)
     const undeclared = draftFor(live.state, TaskKey.make('task:undeclared'))
-    expect(yield* Effect.result(sendDraft(journal, live.state, { ...undeclared, facts: [
-      Schema.decodeUnknownSync(Fact)({ name: 'Region', value: 'EU' }),
+    expect(yield* Effect.result(sendDraft(journal, live.state, { ...undeclared, labels: [
+      Schema.decodeUnknownSync(Label)({ name: 'Region', value: 'EU' }),
     ] }))).toMatchObject(refused('InvalidInput'))
     const accepted = draftFor(live.state)
-    const sent = yield* sendDraft(journal, live.state, { ...accepted, facts: [
-      Schema.decodeUnknownSync(Fact)({ name: 'Audience', value: 'Public' }),
+    const sent = yield* sendDraft(journal, live.state, { ...accepted, labels: [
+      Schema.decodeUnknownSync(Label)({ name: 'Audience', value: 'Public' }),
     ] })
-    expect(sent.state.tasks.get(accepted.key)?.facts.map(({ name, value }) => [String(name), String(value)]))
+    expect(sent.state.tasks.get(accepted.key)?.labels.map(({ name, value }) => [String(name), String(value)]))
       .toEqual([['Audience', 'Public']])
     const artifact = draftFor(sent.state, TaskKey.make('task:artifact'))
-    const named = yield* sendDraft(journal, sent.state, { ...artifact, facts: [
-      Schema.decodeUnknownSync(Fact)({ name: 'Report', value: 'published.md' }),
-    ] })
-    expect(named.state.tasks.get(artifact.key)?.facts.map(({ name }) => String(name)))
-      .toEqual(['Report'])
+    const named = yield* sendDraft(journal, sent.state, { ...artifact, artifact: Schema.decodeUnknownSync(Named)({
+      _tag: 'Named', name: 'Report', instance: 'published.md',
+    }) })
+    expect(named.state.tasks.get(artifact.key)?.artifact).toMatchObject({ _tag: 'Named', name: 'Report', instance: 'published.md' })
   }))),
 ))
 
@@ -266,7 +280,7 @@ test('HTTP refuses an undeclared task fact at the fold, not only at the CLI', ()
     const journal = yield* open(path)
     const declared = Schema.decodeUnknownSync(Direction)({
       ...direction,
-      facts: ['Audience'],
+      labels: ['Audience'],
       artifacts: [{ name: 'Report', brief: 'The published report', access: 'Write', count: 'One' }],
     })
     const opened = yield* create(journal)
@@ -275,8 +289,8 @@ test('HTTP refuses an undeclared task fact at the fold, not only at the CLI', ()
     const draft = draftFor(live.state)
     const response = yield* projectSubmission(journal, body({
       read: live.state.read, line: 'Task', key: draft.key, move: 'open',
-      input: { ...draft, _tag: 'Brief', facts: [
-        Schema.decodeUnknownSync(Fact)({ name: 'Region', value: 'EU' }),
+      input: { ...draft, _tag: 'Brief', labels: [
+        Schema.decodeUnknownSync(Label)({ name: 'Region', value: 'EU' }),
       ] },
     })).pipe(auth(hostAuth))
     expect(response.status).toBe(400)
@@ -290,7 +304,7 @@ test('a write result names an approved Write artifact and cites it', () => withJ
     const journal = yield* open(path)
     const declared = Schema.decodeUnknownSync(Direction)({
       ...direction,
-      facts: ['Audience'],
+      labels: ['Audience'],
       artifacts: [
         { name: 'Report', brief: 'The published report', access: 'Write', count: 'One' },
         { name: 'Source', brief: 'The source read', access: 'Read', count: 'Many' },
@@ -301,11 +315,13 @@ test('a write result names an approved Write artifact and cites it', () => withJ
     const { state: started } = yield* startWork(journal, yield* activateTasks(journal, opened.state, declared,
       [Name.make('Report'), Name.make('Source')]))
     yield* startFixtureSession(journal, started)
-    const fact = (name: string, value = 'the artifact') =>
-      Schema.decodeUnknownSync(Fact)({ name, value })
+    const named = (name: string) =>
+      Schema.decodeUnknownSync(Named)({ _tag: 'Named', name, instance: 'the artifact' })
     const send = (key: typeof TaskKey.Type, names: readonly string[]) => Effect.gen(function* () {
       const project = yield* readOpenProject(journal)
-      return yield* sendDraft(journal, project, { ...draftFor(project, key), facts: names.map((name) => fact(name)) })
+      return yield* sendDraft(journal, project, {
+        ...draftFor(project, key), artifact: names[0] === undefined ? { _tag: 'None' } : named(names[0]),
+      })
     })
     const begin = (key: typeof TaskKey.Type, read: typeof started.read) =>
       staffInput(journal, { read, line: 'Task', key, move: 'next', input: {} })
@@ -314,15 +330,15 @@ test('a write result names an approved Write artifact and cites it', () => withJ
     const files = [{ path: 'report.md', image: { _tag: 'Present' as const, contents: 'published\n' },
       changed: [{ first: 1, last: 1 }] }]
     const evidence = (artifact: string) => ({ _tag: 'Finished' as const, evidence: [{
-      _tag: 'Quote' as const, file: 'report.md', lines: { first: 1, last: 1 }, text: 'published',
-      source: { _tag: 'Artifact', name: artifact },
+      source: { _tag: 'Artifact' as const, name: artifact },
+      observed: { _tag: 'Quote' as const, file: 'report.md', lines: { first: 1, last: 1 }, text: 'published' },
     }] })
 
     const write = TaskKey.make('task:approved-write')
     const sent = yield* send(write, ['Report'])
     const begun = yield* begin(write, sent.state.read)
     const reported = yield* report(write, begun.state.read, {
-      attempt: 1, summary: 'Published', files, found: evidence('Report'),
+      attempt: 1, answer: 'Published', files, found: evidence('Report'),
     })
     expect(reported.state.tasks.get(write)?.phase._tag).toBe('ReadyToReview')
 
@@ -330,7 +346,7 @@ test('a write result names an approved Write artifact and cites it', () => withJ
     const readSent = yield* send(readOnly, ['Source'])
     const readBegun = yield* begin(readOnly, readSent.state.read)
     const readFailure = yield* Effect.result(report(readOnly, readBegun.state.read, {
-      attempt: 1, summary: 'Wrote a read artifact', files,
+      attempt: 1, answer: 'Wrote a read artifact', files,
     }))
     expect(readFailure).toMatchObject(refused('InvalidInput'))
     expect(readFailure._tag === 'Failure' ? readFailure.failure.why : '').toContain('Source')
@@ -339,21 +355,21 @@ test('a write result names an approved Write artifact and cites it', () => withJ
     const unapprovedSent = yield* send(unapproved, ['Draft'])
     const unapprovedBegun = yield* begin(unapproved, unapprovedSent.state.read)
     expect(yield* Effect.result(report(unapproved, unapprovedBegun.state.read, {
-      attempt: 1, summary: 'Wrote an unapproved artifact', files,
+      attempt: 1, answer: 'Wrote an unapproved artifact', files,
     }))).toMatchObject(refused('InvalidInput'))
 
     const unnamed = TaskKey.make('task:no-artifact')
     const unnamedSent = yield* send(unnamed, [])
     const unnamedBegun = yield* begin(unnamed, unnamedSent.state.read)
     expect(yield* Effect.result(report(unnamed, unnamedBegun.state.read, {
-      attempt: 1, summary: 'Wrote no artifact', files,
+      attempt: 1, answer: 'Wrote no artifact', files,
     }))).toMatchObject(refused('InvalidInput'))
 
     const uncited = TaskKey.make('task:uncited-write')
     const uncitedSent = yield* send(uncited, ['Report'])
     const uncitedBegun = yield* begin(uncited, uncitedSent.state.read)
     const uncitedFailure = yield* Effect.result(report(uncited, uncitedBegun.state.read, {
-      attempt: 1, summary: 'Wrote without a citation', files,
+      attempt: 1, answer: 'Wrote without a citation', files,
     }))
     expect(uncitedFailure).toMatchObject(refused('InvalidInput'))
     expect(uncitedFailure._tag === 'Failure' ? uncitedFailure.failure.why : '')
@@ -363,7 +379,7 @@ test('a write result names an approved Write artifact and cites it', () => withJ
     const wrongSent = yield* send(wrong, ['Report'])
     const wrongBegun = yield* begin(wrong, wrongSent.state.read)
     const wrongFailure = yield* Effect.result(report(wrong, wrongBegun.state.read, {
-      attempt: 1, summary: 'Cited another artifact', files, found: evidence('Source'),
+      attempt: 1, answer: 'Cited another artifact', files, found: evidence('Source'),
     }))
     expect(wrongFailure).toMatchObject(refused('InvalidInput'))
     expect(wrongFailure._tag === 'Failure' ? wrongFailure.failure.why : '')
@@ -387,7 +403,7 @@ test('competing starts admit one attempt and a whole-file report uses the checke
     const project = yield* readOpenProject(other)
     expect(yield* Effect.result(staffInput(other, resultInput(project.read, 7, 2)))).toMatchObject(refused('Stale'))
     const contents = 'unchanged\nShe said "hello".\n'
-    const work = { summary: 'Finished', attempt: 1,
+    const work = { answer: 'Finished', attempt: 1,
       files: [{ path: 'notes.md', image: { _tag: 'Present', contents }, changed: [{ first: 2, last: 2 }] }] }
     const invalid = { ...work, files: [{ ...work.files[0], changed: [{ first: 2, last: 3 }] }] }
     expect(yield* Effect.result(projectReportCommand(other, taskKey, project.read, Bun.YAML.stringify(invalid))
@@ -414,7 +430,9 @@ test('a lost command append reuses the exact captured output from disk', () => w
       const reopened = yield* open(path)
       const reviewing = yield* runTaskCommands(reopened, taskLine.key, liveTaskCommands(directory))
       expect(reviewing.state.tasks.get(taskKey)?.phase).toMatchObject({
-        _tag: 'Reviewing', outcomes: [{ _tag: 'Breaks', evidence: { exit: 4, stdout: 'quote: "yes"', stderr: 'broken' } }],
+        _tag: 'Reviewing', outcomes: [{ _tag: 'Breaks', evidence: {
+          source: { _tag: 'None' }, observed: { exit: 4, stdout: 'quote: "yes"', stderr: 'broken' },
+        } }],
       })
       expect(yield* journal.eventsAfter(ready.state.read)).toHaveLength(1)
       expect(readFileSync(join(directory, 'call-count'), 'utf8')).toBe('invoked\n')
@@ -465,7 +483,9 @@ test('HTTP records a result before running its pinned command and journals a suc
     yield* Deferred.await(appended).pipe(Effect.timeout('5 seconds'))
     const project = yield* readOpenProject(journal)
     expect(project.tasks.get(taskKey)?.phase).toMatchObject({
-      _tag: 'Reviewing', outcomes: [{ _tag: 'Holds', evidence: { exit: 0, stdout: '7' } }],
+      _tag: 'Reviewing', outcomes: [{ _tag: 'Holds', evidence: {
+        source: { _tag: 'None' }, observed: { exit: 0, stdout: '7' },
+      } }],
     })
     expect(yield* Effect.result(ownerInput(journal, { read: project.read, line: 'Project', move: 'start', input: {} }))).toMatchObject(refused('WrongMove'))
   }))),
@@ -478,7 +498,7 @@ test('the task panel marks changed lines and shows only committed command outcom
     writeFileSync(join(directory, 'notes.md'), contents)
     const journal = yield* open(path)
     const working = yield* toWorking(journal, withCommand('printf tested'))
-    const result = { summary: 'Recorded the notes', attempt: 1,
+    const result = { answer: 'Recorded the notes', attempt: 1,
       files: [{ path: 'notes.md', image: { _tag: 'Present', contents }, changed: [{ first: 2, last: 2 }] }] }
     yield* projectReportCommand(journal, taskKey, working.state.read, Bun.YAML.stringify(result)).pipe(auth(staffAuthorityOf()))
     const commands = liveTaskCommands(directory)
@@ -532,7 +552,7 @@ test('the first authenticated send keeps the read basis from Start work', () => 
       const { state: started } = yield* startWork(journal, committed.state)
       const sent = yield* projectSendCommand(journal, started.read, Bun.YAML.stringify(draftFor(started)))
         .pipe(Effect.provideService(Authority, { actor: credentials.authenticate(boundHost, credential) }))
-      expect(sent.state.phase).toMatchObject({ _tag: 'Started', work: { _tag: 'Started', startedIn: started.read } })
+      expect(sent.state.phase).toMatchObject({ _tag: 'Started', startedIn: started.read })
       expect(sent.state.tasks.get(taskKey)?.phase._tag).toBe('Sent')
       const working = yield* projectReportCommand(journal, taskKey, sent.state.read, '{}')
         .pipe(Effect.provideService(Authority, { actor: credentials.authenticate(boundHost, credential) }))
@@ -546,3 +566,17 @@ test('the first authenticated send keeps the read basis from Start work', () => 
     }
   }))),
 ))
+
+test('a work result answers in one line and carries no owner summary', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const working = yield* toWorking(journal)
+    const request = resultInput(working.state.read)
+    const reported = yield* staffInput(journal, request)
+    const phase = reported.state.tasks.get(taskKey)?.phase
+    expect(phase).toMatchObject({ _tag: 'ReadyToReview', result: { _tag: 'Attempt', answer: 'Result' } })
+    if (phase?._tag !== 'ReadyToReview' || phase.result._tag !== 'Attempt') throw new Error('Expected an attempt result')
+    expect(phase.result).not.toHaveProperty('summary')
+    const withSummary = { ...request, input: { ...(request.input as object), summary: 'Result' } }
+    expect(yield* Effect.result(staffInput(journal, withSummary))).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidInput' } })
+  })))), 30_000)

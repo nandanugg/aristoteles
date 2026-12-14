@@ -17,7 +17,8 @@ import { Authority, submit } from '../../../actions/project.ts'
 import { observeSession, readOpenProject, startChild } from '../../../actions/staff-session.ts'
 import { recordTaskCommands, sendTask } from '../../../actions/task.ts'
 import {
-  Budget, BudgetMinutes, Direction, TaskKey, TokenCount, addBudgetLimit, budgetSpent, type Requested,
+  Availability, Budget, BudgetMinutes, ConcurrencyLimit, Direction, Label, TaskKey, TokenCount, addBudgetLimit, budgetSpent,
+  type Requested,
   type Of, type Project,
 } from '../../../schema/project.ts'
 import { runOpenedAt, runSpentTokens } from '../../../state/history.ts'
@@ -56,15 +57,19 @@ const runDirection = Schema.decodeUnknownSync(Direction)({
   name: 'Meter the run', summary: { lead: 'Work the items under one budget.', points: ['Each item is reported with its evidence.'] },
   brief: 'Work each item the run names.',
   standards: [],
-  facts: ['budget', 'concurrency', 'mode', 'Item'],
+  labels: ['mode', 'Item'],
   ...stagesAndRelations(direction, [
     { name: 'Change set', role: direction.stages[0]!.role, brief: 'Name each item once.' },
     { name: 'Work', role: direction.stages[0]!.role, brief: 'Do the item.' },
   ]),
 })
+const modeLabel = Schema.decodeUnknownSync(Label)({ name: 'mode', value: 'Fast' })
+const itemLabel = (item: string) => Schema.decodeUnknownSync(Label)({ name: 'Item', value: item })
 const part = (task: Of<typeof TaskKey>, item: string) => ({
   task, name: 'Item ' + item, summary: { lead: 'Do ' + item + '.', points: ['Do ' + item + '.'] }, brief: 'Do ' + item + '.', stage: 'Work',
-  order: { _tag: 'Independent' as const }, why: 'One item.', facts: [{ name: 'Item', value: item }],
+  reviewer: 'role:pipeline',
+  labels: [itemLabel(item)], artifact: { _tag: 'None' as const },
+  order: { _tag: 'Independent' as const }, why: 'One item.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
   why: 'The run works the items.', reviewFit: 'One review reads them.', parts,
@@ -104,25 +109,28 @@ const budgetFact = (tokens: number, minutes?: number) => ({
   minutes: minutes === undefined ? { _tag: 'Unlimited' as const } : { _tag: 'Limited' as const, max: BudgetMinutes.make(minutes) },
 })
 
+const runOf = (budget: Budget) => ({
+  _tag: 'Run' as const, basis: { _tag: 'None' as const }, budget, concurrency: ConcurrencyLimit.make(2),
+})
 const openLeafRun = (
-  journal: Journal, project: Project, key: Of<typeof TaskKey>,
-  facts: readonly { readonly name: string; readonly value: unknown }[],
+  journal: Journal, project: Project, key: Of<typeof TaskKey>, run: ReturnType<typeof runOf> | { readonly _tag: 'None' },
 ) => Effect.gen(function* () {
   const { key: draftKey, ...draft } = draftFor(project, key)
   return yield* Effect.result(sendTask(journal, draftKey, project.read,
-    { ...draft, name: 'Metered leaf run', summary: { lead: 'Work the leaf under a budget.', points: ['Work the leaf under a budget.'] }, brief: 'Work the leaf under a budget.', facts } as never).pipe(
+    { ...draft, name: 'Metered leaf run', summary: { lead: 'Work the leaf under a budget.', points: ['Work the leaf under a budget.'] }, brief: 'Work the leaf under a budget.',
+      labels: [modeLabel], artifact: { _tag: 'None' }, run } as never).pipe(
       Effect.provideService(Authority, { actor: Effect.succeed({ _tag: 'Host' as const, session: liveSession(project) }) })))
 })
 
 const openKeyedRun = (
-  journal: Journal, project: Project, key: Of<typeof TaskKey>,
-  facts: readonly { readonly name: string; readonly value: unknown }[],
+  journal: Journal, project: Project, key: Of<typeof TaskKey>, run: ReturnType<typeof runOf>,
   parts: readonly ReturnType<typeof part>[],
 ) => Effect.gen(function* () {
   const { key: draftKey, ...draft } = draftFor(project, key)
   return yield* Effect.result(ownerInput(journal, {
     line: 'Task', key: draftKey, read: project.read, move: 'open',
-    input: { _tag: 'Partition', ...draft, name: 'Metered run', summary: { lead: 'Work the items under a budget.', points: ['Work the items under a budget.'] }, brief: 'Work the items under a budget.', facts, partition: plan(...parts) },
+    input: { _tag: 'Partition', ...draft, name: 'Metered run', summary: { lead: 'Work the items under a budget.', points: ['Work the items under a budget.'] }, brief: 'Work the items under a budget.',
+      labels: [modeLabel], artifact: { _tag: 'None' }, run, partition: plan(...parts) },
   }))
 })
 
@@ -138,7 +146,7 @@ const finishWorking = (journal: Journal, project: Project, key: Of<typeof TaskKe
     const reported = (yield* staffInput(journal, {
       ...line(key), read: project.read, move: 'next',
       input: {
-        attempt: Number(phase.attempt.number), summary: 'Finished ' + item,
+        attempt: Number(phase.attempt.number), answer: 'Finished ' + item,
         files: [{ path: 'output-' + item, image: { _tag: 'Present', contents: item }, changed: [{ first: 1, last: 1 }] }],
       },
     })).state
@@ -188,8 +196,7 @@ const takeAsIs = (journal: Journal, project: Project, key: Of<typeof TaskKey> = 
 const raisedKey = (project: Project) => project.tasks.get(runKey)?.phase._tag === 'Raised' ? runKey : secondKey
 
 const evidence = {
-  _tag: 'Quote' as const, file: 'output-A', lines: { first: 1, last: 1 }, text: 'A',
-  source: { _tag: 'None' as const },
+  source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file: 'output-A', lines: { first: 1, last: 1 }, text: 'A' },
 }
 
 // A clock the witness can move: wall time is the one input the trace cannot take from a
@@ -282,8 +289,9 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
     case 'AddBudget': {
       const refused = yield* addBudget(journal, yield* readOpenProject(journal), 'owner', Number(next.aLimit) - Number(previous.aLimit), 0)
       expect(Result.isSuccess(refused)).toBe(true)
-      const budget = (yield* readOpenProject(journal)).tasks.get(runKey)?.facts.find(({ name }) => name === 'budget')?.value
-      expect(typeof budget === 'string' ? undefined : budget?.minutes._tag).toBe('Unlimited')
+      const task = (yield* readOpenProject(journal)).tasks.get(runKey)
+      const budget = task?.run._tag === 'Run' ? task.run.budget : undefined
+      expect(budget?.minutes._tag).toBe('Unlimited')
       return
     }
     case 'RefusedUnlimited': {
@@ -314,8 +322,8 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
       const refused = yield* Effect.result(ownerInput(journal, {
         line: 'Task', key: draftKey, read: view.read, move: 'open',
         input: { _tag: 'Partition', ...draft, name: 'Zero run', summary: { lead: 'Refuse a zero limit.', points: ['Refuse a zero limit.'] }, brief: 'Refuse a zero limit.',
-          facts: [{ name: 'budget', value: { tokens: { _tag: 'Limited', max: 0 as Of<typeof TokenCount> },
-            minutes: { _tag: 'Unlimited' } } }],
+          labels: [modeLabel], artifact: { _tag: 'None' },
+          run: runOf({ tokens: { _tag: 'Limited', max: 0 as Of<typeof TokenCount> }, minutes: { _tag: 'Unlimited' } }),
           partition: plan(part(TaskKey.make('task:zero-a'), 'Z')) },
       }))
       expect(Result.isFailure(refused)).toBe(true)
@@ -343,7 +351,7 @@ const drive = (journal: Journal, project: Project, previous: ModelState, step: {
       // E3: drive the new non-refused-pickup path — another run opening raises the spent
       // minutes run automatically in the same transaction.
       const view = yield* readOpenProject(journal)
-      const other = yield* openLeafRun(journal, view, TaskKey.make('task:trigger-minutes'), [])
+      const other = yield* openLeafRun(journal, view, TaskKey.make('task:trigger-minutes'), { _tag: 'None' })
       expect(Result.isSuccess(other)).toBe(true)
       const root = (yield* readOpenProject(journal)).tasks.get(secondKey)
       expect(root?.phase._tag).toBe('Raised')
@@ -370,10 +378,8 @@ for (const kind of kinds) test('run budget witness — ' + kind, () => withJourn
     const journal = yield* open(path)
     const trace = readTrace(join(import.meta.dir, 'traces', check + '-' + kind + '.itf.json.gz'), check, kind)
     let project = yield* projectFor(journal)
-    project = Result.getOrThrow(yield* openLeafRun(journal, project, runKey,
-      [{ name: 'budget', value: budgetFact(5) }, { name: 'mode', value: 'Fast' }])).state
-    project = Result.getOrThrow(yield* openKeyedRun(journal, project, secondKey,
-      [{ name: 'budget', value: budgetFact(0, 1) }, { name: 'mode', value: 'Fast' }],
+    project = Result.getOrThrow(yield* openLeafRun(journal, project, runKey, runOf(budgetFact(5)))).state
+    project = Result.getOrThrow(yield* openKeyedRun(journal, project, secondKey, runOf(budgetFact(0, 1)),
       [part(itemS, 'S'), part(itemT, 'T')])).state
     for (const [index, step] of trace.states.slice(1).entries()) {
       const previous = model(trace.states[index]!)
@@ -394,11 +400,9 @@ test('a session report charges only the run holding its task', () => withJournal
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* projectFor(journal)
-    project = Result.getOrThrow(yield* openKeyedRun(journal, project, runKey,
-      [{ name: 'budget', value: budgetFact(10) }, { name: 'mode', value: 'Fast' }],
+    project = Result.getOrThrow(yield* openKeyedRun(journal, project, runKey, runOf(budgetFact(10)),
       [part(itemA, 'A')])).state
-    project = Result.getOrThrow(yield* openKeyedRun(journal, project, secondKey,
-      [{ name: 'budget', value: budgetFact(0, 1) }, { name: 'mode', value: 'Fast' }],
+    project = Result.getOrThrow(yield* openKeyedRun(journal, project, secondKey, runOf(budgetFact(0, 1)),
       [part(itemS, 'S')])).state
     const picked = yield* pickup(journal, project, itemA)
     expect(Result.isSuccess(picked)).toBe(true)
@@ -416,8 +420,7 @@ test('the run’s wall time starts at its opening event', () => withJournal((pat
   Effect.runPromise(Effect.scoped(Effect.gen(function* () {
     const journal = yield* open(path)
     let project = yield* projectFor(journal)
-    project = Result.getOrThrow(yield* openKeyedRun(journal, project, runKey,
-      [{ name: 'budget', value: budgetFact(10) }, { name: 'mode', value: 'Fast' }],
+    project = Result.getOrThrow(yield* openKeyedRun(journal, project, runKey, runOf(budgetFact(10)),
       [part(itemA, 'A')])).state
     const root = project.tasks.get(runKey)!
     expect('at' in root).toBe(false)
@@ -448,4 +451,6 @@ test('a missing budget dimension is unlimited and a limit is at least 1', () => 
   const minutesOnly: Budget = { tokens: { _tag: 'Unlimited' }, minutes: { _tag: 'Limited', max: BudgetMinutes.make(5) } }
   expect(budgetSpent(minutesOnly, TokenCount.make(999), 0)).toEqual({ _tag: 'Available' })
   expect(budgetSpent(minutesOnly, TokenCount.make(0), 300_000)).toEqual({ _tag: 'Used' })
+  expect(Schema.decodeUnknownResult(Availability)({ _tag: 'Available' })._tag).toBe('Success')
+  expect(Schema.decodeUnknownResult(Availability)('Available')._tag).toBe('Failure')
 })

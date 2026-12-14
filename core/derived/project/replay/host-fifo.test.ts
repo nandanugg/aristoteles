@@ -64,7 +64,7 @@ const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, liv
   Effect.gen(function* () {
     let state = (yield* staffInput(journal, { read: project.read, ...line(key), move: 'next', input: {} }, live)).state
     state = (yield* staffInput(journal, { read: state.read, ...line(key), move: 'next', input: {
-      attempt: 1, summary: 'Result',
+      attempt: 1, answer: 'Result',
       files: [{ path: key + '.txt', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
     } }, live)).state
     return (yield* recordTaskCommands(journal, key, state.read, [])).state
@@ -73,7 +73,7 @@ const queued = (journal: Journal, project: Project, key: Of<typeof TaskKey>, liv
 const facts = (project: Project, key: Of<typeof TaskKey>, file = key + '.txt') => {
   const task = project.tasks.get(key)
   if (!task) throw new Error('Missing reviewed task')
-  const evidence = { _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
+  const evidence = { source: { _tag: 'None' as const }, observed: { _tag: 'Quote', file, lines: { first: 1, last: 1 }, text: '7' } } as const
   return {
     outcomes: taskReviewCriteria(project, task).map((criterion) => criterion._tag === 'Rule'
       ? { _tag: 'Holds', criterion, evidence }
@@ -87,7 +87,8 @@ const partition = (parts: readonly Of<typeof TaskKey>[], project: Project, paren
   const { key: ignored, ...draft } = draftFor(project, parent, host, maker)
   const part = (task: Of<typeof TaskKey>) => ({
     task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-    stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
+    reviewer: draft.reviewer,
+    labels: [], artifact: { _tag: 'None' as const }, stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
   })
   return {
     ...draft, _tag: 'Partition' as const,
@@ -400,7 +401,8 @@ test('a released review returns at its original queue entry', () =>
 
 const fifoPart = (task: Of<typeof TaskKey>) => ({
   task, name: task, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-  stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
+  reviewer: maker.key,
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Stage 1', order: { _tag: 'Independent' } as const, why: 'This part fits one attempt.',
 })
 const contractLine = (key: string) => ({ line: 'Proposal', key: ProposalKey.make(key) } as const)
 const contractValue = (text: string) => ({
@@ -545,7 +547,8 @@ test('the host FIFO traces replay the derived queue and its dispatch guard', () 
       input: partition([directPart, nestedParent], state, orderParent) })).state
     state = (yield* staffInput(journal, { read: state.read, ...line(nestedParent), move: 'split',
       input: { why: 'Split the stage by meaning.', reviewFit: 'Each part fits one review.',
-        parts: [{ task: nestedPart, name: nestedPart, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Stage 1',
+        parts: [{ task: nestedPart, name: nestedPart, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: maker.key,
+        labels: [], artifact: { _tag: 'None' as const }, stage: 'Stage 1',
           order: { _tag: 'Independent' }, why: 'This part fits one attempt.' }] } })).state
     state = (yield* openRoot(journal, state, rootTask)).state
     expectConsistent(state)

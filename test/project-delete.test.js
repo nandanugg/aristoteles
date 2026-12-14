@@ -19,7 +19,7 @@ const run = (dir, args, env = {}) => {
 }
 const open = (dir, name) => {
   writeFileSync(join(dir, 'project.yaml'), Bun.YAML.stringify({
-    owner, roles: [host, pipeline], staff: { ...staff, roles: [host.key, pipeline.key], launch: 'sleep 60' }, subscription,
+    owner, roles: { host, pipeline, work: [] }, staff: { ...staff, roles: [host.key, pipeline.key], launch: 'sleep 60' }, subscription,
   }))
   const opened = run(dir, ['onboard', 'open', '--project=' + name, '--file=project.yaml'], { TMUX_PANE: '%1' })
   expect({ name, code: opened.code, err: opened.err }).toMatchObject({ name, code: 0, err: '' })

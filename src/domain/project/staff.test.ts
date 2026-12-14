@@ -13,7 +13,7 @@ test('the one runner resolver names a pane by id and a thread by environment/thr
 
 test('a Role icon is an http or https web address', () => {
   const base = {
-    key: 'role:host', _tag: 'Host' as const, name: 'host', icon: 'https://example.test/roles/host.svg',
+    key: 'role:host', name: 'host', icon: 'https://example.test/roles/host.svg',
     responsibility: {
       number: 1, acceptedIn: 1,
       value: { summary: { lead: 'Own the project.', points: ['Own its guidance.'] }, introduction: 'Read the brief.', duties: ['Own the project.'] },

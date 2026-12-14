@@ -15,7 +15,7 @@ import { observeSession, readOpenProject, startChild } from '../../../actions/st
 import { initialStaffing, maker, sharedStaffing } from '../../../../src/store/staff-session.probe.ts'
 import { openPageProject, receiveProjectPayload } from '../../../../adapters/web/app/project-state.ts'
 import { projectEvents, projectSnapshot } from '../../../../adapters/web/project.ts'
-import { pipeline, create, open, session, staff, staffInput, startFixtureSession, startSession, withJournal } from '../../../../src/store/project.probe.ts'
+import { create, open, session, staff, staffInput, startFixtureSession, startSession, withJournal } from '../../../../src/store/project.probe.ts'
 import { activateTasks, begin, commandOutcomes, resultInput, send, taskKey, taskLine, toWorking } from '../../../../src/store/task.probe.ts'
 import {
   answerYaml, cliQuestion, ownerAuthority, pageQuestion, questionKey, readRefusal, staffAuthorityOf, shortAnswer,
@@ -118,7 +118,7 @@ for (const kind of kinds) test('staff capacity — ' + kind, () => withJournal((
     const journal = yield* open(path)
     const linked = yield* sharedStaffing(journal)
     const { state: activeWork } = yield* startWork(journal, yield* activateTasks(journal, linked))
-    const roles = [hostRole(linked), linked.roles.get(pipeline.key)!, maker]
+    const roles = [hostRole(linked), linked.roles.pipeline, maker]
     const ids = [...initialStaffing().staff.keys()]
     // The model reuses a child tuple after release. A production begin addresses a fresh sent task.
     const drafts = roles.map((role, index) =>
@@ -227,7 +227,9 @@ for (const kind of kinds) test('staff replacement observations — ' + kind, () 
     const result = yield* staffInput(journal, { ...resultInput(began.state.read), ...reviewLine })
     const rule = direction.standards[0]!.rules[0]!
     const outcome = Schema.decodeUnknownSync(CommandOutcome)({ _tag: 'Holds', criterion: rule,
-      evidence: { _tag: 'CommandOutput', source: { _tag: 'None' }, command: rule.verification, exit: 0, stdout: '7', stderr: '' } })
+      evidence: { source: { _tag: 'None' }, observed: {
+        _tag: 'CommandOutput', command: rule.verification, exit: 0, stdout: '7', stderr: '',
+      } } })
     const entered = yield* recordTaskCommands(journal, reviewLine.key, result.state.read, [outcome])
     const reviewed = yield* startChild(journal, entered.state, reviewLine.key, session, 'Review')
     const proposalLine = { line: 'Proposal', key: ProposalKey.make('proposal:retained-review') } as const
@@ -379,7 +381,7 @@ for (const surface of ['CLI', 'page'] as const) for (const kind of kinds) {
             throw new Error(outcome.failure.why)
           }
           const reply = { ...address, move: 'answer', input: { answer: { _tag: 'ShortAnswer', text: ShortAnswer.make(text) } } } as const
-          const submission: Submission = { ...reply, read: current.read }
+          const submission: Submission = { ...reply, _tag: 'answer', read: current.read }
           const response = await Effect.runPromise(pageQuestion(journal, authority, submission))
           if (response.ok) return 'Committed'
           const refusal = readRefusal(await response.json())

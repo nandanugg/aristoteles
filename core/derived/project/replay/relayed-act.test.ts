@@ -5,7 +5,7 @@ import { startChild } from '../../../actions/staff-session.ts'
 import { Authority, submit } from '../../../actions/project.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  ActMove, FoundField, Brief, Markdown, Name, Rationale, ReadPosition, RelayedActKey, Risk, Summary, TaskKey, Words,
+  ActMove, FoundField, Brief, Markdown, Name, PartDraft, Rationale, ReadPosition, RelayedActKey, Risk, Summary, TaskKey, Words,
   boundHostSession, relayedRisk, type Of, type Project,
 } from '../../../schema/project.ts'
 import type { Journal } from '../../../services/project.ts'
@@ -30,8 +30,8 @@ const part = (key: Of<typeof TaskKey>) => ({
   task: key, name: Name.make(String(key)),
   summary: Summary.make({ lead: Words.make('Do the part.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Do the part.'),
-  stage: Name.make('Write'), order: { _tag: 'Independent' as const },
-  why: why('This fits one attempt.'), facts: [],
+  stage: Name.make('Write'), reviewer: 'role:pipeline' as Of<typeof PartDraft>['reviewer'], order: { _tag: 'Independent' as const },
+  why: why('This fits one attempt.'), labels: [], artifact: { _tag: 'None' as const },
 })
 const partitionFor = (cycle: number) => ({
   why: why('One part per section.'), reviewFit: why('One review.'),
@@ -60,7 +60,7 @@ const fresh = (journal: Journal, project: Project, cycle: number) => Effect.gen(
   const sent = yield* send(journal, project.read, raised)
   const began = yield* staffInput(journal, { read: sent.state.read, line: 'Task', key: raised, move: 'next', input: {} })
   const reported = yield* staffInput(journal, { read: began.state.read, line: 'Task', key: raised, move: 'next', input: {
-    attempt: 1, summary: 'Result', files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
+    attempt: 1, answer: 'Result', files: [{ path: 'output', image: { _tag: 'Present', contents: '7' }, changed: [{ first: 1, last: 1 }] }],
   } })
   const queued = yield* recordTaskCommands(journal, raised, reported.state.read, [])
   const assigned = yield* startChild(journal, queued.state, raised, session, 'Review')

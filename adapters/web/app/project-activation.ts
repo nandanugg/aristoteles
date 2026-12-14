@@ -46,7 +46,7 @@ const valueTitle = (project: Project, value: ProposalValue): string =>
         : value._tag === 'Settings' ? 'Project settings'
           : value._tag === 'Role' ? `${value.name} role`
             : value._tag === 'Pick' ? 'Guidance picks'
-              : `${roleOf(project, value.role)?.name ?? value.role} responsibility`
+              : `${roleOf(project.roles, value.role)?.name ?? value.role} responsibility`
 
 const proposalTitle = (project: Project, proposal: Proposal): string =>
   valueTitle(project, proposal.subject.value)
@@ -104,7 +104,7 @@ const filesOf = (phase: ProjectPhase, reviewed: Of<typeof ApprovedFiles> | null)
 // only where the engine would accept it.
 const hostReadyForStart = (project: Project): boolean => {
   const phase = project.phase
-  if (phase._tag !== 'Active' || phase.work._tag !== 'NotStarted') return false
+  if (phase._tag !== 'Active') return false
   if (boundHostSession(project)) return true
   const host = staffOf(project, hostRole(project).key)
   return [...project.sessions.values()].some((session) =>
@@ -213,7 +213,7 @@ function ActivationPanel({ project, guidance, submit, markerFiles }: {
         </div>
         <button class="btn" disabled=${busy} onClick=${reviewFiles}>Review again</button>
         <button class="btn primary" disabled=${busy} onClick=${() =>
-          void send({ read, line: 'Project', move: NEXT.move, input: { files: reviewed!, artifacts: chosen, picks: [] } })}>Approve and activate</button>`
+          void send({ read, line: 'Project', _tag: 'next', move: NEXT.move, input: { files: reviewed!, artifacts: chosen, picks: [] } })}>Approve and activate</button>`
         : html`<button class="btn primary" disabled=${busy} onClick=${reviewFiles}>Review activation files</button>`}
     </div>` : null}
     ${activation._tag === 'Activating' ? html`<p>Setup files are approved. Waiting for the host to acknowledge
@@ -227,7 +227,7 @@ function ActivationPanel({ project, guidance, submit, markerFiles }: {
       <p>${hostWords(project)}</p>
       ${hostReadyForStart(project)
         ? html`<button class="btn primary" disabled=${busy} onClick=${() =>
-          void send({ read, line: 'Project', move: START.move, input: {} })}>Start work</button>`
+          void send({ read, line: 'Project', _tag: 'start', move: START.move, input: {} })}>Start work</button>`
         : html`<p class="muted">Waiting for a live host session before work can start.</p>`}
     </div>` : null}
     ${activation._tag === 'Started' ? html`<div class="activation-actions">

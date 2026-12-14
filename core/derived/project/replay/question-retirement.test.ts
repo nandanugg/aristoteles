@@ -25,14 +25,15 @@ const projectFor = (journal: Journal) => Effect.gen(function* () {
 
 const part = (key: string) => ({
   task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.',
-  stage: 'Write', order: { _tag: 'Independent' } as const,
+ reviewer: 'role:pipeline',
+ labels: [], artifact: { _tag: 'None' as const },  stage: 'Write', order: { _tag: 'Independent' } as const,
   why: 'This work fits the assigned staff model.',
 })
 const plan = (...parts: readonly ReturnType<typeof part>[]) => ({
   why: 'Separate the work by purpose.', reviewFit: 'The handoff fits one review.', parts,
 })
 
-const evidence = { _tag: 'Quote' as const, file: 'output', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } }
+const evidence = { source: { _tag: 'None' as const }, observed: { _tag: 'Quote' as const, file: 'output', lines: { first: 1, last: 1 }, text: '7' } }
 const result = { path: 'output', image: { _tag: 'Present' as const, contents: '7' }, changed: [{ first: 1, last: 1 }] }
 
 const heldFacts = (project: Project, key: typeof TaskKey.Type) => ({
@@ -48,7 +49,7 @@ const finish = (journal: Journal, project: Project, key: typeof TaskKey.Type) =>
   const phase = working.tasks.get(key)?.phase
   if (phase?._tag !== 'Working') throw new Error('Expected the part to be working')
   const written = (yield* staffInput(journal, { line: 'Task', key, read: working.read, move: 'next', input: {
-    attempt: phase.attempt.number, summary: 'Checked result', files: [result],
+    attempt: phase.attempt.number, answer: 'Checked result', files: [result],
   } })).state
   const ready = (yield* recordTaskCommands(journal, key, written.read, [])).state
   const reviewer = (yield* startChild(journal, ready, key, session, 'Review')).state

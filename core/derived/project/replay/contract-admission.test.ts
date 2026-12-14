@@ -39,7 +39,8 @@ type Part = {
   readonly why: string
 }
 const base = (key: string) => ({
-  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', stage: 'Plan the change',
+  task: TaskKey.make('task:' + key), name: 'Part ' + key, summary: { lead: 'Complete the part.', points: ['Complete the part.'] }, brief: 'Complete the part.', reviewer: 'role:pipeline',
+  labels: [], artifact: { _tag: 'None' as const }, stage: 'Plan the change',
   why: 'This part runs beside its sibling under the parent’s contract.',
 })
 const part = (key: string): Part => ({ ...base(key), order: { _tag: 'Parallel' } })
@@ -202,7 +203,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>,
     const reported = yield* staffInput(journal, {
       line: 'Task', key, read: working.read, move: 'next',
       input: {
-        attempt: 1, summary: 'Checked result',
+        attempt: 1, answer: 'Checked result',
         files: [{ path: file, image: { _tag: 'Present', contents: '7\n8' }, changed: [{ first: 1, last: 1 }] }],
       },
     })
@@ -324,7 +325,7 @@ test('a broken promise raises ContractWrong and the accepted replacement returns
 
     const parentLine = { line: 'Task', key: parentKey } as const
     const assigned = yield* startChild(journal, project, parentKey, session, 'Review')
-    const quote = { _tag: 'Quote', file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
+    const quote = { source: { _tag: 'None' as const }, observed: { _tag: 'Quote', file: 'break-second.txt', lines: { first: 1, last: 1 }, text: '7' } } as const
     const broken = promises('v1')[0]!
     // The parent checks every promise it was started under, and a broken promise is
     // itself the ContractWrong fact rather than a separate unpinned finding.
@@ -474,7 +475,7 @@ test('a dependent start pins the exact accepted contract and every promise is a 
     }).pipe(Effect.provideService(Authority, { actor: Effect.succeed(reviewAs(reviewer.state, parentLine)) })))
     expect(missing).toMatchObject({ _tag: 'Failure', failure: { code: 'InvalidEvidence' } })
     expect(reviewer.state.tasks.get(parentKey)?.phase._tag).toBe('Reviewing')
-    const quote = { _tag: 'Quote', file: 'pinned-second.txt', lines: { first: 1, last: 1 }, text: '7', source: { _tag: 'None' } } as const
+    const quote = { source: { _tag: 'None' as const }, observed: { _tag: 'Quote', file: 'pinned-second.txt', lines: { first: 1, last: 1 }, text: '7' } } as const
     const closed = yield* submit(journal, {
       ...parentLine, read: reviewer.state.read, move: 'review', input: { facts: {
         outcomes: taskReviewCriteria(reviewer.state, reviewer.state.tasks.get(parentKey)!).map((criterion) =>

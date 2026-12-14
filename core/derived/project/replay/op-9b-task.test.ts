@@ -13,7 +13,7 @@ import { observeSession, readOpenProject, startChild } from '../../../actions/st
 import { Authority, submit } from '../../../actions/project.ts'
 import { recordTaskCommands } from '../../../actions/task.ts'
 import {
-  AttemptNumber, Direction, Brief, Name, Summary, Words, PartDraft, PartOrder, Rationale, StaffSessionKey, TaskKey,
+  AttemptNumber, Direction, Brief, Name, Summary, Words, PartDraft, PartOrder, Rationale, RoleKey, StaffSessionKey, TaskKey,
   attemptToDrop, staffedIn, unsettledAttempt, type Of, type Project,
 } from '../../../schema/project.ts'
 import { digest } from '../../../services/project.ts'
@@ -34,7 +34,7 @@ const part = (
   task: TaskKey.make('task:' + key), name: Name.make('Part ' + key),
   summary: Summary.make({ lead: Words.make('Complete the part.'), points: [Words.make('It fits one attempt.')] }),
   brief: Brief.make('Complete the part.'),
-  stage, order, why: Rationale.make('This part fits one attempt.'), facts: [],
+  stage, reviewer: RoleKey.make('role:pipeline'), order, why: Rationale.make('This part fits one attempt.'), labels: [], artifact: { _tag: 'None' as const },
 })
 const plan = (parts: readonly Of<typeof PartDraft>[]) => ({
   why: 'Separate the work by purpose.', reviewFit: 'The handoff can be reviewed in one pass.', parts,
@@ -57,7 +57,7 @@ const finishPart = (journal: Journal, project: Project, key: Of<typeof TaskKey>)
     const working = (yield* staffInput(journal, { ...line, read: project.read, move: 'next', input: {} }, live)).state
     const reported = (yield* staffInput(journal, {
       ...line, read: working.read, move: 'next',
-      input: { attempt: 1, summary: 'Result', files: [{
+      input: { attempt: 1, answer: 'Result', files: [{
         path: String(key) + '.txt',
         image: { _tag: 'Present' as const, contents: '7' },
         changed: [{ first: 1, last: 1 }],

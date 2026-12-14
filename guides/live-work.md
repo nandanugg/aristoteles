@@ -24,16 +24,16 @@ the recorded per-model usage and its estimate and is read-only. A manual total i
 corrects that session's own observation and never ends or stops the session. `work doctor`
 names a missing host tool, reports the resolved `t3` binary, its version and whether the
 pinned thread commands answer, and says whether the page starts as a `systemd --user` service
-or a plain detached process. A session's usage comes from its own provider store: a tmux
-session from the launched CLI's store, a T3 Code thread from `~/.t3/userdata/statev2.sqlite`
-and that thread's native Claude transcript or Codex rollout.
+or a plain detached process. A session's usage comes from the store of the CLI or runner that
+ran it: a tmux session from the launched CLI's store, a T3 Code thread from
+`~/.t3/userdata/statev2.sqlite` and that thread's native Claude transcript or Codex rollout.
 
 ## A ticket over an artifact set
 
 A live ticket is the common runtime shape (Shape C): one deliverable worked across a multi-repo
 artifact set. The Direction declares each artifact with `access: Read | Write` and `count: One |
-Many`, and the task’s facts name the artifacts it uses. The owner approves that set at activation,
-and no task reaches outside it.
+Many`, and the task's `artifact` names the one it works on. The owner approves that set at
+activation, and no task reaches outside it.
 
 The attempt tracks each long-running effect as an `Operation`. `work track` records one status
 change per event: `NotStarted`, then `Running`, then `Succeeded` or `Failed` with evidence. A
@@ -57,7 +57,8 @@ handle: deploy-4822
 status:
   _tag: Failed
   evidence:
-    - { _tag: CommandOutput, command: { _tag: Command, text: "bun run deploy" }, exit: 1, stdout: "", stderr: "the deploy was refused", source: { _tag: Artifact, name: billing-service } }
+    - source: { _tag: Artifact, name: billing-service }
+      observed: { _tag: CommandOutput, command: { _tag: Command, text: "bun run deploy" }, exit: 1, stdout: "", stderr: "the deploy was refused" }
 previous: { _tag: Present, handle: deploy-4821 }
 ```
 
@@ -107,15 +108,14 @@ A returned task joins the work queue and stays with its stage: whichever staff s
 stage's role now continues from the previous result and the feedback, with every break or broken
 promise and its evidence, and pickup checks capacity as for any start.
 
-## A stage reviewed through its Completion relation
+## A task and its chosen reviewer
 
-A task names a stage; its reviewer is the role of the stage named by that stage's outgoing
-Completion relation, served by AI staff, so every review waits for a fresh child of that role.
-Every stage has exactly one outgoing `Completion`, no relation points from a stage to itself,
-and the `to` stage of that Completion is the reviewing stage whose role reviews work in the
-`from` stage. When the deliverable is a document region, this is Shape A:
-`Read`/`Write` artifacts, a confirmation stage reached by a Completion relation, and a publish
-`Operation` tracked with `work track`.
+A task names a stage for its worker role and the sender chooses its `reviewer` role, served by
+AI staff (any role, including the worker's own for self-review), so every review waits for a
+fresh child of that role. Relations describe the flow: no relation points from a stage to
+itself, and Completion relations impose no completion count. When the deliverable is a document
+region, this is Shape A: `Read`/`Write` artifacts, a confirmation stage, a chosen reviewer, and
+a publish `Operation` tracked with `work track`.
 
 The reviewer reports ordinary task review facts (work guide review): one outcome for each
 pinned criterion, with the evidence it rests on. `Holds` moves the task to Done; `Breaks`
@@ -190,9 +190,10 @@ picked: 0
 ## Run budget and concurrency
 
 A task whose run has spent its budget is first asked to stop: it shows **Stop requested · run
-budget spent** and the staff working it confirms the stop. Only after that confirmation is the task
-raised with reason `Budget` and shows **Run budget**. The owner extends it from the page or with
-`work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`; the added `tokens` and
-`minutes` resume the run. A staff session or any non-owner is refused with WrongActor. A run at
-its concurrency limit shows **Capacity** on pickup: a running item must finish before another
-starts.
+budget spent** and the staff working it confirms the stop. Only after that confirmation is the
+task raised with cause `Budget` and shows **Run budget**. The run budget meter is an
+`Availability` tag: `Available` until a limit is reached, then `Used`. The owner extends the
+run from the page or with `work add-budget <task> --on=<read> --tokens=<n> --minutes=<m>`; the
+added `tokens` and `minutes` resume the run. A staff session or any non-owner is refused with
+WrongActor. A run at its concurrency limit shows **Capacity** on pickup: a running item must
+finish before another starts.

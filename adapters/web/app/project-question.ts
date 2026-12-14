@@ -42,7 +42,7 @@ const fieldsFor = (expects: AnswerKind) => {
 export const questionAnswerSubmission = (
   { owner, key }: Pick<QuestionEvent, 'owner' | 'key'>, read: Of<typeof ReadPosition>, answer: Answer,
 ): Submission => ({
-  read, line: 'Question', owner, key, move: 'answer', input: { answer },
+  read, line: 'Question', owner, key, _tag: 'answer', move: 'answer', input: { answer },
 })
 
 export interface QuestionCardProps {

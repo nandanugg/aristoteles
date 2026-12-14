@@ -19,7 +19,7 @@ import { estimateWords, usageEstimate, usageOf } from './usage.ts'
 
 const subscription = (sessions: unknown, estimate: unknown): SubscriptionValue =>
   Schema.decodeUnknownSync(Subscription)({
-    key: 'subscription:local', provider: 'local', account: 'test', plan: 'fixed',
+    key: 'subscription:local', account: 'test', plan: 'fixed',
     usageWindow: 300, sessions, estimate,
   })
 
@@ -27,7 +27,7 @@ const opened = (path: string, plan: SubscriptionValue) => Effect.gen(function* (
   const journal = yield* open(path)
   const created = yield* ownerInput(journal, {
     read: 0, line: 'Project', move: 'open', input: {
-      owner, roles: [host, pipeline], staff: Schema.encodeSync(Staff)(staff), subscription: plan,
+      owner, roles: { host, pipeline, work: [] }, staff: Schema.encodeSync(Staff)(staff), subscription: plan,
     },
   })
   return { journal, project: created.state, staffedIn: staffedIn(created.state) }

@@ -123,8 +123,8 @@ test('a fake host onboards using only work guide topics and their examples', () 
       expect((yield* readOpenProject(journal)).phase._tag).toBe('Active')
 
       // Start work, then rehearse a run/artifact example with the host token already bound
-      // to its pane. The guide says to replace the keys, summary, brief, stage, facts, and
-      // direction with the project's accepted values.
+      // to its pane. The guide says to replace the keys, summary, brief, stage, labels,
+      // artifact, run, and direction with the project's accepted values.
       const activated = yield* readOpenProject(journal)
       const working = yield* ownerInput(journal, {
         read: activated.read, line: 'Project', move: 'start', input: {},
@@ -141,11 +141,13 @@ test('a fake host onboards using only work guide topics and their examples', () 
           name: acceptedDirection.subject.value.name,
           number: acceptedDirection.phase.number,
         },
-        facts: [
+        reviewer: 'role:pipeline',
+        labels: [
           { name: 'item', value: 'pricing-region' },
           { name: 'region', value: 'eu' },
-          { name: 'deliverable', value: 'pricing-site' },
         ],
+        artifact: { _tag: 'Named', name: 'deliverable', instance: 'pricing-site' },
+        run: { _tag: 'None' },
       })
       writeFileSync(join(dir, 'task.yaml'), Bun.YAML.stringify(task))
       const sent = run(['send', '--on=' + String(working.state.read), '--file=task.yaml', '--noguide'], dir,
