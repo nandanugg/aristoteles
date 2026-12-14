@@ -12,10 +12,6 @@ const equalArtifact = Schema.toEquivalence(Schema.Union([Schema.TaggedStruct('No
 const invalid = (why: string) => Result.fail(refuse('InvalidInput', Rationale.make(why)))
 const stale = () => Result.fail(refuse('Stale', Rationale.make('Read the current task partition and its parts again.')))
 
-// A run's item identity is its labels; run settings live on Task.run and never name the item.
-export const itemIdentityLabels = (labels: readonly Of<typeof Label>[]): Of<typeof Rationale> =>
-  itemLabels(labels)
-
 export const acceptedDirection = (project: Project, direction: Of<typeof DirectionVersion>) => {
   const pick = projectPicks(project).get(versionKey({ kind: 'Direction', name: direction.value.name }))
   return pick?.number === direction.number ? direction : undefined
@@ -94,7 +90,7 @@ export const validatePartition = (
   if (run) {
     const items = new Map<string, 'Carried' | 'Fresh'>()
     for (const part of partition.parts) {
-      const identity = String(itemIdentityLabels(childLabels(task, part)))
+      const identity = String(itemLabels(childLabels(task, part)))
       const isCarried = !oldKeys.has(part.task) && run.parts.has(part.task)
       const seen = items.get(identity)
       if (seen !== undefined) {
