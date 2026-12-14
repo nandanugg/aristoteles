@@ -29,6 +29,13 @@ work
 The opening records the owner as the name-less `Human`; the project does not store the
 owner's name, so there is no Git user name to match.
 
+Write every `summary` in Pyramid order: `lead` is one sentence with the main point, then
+`points` is a non-empty list of supporting sentences. Never open a summary by repeating the
+item's own name; start with what the thing does. A `summary` is for the owner; a `brief` is the
+staff instruction on a task, stage, direction, standard, rule or artifact. A role keeps its
+`summary`, `introduction` and `duties`; its `introduction` and `duties` are the staff
+instruction.
+
 The opening file has `owner`, `roles` (exactly one Host and one Pipeline; a Work role may be
 listed too), `staff` (the initial AI staff assigned to the host), and `subscription`. Use the
 checked records. Opening needs only the Host and Pipeline roles; a Work role that the assessment
@@ -49,7 +56,11 @@ roles:
       number: 1
       acceptedIn: 1
       value:
-        summary: Send scoped work
+        summary:
+          lead: Sends scoped work to the role a direction names.
+          points:
+            - Keeps each task tied to one accepted direction.
+            - Relays the owner’s acts to the journal.
         introduction: Read the project and establish the scope.
         duties: [Send a task with one role drawn from an accepted direction.]
   - _tag: Pipeline
@@ -59,7 +70,11 @@ roles:
       number: 1
       acceptedIn: 1
       value:
-        summary: Review raised work
+        summary:
+          lead: Finds the cause when work is raised and drafts the fix.
+          points:
+            - Assesses raised results from their recorded evidence.
+            - Sends a missing change through proposal review.
         introduction: Read the raised result and its evidence.
         duties: [Record the cause of a raised finding.]
   - _tag: Work
@@ -69,7 +84,11 @@ roles:
       number: 1
       acceptedIn: 1
       value:
-        summary: Build the deliverable
+        summary:
+          lead: Turns an accepted direction into its declared deliverable.
+          points:
+            - Builds the assigned artifact against the direction.
+            - Reports the files and evidence its result rests on.
         introduction: Read the brief and the accepted direction.
         duties: [Build the assigned deliverable against its artifacts.]
   # A Work role for confirmation work and stage review. It is staffed below with the other
@@ -81,7 +100,11 @@ roles:
       number: 1
       acceptedIn: 1
       value:
-        summary: Confirm the deliverable
+        summary:
+          lead: Checks a deliverable against the pinned criteria.
+          points:
+            - Confirms the result before it is published.
+            - Reports each check with the evidence it rests on.
         introduction: Read the deliverable and its evidence.
         duties: [Confirm the deliverable against the pinned criteria.]
 staff:
@@ -142,7 +165,11 @@ responsibility fields as a responsibility change:
 # schema: ProposalValue
 _tag: Role
 name: Builder
-summary: Build the deliverable
+summary:
+  lead: Turns an accepted direction into its declared deliverable.
+  points:
+    - Builds the assigned artifact against the direction.
+    - Reports the files and evidence its result rests on.
 introduction: Read the brief and the accepted direction.
 duties: [Build the assigned deliverable against its artifacts.]
 ```
@@ -187,8 +214,10 @@ The owner chooses the structure; the host does not pick one itself.
 
 ## Drafting proposals
 
-A direction declares its fact names and its artifacts (`name`, `summary`, `access: Read | Write`,
-`count: One | Many`) beside its stages and standards. Only a declared fact may appear on a task
+A direction declares its fact names and its artifacts (`name`, `brief`, `access: Read | Write`,
+`count: One | Many`) beside its stages (each with a `brief`) and standards (each with a
+`summary` for the owner and a `brief` for the staff). Write every summary in Pyramid order and
+never open it by repeating the item's own name. Only a declared fact may appear on a task
 or scope a Standard, and every artifact reference must name a declared artifact. Draft and submit the
 directions, staffing, responsibility changes, and role proposals through the journal.
 Use `work status` or `work onboard status` to find the read basis and
@@ -223,39 +252,47 @@ input:
   value:
     _tag: Direction
     name: Deliver the result
-    summary: Produce the deliverable in its declared artifact
-    text: A direction for the deliverable, its artifacts, and its confirmation.
+    summary:
+      lead: The published deliverable is ready for the owner to read and approve.
+      points:
+        - Every claim cites the source artifact it came from.
+        - The confirmation stage checks the result before publication.
+    brief: A direction for the deliverable, its artifacts, and its confirmation.
     source: { _tag: Local }
     facts: [item, region, basis]
     artifacts:
       - name: deliverable
-        summary: The result the owner reads and approves
+        brief: The result the owner reads and approves
         access: Write
         count: One
       - name: source
-        summary: The material the deliverable is built from
+        brief: The material the deliverable is built from
         access: Read
         count: Many
     stages:
       - name: Build
         role: role:builder
         reviewer: { _tag: Role, key: role:reviewer }
-        work: Build the deliverable from the source.
+        brief: Build the deliverable from the source.
         where: { _tag: Project }
       - name: Confirm
         role: role:reviewer
         reviewer: { _tag: Role, key: role:reviewer }
-        work: Confirm the deliverable before it is published.
+        brief: Confirm the deliverable before it is published.
         where: { _tag: Project }
     standards:
       - _tag: Standard
         name: Evidence
-        text: Report what the check shows, with the artifact it came from.
+        summary:
+          lead: Each result reports what the check showed and the artifact it came from.
+          points:
+            - Every observation cites the artifact it read or wrote.
+        brief: Report what the check shows, with the artifact it came from.
         scope: { _tag: Everywhere }
         rules:
           - _tag: Rule
             name: Cite the artifact
-            text: Cite the artifact each observation came from.
+            brief: Cite the artifact each observation came from.
             verification:
               _tag: Prompt
               question: Does each observation cite its artifact?
@@ -270,13 +307,18 @@ After the draft exists, submit the exact candidate with `move: submit` and
 `input: { value: <the same value>, risk: { _tag: None } }` under the same `line`, `key`, and `move` file shape.
 
 A responsibility value uses `_tag: Responsibility`, the role key, and the responsibility's
-summary, introduction, and duties.
+owner summary, staff introduction, and duties. Write the summary in Pyramid order and never
+open it by repeating the role's own name.
 
 ```yaml
 # schema: ProposalValue
 _tag: Responsibility
 role: role:builder
-summary: Build the deliverable
+summary:
+  lead: Turns an accepted direction into its declared deliverable.
+  points:
+    - Builds the assigned artifact against the direction.
+    - Reports the files and evidence its result rests on.
 introduction: Read the brief and the accepted direction.
 duties: [Build the assigned deliverable against its artifacts.]
 ```

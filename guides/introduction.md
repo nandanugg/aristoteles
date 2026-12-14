@@ -61,9 +61,9 @@ standards carry what differs.
    The owner approves the instruction-file inventory and the artifact set on the page, and the engine
    binds that same session. The owner never runs a setup or session command. When the bound host
    is Live, the owner starts work.
-5. **Send work.** The host or sender sends a task brief: one goal, one role, one reviewer, one
-   accepted direction version, the facts that place it, and the artifact references it needs. A
-   larger result is split by meaning and deliverable into parts.
+5. **Send work.** The host or sender sends a task with an owner summary and a staff brief: one
+   role, one reviewer, one accepted direction version, the facts that place it, and the artifact
+   references it needs. A larger result is split by meaning and deliverable into parts.
 6. **Attempt and review.** The assignee begins, does the work, and reports the result with the
    files and findings it observed against each artifact. ReadyToReview runs the pinned Command
    rules. A fresh reviewer records the prompt outcomes and any findings. The task reaches Done,

@@ -77,12 +77,12 @@ move:
 ```yaml
 # schema: RelayedActDraft
 key: act:back
-words: The owner corrected the goal.
+words: The owner corrected the brief.
 move:
   _tag: Back
   task: task:example
-  goal: Preserve billing order under load.
-  why: The owner corrected the goal.
+  brief: Preserve billing order under load.
+  why: The owner corrected the brief.
 ```
 
 ### TakeAsIs
@@ -178,13 +178,21 @@ move:
     parts:
       - task: task:api
         name: Build the API
-        goal: Ship the API change.
+        summary:
+          lead: The API serves the new contract with its documented routes.
+          points:
+            - Only the changed endpoint behavior ships.
+        brief: Ship the API change.
         role: role:engineer
         order: { _tag: Independent }
         why: The API is one deliverable.
       - task: task:check
         name: Verify the API
-        goal: Prove the API change.
+        summary:
+          lead: A check proves the shipped API meets its contract.
+          points:
+            - It runs after the API change is reported.
+        brief: Prove the API change.
         role: role:verifier
         order: { _tag: Serial, after: [task:api], needs: Result }
         why: The check uses the API.

@@ -6,14 +6,17 @@ making a task that one attempt can finish and one review can judge.
 
 ## One deliverable
 
-State it in `goal`: what is true when the task is done, in the project's own words.
-The method, the standards, and the checks belong to the direction, not to the goal. If the
-goal needs "and" to join two outcomes, it is two tasks.
+State it in `brief`: what is true when the task is done, in the project's own words. The brief
+is the staff instruction. The `summary` is the owner-facing text: write it in Pyramid order,
+`lead` first as one sentence with the main point, then `points` as a non-empty list of
+supporting sentences. Never open a summary by repeating the item's own name; start with what
+the thing does. The method, the standards, and the checks belong to the direction, not to the
+brief. If the brief needs "and" to join two outcomes, it is two tasks.
 
 ## Send the brief
 
 `work send <token> --on=<read> --file=task.yaml` sends a root task; a part is sent inside a
-partition (work guide split). The file carries `key`, `name`, `goal`, `role` (the
+partition (work guide split). The file carries `key`, `name`, `summary`, `brief`, `role` (the
 worker's role key), `reviewer` (a work role key or the owner), the complete accepted
 `direction: { number, value, acceptedIn }`, and the attached `facts` that place the deliverable
 and name its artifact. Sending pins the reviewer's responsibility version when staff serves it.
@@ -21,7 +24,7 @@ and name its artifact. Sending pins the reviewer's responsibility version when s
 ## A complete task file (Shape A: a region deliverable)
 
 Send a leaf task with `work send`; add `partition` when the task has parts (work guide split).
-Replace the keys, goal, role, reviewer, facts, and direction with the accepted values. This
+Replace the keys, summary, brief, role, reviewer, facts, and direction with the accepted values. This
 region deliverable reads a `Read` artifact, writes one approved `Write` artifact, and has an owner-
 reviewed confirmation stage. After confirmation the attempt publishes and reports the publish
 as an `Operation`.
@@ -30,7 +33,12 @@ as an `Operation`.
 # schema: TaskDraft
 key: task:region
 name: Publish the pricing region
-goal: Publish the pricing region and its review note.
+summary:
+  lead: The pricing page shows current regional prices with the review note that approved them.
+  points:
+    - Every regional price has one review note.
+    - The published artifact is ready for the owner to read.
+brief: Publish the pricing region and its review note.
 role: role:editor
 reviewer: { _tag: Role, key: role:reviewer }
 direction:
@@ -50,11 +58,11 @@ facts:
 
 ## The right stages
 
-A direction lists ordered stages, each with a role and the work it does there. The task pins
-the whole accepted direction version as guidance and stores no stage slice. Say in the goal
-which part of the direction this task delivers, and leave the other stages to their own
-tasks. A stage with no work is a Direction fix or ordinary work with its usual evidence; the
-engine has no stage omission move.
+A direction lists ordered stages, each with a role and the brief for what it does there. The
+task pins the whole accepted direction version as guidance and stores no stage slice. Say in
+the brief which part of the direction this task delivers, and leave the other stages to their
+own tasks. A stage with no brief is a Direction fix or ordinary work with its usual evidence;
+the engine has no stage omission move.
 
 ## Facts and artifacts
 
@@ -64,8 +72,9 @@ declared name. Within that set, facts pin the context that changes what a check 
 Use one value per name. Add a fact only when it changes the work or the check; a fact that
 changes nothing only narrows the task for no reason.
 
-An artifact is declared the same way: `name`, `summary`, `access` (`Read` or `Write`) and `count`
-(`One` or `Many`). A task names its artifact through a fact with the artifact’s name; the value is
+An artifact is declared the same way: `name`, `brief` (the staff instruction for what it holds),
+`access` (`Read` or `Write`) and `count` (`One` or `Many`). A task names its artifact through a fact
+with the artifact’s name; the value is
 the artifact instance. Never invent an artifact in the task file. The owner approves the artifact set
 at activation, so a task can cite only an artifact the project already holds.
 
@@ -175,22 +184,25 @@ accepted version and follows it; a change comes as a new version through review.
 
 ## A direction
 
-A direction has a name, summary, text, source, ordered stages, and standards. Use
+A direction has a name, summary, brief, source, ordered stages, and standards. Use
 `{ _tag: Local }` for a local source. For company directions record the repository, merged
-commit, and folder in a Company source. Each stage carries its name, role key, work, and
-location (Project, File, or Passage).
+commit, and folder in a Company source. Each stage carries its name, role key, brief, and
+location (Project, File, or Passage). The direction's and every Standard's `summary` follow
+the same Pyramid order for the owner; their `brief` is the staff instruction. Never open a
+summary by repeating the item's own name.
 
 Put the purpose of the whole result in the Direction, a check across parts in a Standard, and one independently failing condition in a Rule.
 
 ## Stages
 
-Every stage names its role, its work, and where the result lives.
+Every stage names its role, its brief, and where the result lives.
 Stages are guidance for the whole result, in order. A task stores no stage slice; it delivers
-the part of the stages its goal names.
+the part of the stages its brief names.
 
 ## Standards and scope
 
-A Standard's scope is `Everywhere` or `Where`; `Where` adds a role, or `None` for every role, and the context facts it applies to.
+A Standard has a `summary` for the owner and a `brief` for the staff, plus its scope: `Everywhere`
+or `Where`; `Where` adds a role, or `None` for every role, and the context facts it applies to.
 A Standard's scope names the role and the context facts it applies to.
 It may name only the facts and artifacts the accepted direction declares.
 
@@ -215,7 +227,7 @@ It is not a new break and not the first task's fault.
 # schema: Rule
 _tag: Rule
 name: Give the rationale
-text: State why the change is needed. Reread work guide task.
+brief: State why the change is needed. Reread work guide task.
 verification:
   _tag: Prompt
   question: Does the result explain why this change is needed?

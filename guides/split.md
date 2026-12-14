@@ -11,8 +11,8 @@ sent, raised, or already split task, use
 file's top-level record.
 
 A partition has `why`, `reviewFit`, and one or more `parts`. Split the work by meaning and
-deliverable, and say what fits in one cross-part review. Each part provides `task`, `name`,
-`goal`, `role`, `order`, `why` it fits, and `facts` — the item values the part works on,
+deliverable, and say what fits in one cross-part review. Each part provides `task`, `name`, `summary`, `brief`,
+`role`, `order`, `why` it fits, and `facts` — the item values the part works on,
 including the artifact it names. The direction declares every fact name a part uses. No part
 stores a stage range. `order` is
 `{ _tag: Independent }`, `{ _tag: Serial, after: [earlier part keys], needs: Finished | Result }`,
@@ -30,11 +30,11 @@ evidence (work guide live-work). While Working, report TooBig, WrongTask, or
 Interference with the attempt and evidence
 (work guide raised). For TooBig or WrongTask, the sender can split the raised brief or
 send a correction for the same part with
-`work send-back <task-key> --on=<read> --file=brief.yaml` and `{ goal, why }`.
+`work send-back <task-key> --on=<read> --file=brief.yaml` and `{ brief, why }`.
 
 `work join-parts` merges adjacent parts into fewer parts. `work redistribute` changes the
 parts while keeping the part count. Both use a full partition file. A step in the direction
-with no work is a Direction fix or ordinary work with its usual evidence; the engine has no
+with no brief is a Direction fix or ordinary work with its usual evidence; the engine has no
 stage omission move.
 
 A parent can collect when its current direct parts are Done or Dropped. It reviews the exact
@@ -44,7 +44,9 @@ for the new parts.
 
 When you split with an accepted direction, use its ordered stages as guidance for the whole
 result. The sender splits the work by meaning and deliverable, gives each part its own role,
-goal, and place in the order, and states what fits in the parent's cross-part review.
+summary and brief, and place in the order, and states what fits in the parent's cross-part
+review. Write every `summary` in Pyramid order (`lead`, then supporting `points`) and never
+open it by repeating the item's own name; `brief` is the staff instruction.
 
 ## Runs and carried items (Shape B: a recurring fan-out refresh)
 
@@ -79,7 +81,12 @@ cite a break in the changed work or raise the run itself.
 # schema: TaskDraftWithPartition
 key: task:catalog-run-2
 name: Refresh the catalog
-goal: Refresh the changed catalog items and carry the unchanged ones.
+summary:
+  lead: Changed catalog items are republished while unchanged ones stay as they were.
+  points:
+    - Only the changed items spend work.
+    - The parent review reads the changed and carried results together.
+brief: Refresh the changed catalog items and carry the unchanged ones.
 role: role:editor
 reviewer: { _tag: Role, key: role:reviewer }
 direction:
@@ -103,7 +110,11 @@ partition:
   parts:
     - task: task:catalog-item-3
       name: Refresh item 3
-      goal: Publish item 3.
+      summary:
+        lead: The changed catalog entry shows its updated price.
+        points:
+          - Item 3 is the only entry that changed.
+      brief: Publish item 3.
       role: role:editor
       order: { _tag: Independent }
       why: Item 3 changed.
@@ -112,7 +123,11 @@ partition:
           value: "3"
     - task: task:catalog-item-7
       name: Refresh item 7
-      goal: Publish item 7.
+      summary:
+        lead: The changed catalog entry shows its new availability.
+        points:
+          - Item 7 is the only entry that changed.
+      brief: Publish item 7.
       role: role:editor
       order: { _tag: Independent }
       why: Item 7 changed.
@@ -130,7 +145,11 @@ reviewFit: The parent reviews both parts together.
 parts:
   - task: task:region
     name: Edit the region
-    goal: Publish the region.
+    summary:
+      lead: The pricing region reflects the new price list.
+      points:
+        - Only the named region changes.
+    brief: Publish the region.
     role: role:editor
     order: { _tag: Independent }
     why: The region is one deliverable.
@@ -141,7 +160,11 @@ parts:
         value: website
   - task: task:summary
     name: Write the summary
-    goal: Publish the summary.
+    summary:
+      lead: Returning readers learn what changed in the revised pricing.
+      points:
+        - It cites the published region.
+    brief: Publish the summary.
     role: role:editor
     order: { _tag: Serial, after: [task:region], needs: Result }
     why: The summary uses the published region.

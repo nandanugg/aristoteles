@@ -82,7 +82,7 @@ export const REVIEW_QUESTIONS = {
   C3: 'Do the promises cover every dependency between the parallel parts?',
   S1: 'Does each staff’s model match the judgment its roles need, with the reason stated?',
   S2: 'Is each usage estimate backed by named evidence, or “No estimate”?',
-  F1: 'Direct only if the change adds scope (a new rule scoped to some tasks) and changes no goal, stage, role, artifact or existing rule.',
+  F1: 'Direct only if the change adds scope (a new rule scoped to some tasks) and changes no brief, summary, stage, role, artifact or existing rule.',
 } as const
 
 export type ReviewQuestionId = keyof typeof REVIEW_QUESTIONS

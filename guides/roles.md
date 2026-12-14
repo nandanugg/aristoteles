@@ -18,6 +18,11 @@ A responsibility says what kind of work the role does.
 Say what the role does as a verb and its object, as widely as the work allows.
 Leave every how to the directions.
 Name the output the role owns and is answerable for.
+Its `summary` is for the owner: write it in Pyramid order with one `lead` sentence and a
+non-empty list of `points`, and never open it by repeating the role's own name. A role keeps
+its `summary`, `introduction` and `duties`; its `introduction` and `duties` are the staff
+instruction. A `brief` is the staff instruction on a task, stage, direction, standard, rule or
+artifact.
 
 A sharper responsibility belongs to a responsibility proposal. A staffing change belongs to
 the staffing proposal. The owner decides between them after reviewing the evidence.
@@ -51,7 +56,11 @@ input:
   value:
     _tag: Responsibility
     role: role:builder
-    summary: Build the deliverable
+    summary:
+      lead: Turns an accepted direction into its declared deliverable.
+      points:
+        - Builds the assigned artifact against the direction.
+        - Reports the files and evidence its result rests on.
     introduction: Read the brief and the accepted direction.
     duties: [Build the assigned deliverable against its artifacts.]
 ```
@@ -72,7 +81,11 @@ input:
   value:
     _tag: Role
     name: Builder
-    summary: Build the deliverable
+    summary:
+      lead: Turns an accepted direction into its declared deliverable.
+      points:
+        - Builds the assigned artifact against the direction.
+        - Reports the files and evidence its result rests on.
     introduction: Read the brief and the accepted direction.
     duties: [Build the assigned deliverable against its artifacts.]
 ```
