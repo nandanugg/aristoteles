@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { COMMANDS, LONG_GUIDES, guideTopics } from '../guides/registry.ts'
 import { guideLines, guideTopicText } from '../adapters/cli/guide.ts'
 import { create, open } from '../src/store/project.probe.ts'
@@ -76,16 +76,12 @@ test('the commands map to the topics the round names', () => {
 test('the CLI reference is generated from the command definitions and inputs', () => {
   const reference = textOf(['report'])
   expect(reference).toContain('work report <token> <task> --on=<read> --file=report.yaml')
-  expect(reference).toContain('input: WorkResult')
   for (const field of ['attempt', 'answer', 'files', 'found', 'state']) expect(reference).toContain(field)
   expect(reference).not.toContain(' summary')
   for (const field of ['why', 'reviewFit', 'parts']) expect(textOf(['split'])).toContain(field)
   for (const field of ['name', 'summary', 'brief', 'stage', 'direction', 'labels', 'artifact', 'run', 'partition'])
     expect(textOf(['send'])).toContain(field)
-  expect(textOf(['onboard', 'open'])).toContain('input: opening')
   for (const field of ['owner', 'roles', 'staff', 'subscription']) expect(textOf(['onboard', 'open'])).toContain(field)
-  expect(textOf(['review'])).toContain('input: facts')
-  expect(textOf(['review'])).toContain('input: members [ { task, facts } ]')
 })
 
 // Walk the Effect Schema AST behind a command's input fields: the generated help must print
@@ -134,19 +130,14 @@ test('every command with input prints its generated full input type, and top-lev
     expect(help.code, label + ' help: ' + help.err).toBe(0)
     const text = help.out
     for (const input of command.input) {
-      expect(text, label).toContain(`input: ${input.name}`)
-      const generated = { fields: new Set(), descriptions: new Set(), arms: new Set() }
-      for (const [name, schema] of Object.entries(input.fields ?? {})) {
-        generated.fields.add(name)
-        const facts = astFacts(schema)
-        for (const field of facts.fields) generated.fields.add(field)
-        for (const description of facts.descriptions) generated.descriptions.add(description)
-        for (const arm of facts.arms) generated.arms.add(arm)
-      }
-      for (const field of generated.fields) expect(text, label + ' input ' + input.name).toContain(field)
-      for (const arm of generated.arms) expect(text, label + ' arm of ' + input.name).toContain(arm)
+      const identifier = Schema.resolveAnnotations(input.schema)?.identifier
+      expect(identifier, label + ' schema identifier').toBeString()
+      expect(text, label).toContain(`input: ${identifier}`)
+      const generated = astFacts(input.schema)
+      for (const field of generated.fields) expect(text, label + ' input ' + identifier).toContain(field)
+      for (const arm of generated.arms) expect(text, label + ' arm of ' + identifier).toContain(arm)
       for (const description of generated.descriptions)
-        expect(text, label + ' meaning for ' + input.name).toContain(description)
+        expect(text, label + ' meaning for ' + identifier).toContain(description)
       // The top-level list stays one line per command: no generated meanings or arms are expanded.
       for (const description of generated.descriptions) expect(top, label).not.toContain(description)
     }

@@ -15,6 +15,13 @@ const annotationsOf = (ast: Ast): Readonly<Record<string, unknown>> | undefined 
   return isRecord(annotations) ? annotations : undefined
 }
 
+// The schema's identifier annotation names the input on its `input:` header line.
+export const schemaIdentifier = (schema: { readonly ast: Ast } | Schema.Top): string | undefined => {
+  const ast = 'ast' in schema ? schema.ast : schema
+  const identifier = annotationsOf(ast)?.identifier
+  return typeof identifier === 'string' && identifier.trim() !== '' ? identifier.trim() : undefined
+}
+
 const checkAnnotationsOf = (ast: Ast): ReadonlyArray<Readonly<Record<string, unknown>>> =>
   (ast.checks ?? []).flatMap((check) => isRecord(check.annotations) ? [check.annotations] : [])
 

@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { FileContents, type Of } from '../../core/schema/project.ts'
-import { schemaTextLines } from './schema-text.ts'
+import { schemaIdentifier, schemaTextLines } from './schema-text.ts'
 import {
   COMMANDS, LONG_GUIDES, guideText, guideTopics,
   type GuideTopic,
@@ -29,9 +29,9 @@ const specFor = (command: readonly string[]) => COMMANDS
   .sort((left, right) => right.path.length - left.path.length)[0]
 
 const inputLines = (input: (typeof COMMANDS)[number]['input'][number]): readonly string[] => {
-  if (input.schema === undefined) return [`  input: ${input.name}`]
+  const identifier = schemaIdentifier(input.schema) ?? 'input'
   const rendered = schemaTextLines(input.schema, '    ').map(String)
-  return [`  input: ${input.name}`, ...rendered]
+  return [`  input: ${identifier}`, ...rendered]
 }
 
 const commandReference = (
