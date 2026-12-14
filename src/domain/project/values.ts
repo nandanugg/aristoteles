@@ -47,7 +47,6 @@ export const QuestionText = Words.pipe(Schema.brand('QuestionText'))
 export const Markdown = Words.pipe(Schema.brand('Markdown'))
 export const ShortAnswer = Words.check(Schema.isPattern(/^[^\r\n\u2028\u2029]+$/u)).pipe(Schema.brand('ShortAnswer'))
 export const OptionText = Words.pipe(Schema.brand('OptionText'))
-export const GuidanceText = Words.pipe(Schema.brand('GuidanceText'))
 export const ContractText = Words.pipe(Schema.brand('ContractText'))
 export const ExampleText = Words.pipe(Schema.brand('ExampleText'))
 export const QuoteText = Words.pipe(Schema.brand('QuoteText'))
@@ -60,8 +59,14 @@ export const ProjectName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]
   .pipe(Schema.brand('ProjectName'))
 export type ProjectName = Of<typeof ProjectName>
 export const Name = Words.pipe(Schema.brand('Name'))
-export const Goal = Words.pipe(Schema.brand('Goal'))
-export const Summary = Words.pipe(Schema.brand('Summary'))
+export const Brief = Words.pipe(Schema.brand('Brief'))
+// A summary is the owner-facing text in Pyramid order: one lead sentence, then its
+// supporting points. ShortAnswer keeps each sentence on one line.
+export const Summary = Schema.Struct({
+  lead: ShortAnswer,
+  points: Schema.NonEmptyArray(ShortAnswer),
+})
+export type Summary = Of<typeof Summary>
 export const Introduction = Words.pipe(Schema.brand('Introduction'))
 export const DutyText = Words.pipe(Schema.brand('DutyText'))
 export const Rationale = Words.pipe(Schema.brand('Rationale'))

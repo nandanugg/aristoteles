@@ -12,7 +12,7 @@ export const PromptRule = Rule.pipe(Schema.refine(
 export type PromptRule = Of<typeof PromptRule>
 export const Criterion = Schema.Union([
   Standard,
-  Schema.TaggedStruct('Direction', { name: DirectionVersion.fields.value.fields.name, text: DirectionVersion.fields.value.fields.text }),
+  Schema.TaggedStruct('Direction', { name: DirectionVersion.fields.value.fields.name, brief: DirectionVersion.fields.value.fields.brief }),
   Schema.TaggedStruct('Contract', { text: ContractText }),
 ])
 export type Criterion = Of<typeof Criterion>
