@@ -6,11 +6,9 @@ import {
   Name, QuestionText, Rationale, RoleKey, Summary, TokenCount, limitOf, type Of,
 } from './values.ts'
 
-// Who reviews a stage: the AI staff serving a role. The owner never reviews Task results;
-// the owner reviews the guidance (a proposal waiting for the owner).
+// A stage is a box: a place work sits, with its role and staff brief.
 export const Stage = Schema.Struct({
   name: Name, role: RoleKey,
-  reviewer: Schema.TaggedStruct('Role', { key: RoleKey }),
   brief: Brief,
   where: Schema.Union([
     Schema.TaggedStruct('Project', {}),
@@ -18,6 +16,14 @@ export const Stage = Schema.Struct({
     Schema.TaggedStruct('Passage', { file: FilePath, lines: Lines }),
   ]),
 })
+// A relation is an arrow between two stages of the same direction. A Completion relation
+// names the stage whose role reviews the work received by its `from` stage.
+export const Relation = Schema.Struct({
+  name: Name, from: Name, to: Name,
+  kind: Schema.Literals(['Delegation', 'Completion']),
+  summary: Summary, handsOver: Brief, expectsBack: Brief,
+})
+export type Relation = Of<typeof Relation>
 // A run fact's budget is the only fact value that is not one word: each dimension is either
 // Unlimited (absent) or a positive Limited limit. At least one dimension must be Limited.
 export const Budget = Schema.Struct({
@@ -81,12 +87,20 @@ export const Direction = Schema.TaggedStruct('Direction', {
   name: Name, summary: Summary, brief: Brief,
   facts: Schema.Array(Name).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   artifacts: Schema.Array(Artifact).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
-  stages: Schema.NonEmptyArray(Stage), standards: Schema.Array(Standard),
-}).check(Schema.makeFilter((direction) =>
-  new Set(direction.facts).size === direction.facts.length &&
-  new Set(direction.artifacts.map(({ name }) => name)).size === direction.artifacts.length &&
-  direction.standards.every((standard) => standard.scope._tag !== 'Where' ||
-    standard.scope.facts.every((fact) => declaredNameSet(direction).has(fact.name)))))
+  stages: Schema.NonEmptyArray(Stage),
+  relations: Schema.Array(Relation),
+  standards: Schema.Array(Standard),
+}).check(Schema.makeFilter((direction) => {
+  const stageNames = new Set(direction.stages.map(({ name }) => name))
+  const receives = new Set(direction.relations.filter(({ kind }) => kind === 'Delegation').map(({ to }) => to))
+  return stageNames.size === direction.stages.length &&
+    direction.relations.every(({ from, to }) => stageNames.has(from) && stageNames.has(to)) &&
+    [...receives].every((stage) => direction.relations.filter(({ kind, from }) => kind === 'Completion' && from === stage).length === 1) &&
+    new Set(direction.facts).size === direction.facts.length &&
+    new Set(direction.artifacts.map(({ name }) => name)).size === direction.artifacts.length &&
+    direction.standards.every((standard) => standard.scope._tag !== 'Where' ||
+      standard.scope.facts.every((fact) => declaredNameSet(direction).has(fact.name)))
+}))
 export type Direction = Of<typeof Direction>
 // The names a task may use and a Standard may scope by: declared facts and declared artifacts.
 export const declaredNames = (direction: Direction): ReadonlySet<Of<typeof Name>> => declaredNameSet(direction)

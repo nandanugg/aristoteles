@@ -18,7 +18,8 @@ export const Responsibility = Schema.Struct({
 })
 export type Responsibility = Of<typeof Responsibility>
 export const Role = Schema.Struct({
-  key: RoleKey, _tag: Schema.Literals(['Host', 'Pipeline', 'Work']), name: Name, responsibility: versionOf(Responsibility),
+  key: RoleKey, _tag: Schema.Literals(['Host', 'Pipeline', 'Work']), name: Name,
+  icon: Address.Web, responsibility: versionOf(Responsibility),
 })
 export type Role = Of<typeof Role>
 export const Roles = recordsByKey(Role, RoleKey).check(Schema.makeFilter((roles) => {
@@ -38,14 +39,22 @@ export const Subscription = Schema.Struct({
     Schema.TaggedStruct('Estimated', { share: WindowShare, why: Rationale }),
   ]),
 })
-// An AI staff record: the only kind of staffing member. `AiStaff` stays as an alias for the
-// callers that read the agent-specific fields.
+// An AI staff record: the only kind of staffing member. Subagents are either absent or a
+// checked count, model and subset of the staff's own roles.
 export const Staff = Schema.TaggedStruct('Staff', {
-  key: StaffKey, name: Name, model: ModelName, launch: LaunchText, subagents: SubagentCount,
-  roles: Schema.NonEmptyArray(RoleKey), subscription: Schema.Struct({ key: SubscriptionKey }), why: Rationale,
-})
+  key: StaffKey, name: Name, model: ModelName, launch: LaunchText,
+  subagents: Schema.Union([
+    Schema.TaggedStruct('None', {}),
+    Schema.TaggedStruct('Present', {
+      count: SubagentCount.check(Schema.isGreaterThanOrEqualTo(1)),
+      model: ModelName,
+      roles: Schema.Array(RoleKey),
+    }),
+  ]),
+  roles: Schema.NonEmptyArray(RoleKey), subscription: SubscriptionKey, why: Rationale,
+}).check(Schema.makeFilter((staff) => staff.subagents._tag === 'None' ||
+  staff.subagents.roles.every((role) => staff.roles.includes(role))))
 export type Staff = Of<typeof Staff>
-export const AiStaff = Staff
 export type Subscription = Of<typeof Subscription>
 // One runner variant: a tagged schema plus the resolver that turns its own fields into the
 // checked Address.Runner. The resolver is code beside the journal data, never serialized.
@@ -131,15 +140,11 @@ export const projectStaff = (project: Project): readonly Staff[] =>
 export const staffByKey = (project: Project, key: Of<typeof StaffKey>): Staff | undefined =>
   staffingPlanOf(project).staff.get(key)
 
-export const aiStaffByKey = staffByKey
-
 export const subscriptionOf = (project: Project, staff: Staff): Subscription | undefined =>
-  staffingPlanOf(project).subscriptions.get(staff.subscription.key)
+  staffingPlanOf(project).subscriptions.get(staff.subscription)
 
 export const staffOf = (project: Project, role: Of<typeof RoleKey>): Staff | undefined =>
   projectStaff(project).find((staff) => staff.roles.includes(role))
-
-export const aiStaffOf = staffOf
 
 // The staff record and subscription a session ran under, resolved by key from the plan in
 // force. A staffing change ends every running session before it lands; an ended session keeps
@@ -150,7 +155,7 @@ export const staffOfSession = (project: Project, session: StaffSession): Staff |
 export const subscriptionOfSession = (project: Project, session: StaffSession): Subscription | undefined => {
   const plan = staffingAt(project)
   const staff = plan.staff.get(session.staff)
-  return staff && plan.subscriptions.get(staff.subscription.key)
+  return staff && plan.subscriptions.get(staff.subscription)
 }
 
 // The responsibility a role currently carries: the role item version it picked, or the
@@ -213,7 +218,7 @@ export const subagentCapacity = (project: Project, staff: Staff) => {
     phase._tag === 'Reviewing' && phase.assignment._tag === 'Assigned' &&
     project.sessions.get(phase.assignment.actor.key)?.staff === staff.key).length
   const occupied = used.size + proposals
-  return { usedSubagents: SubagentCount.make(occupied), freeSubagents: SubagentCount.make(Math.max(0, staff.subagents - occupied)) }
+  return { usedSubagents: SubagentCount.make(occupied) }
 }
 
 export const capacity = (project: Project, staff: Staff) => {
@@ -230,13 +235,16 @@ const validatePlanRoles = (
   const assigned = new Set<Of<typeof RoleKey>>()
   const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))
   for (const member of plan.staff.values()) {
-    if (!plan.subscriptions.get(member.subscription.key))
+    if (!plan.subscriptions.get(member.subscription))
       return invalid(Rationale.make('Use the listed subscriptions.'))
+    if (member.subagents._tag === 'Present' &&
+        member.subagents.roles.some((role) => !member.roles.includes(role)))
+      return invalid(Rationale.make('Name only the staff’s own roles for its subagents.'))
     for (const key of member.roles) {
       const role = roles.get(key)
       if (!role) return invalid(Rationale.make(`Name a role the project admits: ${key}.`))
       if (assigned.has(key)) return invalid(Rationale.make('Assign each project role exactly once.'))
-      if (role._tag !== 'Work' && member.subagents === 0)
+      if (role._tag !== 'Work' && (member.subagents._tag === 'None' || !member.subagents.roles.includes(key)))
         return Result.fail(refuse('StaffingMinimum', Rationale.make('Host and pipeline each need access to a subagent.')))
       assigned.add(key)
     }
@@ -258,9 +266,9 @@ export const validateStaffing = (
   const invalid = (why: Of<typeof Rationale>) => Result.fail(refuse('InvalidInput', why))
   for (const member of plan.staff.values()) {
     if (move !== 'accept') continue
-    const subscription = plan.subscriptions.get(member.subscription.key)
+    const subscription = plan.subscriptions.get(member.subscription)
     if (!subscription) continue
-    const current = aiStaffByKey(project, member.key)
+    const current = staffByKey(project, member.key)
     const session = current && latestSession(project, current)
     if (current && session && session._tag !== 'Ended') {
       const prior = subscriptionOf(project, current)
@@ -268,7 +276,8 @@ export const validateStaffing = (
           current.roles.some((key) => !member.roles.includes(key)))
         return invalid(Rationale.make('End the staff’s running session before changing its subscription or assigned roles.'))
     }
-    if (subagentCapacity(project, member).usedSubagents > member.subagents) {
+    const subagentLimit = member.subagents._tag === 'Present' ? Number(member.subagents.count) : 0
+    if (Number(subagentCapacity(project, member).usedSubagents) > subagentLimit) {
       return Result.fail(refuse('NoCapacity', Rationale.make('The staffing plan would remove a subagent slot still in use.')))
     }
   }
@@ -291,7 +300,7 @@ export const sessionMayStart = (
   project: Project, key: Of<typeof StaffKey>, basis: Of<typeof EventNumber>,
 ): Result.Result<Staff, Refusal> => {
   if (staffedIn(project) !== basis) return Result.fail(refuse('Stale', Rationale.make('Staffing changed before launch.')))
-  const staff = aiStaffByKey(project, key)
+  const staff = staffByKey(project, key)
   if (!staff) return Result.fail(refuse('WrongActor', Rationale.make('Staffing does not include that AI staff.')))
   const latest = latestSession(project, staff)
   if (latest && latest._tag !== 'Ended')

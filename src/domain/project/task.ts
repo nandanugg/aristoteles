@@ -9,7 +9,7 @@ import { Partition, TASK_DEPTH_CAP, parentOf, taskAdmission, taskDepth, taskMemb
 import { Fix } from './fix.ts'
 import { Question } from './question.ts'
 import type { Project } from './records.ts'
-import { Responsibility, aiStaffOf } from './staff.ts'
+import { Responsibility, staffOf } from './staff.ts'
 import {
   AttemptNumber, Brief, ContractText, EventNumber, FileContents, FilePath, Name, VersionNumber,
   QuestionKey, Rationale, ReadPosition, RetryCount, RetryLimit, RoleKey, ShortAnswer,
@@ -239,8 +239,7 @@ const parent = {
 }
 
 const taskFields = {
-  key: TaskKey, name: Name, summary: Summary, brief: Brief, role: RoleKey,
-  reviewer: Stage.fields.reviewer,
+  key: TaskKey, name: Name, summary: Summary, brief: Brief, stage: Name,
   responsibility: itemVersionOf(Responsibility), direction: DirectionVersion,
   // The reviewer's responsibility version. A task's reviewer is always an AI staff role.
   reviewerResponsibility: itemVersionOf(Responsibility),
@@ -523,10 +522,29 @@ export const taskPromptCriteria = (project: Project, task: Task) =>
 export const taskCommandRules = (project: Project, task: Task) =>
   taskReviewCriteria(project, task).filter((criterion) => criterion._tag === 'Rule')
 
-export const taskRole = (task: Task) => task.role
+type TaskStageRef = Pick<Task, 'stage' | 'direction'>
+
+const taskStage = (task: TaskStageRef): Of<typeof Stage> => {
+  const stage = task.direction.value.stages.find(({ name }) => name === task.stage)
+  if (!stage) throw new Error('The task stage is not in its direction.')
+  return stage
+}
+
+export const taskRole = (task: TaskStageRef): Of<typeof RoleKey> => taskStage(task).role
+
+// The reviewer comes from the stage's one outgoing Completion relation.
+export const taskReviewer = (task: TaskStageRef): Of<typeof RoleKey> => {
+  const stage = taskStage(task)
+  const completion = task.direction.value.relations
+    .find(({ kind, from }) => kind === 'Completion' && from === stage.name)
+  if (!completion) throw new Error('The task stage has no outgoing Completion relation.')
+  const reviewed = task.direction.value.stages.find(({ name }) => name === completion.to)
+  if (!reviewed) throw new Error('The Completion relation points to no stage.')
+  return reviewed.role
+}
 
 // The AI staff a review runs in.
 export const taskReviewStaff = (project: Project, task: Task) => {
-  const reviewer = aiStaffOf(project, task.reviewer.key)
-  return reviewer?.subagents === 0 ? aiStaffOf(project, hostRole(project).key) : reviewer
+  const reviewer = staffOf(project, taskReviewer(task))
+  return reviewer?.subagents._tag === 'None' ? staffOf(project, hostRole(project).key) : reviewer
 }
