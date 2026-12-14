@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test'
+import { RelayedActDraft } from '../../core/schema/project.ts'
 import { guideLines } from './guide.ts'
+import { schemaTextLines } from './schema-text.ts'
 import { COMMANDS } from '../../guides/registry.ts'
 
 const text = (argv: readonly string[]) => guideLines(argv, argv).join('\n')
@@ -15,10 +17,8 @@ test('the generated reference lists every act command and each help prints its f
   for (const [, usage] of forms) expect(help).toContain(usage)
   expect(help).not.toContain('input: RelayedActDraft')
   const relay = text(['help', 'act', 'relay'])
-  expect(relay).toContain('input: RelayedActDraft')
-  expect(relay).toContain('key: String')
-  expect(relay).toContain('words: String')
-  expect(relay).toContain('move:')
+  const block = ['  input: RelayedActDraft', ...schemaTextLines(RelayedActDraft, '    ').map(String)].join('\n')
+  expect(relay).toContain(block)
 })
 
 test('each act command prints its practice guide and the same generated reference', () => {
