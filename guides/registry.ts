@@ -150,7 +150,7 @@ export const COMMANDS: readonly {
     summary: 'Record one operation status change on the working attempt: NotStarted, Running, Succeeded, or Failed with evidence. A retry names the failed operation it replaces in `previous`.',
     input: [{ schema: operation }], guides: ['task', 'live-work'], surface: 'work', dispatch: 'cli' },
   { path: ['review'], usage: 'work review <token> <task|proposal> --on=<read> --file=facts.yaml',
-    summary: 'Report the outcomes and findings of a fresh review. A grouped review puts every member in `members`; one task’s `facts` is a group of one.',
+    summary: 'Report the outcomes and findings of a fresh review.',
     input: [{ schema: reviewFactsInput }, { schema: membersInput }],
     guides: ['review'], surface: 'work', dispatch: 'cli' },
   { path: ['split'], usage: 'work split [<token>] <task> --on=<read> --file=split.yaml',
