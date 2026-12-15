@@ -184,6 +184,8 @@ describe('the staffing view’s usage derivation', () => {
         launch: () => Effect.succeed(null),
         stop: () => Effect.void,
         observe: () => Effect.sync(() => fact),
+        watch: () => Effect.succeed('Unavailable'),
+        answer: () => Effect.succeed('Unavailable'),
         child: () => Effect.void,
       }
       let reads = 0

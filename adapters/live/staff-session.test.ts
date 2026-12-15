@@ -25,6 +25,8 @@ test('concurrent launches use one lifetime, and unknown observations leave it li
       reconcile: () => Effect.void,
       launch: (_staff, key) => Effect.sync(() => { launched.push(key); return pane }),
       observe: () => Effect.sync(() => observed),
+      watch: () => Effect.succeed('Unavailable'),
+      answer: () => Effect.succeed('Unavailable'),
       child: () => Effect.void,
     }
     const first = staffSessionOperations(dirname(dirname(path)), journal, provider)
@@ -59,6 +61,8 @@ test('an observation reads usage automatically, and an explicit total wins as th
       launch: () => Effect.sync(() => { fact = 'Running'; return pane }),
       stop: () => Effect.sync(() => { fact = 'Ended' }),
       observe: () => Effect.sync(() => fact),
+      watch: () => Effect.succeed('Unavailable'),
+      answer: () => Effect.succeed('Unavailable'),
       child: () => Effect.void,
     }, undefined, (session, _project, startedAt) => {
       expect(typeof startedAt).toBe('number')
@@ -99,6 +103,8 @@ test('a failed spawn keeps its reservation until retirement is confirmed', () =>
         return pane
       }),
       observe: () => Effect.sync(() => canStop ? 'Ended' : 'Running'),
+      watch: () => Effect.succeed('Unavailable'),
+      answer: () => Effect.succeed('Unavailable'),
       child: () => Effect.void,
     }
     const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)
@@ -133,6 +139,8 @@ test('a paused assignment can move only after the owner confirms the old process
       launch: () => Effect.succeed(pane),
       stop: () => Effect.sync(() => { stops += 1 }),
       observe: () => Effect.sync(() => observation),
+      watch: () => Effect.succeed('Unavailable'),
+      answer: () => Effect.succeed('Unavailable'),
       child: () => Effect.void,
     })
     const live = yield* operations.launch(host.key, key, staffedIn(project))
@@ -174,6 +182,8 @@ test('the live adapter serializes child starts across roles assigned to one staf
       reconcile: () => Effect.void,
       launch: () => Effect.succeed(pane),
       observe: () => Effect.succeed('Running'),
+      watch: () => Effect.succeed('Unavailable'),
+      answer: () => Effect.succeed('Unavailable'),
       child: () => Effect.sync(() => { started += 1 }),
     }
     const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)
@@ -210,6 +220,8 @@ test('a child launched against a replaced plan is reconciled and can try again o
       }),
       launch: () => Effect.succeed(pane),
       observe: () => Effect.succeed('Running'),
+      watch: () => Effect.succeed('Unavailable'),
+      answer: () => Effect.succeed('Unavailable'),
       child: () => Effect.gen(function* () {
         pending = true
         if (replace) {
@@ -249,6 +261,8 @@ test('a thread acknowledged after its Starting session changed reports the link'
       }),
       stop: () => Effect.void,
       observe: () => Effect.succeed('Ended'),
+      watch: () => Effect.succeed('Unavailable'),
+      answer: () => Effect.succeed('Unavailable'),
       child: () => Effect.void,
     }
     const operations = staffSessionOperations(dirname(dirname(path)), journal, provider, undefined, undefined, {

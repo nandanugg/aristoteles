@@ -2,10 +2,10 @@ import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Effect, Schema } from 'effect'
+import { Effect, Result, Schema } from 'effect'
 import type { AuthenticatedActor } from '../../core/actions/project.ts'
 import { observeActivation } from '../../core/actions/project-activation.ts'
-import { acknowledgeSession, cancelSession, observeSession, readOpenProject, readProject, reserveSession } from '../../core/actions/staff-session.ts'
+import { acknowledgeSession, cancelSession, observeSession, readOpenProject, readProject, recordStaffCheck, reserveSession } from '../../core/actions/staff-session.ts'
 import { hostRole,
   Address, ApprovedFiles, Rationale, ReadPosition, StaffSessionKey, staffOf, hostSession, hostReplacement, staffedIn, staffOfSession, refuse,
   type ApprovedFile, type Of, type Pane, type Project, type Refusal, type Staff,
@@ -206,7 +206,13 @@ export const projectActivationOperations = (
       yield* proveHostSession(dir, journal, key, nonce)
       const pane = yield* currentPane(key)
       yield* checkFiles(phase.files, 'Required')
-      return yield* acknowledgeSession(journal, project, key, pane)
+      const acked = yield* acknowledgeSession(journal, project, key, pane)
+      const started = yield* Effect.result(recordStaffCheck(journal, acked.state, key, { _tag: 'Started' }))
+      return Result.isSuccess(started) && started.success ? {
+        event: acked.event,
+        following: [...acked.following, started.success.event, ...started.success.following],
+        state: started.success.state,
+      } : acked
     })),
     rollback: (why) => locked((project) => observeActivation(journal, project, { line: 'Project', from: 'Activating', move: 'back', input: { why } })),
     restore: locked(restore),

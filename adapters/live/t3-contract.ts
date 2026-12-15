@@ -13,7 +13,7 @@
 import { accessSync, constants, readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { Address, Name, ReadPosition, Rationale, type Of } from '../../core/schema/project.ts'
+import { Address, Markdown, Name, ReadPosition, Rationale, type Of } from '../../core/schema/project.ts'
 
 // The status values `thread.status` can carry: the idle marker plus every run status.
 export const T3_THREAD_STATUSES = [
@@ -182,6 +182,7 @@ export const t3ThreadShow = (
     readonly link: URL | null
   }
   readonly error: Of<typeof Rationale> | null
+  readonly messages: readonly Of<typeof Markdown>[]
 } | null => {
   const result = call(binary, cwd, ['thread', 'show', threadId, '--json'], env)
   if (!result.ok) return null
@@ -193,7 +194,10 @@ export const t3ThreadShow = (
   }
   const found = thread(value)
   if (found === null || !record(value)) return null
-  return { thread: found, error: value.error === null ? null : text(value.error) }
+  const messages = Array.isArray(value.messages)
+    ? value.messages.flatMap((message) => record(message) && typeof message.text === 'string' ? [Markdown.make(message.text)] : [])
+    : []
+  return { thread: found, error: value.error === null ? null : text(value.error), messages }
 }
 
 export const t3ThreadSend = (

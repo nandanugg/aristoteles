@@ -6,9 +6,9 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Address, LaunchText, Name, StaffSessionKey, type Of, type Project, type Runner, type Staff, type StaffSession, type StoredEvent } from '../../core/schema/project.ts'
 import { LaunchNonce, ProjectCredential } from '../../core/services/project.ts'
-import { bootstrapPane, observeBootstrap, spawnProjectRun, stopBootstrap } from './bootstrap.ts'
+import { answerPane, bootstrapPane, observeBootstrap, spawnProjectRun, stopBootstrap, watchPane } from './bootstrap.ts'
 import { heldTasks } from '../../core/derived/project/session-read.ts'
-import { resolveT3, t3Ended, t3Settled, t3ThreadShow, t3ThreadStart, t3UsageLimited, t3ThreadId } from './t3-contract.ts'
+import { resolveT3, t3Ended, t3Settled, t3ThreadSend, t3ThreadShow, t3ThreadStart, t3UsageLimited, t3ThreadId } from './t3-contract.ts'
 
 const suffix = (key: string) => key.startsWith('session:') ? key.slice('session:'.length) : key
 
@@ -98,6 +98,8 @@ export const runners: {
     ) => 'Running' | 'Unknown' | 'Paused' | 'Ended'
     stop: (key: Of<typeof Name>, address: Extract<Runner, { _tag: K }> | null) => void
     cleanup: (key: Of<typeof Name>) => void
+    watch: (key: Of<typeof Name>, address: Extract<Runner, { _tag: K }> | null) => 'Done' | 'Unavailable'
+    answer: (key: Of<typeof Name>, address: Extract<Runner, { _tag: K }> | null) => 'Done' | 'Unavailable'
   }>
 } = {
   Pane: (_r, context) => ({
@@ -122,6 +124,13 @@ export const runners: {
       }
     },
     cleanup: () => {},
+    watch: (key, address) => address?._tag !== 'Pane' ? 'Unavailable'
+      : watchPane(fileURLToPath(context.dir), suffix(String(key)), String(address.id)) ? 'Done' : 'Unavailable',
+    answer: (key, address) => {
+      if (address?._tag !== 'Pane') return 'Unavailable'
+      const marker = 'aristoteles-check-' + suffix(String(key)).slice(0, 8)
+      return answerPane(fileURLToPath(context.dir), suffix(String(key)), String(address.id), marker) ? 'Done' : 'Unavailable'
+    },
   }),
   Thread: (r, context) => {
     const stored = (key: Of<typeof Name>, recorded: Extract<Runner, { _tag: 'Thread' }> | null) =>
@@ -154,6 +163,28 @@ export const runners: {
       // the in-process end and the journal's released work are what turn settled into Ended.
       stop: (_key) => {},
       cleanup: (key) => rmSync(launchFile(context.area, key), { force: true }),
+      watch: (_key, address) => {
+        if (address === null) return 'Unavailable'
+        const binary = resolveT3()
+        return binary !== undefined &&
+          t3ThreadShow(binary, fileURLToPath(context.dir), address.thread) !== null ? 'Done' : 'Unavailable'
+      },
+      answer: (key, address) => {
+        if (address === null) return 'Unavailable'
+        const binary = resolveT3()
+        if (binary === undefined) return 'Unavailable'
+        const cwd = fileURLToPath(context.dir)
+        const marker = 'aristoteles-check-' + suffix(String(key)).slice(0, 8)
+        try {
+          const before = t3ThreadShow(binary, cwd, address.thread)
+          if (before?.messages.some((text) => String(text).includes(marker))) return 'Done'
+          t3ThreadSend(binary, cwd, address.thread, `Aristoteles staff check ${marker}`)
+          const after = t3ThreadShow(binary, cwd, address.thread)
+          return after !== null && after.messages.some((text) => String(text).includes(marker)) ? 'Done' : 'Unavailable'
+        } catch {
+          return 'Unavailable'
+        }
+      },
     }
   },
 }

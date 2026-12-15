@@ -455,8 +455,11 @@ const projectCommand = (
     const provider = liveProjectBootstrap(io.cwd, journal.directory)
     if (act === 'collect') return [yield* collectProjectHost(hostSessionCredentials(io.cwd, journal, provider, env), subject, env[NONCE_ENV])]
     const operations = projectActivationOperations(io.cwd, journal, provider)
-    const result = yield* acknowledgeProjectHost(operations, subject, env[NONCE_ENV])
-    return ['Project host acknowledged.', ...(yield* startingWords(journal, result.state, subject))]
+    yield* acknowledgeProjectHost(operations, subject, env[NONCE_ENV])
+    const runs = projectRuns(io.cwd, journal, env)
+    yield* Effect.result(runs.sessions.check(subject))
+    const view = yield* readProject(journal)
+    return ['Project host acknowledged.', ...(yield* startingWords(journal, view, subject))]
   }
 
   if (command === 'session' && act === 'ack') {
@@ -514,8 +517,7 @@ const projectCommand = (
     const latest = [...project.sessions.values()].findLast((session) => session.staff === host.key)
     const existing = latest ? project.sessions.get(latest.key) : undefined
     if (existing?._tag === 'Live') return ['The host session is already live.']
-    const started = yield* projectRuns(io.cwd, journal, env)
-      .startCurrent(host, newStaffSession(), address)
+    const started = yield* runs.startCurrent(host, newStaffSession(), address)
     return ['Host session ' + started.key, 'ARISTOTELES_TOKEN=' + started.token,
       'This is the host session. Keep the token private; run work again for the onboarding step.']
   }
@@ -588,6 +590,7 @@ const projectCommand = (
         }
         yield* Effect.promise(() => Bun.sleep(100))
       }
+      if (phase === 'Live') yield* Effect.result(runs.sessions.check(key))
       return ['Staff session ' + key, words(result.event),
         phase === 'Live' ? 'The session is live.' : runner._tag === 'Pane'
           ? 'The session is starting in its pane.' : 'The session is starting in its thread.']
@@ -600,7 +603,11 @@ const projectCommand = (
     if (act === 'observe') {
       const key = yield* decode(StaffSessionKey, subject)
       const result = yield* runs.sessions.observe(key)
-      const view = yield* readProject(journal)
+      let view = yield* readProject(journal)
+      if (view.sessions.get(key)?._tag === 'Live') {
+        yield* Effect.result(runs.sessions.check(key))
+        view = yield* readProject(journal)
+      }
       const message = sessionPhaseWords(view.sessions.get(key)?._tag)
       return result ? [...commitWords(result), message] : [message]
     }

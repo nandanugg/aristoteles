@@ -283,6 +283,8 @@ test('hosted dispatch refuses a FIFO jump before launching a provider child', ()
     const provider: Sessions = {
       reconcile: () => Effect.void, launch: () => Effect.succeed(null), stop: () => Effect.void,
       observe: () => Effect.succeed('Running'),
+      watch: () => Effect.succeed('Unavailable'),
+      answer: () => Effect.succeed('Unavailable'),
       child: () => Effect.sync(() => { launches++ }),
     }
     const operations = staffSessionOperations(dirname(dirname(path)), journal, provider)

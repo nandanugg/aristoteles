@@ -1,12 +1,13 @@
 import { Effect, Result } from 'effect'
 import { checkTaskReview, checkTaskReviewGroup } from '../../core/actions/task-review.ts'
 import {
-  acknowledgeSession, cancelSession, observeSession, readOpenProject, reportSessionUsage, reserveSession, staffAuthority, startChild,
+  acknowledgeSession, cancelSession, observeSession, readOpenProject, recordStaffCheck, reportSessionUsage,
+  reserveSession, staffAuthority, startChild,
 } from '../../core/actions/staff-session.ts'
 import { hostRole,
   Rationale, refuse, sessionMayStart, latestSession, staffByKey, staffOf, staffOfSession, staffedIn, taskRole, taskReviewer, subagentCapacity, activeWork, TokenCount,
-  ReadPosition, type EventNumber, type LiveSession, type StaffSession, type Of, type Project, type Refusal, type Runner,
-  type StaffSessionKey, type Staff, type StaffKey, type TaskKey, type Usage,
+  ReadPosition, type EventNumber, type LiveSession, type StaffCheck, type StaffSession, type Of, type Project,
+  type Refusal, type Runner, type StaffSessionKey, type Staff, type StaffKey, type TaskKey, type Usage,
 } from '../../core/schema/project.ts'
 import { nameOfDatabase, projectLock, removeProjectSession } from '../../core/services/project.ts'
 import type { Committed, Journal } from '../../core/services/project.ts'
@@ -21,6 +22,10 @@ export interface Sessions {
   readonly observe: (session: Exclude<StaffSession, { _tag: 'Ended' }>, ended?: 'Ended') => Effect.Effect<'Running' | 'Unknown' | 'Paused' | 'Ended', Refusal>
   readonly child: (session: LiveSession, staff: Staff, taskKey: Of<typeof TaskKey>,
     work: { readonly _tag: 'Work' } | { readonly _tag: 'Review'; readonly queuedIn: Of<typeof EventNumber> }) => Effect.Effect<void, Refusal>
+  // Capability probes the adapter can run on a live session. watch reads the screen or
+  // thread; answer sends a message and verifies its round trip.
+  readonly watch: (session: LiveSession) => Effect.Effect<'Done' | 'Unavailable', Refusal>
+  readonly answer: (session: LiveSession) => Effect.Effect<'Done' | 'Unavailable', Refusal>
 }
 
 export interface StaffSessionOperations {
@@ -30,6 +35,7 @@ export interface StaffSessionOperations {
   readonly end: (session: Of<typeof StaffSessionKey>) => Effect.Effect<Committed | null, Refusal>
   readonly recordUsage: (session: Of<typeof StaffSessionKey>, tokens: Of<typeof TokenCount>) => Effect.Effect<Committed | null, Refusal>
   readonly observe: (session: Of<typeof StaffSessionKey>) => Effect.Effect<Committed | null, Refusal>
+  readonly check: (session: Of<typeof StaffSessionKey>) => Effect.Effect<Committed | null, Refusal>
   readonly child: (
     session: Of<typeof StaffSessionKey>, taskKey: Of<typeof TaskKey>, work: 'Work' | 'Review', staffedIn: Of<typeof EventNumber>,
   ) => Effect.Effect<Committed, Refusal>
@@ -37,6 +43,47 @@ export interface StaffSessionOperations {
 
 const subagentLimit = (staff: Staff): number =>
   staff.subagents._tag === 'Present' ? Number(staff.subagents.count) : 0
+
+// Append one check report's events after a committed move without changing the triggering
+// event's identity; the combined state is the latest read.
+const withCheck = (committed: Committed, check: Committed): Committed => ({
+  event: committed.event,
+  following: [...committed.following, check.event, ...check.following],
+  state: check.state,
+})
+
+// Run the live checks a staff member is still missing: watching the session and a real
+// message round trip. Either probe may fail without aborting the other.
+export const recordSessionChecks = (
+  journal: Journal, project: Project, key: Of<typeof StaffSessionKey>,
+  watch: (session: LiveSession) => Effect.Effect<'Done' | 'Unavailable', Refusal>,
+  answer: (session: LiveSession) => Effect.Effect<'Done' | 'Unavailable', Refusal>,
+): Effect.Effect<Committed | null, Refusal> => Effect.gen(function* () {
+  const initial = project.sessions.get(key)
+  if (initial?._tag !== 'Live') return null
+  const staff = staffOfSession(project, initial)
+  if (!staff) return null
+  let state = project
+  let combined: Committed | null = null
+  const has = (tag: Of<typeof StaffCheck>['_tag']) =>
+    (state.checks.get(staff.key)?.facts ?? []).some(({ _tag }) => _tag === tag)
+  const record = (check: Of<typeof StaffCheck>): Effect.Effect<void, Refusal> => Effect.gen(function* () {
+    const committed = yield* recordStaffCheck(journal, state, key, check)
+    if (!committed) return
+    combined = combined === null ? committed : withCheck(combined, committed)
+    state = committed.state
+  })
+  if (!has('Watched')) {
+    const watched = yield* Effect.result(watch(initial))
+    if (Result.isSuccess(watched) && watched.success === 'Done') yield* record({ _tag: 'Watched' })
+  }
+  const live = state.sessions.get(key)
+  if (live?._tag === 'Live' && !has('Answered')) {
+    const answered = yield* Effect.result(answer(live))
+    if (Result.isSuccess(answered) && answered.success === 'Done') yield* record({ _tag: 'Answered' })
+  }
+  return combined
+})
 
 export const staffSessionOperations = (
   directory: string, journal: Journal, provider: Sessions, review?: Effect.Effect<Committed | null, Refusal>,
@@ -83,7 +130,7 @@ export const staffSessionOperations = (
       )
     })
   const end = (
-    project: Project, session: Exclude<StaffSession, { _tag: 'Ended' }>, explicit?: Usage,
+    project: Project, session: Exclude<StaffSession, { _tag: 'Ended' }>, explicit?: Usage, requested = false,
   ) => Effect.gen(function* () {
     yield* provider.stop(session)
     if ((yield* provider.observe(session, 'Ended')) !== 'Ended') {
@@ -97,10 +144,22 @@ export const staffSessionOperations = (
       forget(session.key)
       return ended
     }
-    const report = explicit ?? (yield* measured(project, session))
+    let automatic: Usage | undefined
+    let report = explicit
+    if (report === undefined) {
+      automatic = yield* measured(project, session)
+      report = automatic
+    }
     const ended = yield* observeSession(journal, project, session.key, 'Ended', report)
+    let final = ended
+    const record = (check: Of<typeof StaffCheck>) => Effect.gen(function* () {
+      const result = yield* Effect.result(recordStaffCheck(journal, final.state, session.key, check))
+      if (Result.isSuccess(result) && result.success) final = withCheck(final, result.success)
+    })
+    if (requested) yield* record({ _tag: 'Stopped' })
+    if (automatic?._tag === 'Reported') yield* record({ _tag: 'Counted' })
     forget(session.key)
-    return ended
+    return final
   })
   return {
     launch: (staff, key, basis) => locked((project) => Effect.gen(function* () {
@@ -133,12 +192,18 @@ export const staffSessionOperations = (
           : Rationale.make('The staff session started but could not be recorded.')
         return yield* Effect.fail(refuse('Unavailable', why))
       }
-      return acked.success
+      let committed = acked.success
+      const startedCheck = yield* Effect.result(recordStaffCheck(journal, committed.state, key, { _tag: 'Started' }))
+      if (Result.isSuccess(startedCheck) && startedCheck.success) committed = withCheck(committed, startedCheck.success)
+      const checks = yield* Effect.result(recordSessionChecks(
+        journal, committed.state, key, provider.watch, provider.answer))
+      if (Result.isSuccess(checks) && checks.success) committed = withCheck(committed, checks.success)
+      return committed
     })).pipe(Effect.tap(() => review ? Effect.asVoid(Effect.result(review)) : Effect.void)),
     end: (key) => locked((project) => {
       const session = project.sessions.get(key)
       if (!session) return wrongMove()
-      return session._tag === 'Ended' ? Effect.succeed(null) : end(project, session)
+      return session._tag === 'Ended' ? Effect.succeed(null) : end(project, session, undefined, true)
     }),
     recordUsage: (key, tokens) => locked((project) => {
       const session = project.sessions.get(key)
@@ -154,11 +219,16 @@ export const staffSessionOperations = (
       if (fact === 'Ended') return yield* end(project, session)
       if (session._tag === 'Live' && fact === 'Paused') {
         const report = yield* measured(project, session)
-        return yield* observeSession(journal, project, key, 'Paused', report)
+        const paused = yield* observeSession(journal, project, key, 'Paused', report)
+        if (report._tag !== 'Reported') return paused
+        const counted = yield* Effect.result(recordStaffCheck(journal, paused.state, key, { _tag: 'Counted' }))
+        return Result.isSuccess(counted) && counted.success ? withCheck(paused, counted.success) : paused
       }
       if (session._tag === 'Paused' && fact === 'Running') return yield* observeSession(journal, project, key, 'Live')
       return null
     })),
+    check: (key) => locked((project) =>
+      recordSessionChecks(journal, project, key, provider.watch, provider.answer)),
     child: (key, taskKey, work, basis) => locked((project) => Effect.gen(function* () {
       if (!activeWork(project)) return yield* wrongMove()
       if (basis !== staffedIn(project)) return yield* stale()

@@ -70,6 +70,41 @@ export const stopBootstrap = (dir: string, launch: string): void => {
     throw new Error('the pending bootstrap pane could not be stopped')
   }
 }
+
+// A staff pane can be watched by capturing its screen and talked to by writing a marker
+// without Enter and reading it back. A pane on the private bootstrap socket is addressed
+// there; the host's own pane belongs to the tmux server this process runs under.
+const paneCall = (dir: string, launch: string, pane: string, args: readonly string[]): string | null => {
+  const privatePane = bootstrapPane(dir, launch)
+  if (privatePane && privatePane.pane === pane) {
+    const result = tmux(dir, [...args.slice(0, 1), '-t', pane, ...args.slice(1)])
+    return result.exitCode === 0 ? result.stdout.toString() : null
+  }
+  if (!process.env.TMUX) return null
+  const result = Bun.spawnSync(['tmux', ...args.slice(0, 1), '-t', pane, ...args.slice(1)], { env: process.env })
+  return result.exitCode === 0 ? result.stdout.toString() : null
+}
+
+export const watchPane = (dir: string, launch: string, pane: string): boolean => {
+  const captured = paneCall(dir, launch, pane, ['capture-pane', '-p'])
+  return captured !== null && captured.trim() !== ''
+}
+
+// Write a unique marker into the pane's input, read it back from the captured screen, then
+// clear the typed characters. No Enter is sent, so the staff's running turn is undisturbed.
+export const answerPane = (dir: string, launch: string, pane: string, marker: string): boolean => {
+  const sent = paneCall(dir, launch, pane, ['send-keys', '-l', '--', marker])
+  if (sent === null) return false
+  let seen = false
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const captured = paneCall(dir, launch, pane, ['capture-pane', '-p'])
+    if (captured !== null && captured.includes(marker)) { seen = true; break }
+    Bun.sleepSync(20)
+  }
+  const backspaces = Array.from({ length: marker.length }, () => 'BSpace')
+  paneCall(dir, launch, pane, ['send-keys', ...backspaces])
+  return seen
+}
 const shellWord = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"
 const commandFor = (staff: ProjectStaff, launch: string, prompt: string) => {
   const values = { session: providerSessionLaunchUuid(launch), model: shellWord(staff.model), prompt: shellWord(prompt) }

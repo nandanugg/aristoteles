@@ -4,23 +4,23 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Effect, Result, Schema } from 'effect'
 import { recordObserved, type AuthenticatedActor, type CommitSubmission } from '../../core/actions/project.ts'
-import { acknowledgeSession, readOpenProject, reserveSession } from '../../core/actions/staff-session.ts'
+import { acknowledgeSession, readOpenProject, recordStaffCheck, reserveSession } from '../../core/actions/staff-session.ts'
 import {
-  Address, EventNumber, FilePath, LaunchText, Name, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
+  Address, EventNumber, FilePath, LaunchText, LiveSession, Name, boundHostSession, hostRole, ProposalKey, Rationale, ReadPosition, StaffSessionKey, TaskKey,
   pendingContract, pendingFix, refuse, staffOf, runnerId, staffOfSession, staffedIn, taskReviewer, type Of, type RoleKey, Runner as EngineRunner, type Project, type Refusal, type Staff, type StaffSession, type StoredEvent,
 } from '../../core/schema/project.ts'
 import {
   currentHost, currentRunner, digest, HostCredential, LaunchNonce, LaunchVerifier, nameOfDatabase, projectLock,
   ProjectCredential, runArea, runAreaRelative, stopArea,
 } from '../../core/services/project.ts'
-import type { Journal } from '../../core/services/project.ts'
+import type { Committed, Journal } from '../../core/services/project.ts'
 import { reviewCohort } from '../../core/state/host-review.ts'
 import { liveProjectBootstrap } from './activation.ts'
 import { hostSessionCredentials } from './host-session.ts'
 import { bootstrapPane, observeBootstrap, paneObserved } from './bootstrap.ts'
 import { launchNextReview, type Reviews } from './proposal.ts'
 import { runnerFor, runners } from './runner.ts'
-import { staffSessionOperations, type Sessions } from './staff-session.ts'
+import { recordSessionChecks, staffSessionOperations, type Sessions } from './staff-session.ts'
 import { staffForRole } from './staff-model.ts'
 import { readSessionUsage } from './usage-store.ts'
 import { guideText } from '../../guides/registry.ts'
@@ -494,6 +494,17 @@ export const projectRuns = (
     open: (proposal, session, staff, review) => Effect.flatMap(readOpenProject(journal), (project) =>
       child(project, session, staff, { _tag: 'Proposal', key: proposal.key }, review)),
   }
+  const withCheck = (committed: Committed, check: Committed): Committed => ({
+    event: committed.event,
+    following: [...committed.following, check.event, ...check.following],
+    state: check.state,
+  })
+  const watchLive = (session: LiveSession): 'Done' | 'Unavailable' => session.address._tag === 'Pane'
+    ? runnerFor(session.address, context).watch(named(suffix(session.key)), session.address)
+    : runnerFor(session.address, context).watch(named(suffix(session.key)), session.address)
+  const answerLive = (session: LiveSession): 'Done' | 'Unavailable' => session.address._tag === 'Pane'
+    ? runnerFor(session.address, context).answer(named(suffix(session.key)), session.address)
+    : runnerFor(session.address, context).answer(named(suffix(session.key)), session.address)
   const sessions: Sessions = {
     reconcile,
     launch: (staff, key) => Effect.gen(function* () {
@@ -531,6 +542,8 @@ export const projectRuns = (
       ? Effect.flatMap(readOpenProject(journal), (project) =>
         child(project, session, staff, { _tag: 'Task', key }, assignment.queuedIn))
       : Effect.fail(refuse('Unavailable', Rationale.make('Use the assigned staff session to begin task work.'))),
+    watch: (session) => perform(() => watchLive(session)),
+    answer: (session) => perform(() => answerLive(session)),
   }
   return {
     // The pasted AI reserves itself as the host in the address it already runs in. There is no
@@ -542,6 +555,15 @@ export const projectRuns = (
         const project = yield* readOpenProject(journal)
         const reserved = yield* reserveSession(journal, project, key, staff, staffedIn(project))
         const acked = yield* acknowledgeSession(journal, reserved.state, key, address)
+        let state = acked.state
+        const started = yield* Effect.result(recordStaffCheck(journal, state, key, { _tag: 'Started' }))
+        if (Result.isSuccess(started) && started.success) state = started.success.state
+        const live = state.sessions.get(key)
+        if (live?._tag === 'Live') {
+          const checks = yield* Effect.result(recordSessionChecks(
+            journal, state, key, sessions.watch, sessions.answer))
+          if (Result.isSuccess(checks) && checks.success) state = checks.success.state
+        }
         const token = 'run.' + suffix(key) + '.' + randomBytes(32).toString('hex')
         const verifier = LaunchVerifier.make(digest(token))
         try {
@@ -551,7 +573,7 @@ export const projectRuns = (
           })), { flag: 'wx', mode: 0o600 })
           writeFileSync(currentHost(dir, name), JSON.stringify({ key, address }), { mode: 0o600 })
         } catch (error) { throw error }
-        return { token: Schema.decodeUnknownSync(ProjectCredential)(token), state: acked.state, key }
+        return { token: Schema.decodeUnknownSync(ProjectCredential)(token), state, key }
       })),
     sessions: staffSessionOperations(dir, journal, sessions, launchNextReview(dir, journal, reviews),
       (session, project, startedAt) => {
@@ -622,7 +644,9 @@ export const projectRuns = (
         return bootstrapPane(dir, suffix(key))
       }), retired)
       if (!pane) return yield* Effect.fail(retired())
-      return yield* acknowledgeSession(journal, project, key, { _tag: 'Pane', id: Address.Pane.make(pane.pane) })
+      const acked = yield* acknowledgeSession(journal, project, key, { _tag: 'Pane', id: Address.Pane.make(pane.pane) })
+      const started = yield* Effect.result(recordStaffCheck(journal, acked.state, key, { _tag: 'Started' }))
+      return Result.isSuccess(started) && started.success ? withCheck(acked, started.success) : acked
     })),
     authenticate: (token: Of<typeof ProjectCredential>): Effect.Effect<AuthenticatedActor, Refusal> => Effect.gen(function* () {
       const project = yield* readOpenProject(journal)
