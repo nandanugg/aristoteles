@@ -249,6 +249,18 @@ test('continueFolded refuses a caller-forged Folded history object not produced 
     expectCode(continueFolded(suffix, forged), 'InvalidInput')
   })))))
 
+test('continueFolded refuses a shallow copy of a Folded result even with identical history fields', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { prefix, suffix, snapshot } = yield* prepareSerialRepair(journal)
+    const base = Result.getOrThrow(foldWithHistory(prefix, null, snapshot))
+    const copied = { ...base.history }
+    expect(copied.completed.size).toBe(base.history.completed.size)
+    expect(copied.meter.spent).toBe(base.history.meter.spent)
+    expect(copied.guidance).toBe(base.history.guidance)
+    expectCode(continueFolded(suffix, { state: base.state, history: copied }), 'InvalidInput')
+  })))))
+
 const approvedFiles = Schema.decodeUnknownSync(ApprovedFiles)([
   { path: 'AGENTS.md', hash: 'a'.repeat(64), before: 'Unmarked' },
 ])
