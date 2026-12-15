@@ -112,7 +112,7 @@ const applyProjectMove = (project: Projection, event: ProjectEvent, history: His
       },
       openedIn: number,
       proposals: new Map(), sessions: new Map(), tasks: new Map(), questions: new Map(), acts: new Map(),
-      checks: new Map(), phase, changedIn: number,
+      phase, changedIn: number,
       read: ReadPosition.make(number),
     })
   }
@@ -240,24 +240,17 @@ const applySessionMove = (project: Project, event: SessionEvent, guidance: Reado
         startedIn < activation.startedIn) return wrongMove()
     return Result.succeed({ ...project, sessions })
   }
-  if (event.move === 'report') {
-    if (previous._tag === 'Starting' ||
-        edge(sessionLine, previous._tag, 'report', previous._tag) !== 'Allowed') return wrongMove()
-    if (event.input._tag === 'Reported') {
-      if (previous._tag !== 'Paused' && previous._tag !== 'Ended') return wrongMove()
-      sessions.set(key, { ...previous, changedIn: number, usage: { _tag: 'Reported', tokens: event.input.tokens } })
-      return Result.succeed({ ...project, sessions })
-    }
-    // A check report is a fact about the session's staff; it never moves the session.
-    const existing = project.checks.get(previous.staff)
-    const facts = existing?.facts ?? []
-    const checks = facts.some(({ _tag }) => _tag === event.input._tag) ? project.checks
-      : new Map(project.checks).set(previous.staff, {
-        key: previous.staff,
-        facts: [...facts, event.input],
-      })
+  if (event.move === 'check') {
+    if (edge(sessionLine, previous._tag, 'check', previous._tag) !== 'Allowed') return wrongMove()
+    // A check is a fact derived from the session's events; it never moves the session.
     sessions.set(key, { ...previous, changedIn: number })
-    return Result.succeed({ ...project, sessions, checks })
+    return Result.succeed({ ...project, sessions })
+  }
+  if (event.move === 'report') {
+    if (previous._tag !== 'Paused' && previous._tag !== 'Ended') return wrongMove()
+    if (edge(sessionLine, previous._tag, 'report', previous._tag) !== 'Allowed') return wrongMove()
+    sessions.set(key, { ...previous, changedIn: number, usage: event.input.usage })
+    return Result.succeed({ ...project, sessions })
   }
   const observation = event.input.observed
   if (edge(sessionLine, previous._tag, event.move, observation._tag) !== 'Allowed' ||

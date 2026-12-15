@@ -178,9 +178,14 @@ export const runners: {
         const cwd = fileURLToPath(context.dir)
         const marker = checkMarker(key)
         try {
-          t3ThreadSend(binary, cwd, address.thread, `Aristoteles staff check ${marker}`)
+          t3ThreadSend(binary, cwd, address.thread, `Aristoteles staff check: reply with ${marker}`)
           const after = t3ThreadShow(binary, cwd, address.thread)
-          return after !== null && after.messages.some((text) => String(text).includes(marker)) ? 'Done' : 'Unavailable'
+          if (after === null) return 'Unavailable'
+          const sent = after.messages.findLastIndex((message) =>
+            message.role === 'user' && String(message.text).includes(marker))
+          if (sent < 0) return 'Unavailable'
+          return after.messages.slice(sent + 1).some((message) =>
+            message.role === 'assistant' && String(message.text).includes(marker)) ? 'Done' : 'Unavailable'
         } catch {
           return 'Unavailable'
         }

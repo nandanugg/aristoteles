@@ -499,12 +499,10 @@ export const projectRuns = (
     following: [...committed.following, check.event, ...check.following],
     state: check.state,
   })
-  const watchLive = (session: LiveSession): 'Done' | 'Unavailable' => session.address._tag === 'Pane'
-    ? runnerFor(session.address, context).watch(named(suffix(session.key)), session.address)
-    : runnerFor(session.address, context).watch(named(suffix(session.key)), session.address)
-  const answerLive = (session: LiveSession): 'Done' | 'Unavailable' => session.address._tag === 'Pane'
-    ? runnerFor(session.address, context).answer(named(suffix(session.key)), session.address)
-    : runnerFor(session.address, context).answer(named(suffix(session.key)), session.address)
+  const watchLive = (session: LiveSession): 'Done' | 'Unavailable' =>
+    runnerFor(session.address, context).watch(named(suffix(session.key)), session.address)
+  const answerLive = (session: LiveSession): 'Done' | 'Unavailable' =>
+    runnerFor(session.address, context).answer(named(suffix(session.key)), session.address)
   const sessions: Sessions = {
     reconcile,
     launch: (staff, key) => Effect.gen(function* () {

@@ -59,19 +59,31 @@ export const subscriptionsInUse = (project: Project): readonly Subscription[] =>
   })).values()]
 
 // The five staff checks in their ruled order. A staff member is ready only when all five
-// facts are recorded; a partial staff shows the recorded count, never a zero state.
+// facts are recorded; a partial staff shows the recorded count, never a zero state. The facts
+// are derived from the journal's Session check events on that staff's sessions.
 const checkOrder: readonly Of<typeof StaffCheck>[] = [
-  { _tag: 'Started' }, { _tag: 'Answered' }, { _tag: 'Watched' }, { _tag: 'Stopped' }, { _tag: 'Counted' },
+  { _tag: 'Started' }, { _tag: 'Answered' }, { _tag: 'Watched' }, { _tag: 'Stopped' }, { _tag: 'Metered' },
 ]
+const recordedChecks = (
+  project: Project, events: readonly StoredEvent[], staff: Of<typeof StaffKey>,
+): ReadonlySet<Of<typeof StaffCheck>['_tag']> => {
+  const recorded = new Set<Of<typeof StaffCheck>['_tag']>()
+  for (const event of events) {
+    if (event.line !== 'Session' || event.move !== 'check') continue
+    if (project.sessions.get(event.key)?.staff !== staff) continue
+    recorded.add(event.input.check._tag)
+  }
+  return recorded
+}
 export const staffCheckFacts = (
-  project: Project, staff: Of<typeof StaffKey>,
+  project: Project, events: readonly StoredEvent[], staff: Of<typeof StaffKey>,
 ): readonly Of<typeof StaffCheck>[] => {
-  const recorded = new Set((project.checks.get(staff)?.facts ?? []).map(({ _tag }) => _tag))
+  const recorded = recordedChecks(project, events, staff)
   return checkOrder.filter(({ _tag }) => recorded.has(_tag))
 }
 export const staffCheckOpen = (
-  project: Project, staff: Of<typeof StaffKey>,
+  project: Project, events: readonly StoredEvent[], staff: Of<typeof StaffKey>,
 ): readonly Of<typeof StaffCheck>[] => {
-  const recorded = new Set((project.checks.get(staff)?.facts ?? []).map(({ _tag }) => _tag))
+  const recorded = recordedChecks(project, events, staff)
   return checkOrder.filter(({ _tag }) => !recorded.has(_tag))
 }

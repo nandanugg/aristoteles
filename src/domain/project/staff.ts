@@ -116,23 +116,17 @@ export const StaffingPlan = Schema.Struct({
 })
 export type StaffingPlan = Of<typeof StaffingPlan>
 
-// The five recorded facts a staff capability check leaves on the project: started, answered,
-// watched, stopped and counted. A fact is recorded once per staff member; the journal event
-// that reports it is a Session report check arm.
+// The five staff capability facts: started, answered, watched, stopped and metered. A
+// staff member's facts are derived from its sessions' Session check events; the journal
+// event that records one is a Session check move.
 export const StaffCheck = Schema.Union([
   Schema.TaggedStruct('Started', {}),
   Schema.TaggedStruct('Answered', {}),
   Schema.TaggedStruct('Watched', {}),
   Schema.TaggedStruct('Stopped', {}),
-  Schema.TaggedStruct('Counted', {}),
+  Schema.TaggedStruct('Metered', {}),
 ])
 export type StaffCheck = Of<typeof StaffCheck>
-export const StaffChecks = Schema.Struct({
-  key: StaffKey,
-  facts: Schema.NonEmptyArray(StaffCheck).check(Schema.makeFilter((facts) =>
-    new Set(facts.map(({ _tag }) => _tag)).size === facts.length)),
-})
-export type StaffChecks = Of<typeof StaffChecks>
 
 // The shared guidance snapshot and adoption instants that produced a folded projection.
 // They are context for the projection (the same values the fold read), never a copy of the

@@ -71,9 +71,10 @@ export const stopBootstrap = (dir: string, launch: string): void => {
   }
 }
 
-// A staff pane can be watched by capturing its screen and talked to by writing a marker
-// without Enter and reading it back. A pane on the private bootstrap socket is addressed
-// there; the host's own pane belongs to the tmux server this process runs under.
+// A staff pane can be watched by reading its screen and talked to with an echo probe sent
+// with Enter; only a reply line that appears after the send proves a round trip. A pane on
+// the private bootstrap socket is addressed there; the host's own pane belongs to the tmux
+// server this process runs under.
 const paneCall = (dir: string, launch: string, pane: string, args: readonly string[]): string | null => {
   const privatePane = bootstrapPane(dir, launch)
   if (privatePane && privatePane.pane === pane) {
@@ -85,24 +86,62 @@ const paneCall = (dir: string, launch: string, pane: string, args: readonly stri
   return result.exitCode === 0 ? result.stdout.toString() : null
 }
 
-export const watchPane = (dir: string, launch: string, pane: string): 'Done' | 'Unavailable' => {
-  const captured = paneCall(dir, launch, pane, ['capture-pane', '-p'])
-  return captured !== null && captured.trim() !== '' ? 'Done' : 'Unavailable'
+// A pane showing only a shell prompt is not a live staff process: the CLI exited and the
+// pane fell back to the shell. Other pane metadata failures read as unavailable.
+const shellProcesses = new Set([
+  'sh', 'bash', 'dash', 'ash', 'zsh', 'fish', 'ksh', 'ksh93', 'mksh', 'csh', 'tcsh', 'yash',
+])
+const staffProcess = (meta: string | null): boolean => {
+  if (meta === null) return false
+  const [dead, command] = meta.trim().split(/\s+/u)
+  if (dead !== '0' || command === undefined) return false
+  const name = command.split('/').pop()!.replace(/^-/u, '')
+  return name !== '' && !shellProcesses.has(name)
 }
 
-// Write a unique marker into the pane's input, read it back from the captured screen, then
-// clear the typed characters. No Enter is sent, so the staff's running turn is undisturbed.
+export const watchPane = (dir: string, launch: string, pane: string): 'Done' | 'Unavailable' => {
+  const captured = paneCall(dir, launch, pane, ['capture-pane', '-p'])
+  if (captured === null || captured.trim() === '') return 'Unavailable'
+  const meta = paneCall(dir, launch, pane, ['display-message', '-p', '#{pane_dead} #{pane_current_command}'])
+  return staffProcess(meta) ? 'Done' : 'Unavailable'
+}
+
+// Send an echo probe with Enter. The typed echo line is recorded before Enter, and a line
+// that merely ends with the probe text is still the input echo, never the reply. Only a
+// reply line containing the marker that appears after the send satisfies the probe. Clean up
+// the typed probe only after that reply, never on failure where it could edit the owner's typing.
 export const answerPane = (dir: string, launch: string, pane: string, marker: string): 'Done' | 'Unavailable' => {
-  const sent = paneCall(dir, launch, pane, ['send-keys', '-l', '--', marker])
+  const probe = `echo ${marker}`
+  const before = paneCall(dir, launch, pane, ['capture-pane', '-p'])
+  if (before === null) return 'Unavailable'
+  const beforeLines = new Set(before.split('\n').filter((line) => line.includes(marker)))
+  const sent = paneCall(dir, launch, pane, ['send-keys', '-l', '--', probe])
   if (sent === null) return 'Unavailable'
+  const echoedLines = new Set<string>()
+  for (let attempt = 0; attempt < 10 && echoedLines.size === 0; attempt++) {
+    const echoed = paneCall(dir, launch, pane, ['capture-pane', '-p'])
+    if (echoed !== null) {
+      for (const line of echoed.split('\n')) {
+        if (line.includes(marker)) echoedLines.add(line)
+      }
+    }
+    if (echoedLines.size === 0) Bun.sleepSync(20)
+  }
+  const entered = paneCall(dir, launch, pane, ['send-keys', 'Enter'])
+  if (entered === null) return 'Unavailable'
   let seen = false
   for (let attempt = 0; attempt < 25; attempt++) {
     const captured = paneCall(dir, launch, pane, ['capture-pane', '-p'])
-    if (captured !== null && captured.includes(marker)) { seen = true; break }
+    const reply = captured?.split('\n').some((line) =>
+      line.includes(marker) && !beforeLines.has(line) && !echoedLines.has(line) &&
+      !line.trimEnd().endsWith(probe))
+    if (reply === true) { seen = true; break }
     Bun.sleepSync(20)
   }
-  const backspaces = Array.from({ length: marker.length }, () => 'BSpace')
-  paneCall(dir, launch, pane, ['send-keys', ...backspaces])
+  if (seen) {
+    const backspaces = Array.from({ length: probe.length }, () => 'BSpace')
+    paneCall(dir, launch, pane, ['send-keys', ...backspaces])
+  }
   return seen ? 'Done' : 'Unavailable'
 }
 const shellWord = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'"

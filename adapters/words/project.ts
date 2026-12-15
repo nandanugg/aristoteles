@@ -541,8 +541,9 @@ export const sessionUpdateWords = (project: Project, session: LiveSession, event
       }
       case 'Session': {
         const observed = 'observed' in event.input ? event.input.observed : undefined
-        const reported = event.move === 'report' && event.input._tag === 'Reported' ? event.input.tokens : undefined
-        const check = event.move === 'report' && event.input._tag !== 'Reported' ? event.input._tag : undefined
+        const reported = event.move === 'report' && event.input.usage._tag === 'Reported'
+          ? event.input.usage.tokens : undefined
+        const check = event.move === 'check' ? event.input.check._tag : undefined
         const phase = observed?._tag ?? (event.from === 'Starting' ? 'Live' : event.from ?? 'Live')
         const usage = reported ?? (observed && observed._tag !== 'Live' && observed.usage._tag === 'Reported'
           ? observed.usage.tokens : undefined)
@@ -906,7 +907,9 @@ export const staffWaitingWords = (
 
 // One staff member's check status: Ready when all five facts are recorded, otherwise the
 // recorded count ("n of 5 checks"), the yellow state before all facts land.
-export const staffCheckStatusWords = (project: Project, staff: Staff): Of<typeof Markdown> => {
-  const count = staffCheckFacts(project, staff.key).length
+export const staffCheckStatusWords = (
+  project: Project, events: readonly StoredEvent[], staff: Staff,
+): Of<typeof Markdown> => {
+  const count = staffCheckFacts(project, events, staff.key).length
   return Markdown.make(count === 5 ? 'Ready' : `${count} of 5 checks`)
 }

@@ -55,7 +55,7 @@ proposal's Reviewing `next` as `review`.
 | --- | --- | --- |
 | Project | Onboarding, Activating, RollingBack, Active, Started | `open`, `next`, `apply`, `back`, `start` |
 | Task | Sent, Working, ReadyToReview, Reviewing, Done, Split, Raised, Requested, Dropped | `open`, `next`, `split`, `drop`, `stop`, `raise`, `track`, `restart`, `recheck`, `assign`, `release`, `back`, `joinParts`, `redistribute`, `assess`, `tryAgain`, `applyFix`, `addBudget`, `takeAsIs`, `stopped`, `close` |
-| Session | Starting, Live, Paused, Ended | `open`, `next`, `cancel`, `report` |
+| Session | Starting, Live, Paused, Ended | `open`, `next`, `cancel`, `check`, `report` |
 | Question | Open, Answered, Dropped | `open`, `answer`, `drop` |
 | Proposal | Drafting, Reviewing, WaitingForOwner, Accepted, Removed | `open`, `submit`, `assign`, `release`, `next`, `sendBack`, `accept`, `remove` |
 

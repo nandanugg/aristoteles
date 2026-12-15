@@ -96,7 +96,7 @@ export const watchStopped = (
       const report = readSessionUsage(session, staff, dir, { since, until: Date.now() })
       const paused = yield* Effect.result(observeSession(journal, project, key, 'Paused', report))
       if (Result.isSuccess(paused) && report._tag === 'Reported')
-        yield* Effect.result(recordStaffCheck(journal, paused.success.state, key, { _tag: 'Counted' }))
+        yield* Effect.result(recordStaffCheck(journal, paused.success.state, key, { _tag: 'Metered' }))
     }
     paused.add(key)
   }

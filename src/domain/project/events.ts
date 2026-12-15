@@ -14,9 +14,9 @@ import { Budget, Label, Named, Run } from './direction.ts'
 import { Answer, AnswerKind, QuestionOwner, QuestionRecipient } from './question.ts'
 import { Version, versionOf } from './version.ts'
 import { actLine } from './act.ts'
-import { Owner, Responsibility, Runner, Staff, Subscription, Usage } from './staff.ts'
+import { Owner, Responsibility, Runner, Staff, StaffCheck, Subscription, Usage } from './staff.ts'
 import {
-  Address, AttemptNumber, Brief, EventNumber, Name, ProposalKey, QuestionKey, Markdown, Rationale, RoleKey, Summary, TokenCount, recordsByKey,
+  Address, AttemptNumber, Brief, EventNumber, Name, ProposalKey, QuestionKey, Markdown, Rationale, RoleKey, Summary, recordsByKey,
   RelayedActKey, StaffKey, StaffSessionKey, TaskKey, type Of,
 } from './values.ts'
 
@@ -75,17 +75,11 @@ const resumption = Schema.Struct({
     Schema.TaggedStruct('Ended', { usage: Usage }),
   ]),
 })
-// A report records either a measured usage total on a paused or ended session or a staff
-// check fact on any live or ended session. Neither moves the session or stops its process.
-// The check arms are the five ruled staff facts; Reported reuses the usage tag.
-const reported = Schema.Union([
-  Schema.TaggedStruct('Reported', { tokens: TokenCount }),
-  Schema.TaggedStruct('Started', {}),
-  Schema.TaggedStruct('Answered', {}),
-  Schema.TaggedStruct('Watched', {}),
-  Schema.TaggedStruct('Stopped', {}),
-  Schema.TaggedStruct('Counted', {}),
-])
+// A manual report corrects the measured usage of a paused or ended session; it never moves
+// the session or stops its process. A check records one of the five ruled staff facts on a
+// live or paused session and never moves it.
+const reported = Schema.Struct({ usage: Usage })
+const checked = Schema.Struct({ check: StaffCheck })
 const acceptedProposal = Schema.Union([
   Schema.TaggedStruct('Proposal', { proposal: ProposalKey }),
   Schema.TaggedStruct('Version', { version: Version }),
@@ -263,10 +257,11 @@ export const sessionLine = line({
   } },
   Live: { from: Schema.Literal('Live'), owes: 'Engine', moves: {
     next: { to: ['Paused', 'Ended'], input: observation },
-    report: { to: ['Live'], input: reported, owes: 'Owner' },
+    check: { to: ['Live'], input: checked, owes: 'Engine' },
   } },
   Paused: { from: Schema.Literal('Paused'), owes: 'Engine', moves: {
     next: { to: ['Live', 'Ended'], input: resumption },
+    check: { to: ['Paused'], input: checked, owes: 'Engine' },
     report: { to: ['Paused'], input: reported, owes: 'Owner' },
   } },
   Ended: { from: Schema.Literal('Ended'), owes: 'None', moves: {
@@ -410,8 +405,9 @@ export const SessionEvent = Schema.Union([
   sessionProtocol.event('Starting', 'next'),
   sessionProtocol.event('Starting', 'cancel'),
   sessionProtocol.event('Live', 'next'),
-  sessionProtocol.event('Live', 'report'),
+  sessionProtocol.event('Live', 'check'),
   sessionProtocol.event('Paused', 'next'),
+  sessionProtocol.event('Paused', 'check'),
   sessionProtocol.event('Paused', 'report'),
   sessionProtocol.event('Ended', 'report'),
 ])

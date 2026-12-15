@@ -18,6 +18,9 @@ Its guard is `settingsAcceptGuard`.
 the project leaves Onboarding in one append, never partial acceptance while the project stays
 Onboarding. Its guard is `acceptsTogether`; the mutant lets one draft be accepted alone.
 
+`sessionCheck` covers the Session check self-loop: a staff check is recorded only on a Live or
+Paused session and never on Ended. Its guard is `lineGate`; the mutant records a check on Ended.
+
 `fixJudgement` covers the Pipeline's judgement of a guidance fix: a Direct fix is accepted by
 its review hold, and a Risky fix goes to the owner. Once a fix has been Risky, or the owner
 sent it back, a later Direct resubmit is refused; the mutant allows that downgrade. The AI

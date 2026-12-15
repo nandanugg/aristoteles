@@ -151,7 +151,8 @@ export const historyWithSnapshot = (
 // observation both state the provider's measured total; a Live observation states none.
 const reportedIn = (event: StoredEvent): Of<typeof TokenCount> | undefined => {
   if (event.line !== 'Session') return undefined
-  if (event.move === 'report') return event.input._tag === 'Reported' ? event.input.tokens : undefined
+  if (event.move === 'report')
+    return event.input.usage._tag === 'Reported' ? event.input.usage.tokens : undefined
   if (event.move !== 'next' || !('observed' in event.input)) return undefined
   const observed = event.input.observed
   return (observed._tag === 'Paused' || observed._tag === 'Ended') && observed.usage._tag === 'Reported'

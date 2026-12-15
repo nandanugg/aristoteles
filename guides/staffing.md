@@ -56,9 +56,9 @@ whether the assigned staff has the sessions, subagents, and model to honor them.
 ## Staff checks
 
 The five staff checks are recorded per staff member: `Started`, `Answered`, `Watched`,
-`Stopped`, and `Counted`. `Started` is a session start, `Answered` is a real message round trip
+`Stopped`, and `Metered`. `Started` is a session start, `Answered` is a real message round trip
 with the session, `Watched` is a session screen or thread that can be read, `Stopped` is a
-confirmed stop, and `Counted` is a measured usage total observed for the session. The host is
+confirmed stop, and `Metered` is a measured usage total observed for the session. The host is
 the first staff member and carries the same checks as every other staff member.
 
 The page shows a staff member's status: green **Ready** only when all five checks pass, and

@@ -592,7 +592,9 @@ const projectCommand = (
         }
         yield* Effect.promise(() => Bun.sleep(100))
       }
-      if (phase === 'Live') yield* Effect.result(runs.sessions.check(key))
+      // A thread launch already ran its checks after the thread answered; a pane becomes live
+      // only after its own acknowledgement, so the launching command probes it once here.
+      if (phase === 'Live' && runner._tag === 'Pane') yield* Effect.result(runs.sessions.check(key))
       return ['Staff session ' + key, words(result.event),
         phase === 'Live' ? 'The session is live.' : runner._tag === 'Pane'
           ? 'The session is starting in its pane.' : 'The session is starting in its thread.']
@@ -605,11 +607,7 @@ const projectCommand = (
     if (act === 'observe') {
       const key = yield* decode(StaffSessionKey, subject)
       const result = yield* runs.sessions.observe(key)
-      let view = yield* readProject(journal)
-      if (view.sessions.get(key)?._tag === 'Live') {
-        yield* Effect.result(runs.sessions.check(key))
-        view = yield* readProject(journal)
-      }
+      const view = yield* readProject(journal)
       const message = sessionPhaseWords(view.sessions.get(key)?._tag)
       return result ? [...commitWords(result), message] : [message]
     }

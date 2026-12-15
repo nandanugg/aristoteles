@@ -82,7 +82,7 @@ const lastReport = (
   for (const event of events) {
     if (event.line !== 'Session' || event.key !== key) continue
     // A manual report corrects the same observation without moving the session.
-    const tokens = event.move === 'report' && event.input._tag === 'Reported' ? event.input.tokens
+    const tokens = event.move === 'report' && event.input.usage._tag === 'Reported' ? event.input.usage.tokens
       : event.move === 'next' && 'observed' in event.input &&
           (event.input.observed._tag === 'Paused' || event.input.observed._tag === 'Ended') &&
           event.input.observed.usage._tag === 'Reported'

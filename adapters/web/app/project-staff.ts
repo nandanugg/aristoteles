@@ -24,17 +24,18 @@ export const sessionStatus = (props: Parameters<typeof SessionStatus>[0], key?: 
 // A staff member's check status as a pill: green Ready only when all five check facts are
 // recorded, yellow with the recorded count otherwise, including a staff with no facts yet. The
 // open checks are named on hover; there is no red state.
-function StaffCheckPill({ project, staff }: {
+function StaffCheckPill({ project, events, staff }: {
   readonly project: Project
+  readonly events: readonly StoredEvent[]
   readonly staff: Staff
 }) {
-  const open = staffCheckOpen(project, staff.key)
+  const open = staffCheckOpen(project, events, staff.key)
   const ready = open.length === 0
   const title = ready
     ? 'All five checks recorded'
     : `Open checks: ${open.map(({ _tag }) => _tag).join(', ')}`
   return html`<span class=${`chip staff-check ${ready ? 'ready' : 'partial'}`} title=${title}>
-    ${String(staffCheckStatusWords(project, staff))}</span>`
+    ${String(staffCheckStatusWords(project, events, staff))}</span>`
 }
 export const staffCheckPill = (props: Parameters<typeof StaffCheckPill>[0], key?: string | number): ReturnType<typeof html> =>
   html`<${StaffCheckPill} ...${props} key=${key} />`
@@ -77,7 +78,7 @@ function SessionList({ project, history, events, openTerminal }: {
       ? threadNotStopped(project, history.guidance, session, events, Date.now()) : null
     return html`<li key=${session.key}>
       <div><strong>${staff?.name ?? session.staff}</strong><span class="muted"> · ${(staff?.roles ?? []).map((key) => roleOf(project.roles, key)?.name ?? key).join(', ')}</span></div>
-      ${staff === undefined ? null : staffCheckPill({ project, staff })}
+      ${staff === undefined ? null : staffCheckPill({ project, events, staff })}
       ${sessionStatus({ session })}
       ${work === null ? null : html`<div class="session-work">${work}</div>`}
       ${SessionControl({ session, openTerminal })}
@@ -157,7 +158,7 @@ function StaffRoleCard({ project, row, events }: {
         <div class="kv"><span class="k">Estimate</span><span class="v">${estimateWords(undefined)}</span></div>`
         : html`
         <div class="kv"><span class="k">Staff</span><span class="v" title=${row.staff.name}>${row.staff.name}</span></div>
-        <div class="kv"><span class="k">Checks</span><span class="v">${staffCheckPill({ project, staff: row.staff })}</span></div>
+        <div class="kv"><span class="k">Checks</span><span class="v">${staffCheckPill({ project, events, staff: row.staff })}</span></div>
         <div class="kv"><span class="k">Model</span><span class="v">${roleModel(row.staff, role.key)}</span></div>
         <div class="kv"><span class="k">Launch</span><span class="v" title=${row.staff.launch}>${row.staff.launch}</span></div>
         <div class="kv"><span class="k">Subagents</span><span class="v">${subagentsWords(project, row.staff)}</span></div>

@@ -22,7 +22,7 @@ its own for self-review), and evidence is `{ source, observed }` citing that art
 owner can access the project. The owner reviews guidance proposals, never Task results.
 
 The five staff checks are recorded per staff member: `Started`, `Answered`, `Watched`,
-`Stopped`, and `Counted`. `Answered` is a real message round trip; the host is the first staff
+`Stopped`, and `Metered`. `Answered` is a real message round trip; the host is the first staff
 member. The page shows green **Ready** only when all five checks pass and yellow **n of 5
 checks** otherwise, with no red or 0 state.
 

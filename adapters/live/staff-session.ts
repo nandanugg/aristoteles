@@ -4,11 +4,12 @@ import {
   acknowledgeSession, cancelSession, observeSession, readOpenProject, recordStaffCheck, reportSessionUsage,
   reserveSession, staffAuthority, startChild,
 } from '../../core/actions/staff-session.ts'
-import { hostRole,
+import { boundHostSession, hostRole,
   Rationale, refuse, sessionMayStart, latestSession, staffByKey, staffOf, staffOfSession, staffedIn, taskRole, taskReviewer, subagentCapacity, activeWork, TokenCount,
   ReadPosition, type EventNumber, type LiveSession, type StaffCheck, type StaffSession, type Of, type Project,
   type Refusal, type Runner, type StaffSessionKey, type Staff, type StaffKey, type TaskKey, type Usage,
 } from '../../core/schema/project.ts'
+import { staffCheckFacts } from '../../core/derived/project/staff-rows.ts'
 import { nameOfDatabase, projectLock, removeProjectSession } from '../../core/services/project.ts'
 import type { Committed, Journal } from '../../core/services/project.ts'
 import { staffForRole } from './staff-model.ts'
@@ -44,16 +45,28 @@ export interface StaffSessionOperations {
 const subagentLimit = (staff: Staff): number =>
   staff.subagents._tag === 'Present' ? Number(staff.subagents.count) : 0
 
-// Append one check report's events after a committed move without changing the triggering
-// event's identity; the combined state is the latest read.
-const withCheck = (committed: Committed, check: Committed): Committed => ({
-  event: committed.event,
-  following: [...committed.following, check.event, ...check.following],
-  state: check.state,
-})
+// Join consecutive committed moves in journal order without changing the first event's
+// identity; the combined state is the latest read.
+const sequence = (...parts: readonly Committed[]): Committed => {
+  const [first, ...rest] = parts
+  if (!first) throw new Error('Expected a committed move')
+  return {
+    event: first.event,
+    following: [...first.following, ...rest.flatMap((part) => [part.event, ...part.following])],
+    state: parts[parts.length - 1]!.state,
+  }
+}
+
+// The answer probe writes a marker into a session. One attempt per session per process:
+// an unresolved marker is never reposted by another check tick. Keyed by the journal's
+// database as well as the session so separate projects in one process never share a claim.
+const answerAttempted = new Set<string>()
+const answerKey = (journal: Journal, key: Of<typeof StaffSessionKey>) =>
+  journal.database.href + '\0' + key
 
 // Run the live checks a staff member is still missing: watching the session and a real
-// message round trip. Either probe may fail without aborting the other.
+// message round trip. Either probe may fail without aborting the other. Never answer-probe
+// the host's own session: that would inject a turn while it is running a command.
 export const recordSessionChecks = (
   journal: Journal, project: Project, key: Of<typeof StaffSessionKey>,
   watch: (session: LiveSession) => Effect.Effect<'Done' | 'Unavailable', Refusal>,
@@ -63,14 +76,15 @@ export const recordSessionChecks = (
   if (initial?._tag !== 'Live') return null
   const staff = staffOfSession(project, initial)
   if (!staff) return null
+  const events = yield* journal.eventsAfter(ReadPosition.make(0))
   let state = project
   let combined: Committed | null = null
   const has = (tag: Of<typeof StaffCheck>['_tag']) =>
-    (state.checks.get(staff.key)?.facts ?? []).some(({ _tag }) => _tag === tag)
+    staffCheckFacts(project, events, staff.key).some(({ _tag }) => _tag === tag)
   const record = (check: Of<typeof StaffCheck>): Effect.Effect<void, Refusal> => Effect.gen(function* () {
     const committed = yield* recordStaffCheck(journal, state, key, check)
     if (!committed) return
-    combined = combined === null ? committed : withCheck(combined, committed)
+    combined = combined === null ? committed : sequence(combined, committed)
     state = committed.state
   })
   if (!has('Watched')) {
@@ -78,9 +92,15 @@ export const recordSessionChecks = (
     if (Result.isSuccess(watched) && watched.success === 'Done') yield* record({ _tag: 'Watched' })
   }
   const live = state.sessions.get(key)
-  if (live?._tag === 'Live' && !has('Answered')) {
-    const answered = yield* Effect.result(answer(live))
-    if (Result.isSuccess(answered) && answered.success === 'Done') yield* record({ _tag: 'Answered' })
+  const host = staffOf(project, hostRole(project).key)?.key === staff.key ||
+    boundHostSession(project)?.key === key
+  if (live?._tag === 'Live' && !host && !has('Answered')) {
+    const attempt = answerKey(journal, key)
+    if (!answerAttempted.has(attempt)) {
+      answerAttempted.add(attempt)
+      const answered = yield* Effect.result(answer(live))
+      if (Result.isSuccess(answered) && answered.success === 'Done') yield* record({ _tag: 'Answered' })
+    }
   }
   return combined
 })
@@ -130,7 +150,7 @@ export const staffSessionOperations = (
       )
     })
   const end = (
-    project: Project, session: Exclude<StaffSession, { _tag: 'Ended' }>, explicit?: Usage, requested = false,
+    project: Project, session: Exclude<StaffSession, { _tag: 'Ended' }>, explicit?: Usage,
   ) => Effect.gen(function* () {
     yield* provider.stop(session)
     if ((yield* provider.observe(session, 'Ended')) !== 'Ended') {
@@ -150,16 +170,18 @@ export const staffSessionOperations = (
       automatic = yield* measured(project, session)
       report = automatic
     }
-    const ended = yield* observeSession(journal, project, session.key, 'Ended', report)
-    let final = ended
-    const record = (check: Of<typeof StaffCheck>) => Effect.gen(function* () {
-      const result = yield* Effect.result(recordStaffCheck(journal, final.state, session.key, check))
-      if (Result.isSuccess(result) && result.success) final = withCheck(final, result.success)
-    })
-    if (requested) yield* record({ _tag: 'Stopped' })
-    if (automatic?._tag === 'Reported') yield* record({ _tag: 'Counted' })
+    let before: Committed | undefined
+    let state = project
+    if (automatic?._tag === 'Reported') {
+      const metered = yield* Effect.result(recordStaffCheck(journal, state, session.key, { _tag: 'Metered' }))
+      if (Result.isSuccess(metered) && metered.success) {
+        before = metered.success
+        state = metered.success.state
+      }
+    }
+    const ended = yield* observeSession(journal, state, session.key, 'Ended', report)
     forget(session.key)
-    return final
+    return before === undefined ? ended : sequence(before, ended)
   })
   return {
     launch: (staff, key, basis) => locked((project) => Effect.gen(function* () {
@@ -194,16 +216,16 @@ export const staffSessionOperations = (
       }
       let committed = acked.success
       const startedCheck = yield* Effect.result(recordStaffCheck(journal, committed.state, key, { _tag: 'Started' }))
-      if (Result.isSuccess(startedCheck) && startedCheck.success) committed = withCheck(committed, startedCheck.success)
+      if (Result.isSuccess(startedCheck) && startedCheck.success) committed = sequence(committed, startedCheck.success)
       const checks = yield* Effect.result(recordSessionChecks(
         journal, committed.state, key, provider.watch, provider.answer))
-      if (Result.isSuccess(checks) && checks.success) committed = withCheck(committed, checks.success)
+      if (Result.isSuccess(checks) && checks.success) committed = sequence(committed, checks.success)
       return committed
     })).pipe(Effect.tap(() => review ? Effect.asVoid(Effect.result(review)) : Effect.void)),
     end: (key) => locked((project) => {
       const session = project.sessions.get(key)
       if (!session) return wrongMove()
-      return session._tag === 'Ended' ? Effect.succeed(null) : end(project, session, undefined, true)
+      return session._tag === 'Ended' ? Effect.succeed(null) : end(project, session)
     }),
     recordUsage: (key, tokens) => locked((project) => {
       const session = project.sessions.get(key)
@@ -221,8 +243,8 @@ export const staffSessionOperations = (
         const report = yield* measured(project, session)
         const paused = yield* observeSession(journal, project, key, 'Paused', report)
         if (report._tag !== 'Reported') return paused
-        const counted = yield* Effect.result(recordStaffCheck(journal, paused.state, key, { _tag: 'Counted' }))
-        return Result.isSuccess(counted) && counted.success ? withCheck(paused, counted.success) : paused
+        const metered = yield* Effect.result(recordStaffCheck(journal, paused.state, key, { _tag: 'Metered' }))
+        return Result.isSuccess(metered) && metered.success ? sequence(paused, metered.success) : paused
       }
       if (session._tag === 'Paused' && fact === 'Running') return yield* observeSession(journal, project, key, 'Live')
       return null
