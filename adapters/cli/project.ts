@@ -18,7 +18,7 @@ import {
   activationOwner, liveProjectBootstrap, projectActivationOperations, projectDirectoryAt, resumeProjectActivation,
 } from '../live/activation.ts'
 import { hostSessionCredentials } from '../live/host-session.ts'
-import { bootstrapPane, NONCE_ENV, observeBootstrap, PROJECT_ENV } from '../live/bootstrap.ts'
+import { bootstrapPane, briefedProjectBootstrap, NONCE_ENV, observeBootstrap, PROJECT_ENV } from '../live/bootstrap.ts'
 import { installSkill } from '../live/skill-install.ts'
 import { pageAlive, pageRecordUrl, pageServerUrl, readPageRecord, stopPageUnit } from '../live/project-page.ts'
 import { missingTools, missingToolsLine, type HostTool } from '../live/tools.ts'
@@ -33,7 +33,7 @@ import {
 } from './commands/project.ts'
 import { acknowledgeProjectHost, collectProjectHost } from './commands/project-activation.ts'
 import { resolveProjectFromArgv } from './work-project.ts'
-import { contractBasisWords, criterionBrief, pageServerDownWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords, TaskBriefText, taskCriterionWords, threadNotStoppedRefusal, threadStartedUnrecordedRefusal } from '../words/project.ts'
+import { contractBasisWords, criterionBrief, pageServerDownWords, projectIntroductionWords, projectQuestionWords, projectTaskWords, relayedActWords, sessionUpdateWords, staffWaitingWords, TaskBriefText, taskCriterionWords, threadNotStoppedRefusal, threadStartedUnrecordedRefusal, withStaffBrief } from '../words/project.ts'
 
 // Raw argv stays at the CLI boundary. Each command checks its flags before decoding input.
 const parseArgs = (argv: readonly string[]) => {
@@ -253,7 +253,7 @@ const openHostProject = (
   const journal = existing ?? (yield* openProjectJournal(projectDirectoryAt(io.cwd), name, 'Create', io.env))
   const input = hostOpening()
   const actor = { _tag: 'Human', actor: { _tag: 'Human' } } as const
-  const runs = projectRuns(io.cwd, journal, io.env)
+  const runs = projectRuns(io.cwd, journal, io.env, undefined, withStaffBrief)
   return yield* submit(journal, { read: 0, line: 'Project', move: 'open', input }).pipe(
     Effect.provideService(Authority, { actor: Effect.succeed(actor) }),
     withStaffProbe(runs.staffProbe),
@@ -329,7 +329,7 @@ const deleteProjectCommand = (
   const marker = markerOf(io.cwd, name)
   const runs = projectRuns(io.cwd, journal, io.env, {
     notStopped: threadNotStoppedRefusal, unrecorded: threadStartedUnrecordedRefusal,
-  })
+  }, withStaffBrief)
   for (const session of live) {
     // The asking host is this session: it ends with its folder, not by stopping its own process
     // from inside the command that removes the folder.
@@ -442,7 +442,7 @@ const projectCommand = (
     const { input } = yield* openingFile()
     const journal = yield* openProjectJournal(projectDirectoryAt(io.cwd), name, 'Create', env)
     const actor = { _tag: 'Human', actor: { _tag: 'Human' } } as const
-    const runs = projectRuns(io.cwd, journal, env)
+    const runs = projectRuns(io.cwd, journal, env, undefined, withStaffBrief)
     const result = yield* submit(journal, { read: 0, line: 'Project', move: 'open', input }).pipe(
       Effect.provideService(Authority, { actor: Effect.succeed(actor) }),
       withStaffProbe(runs.staffProbe),
@@ -458,11 +458,12 @@ const projectCommand = (
     const pane = bootstrapPane(io.cwd, subject.slice(8))
     if (!pane || pane.pane !== env.TMUX_PANE || pane.socket !== env.TMUX?.split(',')[0]) return yield* Effect.fail(denied())
     const journal = yield* openProjectJournal(directory, name, 'Write', env)
-    const provider = liveProjectBootstrap(io.cwd, journal.directory)
+    const provider = briefedProjectBootstrap(
+      io.cwd, journal.directory, liveProjectBootstrap(io.cwd, journal.directory), withStaffBrief)
     if (act === 'collect') return [yield* collectProjectHost(hostSessionCredentials(io.cwd, journal, provider, env), subject, env[NONCE_ENV])]
     const operations = projectActivationOperations(io.cwd, journal, provider)
     yield* acknowledgeProjectHost(operations, subject, env[NONCE_ENV])
-    const runs = projectRuns(io.cwd, journal, env)
+    const runs = projectRuns(io.cwd, journal, env, undefined, withStaffBrief)
     yield* Effect.result(runs.sessions.check(subject))
     const view = yield* readProject(journal)
     return ['Project host acknowledged.', ...(yield* startingWords(journal, view, subject))]
@@ -476,7 +477,7 @@ const projectCommand = (
     if (!pane || pane.pane !== env.TMUX_PANE || pane.socket !== env.TMUX?.split(',')[0]) return yield* Effect.fail(denied())
     const journal = yield* openProjectJournal(directory, name, 'Write', env)
     const nonce = yield* decode(LaunchNonce, env[NONCE_ENV])
-    const result = yield* projectRuns(io.cwd, journal, env).acknowledge(subject, nonce)
+    const result = yield* projectRuns(io.cwd, journal, env, undefined, withStaffBrief).acknowledge(subject, nonce)
     return [...commitWords(result), ...(yield* startingWords(journal, result.state, subject))]
   }
 
@@ -492,7 +493,7 @@ const projectCommand = (
   }
   const runs = projectRuns(io.cwd, journal, env, {
     notStopped: threadNotStoppedRefusal, unrecorded: threadStartedUnrecordedRefusal,
-  })
+  }, withStaffBrief)
   const actor: Effect.Effect<AuthenticatedActor, Refusal> = token ? Effect.flatMap(decode(ProjectCredential, token), runs.authenticate)
     : ownerShell() ? activationOwner(journal) : Effect.fail(ownerProblem())
   const asActor = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(
@@ -623,7 +624,8 @@ const projectCommand = (
     yield* requireOwner
     yield* requireTools(['tmux'])
     yield* resumeProjectActivation(journal,
-      projectActivationOperations(io.cwd, journal, liveProjectBootstrap(io.cwd, journal.directory)), act)
+      projectActivationOperations(io.cwd, journal, briefedProjectBootstrap(
+        io.cwd, journal.directory, liveProjectBootstrap(io.cwd, journal.directory), withStaffBrief)), act)
     return ['Activation updated.']
   }
   if (command === 'wait' && !act && !subject && known(['on'])) {

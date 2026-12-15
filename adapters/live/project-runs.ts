@@ -17,8 +17,7 @@ import type { Committed, Journal } from '../../core/services/project.ts'
 import { reviewCohort } from '../../core/state/host-review.ts'
 import { liveProjectBootstrap } from './activation.ts'
 import { hostSessionCredentials } from './host-session.ts'
-import { bootstrapPane, observeBootstrap, paneObserved } from './bootstrap.ts'
-import { withStaffBrief } from '../words/project.ts'
+import { bootstrapPane, identityBrief, observeBootstrap, paneObserved } from './bootstrap.ts'
 import { launchNextReview, type Reviews } from './proposal.ts'
 import { runnerFor, runners } from './runner.ts'
 import { recordSessionChecks, staffSessionOperations, type Sessions } from './staff-session.ts'
@@ -172,6 +171,7 @@ export const projectRuns = (
     notStopped: (address: Extract<Of<typeof EngineRunner>, { _tag: 'Thread' }>) => Of<typeof Rationale>
     unrecorded: (address: Extract<Of<typeof EngineRunner>, { _tag: 'Thread' }>) => Of<typeof Rationale>
   }>,
+  withBrief: (prompt: string, staff: Pick<Staff, 'brief'>) => string = identityBrief,
 ) => {
   const name = nameOfDatabase(journal.database)
   const area = runArea(dir, name)
@@ -397,7 +397,7 @@ export const projectRuns = (
     line: Extract<Of<typeof Run>, { _tag: 'Review' }>['line'], queuedIn: Of<typeof EventNumber>) => perform(() => {
     const launchStaff = staffForRole(staff, roleOfLine(project, line))
     launch(session.address, newKey(), { _tag: 'Review', session: { _tag: 'Session', key: session.key }, line, queuedIn },
-      launchStaff, withStaffBrief(guideText('pointer/ReviewWait'), launchStaff))
+      launchStaff, withBrief(guideText('pointer/ReviewWait'), launchStaff))
   })
   // The exact child one planned stop may take: a task review's one group child, or the one
   // proposal review bound to its own line. A record whose pane already ended is re-stopped
@@ -515,7 +515,7 @@ export const projectRuns = (
         : guideText('pointer/ActiveWait')
       const address = yield* perform(() => launch(runner, suffix(key),
         { _tag: 'Staff', session: { _tag: 'Session', key }, proof: digest(nonce) }, staff,
-        withStaffBrief(prompt, staff), nonce))
+        withBrief(prompt, staff), nonce))
       // A pane's own process must prove the launch with its nonce (`work session ack`); only
       // a thread's id comes back synchronously and can be acknowledged here.
       return address._tag === 'Thread' ? address : null
@@ -587,7 +587,7 @@ export const projectRuns = (
     try {
       const token = Schema.decodeUnknownSync(ProjectCredential)(
         'run.' + key + '.' + randomBytes(32).toString('hex'))
-      const prompt = LaunchText.make(withStaffBrief(
+      const prompt = LaunchText.make(withBrief(
         'Aristoteles staff trial. Reply to a message with the marker it names. When asked to stop, reply stopped and stop.',
         staff))
       // A thread launch writes its private launch file under the run area, which may not

@@ -13,6 +13,7 @@ import { activateTasks, begin, boundHost, commandOutcomes, promptDirection, resu
 import { observeBootstrap, paneObserved, spawnProjectBootstrap, stopBootstrap } from './bootstrap.ts'
 import { launchOpening } from './markers.ts'
 import { projectRuns } from './project-runs.ts'
+import { withStaffBrief } from '../words/project.ts'
 
 // A private server is destroyed with its last pane, so a probe that lands during the
 // teardown must read the session as gone. The fake owns the exact tmux replies that race
@@ -145,10 +146,10 @@ test('the host bootstrap prompt carries a Present staff brief and leaves None un
       ...fixtureStaff, launch: LaunchText.make('/bin/sh {prompt}'), brief: { _tag: 'None' },
     })
     await withCapturedTmux('bootstrap-brief-tmux-', async (capture) => {
-      spawnProjectBootstrap(dir, launch, 'nonce', present, project)
+      spawnProjectBootstrap(dir, launch, 'nonce', present, project, withStaffBrief)
       expect(readFileSync(capture, 'utf8')).toBe(
         `/bin/sh ${shellWord(base + '\n\nCustom instruction: ' + text)}`)
-      spawnProjectBootstrap(dir, launch, 'nonce', none, project)
+      spawnProjectBootstrap(dir, launch, 'nonce', none, project, withStaffBrief)
       const noneCommand = readFileSync(capture, 'utf8')
       expect(noneCommand).toBe(`/bin/sh ${shellWord(base)}`)
       expect(noneCommand).not.toContain('Custom instruction')
@@ -175,7 +176,7 @@ const launchSessionPrompt = (
     address: { _tag: 'Pane', id: Address.Pane.make('%2') }, staffedIn: staffedIn(staffed),
   })
   const key = StaffSessionKey.make('session:' + 'e'.repeat(32))
-  yield* projectRuns(dir, journal, {}).sessions.launch(otherKey, key, staffedIn(staffed))
+  yield* projectRuns(dir, journal, {}, undefined, withStaffBrief).sessions.launch(otherKey, key, staffedIn(staffed))
   return key
 }))))
 
@@ -213,7 +214,7 @@ const childLaunchPrompt = (
   const working = yield* begin(journal, sent.state.read)
   const reported = yield* staffInput(journal, resultInput(working.state.read, 7, 1))
   const ready = yield* commandOutcomes(journal, reported.state.read)
-  yield* projectRuns(dir, journal, {}).sessions.child(
+  yield* projectRuns(dir, journal, {}, undefined, withStaffBrief).sessions.child(
     boundHost, taskKey, 'Review', staffedIn(ready.state))
 }))))
 

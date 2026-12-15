@@ -1,12 +1,22 @@
 // A bootstrap host has its own managed tmux session, located by the reserved launch key.
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { Effect } from 'effect'
 import { digest, providerSessionLaunchUuid } from '../../core/services/project.ts'
 import { launchOpening } from './markers.ts'
 import { withStopHook } from './stop-hook.ts'
-import { Address, Name, type Of, type Staff as ProjectStaff } from '../../core/schema/project.ts'
+import {
+  Address, Name, Rationale, StaffSessionKey, refuse, type Of, type Staff as ProjectStaff,
+} from '../../core/schema/project.ts'
 import { guideText } from '../../guides/registry.ts'
-import { withStaffBrief } from '../words/project.ts'
+import type { ProjectBootstrap } from './activation.ts'
+
+export const identityBrief = (prompt: string) => prompt
+const projectLaunchKey = (key: Of<typeof StaffSessionKey>): string => {
+  const suffix = key.slice('session:'.length)
+  if (!/^[a-f0-9]{32}$/u.test(suffix)) throw new Error('Invalid bootstrap launch address')
+  return suffix
+}
 
 export const NONCE_ENV = 'ARISTOTELES_LAUNCH_NONCE'
 export const PROJECT_ENV = 'ARISTOTELES_BOOTSTRAP_PROJECT'
@@ -201,8 +211,9 @@ const launchFailure = (what: string, command: string, stderr: string) =>
 // The host bootstrap uses the journal's launch identity and the approved staff template.
 export const spawnProjectBootstrap = (
   dir: string, launch: string, nonce: string, staff: Pick<ProjectStaff, 'launch' | 'model' | 'brief'>, project: URL,
+  withBrief: (prompt: string, staff: Pick<ProjectStaff, 'brief'>) => string = identityBrief,
 ): void => {
-  const prompt = withStaffBrief([
+  const prompt = withBrief([
     launchOpening('host'),
     guideText('pointer/LaunchAck', { launch }),
     guideText('pointer/LaunchWait'),
@@ -236,3 +247,17 @@ export const spawnProjectRun = (
   if (pane === undefined) throw launchFailure('The project session', command, 'tmux did not name its pane')
   return Address.Pane.make(pane)
 }
+
+// The live layer stays word-free: higher layers inject the staff brief formatter for the
+// host spawn; the provider's other operations are unchanged.
+export const briefedProjectBootstrap = (
+  dir: string, project: URL, provider: ProjectBootstrap,
+  withBrief: (prompt: string, staff: Pick<ProjectStaff, 'brief'>) => string = identityBrief,
+): ProjectBootstrap => ({
+  ...provider,
+  spawn: (key, nonce, staff) => Effect.try({
+    try: () => spawnProjectBootstrap(dir, projectLaunchKey(key), nonce, staff, project, withBrief),
+    catch: (error) => refuse('Unavailable', Rationale.make(error instanceof Error && error.message !== ''
+      ? error.message : 'The activation operation could not be confirmed.')),
+  }),
+})

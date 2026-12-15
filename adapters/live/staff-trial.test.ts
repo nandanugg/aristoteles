@@ -8,6 +8,7 @@ import { open, staff as fixtureStaff, withJournal } from '../../src/store/projec
 import { sharedStaffing } from '../../src/store/staff-session.probe.ts'
 import { bootstrapSocket } from './bootstrap.ts'
 import { projectRuns } from './project-runs.ts'
+import { withStaffBrief } from '../words/project.ts'
 
 const roots: string[] = []
 afterEach(() => {
@@ -154,7 +155,7 @@ test('a pane trial prompt carries a Present staff brief and leaves None unchange
     const dir = dirname(dirname(path))
     const capture = join(dir, 'trial-prompt')
     const script = writePromptResponder(dir, capture)
-    const runs = projectRuns(dir, journal, { TMUX_PANE: '%1' })
+    const runs = projectRuns(dir, journal, { TMUX_PANE: '%1' }, undefined, withStaffBrief)
     const launch = `${process.execPath} ${script} --session {session} --model {model} --prompt {prompt}`
     const trialPrompt = 'Aristoteles staff trial. Reply to a message with the marker it names. When asked to stop, reply stopped and stop.'
     const text = 'Keep trial replies under ten lines.'
