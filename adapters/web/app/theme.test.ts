@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 import { describe, expect, test } from 'bun:test'
 import {
-  DEFAULT_DISPLAY_PREFERENCES, alertEnabled, alertsOf, animationOf, calmClassOf, chimeFor, displayRootOf,
+  ALERT_EVENTS, DEFAULT_DISPLAY_PREFERENCES, alertEnabled, alertsOf, animationOf, calmClassOf, chimeFor, displayRootOf,
   readDisplayPreferences, resolveTheme, soundOf, themeChoiceOf, themeOf, waitIdentity,
   type AlertEvent, type DisplayPreferences,
 } from './theme.ts'
@@ -69,6 +69,10 @@ describe('alertsOf', () => {
     expect(alertsOf(JSON.stringify({ raise: 'off', ticket: 'off' }))).toEqual({
       you: 'on', down: 'on', raise: 'off', ticket: 'off',
     })
+  })
+  test('the alert records cover exactly the declared event list', () => {
+    expect(Object.keys(alertsOf(null)).sort()).toEqual([...ALERT_EVENTS].sort())
+    expect(Object.keys(DEFAULT_DISPLAY_PREFERENCES.alerts).sort()).toEqual([...ALERT_EVENTS].sort())
   })
 })
 

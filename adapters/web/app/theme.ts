@@ -53,25 +53,23 @@ export const soundOf = (saved: string | null): Sound => saved === 'on' ? 'on' : 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const alertRecord = (value: (event: AlertEvent) => Toggle): AlertEvents =>
+  Object.fromEntries(ALERT_EVENTS.map((event) => [event, value(event)])) as AlertEvents
+
 // Every alert event is on unless this browser saved that event off.
 export const alertsOf = (saved: string | null): AlertEvents => {
   let parsed: unknown
   try { parsed = saved === null ? undefined : JSON.parse(saved) } catch { parsed = undefined }
   const record = isRecord(parsed) ? parsed : {}
   const off = (event: AlertEvent): boolean => record[event] === 'off' || record[event] === false
-  return {
-    you: off('you') ? 'off' : 'on',
-    down: off('down') ? 'off' : 'on',
-    raise: off('raise') ? 'off' : 'on',
-    ticket: off('ticket') ? 'off' : 'on',
-  }
+  return alertRecord((event) => off(event) ? 'off' : 'on')
 }
 
 export const DEFAULT_DISPLAY_PREFERENCES: DisplayPreferences = {
   theme: 'system',
   animation: 'on',
   sound: 'off',
-  alerts: { you: 'on', down: 'on', raise: 'on', ticket: 'on' },
+  alerts: alertRecord(() => 'on'),
 }
 
 export const readDisplayPreferences = (read: (key: string) => string | null): DisplayPreferences => ({
