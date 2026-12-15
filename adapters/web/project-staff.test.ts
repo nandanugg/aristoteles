@@ -1,11 +1,13 @@
 import { expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { DateTime, Effect, Schema } from 'effect'
 import { toChildArray, type VNode } from 'preact'
-import { observeSession, readProjectWithHistory, startChild } from '../../core/actions/staff-session.ts'
+import { observeSession, readProjectWithHistory, recordStaffCheck, startChild } from '../../core/actions/staff-session.ts'
 import { recordTaskCommands } from '../../core/actions/task.ts'
 import { staffingRows } from '../../core/derived/project/staff-rows.ts'
 import { hostReviewQueue, hostRunningGroups, hostTaskGroups } from '../../core/state/host-review.ts'
-import { reviewGroupCards, reviewQueue, staffView } from './app/project-staff.ts'
+import { reviewGroupCards, reviewQueue, sessionList, staffView } from './app/project-staff.ts'
 import { roleModel, subagentsWords } from './app/model.ts'
 import {
   queuePosition, reviewQueueDetail, reviewQueueOwn, reviewQueueRows, reviewQueueState, reviewQueueWords,
@@ -235,6 +237,38 @@ const renderedText = (node: unknown): string => {
 const childrenOf = (node: VNode): readonly VNode[] =>
   (toChildArray((node.props as Record<string, unknown>).children ?? []) as unknown[])
     .filter((item): item is VNode => item !== null && typeof item === 'object')
+
+// The staff check status pills a view draws: their classes, visible words and hover title.
+// Function components are called so the walk sees what the page draws.
+const staffCheckPills = (view: VNode): ReadonlyArray<{
+  readonly classes: string
+  readonly text: string
+  readonly title: string
+}> => {
+  const found: Array<{ classes: string; text: string; title: string }> = []
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) { for (const item of node) walk(item); return }
+    if (node === null || typeof node !== 'object') return
+    const vnode = node as VNode<Record<string, unknown>>
+    if (typeof vnode.type === 'function') {
+      walk((vnode.type as unknown as (props: Record<string, unknown>) => unknown)(vnode.props))
+      return
+    }
+    const props = vnode.props ?? {}
+    const classes = typeof props.class === 'string' ? props.class
+      : typeof props.className === 'string' ? props.className : ''
+    if (classes.split(/\s+/).includes('staff-check')) {
+      found.push({
+        classes,
+        text: renderedText(vnode).trim(),
+        title: typeof props.title === 'string' ? props.title : '',
+      })
+    }
+    walk(toChildArray(props.children ?? []))
+  }
+  walk(view)
+  return found
+}
 
 // The queue rows the Review queue card renders: its data and its visible cells.
 const queueRows = (project: Project, you?: Staff): ReadonlyArray<{
@@ -466,3 +500,88 @@ test('staff cards show subagents Present count, subagent model and the model for
     expect(text).toContain('parent-model')
   })))),
 )
+
+test('staff cards and session rows show the check pill: yellow count with open checks, green Ready at five', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const { journal, project: base, live } = yield* ready(path)
+    const { history } = yield* readProjectWithHistory(journal)
+    const viewOf = (project: Project) => staffView({ project, history, events: [], openTerminal: () => {} })
+    const sessionsOf = (project: Project) => sessionList({ project, history, events: [], openTerminal: () => {} })
+    let state = base
+
+    // No facts yet: every staff card and session row shows the derived yellow count, never a
+    // red or empty state, and the title names all five open checks. Three staffed role cards
+    // and two host sessions (the ended onboarding session and the live one) draw a pill.
+    const zero = staffCheckPills(viewOf(state))
+    expect(zero).toHaveLength(5)
+    for (const pill of zero) {
+      const classes = pill.classes.split(/\s+/)
+      expect(pill.text).toBe('0 of 5 checks')
+      expect(classes).toContain('partial')
+      expect(classes).not.toContain('ready')
+      expect(classes).not.toContain('reject')
+      expect(pill.title).toBe('Open checks: Started, Answered, Watched, Stopped, Counted')
+    }
+
+    // Two facts: the host card and its session rows show two of five, and the title names
+    // only the three open checks in their ruled order.
+    for (const tag of ['Started', 'Answered'] as const) {
+      const checked = yield* recordStaffCheck(journal, state, live.key, { _tag: tag })
+      if (checked === null) throw new Error('Expected a new staff check fact')
+      state = checked.state
+    }
+    const partial = staffCheckPills(viewOf(state))
+    const partialHost = partial.filter((pill) => pill.text === '2 of 5 checks')
+    expect(partialHost).toHaveLength(3)
+    for (const pill of partialHost) {
+      expect(pill.classes.split(/\s+/)).toContain('partial')
+      expect(pill.title).toBe('Open checks: Watched, Stopped, Counted')
+    }
+    expect(partial.filter((pill) => pill.text === '0 of 5 checks')).toHaveLength(2)
+    const partialSessions = staffCheckPills(sessionsOf(state))
+    expect(partialSessions).toHaveLength(2)
+    for (const pill of partialSessions) {
+      expect(pill.text).toBe('2 of 5 checks')
+      expect(pill.classes.split(/\s+/)).toContain('partial')
+      expect(pill.title).toBe('Open checks: Watched, Stopped, Counted')
+    }
+
+    // All five facts: the host card and its session rows turn green Ready, while the other
+    // staff keep their yellow zero count.
+    for (const tag of ['Watched', 'Stopped', 'Counted'] as const) {
+      const checked = yield* recordStaffCheck(journal, state, live.key, { _tag: tag })
+      if (checked === null) throw new Error('Expected a new staff check fact')
+      state = checked.state
+    }
+    const done = staffCheckPills(viewOf(state))
+    const readyPills = done.filter((pill) => pill.text === 'Ready')
+    expect(readyPills).toHaveLength(3)
+    for (const pill of readyPills) {
+      const classes = pill.classes.split(/\s+/)
+      expect(classes).toContain('ready')
+      expect(classes).not.toContain('partial')
+      expect(pill.title).toBe('All five checks recorded')
+    }
+    expect(done.filter((pill) => pill.text === '0 of 5 checks')).toHaveLength(2)
+    const readySessions = staffCheckPills(sessionsOf(state))
+    expect(readySessions).toHaveLength(2)
+    for (const pill of readySessions) {
+      expect(pill.text).toBe('Ready')
+      expect(pill.classes.split(/\s+/)).toContain('ready')
+    }
+  })))),
+)
+
+test('the staff check pill styles Ready green and the derived count yellow, never red', () => {
+  const css = readFileSync(join(import.meta.dir, 'app', 'style.css'), 'utf8')
+  const partial = css.match(/\.chip\.staff-check\s*\{([^}]*)\}/)?.[1] ?? ''
+  expect(partial).toContain('var(--amber)')
+  expect(partial).toContain('var(--amber-tint)')
+  expect(partial).not.toContain('--reject')
+  const ready = css.match(/\.chip\.staff-check\.ready\s*\{([^}]*)\}/)?.[1] ?? ''
+  expect(ready).toContain('var(--accept)')
+  expect(ready).toContain('var(--accept-tint)')
+  expect(ready).not.toContain('--reject')
+  expect(css).toMatch(/\.staff-sessions \.staff-check\s*\{[^}]*flex:\s*none/)
+})
+
