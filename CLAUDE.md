@@ -107,8 +107,8 @@ declined act.
   `Drop`, `AddBudget`, `TakeAsIs`, `Remove`, `Start`, `Accept`, `SendBack`, `Back`, `TryAgain`,
   `Settings`, `Split`) and apply at once.
 - **Waiting.** A part's wait is a `WaitReason` (`src/domain/project/task-tree.ts`). The owner's own
-  waits are listed in `core/derived/project/owner-waits.ts`; the page shows the work read-only
-  and tells the host.
+  waits are listed in `core/derived/project/owner-waits.ts`; the page shows them on the project
+  cards and raised task cards, read-only; the owner answers through the host.
 - **A failure.** The staff member `raise`s with a reason. The pipeline assesses the raise. The
   sender or owner then fixes it: `back`, `split`, `applyFix`, `tryAgain`, `addBudget`, `takeAsIs`
   or `drop`.

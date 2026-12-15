@@ -411,8 +411,7 @@ test('the browser moves from the owner-ready direction to work under its bound h
     yield* Effect.promise(() => page.getByText('Activating starts the work.', { exact: true }).waitFor())
     const acceptStart = performance.now()
     yield* Effect.promise(() => page.getByRole('button', { name: 'Accept and activate', exact: true }).click())
-    yield* Effect.promise(() => page.locator('section[aria-label="Your turn"]')
-      .getByText('Nothing waits on you.', { exact: true }).waitFor())
+    yield* Effect.promise(() => page.locator('.wp-shell .wk').waitFor())
     const timeToAccept = performance.now() - acceptStart
     expect(timeToAccept).toBeLessThan(1000)
     console.log(`Project browser: click-to-accepted ${timeToAccept.toFixed(1)} ms`)
