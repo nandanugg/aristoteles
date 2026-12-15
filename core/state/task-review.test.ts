@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { Effect, Result, Schema } from 'effect'
 import { recordTaskCommands } from '../actions/task.ts'
-import { startChild } from '../actions/staff-session.ts'
+import { observeSession, startChild } from '../actions/staff-session.ts'
 import { Authority, submit } from '../actions/project.ts'
 import { assignProposalReview } from '../actions/proposal.ts'
 import {
@@ -15,7 +15,7 @@ import {
 } from '../../src/store/project.probe.ts'
 import { minorRisk, cliProposal, direction, evidence, stagesAndRelations } from '../../src/store/proposal.probe.ts'
 import { activateTasks, draftFor, promptDirection, reviewAs, taskKey, toWorking } from '../../src/store/task.probe.ts'
-import { sharedStaffing, maker } from '../../src/store/staff-session.probe.ts'
+import { launchStaff, maker, sharedStaffing } from '../../src/store/staff-session.probe.ts'
 
 const parentKey = TaskKey.make('task:sample')
 const firstPart = TaskKey.make('task:contract-fix-first')
@@ -268,4 +268,95 @@ test('a leaf review whose prompt rule cites captured CommandOutput evidence from
     const done = yield* submitReview(journal, reviewer, taskKey, facts)
     expect(done.state.tasks.get(taskKey)?.phase._tag).toBe('Done')
     expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(done.state)
+  })))))
+
+const handoffFirst = TaskKey.make('task:handoff-first')
+const handoffSecond = TaskKey.make('task:handoff-second')
+const workerSessionKey = StaffSessionKey.make('session:2')
+const pairedDirection = Schema.decodeUnknownSync(Direction)({
+  ...promptDirection,
+  ...stagesAndRelations(promptDirection, [
+    { name: 'Write the first part', role: host.key },
+    { name: 'Begin the handoff', role: maker.key },
+    { name: 'Finish the handoff', role: maker.key },
+  ]),
+})
+
+const handoffInReview = (journal: Journal, availability: 'Paused' | 'Ended') => Effect.gen(function* () {
+  const staffed = yield* sharedStaffing(journal)
+  const active = yield* activateTasks(journal, staffed, pairedDirection)
+  const live = (yield* launchStaff(journal, active, 1, 2)).state
+  const worker = live.sessions.get(workerSessionKey)
+  if (worker?._tag !== 'Live') throw new Error('Expected the maker session')
+  const { key, ...draft } = draftFor(active)
+  const opened = (yield* ownerInput(journal, {
+    ...taskLine(key), read: active.read, move: 'open',
+    input: {
+      ...draft, _tag: 'Partition',
+      partition: serialSplit(serialPart(handoffFirst), serialPart(handoffSecond, [handoffFirst], 'Begin the handoff')),
+    },
+  })).state
+  const forward = yield* finishSerialPart(journal, opened, handoffFirst, wholeFile('A1\nFACT', 1), lineQuote(1, 'A1'))
+  const working = yield* staffInput(journal, {
+    ...taskLine(handoffSecond), read: forward.state.read, move: 'next', input: {},
+  }, worker)
+  const written = yield* staffInput(journal, {
+    ...taskLine(handoffSecond), read: working.state.read, move: 'next',
+    input: { attempt: 1, answer: 'Checked result', files: [wholeFile('B1\nFACT', 1)] },
+  }, worker)
+  const ready = yield* recordTaskCommands(journal, handoffSecond, written.state.read, [])
+  const reviewer = yield* assignedReview(journal, ready.state, handoffSecond)
+  const observed = (yield* observeSession(journal, reviewer, worker.key, availability)).state
+  const breaks = {
+    outcomes: taskReviewCriteria(observed, observed.tasks.get(handoffSecond)!).map((criterion) =>
+      ({ _tag: 'Breaks' as const, criterion, evidence: lineQuote(1, 'B1') })),
+    findings: [],
+  }
+  return { state: observed, worker, breaks }
+})
+
+test('a direct review Breaks verdict while the worker session is Paused returns the task to Working on the paused attempt', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, worker, breaks } = yield* handoffInReview(journal, 'Paused')
+    const returned = yield* submitReview(journal, state, handoffSecond, breaks)
+    expect(returned.event).toMatchObject({ ...taskLine(handoffSecond), from: 'Reviewing', move: 'back' })
+    expect(returned.state.tasks.get(handoffSecond)?.phase).toMatchObject({
+      _tag: 'Working', attempt: { number: 1, actor: { key: worker.key } },
+    })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(returned.state)
+  })))))
+
+test('a direct review Breaks verdict after the worker session has Ended returns the task to Sent with Review feedback', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    const { state, breaks } = yield* handoffInReview(journal, 'Ended')
+    const returned = yield* submitReview(journal, state, handoffSecond, breaks)
+    expect(returned.event).toMatchObject({ ...taskLine(handoffSecond), from: 'Reviewing', move: 'back' })
+    expect(returned.state.tasks.get(handoffSecond)?.phase).toMatchObject({
+      _tag: 'Sent', feedback: { _tag: 'Review' },
+    })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(returned.state)
+  })))))
+
+test('starting a Parallel part via Task.next succeeds while a newer contract version is Drafting', () =>
+  withJournal((path) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const journal = yield* open(path)
+    let project = yield* projectFor(journal)
+    project = yield* openParent(journal, project, parentKey, plan(part('draft-first'), part('draft-second')))
+    project = yield* acceptContract(journal, project, parentKey, ProposalKey.make('proposal:contract-v1'), 'v1', makerSession)
+    const draft = { line: 'Proposal', key: ProposalKey.make('proposal:contract-v2') } as const
+    const value = { _tag: 'Contract' as const, promises: promises('v2'), basis: { _tag: 'None' as const } }
+    project = (yield* cliProposal(journal, project, {
+      ...draft, move: 'open', input: { subject: { _tag: 'Contract' as const, parent: parentKey }, previous: { _tag: 'None' }, value },
+    }, { _tag: 'Staff', session: makerSession })).state
+    const firstDraftPart = TaskKey.make('task:draft-first')
+    const started = yield* staffInput(journal, {
+      ...taskLine(firstDraftPart), read: project.read, move: 'next', input: {},
+    })
+    expect(started.state.tasks.get(firstDraftPart)?.phase).toMatchObject({
+      _tag: 'Working',
+      attempt: { contract: { _tag: 'Present', version: { value: { promises: promises('v1') } } } },
+    })
+    expect(Result.getOrThrow(fold(yield* journal.eventsAfter(ReadPosition.make(0)), null, journalGuidance(journal).snapshot()))).toEqual(started.state)
   })))))
